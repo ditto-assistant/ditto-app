@@ -31,6 +31,7 @@ import {
 } from "@/api/agentArtifacts"
 import { Button } from "@/components/ui/button"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { msg, T, useT, Var } from "@/i18n"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import {
   DOCX_CONTENT_TYPE,
@@ -183,6 +184,7 @@ const ViewerParagraph = (props: {
   value: string
   onInput: (value: string) => void
 }) => {
+  const t = useT()
   const tag = () =>
     props.paragraph.headingLevel
       ? (`h${Math.min(6, props.paragraph.headingLevel)}` as const)
@@ -224,7 +226,9 @@ const ViewerParagraph = (props: {
             "rounded px-1 -mx-1 hover:bg-muted/40 focus:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
         )}
         role={props.editing ? "textbox" : undefined}
-        aria-label={props.editing ? "Editable Word paragraph" : undefined}
+        aria-label={
+          props.editing ? t(msg("Editable Word paragraph")) : undefined
+        }
       >
         <Show
           when={!props.editing}
@@ -256,77 +260,82 @@ const DocxBlockView = (props: {
   drafts: Record<string, string>
   limitationsId: string
   onInput: (id: string, value: string) => void
-}) => (
-  <Switch>
-    <Match when={props.block.type === "pageBreak"}>
-      <div
-        class="my-6 border-t border-dashed border-border"
-        aria-label="Page break"
-      />
-    </Match>
-    <Match when={props.block.type === "paragraph"}>
-      {(() => {
-        const paragraph = (
-          props.block as Extract<DocxBlock, { type: "paragraph" }>
-        ).paragraph
-        return (
-          <ViewerParagraph
-            paragraph={paragraph}
-            editing={props.editing && paragraph.editable}
-            value={props.drafts[paragraph.id] ?? paragraph.text}
-            onInput={(value) => props.onInput(paragraph.id, value)}
-          />
-        )
-      })()}
-    </Match>
-    <Match when={props.block.type === "table"}>
-      {(() => {
-        const table = (props.block as Extract<DocxBlock, { type: "table" }>)
-          .table
-        return (
-          <div
-            class="my-4 overflow-x-auto"
-            role="region"
-            aria-label="Document table"
-            aria-describedby={props.limitationsId}
-            tabindex="0"
-          >
-            <table class="w-full border-collapse text-sm">
-              <tbody>
-                <For each={table.rows}>
-                  {(row) => (
-                    <tr>
-                      <For each={row}>
-                        {(cell) => (
-                          <td class="min-w-32 border border-border p-2 align-top">
-                            <For each={cell}>
-                              {(paragraph) => (
-                                <ViewerParagraph
-                                  paragraph={paragraph}
-                                  editing={false}
-                                  value={
-                                    props.drafts[paragraph.id] ?? paragraph.text
-                                  }
-                                  onInput={() => undefined}
-                                />
-                              )}
-                            </For>
-                          </td>
-                        )}
-                      </For>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </div>
-        )
-      })()}
-    </Match>
-  </Switch>
-)
+}) => {
+  const t = useT()
+  return (
+    <Switch>
+      <Match when={props.block.type === "pageBreak"}>
+        <div
+          class="my-6 border-t border-dashed border-border"
+          aria-label={t(msg("Page break"))}
+        />
+      </Match>
+      <Match when={props.block.type === "paragraph"}>
+        {(() => {
+          const paragraph = (
+            props.block as Extract<DocxBlock, { type: "paragraph" }>
+          ).paragraph
+          return (
+            <ViewerParagraph
+              paragraph={paragraph}
+              editing={props.editing && paragraph.editable}
+              value={props.drafts[paragraph.id] ?? paragraph.text}
+              onInput={(value) => props.onInput(paragraph.id, value)}
+            />
+          )
+        })()}
+      </Match>
+      <Match when={props.block.type === "table"}>
+        {(() => {
+          const table = (props.block as Extract<DocxBlock, { type: "table" }>)
+            .table
+          return (
+            <div
+              class="my-4 overflow-x-auto"
+              role="region"
+              aria-label={t(msg("Document table"))}
+              aria-describedby={props.limitationsId}
+              tabindex="0"
+            >
+              <table class="w-full border-collapse text-sm">
+                <tbody>
+                  <For each={table.rows}>
+                    {(row) => (
+                      <tr>
+                        <For each={row}>
+                          {(cell) => (
+                            <td class="min-w-32 border border-border p-2 align-top">
+                              <For each={cell}>
+                                {(paragraph) => (
+                                  <ViewerParagraph
+                                    paragraph={paragraph}
+                                    editing={false}
+                                    value={
+                                      props.drafts[paragraph.id] ??
+                                      paragraph.text
+                                    }
+                                    onInput={() => undefined}
+                                  />
+                                )}
+                              </For>
+                            </td>
+                          )}
+                        </For>
+                      </tr>
+                    )}
+                  </For>
+                </tbody>
+              </table>
+            </div>
+          )
+        })()}
+      </Match>
+    </Switch>
+  )
+}
 
 export default function DocxArtifactViewer(props: Props) {
+  const t = useT()
   const graph = useActiveGraphState()
   const [loading, setLoading] = createSignal(true)
   const [loadingProgress, setLoadingProgress] = createSignal<number>()
@@ -470,16 +479,26 @@ export default function DocxArtifactViewer(props: Props) {
       if (generation !== loadGeneration) return
       if (hasErrorStatus(cause, 401)) {
         setError(
-          "Your session expired. Sign in again to open this Word document."
+          t(
+            msg(
+              "Your session expired. Sign in again to open this Word document."
+            )
+          )
         )
       } else if (hasErrorStatus(cause, 403)) {
-        setError("You do not have permission to open this Word document.")
+        setError(
+          t(msg("You do not have permission to open this Word document."))
+        )
       } else if (hasErrorStatus(cause, 409)) {
-        setError("This Word document changed. Reload Files and try again.")
+        setError(
+          t(msg("This Word document changed. Reload Files and try again."))
+        )
       } else if (hasErrorStatus(cause, 413)) {
-        setError("This Word file is larger than the 25 MB preview limit.")
+        setError(
+          t(msg("This Word file is larger than the 25 MB preview limit."))
+        )
       } else if (timedOut) {
-        setError("Opening this Word document timed out. Try again.")
+        setError(t(msg("Opening this Word document timed out. Try again.")))
       } else if (
         !(cause instanceof DOMException && cause.name === "AbortError")
       ) {
@@ -653,7 +672,7 @@ export default function DocxArtifactViewer(props: Props) {
       installDocument(updatedBytes)
       setRevision(updated.revision)
       setEditing(false)
-      toast.success("Word document saved")
+      toast.success(t(msg("Word document saved")))
     } catch (cause) {
       if (hasErrorStatus(cause, 409)) {
         setConflict(true)
@@ -704,7 +723,7 @@ export default function DocxArtifactViewer(props: Props) {
           >
             <Loader2 class="h-5 w-5 animate-spin" />
             <span>
-              Opening Word document locally
+              <T>Opening Word document locally</T>
               {loadingProgress() !== undefined
                 ? ` (${loadingProgress()}%)`
                 : ""}
@@ -718,7 +737,9 @@ export default function DocxArtifactViewer(props: Props) {
           >
             <AlertCircle class="h-8 w-8 text-destructive" />
             <div>
-              <p class="text-sm font-medium">Word document did not open</p>
+              <p class="text-sm font-medium">
+                <T>Word document did not open</T>
+              </p>
               <p class="mt-1 max-w-md text-xs text-muted-foreground">
                 {error()}
               </p>
@@ -728,7 +749,7 @@ export default function DocxArtifactViewer(props: Props) {
               variant="outline"
               onClick={() => void load()}
             >
-              <RefreshCw /> Retry
+              <RefreshCw /> <T>Retry</T>
             </Button>
           </div>
         </Match>
@@ -747,12 +768,16 @@ export default function DocxArtifactViewer(props: Props) {
                       title={
                         document().editLimitation ||
                         ((savedBytes()?.length ?? 0) > DOCX_MAX_EDIT_BYTES
-                          ? "Large Word files stay view-only in the browser. Use Edit with Ditto for document-aware changes."
+                          ? t(
+                              msg(
+                                "Large Word files stay view-only in the browser. Use Edit with Ditto for document-aware changes."
+                              )
+                            )
                           : undefined)
                       }
                       onClick={() => setEditing(true)}
                     >
-                      Edit text
+                      <T>Edit text</T>
                     </Button>
                   }
                 >
@@ -761,7 +786,7 @@ export default function DocxArtifactViewer(props: Props) {
                     size="icon"
                     class="h-11 w-11"
                     disabled={historyIndex() === 0}
-                    aria-label="Undo Word edit"
+                    aria-label={t(msg("Undo Word edit"))}
                     onClick={undo}
                   >
                     <Undo2 />
@@ -771,7 +796,7 @@ export default function DocxArtifactViewer(props: Props) {
                     size="icon"
                     class="h-11 w-11"
                     disabled={historyIndex() >= history().length}
-                    aria-label="Redo Word edit"
+                    aria-label={t(msg("Redo Word edit"))}
                     onClick={redo}
                   >
                     <Redo2 />
@@ -785,7 +810,7 @@ export default function DocxArtifactViewer(props: Props) {
                     <Show when={saving()} fallback={<Save />}>
                       <Loader2 class="animate-spin" />
                     </Show>
-                    Save
+                    <T>Save</T>
                   </Button>
                   <Button
                     variant="ghost"
@@ -793,20 +818,20 @@ export default function DocxArtifactViewer(props: Props) {
                     disabled={saving()}
                     onClick={cancel}
                   >
-                    <X /> Cancel
+                    <X /> <T>Cancel</T>
                   </Button>
                   <span
                     class="text-xs text-muted-foreground"
                     aria-live="polite"
                   >
-                    {dirty() ? "Unsaved changes" : "Saved"}
+                    {dirty() ? <T>Unsaved changes</T> : <T>Saved</T>}
                   </span>
                 </Show>
                 <Button
                   variant="ghost"
                   size="icon"
                   class="ml-auto h-11 w-11"
-                  aria-label="Download Word document"
+                  aria-label={t(msg("Download Word document"))}
                   onClick={download}
                 >
                   <Download />
@@ -815,7 +840,10 @@ export default function DocxArtifactViewer(props: Props) {
               <Show when={conflict()}>
                 <div class="flex flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-foreground">
                   <span class="min-w-0 flex-1">
-                    A newer version was saved elsewhere. Your edits remain here.
+                    <T>
+                      A newer version was saved elsewhere. Your edits remain
+                      here.
+                    </T>
                   </span>
                   <Button
                     variant="outline"
@@ -831,9 +859,11 @@ export default function DocxArtifactViewer(props: Props) {
                       void load()
                     }}
                   >
-                    {reloadArmed()
-                      ? "Confirm reload and discard edits"
-                      : "Reload newer version"}
+                    {reloadArmed() ? (
+                      <T>Confirm reload and discard edits</T>
+                    ) : (
+                      <T>Reload newer version</T>
+                    )}
                   </Button>
                 </div>
               </Show>
@@ -850,7 +880,11 @@ export default function DocxArtifactViewer(props: Props) {
                 >
                   {document().editLimitation ||
                     ((savedBytes()?.length ?? 0) > DOCX_MAX_EDIT_BYTES
-                      ? "This large Word file is view/download/agent-edit only in the browser to keep chat responsive."
+                      ? t(
+                          msg(
+                            "This large Word file is view/download/agent-edit only in the browser to keep chat responsive."
+                          )
+                        )
                       : document().warnings.join(" "))}
                 </div>
               </Show>
@@ -861,7 +895,10 @@ export default function DocxArtifactViewer(props: Props) {
                     <Show when={previewError()}>
                       <div class="mx-auto mb-3 flex max-w-[52rem] items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
                         <AlertCircle class="h-4 w-4" />
-                        The paged preview could not render: {previewError()}
+                        <T>
+                          The paged preview could not render:{" "}
+                          <Var>{previewError()}</Var>
+                        </T>
                       </div>
                     </Show>
                     <iframe
@@ -874,7 +911,7 @@ export default function DocxArtifactViewer(props: Props) {
                       sandbox="allow-same-origin"
                       srcdoc={DOCX_PREVIEW_SRCDOC}
                       class="mx-auto min-h-full w-full max-w-[60rem] border-0 bg-transparent"
-                      title="Local Word document preview"
+                      title={t(msg("Local Word document preview"))}
                       role="document"
                       onLoad={() => setPreviewFrameReady((value) => value + 1)}
                     />
@@ -887,7 +924,9 @@ export default function DocxArtifactViewer(props: Props) {
                       {(page, pageIndex) => (
                         <article
                           class="min-h-[min(68rem,calc(100dvh-10rem))] w-full bg-background px-5 py-6 text-foreground shadow-sm sm:px-12 sm:py-10"
-                          aria-label={`Word document page ${pageIndex() + 1}`}
+                          aria-label={t(msg("Word document page {{page}}"), {
+                            page: pageIndex() + 1,
+                          })}
                         >
                           <Show when={document().headers.length > 0}>
                             <header class="mb-8 border-b border-border pb-3 text-xs text-muted-foreground">

@@ -7,6 +7,7 @@ import {
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
@@ -445,6 +446,7 @@ interface MarkdownRendererProps {
 }
 
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
+  const t = useT()
   const cssClass = () => props.class || props.className || ""
 
   // Use the shared viewer hooks for handling memory and subject links
@@ -599,15 +601,15 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       // where navigator.clipboard is unavailable (#1552).
       copyTextToClipboard(code).then((success) => {
         if (!success) {
-          toast.error("Failed to copy to clipboard")
+          toast.error(t(msg("Failed to copy to clipboard")))
           return
         }
         triggerHaptic(HapticPattern.Light)
         // Visual feedback - temporarily change icon to checkmark
         const originalHTML = button.innerHTML
         const originalLabel =
-          button.getAttribute("aria-label") ?? "Copy code to clipboard"
-        button.setAttribute("aria-label", "Copied!")
+          button.getAttribute("aria-label") ?? t(msg("Copy code to clipboard"))
+        button.setAttribute("aria-label", t(msg("Copied!")))
         button.innerHTML = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
         button.classList.add("copied")
         setTimeout(() => {

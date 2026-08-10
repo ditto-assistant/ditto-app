@@ -99,6 +99,7 @@ import {
   type ScrollResetGuard,
 } from "@/lib/scroll-reset-guard"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
@@ -149,22 +150,23 @@ const fileSourceFilterOptions: Array<{
 }> = [
   {
     id: "all",
-    label: "All files",
-    description: "Show generated and uploaded files.",
+    label: msg("All files"),
+    description: msg("Show generated and uploaded files."),
   },
   {
     id: "generated",
-    label: "Generated",
-    description: "Show files created by Ditto.",
+    label: msg("Generated"),
+    description: msg("Show files created by Ditto."),
   },
   {
     id: "uploaded",
-    label: "Uploaded",
-    description: "Show files you added.",
+    label: msg("Uploaded"),
+    description: msg("Show files you added."),
   },
 ]
 
 const ChatFeed: Component<ChatFeedProps> = (props) => {
+  const t = useT()
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
@@ -576,11 +578,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         comfortable pace".
       */}
       <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {liveMode.isSummarizing()
-          ? "Summarizing the conversation…"
-          : streamingAssistant()
-            ? "Ditto is responding…"
-            : ""}
+        {liveMode.isSummarizing() ? (
+          <T>Summarizing the conversation…</T>
+        ) : streamingAssistant() ? (
+          <T>Ditto is responding…</T>
+        ) : (
+          ""
+        )}
       </div>
       <Switch>
         {/*
@@ -637,7 +641,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               transition: UI_CONSTANTS.OPACITY_TRANSITION,
             }}
             role="log"
-            aria-label="Chat messages"
+            aria-label={t(msg("Chat messages"))}
           >
             {/*
               Inner boundary for the message list so a conversation-history
@@ -663,8 +667,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 <Match when={conversationHistory.isError() && !hasContent()}>
                   <ErrorState
                     class="flex-1"
-                    title="Couldn't load this conversation"
-                    message="Something went wrong while loading your messages. Check your connection and try again."
+                    title={t(msg("Couldn't load this conversation"))}
+                    message={t(
+                      msg(
+                        "Something went wrong while loading your messages. Check your connection and try again."
+                      )
+                    )}
                     onRetry={() => void conversationHistory.refetch()}
                   />
                 </Match>
@@ -741,6 +749,7 @@ const FilesSurface: Component<{
   initialWorkspaceId: string | null
   sessions: Session[]
 }> = (props) => {
+  const t = useT()
   const [searchQuery, setSearchQuery] = createSignal("")
   const [sourceFilter, setSourceFilter] = createSignal<FileSourceFilter>("all")
   const [sourceFilterDialogOpen, setSourceFilterDialogOpen] =
@@ -765,8 +774,10 @@ const FilesSurface: Component<{
   })
   onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
   const sourceFilterLabel = () =>
-    fileSourceFilterOptions.find((option) => option.id === sourceFilter())
-      ?.label ?? "All files"
+    t(
+      fileSourceFilterOptions.find((option) => option.id === sourceFilter())
+        ?.label ?? msg("All files")
+    )
 
   // Listen for external tab switch (e.g. from DesktopLayout auto-opening agent tasks)
   createEffect(() => {
@@ -781,10 +792,10 @@ const FilesSurface: Component<{
   })
 
   const workspaceName = (threadId: string | null) => {
-    if (!threadId) return "All conversations"
+    if (!threadId) return t(msg("All conversations"))
     return (
       props.sessions.find((session) => session.id === threadId)?.title ||
-      "Agent"
+      t(msg("Agent"))
     )
   }
   const selectedWorkspaceName = () => {
@@ -819,7 +830,7 @@ const FilesSurface: Component<{
   return (
     <section
       class="main-surface-shell"
-      aria-label="Files"
+      aria-label={t(msg("Files"))}
       data-main-surface="files"
     >
       <div class="main-surface-header main-surface-header-files">
@@ -835,7 +846,7 @@ const FilesSurface: Component<{
             onClick={() => setMobileFilesTab("files")}
           >
             <Briefcase class="h-3.5 w-3.5" />
-            Files
+            <T>Files</T>
           </button>
           <button
             type="button"
@@ -848,7 +859,7 @@ const FilesSurface: Component<{
             onClick={() => setMobileFilesTab("agent-tasks")}
           >
             <Terminal class="h-3.5 w-3.5" />
-            Tasks
+            <T>Tasks</T>
             <Show when={runningJobCount() > 0}>
               <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
                 {runningJobCount()}
@@ -864,9 +875,11 @@ const FilesSurface: Component<{
                   sourceFilter() !== "all" &&
                     "border-primary/50 text-foreground"
                 )}
-                aria-label={`Filter files by source: ${sourceFilterLabel()}`}
+                aria-label={t(msg("Filter files by source: {{filter}}"), {
+                  filter: sourceFilterLabel(),
+                })}
                 aria-pressed={sourceFilter() !== "all"}
-                title="Filter files by source"
+                title={t(msg("Filter files by source"))}
                 onClick={() => setSourceFilterDialogOpen(true)}
               >
                 <ListFilter class="h-3.5 w-3.5" />
@@ -879,7 +892,7 @@ const FilesSurface: Component<{
                   "text-xs font-semibold text-foreground transition-colors hover:bg-muted/45",
                   "focus:outline-none focus:ring-2 focus:ring-primary/35"
                 )}
-                aria-label="Filter files by conversation"
+                aria-label={t(msg("Filter files by conversation"))}
                 title={selectedWorkspaceName()}
               >
                 <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
@@ -891,7 +904,9 @@ const FilesSurface: Component<{
                   onClick={() => switchFilesWorkspace(null)}
                   class="flex cursor-pointer items-center justify-between gap-2"
                 >
-                  <span class="min-w-0 truncate">All conversations</span>
+                  <span class="min-w-0 truncate">
+                    <T>All conversations</T>
+                  </span>
                   <Check
                     class={cn(
                       "h-4 w-4 shrink-0 text-primary",
@@ -925,7 +940,7 @@ const FilesSurface: Component<{
                 <Show when={hippiusBuckets().length > 0}>
                   <DropdownMenuSeparator />
                   <div class="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
-                    Hippius buckets
+                    <T>Hippius buckets</T>
                   </div>
                   <For each={hippiusBuckets()}>
                     {(bucket) => (
@@ -940,12 +955,12 @@ const FilesSurface: Component<{
                         <span class="flex shrink-0 items-center gap-1">
                           <Show when={bucket.default}>
                             <span class="rounded border border-primary/30 px-1.5 py-0.5 text-[10px] text-primary">
-                              Default
+                              <T>Default</T>
                             </span>
                           </Show>
                           <Show when={!bucket.enabled}>
                             <span class="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                              Off
+                              <T>Off</T>
                             </span>
                           </Show>
                           <Check
@@ -997,9 +1012,11 @@ const FilesSurface: Component<{
       >
         <DialogContent class="max-w-xs">
           <DialogHeader>
-            <DialogTitle>Filter files</DialogTitle>
+            <DialogTitle>
+              <T>Filter files</T>
+            </DialogTitle>
             <DialogDescription>
-              Choose whether Files shows generated or uploaded items.
+              <T>Choose whether Files shows generated or uploaded items.</T>
             </DialogDescription>
           </DialogHeader>
           <div class="space-y-1">
@@ -1026,10 +1043,10 @@ const FilesSurface: Component<{
                   />
                   <span class="min-w-0">
                     <span class="block text-sm font-medium">
-                      {option.label}
+                      {t(option.label)}
                     </span>
                     <span class="mt-0.5 block text-xs text-muted-foreground">
-                      {option.description}
+                      {t(option.description)}
                     </span>
                   </span>
                 </button>
@@ -1043,6 +1060,7 @@ const FilesSurface: Component<{
 }
 
 const SettingsSurface: Component = () => {
+  const t = useT()
   const modal = useModal()
 
   const closeSettingsSurface = (entry: string) => {
@@ -1076,7 +1094,7 @@ const SettingsSurface: Component = () => {
   return (
     <section
       class="main-surface-shell"
-      aria-label="Settings"
+      aria-label={t(msg("Settings"))}
       data-main-surface="settings"
     >
       <div class="main-surface-body">
@@ -1105,34 +1123,39 @@ const SettingsSurface: Component = () => {
 
 const STARTER_PROMPTS = [
   {
-    label: "What makes you different?",
-    prompt:
-      "What makes you different from other AI assistants? What's special about how you remember things?",
+    label: msg("What makes you different?"),
+    prompt: msg(
+      "What makes you different from other AI assistants? What's special about how you remember things?"
+    ),
   },
   {
-    label: "Help me get organized",
-    prompt:
-      "I want to get more organized. Can you help me figure out where to start — work, goals, or something else on my mind?",
+    label: msg("Help me get organized"),
+    prompt: msg(
+      "I want to get more organized. Can you help me figure out where to start — work, goals, or something else on my mind?"
+    ),
   },
   {
-    label: "Let's brainstorm something",
-    prompt:
-      "I have an idea I want to think through. Can you help me brainstorm and poke holes in it?",
+    label: msg("Let's brainstorm something"),
+    prompt: msg(
+      "I have an idea I want to think through. Can you help me brainstorm and poke holes in it?"
+    ),
   },
   {
-    label: "Be my daily companion",
-    prompt:
-      "I want to use you every day. What's the best way to build that habit with you?",
+    label: msg("Be my daily companion"),
+    prompt: msg(
+      "I want to use you every day. What's the best way to build that habit with you?"
+    ),
   },
 ] as const
 
 const OnboardingEmptyState: Component = () => {
+  const t = useT()
   const compose = useComposeContext()
 
   const handleStarterClick = (label: string, prompt: string) => {
     if (compose.isWaitingForResponse()) return
     track("onboarding_starter_click", { label })
-    compose.setMessage(prompt)
+    compose.setMessage(t(prompt))
     compose.handleSubmit()
   }
 
@@ -1145,11 +1168,15 @@ const OnboardingEmptyState: Component = () => {
   return (
     <div class="empty-chat-message flex-1">
       <div class="onboarding-welcome">
-        <h2 class="onboarding-title">What do you want to work on?</h2>
+        <h2 class="onboarding-title">
+          <T>What do you want to work on?</T>
+        </h2>
         <p class="onboarding-subtitle">
-          I remember what matters to you and get smarter over time.
+          <T>I remember what matters to you and get smarter over time.</T>
         </p>
-        <p class="onboarding-cta">Start the conversation or try a prompt:</p>
+        <p class="onboarding-cta">
+          <T>Start the conversation or try a prompt:</T>
+        </p>
         <div class="onboarding-starters" role="list">
           <For each={STARTER_PROMPTS}>
             {(item) => (
@@ -1159,7 +1186,7 @@ const OnboardingEmptyState: Component = () => {
                 onClick={() => handleStarterClick(item.label, item.prompt)}
                 type="button"
               >
-                {item.label}
+                {t(item.label)}
               </button>
             )}
           </For>
@@ -1190,12 +1217,16 @@ const OnboardingEmptyState: Component = () => {
           </div>
           <div class="onboarding-passport-text">
             <span class="onboarding-passport-eyebrow">
-              Already use ChatGPT?
+              <T>Already use ChatGPT?</T>
             </span>
-            <span class="onboarding-passport-title">Bring your memory in</span>
+            <span class="onboarding-passport-title">
+              <T>Bring your memory in</T>
+            </span>
             <span class="onboarding-passport-sub">
-              Drop your ChatGPT export and Ditto will index everything it knows
-              about you and make it searchable in your workspace.
+              <T>
+                Drop your ChatGPT export and Ditto will index everything it
+                knows about you and make it searchable in your workspace.
+              </T>
             </span>
           </div>
         </button>
@@ -1211,6 +1242,7 @@ const OnboardingEmptyState: Component = () => {
 // ----------------------------------------------------------------------------
 
 const ThreadEmptyState: Component = () => {
+  const t = useT()
   const compose = useComposeContext()
   const { activeThreadId, sessions } = useThreads()
   const { user } = useAuth()
@@ -1222,7 +1254,9 @@ const ThreadEmptyState: Component = () => {
     return sessions().find((s) => s.id === threadId) ?? null
   })
 
-  const threadTitle = createMemo(() => activeSession()?.title || "New chat")
+  const threadTitle = createMemo(
+    () => activeSession()?.title || t(msg("New chat"))
+  )
 
   // Fetch dynamic starter prompts from the backend
   const [dynamicPrompts] = createResource(
@@ -1256,7 +1290,7 @@ const ThreadEmptyState: Component = () => {
       <div class="onboarding-welcome">
         <h2 class="onboarding-title">{threadTitle()}</h2>
         <p class="onboarding-subtitle">
-          Everything Ditto remembers about you is available here.
+          <T>Everything Ditto remembers about you is available here.</T>
         </p>
         <Switch>
           <Match when={dynamicPrompts.loading}>
@@ -1273,7 +1307,9 @@ const ThreadEmptyState: Component = () => {
               (dynamicPrompts() as StarterPrompt[]).length > 0
             }
           >
-            <p class="onboarding-cta">Pick up where you left off:</p>
+            <p class="onboarding-cta">
+              <T>Pick up where you left off:</T>
+            </p>
             <div class="onboarding-starters" role="list">
               <For each={dynamicPrompts() as StarterPrompt[]}>
                 {(item) => (
@@ -1308,6 +1344,7 @@ interface LoadMoreButtonProps {
 }
 
 const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
+  const t = useT()
   // Scroll preservation is handled by the parent (ChatFeed) via fetchNextPageWithScrollPreservation
   const handleLoadMore = () => {
     if (props.hasNextPage && !props.isLoading && !props.isFetchingNextPage) {
@@ -1322,19 +1359,23 @@ const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
           onClick={handleLoadMore}
           disabled={props.isFetchingNextPage}
           class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          aria-label="Load older messages"
+          aria-label={t(msg("Load older messages"))}
         >
           <Show
             when={props.isFetchingNextPage}
             fallback={
               <>
                 <ChevronUp class="h-4 w-4" />
-                <span>Load older messages</span>
+                <span>
+                  <T>Load older messages</T>
+                </span>
               </>
             }
           >
             <Loader2 class="h-4 w-4 animate-spin" />
-            <span>Loading...</span>
+            <span>
+              <T>Loading...</T>
+            </span>
           </Show>
         </button>
       </div>
@@ -1644,6 +1685,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
 // ----------------------------------------------------------------------------
 
 const SummarizingIndicator: Component = () => {
+  const t = useT()
   return (
     <div class="flex flex-col w-full items-start">
       <div class="max-w-[95%] pt-2 overflow-visible relative">
@@ -1651,17 +1693,23 @@ const SummarizingIndicator: Component = () => {
           <CardContent class="p-3 sm:p-4 relative">
             <div class="flex items-center gap-2 text-sm text-orange-700 dark:text-orange-300">
               <Loader2 class="h-4 w-4 animate-spin" />
-              <span>Generating session summary...</span>
+              <span>
+                <T>Generating session summary...</T>
+              </span>
             </div>
           </CardContent>
         </Card>
       </div>
       <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
-        <div class="shrink-0" role="img" aria-label="Ditto assistant message">
+        <div
+          class="shrink-0"
+          role="img"
+          aria-label={t(msg("Ditto assistant message"))}
+        >
           <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
             <AvatarImage
               src={DITTO_AVATAR}
-              alt="Ditto Avatar"
+              alt={t(msg("Ditto Avatar"))}
               class="object-cover"
               draggable={false}
             />
@@ -1709,6 +1757,7 @@ interface MessageRowProps {
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
+  const t = useT()
   // Reactive check: is this specific message currently streaming?
   // Recalculates only when streamingAssistant changes — not when other messages update.
   const isPending = createMemo(
@@ -1873,9 +1922,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           type="button"
           class="message-pair-expand"
           onClick={() => expandFrozenMessage(props.message.id)}
-          aria-label="Show full message"
+          aria-label={t(msg("Show full message"))}
         >
-          <span>Show more</span>
+          <span>
+            <T>Show more</T>
+          </span>
           <ChevronDown class="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </Show>

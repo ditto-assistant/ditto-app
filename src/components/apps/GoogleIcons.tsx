@@ -4,6 +4,7 @@ import googleDocsSvg from "@/components/apps/google-icons/google-docs.svg?raw"
 import googleDriveSvg from "@/components/apps/google-icons/google-drive.svg?raw"
 import googleSheetsSvg from "@/components/apps/google-icons/google-sheets.svg?raw"
 import { Component, type JSX, splitProps } from "solid-js"
+import { msg, useT } from "@/i18n"
 
 interface IconProps {
   class?: string
@@ -17,6 +18,7 @@ function createGoogleIcon(
   name: string
 ): Component<IconProps> {
   return (props) => {
+    const t = useT()
     const [local, rest] = splitProps(props as IconSpanProps, ["class", "size"])
 
     return (
@@ -28,7 +30,7 @@ function createGoogleIcon(
           height: `${local.size ?? 24}px`,
         }}
         role="img"
-        aria-label={`${name} logo`}
+        aria-label={t(msg("{{name}} logo"), { name })}
         {...rest}
       />
     )
@@ -76,35 +78,35 @@ export const GOOGLE_APPS: AppInfo[] = [
     id: "gmail",
     name: "Gmail",
     toolCount: 1,
-    description: "Send emails on your behalf",
+    description: msg("Send emails on your behalf"),
     settingsKey: "gmailEnabled",
   },
   {
     id: "calendar",
     name: "Calendar",
     toolCount: 5,
-    description: "List, create, update and search calendar events",
+    description: msg("List, create, update and search calendar events"),
     settingsKey: "calendarEnabled",
   },
   {
     id: "docs",
     name: "Docs",
     toolCount: 4,
-    description: "Create, read, update and search Google Docs",
+    description: msg("Create, read, update and search Google Docs"),
     settingsKey: "docsEnabled",
   },
   {
     id: "sheets",
     name: "Sheets",
     toolCount: 4,
-    description: "Create, read, update and search spreadsheets",
+    description: msg("Create, read, update and search spreadsheets"),
     settingsKey: "sheetsEnabled",
   },
   {
     id: "drive",
     name: "Drive",
     toolCount: 4,
-    description: "List, search, upload and download files",
+    description: msg("List, search, upload and download files"),
     settingsKey: "driveEnabled",
   },
 ]

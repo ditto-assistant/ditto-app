@@ -3,6 +3,7 @@ import { createSignal, onCleanup, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { DOCX_CONTENT_TYPE } from "@/lib/docx"
 import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
+import { msg, T, useT } from "@/i18n"
 import { getErrorMessage } from "@/types/errors"
 
 export type DocxImportPayload = {
@@ -32,6 +33,7 @@ const safeFilename = (name: string) =>
     .trim()
 
 export default function DocxImportButton(props: Props) {
+  const t = useT()
   const [importing, setImporting] = createSignal(false)
   let input: HTMLInputElement | undefined
   let controller: AbortController | undefined
@@ -45,13 +47,13 @@ export default function DocxImportButton(props: Props) {
   const importFile = async (file: File) => {
     if (props.disabled || importing()) return
     if (!file.name.toLowerCase().endsWith(".docx")) {
-      toast.error("Choose a Word document ending in .docx")
+      toast.error(t(msg("Choose a Word document ending in .docx")))
       return
     }
     const filename = safeFilename(file.name)
     const path = `docs/${filename}`
     if (props.pathExists(path)) {
-      toast.error("A document already exists at that path")
+      toast.error(t(msg("A document already exists at that path")))
       return
     }
     setImporting(true)
@@ -71,7 +73,11 @@ export default function DocxImportButton(props: Props) {
       })
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
-        toast.error(`Could not import Word document: ${getErrorMessage(error)}`)
+        toast.error(
+          t(msg("Could not import Word document: {{error}}"), {
+            error: getErrorMessage(error),
+          })
+        )
       }
     } finally {
       controller = undefined
@@ -88,14 +94,16 @@ export default function DocxImportButton(props: Props) {
         type="button"
         class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground shadow-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
         disabled={props.disabled || importing()}
-        aria-label="Import Word document"
+        aria-label={t(msg("Import Word document"))}
         aria-busy={importing()}
         onClick={() => input?.click()}
       >
         <Show when={importing()} fallback={<FileUp class="h-4 w-4" />}>
           <Loader2 class="h-4 w-4 animate-spin" />
         </Show>
-        <span class="hidden sm:inline">Import Word</span>
+        <span class="hidden sm:inline">
+          <T>Import Word</T>
+        </span>
       </button>
       <input
         ref={(element) => {
@@ -104,7 +112,7 @@ export default function DocxImportButton(props: Props) {
         type="file"
         class="sr-only"
         accept={`${DOCX_CONTENT_TYPE},.docx`}
-        aria-label="Choose Word document to import"
+        aria-label={t(msg("Choose Word document to import"))}
         disabled={props.disabled || importing()}
         onChange={(event) => {
           const file = event.currentTarget.files?.[0]

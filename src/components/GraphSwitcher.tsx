@@ -33,6 +33,7 @@ import { useCreateDedicatedGraph } from "@/hooks/useAppStore"
 import { useCompanies } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useUser } from "@/hooks/useUser"
+import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
@@ -66,15 +67,21 @@ export function dismissGraphSwitcherFromBackdrop(
   close()
 }
 
-function graphLabel(g: AccessibleKnowledgeGraph): string {
-  if (g.isMain) return "Main memory"
+function graphLabel(
+  g: AccessibleKnowledgeGraph,
+  t: ReturnType<typeof useT>
+): string {
+  if (g.isMain) return t(msg("Main memory"))
   return g.name || g.alias
 }
 
-function graphSubtitle(g: AccessibleKnowledgeGraph): string {
-  if (g.isMain) return "Your primary memory"
+function graphSubtitle(
+  g: AccessibleKnowledgeGraph,
+  t: ReturnType<typeof useT>
+): string {
+  if (g.isMain) return t(msg("Your primary memory"))
   const parentPath = companyGraphParentPath(g)
-  if (parentPath) return `Inside ${parentPath}`
+  if (parentPath) return t(msg("Inside {{path}}"), { path: parentPath })
   // Subscribed graphs surface as "@handle"; otherwise the alias is informative.
   return g.alias.startsWith("@") ? g.alias : ""
 }
@@ -93,6 +100,7 @@ export default function GraphSwitcher(props: {
   collapsed?: boolean
   onBeforeOpen?: () => void
 }) {
+  const t = useT()
   const accessible = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   const user = useUser()
@@ -144,7 +152,7 @@ export default function GraphSwitcher(props: {
     const q = query().trim().toLowerCase()
     if (!q) return true
     return (
-      graphLabel(g).toLowerCase().includes(q) ||
+      graphLabel(g, t).toLowerCase().includes(q) ||
       g.alias.toLowerCase().includes(q)
     )
   }
@@ -195,12 +203,12 @@ export default function GraphSwitcher(props: {
   })
   const triggerLabel = createMemo(() => {
     const g = activeGraph()
-    if (g) return graphLabel(g)
+    if (g) return graphLabel(g, t)
     const alias = activeGraphAlias()
-    if (!alias || alias === "main") return "Main memory"
+    if (!alias || alias === "main") return t(msg("Main memory"))
     return accessible.isLoading || accessible.isPending
-      ? "Loading workspace…"
-      : "Unavailable workspace"
+      ? t(msg("Loading workspace…"))
+      : t(msg("Unavailable workspace"))
   })
 
   const openPalette = () => {
@@ -234,7 +242,7 @@ export default function GraphSwitcher(props: {
   const chooseGraph = (g: AccessibleKnowledgeGraph) => {
     setActiveGraphAlias(g.isMain ? "main" : g.alias)
     track("graph_switcher", { action: "switch", readonly: !g.canWrite })
-    toast.success(`Switched to ${graphLabel(g)}`)
+    toast.success(t(msg("Switched to {{name}}"), { name: graphLabel(g, t) }))
     close()
   }
 
@@ -345,8 +353,11 @@ export default function GraphSwitcher(props: {
               ref={triggerRef}
               type="button"
               onClick={openPalette}
-              aria-label={`Ditto: ${triggerLabel()}. Activate to switch or create a Ditto.`}
-              title="Switch or create a Ditto"
+              aria-label={t(
+                msg("Ditto: {{name}}. Activate to switch or create a Ditto."),
+                { name: triggerLabel() }
+              )}
+              title={t(msg("Switch or create a Ditto"))}
               aria-haspopup="dialog"
               class="flex w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
             >
@@ -377,8 +388,11 @@ export default function GraphSwitcher(props: {
           ref={triggerRef}
           type="button"
           onClick={openPalette}
-          aria-label={`Ditto: ${triggerLabel()}. Activate to switch or create a Ditto.`}
-          title="Switch or create a Ditto"
+          aria-label={t(
+            msg("Ditto: {{name}}. Activate to switch or create a Ditto."),
+            { name: triggerLabel() }
+          )}
+          title={t(msg("Switch or create a Ditto"))}
           aria-haspopup="dialog"
           class="relative mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
         >
@@ -408,7 +422,7 @@ export default function GraphSwitcher(props: {
               ref={panelRef}
               role="dialog"
               aria-modal="true"
-              aria-label="Switch Ditto"
+              aria-label={t(msg("Switch Ditto"))}
               class="relative mt-[12vh] flex max-h-[min(76vh,760px)] w-[min(92vw,560px)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
               onKeyDown={onListKeyDown}
             >
@@ -418,11 +432,13 @@ export default function GraphSwitcher(props: {
                   // Inline "name your new graph" step
                   <div class="p-4">
                     <h2 class="mb-1 text-sm font-semibold text-foreground">
-                      New Ditto
+                      <T>New Ditto</T>
                     </h2>
                     <p class="mb-3 text-xs text-muted-foreground">
-                      A sovereign multi-agent space for chats, files, memories,
-                      agents, and access controls.
+                      <T>
+                        A sovereign multi-agent space for chats, files,
+                        memories, agents, and access controls.
+                      </T>
                     </p>
                     <input
                       ref={nameRef}
@@ -444,7 +460,7 @@ export default function GraphSwitcher(props: {
                           queueMicrotask(() => inputRef?.focus())
                         }
                       }}
-                      placeholder="Ditto name (e.g. engineering)"
+                      placeholder={t(msg("Ditto name (e.g. engineering)"))}
                       class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                     />
                     <div class="mt-3 flex items-center justify-end gap-2">
@@ -456,7 +472,7 @@ export default function GraphSwitcher(props: {
                           queueMicrotask(() => inputRef?.focus())
                         }}
                       >
-                        Cancel
+                        <T>Cancel</T>
                       </button>
                       <button
                         type="button"
@@ -464,7 +480,11 @@ export default function GraphSwitcher(props: {
                         class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
                         onClick={() => void submitNewGraph()}
                       >
-                        {createGraph.isPending ? "Creating…" : "Create Ditto"}
+                        {createGraph.isPending ? (
+                          <T>Creating…</T>
+                        ) : (
+                          <T>Create Ditto</T>
+                        )}
                       </button>
                     </div>
                   </div>
@@ -480,12 +500,12 @@ export default function GraphSwitcher(props: {
                       setQuery(e.currentTarget.value)
                       setActiveIndex(0)
                     }}
-                    placeholder="Search Dittos…"
+                    placeholder={t(msg("Search Dittos…"))}
                     class="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                   />
                   <button
                     type="button"
-                    aria-label="Close Ditto switcher"
+                    aria-label={t(msg("Close Ditto switcher"))}
                     class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                     onClick={close}
                   >
@@ -499,7 +519,9 @@ export default function GraphSwitcher(props: {
                     when={groups().length > 0}
                     fallback={
                       <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                        No Dittos match “{query()}”
+                        <T>
+                          No Dittos match “<Var>{query()}</Var>”
+                        </T>
                       </div>
                     }
                   >
@@ -565,17 +587,17 @@ export default function GraphSwitcher(props: {
                                   </span>
                                   <span class="min-w-0 flex-1">
                                     <span class="block truncate text-sm text-foreground">
-                                      {graphLabel(g)}
+                                      {graphLabel(g, t)}
                                     </span>
-                                    <Show when={graphSubtitle(g)}>
+                                    <Show when={graphSubtitle(g, t)}>
                                       <span class="block truncate text-xs text-muted-foreground">
-                                        {graphSubtitle(g)}
+                                        {graphSubtitle(g, t)}
                                       </span>
                                     </Show>
                                   </span>
                                   <Show when={!g.canWrite && !g.isMain}>
                                     <span class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                      Read-only
+                                      <T>Read-only</T>
                                     </span>
                                   </Show>
                                   <Show when={isCurrent()}>
@@ -620,16 +642,22 @@ export default function GraphSwitcher(props: {
                             </span>
                             <span class="min-w-0 flex-1">
                               <span class="block truncate text-sm text-foreground">
-                                {it.kind === "new-graph"
-                                  ? "New Ditto"
-                                  : "New company"}
+                                {it.kind === "new-graph" ? (
+                                  <T>New Ditto</T>
+                                ) : (
+                                  <T>New company</T>
+                                )}
                               </span>
                               <span class="block truncate text-xs text-muted-foreground">
-                                {it.kind === "new-graph"
-                                  ? "A standalone Ditto you own"
-                                  : locked
-                                    ? "Upgrade to Hero to create a company"
-                                    : "A collection of shared Dittos for your team"}
+                                {it.kind === "new-graph" ? (
+                                  <T>A standalone Ditto you own</T>
+                                ) : locked ? (
+                                  <T>Upgrade to Hero to create a company</T>
+                                ) : (
+                                  <T>
+                                    A collection of shared Dittos for your team
+                                  </T>
+                                )}
                               </span>
                             </span>
                             <Show when={locked}>
@@ -649,18 +677,22 @@ export default function GraphSwitcher(props: {
                   <span class="flex items-center gap-3">
                     <span class="flex items-center gap-1">
                       <kbd class="rounded bg-muted px-1">↑</kbd>
-                      <kbd class="rounded bg-muted px-1">↓</kbd> navigate
+                      <kbd class="rounded bg-muted px-1">↓</kbd> <T>navigate</T>
                     </span>
                     <span class="flex items-center gap-1">
-                      <CornerDownLeft class="h-3 w-3" /> open
+                      <CornerDownLeft class="h-3 w-3" /> <T>open</T>
                     </span>
                     <span class="flex items-center gap-1">
-                      <kbd class="rounded bg-muted px-1">esc</kbd> close
+                      <kbd class="rounded bg-muted px-1">esc</kbd> <T>close</T>
                     </span>
                   </span>
                   <span>
                     {list().filter(matches).length}{" "}
-                    {list().filter(matches).length === 1 ? "Ditto" : "Dittos"}
+                    {list().filter(matches).length === 1 ? (
+                      <T>Ditto</T>
+                    ) : (
+                      <T>Dittos</T>
+                    )}
                   </span>
                 </div>
               </Show>

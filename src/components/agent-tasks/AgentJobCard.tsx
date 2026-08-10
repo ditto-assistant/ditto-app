@@ -1,6 +1,7 @@
 import { createSignal, onCleanup, Show } from "solid-js"
 import { Clock, StopCircle, Trash2 } from "lucide-solid"
 import type { AgentJob } from "@/api/agentJobs"
+import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { StatusBadge } from "./StatusBadge"
 import { harnessLabel } from "@/lib/harness"
@@ -14,16 +15,16 @@ interface AgentJobCardProps {
   onCancel: (jobId: string) => Promise<void>
 }
 
-function relativeTime(dateStr: string): string {
+function relativeTime(dateStr: string, t: ReturnType<typeof useT>): string {
   const diff = Date.now() - new Date(dateStr).getTime()
   const seconds = Math.floor(diff / 1000)
-  if (seconds < 60) return "just now"
+  if (seconds < 60) return t(msg("just now"))
   const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
+  if (minutes < 60) return t(msg("{{minutes}}m ago"), { minutes })
   const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
+  if (hours < 24) return t(msg("{{hours}}h ago"), { hours })
   const days = Math.floor(hours / 24)
-  return `${days}d ago`
+  return t(msg("{{days}}d ago"), { days })
 }
 
 function truncatePrompt(prompt: string, max = 120): string {
@@ -34,6 +35,7 @@ function truncatePrompt(prompt: string, max = 120): string {
 // At-a-glance countdown of the agent's remaining run time. Full live controls
 // (message / pause / resume) live in the detail view (AgentJobDetail).
 function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
+  const t = useT()
   const [now, setNow] = createSignal(Date.now())
   const timer = setInterval(() => setNow(Date.now()), 1000)
   onCleanup(() => clearInterval(timer))
@@ -57,7 +59,7 @@ function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
           ? "bg-amber-400/15 text-amber-400"
           : "bg-muted text-muted-foreground"
       )}
-      title="Time remaining"
+      title={t(msg("Time remaining"))}
     >
       <Clock class="h-3 w-3" />
       {label()}
@@ -66,13 +68,14 @@ function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
 }
 
 export function AgentJobCard(props: AgentJobCardProps) {
+  const t = useT()
   const [acting, setActing] = createSignal(false)
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
   const isLive = () => props.job.status === "running"
   const pipelineLabel = () =>
     props.job.executionKind === "docx"
-      ? "DOCX Studio"
+      ? t(msg("DOCX Studio"))
       : harnessLabel(props.job.harness)
 
   const handleAction = async (action: (id: string) => Promise<void>) => {
@@ -108,7 +111,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
             />
           </Show>
           <span class="text-[11px] text-muted-foreground">
-            {relativeTime(props.job.createdAt)}
+            {relativeTime(props.job.createdAt, t)}
           </span>
         </div>
         <p class="mt-2 text-[13px] leading-snug text-foreground/85">
@@ -128,7 +131,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
               onClick={() => handleAction(props.onCancel)}
               disabled={acting()}
               class="flex h-11 w-11 items-center justify-center rounded-lg text-amber-500 opacity-70 transition-colors hover:bg-amber-500/15 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
-              aria-label="Stop task"
+              aria-label={t(msg("Stop task"))}
             >
               <StopCircle class="h-4 w-4" />
             </button>
@@ -138,7 +141,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
             onClick={() => handleAction(props.onDelete)}
             disabled={acting()}
             class="flex h-11 w-11 items-center justify-center rounded-lg text-destructive opacity-70 transition-colors hover:bg-destructive/10 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
-            aria-label="Delete task"
+            aria-label={t(msg("Delete task"))}
           >
             <Trash2 class="h-4 w-4" />
           </button>

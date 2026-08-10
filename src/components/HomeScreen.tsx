@@ -21,6 +21,7 @@ import {
   requestSettings,
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { msg, T, useT } from "@/i18n"
 import { CameraCaptureError } from "@/lib/cameraErrors"
 import { captureNativeCameraPhoto } from "@/lib/nativeCameraCapture"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
@@ -29,6 +30,7 @@ import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
+  const t = useT()
   const modal = useModal()
   // Keep unresolved access distinct from read-only access. Writes stay blocked
   // until the workspace resolves, but the UI must not claim it is read-only
@@ -174,7 +176,7 @@ export default function HomeScreen() {
         const toastOptions = error.info.canOpenSettings
           ? {
               action: {
-                label: "Open Settings",
+                label: t(msg("Open Settings")),
                 onClick: () => {
                   void openNativeAppSettings()
                 },
@@ -188,8 +190,8 @@ export default function HomeScreen() {
         })
       } else {
         console.error("Native camera capture failed:", error)
-        toast.error("Camera Error", {
-          description: "Failed to access camera. Please try again.",
+        toast.error(t(msg("Camera Error")), {
+          description: t(msg("Failed to access camera. Please try again.")),
         })
       }
     } finally {
@@ -228,15 +230,19 @@ export default function HomeScreen() {
                 <Switch>
                   <Match when={activeGraph().status === "loading"}>
                     <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
-                      <span>Loading workspace…</span>
+                      <span>
+                        <T>Loading workspace…</T>
+                      </span>
                     </div>
                   </Match>
                   <Match when={!activeGraph().ready}>
                     <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
                       <Eye class="h-4 w-4 shrink-0" />
                       <span>
-                        This workspace is unavailable. Switch to another
-                        Workspace to chat.
+                        <T>
+                          This workspace is unavailable. Switch to another
+                          Workspace to chat.
+                        </T>
                       </span>
                     </div>
                   </Match>
@@ -244,9 +250,11 @@ export default function HomeScreen() {
                     <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
                       <Eye class="h-4 w-4 shrink-0" />
                       <span>
-                        This is a read-only workspace. Open Memories in the
-                        sidebar to browse it, or switch to one of your own
-                        Workspaces to chat.
+                        <T>
+                          This is a read-only workspace. Open Memories in the
+                          sidebar to browse it, or switch to one of your own
+                          Workspaces to chat.
+                        </T>
                       </span>
                     </div>
                   </Match>

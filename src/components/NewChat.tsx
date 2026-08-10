@@ -11,6 +11,7 @@ import {
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { msg, T, useT, Var } from "@/i18n"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { requestThreadView } from "@/hooks/useHomeScreen"
@@ -27,6 +28,7 @@ import {
 } from "@/components/ui/tooltip"
 
 const NewChat: Component = () => {
+  const t = useT()
   const { user } = useAuth()
   const userQuery = useUser()
   const { sessions, setActiveThreadId } = useThreads()
@@ -85,9 +87,10 @@ const NewChat: Component = () => {
 
   const selectedAgentName = createMemo(() => {
     const agentId = selectedAgentIdForActiveGraph()
-    if (!agentId) return "Main Agent"
+    if (!agentId) return t(msg("Main Agent"))
     return (
-      sessions().find((session) => session.id === agentId)?.title || "Untitled"
+      sessions().find((session) => session.id === agentId)?.title ||
+      t(msg("Untitled"))
     )
   })
 
@@ -128,7 +131,7 @@ const NewChat: Component = () => {
         <div class="new-chat-greeting flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
           <img
             src="/assets/originals/paperditto.svg"
-            alt="Ditto face"
+            alt={t(msg("Ditto face"))}
             class="h-16 w-16 shrink-0 rounded-full bg-card shadow-paper ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]"
             draggable={false}
           />
@@ -142,7 +145,7 @@ const NewChat: Component = () => {
             <div class="new-chat-send-to-row flex justify-center">
               <div class="new-chat-send-to-pill inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1.5 shadow-paper">
                 <span class="pl-2.5 text-xs font-medium text-muted-foreground">
-                  Send to
+                  <T>Send to</T>
                 </span>
                 {/* Searchable agent picker — reuses the QuickSearch palette
                     (agents + settings), replacing the old non-searchable
@@ -158,7 +161,7 @@ const NewChat: Component = () => {
                     "text-sm font-semibold text-foreground hover:bg-muted",
                     "focus:outline-none focus:ring-2 focus:ring-primary/40"
                   )}
-                  aria-label="Choose an agent"
+                  aria-label={t(msg("Choose an agent"))}
                 >
                   <Bot class="h-3.5 w-3.5 text-primary" />
                   <span class="max-w-[180px] truncate">
@@ -176,13 +179,17 @@ const NewChat: Component = () => {
                         "hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
                       )}
                       onClick={handleOpenSelectedAgent}
-                      aria-label={`Open ${selectedAgentName()} chat`}
+                      aria-label={t(msg("Open {{agent}} chat"), {
+                        agent: selectedAgentName(),
+                      })}
                     >
                       <ArrowUpRight class="h-3.5 w-3.5" />
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="top">
-                    Open {selectedAgentName()} chat
+                    <T>
+                      Open <Var>{selectedAgentName()}</Var> chat
+                    </T>
                   </TooltipContent>
                 </Tooltip>
               </div>
@@ -197,7 +204,7 @@ const NewChat: Component = () => {
           onClose={() => setPickerOpen(false)}
           sections={["agents", "settings"]}
           showAgentsWhenEmpty
-          placeholder="Search agents and settings…"
+          placeholder={t(msg("Search agents and settings…"))}
           onSelectThread={(thread) => {
             track("new_chat", {
               action: "agent_select",

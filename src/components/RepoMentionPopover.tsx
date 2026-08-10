@@ -1,6 +1,7 @@
 import { createMemo, For, Show } from "solid-js"
 import { FolderGit2, Lock } from "lucide-solid"
 import type { GitHubRepo } from "@/api/github"
+import { T } from "@/i18n"
 
 interface RepoMentionPopoverProps {
   query: string
@@ -29,13 +30,13 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
     <Show when={props.visible && (props.isLoading || filtered().length > 0)}>
       <div class="absolute bottom-full left-0 right-0 mb-1 z-50 max-h-[300px] overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-lg">
         <div class="px-2 py-1 text-[10px] text-muted-foreground">
-          Repositories
+          <T>Repositories</T>
         </div>
         <Show
           when={!props.isLoading}
           fallback={
             <div class="px-2.5 py-1.5 text-sm text-muted-foreground">
-              Loading repositories...
+              <T>Loading repositories...</T>
             </div>
           }
         >

@@ -10,12 +10,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useUser } from "@/hooks/useUser"
+import { msg, T, useT } from "@/i18n"
 
 type FreeUsernamePromptProps = {
   blocked?: boolean
 }
 
 const FreeUsernamePrompt: Component<FreeUsernamePromptProps> = (props) => {
+  const t = useT()
   const userQuery = useUser()
   const [dismissedThisSession, setDismissedThisSession] = createSignal(false)
 
@@ -53,16 +55,20 @@ const FreeUsernamePrompt: Component<FreeUsernamePromptProps> = (props) => {
           <div class="mb-1 flex h-10 w-10 items-center justify-center rounded-md border border-border bg-muted text-primary">
             <AtSign class="h-5 w-5" aria-hidden="true" />
           </div>
-          <DialogTitle>Claim your free Ditto handle</DialogTitle>
+          <DialogTitle>
+            <T>Claim your free Ditto handle</T>
+          </DialogTitle>
           <DialogDescription>
-            Choose the public handle people will see when you share files from
-            Ditto.
+            <T>
+              Choose the public handle people will see when you share files from
+              Ditto.
+            </T>
           </DialogDescription>
         </DialogHeader>
 
         <DittoHandleForm
           initialHandle={currentHandle()}
-          submitLabel="Claim handle"
+          submitLabel={t(msg("Claim handle"))}
           onSaved={handleSaved}
         />
       </DialogContent>

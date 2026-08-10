@@ -1,5 +1,6 @@
 import { AlertCircle, RefreshCw } from "lucide-solid"
 import { type Component, ErrorBoundary, type JSX } from "solid-js"
+import { T } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { Button } from "./ui/button"
 
@@ -26,7 +27,7 @@ const SidebarFallback: Component<{
     <div class="flex flex-col items-center justify-center h-full p-6 text-center gap-3">
       <AlertCircle class="h-10 w-10 text-muted-foreground/60" />
       <p class="text-sm text-muted-foreground">
-        Something went wrong loading this panel.
+        <T>Something went wrong loading this panel.</T>
       </p>
       <Button
         size="sm"
@@ -41,7 +42,7 @@ const SidebarFallback: Component<{
         class="gap-1.5"
       >
         <RefreshCw class="h-3.5 w-3.5" />
-        Retry
+        <T>Retry</T>
       </Button>
       {import.meta.env.DEV && (
         <details class="mt-2 text-left text-xs text-muted-foreground w-full">

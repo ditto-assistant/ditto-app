@@ -30,6 +30,7 @@ import {
 } from "@/api/agentJobs"
 import { useAuth } from "@/hooks/useAuth"
 import { useAgentJobArtifacts, useAgentJobEvents } from "@/hooks/useAgentJobs"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
   rightSidebarOpen,
@@ -71,11 +72,11 @@ function formatCost(millicents: number): string {
 // Friendly badge text for backend error codes. Unknown codes fall through to
 // the raw value so new server-side codes still render something sensible.
 const ERROR_CODE_LABELS: Record<string, string> = {
-  EXECUTION_START_FAILED: "Couldn't start",
-  EXECUTION_FAILED: "Execution failed",
-  RUNNER_DIED: "Runner stopped",
-  TIMEOUT: "Timed out",
-  DISPATCH_FAILED: "Never started",
+  EXECUTION_START_FAILED: msg("Couldn't start"),
+  EXECUTION_FAILED: msg("Execution failed"),
+  RUNNER_DIED: msg("Runner stopped"),
+  TIMEOUT: msg("Timed out"),
+  DISPATCH_FAILED: msg("Never started"),
 }
 
 function errorCodeLabel(code: string): string {
@@ -85,6 +86,7 @@ function errorCodeLabel(code: string): string {
 // Live countdown of the agent's remaining run time. The wall-clock timeout keeps
 // ticking even while paused, so this always counts down for a running job.
 function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
+  const t = useT()
   const [now, setNow] = createSignal(Date.now())
   const timer = setInterval(() => setNow(Date.now()), 1000)
   onCleanup(() => clearInterval(timer))
@@ -108,15 +110,18 @@ function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
           ? "bg-amber-400/15 text-amber-400"
           : "bg-muted text-muted-foreground"
       )}
-      title="Time remaining"
+      title={t(msg("Time remaining"))}
     >
       <Clock class="h-3 w-3" />
-      {label()} left
+      <T>
+        <Var>{label()}</Var> left
+      </T>
     </span>
   )
 }
 
 export function AgentJobDetail(props: AgentJobDetailProps) {
+  const t = useT()
   const { user } = useAuth()
   const [acting, setActing] = createSignal(false)
   const [paused, setPaused] = createSignal(false)
@@ -129,12 +134,12 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const taskTitle = () =>
     props.job.title?.trim() ||
     props.job.prompt.split("\n")[0].trim().slice(0, 60) ||
-    "Task"
+    t(msg("Task"))
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
   const isDocx = () => props.job.executionKind === "docx"
   const pipelineLabel = () =>
-    isDocx() ? "DOCX Studio" : harnessLabel(props.job.harness)
+    isDocx() ? t(msg("DOCX Studio")) : harnessLabel(props.job.harness)
   // Live controls (message/pause) need an actually-running agent.
   const isLive = () => props.job.status === "running"
   // The agent can only receive a steer/ask message once it has booted and
@@ -160,7 +165,9 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       else await resumeAgentJob(uid, props.job.id)
       setPaused(next)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to pause/resume")
+      toast.error(
+        err instanceof Error ? err.message : t(msg("Failed to pause/resume"))
+      )
     } finally {
       setActing(false)
     }
@@ -179,9 +186,15 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         askMode() ? "ask" : "steer"
       )
       setMessage("")
-      toast.success(askMode() ? "Question sent" : "Guidance sent to the agent")
+      toast.success(
+        askMode()
+          ? t(msg("Question sent"))
+          : t(msg("Guidance sent to the agent"))
+      )
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to send message")
+      toast.error(
+        err instanceof Error ? err.message : t(msg("Failed to send message"))
+      )
     } finally {
       setSending(false)
     }
@@ -256,7 +269,9 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       // Approve has an expected failure mode: the backend only claims from
       // awaiting_approval, so losing the race (chat card / another device)
       // errors. Surface it; the hook invalidated queries so the pane re-resolves.
-      toast.error(err instanceof Error ? err.message : "Failed to approve job")
+      toast.error(
+        err instanceof Error ? err.message : t(msg("Failed to approve job"))
+      )
     } finally {
       setActing(false)
     }
@@ -295,7 +310,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         <button
           type="button"
           onClick={props.onBack}
-          aria-label="Back to tasks"
+          aria-label={t(msg("Back to tasks"))}
           class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowLeft class="h-4 w-4" />
@@ -312,7 +327,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             />
             <Show when={!isDocx() && paused()}>
               <span class="rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-400">
-                Paused
+                <T>Paused</T>
               </span>
             </Show>
           </Show>
@@ -321,10 +336,17 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           <Show when={(props.job.attempt ?? 1) > 1}>
             <span
               class="flex items-center gap-1 rounded-md bg-blue-400/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-400"
-              title="This job was automatically retried after its runner failed to start."
+              title={t(
+                msg(
+                  "This job was automatically retried after its runner failed to start."
+                )
+              )}
             >
               <RefreshCw class="h-3 w-3" />
-              Attempt {props.job.attempt} of {props.job.maxAttempts}
+              <T>
+                Attempt <Var>{props.job.attempt}</Var> of{" "}
+                <Var>{props.job.maxAttempts}</Var>
+              </T>
             </span>
           </Show>
         </div>
@@ -343,7 +365,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               class="flex min-h-11 items-center gap-1.5 rounded-lg border border-green-400/30 bg-green-400/10 px-3 text-[11px] font-medium text-green-400 transition-colors hover:bg-green-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Check class="h-3.5 w-3.5" />
-              Approve &amp; run
+              <T>Approve &amp; run</T>
             </button>
           </Show>
           <Show when={props.canMutate && isLive() && !isDocx()}>
@@ -356,7 +378,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               <Show when={paused()} fallback={<Pause class="h-3.5 w-3.5" />}>
                 <Play class="h-3.5 w-3.5" />
               </Show>
-              {paused() ? "Resume" : "Pause"}
+              {paused() ? <T>Resume</T> : <T>Pause</T>}
             </button>
           </Show>
           <Show when={props.canMutate && (isRunning() || isAwaitingApproval())}>
@@ -367,7 +389,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               class="flex min-h-11 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <StopCircle class="h-3.5 w-3.5" />
-              {isAwaitingApproval() ? "Cancel" : "Stop"}
+              {isAwaitingApproval() ? <T>Cancel</T> : <T>Stop</T>}
             </button>
           </Show>
           <Show when={props.canMutate}>
@@ -378,7 +400,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               class="flex min-h-11 items-center gap-1.5 rounded-lg border border-red-400/30 bg-red-400/10 px-3 text-[11px] font-medium text-red-400 transition-colors hover:bg-red-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Trash2 class="h-3.5 w-3.5" />
-              Delete
+              <T>Delete</T>
             </button>
           </Show>
         </div>
@@ -390,11 +412,13 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         type="button"
         onClick={() => setShowTask(true)}
         class="flex min-h-11 items-center gap-2 self-start rounded-lg border border-border bg-muted/30 px-3 py-2 text-left text-[12px] transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        title="View full task"
+        title={t(msg("View full task"))}
       >
         <FileText class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         <Show when={isLive()}>
-          <span class="text-muted-foreground">Working on</span>
+          <span class="text-muted-foreground">
+            <T>Working on</T>
+          </span>
         </Show>
         <span class="font-medium text-foreground/90">{taskTitle()}</span>
         <ChevronRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -410,11 +434,13 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <FileText class="h-4 w-4" />
-          {docxArtifacts.isPending
-            ? "Finding document…"
-            : completedDocx()
-              ? "Open document"
-              : "Document unavailable"}
+          {docxArtifacts.isPending ? (
+            <T>Finding document…</T>
+          ) : completedDocx() ? (
+            <T>Open document</T>
+          ) : (
+            <T>Document unavailable</T>
+          )}
         </button>
       </Show>
       <Show when={props.job.status === "completed" && !isDocx()}>
@@ -450,7 +476,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/20"
         >
           <Briefcase class="h-4 w-4" />
-          View project in Files
+          <T>View project in Files</T>
         </button>
       </Show>
 
@@ -479,10 +505,10 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         <div class="rounded-xl border border-red-400/20 bg-red-400/5 p-4">
           <div class="flex items-center gap-2 text-[13px] font-medium text-red-400">
             <AlertTriangle class="h-4 w-4" />
-            Error
+            <T>Error</T>
             <Show when={props.job.errorCode}>
               <span class="rounded bg-red-400/10 px-1.5 py-0.5 text-[10px]">
-                {errorCodeLabel(props.job.errorCode!)}
+                {t(errorCodeLabel(props.job.errorCode!))}
               </span>
             </Show>
           </div>
@@ -500,33 +526,33 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           props.job.runtimeSeconds > 0
         }
       >
-        <CollapsibleSection title="Usage" defaultExpanded={false}>
+        <CollapsibleSection title={t(msg("Usage"))} defaultExpanded={false}>
           <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <StatCard
               icon={<Cpu class="h-3.5 w-3.5" />}
-              label="Model Calls"
+              label={t(msg("Model Calls"))}
               value={String(props.job.modelCalls)}
             />
             <StatCard
-              label="Input Tokens"
+              label={t(msg("Input Tokens"))}
               value={props.job.inputTokens.toLocaleString()}
             />
             <StatCard
-              label="Output Tokens"
+              label={t(msg("Output Tokens"))}
               value={props.job.outputTokens.toLocaleString()}
             />
             <StatCard
-              label="Total Tokens"
+              label={t(msg("Total Tokens"))}
               value={props.job.totalTokens.toLocaleString()}
             />
             <StatCard
               icon={<Coins class="h-3.5 w-3.5" />}
-              label="Est. Cost"
+              label={t(msg("Est. Cost"))}
               value={formatCost(props.job.estimatedCostMillicents)}
             />
             <StatCard
               icon={<Clock class="h-3.5 w-3.5" />}
-              label="Runtime"
+              label={t(msg("Runtime"))}
               value={formatRuntime(props.job.runtimeSeconds)}
             />
           </div>
@@ -548,14 +574,14 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               )}
               title={
                 askMode()
-                  ? "Ask — answered inline without changing the task"
-                  : "Steer — redirects the agent's work"
+                  ? t(msg("Ask — answered inline without changing the task"))
+                  : t(msg("Steer — redirects the agent's work"))
               }
             >
               <Show when={askMode()} fallback={<Compass class="h-4 w-4" />}>
                 <HelpCircle class="h-4 w-4" />
               </Show>
-              {askMode() ? "Ask" : "Steer"}
+              {askMode() ? <T>Ask</T> : <T>Steer</T>}
             </button>
             <input
               type="text"
@@ -567,10 +593,10 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               }}
               placeholder={
                 !agentReady()
-                  ? "Agent is starting up…"
+                  ? t(msg("Agent is starting up…"))
                   : askMode()
-                    ? "Ask the agent a question…"
-                    : "Message the agent to steer it…"
+                    ? t(msg("Ask the agent a question…"))
+                    : t(msg("Message the agent to steer it…"))
               }
               class="h-10 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
             />
@@ -579,7 +605,11 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               onClick={handleSend}
               disabled={!agentReady() || sending() || !message().trim()}
               class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
-              title={agentReady() ? "Send" : "Agent is still starting up"}
+              title={
+                agentReady()
+                  ? t(msg("Send"))
+                  : t(msg("Agent is still starting up"))
+              }
             >
               <Send class="h-4 w-4" />
             </button>
