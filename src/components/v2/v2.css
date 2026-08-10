@@ -6602,9 +6602,15 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
   color: var(--v2-text-muted, var(--muted-foreground));
 }
 
+/* The composer auto-grows with newlines (see useAutoResizeTextarea, which sets
+   an inline height up to 200px — the same ceiling main/prod uses). Nothing in
+   V2 may pin the textarea's `height`, because an `!important` height beats that
+   inline style and freezes the field at one line. Keep `min-height` for the
+   resting pill size and let height come from content. Controls align to the
+   bottom edge so the round Add/Send buttons stay put as the field grows. */
 .v2-product-shell .composer-form-body {
   display: grid !important;
-  align-items: center;
+  align-items: end;
   isolation: isolate;
   grid-template-columns: var(--v2-composer-control) minmax(0, 1fr) var(
       --v2-composer-control
@@ -6645,8 +6651,7 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
 .v2-product-shell .composer-message-box-row textarea {
   width: 100%;
   min-height: var(--v2-composer-control) !important;
-  height: var(--v2-composer-control) !important;
-  max-height: 132px !important;
+  max-height: 200px !important;
   border: 0 !important;
   border-radius: 0 !important;
   padding: 11px 2px !important;
@@ -7312,10 +7317,12 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     border-color: transparent;
   }
 
+  /* Half the resting control height rather than a pill radius: identical at one
+     line, and it keeps the corners honest once the field grows. */
   .v2-product-shell .composer-message-box-row textarea {
     min-height: var(--v2-composer-control) !important;
     border: 1px solid var(--v2-line) !important;
-    border-radius: 999px !important;
+    border-radius: calc(var(--v2-composer-control) / 2) !important;
     padding: 12px 15px 10px !important;
     background: var(--v2-surface) !important;
     line-height: 20px !important;
@@ -7459,10 +7466,10 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   .v2-product-shell .v2-mobile-command-region .composer-form-body {
     width: 100% !important;
-    height: 48px;
     min-height: 48px;
+    align-items: end;
     grid-template-columns: 48px minmax(0, 1fr) 48px;
-    grid-template-rows: 0 48px;
+    grid-template-rows: 0 auto;
     column-gap: 8px;
     row-gap: 0;
     border: 0;
@@ -7486,9 +7493,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   .v2-product-shell
     .v2-mobile-command-region
     .composer-form-body[data-v2-composer-layout="context"] {
-    height: 108px !important;
     min-height: 108px !important;
-    grid-template-rows: 52px 48px;
+    grid-template-rows: 52px auto;
     row-gap: 8px;
     transition-delay: 0ms;
   }
@@ -7563,11 +7569,10 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   .v2-product-shell .v2-mobile-command-region .composer-message-box-row {
     box-sizing: border-box;
-    height: 48px;
     min-height: 48px;
     overflow: hidden;
     border: 0;
-    border-radius: var(--v2-radius-pill);
+    border-radius: calc(var(--v2-composer-control) / 2);
     background: var(--v2-kitchen-surface);
     box-shadow: var(--v2-kitchen-shadow);
   }
@@ -7576,7 +7581,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     .v2-mobile-command-region
     .composer-message-box-row
     textarea {
-    height: 48px !important;
     min-height: 48px !important;
     padding: 12px 16px 10px !important;
     background: transparent !important;
@@ -7925,17 +7929,18 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     border-color: transparent;
   }
 
+  /* No fixed height and no `nowrap`: the field has to wrap and grow with
+     newlines exactly like main/prod. The radius is half the resting control
+     height, so it still reads as a pill at one line without ballooning once
+     the field is multi-line. */
   .v2-product-shell .composer-message-box-row textarea {
-    height: var(--v2-composer-control) !important;
     min-height: var(--v2-composer-control) !important;
     border: 1px solid var(--v2-line) !important;
-    border-radius: 999px !important;
+    border-radius: calc(var(--v2-composer-control) / 2) !important;
     padding: 12px 15px 10px !important;
     background: var(--v2-surface) !important;
     font-size: 12px !important;
     line-height: 20px !important;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
 
   .v2-product-shell .v2-composer-plus-slot button {
