@@ -76,4 +76,12 @@ describe("PreferencesTabContent", () => {
     await fireEvent.click(themes.getByRole("radio", { name: "Dark" }))
     expect(mocks.setAppearance).toHaveBeenLastCalledWith({ theme: "dark" })
   })
+
+  it("offers sepia and selects it", async () => {
+    render(() => <PreferencesTabContent />)
+
+    const themes = within(screen.getByRole("radiogroup", { name: "Theme" }))
+    await fireEvent.click(themes.getByRole("radio", { name: "Sepia" }))
+    expect(mocks.setAppearance).toHaveBeenLastCalledWith({ theme: "sepia" })
+  })
 })

@@ -66,7 +66,15 @@ const ChatFontSchema = z.object({
 // All fields optional so partial backend payloads validate cleanly.
 const AppearanceSchema = z.object({
   theme: z
-    .enum(["system", "light", "dark", "high-contrast", "midnight", "custom"])
+    .enum([
+      "system",
+      "light",
+      "dark",
+      "sepia",
+      "high-contrast",
+      "midnight",
+      "custom",
+    ])
     .catch("system")
     .optional(),
   accent: z.object({ hue: z.number() }).nullable().optional(),

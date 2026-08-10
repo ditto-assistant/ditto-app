@@ -141,6 +141,12 @@ const themeChoices: ThemeChoice[] = [
     ink: "#efeff0",
   },
   {
+    value: "sepia",
+    label: "Sepia",
+    surface: "#f0e6d2",
+    ink: "#43372a",
+  },
+  {
     value: "high-contrast",
     label: "Contrast",
     surface: "#ffffff",
