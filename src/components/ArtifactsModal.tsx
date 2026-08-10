@@ -289,6 +289,7 @@ import {
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
+  getArtifactKindLabel,
 } from "@/lib/artifactTypes"
 import {
   csvColumnCount,
@@ -901,23 +902,6 @@ const getArtifactIcon = (artifact: AgentArtifact) => {
   if (isDocxArtifact(artifact)) return FileText
   if (artifact.fileType === "markdown") return FileText
   return File
-}
-
-const getArtifactKindLabel = (artifact: AgentArtifact) => {
-  if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
-    return "Bookmark"
-  if (artifact.artifactType === "image_generation") return "Generated image"
-  if (isImageArtifact(artifact)) return "Image"
-  if (isPdfArtifact(artifact)) return "PDF"
-  if (isDocxArtifact(artifact)) return "Word document"
-  if (isAudioArtifact(artifact)) return "Audio"
-  if (isCsvArtifact(artifact)) return "CSV"
-  if (artifact.artifactType === "attachment") {
-    return artifact.fileType === "markdown"
-      ? "Markdown attachment"
-      : "Attachment"
-  }
-  return artifact.fileType === "markdown" ? "Markdown" : artifact.fileType
 }
 
 const truncateText = (value: string | undefined, maxLength = 180) => {

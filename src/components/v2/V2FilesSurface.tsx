@@ -124,41 +124,7 @@ export default function V2FilesSurface() {
                 onOpenMemories={() => surfaces.openMemories("subjects")}
               />
 
-              <section
-                class="v2-storage-files-tray"
-                aria-labelledby="v2-storage-file-heading"
-              >
-                <header class="v2-storage-file-heading">
-                  <div>
-                    <h2 id="v2-storage-file-heading">
-                      {directory.categoryLabel()}
-                    </h2>
-                    <small>
-                      {directory.categoryPending()
-                        ? "Loading"
-                        : `${
-                            directory.category() === "projects"
-                              ? directory.projects().length
-                              : directory.artifacts().length
-                          } ${
-                            directory.category() === "projects" &&
-                            directory.projects().length === 1
-                              ? "project"
-                              : directory.category() === "projects"
-                                ? "projects"
-                                : directory.artifacts().length === 1
-                                  ? "file"
-                                  : "files"
-                          }`}
-                    </small>
-                  </div>
-                  <div class="v2-storage-file-heading-actions">
-                    <V2FileFilterMenu />
-                    <span>{directory.sourceFilterLabel() || "All files"}</span>
-                  </div>
-                </header>
-                <V2FileDirectoryList variant="main" />
-              </section>
+              <V2SelectedFilesTray />
             </div>
           </Show>
         </Match>
@@ -180,6 +146,46 @@ export default function V2FilesSurface() {
           )}
         </Match>
       </Switch>
+    </section>
+  )
+}
+
+function V2SelectedFilesTray() {
+  const directory = useV2FilesDirectory()
+
+  return (
+    <section
+      class="v2-storage-files-tray"
+      aria-labelledby="v2-storage-file-heading"
+    >
+      <header class="v2-storage-file-heading">
+        <div>
+          <h2 id="v2-storage-file-heading">{directory.categoryLabel()}</h2>
+          <small>
+            {directory.categoryPending()
+              ? "Loading"
+              : `${
+                  directory.category() === "projects"
+                    ? directory.projects().length
+                    : directory.artifacts().length
+                } ${
+                  directory.category() === "projects" &&
+                  directory.projects().length === 1
+                    ? "project"
+                    : directory.category() === "projects"
+                      ? "projects"
+                      : directory.artifacts().length === 1
+                        ? "file"
+                        : "files"
+                }`}
+          </small>
+        </div>
+        <div class="v2-storage-file-heading-actions">
+          <V2FileFilterMenu />
+          <span>{directory.sourceFilterLabel() || "All files"}</span>
+        </div>
+      </header>
+      <V2FileDirectoryList variant="main" />
     </section>
   )
 }
@@ -232,6 +238,8 @@ function V2FilesDesktopLanding(props: {
         onOpenMemories={props.onOpenMemories}
       />
 
+      <V2SelectedFilesTray />
+
       <footer class="v2-storage-overview-status">
         <div class="v2-storage-overview-selection">
           <span aria-hidden="true">
@@ -258,14 +266,18 @@ function V2FilesDesktopLanding(props: {
             </small>
           </span>
         </div>
-        <div class="v2-storage-overview-connection">
-          <span aria-hidden="true" />
-          <span>
-            <strong>{props.storageStatus}</strong>
-            <small>DittoStorage connection</small>
-          </span>
-        </div>
-        <p>Choose a folder to browse its files.</p>
+        {/* Only rendered once a BYOK DittoStorage exists and has something
+            worth saying. An unconfigured provider stays silent. */}
+        <Show when={props.storageStatus}>
+          <div class="v2-storage-overview-connection">
+            <span aria-hidden="true" />
+            <span>
+              <strong>{props.storageStatus}</strong>
+              <small>DittoStorage</small>
+            </span>
+          </div>
+        </Show>
+        <p>Select a folder to change the files shown above.</p>
       </footer>
     </div>
   )

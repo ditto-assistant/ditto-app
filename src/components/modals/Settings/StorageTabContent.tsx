@@ -139,6 +139,8 @@ const BucketConnectionRow: Component<{
 }> = (props) => {
   const t = useT()
   const cardControlsDisabled = () => props.busy || props.editing
+  const reconnectRequired = () =>
+    props.bucket.credentialState === "reconnect_required"
 
   return (
     <div
@@ -178,6 +180,11 @@ const BucketConnectionRow: Component<{
                 <T>Default</T>
               </span>
             </Show>
+            <Show when={reconnectRequired()}>
+              <span class="inline-flex items-center rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive">
+                Reconnect required
+              </span>
+            </Show>
           </div>
           <div class="mt-2 space-y-1 text-xs text-muted-foreground">
             <div class="truncate">{props.bucket.endpoint}</div>
@@ -193,10 +200,11 @@ const BucketConnectionRow: Component<{
         <Switch
           checked={props.bucket.enabled}
           onChange={props.onToggle}
-          disabled={cardControlsDisabled()}
-          aria-label={t(msg("Enable {{bucket}}"), {
-            bucket: props.bucket.bucket,
-          })}
+          disabled={
+            cardControlsDisabled() ||
+            (reconnectRequired() && !props.bucket.enabled)
+          }
+          aria-label={`Enable ${props.bucket.bucket}`}
         />
       </div>
 
@@ -205,10 +213,8 @@ const BucketConnectionRow: Component<{
           <Switch
             checked={props.defaultSelected}
             onChange={props.onDefaultToggle}
-            disabled={cardControlsDisabled()}
-            aria-label={t(msg("Default for new files for {{bucket}}"), {
-              bucket: props.bucket.bucket,
-            })}
+            disabled={cardControlsDisabled() || reconnectRequired()}
+            aria-label={`Default for new files for ${props.bucket.bucket}`}
           />
           <span>
             <T>Default for new files</T>
@@ -222,7 +228,7 @@ const BucketConnectionRow: Component<{
           variant="outline"
           size="sm"
           onClick={props.onTest}
-          disabled={cardControlsDisabled()}
+          disabled={cardControlsDisabled() || reconnectRequired()}
         >
           <Show
             when={!props.testing}
@@ -240,7 +246,9 @@ const BucketConnectionRow: Component<{
           disabled={cardControlsDisabled()}
         >
           <Pencil class="h-4 w-4" />
-          <T>Edit</T>
+          <Show when={reconnectRequired()} fallback="Edit">
+            Reconnect
+          </Show>
         </Button>
         <Button
           type="button"
@@ -305,21 +313,26 @@ const StorageTabContent: Component = () => {
       storageBuckets().find((bucket) => bucket.id === editingBucketID()) ?? null
   )
   const isEditing = createMemo(() => !!editingBucket())
+  const editingRequiresReconnect = createMemo(
+    () => editingBucket()?.credentialState === "reconnect_required"
+  )
   const formOpen = createMemo(() => isAdding() || isEditing())
-  const accessKeyDescription = createMemo(() =>
-    isEditing()
-      ? t(msg("Leave both key fields blank to keep the stored token."))
+  const accessKeyDescription = createMemo(() => {
+    if (editingRequiresReconnect()) {
+      return "Required because the stored token was encrypted in a different environment."
+    }
+    return isEditing()
+      ? "Leave both key fields blank to keep the stored token."
       : ""
-  )
-  const secretKeyDescription = createMemo(() =>
-    isEditing()
-      ? t(
-          msg(
-            "Enter a new key pair only when rotating the token. Saving a new pair replaces the stored token."
-          )
-        )
-      : t(msg("The secret is encrypted by Ditto and never shown again."))
-  )
+  })
+  const secretKeyDescription = createMemo(() => {
+    if (editingRequiresReconnect()) {
+      return "Enter a new key pair. It will be encrypted for the current environment."
+    }
+    return isEditing()
+      ? "Enter a new key pair only when rotating the token. Saving a new pair replaces the stored token."
+      : "The secret is encrypted by Ditto and never shown again."
+  })
   const bucketDefaultSelected = (bucket: HippiusStorageBucket) => {
     const editing = editingBucket()
     if (!editing || !isDirty()) return bucket.default
@@ -423,6 +436,7 @@ const StorageTabContent: Component = () => {
   const draftCanSave = () => {
     if (!bucket().trim()) return false
     if (isEditing()) {
+      if (editingRequiresReconnect()) return draftHasCredentialPair()
       return !draftHasAnyCredentials() || draftHasCredentialPair()
     }
     return draftHasCredentialPair()
@@ -447,7 +461,11 @@ const StorageTabContent: Component = () => {
   const draftTestInput = (): HippiusStorageTestInput | undefined => {
     if (formOpen()) {
       const editing = editingBucket()
-      if (editing && !draftHasAnyCredentials()) {
+      if (
+        editing &&
+        editing.credentialState !== "reconnect_required" &&
+        !draftHasAnyCredentials()
+      ) {
         return { kind: "stored", id: editing.id }
       }
       return { kind: "draft", settings: draftInput() }
@@ -461,24 +479,26 @@ const StorageTabContent: Component = () => {
     if (!bucket().trim()) {
       errors.bucket = t(msg("Bucket is required"))
     }
-    if (isEditing() && draftHasAnyCredentials() && !draftHasCredentialPair()) {
+    if (
+      isEditing() &&
+      (editingRequiresReconnect() || draftHasAnyCredentials()) &&
+      !draftHasCredentialPair()
+    ) {
       if (!accessKeyID().trim()) {
-        errors.accessKeyID = t(
-          msg("Access key ID is required when rotating a token")
-        )
+        errors.accessKeyID = editingRequiresReconnect()
+          ? "Access key ID is required to reconnect"
+          : "Access key ID is required when rotating a token"
       }
       if (!secretAccessKey().trim()) {
-        errors.secretAccessKey = t(
-          msg("Secret access key is required when rotating a token")
-        )
+        errors.secretAccessKey = editingRequiresReconnect()
+          ? "Secret access key is required to reconnect"
+          : "Secret access key is required when rotating a token"
       }
       applyFieldErrors(
         errors,
-        t(
-          msg(
-            "Enter both access key ID and secret access key, or leave both blank"
-          )
-        )
+        editingRequiresReconnect()
+          ? "Enter both keys to reconnect this bucket"
+          : "Enter both access key ID and secret access key, or leave both blank"
       )
       return false
     }
@@ -507,7 +527,11 @@ const StorageTabContent: Component = () => {
     if (!bucket().trim()) {
       errors.bucket = t(msg("Bucket is required"))
     }
-    if (!isEditing() || draftHasAnyCredentials()) {
+    if (
+      !isEditing() ||
+      editingRequiresReconnect() ||
+      draftHasAnyCredentials()
+    ) {
       if (!accessKeyID().trim()) {
         errors.accessKeyID = t(msg("Access key ID is required for a test"))
       }
@@ -886,11 +910,13 @@ const StorageTabContent: Component = () => {
                       id="hippius-storage-form-title"
                       class="text-base font-semibold"
                     >
-                      <Show
-                        when={isEditing()}
-                        fallback={<T>Add Hippius S3 bucket</T>}
-                      >
-                        <T>Edit Hippius S3 bucket</T>
+                      <Show when={isEditing()} fallback="Add Hippius S3 bucket">
+                        <Show
+                          when={editingRequiresReconnect()}
+                          fallback="Edit Hippius S3 bucket"
+                        >
+                          Reconnect Hippius S3 bucket
+                        </Show>
                       </Show>
                     </h3>
                     <p class="mt-1 max-w-2xl text-sm text-muted-foreground">
@@ -943,6 +969,15 @@ const StorageTabContent: Component = () => {
                     </div>
                   }
                 >
+                  <Show when={editingRequiresReconnect()}>
+                    <div
+                      role="alert"
+                      class="mt-4 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+                    >
+                      Re-enter both keys to reconnect this bucket in the current
+                      environment.
+                    </div>
+                  </Show>
                   <div
                     class="grid gap-4 pt-4 sm:grid-cols-2"
                     role="region"
@@ -1114,7 +1149,7 @@ const StorageTabContent: Component = () => {
                         variant="outline"
                         size="sm"
                         onClick={handleTest}
-                        disabled={isBusy()}
+                        disabled={isBusy() || !canTest()}
                       >
                         <Show
                           when={!testMutation.isPending}
@@ -1137,7 +1172,11 @@ const StorageTabContent: Component = () => {
                           <T>Cancel Edit</T>
                         </Show>
                       </Button>
-                      <Button type="submit" size="sm" disabled={isBusy()}>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={isBusy() || !draftCanSave()}
+                      >
                         <Show
                           when={!saveMutation.isPending}
                           fallback={<Loader2 class="h-4 w-4 animate-spin" />}

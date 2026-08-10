@@ -321,7 +321,7 @@ function V2FilesSidebarContext(props: V2SidebarContextProps) {
           <small>
             {mainSurface() === "memories"
               ? "Memories and knowledge graphs"
-              : directory.storageStatus()}
+              : directory.storageStatus() || "Your documents and uploads"}
           </small>
         </span>
         <Show when={mainSurface() === "files"}>
