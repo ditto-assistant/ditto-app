@@ -8,17 +8,25 @@ import {
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useCompanies } from "@/hooks/useCompanies"
 
-export type WorkspaceMode = "life" | "work"
+/**
+ * Main memory is "personal"; everything else is a graph you own beyond main, or
+ * one an org/company/friend has given you access to. That is the whole model —
+ * there is no Life/Work axis, and a company graph is not a different kind of
+ * thing from a graph shared with you directly.
+ */
+export type WorkspaceScope = "personal" | "shared"
 
 export function workspaceLabel(graph: AccessibleKnowledgeGraph): string {
-  if (graph.isMain) return "Personal"
+  // Same vocabulary as the prod switcher, so the two shells name the same graph
+  // the same way.
+  if (graph.isMain) return "Main memory"
   return graph.name?.trim() || graph.alias
 }
 
-export function workspaceModeForGraph(
+export function workspaceScopeForGraph(
   graph: AccessibleKnowledgeGraph
-): WorkspaceMode {
-  return graph.companyID ? "work" : "life"
+): WorkspaceScope {
+  return graph.isMain ? "personal" : "shared"
 }
 
 /**
@@ -57,11 +65,8 @@ export function useWorkspaceDirectory() {
     )
   })
 
-  const lifeWorkspaces = createMemo(() =>
-    workspaces().filter((graph) => workspaceModeForGraph(graph) === "life")
-  )
-  const workWorkspaces = createMemo(() =>
-    workspaces().filter((graph) => workspaceModeForGraph(graph) === "work")
+  const sharedWorkspaces = createMemo(() =>
+    workspaces().filter((graph) => workspaceScopeForGraph(graph) === "shared")
   )
 
   const selectWorkspace = (graph: AccessibleKnowledgeGraph): void => {
@@ -72,9 +77,8 @@ export function useWorkspaceDirectory() {
     activeWorkspace,
     error: () => accessible.error ?? companies.error,
     isPending,
-    lifeWorkspaces,
     selectWorkspace,
+    sharedWorkspaces,
     workspaces,
-    workWorkspaces,
   }
 }
