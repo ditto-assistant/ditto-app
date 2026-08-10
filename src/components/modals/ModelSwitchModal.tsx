@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { msg, T, useT, Var } from "@/i18n"
 import { useAllServices } from "@/hooks/useAllServices"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -103,6 +104,7 @@ interface ModelSwitchModalProps {
  * - Pro/expensive flavors are styled red and trigger a cost warning.
  */
 export function ModelSwitchModal(props: ModelSwitchModalProps) {
+  const t = useT()
   const {
     promptModels,
     isLoadingPromptModels,
@@ -276,7 +278,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       )
       return [
         {
-          title: "Search Results",
+          title: t(msg("Search Results")),
           families: groupIntoFamiliesNewestFirst(matchingModels),
         },
       ].filter((section) => section.families.length > 0)
@@ -327,11 +329,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       if (families.length > 0) sections.push({ title, families })
     }
 
-    appendSection("In use", inUseModels)
-    appendSection("Favorites", favorites)
-    appendSection("Ditto Picks", dittoPicks)
+    appendSection(t(msg("In use")), inUseModels)
+    appendSection(t(msg("Favorites")), favorites)
+    appendSection(t(msg("Ditto Picks")), dittoPicks)
     appendSection(
-      "Latest Models",
+      t(msg("Latest Models")),
       models.filter((model) => !listedModelIds.has(model.name)),
       groupIntoFamiliesNewestFirst
     )
@@ -417,7 +419,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     triggerHaptic(VibrationPatterns.Success)
     const applied = fusion.toggleModel(fusionSlug(model))
     if (!applied) {
-      toast.error(`You can fuse up to ${MAX_FUSION_MODELS} models`)
+      toast.error(
+        t(msg("You can fuse up to {{max}} models"), { max: MAX_FUSION_MODELS })
+      )
     }
   }
 
@@ -434,33 +438,37 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     const outputCost = model.costPerMillionOutputTokens.toFixed(2)
 
     showConfirmationDialog({
-      title: "Expensive Model",
+      title: t(msg("Expensive Model")),
       content: (
         <div class="space-y-3">
           <div class="flex items-center gap-2 text-red-500">
             <CircleAlert class="w-5 h-5 shrink-0" />
             <span class="font-semibold">
-              {model.displayName} is extremely expensive
+              <T>
+                <Var>{model.displayName}</Var> is extremely expensive
+              </T>
             </span>
           </div>
           <div class="text-sm text-muted-foreground space-y-1">
             <div>
-              Input: <span class="font-mono">${inputCost}</span> / million
-              tokens
+              <T>Input:</T> <span class="font-mono">${inputCost}</span>{" "}
+              <T>/ million tokens</T>
             </div>
             <div>
-              Output: <span class="font-mono">${outputCost}</span> / million
-              tokens
+              <T>Output:</T> <span class="font-mono">${outputCost}</span>{" "}
+              <T>/ million tokens</T>
             </div>
           </div>
           <p class="text-sm text-muted-foreground">
-            Each message with this model will cost significantly more than
-            standard options.
+            <T>
+              Each message with this model will cost significantly more than
+              standard options.
+            </T>
           </p>
         </div>
       ),
-      confirmLabel: "Switch Anyway",
-      cancelLabel: "Cancel",
+      confirmLabel: t(msg("Switch Anyway")),
+      cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm,
     })
@@ -561,7 +569,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
           }
         >
           <DialogHeader class="gap-0 space-y-0 px-4 py-3 border-b sticky top-0 bg-background z-10">
-            <DialogTitle class="text-base font-semibold">Models</DialogTitle>
+            <DialogTitle class="text-base font-semibold">
+              <T>Models</T>
+            </DialogTitle>
           </DialogHeader>
           <div class="border-b bg-background px-3 py-2.5">
             <div class="relative">
@@ -573,7 +583,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   setKeyboardHighlightIndex(0)
                 }}
                 onKeyDown={handleSearchKeyDown}
-                placeholder="Search models"
+                placeholder={t(msg("Search models"))}
                 autocomplete="off"
                 autocapitalize="none"
                 inputmode="search"
@@ -588,7 +598,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             </div>
             <div
               class="mt-2 flex gap-1.5 overflow-x-auto pb-0.5"
-              aria-label="Filter models by provider"
+              aria-label={t(msg("Filter models by provider"))}
             >
               <For each={providerFilterOptions()}>
                 {(option) => (
@@ -636,7 +646,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             <Show when={isEagerLoadingModels() || isFetchingNextPromptModels()}>
               <div class="mt-2 flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
                 <Loader2 class="h-3 w-3 animate-spin" />
-                <span>Loading more models for search</span>
+                <span>
+                  <T>Loading more models for search</T>
+                </span>
               </div>
             </Show>
           </div>
@@ -664,7 +676,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   >
                     <CircleAlert class="h-6 w-6 text-muted-foreground" />
                     <p class="text-sm text-muted-foreground">
-                      Couldn't load models. Check your connection and try again.
+                      <T>
+                        Couldn't load models. Check your connection and try
+                        again.
+                      </T>
                     </p>
                     <Button
                       variant="outline"
@@ -672,7 +687,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                       onClick={() => refetchPromptModels()}
                     >
                       <RefreshCw class="h-3.5 w-3.5 mr-1.5" />
-                      Retry
+                      <T>Retry</T>
                     </Button>
                   </div>
                 }
@@ -686,11 +701,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                         fallback={
                           <span class="inline-flex items-center gap-2">
                             <Loader2 class="h-4 w-4 animate-spin" />
-                            Loading models...
+                            <T>Loading models...</T>
                           </span>
                         }
                       >
-                        No matching models.
+                        <T>No matching models.</T>
                       </Show>
                     </div>
                   }
@@ -783,14 +798,18 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                         aria-live="polite"
                       >
                         <Loader2 class="h-4 w-4 animate-spin" />
-                        <span>Loading more models</span>
+                        <span>
+                          <T>Loading more models</T>
+                        </span>
                       </div>
                     </Show>
                   </div>
                   <Show when={hasLockedModels()}>
                     <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-                      Add credits to unlock stronger non-OpenRouter models and
-                      variants.
+                      <T>
+                        Add credits to unlock stronger non-OpenRouter models and
+                        variants.
+                      </T>
                     </div>
                   </Show>
                 </Show>

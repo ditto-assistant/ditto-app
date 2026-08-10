@@ -68,6 +68,7 @@ import {
 import { isMainScope, scopeLabel } from "@/hooks/useAppGrants"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { msg, T, useT, Var } from "@/i18n"
 import { usageFor, useEntitlements } from "@/hooks/useEntitlements"
 import { atLimit, RESOURCE_APP, usageLabel } from "@/api/entitlements"
 import { getAPIBaseURL } from "@/lib/apiBase"
@@ -83,13 +84,29 @@ const ALLOWED_ICON_TYPES = ["image/png", "image/jpeg", "image/webp"]
 function statusBadge(status: string) {
   switch (status) {
     case "approved":
-      return <Badge variant="secondary">Approved and listed</Badge>
+      return (
+        <Badge variant="secondary">
+          <T>Approved and listed</T>
+        </Badge>
+      )
     case "rejected":
-      return <Badge variant="destructive">Rejected</Badge>
+      return (
+        <Badge variant="destructive">
+          <T>Rejected</T>
+        </Badge>
+      )
     case "pending":
-      return <Badge variant="secondary">In review</Badge>
+      return (
+        <Badge variant="secondary">
+          <T>In review</T>
+        </Badge>
+      )
     default:
-      return <Badge variant="outline">Not submitted</Badge>
+      return (
+        <Badge variant="outline">
+          <T>Not submitted</T>
+        </Badge>
+      )
   }
 }
 
@@ -115,6 +132,7 @@ const ScopeSelector: Component<{
   selected: Set<string>
   onChange: (next: Set<string>) => void
 }> = (props) => {
+  const t = useT()
   const [advancedOpen, setAdvancedOpen] = createSignal(false)
 
   const groupKeys = (action: "read" | "write") =>
@@ -195,13 +213,17 @@ const ScopeSelector: Component<{
       <div class="grid gap-2 sm:grid-cols-2">
         <GroupCard
           action="read"
-          title="Read access"
-          description="View provisioned users and their agent accounts"
+          title={t(msg("Read access"))}
+          description={t(
+            msg("View provisioned users and their agent accounts")
+          )}
         />
         <GroupCard
           action="write"
-          title="Write access"
-          description="Provision users and create / link agent accounts"
+          title={t(msg("Write access"))}
+          description={t(
+            msg("Provision users and create / link agent accounts")
+          )}
         />
       </div>
 
@@ -218,7 +240,7 @@ const ScopeSelector: Component<{
               advancedOpen() && "rotate-180"
             )}
           />
-          Advanced: individual scopes
+          <T>Advanced: individual scopes</T>
         </button>
         <Show when={advancedOpen()}>
           <div class="mt-2 flex flex-wrap gap-2">
@@ -257,34 +279,35 @@ const ScopeSelector: Component<{
 const NewKeyBanner: Component<{ apiKey: string; onDismiss: () => void }> = (
   props
 ) => {
+  const t = useT()
   const [copied, setCopied] = createSignal(false)
   const handleCopy = async () => {
     if (await copyTextToClipboard(props.apiKey)) {
       setCopied(true)
-      toast.success("Key copied to clipboard")
+      toast.success(t(msg("Key copied to clipboard")))
       setTimeout(() => setCopied(false), 2000)
     } else {
-      toast.error("Failed to copy")
+      toast.error(t(msg("Failed to copy")))
     }
   }
   return (
     <div class="space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-4">
       <div class="flex items-center justify-between">
         <span class="text-sm font-medium text-primary">
-          New admin key created
+          <T>New admin key created</T>
         </span>
         <Button
           variant="ghost"
           size="sm"
           class="h-6 w-6 p-0"
           onClick={props.onDismiss}
-          aria-label="Dismiss"
+          aria-label={t(msg("Dismiss"))}
         >
           <X class="h-4 w-4" />
         </Button>
       </div>
       <p class="text-xs text-muted-foreground">
-        Copy this key now. You won't be able to see it again.
+        <T>Copy this key now. You won't be able to see it again.</T>
       </p>
       <div class="flex items-center gap-2">
         <code class="flex-1 select-all break-all rounded bg-muted px-3 py-2 font-mono text-xs">
@@ -294,7 +317,7 @@ const NewKeyBanner: Component<{ apiKey: string; onDismiss: () => void }> = (
           variant="outline"
           size="sm"
           onClick={handleCopy}
-          aria-label="Copy key"
+          aria-label={t(msg("Copy key"))}
         >
           <Show when={copied()} fallback={<ClipboardCopy class="h-4 w-4" />}>
             <Check class="h-4 w-4 text-green-500" />
@@ -317,6 +340,7 @@ const KeyRow: Component<{
   onSave: (name: string, scopes: string[]) => void
   onRevoke: () => void
 }> = (props) => {
+  const t = useT()
   const [name, setName] = createSignal(props.apiKey.name)
   const [scopes, setScopes] = createSignal<Set<string>>(new Set())
 
@@ -338,14 +362,18 @@ const KeyRow: Component<{
               {adminKeyDisplayName(props.apiKey.name)}
             </span>
             <Show when={props.apiKey.revoked}>
-              <Badge variant="destructive">revoked</Badge>
+              <Badge variant="destructive">
+                <T>revoked</T>
+              </Badge>
             </Show>
           </div>
           <p class="mt-0.5 text-xs text-muted-foreground">
-            Created {props.apiKey.createdAt.toLocaleDateString()}
+            <T>
+              Created <Var>{props.apiKey.createdAt.toLocaleDateString()}</Var>
+            </T>
             <Show when={props.apiKey.lastUsedAt}>
-              {" · last used "}
-              {props.apiKey.lastUsedAt?.toLocaleDateString()}
+              {" · "}
+              <T>last used</T> {props.apiKey.lastUsedAt?.toLocaleDateString()}
             </Show>
           </p>
           <Show when={!props.editing}>
@@ -353,13 +381,15 @@ const KeyRow: Component<{
               <Show
                 when={props.apiKey.scopes.length > 0}
                 fallback={
-                  <span class="text-xs text-muted-foreground">no scopes</span>
+                  <span class="text-xs text-muted-foreground">
+                    <T>no scopes</T>
+                  </span>
                 }
               >
                 <For each={props.apiKey.scopes}>
                   {(s) => (
                     <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                      {s === SUPERSCOPE ? "full access (*)" : s}
+                      {s === SUPERSCOPE ? <T>full access (*)</T> : s}
                     </span>
                   )}
                 </For>
@@ -373,7 +403,7 @@ const KeyRow: Component<{
               variant="ghost"
               size="sm"
               onClick={startEdit}
-              aria-label="Edit key"
+              aria-label={t(msg("Edit key"))}
             >
               <Pencil class="h-4 w-4" />
             </Button>
@@ -383,7 +413,7 @@ const KeyRow: Component<{
               class="text-destructive"
               disabled={props.revoking}
               onClick={props.onRevoke}
-              aria-label="Revoke key"
+              aria-label={t(msg("Revoke key"))}
             >
               <Trash2 class="h-4 w-4" />
             </Button>
@@ -394,7 +424,9 @@ const KeyRow: Component<{
       <Show when={props.editing}>
         <div class="mt-4 space-y-3 border-t border-border/60 pt-4">
           <div class="space-y-2">
-            <Label for={`edit-name-${props.apiKey.id}`}>Name</Label>
+            <Label for={`edit-name-${props.apiKey.id}`}>
+              <T>Name</T>
+            </Label>
             <Input
               id={`edit-name-${props.apiKey.id}`}
               value={name()}
@@ -402,7 +434,9 @@ const KeyRow: Component<{
             />
           </div>
           <div class="space-y-2">
-            <Label>Scopes</Label>
+            <Label>
+              <T>Scopes</T>
+            </Label>
             <ScopeSelector
               catalog={props.catalog}
               selected={scopes()}
@@ -415,10 +449,10 @@ const KeyRow: Component<{
               disabled={props.saving || !name().trim() || scopes().size === 0}
               onClick={() => props.onSave(name().trim(), Array.from(scopes()))}
             >
-              {props.saving ? "Saving…" : "Save"}
+              {props.saving ? <T>Saving…</T> : <T>Save</T>}
             </Button>
             <Button size="sm" variant="ghost" onClick={props.onCancel}>
-              Cancel
+              <T>Cancel</T>
             </Button>
           </div>
         </div>
@@ -430,6 +464,7 @@ const KeyRow: Component<{
 // ===== keys management =====
 
 const AdminKeysManager: Component<{ appId: string }> = (props) => {
+  const t = useT()
   const scopeCatalog = useAdminScopeCatalog()
   const keysQuery = useAdminKeysList(() => props.appId)
   const createKey = useCreateAdminKey()
@@ -439,16 +474,18 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
 
   const confirmRevoke = (key: AdminKey) => {
     showConfirmationDialog({
-      title: "Revoke this key?",
+      title: t(msg("Revoke this key?")),
       content: (
         <span>
-          <span class="font-medium">{adminKeyDisplayName(key.name)}</span> will
-          stop working immediately for any integration using it. This can't be
-          undone.
+          <span class="font-medium">{adminKeyDisplayName(key.name)}</span>{" "}
+          <T>
+            will stop working immediately for any integration using it. This
+            can't be undone.
+          </T>
         </span>
       ),
-      confirmLabel: "Revoke key",
-      cancelLabel: "Cancel",
+      confirmLabel: t(msg("Revoke key")),
+      cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm: () =>
         revokeKey.mutate({ appId: props.appId, id: key.id, name: key.name }),
@@ -487,7 +524,7 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
     setCreatedKey(res.key)
     setNewName("")
     setNewScopes(new Set<string>())
-    toast.success("Admin key created")
+    toast.success(t(msg("Admin key created")))
   }
 
   const submitEdit = async (id: number, name: string, scopes: string[]) => {
@@ -500,11 +537,13 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
       <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h3 class="flex items-center gap-2 text-sm font-medium">
-            <KeyRound class="h-4 w-4" /> API keys
+            <KeyRound class="h-4 w-4" /> <T>API keys</T>
           </h3>
           <p class="mt-1 max-w-prose text-sm text-muted-foreground">
-            Create and manage keys for the Ditto Admin API. Each key carries
-            only the access you grant.
+            <T>
+              Create and manage keys for the Ditto Admin API. Each key carries
+              only the access you grant.
+            </T>
           </p>
         </div>
         <Button
@@ -516,7 +555,7 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
           size="sm"
           class="self-start"
         >
-          API docs
+          <T>API docs</T>
           <ExternalLink class="ml-1.5 h-3.5 w-3.5" />
         </Button>
       </div>
@@ -529,35 +568,46 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
 
       {/* Create */}
       <div class="space-y-4 rounded-lg border border-border/60 p-4">
-        <h3 class="text-sm font-medium">Create a new key</h3>
+        <h3 class="text-sm font-medium">
+          <T>Create a new key</T>
+        </h3>
         <div class="space-y-2">
-          <Label for="admin-key-name">Name</Label>
+          <Label for="admin-key-name">
+            <T>Name</T>
+          </Label>
           <Input
             id="admin-key-name"
-            placeholder="e.g. Katana production"
+            placeholder={t(msg("e.g. Katana production"))}
             value={newName()}
             onInput={(e) => setNewName(e.currentTarget.value)}
           />
         </div>
         <div class="space-y-2">
-          <Label>Access</Label>
+          <Label>
+            <T>Access</T>
+          </Label>
           <Switch>
             <Match when={scopeCatalog.isError && catalog().length === 0}>
               <div class="space-y-2">
                 <p class="text-xs text-destructive">
-                  Failed to load scopes. Keys can't be created until they load.
+                  <T>
+                    Failed to load scopes. Keys can't be created until they
+                    load.
+                  </T>
                 </p>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => scopeCatalog.refetch()}
                 >
-                  Retry
+                  <T>Retry</T>
                 </Button>
               </div>
             </Match>
             <Match when={scopeCatalog.isPending}>
-              <p class="text-xs text-muted-foreground">Loading scopes…</p>
+              <p class="text-xs text-muted-foreground">
+                <T>Loading scopes…</T>
+              </p>
             </Match>
             <Match when={catalog().length > 0}>
               <ScopeSelector
@@ -573,26 +623,32 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
           disabled={!canCreate() || createKey.isPending}
         >
           <Plus class="mr-1.5 h-4 w-4" />
-          {createKey.isPending ? "Creating…" : "Create key"}
+          {createKey.isPending ? <T>Creating…</T> : <T>Create key</T>}
         </Button>
       </div>
 
       {/* Existing keys */}
       <div class="space-y-3">
-        <h3 class="text-sm font-medium">Your keys</h3>
+        <h3 class="text-sm font-medium">
+          <T>Your keys</T>
+        </h3>
         <Switch>
           <Match when={keysQuery.isError && keys().length === 0}>
             <ErrorState
-              title="Couldn't load keys"
-              message="Something went wrong loading your API keys."
+              title={t(msg("Couldn't load keys"))}
+              message={t(msg("Something went wrong loading your API keys."))}
               onRetry={() => keysQuery.refetch()}
             />
           </Match>
           <Match when={keysQuery.isLoading || keysQuery.isPending}>
-            <p class="text-sm text-muted-foreground">Loading keys…</p>
+            <p class="text-sm text-muted-foreground">
+              <T>Loading keys…</T>
+            </p>
           </Match>
           <Match when={keys().length === 0}>
-            <p class="text-sm text-muted-foreground">No keys yet.</p>
+            <p class="text-sm text-muted-foreground">
+              <T>No keys yet.</T>
+            </p>
           </Match>
           <Match when={keys().length > 0}>
             <div class="space-y-3">
@@ -752,6 +808,7 @@ function usePublishRequestStrict(appId: Accessor<string>) {
 // pre-requested scopes are advisory chips shown to the user at accept time (main
 // KG is never pre-checked); they freeze after the first redemption.
 export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
+  const t = useT()
   const linkQuery = useTryoutLinkStrict(() => props.appId)
   const putLink = usePutTryoutLink()
   const [copied, setCopied] = createSignal(false)
@@ -812,10 +869,10 @@ export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
     if (!url) return
     if (await copyTextToClipboard(url)) {
       setCopied(true)
-      toast.success("Tryout link copied")
+      toast.success(t(msg("Tryout link copied")))
       setTimeout(() => setCopied(false), 2000)
     } else {
-      toast.error("Failed to copy")
+      toast.error(t(msg("Failed to copy")))
     }
   }
 
@@ -823,11 +880,15 @@ export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
     <section class="space-y-3 border-t border-border pt-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h4 class="text-sm font-medium">Tryout link</h4>
+          <h4 class="text-sm font-medium">
+            <T>Tryout link</T>
+          </h4>
           <p class="text-xs text-muted-foreground">
-            Share one link so anyone can try your app before it's public.
-            Accepting provisions an isolated memory for the app. Your link's
-            pre-requested permissions are shown for the user to approve.
+            <T>
+              Share one link so anyone can try your app before it's public.
+              Accepting provisions an isolated memory for the app. Your link's
+              pre-requested permissions are shown for the user to approve.
+            </T>
           </p>
         </div>
         <Button
@@ -836,7 +897,13 @@ export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
           disabled={putLink.isPending || !settled()}
           onClick={onToggle}
         >
-          {enabled() ? "Disable" : exists() ? "Enable" : "Create link"}
+          {enabled() ? (
+            <T>Disable</T>
+          ) : exists() ? (
+            <T>Enable</T>
+          ) : (
+            <T>Create link</T>
+          )}
         </Button>
       </div>
 
@@ -848,20 +915,26 @@ export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
         <Match when={linkQuery.isError && !link()}>
           <ErrorState
             class="p-4"
-            title="Couldn't load tryout link"
-            message="Something went wrong loading this app's tryout link."
+            title={t(msg("Couldn't load tryout link"))}
+            message={t(
+              msg("Something went wrong loading this app's tryout link.")
+            )}
             onRetry={() => linkQuery.refetch()}
           />
         </Match>
         <Match when={linkQuery.isPending}>
-          <p class="text-xs text-muted-foreground">Loading tryout link…</p>
+          <p class="text-xs text-muted-foreground">
+            <T>Loading tryout link…</T>
+          </p>
         </Match>
         <Match when={settled() || link()}>
           <Show
             when={exists()}
             fallback={
               <p class="text-xs text-muted-foreground">
-                No tryout link yet — create one to start inviting testers.
+                <T>
+                  No tryout link yet — create one to start inviting testers.
+                </T>
               </p>
             }
           >
@@ -869,7 +942,9 @@ export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
               when={enabled()}
               fallback={
                 <p class="text-xs text-muted-foreground">
-                  This link is disabled. Re-enable it to let users redeem it.
+                  <T>
+                    This link is disabled. Re-enable it to let users redeem it.
+                  </T>
                 </p>
               }
             >
@@ -881,7 +956,7 @@ export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
                   variant="outline"
                   size="sm"
                   onClick={onCopy}
-                  aria-label="Copy tryout link"
+                  aria-label={t(msg("Copy tryout link"))}
                 >
                   <Show
                     when={copied()}
@@ -895,8 +970,10 @@ export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
                   size="sm"
                   disabled={putLink.isPending || !settled()}
                   onClick={onRotate}
-                  aria-label="Rotate tryout link"
-                  title="Rotate to mint a new link and invalidate the old one"
+                  aria-label={t(msg("Rotate tryout link"))}
+                  title={t(
+                    msg("Rotate to mint a new link and invalidate the old one")
+                  )}
                 >
                   <RefreshCw class="h-4 w-4" />
                 </Button>
@@ -907,24 +984,28 @@ export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
             apps are unlimited. The live count isn't exposed to the dev API yet,
             so this is informational guidance. */}
             <p class="text-xs text-muted-foreground">
-              Free tryouts are capped at 100 users while your app is unapproved.
-              Approved apps are unlimited.
+              <T>
+                Free tryouts are capped at 100 users while your app is
+                unapproved. Approved apps are unlimited.
+              </T>
             </p>
 
             <div class="space-y-1.5">
               <p class="text-xs font-medium">
-                Pre-requested permissions
+                <T>Pre-requested permissions</T>
                 <Show when={scopesLocked()}>
                   <span class="ml-1.5 font-normal text-muted-foreground">
-                    (locked after first redemption)
+                    <T>(locked after first redemption)</T>
                   </span>
                 </Show>
               </p>
               <p class="text-xs text-muted-foreground">
-                Your app always gets its own isolated app memory. Anything below
-                is shown to users at accept time; they choose which to approve.
-                Main-memory permissions are sensitive and never granted unless
-                the user opts in.
+                <T>
+                  Your app always gets its own isolated app memory. Anything
+                  below is shown to users at accept time; they choose which to
+                  approve. Main-memory permissions are sensitive and never
+                  granted unless the user opts in.
+                </T>
               </p>
 
               {/* Always-on: the app's own sandbox KG. Informational, not toggleable. */}
@@ -933,12 +1014,14 @@ export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
                   {(scope) => (
                     <span
                       class="flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground"
-                      title="Always granted — your app's own isolated memory"
+                      title={t(
+                        msg("Always granted — your app's own isolated memory")
+                      )}
                     >
                       <Check class="h-3.5 w-3.5 text-muted-foreground" />
                       {scopeLabel(scope)}
                       <span class="text-[10px] uppercase tracking-wide opacity-70">
-                        always
+                        <T>always</T>
                       </span>
                     </span>
                   )}
@@ -969,7 +1052,7 @@ export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
                         )}
                         title={
                           sensitive
-                            ? "Sensitive: main-memory access"
+                            ? t(msg("Sensitive: main-memory access"))
                             : undefined
                         }
                       >
@@ -1002,6 +1085,7 @@ export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
 export const PublishSection: Component<{ appId: string; appName: string }> = (
   props
 ) => {
+  const t = useT()
   const req = usePublishRequestStrict(() => props.appId)
   const submit = useSubmitPublishRequest()
   const uploadIcon = useUploadAppIcon()
@@ -1043,11 +1127,11 @@ export const PublishSection: Component<{ appId: string; appName: string }> = (
     input.value = ""
     if (!file) return
     if (!ALLOWED_ICON_TYPES.includes(file.type)) {
-      toast.error("Icon must be PNG, JPEG, or WebP")
+      toast.error(t(msg("Icon must be PNG, JPEG, or WebP")))
       return
     }
     if (file.size > MAX_ICON_BYTES) {
-      toast.error("Icon must be 512 KB or smaller")
+      toast.error(t(msg("Icon must be 512 KB or smaller")))
       return
     }
     const dataBase64 = await fileToBase64(file)
@@ -1077,10 +1161,14 @@ export const PublishSection: Component<{ appId: string; appName: string }> = (
     <section class="space-y-4">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <h3 class="text-sm font-semibold">Publish your app</h3>
+          <h3 class="text-sm font-semibold">
+            <T>Publish your app</T>
+          </h3>
           <p class="text-xs text-muted-foreground">
-            Submit your app for review to list it publicly. Until approved you
-            can still share it directly with the tryout link below.
+            <T>
+              Submit your app for review to list it publicly. Until approved you
+              can still share it directly with the tryout link below.
+            </T>
           </p>
         </div>
         <Show when={current()}>{statusBadge(current()?.status ?? "none")}</Show>
@@ -1094,25 +1182,31 @@ export const PublishSection: Component<{ appId: string; appName: string }> = (
         <Match when={req.isError && !current()}>
           <ErrorState
             class="p-4"
-            title="Couldn't load listing"
-            message="Something went wrong loading this app's publish status."
+            title={t(msg("Couldn't load listing"))}
+            message={t(
+              msg("Something went wrong loading this app's publish status.")
+            )}
             onRetry={() => req.refetch()}
           />
         </Match>
         <Match when={req.isPending}>
-          <p class="text-xs text-muted-foreground">Loading listing…</p>
+          <p class="text-xs text-muted-foreground">
+            <T>Loading listing…</T>
+          </p>
         </Match>
         <Match when={settled() || current()}>
           <Show
             when={current()?.status === "rejected" && current()?.reviewNotes}
           >
             <p class="rounded-md bg-destructive/10 p-2 text-xs text-destructive">
-              Reviewer notes: {current()?.reviewNotes}
+              <T>
+                Reviewer notes: <Var>{current()?.reviewNotes}</Var>
+              </T>
             </p>
           </Show>
 
           <div class="flex items-start gap-3">
-            <AppIcon url={iconURL()} alt="app icon" />
+            <AppIcon url={iconURL()} alt={t(msg("app icon"))} />
             <div class="space-y-1">
               <input
                 ref={(el) => (fileInput = el)}
@@ -1128,27 +1222,31 @@ export const PublishSection: Component<{ appId: string; appName: string }> = (
                 onClick={() => fileInput?.click()}
               >
                 <Upload class="mr-1.5 h-4 w-4" />
-                {uploadIcon.isPending ? "Uploading…" : "Upload icon"}
+                {uploadIcon.isPending ? <T>Uploading…</T> : <T>Upload icon</T>}
               </Button>
               <p class="text-xs text-muted-foreground">
-                PNG/JPEG/WebP, ≤512 KB.
+                <T>PNG/JPEG/WebP, ≤512 KB.</T>
               </p>
             </div>
           </div>
 
           <div class="space-y-2">
             <p class="text-xs text-muted-foreground">
-              Listed publicly as{" "}
-              <span class="font-medium">{props.appName}</span>. Rename the app
-              above to change it.
+              <T>
+                Listed publicly as{" "}
+                <Var>
+                  <span class="font-medium">{props.appName}</span>
+                </Var>
+                . Rename the app above to change it.
+              </T>
             </p>
             <Input
-              placeholder="Tagline (one line)"
+              placeholder={t(msg("Tagline (one line)"))}
               value={tagline()}
               onInput={(e) => setTagline(e.currentTarget.value)}
             />
             <Textarea
-              placeholder="Description"
+              placeholder={t(msg("Description"))}
               value={description()}
               onInput={(e) => setDescription(e.currentTarget.value)}
             />
@@ -1156,9 +1254,11 @@ export const PublishSection: Component<{ appId: string; appName: string }> = (
               disabled={submit.isPending || !settled()}
               onClick={onSubmit}
             >
-              {current()?.status === "none"
-                ? "Submit for review"
-                : "Re-submit for review"}
+              {current()?.status === "none" ? (
+                <T>Submit for review</T>
+              ) : (
+                <T>Re-submit for review</T>
+              )}
             </Button>
           </div>
         </Match>
@@ -1171,6 +1271,7 @@ export const PublishSection: Component<{ appId: string; appName: string }> = (
 
 // ===== my apps: list + create + per-app expand into publish + keys =====
 const MyAppsSection: Component<{ companyId: string }> = (props) => {
+  const t = useT()
   const apps = useApps(() => props.companyId)
   const createApp = useCreateApp()
   const updateApp = useUpdateApp()
@@ -1208,19 +1309,26 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
 
   const confirmDelete = (app: AppResponse) => {
     showConfirmationDialog({
-      title: `Delete ${app.name || app.appID}?`,
+      title: t(msg("Delete {{name}}?"), { name: app.name || app.appID }),
       content: (
         <span>
-          This permanently deletes <span class="font-mono">{app.appID}</span>,
-          its API keys, store listing, and tester invites. It cannot be undone.
+          <T>This permanently deletes</T>{" "}
+          <span class="font-mono">{app.appID}</span>
+          <T>
+            , its API keys, store listing, and tester invites. It cannot be
+            undone.
+          </T>
           <br />
           <br />
-          Your users keep their app memory: the workspaces this app created stay
-          in each user's Ditto account. You can't delete user memories this way.
+          <T>
+            Your users keep their app memory: the workspaces this app created
+            stay in each user's Ditto account. You can't delete user memories
+            this way.
+          </T>
         </span>
       ),
-      confirmLabel: "Delete app",
-      cancelLabel: "Cancel",
+      confirmLabel: t(msg("Delete app")),
+      cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm: () => {
         deleteApp.mutate(app.appID)
@@ -1232,15 +1340,19 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
   return (
     <section class="space-y-4">
       <div>
-        <h3 class="text-sm font-semibold">My apps</h3>
+        <h3 class="text-sm font-semibold">
+          <T>My apps</T>
+        </h3>
         <p class="text-xs text-muted-foreground">
-          Each app has its own API keys, publish request, and tester invites.
+          <T>
+            Each app has its own API keys, publish request, and tester invites.
+          </T>
         </p>
       </div>
 
       <div class="flex gap-2">
         <Input
-          placeholder="New app name"
+          placeholder={t(msg("New app name"))}
           value={newAppName()}
           onInput={(e) => setNewAppName(e.currentTarget.value)}
           disabled={createApp.isPending || appsAtLimit()}
@@ -1252,32 +1364,39 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
           onClick={onCreateApp}
           title={
             appsAtLimit()
-              ? "You've reached your app limit for this plan"
+              ? t(msg("You've reached your app limit for this plan"))
               : undefined
           }
         >
           <Plus class="mr-1.5 h-4 w-4" />
-          {createApp.isPending ? "Creating…" : "Create app"}
+          {createApp.isPending ? <T>Creating…</T> : <T>Create app</T>}
         </Button>
       </div>
       <Show when={appUsageLabel()}>
         <p class="text-xs text-muted-foreground">
-          {appUsageLabel()} apps used
-          <Show when={appsAtLimit()}>. Upgrade your plan to create more.</Show>
+          <T>
+            <Var>{appUsageLabel()}</Var> apps used
+          </T>
+          <Show when={appsAtLimit()}>
+            <T>. Upgrade your plan to create more.</T>
+          </Show>
         </p>
       </Show>
 
       <Switch
         fallback={
           <p class="text-sm text-muted-foreground">
-            Create your first app to publish, invite testers, and mint API keys.
+            <T>
+              Create your first app to publish, invite testers, and mint API
+              keys.
+            </T>
           </p>
         }
       >
         <Match when={apps.isError && list().length === 0}>
           <ErrorState
-            title="Couldn't load apps"
-            message="Something went wrong loading your apps."
+            title={t(msg("Couldn't load apps"))}
+            message={t(msg("Something went wrong loading your apps."))}
             onRetry={() => apps.refetch()}
           />
         </Match>
@@ -1301,11 +1420,11 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
                         <span class="font-medium">{app.name || app.appID}</span>
                         <Show when={app.archived}>
                           <Badge variant="outline" class="text-amber-500">
-                            Archived
+                            <T>Archived</T>
                           </Badge>
                         </Show>
                         <Badge variant={app.enabled ? "secondary" : "outline"}>
-                          {app.enabled ? "Enabled" : "Disabled"}
+                          {app.enabled ? <T>Enabled</T> : <T>Disabled</T>}
                         </Badge>
                       </span>
                       <ChevronDown
@@ -1327,7 +1446,7 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
                           public store-listing name too). */}
                         <div class="space-y-1">
                           <label class="text-xs font-medium text-muted-foreground">
-                            App name
+                            <T>App name</T>
                           </label>
                           <div class="flex gap-2">
                             <Input
@@ -1351,7 +1470,7 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
                                 })
                               }
                             >
-                              Rename
+                              <T>Rename</T>
                             </Button>
                           </div>
                         </div>
@@ -1377,7 +1496,11 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
                               }
                             >
                               <Archive class="mr-1.5 h-4 w-4" />
-                              {app.archived ? "Unarchive" : "Archive app"}
+                              {app.archived ? (
+                                <T>Unarchive</T>
+                              ) : (
+                                <T>Archive app</T>
+                              )}
                             </Button>
                             <Button
                               variant="ghost"
@@ -1387,15 +1510,17 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
                               onClick={() => confirmDelete(app)}
                             >
                               <Trash2 class="mr-1.5 h-4 w-4" />
-                              Delete app
+                              <T>Delete app</T>
                             </Button>
                           </div>
                           <p class="text-xs text-muted-foreground">
-                            Archiving delists the app from the public store and
-                            flags it as no longer maintained, but its keys keep
-                            working for existing users. Deleting removes the app
-                            permanently — your users keep their app memory
-                            either way.
+                            <T>
+                              Archiving delists the app from the public store
+                              and flags it as no longer maintained, but its keys
+                              keep working for existing users. Deleting removes
+                              the app permanently — your users keep their app
+                              memory either way.
+                            </T>
                           </p>
                         </div>
                       </div>
@@ -1412,6 +1537,7 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
 }
 
 const AdminTabContent: Component = () => {
+  const t = useT()
   const companies = useCompanies()
   const [searchParams, setSearchParams] = useSearchParams()
 
@@ -1448,15 +1574,19 @@ const AdminTabContent: Component = () => {
   return (
     <Show
       when={!companies.isLoading && !companies.isPending}
-      fallback={<div class="p-6 text-sm text-muted-foreground">Loading…</div>}
+      fallback={
+        <div class="p-6 text-sm text-muted-foreground">
+          <T>Loading…</T>
+        </div>
+      }
     >
       <div class="mx-auto max-w-3xl space-y-6 p-1">
         <div>
           <h2 class="flex items-center gap-2 text-lg font-semibold">
-            <KeyRound class="h-5 w-5" /> Ditto Admin
+            <KeyRound class="h-5 w-5" /> <T>Ditto Admin</T>
           </h2>
           <p class="mt-1 max-w-prose text-sm text-muted-foreground">
-            Provision and manage Ditto user accounts programmatically.
+            <T>Provision and manage Ditto user accounts programmatically.</T>
           </p>
         </div>
 
@@ -1465,15 +1595,19 @@ const AdminTabContent: Component = () => {
           fallback={
             <div class="space-y-3 rounded-lg border border-border/60 p-4">
               <div>
-                <h3 class="text-sm font-medium">Choose a company first</h3>
+                <h3 class="text-sm font-medium">
+                  <T>Choose a company first</T>
+                </h3>
                 <p class="mt-1 max-w-prose text-sm text-muted-foreground">
-                  Developer apps and API keys belong to an existing personal or
-                  team company. Developer never creates one automatically.
+                  <T>
+                    Developer apps and API keys belong to an existing personal
+                    or team company. Developer never creates one automatically.
+                  </T>
                 </p>
               </div>
               <Button onClick={openCompanies}>
                 <Building2 class="mr-1.5 h-4 w-4" />
-                Create a company
+                <T>Create a company</T>
               </Button>
             </div>
           }
@@ -1481,7 +1615,9 @@ const AdminTabContent: Component = () => {
           {(company) => (
             <>
               <section class="space-y-2">
-                <Label for="developer-company">Company</Label>
+                <Label for="developer-company">
+                  <T>Company</T>
+                </Label>
                 <div class="flex flex-col gap-2 sm:flex-row">
                   <select
                     id="developer-company"
@@ -1495,19 +1631,24 @@ const AdminTabContent: Component = () => {
                       {(option) => (
                         <option value={option.id}>
                           {option.name} (@{option.slug})
-                          {option.kind === "personal" ? " · Personal" : ""}
+                          {option.kind === "personal"
+                            ? ` · ${t(msg("Personal"))}`
+                            : ""}
                         </option>
                       )}
                     </For>
                   </select>
                   <Button variant="outline" onClick={openCompanies}>
                     <Building2 class="mr-1.5 h-4 w-4" />
-                    Create a company
+                    <T>Create a company</T>
                   </Button>
                 </div>
                 <p class="text-xs text-muted-foreground">
-                  Apps and API keys below belong to @{company().slug}. Manage
-                  names, handles, members, and domains in Companies.
+                  <T>
+                    Apps and API keys below belong to @
+                    <Var>{company().slug}</Var>. Manage names, handles, members,
+                    and domains in Companies.
+                  </T>
                 </p>
               </section>
               <MyAppsSection companyId={company().id} />

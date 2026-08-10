@@ -4,6 +4,7 @@ import { Portal } from "solid-js/web"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEFAULT_MODAL_STATE, ModalId, useModal } from "@/hooks/useModal"
+import { msg, T, useT, Var } from "@/i18n"
 import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
@@ -100,6 +101,7 @@ export default function Modal({
   sidebarTabs = false,
   onRequestClose,
 }: ModalProps) {
+  const t = useT()
   const {
     createBringToFrontHandler,
     createCloseHandler,
@@ -569,7 +571,9 @@ export default function Modal({
                 }}
                 class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors"
                 aria-label={
-                  isFullscreen() ? "Exit fullscreen" : "Enter fullscreen"
+                  isFullscreen()
+                    ? t(msg("Exit fullscreen"))
+                    : t(msg("Enter fullscreen"))
                 }
               >
                 <Show when={isFullscreen()} fallback={<Maximize2 size={18} />}>
@@ -580,7 +584,7 @@ export default function Modal({
             <button
               onClick={closeModal}
               class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors"
-              aria-label="Close"
+              aria-label={t(msg("Close"))}
             >
               <X size={18} />
             </button>
@@ -682,14 +686,18 @@ export default function Modal({
                         <div class="absolute inset-0 flex items-center justify-center z-10 bg-background/60">
                           <div class="text-center p-8 space-y-4 max-w-lg">
                             <Crown class="h-12 w-12 mx-auto text-primary" />
-                            <h3 class="text-2xl font-bold">Premium Feature</h3>
+                            <h3 class="text-2xl font-bold">
+                              <T>Premium Feature</T>
+                            </h3>
                             {/* Custom sales pitch if provided */}
                             <Show
                               when={tab.salesPitch}
                               fallback={
                                 <p class="text-muted-foreground">
-                                  Unlock {tab.label} and other premium features
-                                  by upgrading your plan.
+                                  <T>
+                                    Unlock <Var>{tab.label}</Var> and other
+                                    premium features by upgrading your plan.
+                                  </T>
                                 </p>
                               }
                             >
@@ -702,7 +710,9 @@ export default function Modal({
                               class="mt-4"
                               onClick={() => createOpenHandler(id, "general")()}
                             >
-                              Upgrade to {tierName}
+                              <T>
+                                Upgrade to <Var>{tierName}</Var>
+                              </T>
                             </Button>
                           </div>
                         </div>

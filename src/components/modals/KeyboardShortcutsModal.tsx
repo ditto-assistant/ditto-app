@@ -1,6 +1,7 @@
 import { Keyboard } from "lucide-solid"
 import { Component, For, Show } from "solid-js"
 import Modal from "@/components/modals/Modal"
+import { msg, T, useT } from "@/i18n"
 import { ModalId } from "@/hooks/useModal"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { getPlatformInfo } from "@/lib/platform"
@@ -21,6 +22,7 @@ interface ShortcutSection {
 }
 
 const KeyboardShortcutsModal: Component = () => {
+  const t = useT()
   const { enterKeyBehavior } = useEnterKeyBehavior()
   const { isMac } = getPlatformInfo()
 
@@ -29,15 +31,15 @@ const KeyboardShortcutsModal: Component = () => {
     return [
       {
         binding: sendsBehavior ? "Mod+Enter" : "Enter",
-        description: "Send message",
+        description: t(msg("Send message")),
       },
       {
         binding: sendsBehavior ? "Enter" : "Mod+Enter",
-        description: "New line",
+        description: t(msg("New line")),
       },
       {
         binding: "Shift+ArrowUp",
-        description: "Open compose (expand editor)",
+        description: t(msg("Open compose (expand editor)")),
       },
       ...KEYBOARD_SHORTCUT_DEFINITIONS.filter(
         (shortcut) => shortcut.group === "Chat"
@@ -50,7 +52,7 @@ const KeyboardShortcutsModal: Component = () => {
 
   const sections = (): ShortcutSection[] => [
     {
-      title: "Navigation",
+      title: t(msg("Navigation")),
       shortcuts: KEYBOARD_SHORTCUT_DEFINITIONS.filter(
         (shortcut) => shortcut.group === "Navigation"
       ).map((shortcut) => ({
@@ -59,19 +61,21 @@ const KeyboardShortcutsModal: Component = () => {
       })),
     },
     {
-      title: "Messaging",
+      title: t(msg("Messaging")),
       shortcuts: messagingShortcuts(),
     },
     {
-      title: "General",
-      shortcuts: [{ binding: "Escape", description: "Close modal or cancel" }],
+      title: t(msg("General")),
+      shortcuts: [
+        { binding: "Escape", description: t(msg("Close modal or cancel")) },
+      ],
     },
   ]
 
   return (
     <Modal
       id={ModalId.keyboardShortcuts}
-      title="Keyboard Shortcuts"
+      title={t(msg("Keyboard Shortcuts"))}
       icon={<Keyboard class="h-5 w-5 text-primary" />}
       fixedCentered
       initialSize={{ width: 440, height: 400 }}
@@ -119,8 +123,10 @@ const KeyboardShortcutsModal: Component = () => {
           )}
         </For>
         <p class="text-xs text-muted-foreground pt-1 border-t border-border">
-          Customize app shortcuts in Settings → Keyboard. Enter key behavior
-          lives in Settings → Interface.
+          <T>
+            Customize app shortcuts in Settings → Keyboard. Enter key behavior
+            lives in Settings → Interface.
+          </T>
         </p>
       </div>
     </Modal>

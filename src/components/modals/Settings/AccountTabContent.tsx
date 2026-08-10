@@ -37,6 +37,7 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
+import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
 import { userQueryKey, useUser } from "@/hooks/useUser"
@@ -87,6 +88,7 @@ interface ProfileReadOnlyProps {
 }
 
 const ProfileReadOnly: Component<ProfileReadOnlyProps> = (props) => {
+  const t = useT()
   const safeProfileLinks = createMemo(() =>
     props.user.profileLinks.filter((link) => isHTTPURL(link.url))
   )
@@ -95,25 +97,31 @@ const ProfileReadOnly: Component<ProfileReadOnlyProps> = (props) => {
   return (
     <div class="grid gap-4">
       <div class="space-y-1">
-        <Label>Description</Label>
+        <Label>
+          <T>Description</T>
+        </Label>
         <p
           class="whitespace-pre-wrap break-words text-sm leading-5 text-muted-foreground"
           classList={{
             italic: !props.user.profileDescription,
           }}
         >
-          {props.user.profileDescription || "No description"}
+          {props.user.profileDescription || t(msg("No description"))}
         </p>
       </div>
 
       <div class="space-y-1">
         <Label class="flex items-center gap-2">
           <LinkIcon class="h-4 w-4 text-muted-foreground" />
-          Links
+          <T>Links</T>
         </Label>
         <Show
           when={hasProfileLinks()}
-          fallback={<p class="text-sm text-muted-foreground">No links</p>}
+          fallback={
+            <p class="text-sm text-muted-foreground">
+              <T>No links</T>
+            </p>
+          }
         >
           <div class="flex flex-wrap gap-x-4 gap-y-2">
             <For each={safeProfileLinks()}>
@@ -147,6 +155,7 @@ interface AccountEditFormProps {
 }
 
 const AccountEditForm: Component<AccountEditFormProps> = (props) => {
+  const t = useT()
   const queryClient = useQueryClient()
   const [pending, setPending] = createSignal(false)
   const [profileForm, setProfileForm] = createStore<{
@@ -187,7 +196,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
     const profileLinks = cleanProfileLinks(profileForm.profileLinks)
 
     if (!firstName || !lastName) {
-      toast.error("Both first and last name are required")
+      toast.error(t(msg("Both first and last name are required")))
       return
     }
     const handleValidationMessage =
@@ -197,17 +206,17 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       return
     }
     if (descriptionLength() > MAX_PROFILE_DESCRIPTION_LENGTH) {
-      toast.error("Profile description is too long")
+      toast.error(t(msg("Profile description is too long")))
       return
     }
     const incompleteLink = profileLinks.find((link) => !link.title || !link.url)
     if (incompleteLink) {
-      toast.error("Each profile link needs a title and URL")
+      toast.error(t(msg("Each profile link needs a title and URL")))
       return
     }
     const invalidLink = profileLinks.find((link) => !isHTTPURL(link.url))
     if (invalidLink) {
-      toast.error("Profile links must use http or https URLs")
+      toast.error(t(msg("Profile links must use http or https URLs")))
       return
     }
 
@@ -229,7 +238,11 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       if (nameChanged) {
         const result = await updateUserName({ firstName, lastName })
         if (result.err) {
-          toast.error(`Failed to update name: ${getErrorMessage(result.err)}`)
+          toast.error(
+            t(msg("Failed to update name: {{error}}"), {
+              error: getErrorMessage(result.err),
+            })
+          )
           return
         }
       }
@@ -239,7 +252,11 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           const response = await setDittoHandle(handle)
           savedHandle = response.handle
         } catch (error) {
-          toast.error(`Failed to update handle: ${getErrorMessage(error)}`)
+          toast.error(
+            t(msg("Failed to update handle: {{error}}"), {
+              error: getErrorMessage(error),
+            })
+          )
           return
         }
       }
@@ -251,7 +268,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
         })
         if (result.err) {
           toast.error(
-            `Failed to update profile: ${getErrorMessage(result.err)}`
+            t(msg("Failed to update profile: {{error}}"), {
+              error: getErrorMessage(result.err),
+            })
           )
           return
         }
@@ -267,8 +286,8 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       })
       toast.success(
         nameChanged || handleChanged || profileDetailsChanged
-          ? "Profile updated"
-          : "No profile changes to save"
+          ? t(msg("Profile updated"))
+          : t(msg("No profile changes to save"))
       )
       props.onSuccess()
     } finally {
@@ -282,15 +301,15 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
         <div class="flex min-w-0 flex-1 items-start gap-3">
           <img
             src={props.avatar() || undefined}
-            alt="User avatar"
+            alt={t(msg("User avatar"))}
             class="h-12 w-12 shrink-0 rounded-full bg-muted object-cover"
           />
           <div class="min-w-0 space-y-3">
             <div class="grid gap-3 sm:grid-cols-2">
               <Input
                 name="firstName"
-                placeholder="First name"
-                aria-label="First name"
+                placeholder={t(msg("First name"))}
+                aria-label={t(msg("First name"))}
                 value={profileForm.firstName}
                 required
                 class="h-9"
@@ -300,8 +319,8 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               />
               <Input
                 name="lastName"
-                placeholder="Last name"
-                aria-label="Last name"
+                placeholder={t(msg("Last name"))}
+                aria-label={t(msg("Last name"))}
                 value={profileForm.lastName}
                 required
                 class="h-9"
@@ -323,17 +342,19 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           onClick={props.onLogout}
         >
           <LogOut class="h-4 w-4" />
-          Log Out
+          <T>Log Out</T>
         </Button>
       </div>
 
       <div class="border-t pt-4">
         <div class="mb-3">
-          <p class="text-sm font-medium">Ditto handle</p>
+          <p class="text-sm font-medium">
+            <T>Ditto handle</T>
+          </p>
           <p class="mt-1 text-base text-muted-foreground">
             {currentHandle()
               ? `@${currentHandle()}`
-              : "Claim a public handle for shared files."}
+              : t(msg("Claim a public handle for shared files."))}
           </p>
         </div>
         <div class="max-w-sm space-y-1.5">
@@ -350,12 +371,12 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               autocapitalize="none"
               autocomplete="off"
               spellcheck={false}
-              aria-label="Ditto handle"
-              placeholder="yourname"
+              aria-label={t(msg("Ditto handle"))}
+              placeholder={t(msg("yourname"))}
             />
           </div>
           <p class="text-xs text-muted-foreground">
-            Use 3-20 letters, numbers, or underscores.
+            <T>Use 3-20 letters, numbers, or underscores.</T>
           </p>
         </div>
       </div>
@@ -363,7 +384,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       <div class="grid gap-4">
         <div class="space-y-2">
           <div class="flex items-center justify-between gap-3">
-            <Label for="profile-description">Description</Label>
+            <Label for="profile-description">
+              <T>Description</T>
+            </Label>
             <span
               class="text-xs text-muted-foreground"
               classList={{
@@ -389,7 +412,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           <div class="flex items-center justify-between gap-3">
             <Label class="flex items-center gap-2">
               <LinkIcon class="h-4 w-4 text-muted-foreground" />
-              Links
+              <T>Links</T>
             </Label>
             <Button
               type="button"
@@ -404,7 +427,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               }
             >
               <Plus class="h-4 w-4" />
-              Add
+              <T>Add</T>
             </Button>
           </div>
           <div class="space-y-2">
@@ -413,8 +436,8 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                 <div class="grid gap-2 rounded-md border bg-background/60 p-2 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto]">
                   <Input
                     value={link.title}
-                    placeholder="Title"
-                    aria-label={`Link ${index() + 1} title`}
+                    placeholder={t(msg("Title"))}
+                    aria-label={t(msg("Link {{n}} title"), { n: index() + 1 })}
                     maxLength={80}
                     onInput={(event) =>
                       setProfileForm(
@@ -428,7 +451,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                   <Input
                     value={link.url}
                     placeholder="https://example.com"
-                    aria-label={`Link ${index() + 1} URL`}
+                    aria-label={t(msg("Link {{n}} URL"), { n: index() + 1 })}
                     inputMode="url"
                     onInput={(event) =>
                       setProfileForm(
@@ -444,7 +467,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                     variant="ghost"
                     size="sm"
                     class="h-11 min-w-11 px-3"
-                    aria-label={`Remove link ${index() + 1}`}
+                    aria-label={t(msg("Remove link {{n}}"), {
+                      n: index() + 1,
+                    })}
                     onClick={() =>
                       setProfileForm("profileLinks", (links) =>
                         links.filter((_, linkIndex) => linkIndex !== index())
@@ -458,7 +483,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             </For>
             <Show when={profileForm.profileLinks.length === 0}>
               <div class="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
-                No links
+                <T>No links</T>
               </div>
             </Show>
           </div>
@@ -472,12 +497,12 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             fallback={
               <>
                 <Save class="h-4 w-4" />
-                Save Profile
+                <T>Save Profile</T>
               </>
             }
           >
             <Skeleton class="h-3 w-3 rounded-full" />
-            Saving
+            <T>Saving</T>
           </Show>
         </Button>
         <Button
@@ -488,7 +513,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           onClick={props.onCancel}
         >
           <X class="h-4 w-4" />
-          Cancel
+          <T>Cancel</T>
         </Button>
       </div>
     </form>
@@ -501,6 +526,7 @@ interface AvatarControlsProps {
 }
 
 const AvatarControls: Component<AvatarControlsProps> = (props) => {
+  const t = useT()
   const queryClient = useQueryClient()
   let fileInput: HTMLInputElement | undefined
   const [avatarPending, setAvatarPending] = createSignal(false)
@@ -518,11 +544,11 @@ const AvatarControls: Component<AvatarControlsProps> = (props) => {
     input.value = ""
     if (!file) return
     if (!file.type.startsWith("image/")) {
-      toast.error("Choose an image file")
+      toast.error(t(msg("Choose an image file")))
       return
     }
     if (file.size > MAX_PROFILE_AVATAR_BYTES) {
-      toast.error("Profile picture must be 5 MB or smaller")
+      toast.error(t(msg("Profile picture must be 5 MB or smaller")))
       return
     }
 
@@ -531,12 +557,14 @@ const AvatarControls: Component<AvatarControlsProps> = (props) => {
       const result = await uploadProfileAvatar(file)
       if (result.err) {
         toast.error(
-          `Failed to upload profile picture: ${getErrorMessage(result.err)}`
+          t(msg("Failed to upload profile picture: {{error}}"), {
+            error: getErrorMessage(result.err),
+          })
         )
         return
       }
       writeUserToCache(result.ok)
-      toast.success("Profile picture updated")
+      toast.success(t(msg("Profile picture updated")))
     } finally {
       setAvatarPending(false)
     }
@@ -548,12 +576,14 @@ const AvatarControls: Component<AvatarControlsProps> = (props) => {
       const result = await deleteProfileAvatar()
       if (result.err) {
         toast.error(
-          `Failed to remove profile picture: ${getErrorMessage(result.err)}`
+          t(msg("Failed to remove profile picture: {{error}}"), {
+            error: getErrorMessage(result.err),
+          })
         )
         return
       }
       writeUserToCache(result.ok)
-      toast.success("Profile picture removed")
+      toast.success(t(msg("Profile picture removed")))
     } finally {
       setAvatarPending(false)
     }
@@ -578,7 +608,7 @@ const AvatarControls: Component<AvatarControlsProps> = (props) => {
         onClick={() => fileInput?.click()}
       >
         <Camera class="h-4 w-4" />
-        Upload
+        <T>Upload</T>
       </Button>
       <Button
         type="button"
@@ -588,7 +618,7 @@ const AvatarControls: Component<AvatarControlsProps> = (props) => {
         onClick={removeAvatar}
       >
         <Trash2 class="h-4 w-4" />
-        Remove
+        <T>Remove</T>
       </Button>
     </div>
   )
@@ -605,6 +635,7 @@ interface EditingProfile {
 }
 
 const AccountTabContent: Component<AccountTabContentProps> = (props) => {
+  const t = useT()
   const {
     user: authUser,
     accountSessions,
@@ -628,12 +659,12 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
     if (profile?.firstName && profile.lastName) {
       return `${profile.firstName} ${profile.lastName}`
     }
-    return authUser()?.displayName || "No name"
+    return authUser()?.displayName || t(msg("No name"))
   }
   const accountLabel = (account: {
     displayName: string | null
     email: string | null
-  }) => account.displayName || account.email || "Ditto account"
+  }) => account.displayName || account.email || t(msg("Ditto account"))
   const accountInitial = (account: {
     displayName: string | null
     email: string | null
@@ -685,12 +716,12 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
 
   const handleSwitchAccount = async (accountID: string) => {
     await switchAccount(accountID)
-    toast.success("Switched account")
+    toast.success(t(msg("Switched account")))
   }
 
   const handleRemoveAccount = async (accountID: string) => {
     await removeAccount(accountID)
-    toast.success("Account removed")
+    toast.success(t(msg("Account removed")))
   }
 
   return (
@@ -699,7 +730,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
         <CardHeader class="pb-0">
           <CardTitle class="flex items-center gap-2 text-base">
             <UserCircle class="h-4 w-4 text-muted-foreground" />
-            Account
+            <T>Account</T>
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-5">
@@ -711,7 +742,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                   <div class="flex min-w-0 flex-1 items-start gap-3">
                     <img
                       src={userAvatar() || undefined}
-                      alt="User avatar"
+                      alt={t(msg("User avatar"))}
                       class="h-12 w-12 shrink-0 rounded-full bg-muted object-cover"
                     />
                     <div class="min-w-0">
@@ -732,13 +763,15 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                     onClick={props.onLogout}
                   >
                     <LogOut class="h-4 w-4" />
-                    Log Out
+                    <T>Log Out</T>
                   </Button>
                 </div>
 
                 <div class="border-t pt-4">
                   <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <p class="text-sm font-medium">Signed in accounts</p>
+                    <p class="text-sm font-medium">
+                      <T>Signed in accounts</T>
+                    </p>
                     <Button
                       type="button"
                       variant="outline"
@@ -746,7 +779,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                       onClick={() => void handleAddAccount()}
                     >
                       <UserPlus class="h-4 w-4" />
-                      Add account
+                      <T>Add account</T>
                     </Button>
                   </div>
                   <div class="space-y-2">
@@ -799,7 +832,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                                 class="hidden gap-1 sm:inline-flex"
                               >
                                 <Check class="h-3 w-3" />
-                                Current
+                                <T>Current</T>
                               </Badge>
                             </Show>
                             <Button
@@ -810,7 +843,9 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                               onClick={() =>
                                 void handleRemoveAccount(account.id)
                               }
-                              aria-label={`Remove ${accountLabel(account)}`}
+                              aria-label={t(msg("Remove {{name}}"), {
+                                name: accountLabel(account),
+                              })}
                             >
                               <X class="h-4 w-4" />
                             </Button>
@@ -823,11 +858,13 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
 
                 <Show when={user()}>
                   <div class="border-t pt-4">
-                    <p class="text-sm font-medium">Ditto handle</p>
+                    <p class="text-sm font-medium">
+                      <T>Ditto handle</T>
+                    </p>
                     <p class="mt-1 text-base text-muted-foreground">
                       {username()
                         ? `@${username()}`
-                        : "Claim a public handle for shared files."}
+                        : t(msg("Claim a public handle for shared files."))}
                     </p>
                   </div>
                 </Show>
@@ -843,11 +880,11 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                           onClick={startEditingProfile}
                           disabled={!user() || !authUser()}
                           class="min-h-11 px-4"
-                          title="Edit profile"
-                          aria-label="Edit profile"
+                          title={t(msg("Edit profile"))}
+                          aria-label={t(msg("Edit profile"))}
                         >
                           <Edit3 class="h-3.5 w-3.5" />
-                          Edit profile
+                          <T>Edit profile</T>
                         </Button>
                       </div>
                     </>
@@ -874,11 +911,13 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
               <div>
                 <p class="flex items-center gap-2 text-sm font-medium">
                   <ShieldCheck class="h-4 w-4 text-muted-foreground" />
-                  AI data sharing
+                  <T>AI data sharing</T>
                 </p>
                 <p class="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">
-                  Required before Ditto sends messages, attachments, audio, or
-                  memory context to selected AI providers.
+                  <T>
+                    Required before Ditto sends messages, attachments, audio, or
+                    memory context to selected AI providers.
+                  </T>
                 </p>
               </div>
               <Show
@@ -888,15 +927,29 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                 <Badge
                   variant={aiDataConsent.hasAccepted() ? "success" : "outline"}
                 >
-                  {aiDataConsent.hasAccepted() ? "Allowed" : "Not allowed"}
+                  {aiDataConsent.hasAccepted() ? (
+                    <T>Allowed</T>
+                  ) : (
+                    <T>Not allowed</T>
+                  )}
                 </Badge>
               </Show>
             </div>
             <div class="space-y-2 text-xs text-muted-foreground">
               <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <span>Version {AI_DATA_CONSENT_VERSION}</span>
+                <span>
+                  <T>
+                    Version <Var>{AI_DATA_CONSENT_VERSION}</Var>
+                  </T>
+                </span>
                 <Show when={aiConsentAcceptedAt()}>
-                  {(acceptedAt) => <span>Accepted {acceptedAt()}</span>}
+                  {(acceptedAt) => (
+                    <span>
+                      <T>
+                        Accepted <Var>{acceptedAt()}</Var>
+                      </T>
+                    </span>
+                  )}
                 </Show>
               </div>
               <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -908,7 +961,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                       rel="noopener noreferrer"
                       class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
                     >
-                      Terms of Service
+                      <T>Terms of Service</T>
                       <ExternalLink class="h-3 w-3" />
                     </a>
                     <a
@@ -917,7 +970,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                       rel="noopener noreferrer"
                       class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
                     >
-                      EULA
+                      <T>EULA</T>
                       <ExternalLink class="h-3 w-3" />
                     </a>
                   </>
@@ -928,7 +981,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                   rel="noopener noreferrer"
                   class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
                 >
-                  Privacy Policy
+                  <T>Privacy Policy</T>
                   <ExternalLink class="h-3 w-3" />
                 </a>
               </div>
