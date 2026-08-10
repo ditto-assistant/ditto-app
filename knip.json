@@ -15,6 +15,7 @@
     "vite-env",
     "@capacitor/ios",
     "@faircopy/rules-nlp",
+    "@semantic-release/git",
     "conventional-changelog-conventionalcommits"
   ],
   "rules": {

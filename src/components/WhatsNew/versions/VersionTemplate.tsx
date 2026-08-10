@@ -67,7 +67,7 @@ export const VersionSection = (props: Section) => (
 /**
  * Adding release notes for a new version:
  *
- * 1. Bump the version in package.json.
+ * 1. Confirm semantic-release has bumped package.json to the released version.
  * 2. Run `bun run generate:whats-new` — it scaffolds
  *    src/components/WhatsNew/versions/<version>.json.
  * 3. Fill the JSON with user-facing notes. Shape (see schema.ts):
