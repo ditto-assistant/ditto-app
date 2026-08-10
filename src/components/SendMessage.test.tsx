@@ -170,7 +170,6 @@ const mockPlatformInfo = {
   modKey: "Ctrl+",
 }
 let mockIsNativePlatform = false
-let mockV2AppShell = false
 
 const mockCameraHasCamera = createSignal(false)
 const mockHasAudioInput = createSignal(true)
@@ -1105,10 +1104,6 @@ vi.mock("lucide-solid", () => ({
   X: () => <span data-testid="icon-x" />,
 }))
 
-vi.mock("@/lib/v2Shell", () => ({
-  isV2AppShell: () => mockV2AppShell,
-}))
-
 // ============================================================================
 // Import the component AFTER all mocks are set up
 // ============================================================================
@@ -1211,7 +1206,6 @@ beforeEach(() => {
   })
   mockAuthUser[1]({ uid: "test-user-123" })
   mockIsAuthLoading[1](false)
-  mockV2AppShell = false
   mockUserDataVersion[1](0)
   mockUserDataUpdatedAt[1](1)
   mockCameraHasCamera[1](false)
@@ -1385,7 +1379,9 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
-    it("wraps and truncates workspace context safely at phone width", () => {
+    // The sidebar strip already names the active workspace, so the composer
+    // status row stays empty until there is something actionable to say.
+    it("keeps the composer status row out of a healthy workspace", () => {
       Object.assign(mockActiveGraph.state, {
         alias: "long-space",
         kgID: "app_long_test-user-123",
@@ -1402,10 +1398,33 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
+      expect(
+        screen.queryByTestId("composer-workspace-context")
+      ).not.toBeInTheDocument()
+    })
+
+    it("truncates an actionable workspace reason safely at phone width", () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "long-space",
+        kgID: "app_long_test-user-123",
+        status: "resolved",
+        label:
+          "A very long company workspace name that must not overflow the composer",
+        canWrite: false,
+        ready: true,
+      })
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: 390,
+      })
+      renderSendMessage()
+
       const context = screen.getByTestId("composer-workspace-context")
-      expect(context).toHaveClass("flex-wrap", "max-w-full", "overflow-hidden")
-      expect(screen.getByText(/A very long company workspace/)).toHaveClass(
-        "truncate"
+      expect(context).toHaveClass("v2-composer-status")
+      expect(screen.getByText("Read-only workspace")).toHaveClass(
+        "truncate",
+        "max-w-full"
       )
     })
 
@@ -1835,7 +1854,7 @@ describe("SendMessage", () => {
       mockHasAudioInput[1](false)
 
       renderSendMessage()
-      fireEvent.click(screen.getByLabelText("Add media"))
+      fireEvent.click(screen.getByLabelText("Add context or action"))
 
       expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
       expect(screen.getByLabelText("Voice options")).toBeEnabled()
@@ -1843,13 +1862,11 @@ describe("SendMessage", () => {
 
     it("renders the add media button", () => {
       renderSendMessage()
-      const mediaBtn = screen.getByLabelText("Add media")
+      const mediaBtn = screen.getByLabelText("Add context or action")
       expect(mediaBtn).toBeInTheDocument()
     })
 
     it("uses the exact dock plus and rounded utility send icon", () => {
-      mockV2AppShell = true
-
       renderSendMessage()
 
       const addControl = screen.getByLabelText("Add context or action")
@@ -1872,8 +1889,6 @@ describe("SendMessage", () => {
     })
 
     it("opens the V2 composer directly into live context", () => {
-      mockV2AppShell = true
-
       renderSendMessage()
 
       const textarea = screen.getByTestId("message-textarea")
@@ -1898,8 +1913,6 @@ describe("SendMessage", () => {
     })
 
     it("keeps the V2 context shelf open while its model menu owns focus", () => {
-      mockV2AppShell = true
-
       renderSendMessage()
 
       const textarea = screen.getByTestId("message-textarea")
@@ -1918,7 +1931,6 @@ describe("SendMessage", () => {
     })
 
     it("updates a nested V2 reasoning choice through real preferences", () => {
-      mockV2AppShell = true
       mockMessage[1]("Compare these options")
       mockModelPreferences.reasoningEffort = "medium"
       mockModelDetailsData = {
@@ -1973,7 +1985,7 @@ describe("SendMessage", () => {
       expect(trailingActions).toHaveClass("shrink-0", "justify-end")
       expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
       expect(leadingActions).toContainElement(
-        screen.getByLabelText("Add media")
+        screen.getByLabelText("Add context or action")
       )
       expect(leadingActions).toContainElement(
         screen.getByLabelText("Switch model: Claude Sonnet 4")
@@ -2102,10 +2114,9 @@ describe("SendMessage", () => {
       }
 
       const { container } = renderSendMessage()
-      fireEvent.click(screen.getByLabelText("Add media"))
+      fireEvent.click(screen.getByLabelText("Add context or action"))
 
-      expect(screen.getByRole("button", { name: "Document" })).toBeEnabled()
-      expect(screen.getByRole("button", { name: "Audio" })).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Files" })).toBeEnabled()
       expect(
         container.querySelector('input[aria-label="Upload document"]')
       ).toBeEnabled()
@@ -2130,7 +2141,7 @@ describe("SendMessage", () => {
 
       const { container } = renderSendMessage()
 
-      expect(screen.getByLabelText("Add media")).toBeDisabled()
+      expect(screen.getByLabelText("Add context or action")).toBeDisabled()
       expect(
         container.querySelector('input[aria-label="Upload image"]')
       ).toBeDisabled()
@@ -2153,10 +2164,9 @@ describe("SendMessage", () => {
 
       const { container } = renderSendMessage()
 
-      expect(screen.getByLabelText("Add media")).toBeEnabled()
-      fireEvent.click(screen.getByLabelText("Add media"))
-      expect(screen.getByRole("button", { name: "Document" })).toBeDisabled()
-      expect(screen.getByRole("button", { name: "Audio" })).toBeDisabled()
+      expect(screen.getByLabelText("Add context or action")).toBeEnabled()
+      fireEvent.click(screen.getByLabelText("Add context or action"))
+      expect(screen.getByRole("button", { name: "Files" })).toBeDisabled()
       expect(
         container.querySelector('input[aria-label="Upload document"]')
       ).toBeDisabled()
@@ -2176,9 +2186,8 @@ describe("SendMessage", () => {
 
       const { container } = renderSendMessage()
 
-      expect(screen.getByLabelText("Add media")).toBeEnabled()
-      fireEvent.click(screen.getByLabelText("Add media"))
-      expect(screen.getByRole("button", { name: "Audio" })).toBeEnabled()
+      expect(screen.getByLabelText("Add context or action")).toBeEnabled()
+      fireEvent.click(screen.getByLabelText("Add context or action"))
       expect(
         container.querySelector('input[aria-label="Upload audio"]')
       ).toBeEnabled()
@@ -2217,7 +2226,7 @@ describe("SendMessage", () => {
     it("does not show camera option in dropdown when no camera available", () => {
       mockCameraHasCamera[1](false)
       renderSendMessage()
-      const mediaBtn = screen.getByLabelText("Add media")
+      const mediaBtn = screen.getByLabelText("Add context or action")
       fireEvent.click(mediaBtn)
       expect(screen.queryByText("Camera")).not.toBeInTheDocument()
     })
@@ -2226,10 +2235,10 @@ describe("SendMessage", () => {
       mockCameraHasCamera[1](true)
       renderSendMessage()
 
+      // Desktop keeps the one-tap camera button in the leading actions; the
+      // Add menu still lists Camera for parity with the compact layouts.
       expect(screen.getByLabelText("Open camera")).toBeInTheDocument()
-      expect(
-        screen.queryByRole("button", { name: "Camera" })
-      ).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Camera" })).toBeInTheDocument()
     })
 
     it("shows camera under attachments in native mobile apps", () => {
@@ -2242,7 +2251,7 @@ describe("SendMessage", () => {
       mockCameraHasCamera[1](true)
 
       renderSendMessage()
-      fireEvent.click(screen.getByLabelText("Add media"))
+      fireEvent.click(screen.getByLabelText("Add context or action"))
 
       expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
       expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
@@ -2257,7 +2266,7 @@ describe("SendMessage", () => {
       mockCameraHasCamera[1](true)
 
       renderSendMessage()
-      fireEvent.click(screen.getByLabelText("Add media"))
+      fireEvent.click(screen.getByLabelText("Add context or action"))
 
       expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
       expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
@@ -2350,7 +2359,10 @@ describe("SendMessage", () => {
       expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Live Mode" })).toBeEnabled()
       expect(
-        screen.getByRole("button", { name: "Audio message" })
+        within(screen.getByTestId("composer-trailing-actions")).getByRole(
+          "button",
+          { name: "Audio message" }
+        )
       ).toBeEnabled()
     })
 
@@ -2368,7 +2380,12 @@ describe("SendMessage", () => {
     it("can transcribe after choosing the desktop audio-message button", () => {
       renderSendMessage()
 
-      fireEvent.click(screen.getByRole("button", { name: "Audio message" }))
+      fireEvent.click(
+        within(screen.getByTestId("composer-trailing-actions")).getByRole(
+          "button",
+          { name: "Audio message" }
+        )
+      )
 
       const voiceRecorder = screen.getByTestId("inline-voice-recorder")
       expect(voiceRecorder).toBeInTheDocument()
@@ -2394,7 +2411,12 @@ describe("SendMessage", () => {
     it("adds audio from the desktop audio-message button", () => {
       renderSendMessage()
 
-      fireEvent.click(screen.getByRole("button", { name: "Audio message" }))
+      fireEvent.click(
+        within(screen.getByTestId("composer-trailing-actions")).getByRole(
+          "button",
+          { name: "Audio message" }
+        )
+      )
 
       fireEvent.click(
         screen.getByRole("button", { name: "Mock attach voice recording" })
@@ -2422,9 +2444,9 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      const audioMessage = screen.getByRole("button", {
-        name: "Audio message",
-      })
+      const audioMessage = within(
+        screen.getByTestId("composer-trailing-actions")
+      ).getByRole("button", { name: "Audio message" })
       expect(audioMessage).toBeEnabled()
       fireEvent.click(audioMessage)
 
@@ -6614,8 +6636,13 @@ describe("SendMessage", () => {
       })
       expect(mockPrompt.mock.calls[0][0].skipMemories).toBeUndefined()
 
-      // Toggle recall off — persisted, and the next send skips retrieval.
-      fireEvent.click(screen.getByLabelText("Memory recall on"))
+      // Toggle recall off — persisted, and the next send skips retrieval. The
+      // context deck mirrors this control, so target the trailing-row toggle.
+      fireEvent.click(
+        within(screen.getByTestId("composer-trailing-actions")).getByLabelText(
+          "Memory recall on"
+        )
+      )
       expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
       mockMessage[1]("hello again")
       fireEvent.click(screen.getByLabelText("Send message"))
@@ -6659,12 +6686,15 @@ describe("SendMessage", () => {
     it("explains automatic recall changes with the desktop hint copy", () => {
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Memory recall on"))
+      const trailingActions = () =>
+        within(screen.getByTestId("composer-trailing-actions"))
+
+      fireEvent.click(trailingActions().getByLabelText("Memory recall on"))
       expect(toast.info).toHaveBeenCalledWith(
         "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
       )
 
-      fireEvent.click(screen.getByLabelText("Memory recall off"))
+      fireEvent.click(trailingActions().getByLabelText("Memory recall off"))
       expect(toast.info).toHaveBeenCalledWith("Automatic memory recall is on")
     })
 
