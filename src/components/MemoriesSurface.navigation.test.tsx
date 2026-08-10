@@ -126,10 +126,6 @@ vi.mock("@/lib/analytics", () => ({
   track: mocks.track,
 }))
 
-vi.mock("@/lib/v2Shell", () => ({
-  isV2AppShell: () => true,
-}))
-
 describe("MemoriesSurface V2 navigation", () => {
   afterEach(() => {
     mocks.activeTab = "subjects"

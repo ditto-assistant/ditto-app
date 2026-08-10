@@ -172,38 +172,6 @@ function describePageIssues(
 }
 
 const SIMULATOR_URL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
-const COMPANY_GRAPH_KNOWLEDGE_GRAPHS_RESPONSE = {
-  knowledgeGraphs: [
-    {
-      alias: "main",
-      kgID: "user_memories_simulator",
-      isMain: true,
-      isCompanyMain: false,
-      appID: "",
-      graphSlug: "",
-      mode: "personal",
-      role: "owner",
-      canRead: true,
-      canWrite: true,
-    },
-    {
-      alias: "omniaura",
-      kgID: "app_omniaura_simulator",
-      isMain: false,
-      isCompanyMain: true,
-      appID: "omniaura",
-      graphSlug: "",
-      mode: "company",
-      role: "owner",
-      name: "Omni Aura graph",
-      canRead: true,
-      canWrite: true,
-      companyID: "sim-company",
-      companySlug: "omniaura",
-      companyName: "Omni Aura",
-    },
-  ],
-}
 const SCENARIO_FILTER = new Set(
   (process.env.STABILITY_HARNESS_SCENARIOS ?? "")
     .split(",")
@@ -1222,279 +1190,6 @@ async function runNewChatSettingsReturnFocusStability(
   }
 }
 
-async function runNewChatAgentPickerLayoutStability(page: Page) {
-  await page.evaluate(() => window.__dittoSimulator!.openNewChat())
-
-  const chooseAgent = page.getByRole("button", { name: "Choose an agent" })
-  await chooseAgent.waitFor({ state: "visible", timeout: 30_000 })
-
-  const bounds = await page.evaluate(() => {
-    const picker = document.querySelector(
-      ".new-chat-send-to-pill"
-    ) as HTMLElement | null
-    const composer = document.querySelector(
-      ".home-compose-shell"
-    ) as HTMLElement | null
-    if (!picker || !composer) {
-      throw new Error("New Chat picker or floating composer is not mounted")
-    }
-
-    const pickerRect = picker.getBoundingClientRect()
-    const composerRect = composer.getBoundingClientRect()
-    return {
-      pickerBottom: pickerRect.bottom,
-      composerTop: composerRect.top,
-      gap: composerRect.top - pickerRect.bottom,
-    }
-  })
-
-  if (bounds.gap < 31 || bounds.gap > 33) {
-    throw new Error(
-      `New Chat agent picker lost its intended 32px composer gap: ${JSON.stringify(bounds)}`
-    )
-  }
-
-  await chooseAgent.click()
-  await page
-    .getByPlaceholder("Search agents and settings…")
-    .waitFor({ state: "visible", timeout: 10_000 })
-  await page.getByRole("button", { name: /Automation Proposal QA/ }).click()
-  await page.getByPlaceholder("Search agents and settings…").waitFor({
-    state: "hidden",
-    timeout: 10_000,
-  })
-
-  const selectedAgent = (await chooseAgent.textContent())?.trim() ?? ""
-  if (!selectedAgent.includes("Automation Proposal QA")) {
-    throw new Error(`Agent picker did not select a target: ${selectedAgent}`)
-  }
-
-  return { ...bounds, selectedAgent }
-}
-
-async function newChatLayoutSnapshot(page: Page, label: string) {
-  return page.evaluate((snapshotLabel) => {
-    const shell = document.querySelector(
-      ".home-compose-shell, .chat-compose-boundary"
-    ) as HTMLElement | null
-    const textarea = document.querySelector(
-      "textarea[data-testid='chat-composer-textarea']"
-    ) as HTMLElement | null
-    const messagesList = document.querySelector(
-      ".messages-list"
-    ) as HTMLElement | null
-    const textareaRect = textarea?.getBoundingClientRect()
-
-    return {
-      label: snapshotLabel,
-      href: location.href,
-      hasNewChatSurface: !!document.querySelector(".new-chat-surface"),
-      hasHomeComposer: !!document.querySelector(".home-compose-shell"),
-      hasStickyChatComposer: !!document.querySelector(".chat-compose-boundary"),
-      hasConversationSkeleton: !!messagesList,
-      composerShellClass: shell?.className ?? null,
-      textareaTop: textareaRect?.top ?? null,
-      viewportHeight: window.innerHeight,
-      pendingQueries:
-        window.__dittoSimulator
-          ?.queryStates?.()
-          .filter(
-            (query) =>
-              query.status === "pending" &&
-              !query.hasData &&
-              query.observerCount > 0
-          )
-          .map((query) => query.queryKey) ?? [],
-    }
-  }, label)
-}
-
-async function runNewChatCompanyGraphRefreshLayoutStability(page: Page) {
-  await clearPersistedQueryCache(page)
-  await page.evaluate((body) => {
-    localStorage.setItem(
-      "ditto-simulator-endpoint-overrides",
-      JSON.stringify([
-        {
-          matcher: "/api/v5/knowledge-graphs",
-          override: {
-            status: 200,
-            method: "GET",
-            body,
-            delayMs: 1_200,
-            times: 1,
-          },
-        },
-        {
-          matcher: "/conversations?",
-          override: {
-            status: 200,
-            method: "GET",
-            body: {
-              items: [],
-              nextCursor: "",
-            },
-            delayMs: 1_500,
-            times: 1,
-          },
-        },
-      ])
-    )
-  }, COMPANY_GRAPH_KNOWLEDGE_GRAPHS_RESPONSE)
-
-  await page.goto(
-    simulatorUrlWithSearch({ graph: "omniaura", shell: "legacy" }),
-    {
-      waitUntil: "commit",
-      timeout: 20_000,
-    }
-  )
-  await page.waitForFunction(
-    () =>
-      !!window.__dittoSimulator && !!document.querySelector("#main-content"),
-    undefined,
-    { timeout: 30_000 }
-  )
-  await dismissBlockingOverlays(page)
-  await installStabilityProbe(page)
-
-  const snapshots = [await newChatLayoutSnapshot(page, "after-main-content")]
-  await page.waitForTimeout(250)
-  snapshots.push(await newChatLayoutSnapshot(page, "after-250ms"))
-  await page.waitForTimeout(1_000)
-  snapshots.push(await newChatLayoutSnapshot(page, "after-1250ms"))
-  await page.waitForTimeout(1_000)
-  snapshots.push(await newChatLayoutSnapshot(page, "after-2250ms"))
-
-  const badSnapshots = snapshots.filter(
-    (snapshot) =>
-      !snapshot.hasNewChatSurface ||
-      !snapshot.hasHomeComposer ||
-      snapshot.hasStickyChatComposer ||
-      snapshot.hasConversationSkeleton
-  )
-
-  if (badSnapshots.length > 0) {
-    throw new Error(
-      `New Chat company graph refresh entered chat-loading layout: ${JSON.stringify(badSnapshots)}`
-    )
-  }
-
-  const snapshot = await stabilitySnapshot(page)
-  if (snapshot.mainContentRemovals > 0) {
-    throw new Error(
-      `#main-content was removed ${snapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
-    )
-  }
-
-  return {
-    layoutSnapshots: snapshots,
-    mainContentRemovals: snapshot.mainContentRemovals,
-    composerRemovals: snapshot.composerRemovals,
-  }
-}
-
-/**
- * Mobile drawer + cold cache + Settings — the residual post-#2078 trigger
- * found in iOS testing: ThreadDrawer's always-mounted MenuPanelContent lacked
- * an inner Suspense, so a cold-cache Settings session suspending inside it
- * reached the app-wide AppSkeleton boundary and remounted #main-content.
- * Runs on a mobile-sized page (LayoutSelector mounts MobileLayout/ThreadDrawer
- * below the 1280px widescreen breakpoint), clears the persisted query cache,
- * hard-reloads so every query mounts cold, then drives: hamburger -> drawer ->
- * Settings -> two settings tabs (via the drawer nav) -> back to chat, asserting
- * #main-content is never removed.
- */
-async function runMobileDrawerColdSettingsStability(page: Page) {
-  // Simulate a cold cache: wipe the persisted query cache, then hard-reload so
-  // every query mounts in status:"pending" with no data.
-  await clearPersistedQueryCache(page)
-  await page.goto(simulatorUrlWithSearch({ shell: "legacy" }), {
-    waitUntil: "commit",
-    timeout: 20_000,
-  })
-  await page.waitForFunction(
-    () =>
-      !!window.__dittoSimulator && !!document.querySelector("#main-content"),
-    undefined,
-    { timeout: 30_000 }
-  )
-  await dismissBlockingOverlays(page)
-  await installStabilityProbe(page)
-
-  const isMobileLayout = await page.evaluate(
-    () => !matchMedia("(min-width: 1280px)").matches
-  )
-  if (!isMobileLayout) {
-    throw new Error(
-      "expected mobile layout (viewport must be narrower than 1280px so ThreadDrawer mounts)"
-    )
-  }
-
-  // The tooltip trigger wrapper also exposes the "Open menu" name, so target
-  // the real button by its aria-label attribute.
-  const menuButton = page.locator("button[aria-label='Open menu']")
-  const drawer = page.locator("[data-thread-drawer-panel='true']")
-
-  // Open the drawer via the hamburger while everything is still cold.
-  await menuButton.waitFor({ state: "visible", timeout: 30_000 })
-  await menuButton.click()
-  await drawer.waitFor({ state: "visible", timeout: 30_000 })
-  await page.waitForTimeout(700)
-
-  // Open Settings from the drawer footer — cold Settings queries fire here and
-  // the drawer switches to the settings nav.
-  await drawer.getByRole("button", { name: "Settings" }).click()
-  const interfaceNavItem = drawer.getByRole("button", { name: "Interface" })
-  await interfaceNavItem.waitFor({ state: "visible", timeout: 30_000 })
-  await page.waitForTimeout(900)
-
-  // Navigate a first settings tab from the drawer (closes the drawer).
-  await interfaceNavItem.click()
-  await page.locator(".settings-surface-scroll").waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
-  await page.waitForTimeout(700)
-
-  // Reopen the drawer and navigate a second settings tab.
-  await menuButton.click()
-  const modelsNavItem = drawer.getByRole("button", { name: "Models" })
-  await modelsNavItem.waitFor({ state: "visible", timeout: 30_000 })
-  await modelsNavItem.click()
-  await page.locator(".settings-surface-scroll").waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
-  await page.waitForTimeout(700)
-
-  // Return to chat via the drawer's Back action.
-  await menuButton.click()
-  const backButton = drawer.getByRole("button", {
-    name: "Back to previous screen",
-  })
-  await backButton.waitFor({ state: "visible", timeout: 30_000 })
-  await backButton.click()
-  await page.getByTestId("chat-composer-textarea").waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
-  await page.waitForTimeout(900)
-
-  const snapshot = await stabilitySnapshot(page)
-  if (snapshot.mainContentRemovals > 0) {
-    throw new Error(
-      `#main-content was removed ${snapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
-    )
-  }
-
-  return {
-    mainContentRemovals: snapshot.mainContentRemovals,
-    composerRemovals: snapshot.composerRemovals,
-    isMobileLayout,
-  }
-}
-
 /**
  * The V2 counterpart to the legacy mobile-drawer scenario. V2 replaces the
  * hamburger + ThreadDrawer with a profile trigger and `.v2-mobile-sidebar`, but
@@ -1657,6 +1352,19 @@ async function main() {
     shell?: ShellVariant
     knownFailing?: string
     run: () => Promise<Record<string, unknown> | void>
+    // The legacy shell is gone, and with it the five scenarios that drove it.
+    // Two had V2 twins that already cover the same invariant here:
+    // new-chat-settings-return-* -> v2-settings-return-keeps-composer-focus-stable
+    // mobile-drawer-cold-settings-* -> v2-mobile-sidebar-cold-settings-keeps-main-content
+    //
+    // Three had no twin, so retiring them DOES drop coverage. They need V2 ports,
+    // and the invariants they protected are worth naming so the gap is explicit:
+    //   - new-chat-company-graph-refresh-keeps-home-layout: a ?graph= refresh must
+    //     not drop New Chat into the chat-loading layout.
+    //   - new-chat-agent-picker-clears-composer: choosing an agent clears the
+    //     composer draft.
+    //   - mobile-models-settings-preserves-list-height: the Models settings list
+    //     keeps its height across a refetch on compact iOS.
   }> = [
     {
       id: "settings-apps-google-toggle-keeps-panel-shell",
@@ -1679,30 +1387,9 @@ async function main() {
       run: () => runRepoMentionFocusStability(page),
     },
     {
-      id: "new-chat-settings-return-keeps-composer-focus-stable",
-      shell: "legacy",
-      run: () => runNewChatSettingsReturnFocusStability(page, "legacy"),
-    },
-    {
       id: "v2-settings-return-keeps-composer-focus-stable",
       shell: "v2",
       run: () => runNewChatSettingsReturnFocusStability(page, "v2"),
-    },
-    {
-      id: "new-chat-company-graph-refresh-keeps-home-layout",
-      shell: "legacy",
-      run: () => runNewChatCompanyGraphRefreshLayoutStability(page),
-    },
-    {
-      id: "new-chat-agent-picker-clears-composer",
-      page: compactPage,
-      run: () => runNewChatAgentPickerLayoutStability(compactPage),
-    },
-    {
-      id: "mobile-drawer-cold-settings-keeps-main-content",
-      page: mobilePage,
-      shell: "legacy",
-      run: () => runMobileDrawerColdSettingsStability(mobilePage),
     },
     {
       id: "v2-mobile-sidebar-cold-settings-keeps-main-content",

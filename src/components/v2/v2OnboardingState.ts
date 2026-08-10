@@ -29,7 +29,6 @@ export type V2OnboardingResolution = "completed" | "dismissed"
 
 export type V2OnboardingActivationContext = {
   uid: string
-  isV2Shell: boolean
   isPersonalMain: boolean
   surface: string
   authPending: boolean
@@ -43,7 +42,6 @@ export function shouldActivateV2Onboarding(
 ): boolean {
   return (
     Boolean(context.uid) &&
-    context.isV2Shell &&
     context.isPersonalMain &&
     (context.surface === "chat" || context.surface === "new-chat") &&
     !context.authPending &&

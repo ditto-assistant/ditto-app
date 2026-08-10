@@ -10,7 +10,6 @@ import {
 
 const emptyMain = {
   uid: "fresh-user",
-  isV2Shell: true,
   isPersonalMain: true,
   surface: "chat",
   authPending: false,
