@@ -25,6 +25,7 @@ import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import type { FilterValues } from "@/hooks/useAllServices"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
+import { msg, T, useT } from "@/i18n"
 import type { ProviderCatalogID } from "@/lib/provider-catalogs"
 import {
   PROVIDER_CATALOG_ORDER,
@@ -40,6 +41,7 @@ import { SelectedModel } from "./SelectedModel"
 
 /** @public - Used by Settings modal Models tab */
 export const ModelPreferencesModal: Component = () => {
+  const t = useT()
   const [viewMode, setViewMode] = createSignal<"grid" | "list">("list")
   const region = useRegionStatus()
   const fusion = useFusionModels()
@@ -166,7 +168,7 @@ export const ModelPreferencesModal: Component = () => {
                         search: event.currentTarget.value,
                       })
                     }
-                    placeholder="Search models"
+                    placeholder={t(msg("Search models"))}
                     class="h-11 pl-9 md:h-9"
                   />
                 </div>
@@ -174,7 +176,7 @@ export const ModelPreferencesModal: Component = () => {
                 <div
                   class="flex h-11 shrink-0 items-center rounded-md border bg-muted/30 p-0.5 md:h-9"
                   role="group"
-                  aria-label="Model view"
+                  aria-label={t(msg("Model view"))}
                 >
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -186,14 +188,16 @@ export const ModelPreferencesModal: Component = () => {
                           viewMode() === "list" &&
                             "bg-background text-foreground shadow-xs"
                         )}
-                        aria-label="List view"
+                        aria-label={t(msg("List view"))}
                         aria-pressed={viewMode() === "list"}
                         onClick={() => setViewMode("list")}
                       >
                         <List class="h-4 w-4" />
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent>List</TooltipContent>
+                    <TooltipContent>
+                      <T>List</T>
+                    </TooltipContent>
                   </Tooltip>
 
                   <Tooltip>
@@ -206,7 +210,7 @@ export const ModelPreferencesModal: Component = () => {
                           viewMode() === "grid" &&
                             "bg-background text-foreground shadow-xs"
                         )}
-                        aria-label="Card view"
+                        aria-label={t(msg("Card view"))}
                         aria-pressed={viewMode() === "grid"}
                         disabled={fusion.enabled()}
                         onClick={() => setViewMode("grid")}
@@ -215,9 +219,11 @@ export const ModelPreferencesModal: Component = () => {
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent>
-                      {fusion.enabled()
-                        ? "Cards are unavailable in Fusion"
-                        : "Cards"}
+                      {fusion.enabled() ? (
+                        <T>Cards are unavailable in Fusion</T>
+                      ) : (
+                        <T>Cards</T>
+                      )}
                     </TooltipContent>
                   </Tooltip>
                 </div>
@@ -278,7 +284,9 @@ export const ModelPreferencesModal: Component = () => {
                 >
                   <CircleAlert class="h-6 w-6 text-muted-foreground" />
                   <p class="text-sm text-muted-foreground">
-                    Couldn't load models. Check your connection and try again.
+                    <T>
+                      Couldn't load models. Check your connection and try again.
+                    </T>
                   </p>
                   <Button
                     variant="outline"
@@ -286,7 +294,7 @@ export const ModelPreferencesModal: Component = () => {
                     onClick={() => refetchPromptModels()}
                   >
                     <RefreshCw class="h-3.5 w-3.5 mr-1.5" />
-                    Retry
+                    <T>Retry</T>
                   </Button>
                 </div>
               }

@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
 import type { ActiveGraphTarget } from "@/hooks/useActiveGraph"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { formatBytes } from "./passport/formatters"
 
@@ -48,23 +49,33 @@ function getPassportVerifyURL(): string {
 const PASSPORT_CONTENTS: { file: string; desc: string }[] = [
   {
     file: "manifest.json",
-    desc: "A JSON-LD document listing every file in the bundle and its SHA-256 hash. This is the single source of truth the signature covers.",
+    desc: msg(
+      "A JSON-LD document listing every file in the bundle and its SHA-256 hash. This is the single source of truth the signature covers."
+    ),
   },
   {
     file: "signature.json",
-    desc: "An Ed25519 signature computed over the exact bytes of manifest.json, plus the key id (kid) needed to fetch the matching public key.",
+    desc: msg(
+      "An Ed25519 signature computed over the exact bytes of manifest.json, plus the key id (kid) needed to fetch the matching public key."
+    ),
   },
   {
     file: "memories.jsonl",
-    desc: "Your memory pairs, one JSON object per line, the same unit Ditto stores for live conversations.",
+    desc: msg(
+      "Your memory pairs, one JSON object per line, the same unit Ditto stores for live conversations."
+    ),
   },
   {
     file: "subjects.json",
-    desc: "The subjects your knowledge graph organised your memories into.",
+    desc: msg(
+      "The subjects your knowledge graph organised your memories into."
+    ),
   },
   {
     file: "subject_links.json",
-    desc: "The edges connecting memories to subjects, the structure of your graph.",
+    desc: msg(
+      "The edges connecting memories to subjects, the structure of your graph."
+    ),
   },
 ]
 
@@ -76,12 +87,16 @@ export default function PassportTabContent() {
           <Luggage class="h-5 w-5" aria-hidden="true" />
         </div>
         <div class="space-y-1">
-          <h2 class="text-lg font-semibold tracking-tight">Passport</h2>
+          <h2 class="text-lg font-semibold tracking-tight">
+            <T>Passport</T>
+          </h2>
           <p class="text-sm text-muted-foreground">
-            A Memory Passport is a signed, portable copy of your entire Ditto
-            memory graph. Download it, verify it independently, and carry it to
-            another account. It's proof you own your memory and aren't locked
-            in.
+            <T>
+              A Memory Passport is a signed, portable copy of your entire Ditto
+              memory graph. Download it, verify it independently, and carry it
+              to another account. It's proof you own your memory and aren't
+              locked in.
+            </T>
           </p>
         </div>
       </header>
@@ -94,6 +109,7 @@ export default function PassportTabContent() {
 }
 
 export function ExportPassportCard() {
+  const t = useT()
   const [estimate, setEstimate] = createSignal<PassportExportEstimate | null>(
     null
   )
@@ -112,10 +128,18 @@ export function ExportPassportCard() {
   const exportBlockedReason = () => {
     const graph = activeGraph()
     if (graph.status === "loading") {
-      return "Loading workspace details. Export stays disabled until the source is confirmed."
+      return t(
+        msg(
+          "Loading workspace details. Export stays disabled until the source is confirmed."
+        )
+      )
     }
     if (graph.status === "missing") {
-      return "This workspace is unavailable or you no longer have access. Choose another workspace before exporting."
+      return t(
+        msg(
+          "This workspace is unavailable or you no longer have access. Choose another workspace before exporting."
+        )
+      )
     }
     return null
   }
@@ -139,7 +163,7 @@ export function ExportPassportCard() {
       if (result.err || !result.ok) {
         setEstimate(null)
         setExportError(
-          result.err?.message ?? "Export is temporarily unavailable."
+          result.err?.message ?? t(msg("Export is temporarily unavailable."))
         )
       } else {
         setEstimate(result.ok)
@@ -161,7 +185,7 @@ export function ExportPassportCard() {
     const graph = activeGraph()
     if (!graph.ready) {
       toast.error(
-        exportBlockedReason() ?? "Choose an available workspace first."
+        exportBlockedReason() ?? t(msg("Choose an available workspace first."))
       )
       return
     }
@@ -171,7 +195,9 @@ export function ExportPassportCard() {
       estimatedFor.alias !== graph.alias ||
       estimatedFor.kgID !== graph.kgID
     ) {
-      toast.error("Workspace changed. Wait for the export estimate to refresh.")
+      toast.error(
+        t(msg("Workspace changed. Wait for the export estimate to refresh."))
+      )
       return
     }
     const target = {
@@ -183,18 +209,18 @@ export function ExportPassportCard() {
     setExporting(true)
     setExportTarget(target)
     setExportError(null)
-    const fail = (msg: string) => {
-      setExportError(msg)
-      toast.error("Export failed: " + msg)
+    const fail = (message: string) => {
+      setExportError(message)
+      toast.error(t(msg("Export failed: {{message}}"), { message }))
     }
     try {
       // The backend runs the build + sign + upload as an observable job. Start
       // it, poll its state, then download the finished artifact.
-      setExportStatus("Starting export…")
+      setExportStatus(t(msg("Starting export…")))
       const started = await startPassportExport(target.kgID)
       if (started.err) return fail(started.err.message)
 
-      setExportStatus("Building your signed passport…")
+      setExportStatus(t(msg("Building your signed passport…")))
       const polled = await pollPassportJob(started.ok.id)
       if (polled.err) return fail(polled.err.message)
       if (polled.ok.status !== "done") {
@@ -203,14 +229,18 @@ export function ExportPassportCard() {
         // always the export worker not draining the passport queue, so give an
         // actionable message instead of a bare "Export failed."
         if (polled.ok.status === "error") {
-          return fail(polled.ok.error || "Export failed.")
+          return fail(polled.ok.error || t(msg("Export failed.")))
         }
         return fail(
-          "Export is taking longer than expected and may be temporarily unavailable. Please try again in a few minutes."
+          t(
+            msg(
+              "Export is taking longer than expected and may be temporarily unavailable. Please try again in a few minutes."
+            )
+          )
         )
       }
 
-      setExportStatus("Downloading…")
+      setExportStatus(t(msg("Downloading…")))
       const dl = await downloadPassportExport(started.ok.id)
       if (dl.err) return fail(dl.err.message)
 
@@ -219,7 +249,7 @@ export function ExportPassportCard() {
         memories: est?.memories ?? 0,
         size_bytes: polled.ok.output_bytes || est?.approx_bytes || 0,
       })
-      toast.success("Passport downloaded.")
+      toast.success(t(msg("Passport downloaded.")))
     } finally {
       setExporting(false)
       setExportStatus("")
@@ -230,22 +260,28 @@ export function ExportPassportCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle class="text-base">Download your passport</CardTitle>
+        <CardTitle class="text-base">
+          <T>Download your passport</T>
+        </CardTitle>
       </CardHeader>
       <CardContent class="space-y-4">
         <p class="text-sm text-muted-foreground">
-          Download a signed{" "}
+          <T>Download a signed</T>{" "}
           <code class="rounded bg-muted px-1 py-0.5 text-xs">passport.zip</code>{" "}
-          of the graph below. Verify it independently, or re-import it into
-          another Ditto account from the Import tab.
+          <T>
+            of the graph below. Verify it independently, or re-import it into
+            another Ditto account from the Import tab.
+          </T>
         </p>
         <div class="flex flex-wrap items-center gap-2">
-          <span class="text-xs text-muted-foreground">Exporting from</span>
+          <span class="text-xs text-muted-foreground">
+            <T>Exporting from</T>
+          </span>
           <Show
             when={!exporting()}
             fallback={
               <span class="rounded-md border border-border bg-background px-2.5 py-2 text-sm font-medium text-foreground">
-                {exportTarget()?.label ?? "Selected workspace"}
+                {exportTarget()?.label ?? t(msg("Selected workspace"))}
               </span>
             }
           >
@@ -255,8 +291,10 @@ export function ExportPassportCard() {
         <Show when={exportTarget()}>
           {(target) => (
             <p class="text-xs text-muted-foreground" role="status">
-              This export remains scoped to {target().label}, even if you switch
-              workspaces elsewhere.
+              <T>
+                This export remains scoped to <Var>{target().label}</Var>, even
+                if you switch workspaces elsewhere.
+              </T>
             </p>
           )}
         </Show>
@@ -284,17 +322,17 @@ export function ExportPassportCard() {
             fallback={
               <p class="text-sm text-muted-foreground">
                 {exportError() ??
-                  "Export is not available right now. Try again later."}
+                  t(msg("Export is not available right now. Try again later."))}
               </p>
             }
           >
             {(est) => (
               <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <Stat label="Memories" value={est().memories} />
-                <Stat label="Subjects" value={est().subjects} />
-                <Stat label="Links" value={est().subject_links} />
+                <Stat label={t(msg("Memories"))} value={est().memories} />
+                <Stat label={t(msg("Subjects"))} value={est().subjects} />
+                <Stat label={t(msg("Links"))} value={est().subject_links} />
                 <Stat
-                  label="Approx. size"
+                  label={t(msg("Approx. size"))}
                   value={formatBytes(est().approx_bytes)}
                 />
               </div>
@@ -321,12 +359,12 @@ export function ExportPassportCard() {
               fallback={
                 <span class="inline-flex items-center gap-2">
                   <Download class="h-4 w-4" aria-hidden="true" />
-                  Download passport.zip
+                  <T>Download passport.zip</T>
                 </span>
               }
             >
               <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-              {exportStatus() || "Preparing download…"}
+              {exportStatus() || t(msg("Preparing download…"))}
             </Show>
           </Button>
         </div>
@@ -336,7 +374,7 @@ export function ExportPassportCard() {
           rel="noopener noreferrer"
           class="inline-flex items-center gap-1.5 text-sm text-primary underline-offset-2 hover:underline"
         >
-          Verify a passport without signing in
+          <T>Verify a passport without signing in</T>
           <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
         </a>
       </CardContent>
@@ -345,17 +383,22 @@ export function ExportPassportCard() {
 }
 
 function PassportStructureCard() {
+  const t = useT()
   return (
     <Card>
       <CardHeader>
-        <CardTitle class="text-base">How your passport is built</CardTitle>
+        <CardTitle class="text-base">
+          <T>How your passport is built</T>
+        </CardTitle>
       </CardHeader>
       <CardContent class="space-y-4 text-sm text-muted-foreground">
         <p>
-          A passport is a plain{" "}
-          <code class="rounded bg-muted px-1 py-0.5 text-xs">.zip</code>. No
-          proprietary format, nothing to install. Ditto builds it, signs it, and
-          streams it straight to you. We don't keep a copy. Inside:
+          <T>A passport is a plain</T>{" "}
+          <code class="rounded bg-muted px-1 py-0.5 text-xs">.zip</code>
+          <T>
+            . No proprietary format, nothing to install. Ditto builds it, signs
+            it, and streams it straight to you. We don't keep a copy. Inside:
+          </T>
         </p>
         <ul class="space-y-2">
           <For each={PASSPORT_CONTENTS}>
@@ -364,7 +407,7 @@ function PassportStructureCard() {
                 <code class="w-fit rounded bg-muted px-1.5 py-0.5 text-xs text-foreground">
                   {item.file}
                 </code>
-                <span>{item.desc}</span>
+                <span>{t(item.desc)}</span>
               </li>
             )}
           </For>
@@ -373,17 +416,22 @@ function PassportStructureCard() {
         <div class="space-y-2 rounded-md border bg-muted/40 p-3">
           <p class="flex items-center gap-2 font-medium text-foreground">
             <ShieldCheck class="h-4 w-4 text-primary" aria-hidden="true" />
-            Tamper-evident by design
+            <T>Tamper-evident by design</T>
           </p>
           <p>
-            The Ed25519 signature is computed over the{" "}
-            <strong>exact bytes</strong> of{" "}
+            <T>The Ed25519 signature is computed over the</T>{" "}
+            <strong>
+              <T>exact bytes</T>
+            </strong>{" "}
+            <T>of</T>{" "}
             <code class="rounded bg-muted px-1 py-0.5 text-xs">
               manifest.json
             </code>
-            , with no canonicalisation games. Alter a single memory and its
-            SHA-256 no longer matches the manifest. Alter the manifest and the
-            signature fails. The bundle either verifies whole or it doesn't.
+            <T>
+              , with no canonicalisation games. Alter a single memory and its
+              SHA-256 no longer matches the manifest. Alter the manifest and the
+              signature fails. The bundle either verifies whole or it doesn't.
+            </T>
           </p>
         </div>
 
@@ -393,13 +441,18 @@ function PassportStructureCard() {
             aria-hidden="true"
           />
           <span>
-            Anyone can check it without trusting us. The public verifier reads
-            the manifest, fetches the signing public key at{" "}
+            <T>
+              Anyone can check it without trusting us. The public verifier reads
+              the manifest, fetches the signing public key at
+            </T>{" "}
             <code class="rounded bg-muted px-1 py-0.5 text-xs">
               /api/v5/passport/verification-key/&#123;kid&#125;
             </code>
-            , confirms the Ed25519 signature via WebCrypto, and re-hashes every
-            file, all in your browser. Your passport never leaves your machine.
+            <T>
+              , confirms the Ed25519 signature via WebCrypto, and re-hashes
+              every file, all in your browser. Your passport never leaves your
+              machine.
+            </T>
           </span>
         </p>
       </CardContent>
