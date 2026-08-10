@@ -553,10 +553,16 @@ async function main() {
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
+        // The mobile command drawer: one full-bleed surface holding the
+        // composer row above the primary dock. This scenario pins the geometry
+        // that reads as a single object — shared left edge and width between
+        // the two rows, controls on one centerline, transparent rows inside the
+        // drawer — plus the 16px composer type that keeps iOS from zooming on
+        // focus.
         id: "v2-composer-controls-share-centerline",
         run: async () => {
           if (viewport.id !== "mobile") {
-            return { skipped: "mobile onboarding-simulator geometry" }
+            return { skipped: "mobile command-drawer geometry" }
           }
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
             return { skipped: "V2-only composer geometry" }
@@ -564,6 +570,28 @@ async function main() {
 
           const textarea = page.getByTestId("chat-composer-textarea")
           await textarea.waitFor({ state: "visible", timeout: 45_000 })
+
+          // Resting geometry only: a restored draft or a focused field opens
+          // the context deck and legitimately makes the drawer taller.
+          await page.evaluate(() => {
+            const field = document.querySelector(
+              '[data-testid="chat-composer-textarea"]'
+            ) as HTMLTextAreaElement | null
+            if (!field) throw new Error("composer field is missing")
+            const setValue = Object.getOwnPropertyDescriptor(
+              HTMLTextAreaElement.prototype,
+              "value"
+            )?.set
+            if (!setValue) throw new Error("textarea value setter is missing")
+            setValue.call(field, "")
+            field.dispatchEvent(new Event("input", { bubbles: true }))
+            field.blur()
+          })
+          await page
+            .locator('.composer-form-body[data-v2-composer-layout="idle"]')
+            .waitFor({ state: "attached", timeout: 15_000 })
+          await page.waitForTimeout(400)
+
           const metrics = await page.evaluate(() => {
             const readBox = (element: Element | null) => {
               if (!element) throw new Error("composer control is missing")
@@ -589,7 +617,7 @@ async function main() {
               ".v2-mobile-command-region"
             )
             if (!commandRegion) {
-              throw new Error("monolithic command region is missing")
+              throw new Error("command drawer is missing")
             }
             const commandRegionStyle = getComputedStyle(commandRegion)
             return {
@@ -597,9 +625,7 @@ async function main() {
               commandRegion: readBox(commandRegion),
               commandRegionRadius: commandRegionStyle.borderRadius,
               form: readBox(form),
-              formPadding: formStyle.padding,
               formBackground: formStyle.backgroundColor,
-              formGap: formStyle.gap,
               message: readBox(message),
               messagePadding: messageStyle.padding,
               messageFontSize: messageStyle.fontSize,
@@ -641,36 +667,43 @@ async function main() {
           ) => {
             if (Math.abs(actual - expected) > 1) {
               throw new Error(
-                `${label} is ${actual.toFixed(1)}px; onboarding simulator requires ${expected}px`
+                `${label} is ${actual.toFixed(1)}px; the command drawer requires ${expected}px`
               )
             }
           }
 
-          assertNear(metrics.commandRegion.left, 4, "command region left edge")
+          // The drawer is full-bleed and anchored to the bottom edge: rounded
+          // where it meets the feed, square where it meets the screen.
+          assertNear(metrics.commandRegion.left, 0, "command region left edge")
           assertNear(
             metrics.commandRegion.width,
-            metrics.viewportWidth - 8,
+            metrics.viewportWidth,
             "command region width"
           )
+          if (metrics.commandRegionRadius !== "20px 20px 0px 0px") {
+            throw new Error(
+              `command region radius is ${metrics.commandRegionRadius}; the command drawer requires 20px 20px 0px 0px`
+            )
+          }
+
+          // Composer row and dock are the drawer's two rows, so they line up
+          // with each other rather than with any fixed inset.
           assertNear(metrics.form.left, metrics.dock.left, "command row left")
           assertNear(
             metrics.form.width,
             metrics.dock.width,
             "command row width"
           )
-          assertNear(metrics.form.height, 56, "composer height")
-          assertNear(metrics.message.height, 44, "message field height")
-          assertNear(metrics.add.height, 44, "Add height")
-          assertNear(metrics.send.height, 44, "Send height")
-          assertNear(metrics.dock.height, 58, "dock height")
+
+          // 48px controls clear the 44px touch-target minimum.
+          assertNear(metrics.form.height, 48, "composer height")
+          assertNear(metrics.message.height, 48, "message field height")
+          assertNear(metrics.add.height, 48, "Add height")
+          assertNear(metrics.send.height, 48, "Send height")
+          assertNear(metrics.dock.height, 63, "dock height")
           if (metrics.search.width < 52 || metrics.search.width > 56) {
             throw new Error(
               `search width is ${metrics.search.width.toFixed(1)}px; command dock requires 52-56px`
-            )
-          }
-          if (metrics.commandRegionRadius !== "32px") {
-            throw new Error(
-              `command region radius is ${metrics.commandRegionRadius}; monolithic dock requires 32px`
             )
           }
           if (
@@ -681,31 +714,94 @@ async function main() {
               "composer and dock must stay transparent inside the shared command region"
             )
           }
-          if (metrics.formPadding !== "4px 14px 8px") {
+          if (metrics.messagePadding !== "12px 16px 10px") {
             throw new Error(
-              `composer padding is ${metrics.formPadding}; onboarding simulator requires 4px 14px 8px`
+              `message padding is ${metrics.messagePadding}; the command drawer requires 12px 16px 10px`
             )
           }
-          if (metrics.formGap !== "8px") {
-            throw new Error(
-              `composer gap is ${metrics.formGap}; onboarding simulator requires 8px`
-            )
-          }
-          if (metrics.messagePadding !== "12px 15px 10px") {
-            throw new Error(
-              `message padding is ${metrics.messagePadding}; onboarding simulator requires 12px 15px 10px`
-            )
-          }
+          // 16px is the floor that stops iOS zooming the page on focus.
           if (
-            metrics.messageFontSize !== "12px" ||
-            metrics.messageLineHeight !== "20px"
+            metrics.messageFontSize !== "16px" ||
+            metrics.messageLineHeight !== "22px"
           ) {
             throw new Error(
-              `message type is ${metrics.messageFontSize}/${metrics.messageLineHeight}; onboarding simulator requires 12px/20px`
+              `message type is ${metrics.messageFontSize}/${metrics.messageLineHeight}; the command drawer requires 16px/22px`
             )
           }
 
+          // The composer grows with newlines (#2191). While it is tall the
+          // round Add/Send controls hug its bottom edge instead of drifting to
+          // the middle, and the dock stays clear underneath.
+          const grown = await page.evaluate(() => {
+            const field = document.querySelector(
+              '[data-testid="chat-composer-textarea"]'
+            ) as HTMLTextAreaElement | null
+            if (!field) throw new Error("composer field is missing")
+            const setValue = Object.getOwnPropertyDescriptor(
+              HTMLTextAreaElement.prototype,
+              "value"
+            )?.set
+            if (!setValue) throw new Error("textarea value setter is missing")
+            setValue.call(field, "one\ntwo\nthree\nfour")
+            field.dispatchEvent(new Event("input", { bubbles: true }))
+            return new Promise<{
+              messageHeight: number
+              messageBottom: number
+              addBottom: number
+              sendBottom: number
+              dockTop: number
+            }>((resolve) => {
+              setTimeout(() => {
+                const bottomOf = (selector: string) => {
+                  const element = document.querySelector(selector)
+                  if (!element) throw new Error(`${selector} is missing`)
+                  return element.getBoundingClientRect().bottom
+                }
+                resolve({
+                  messageHeight: field.getBoundingClientRect().height,
+                  messageBottom: field.getBoundingClientRect().bottom,
+                  addBottom: bottomOf(
+                    'button[aria-label="Add context or action"]'
+                  ),
+                  sendBottom: bottomOf('button[aria-label="Send message"]'),
+                  dockTop: document
+                    .querySelector(".v2-tab-bar")!
+                    .getBoundingClientRect().top,
+                })
+              }, 400)
+            })
+          })
+
+          if (grown.messageHeight <= metrics.message.height + 1) {
+            throw new Error(
+              `composer stayed ${grown.messageHeight.toFixed(1)}px tall across four lines instead of growing`
+            )
+          }
+          assertNear(grown.addBottom, grown.messageBottom, "grown Add bottom")
+          assertNear(grown.sendBottom, grown.messageBottom, "grown Send bottom")
+          if (grown.dockTop < grown.messageBottom - 1) {
+            throw new Error(
+              `dock top ${grown.dockTop.toFixed(1)}px overlaps the grown composer bottom ${grown.messageBottom.toFixed(1)}px`
+            )
+          }
+
+          // Hand the shared page back with an empty composer.
+          await page.evaluate(() => {
+            const field = document.querySelector(
+              '[data-testid="chat-composer-textarea"]'
+            ) as HTMLTextAreaElement | null
+            if (!field) return
+            const setValue = Object.getOwnPropertyDescriptor(
+              HTMLTextAreaElement.prototype,
+              "value"
+            )?.set
+            setValue?.call(field, "")
+            field.dispatchEvent(new Event("input", { bubbles: true }))
+            field.blur()
+          })
+
           return {
+            grownMessageHeight: grown.messageHeight,
             formCenter: metrics.form.center,
             messageCenter: metrics.message.center,
             addCenter: metrics.add.center,
