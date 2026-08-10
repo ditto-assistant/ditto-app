@@ -35,6 +35,7 @@ import { v2Initials } from "@/components/v2/v2DisplayIdentity"
 
 interface V2SidebarContextProps {
   desktop?: boolean
+  forceSettings?: boolean
   onNavigate?: () => void
 }
 
@@ -48,14 +49,14 @@ function initialsForFriendship(friendship: Friendship): string {
 
 export default function V2SidebarContext(props: V2SidebarContextProps) {
   const activeDestination = createMemo(() => {
-    if (mainSurface() === "settings") return null
+    if (props.forceSettings || mainSurface() === "settings") return null
     return v2DestinationForSurface(mainSurface())
   })
 
   return (
     <div class="v2-sidebar-context">
       <Switch>
-        <Match when={mainSurface() === "settings"}>
+        <Match when={props.forceSettings || mainSurface() === "settings"}>
           <V2SettingsSidebarContext onNavigate={props.onNavigate} />
         </Match>
         <Match when={activeDestination() === "chats"}>

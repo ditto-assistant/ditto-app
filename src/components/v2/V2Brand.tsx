@@ -52,6 +52,7 @@ export type V2IconName =
   | "search"
   | "send"
   | "share"
+  | "sidebar"
   | "sliders"
   | "reset"
   | "stop"
@@ -302,6 +303,13 @@ function V2UtilityIcon(
             <circle cx="6" cy="12" r="2.5" />
             <circle cx="18" cy="19" r="2.5" />
             <path d="m8.2 10.8 7.6-4.6M8.2 13.2l7.6 4.6" />
+          </>
+        )
+      case "sidebar":
+        return (
+          <>
+            <rect x="3" y="4" width="18" height="16" rx="3" />
+            <path d="M8.5 4v16" />
           </>
         )
       case "sliders":

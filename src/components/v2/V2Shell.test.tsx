@@ -49,10 +49,10 @@ vi.mock("@/components/v2/V2SettingsButton", () => ({
 }))
 
 vi.mock("@/components/v2/V2SidebarContext", () => ({
-  default: () => (
+  default: (props: { forceSettings?: boolean }) => (
     <section
       aria-label={
-        mocks.mainSurface === "settings"
+        props.forceSettings || mocks.mainSurface === "settings"
           ? "Settings sections"
           : "Sidebar context"
       }
@@ -258,7 +258,7 @@ describe("V2Shell desktop sidebar", () => {
     ).toHaveLength(1)
   })
 
-  it("opens one real navigation drawer from the mobile profile circle", async () => {
+  it("opens a utility drawer without duplicating the current chat surface", async () => {
     mocks.isDesktop = false
     mocks.mainSurface = "new-chat"
 
@@ -279,11 +279,10 @@ describe("V2Shell desktop sidebar", () => {
     expect(drawerQueries.getByText("Alan")).toBeInTheDocument()
     expect(drawerQueries.getByText("@alan")).toBeInTheDocument()
     expect(
-      drawerQueries.getByRole("region", { name: "Chats" })
+      drawerQueries.getByRole("region", { name: "Settings sections" })
     ).toBeInTheDocument()
-    expect(
-      drawerQueries.getByRole("button", { name: "Search Ditto" })
-    ).toBeInTheDocument()
+    expect(drawerQueries.queryByRole("region", { name: "Chats" })).toBeNull()
+    expect(screen.getByText("Chat canvas")).toBeInTheDocument()
     expect(
       drawerQueries.getByRole("button", { name: "Open Account settings" })
     ).toBeInTheDocument()
@@ -296,9 +295,8 @@ describe("V2Shell desktop sidebar", () => {
     }
 
     await fireEvent.click(
-      drawerQueries.getByRole("button", { name: "Search Ditto" })
+      drawerQueries.getByRole("button", { name: "Close sidebar" })
     )
-    expect(mocks.openPrimary).toHaveBeenCalledWith("search")
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
@@ -330,7 +328,7 @@ describe("V2Shell desktop sidebar", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
-  it("keeps the mobile drawer on the real chat directory outside Chats", async () => {
+  it("keeps the mobile drawer utility-only outside Chats", async () => {
     mocks.isDesktop = false
     mocks.mainSurface = "friends"
 
@@ -345,9 +343,9 @@ describe("V2Shell desktop sidebar", () => {
       name: "Account and workspace sidebar",
     })
     expect(
-      within(drawer).getByRole("region", { name: "Chats" })
+      within(drawer).getByRole("region", { name: "Settings sections" })
     ).toBeInTheDocument()
-    expect(within(drawer).queryByText("Sidebar context")).toBeNull()
+    expect(within(drawer).queryByRole("region", { name: "Chats" })).toBeNull()
   })
 
   it("shows contextual Settings sections instead of chats in the mobile drawer", async () => {
@@ -370,9 +368,6 @@ describe("V2Shell desktop sidebar", () => {
       drawerQueries.getByRole("region", { name: "Settings sections" })
     ).toBeInTheDocument()
     expect(drawerQueries.queryByRole("region", { name: "Chats" })).toBeNull()
-    expect(
-      drawerQueries.queryByRole("button", { name: "Search Ditto" })
-    ).toBeNull()
   })
 
   it("renders one shared Ditto activity control on non-chat mobile surfaces", () => {

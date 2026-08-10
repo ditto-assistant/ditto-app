@@ -2615,7 +2615,7 @@ button.v2-search-result {
     border-color var(--v2-motion-state) var(--v2-ease-out-quint);
 }
 
-.v2-storage-folder-portrait:not(:has(img))::after {
+.v2-storage-folder-portrait[data-v2-thumbnail-source="empty"]::after {
   position: absolute;
   inset: 13%;
   border: 1px solid color-mix(in oklch, var(--v2-line) 72%, transparent);
@@ -2623,13 +2623,67 @@ button.v2-search-result {
   content: "";
 }
 
-.v2-storage-folder-portrait > img {
+.v2-storage-folder-thumbnail {
   position: absolute;
   z-index: 1;
   inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 5px;
+  overflow: hidden;
+  padding: 15% 16% 27%;
+  background: color-mix(in oklch, var(--v2-raised) 82%, var(--v2-surface));
+  text-align: left;
+}
+
+.v2-storage-folder-thumbnail small,
+.v2-storage-folder-thumbnail strong {
+  position: relative;
+  z-index: 1;
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--v2-ink);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+}
+
+.v2-storage-folder-thumbnail small {
+  color: var(--v2-muted);
+  font-size: 9px;
+  font-weight: 680;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  -webkit-line-clamp: 1;
+}
+
+.v2-storage-folder-thumbnail strong {
+  font-size: clamp(11px, 3vw, 15px);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+  -webkit-line-clamp: 3;
+}
+
+.v2-storage-folder-thumbnail.is-image {
+  display: block;
+  padding: 0;
+}
+
+.v2-storage-folder-thumbnail.is-image > img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.v2-storage-folder-thumbnail.is-memory {
+  background: color-mix(in oklch, var(--v2-ink) 5%, var(--v2-raised));
+}
+
+.v2-storage-folder-thumbnail.is-project {
+  background: color-mix(in oklch, var(--v2-ink) 7%, var(--v2-raised));
 }
 
 .v2-storage-folder-art {
@@ -2639,12 +2693,6 @@ button.v2-search-result {
   display: grid;
   place-items: center;
   background: var(--v2-raised);
-}
-
-.v2-storage-folder.is-images
-  .v2-storage-folder-portrait:has(img)
-  .v2-storage-folder-art {
-  opacity: 0;
 }
 
 .v2-storage-folder-art .v2-icon {
@@ -4728,7 +4776,8 @@ button.v2-search-result {
 }
 
 .v2-usage-page {
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
   overflow-y: auto;
   padding: 16px;
   scrollbar-width: none;
@@ -9837,9 +9886,112 @@ html.dark
   color: var(--v2-ink);
 }
 
-/* Keep the dark send states more specific than late mobile-material rules.
-   Ready/queued uses the dark action pair without the light-theme bevel, while
-   idle keeps its existing quiet state and only sheds that leaked bevel. */
+/* Dark mode is a quieter tonal hierarchy, not a stack of illuminated glass
+   pills. Light mode keeps the approved dimensional material; dark mode uses
+   flat translucent steps so the content remains dominant. Keep these rules at
+   the end of the sheet so they win over the shared light-first material. */
+html.dark
+  :is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-workspace-pill > button,
+    .v2-workspace-switcher > button,
+    .v2-segmented > button,
+    .v2-search-filters > button,
+    .v2-sidebar-segmented > button,
+    .v2-editor-tools > button,
+    .v2-profile-tabs > button,
+    .v2-dock-cluster .v2-tab-button,
+    .v2-tab-button.is-detached-search,
+    .v2-file-filter-source-list > button,
+    .v2-file-filter-sort-list > button,
+    .v2-source-filters > button,
+    .v2-sidebar-settings-link,
+    .v2-sidebar-nav-button,
+    .v2-share-options > button
+  ):is(
+    .is-selected,
+    .is-active,
+    [aria-current="page"],
+    [aria-selected="true"],
+    [aria-pressed="true"],
+    [aria-checked="true"]
+  ) {
+  box-shadow: none !important;
+}
+
+html.dark .v2-shell-header {
+  background: color-mix(in srgb, var(--v2-surface) 92%, transparent);
+}
+
+.v2-product-shell .v2-profile-menu-trigger {
+  display: grid;
+  width: var(--v2-target-min);
+  height: var(--v2-target-min);
+  min-width: var(--v2-target-min);
+  min-height: var(--v2-target-min);
+  place-items: center;
+  border: 1px solid var(--v2-kitchen-line);
+  border-radius: 50%;
+  background: var(--v2-kitchen-surface);
+  color: var(--v2-ink);
+  box-shadow: var(--v2-kitchen-shadow);
+}
+
+.v2-product-shell .v2-profile-menu-trigger .v2-icon {
+  width: 21px;
+  height: 21px;
+}
+
+.v2-portal-scope .v2-tab-button svg.v2-navigation-icon {
+  display: block;
+  width: 21px;
+  height: 21px;
+  flex: none;
+  padding: 0;
+  color: currentColor;
+}
+
+html.dark .v2-product-shell .v2-mobile-chat-directory {
+  border-color: transparent;
+  border-radius: 0;
+  padding-inline: 2px;
+  background: transparent;
+}
+
+html.dark
+  .v2-product-shell
+  .v2-mobile-command-region
+  .v2-composer-send-slot
+  button {
+  border: 1px solid var(--v2-kitchen-line) !important;
+  background: var(--v2-island) !important;
+  color: var(--v2-island-ink) !important;
+  box-shadow: var(--v2-kitchen-shadow) !important;
+}
+
+@media (min-width: 960px) {
+  html.dark .v2-product-shell {
+    background: var(--v2-canvas);
+  }
+
+  html.dark .v2-desktop-sidebar,
+  html.dark .v2-shell-stage {
+    background: var(--v2-surface);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  html.dark .v2-product-shell .composer-message-box-row textarea {
+    border-color: var(--v2-kitchen-line) !important;
+    background: var(--v2-kitchen-surface) !important;
+    box-shadow: none !important;
+  }
+}
+
+/* Keep semantic send states more specific than the shared material rule.
+   Empty remains quiet, ready/queued gains restrained contrast, and stop keeps
+   its destructive meaning. All three stay flat in dark mode. */
 html.dark
   .v2-product-shell
   .composer-form-body
@@ -9867,6 +10019,18 @@ html.dark
   border: 0 !important;
   background: color-mix(in srgb, var(--v2-raised) 68%, transparent) !important;
   color: var(--v2-muted) !important;
+  opacity: 1 !important;
+  box-shadow: none !important;
+}
+
+html.dark
+  .v2-product-shell
+  .composer-form-body
+  .v2-composer-send-slot[data-composer-mode="stop"]
+  button {
+  border: 0 !important;
+  background: var(--v2-danger) !important;
+  color: var(--v2-surface) !important;
   opacity: 1 !important;
   box-shadow: none !important;
 }

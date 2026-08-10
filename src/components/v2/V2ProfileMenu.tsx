@@ -1,4 +1,5 @@
 import { createMemo } from "solid-js"
+import { V2Icon } from "@/components/v2/V2Brand"
 import { useV2ShellNavigation } from "@/components/v2/V2ShellNavigationContext"
 import { v2DisplayName, v2Initials } from "@/components/v2/v2DisplayIdentity"
 import { useAuth } from "@/hooks/useAuth"
@@ -10,13 +11,12 @@ interface V2ProfileMenuProps {
 }
 
 /**
- * The profile circle is the single entry point into the V2 navigation drawer.
- * Account actions live inside that drawer so the trigger never opens a competing
- * popover with a second copy of Profile, Settings, usage, and sign-out controls.
+ * The sidebar glyph is the single mobile entry point into V2 navigation.
+ * Account identity and actions live inside the drawer instead of overloading
+ * the trigger with a second profile-menu interaction.
  */
 export default function V2ProfileMenu(props: V2ProfileMenuProps) {
   const navigation = useV2ShellNavigation()
-  const identity = useV2ProfileIdentity()
 
   return (
     <button
@@ -26,7 +26,7 @@ export default function V2ProfileMenu(props: V2ProfileMenuProps) {
       aria-haspopup="dialog"
       onClick={navigation.openSidebar}
     >
-      {identity.initials()}
+      <V2Icon name="sidebar" aria-hidden="true" />
     </button>
   )
 }

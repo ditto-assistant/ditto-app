@@ -40,8 +40,15 @@ import {
 import { useFriends } from "@/hooks/useFriends"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
-import { artifactDisplayKind, isImageArtifact } from "@/lib/artifactTypes"
+import {
+  useWorkspaceDirectory,
+  workspaceLabel,
+} from "@/hooks/useWorkspaceDirectory"
+import {
+  artifactDisplayKind,
+  isAudioArtifact,
+  isImageArtifact,
+} from "@/lib/artifactTypes"
 import { parseCsv } from "@/lib/csvUtils"
 import {
   assignCircularLoopLayers,
@@ -50,7 +57,10 @@ import {
   nonOvershootingSettleProgress,
   wrapCircularScrollLeft,
 } from "@/lib/circular-scroll"
-import type { V2FileCategory } from "@/components/v2/v2FilesState"
+import {
+  v2ArtifactMatchesCategory,
+  type V2FileCategory,
+} from "@/components/v2/v2FilesState"
 
 export default function V2FilesSurface() {
   const isDesktop = useMediaQuery("(min-width: 960px)")
@@ -84,7 +94,13 @@ export default function V2FilesSurface() {
                 onUpload={directory.openUploadPicker}
                 onSelectCategory={directory.selectCategory}
                 onOpenMemories={() => surfaces.openMemories("subjects")}
-                previewURL={storageFolderPreviewURL(directory.artifacts())}
+                folderArtifacts={directory.folderArtifacts()}
+                recentAccessedAt={directory.recentAccessedAt}
+                memoryPreviewLabel={
+                  workspaces.workspaces()[0]
+                    ? workspaceLabel(workspaces.workspaces()[0])
+                    : ""
+                }
               />
             }
           >
@@ -119,7 +135,13 @@ export default function V2FilesSurface() {
                 pending={directory.categoryPending()}
                 memoriesPending={workspaces.isPending()}
                 memoryGraphCount={workspaces.workspaces().length}
-                previewURL={storageFolderPreviewURL(directory.artifacts())}
+                folderArtifacts={directory.folderArtifacts()}
+                recentAccessedAt={directory.recentAccessedAt}
+                memoryPreviewLabel={
+                  workspaces.workspaces()[0]
+                    ? workspaceLabel(workspaces.workspaces()[0])
+                    : ""
+                }
                 onSelect={directory.selectCategory}
                 onOpenMemories={() => surfaces.openMemories("subjects")}
               />
@@ -202,7 +224,9 @@ function V2FilesDesktopLanding(props: {
   onUpload: () => void
   onSelectCategory: (category: V2FileCategory) => void
   onOpenMemories: () => void
-  previewURL: string
+  folderArtifacts: AgentArtifact[]
+  recentAccessedAt: (artifact: AgentArtifact) => number
+  memoryPreviewLabel: string
 }) {
   return (
     <div class="v2-storage-overview" aria-label="Files workspace">
@@ -233,7 +257,9 @@ function V2FilesDesktopLanding(props: {
         pending={props.pending}
         memoriesPending={props.memoriesPending}
         memoryGraphCount={props.memoryGraphCount}
-        previewURL={props.previewURL}
+        folderArtifacts={props.folderArtifacts}
+        recentAccessedAt={props.recentAccessedAt}
+        memoryPreviewLabel={props.memoryPreviewLabel}
         onSelect={props.onSelectCategory}
         onOpenMemories={props.onOpenMemories}
       />
@@ -326,15 +352,93 @@ const V2_STORAGE_FOLDERS: ReadonlyArray<{
   },
 ]
 
-function storageFolderPreviewURL(artifacts: AgentArtifact[]): string {
-  const image = artifacts.find(
-    (artifact) =>
-      isImageArtifact(artifact) &&
-      Boolean(artifact.previewURL || artifact.fileURL || artifact.downloadURL)
+export type V2FolderThumbnail = {
+  imageURL: string
+  kind: "audio" | "document" | "image" | "memory" | "project"
+  meta: string
+  title: string
+}
+
+function artifactTitle(artifact: AgentArtifact): string {
+  return (
+    artifact.title || artifact.originalFilename || artifact.path || "Untitled"
   )
-  return image
-    ? safeBrowserURL(image.previewURL || image.fileURL || image.downloadURL)
+}
+
+function artifactUpdatedAt(artifact: AgentArtifact): number {
+  return Date.parse(artifact.updatedAt || artifact.createdAt || "") || 0
+}
+
+function projectNameForArtifact(artifact: AgentArtifact): string {
+  const projectDir = artifact.metadata?.projectDir
+  if (typeof projectDir !== "string" || !projectDir.trim()) {
+    return artifactTitle(artifact)
+  }
+  const segments = projectDir.replaceAll("\\", "/").split("/").filter(Boolean)
+  return segments.at(-1) || artifactTitle(artifact)
+}
+
+export function selectV2FolderThumbnail(
+  folderId: V2StorageFolderId,
+  artifacts: AgentArtifact[],
+  recentAccessedAt: (artifact: AgentArtifact) => number,
+  memoryPreviewLabel: string,
+  memoryGraphCount: number
+): V2FolderThumbnail | null {
+  if (folderId === "memories") {
+    if (!memoryPreviewLabel && memoryGraphCount === 0) return null
+    return {
+      imageURL: "",
+      kind: "memory",
+      meta: `${memoryGraphCount} ${memoryGraphCount === 1 ? "graph" : "graphs"}`,
+      title: memoryPreviewLabel || "Memory",
+    }
+  }
+
+  let candidates: AgentArtifact[]
+  if (folderId === "recents") {
+    candidates = artifacts
+      .filter((artifact) => recentAccessedAt(artifact) > 0)
+      .sort((left, right) => recentAccessedAt(right) - recentAccessedAt(left))
+  } else if (folderId === "projects") {
+    candidates = artifacts
+      .filter((artifact) => {
+        const projectDir = artifact.metadata?.projectDir
+        return typeof projectDir === "string" && Boolean(projectDir.trim())
+      })
+      .sort((left, right) => artifactUpdatedAt(right) - artifactUpdatedAt(left))
+  } else {
+    candidates = artifacts
+      .filter((artifact) => v2ArtifactMatchesCategory(artifact, folderId))
+      .sort((left, right) => artifactUpdatedAt(right) - artifactUpdatedAt(left))
+  }
+
+  const artifact = candidates[0]
+  if (!artifact) return null
+
+  const imageURL = isImageArtifact(artifact)
+    ? safeBrowserURL(
+        artifact.previewURL || artifact.fileURL || artifact.downloadURL
+      )
     : ""
+  const kind =
+    folderId === "projects"
+      ? "project"
+      : isImageArtifact(artifact)
+        ? "image"
+        : isAudioArtifact(artifact)
+          ? "audio"
+          : "document"
+
+  return {
+    imageURL,
+    kind,
+    meta: folderId === "projects" ? "Project" : v2FileKind(artifact),
+    title:
+      folderId === "projects"
+        ? projectNameForArtifact(artifact)
+        : artifactTitle(artifact),
+  }
 }
 
 function V2StorageFolders(props: {
@@ -343,7 +447,9 @@ function V2StorageFolders(props: {
   pending: boolean
   memoriesPending: boolean
   memoryGraphCount: number
-  previewURL: string
+  folderArtifacts: AgentArtifact[]
+  recentAccessedAt: (artifact: AgentArtifact) => number
+  memoryPreviewLabel: string
   onSelect: (category: V2FileCategory) => void
   onOpenMemories: () => void
 }) {
@@ -567,7 +673,7 @@ function V2StorageFolders(props: {
         memoriesPending: props.memoriesPending,
         itemCount: props.itemCount,
         memoryGraphCount: props.memoryGraphCount,
-        previewURL: props.previewURL,
+        folderArtifactCount: props.folderArtifacts.length,
       }),
       ({ desktop }) => {
         if (!desktop) handleResize()
@@ -645,6 +751,14 @@ function V2StorageFolders(props: {
     const active = () =>
       folder.id !== "memories" && props.activeCategory === folder.id
     const clone = copy !== 1
+    const thumbnail = () =>
+      selectV2FolderThumbnail(
+        folder.id,
+        props.folderArtifacts,
+        props.recentAccessedAt,
+        props.memoryPreviewLabel,
+        props.memoryGraphCount
+      )
 
     return (
       <button
@@ -657,6 +771,7 @@ function V2StorageFolders(props: {
         tabIndex={clone ? -1 : undefined}
         data-v2-folder-copy={copy}
         data-v2-folder-index={index}
+        data-v2-folder-id={folder.id}
         onMouseDown={(event) => {
           if (clone) event.preventDefault()
         }}
@@ -666,13 +781,38 @@ function V2StorageFolders(props: {
             : props.onSelect(folder.id)
         }
       >
-        <span class="v2-storage-folder-portrait" aria-hidden="true">
-          <Show when={folder.id === "images" && props.previewURL}>
-            <img src={props.previewURL} alt="" />
+        <span
+          class="v2-storage-folder-portrait"
+          data-v2-thumbnail-source={thumbnail() ? "data" : "empty"}
+          aria-hidden="true"
+        >
+          <Show
+            when={thumbnail()}
+            fallback={
+              <span class="v2-storage-folder-art">
+                <V2Icon name={folder.artIcon ?? folder.icon} />
+              </span>
+            }
+          >
+            {(preview) => (
+              <span
+                class={`v2-storage-folder-thumbnail is-${preview().kind}`}
+                data-v2-thumbnail-kind={preview().kind}
+              >
+                <Show
+                  when={preview().imageURL}
+                  fallback={
+                    <>
+                      <small>{preview().meta}</small>
+                      <strong>{preview().title}</strong>
+                    </>
+                  }
+                >
+                  {(imageURL) => <img src={imageURL()} alt="" />}
+                </Show>
+              </span>
+            )}
           </Show>
-          <span class="v2-storage-folder-art">
-            <V2Icon name={folder.artIcon ?? folder.icon} />
-          </span>
         </span>
         <span class="v2-storage-folder-label">
           <V2Icon name={folder.icon} />

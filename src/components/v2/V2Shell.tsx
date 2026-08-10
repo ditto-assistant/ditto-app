@@ -21,7 +21,6 @@ import V2SettingsButton from "@/components/v2/V2SettingsButton"
 import V2SidebarContext from "@/components/v2/V2SidebarContext"
 import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationContext"
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
-import V2ThreadList from "@/components/v2/V2ThreadList"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useLiveMode } from "@/contexts/LiveModeContext"
@@ -198,11 +197,6 @@ function V2Sidebar(props: {
     surfaces.openSettings("general")
     props.onNavigate()
   }
-  const openSearch = (): void => {
-    surfaces.openPrimary("search")
-    props.onNavigate()
-  }
-
   return (
     <div class="v2-sidebar-content">
       <header class="v2-sidebar-header">
@@ -237,32 +231,11 @@ function V2Sidebar(props: {
             </div>
           }
         >
-          <Show
-            when={props.persistent || mainSurface() === "settings"}
-            fallback={
-              <>
-                <button
-                  type="button"
-                  class="v2-sidebar-search-entry"
-                  aria-label="Search Ditto"
-                  onClick={openSearch}
-                >
-                  <V2Icon name="search" />
-                  <span>
-                    <strong>Search</strong>
-                    <small>Chats, friends, and files</small>
-                  </span>
-                  <V2Icon name="forward" />
-                </button>
-                <V2ThreadList onNavigate={props.onNavigate} />
-              </>
-            }
-          >
-            <V2SidebarContext
-              desktop={props.persistent}
-              onNavigate={props.onNavigate}
-            />
-          </Show>
+          <V2SidebarContext
+            desktop={props.persistent}
+            forceSettings={!props.persistent}
+            onNavigate={props.onNavigate}
+          />
         </Suspense>
       </div>
 
