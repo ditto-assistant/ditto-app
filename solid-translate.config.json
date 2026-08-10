@@ -4,6 +4,6 @@
   "localesDir": "./src/locales",
   "provider": "openrouter",
   "model": "google/gemini-2.5-flash",
-  "batchSize": 50,
+  "batchSize": 20,
   "include": ["src/**/*.tsx", "src/**/*.ts"]
 }
