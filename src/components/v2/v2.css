@@ -6122,30 +6122,34 @@ button.v2-search-result {
 }
 
 .v2-product-shell .chat-message-card {
-  --background: var(--v2-chat-card-surface);
-  --foreground: var(--v2-chat-card-ink);
-  --card: var(--v2-chat-card-surface);
-  --card-foreground: var(--v2-chat-card-ink);
-  --primary: var(--v2-chat-card-action);
-  --primary-foreground: var(--v2-chat-card-action-ink);
-  --secondary: var(--v2-chat-card-raised);
-  --secondary-foreground: var(--v2-chat-card-ink);
-  --muted: var(--v2-chat-card-raised);
-  --muted-foreground: var(--v2-chat-card-muted);
-  --accent: var(--v2-chat-card-raised);
-  --accent-foreground: var(--v2-chat-card-ink);
-  --border: var(--v2-chat-card-line);
-  --input: var(--v2-chat-card-line);
-  --ring: var(--v2-chat-card-ink);
-  border: 1px solid var(--v2-chat-card-line) !important;
+  --background: var(--v2-message-received);
+  --foreground: var(--v2-message-received-ink);
+  --card: var(--v2-message-received);
+  --card-foreground: var(--v2-message-received-ink);
+  --primary: var(--v2-action);
+  --primary-foreground: var(--v2-action-ink);
+  --secondary: var(--v2-raised);
+  --secondary-foreground: var(--v2-ink);
+  --muted: var(--v2-raised);
+  --muted-foreground: var(--v2-muted);
+  --accent: var(--v2-raised);
+  --accent-foreground: var(--v2-ink);
+  --border: var(--v2-message-line);
+  --input: var(--v2-message-line);
+  --ring: var(--v2-ink);
+  border: 1px solid var(--v2-message-line) !important;
   border-radius: var(--v2-message-radius) var(--v2-message-radius)
     var(--v2-message-radius) var(--v2-message-tail-radius) !important;
   background: var(--v2-message-received) !important;
   color: var(--v2-message-received-ink) !important;
-  box-shadow: var(--v2-chat-card-shadow) !important;
+  box-shadow: var(--v2-message-shadow) !important;
 }
 
 .v2-product-shell .chat-message-row.is-user .chat-message-card {
+  --background: var(--v2-message-sent);
+  --foreground: var(--v2-message-sent-ink);
+  --card: var(--v2-message-sent);
+  --card-foreground: var(--v2-message-sent-ink);
   border-radius: var(--v2-message-radius) var(--v2-message-radius)
     var(--v2-message-tail-radius) var(--v2-message-radius) !important;
   background: var(--v2-message-sent) !important;
@@ -6385,6 +6389,20 @@ html:not(.dark)
   [data-testid="agent-memory-banner"]
   > * {
   color: inherit !important;
+}
+
+/* The banner reads as metadata in both themes; dark inherited the transcript
+   ink and came out as loud as the message itself. */
+html.dark
+  .v2-product-shell
+  .chat-message-row.is-agent-memory
+  [data-testid="agent-memory-banner"],
+html.dark
+  .v2-product-shell
+  .chat-message-row.is-agent-memory
+  [data-testid="agent-memory-banner"]
+  > * {
+  color: var(--v2-muted) !important;
 }
 
 html:not(.dark) .v2-product-shell .chat-message-card > div,
@@ -7605,6 +7623,16 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   html:not(.dark) .v2-product-shell .v2-mobile-command-region {
     border-top-color: rgb(255 255 255 / 0.82);
     background: rgb(250 250 252 / 0.72);
+  }
+
+  /* Dark got an opaque slab where light got glass. Match the treatment: one
+     translucent parent with a hairline, so the feed reads through it. */
+  html.dark .v2-product-shell .v2-mobile-command-region {
+    border-top-color: var(--v2-panel-line);
+    background: color-mix(in srgb, var(--v2-surface) 78%, transparent);
+    box-shadow: 0 -1px 0 rgb(255 255 255 / 0.035);
+    -webkit-backdrop-filter: blur(22px) saturate(1.06);
+    backdrop-filter: blur(22px) saturate(1.06);
   }
 }
 
@@ -8916,10 +8944,7 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   border-color: transparent;
   background: var(--v2-kitchen-selected-surface) !important;
   color: var(--v2-control-selected-ink) !important;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.76),
-    0 1px 6px rgb(20 22 27 / 0.06),
-    0 0 0 0.5px rgb(20 22 27 / 0.07) !important;
+  box-shadow: var(--v2-selected-shadow) !important;
 }
 
 /* The same destination control is rendered in the mobile dock and the desktop
@@ -8932,10 +8957,7 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   ) {
   background: var(--v2-kitchen-selected-surface) !important;
   color: var(--v2-control-selected-ink) !important;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.76),
-    0 1px 6px rgb(20 22 27 / 0.06),
-    0 0 0 0.5px rgb(20 22 27 / 0.07) !important;
+  box-shadow: var(--v2-selected-shadow) !important;
 }
 
 /* The selected folder label is a selector, not a primary action. */
@@ -8945,9 +8967,18 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   border-color: var(--v2-kitchen-line);
   background: var(--v2-kitchen-selected-surface) !important;
   color: var(--v2-control-selected-ink) !important;
+  box-shadow: var(--v2-selected-lift-shadow);
+}
+
+/* Dark selection needs the ring on the portrait, not a light-ink bevel. */
+html.dark
+  :is(.v2-product-shell, .v2-portal-scope)
+  .v2-storage-folder.is-selected
+  .v2-storage-folder-portrait {
+  border-color: color-mix(in srgb, var(--v2-ink) 24%, transparent);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.76),
-    0 6px 20px rgb(20 22 27 / 0.07);
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 10px 30px rgb(0 0 0 / 0.12);
 }
 
 /* Standalone pills use the same border, radius, typography, and flat material
@@ -9094,10 +9125,7 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   ) {
   background: var(--v2-kitchen-selected-surface);
   color: var(--v2-control-selected-ink);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.76),
-    0 1px 6px rgb(20 22 27 / 0.06),
-    0 0 0 0.5px rgb(20 22 27 / 0.07);
+  box-shadow: var(--v2-selected-shadow);
 }
 
 :is(.v2-product-shell, .v2-portal-scope)
@@ -9309,43 +9337,104 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     height: 24px !important;
   }
 
+  /* Was a hardcoded near-black pill with a light-mode bevel — invisible
+     against the dark canvas. Both halves are theme tokens now. */
   .v2-product-shell .v2-mobile-command-region .v2-composer-send-slot button {
     border: 0 !important;
-    background: #101010 !important;
-    color: var(--v2-surface) !important;
+    background: var(--v2-action) !important;
+    color: var(--v2-action-ink) !important;
     opacity: 1 !important;
-    box-shadow:
-      0 5.818px 10.909px rgb(0 0 0 / 0.02),
-      0 0 0 0.364px rgb(204 204 204),
-      inset 0 1px 0 rgb(255 255 255 / 0.08),
-      inset 0 -8px 14px rgb(0 0 0 / 0.22) !important;
+    box-shadow: var(--v2-action-shadow) !important;
+  }
+
+  /* Dark mobile chrome gets one glass parent and flat tonal children. This
+     removes the stack of miniature gradients that made the command band look
+     taller and louder than its actual geometry.
+
+     The hairline is an inset ring, not a border: the composer row is sized by
+     its textarea, so a real border would add 2px and push the drawer off the
+     48px geometry the scroll harness pins. */
+  html.dark
+    .v2-product-shell
+    .v2-mobile-command-region
+    :is(
+      .composer-message-box-row,
+      .v2-tab-button.is-detached-search,
+      .v2-composer-plus-slot button
+    ) {
+    border: 0 !important;
+    background: color-mix(
+      in srgb,
+      var(--v2-raised) 58%,
+      transparent
+    ) !important;
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--v2-ink) 7%, transparent) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  html.dark .v2-product-shell .v2-mobile-command-region .v2-dock-cluster {
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  html.dark
+    .v2-product-shell
+    .v2-mobile-command-region
+    .v2-dock-cluster
+    .v2-tab-button.is-selected {
+    background: transparent !important;
+    color: var(--v2-ink) !important;
+    box-shadow: none !important;
+  }
+
+  html.dark
+    .v2-product-shell
+    .v2-mobile-command-region
+    .v2-composer-send-slot
+    button {
+    background: color-mix(
+      in srgb,
+      var(--v2-action) 82%,
+      var(--v2-raised)
+    ) !important;
+    box-shadow: none !important;
+  }
+
+  html.dark
+    .v2-product-shell
+    .v2-mobile-command-region
+    .v2-composer-send-slot[data-composer-mode="idle"]
+    button {
+    background: color-mix(
+      in srgb,
+      var(--v2-raised) 68%,
+      transparent
+    ) !important;
+    color: var(--v2-muted) !important;
   }
 }
 
 @media (min-width: 960px) {
+  /* The canvas wash was authored as light ink over the canvas, which flattened
+     to near-black in dark. --v2-ambient-canvas carries a per-theme version. */
   .v2-product-shell {
-    background:
-      radial-gradient(
-        circle at 8% 4%,
-        color-mix(in srgb, var(--v2-ink) 5%, transparent),
-        transparent 34%
-      ),
-      radial-gradient(
-        circle at 92% 96%,
-        color-mix(in srgb, var(--v2-ink) 4%, transparent),
-        transparent 38%
-      ),
-      var(--v2-canvas);
+    background: var(--v2-ambient-canvas);
   }
 
+  /* Panels get their own hairline and material rather than reusing the glass
+     tokens, so the sidebar and stage stay legible against the dark wash. */
   .v2-desktop-sidebar,
   .v2-shell-stage {
-    background: var(--v2-glass-surface);
-    box-shadow:
-      var(--v2-glass-highlight),
-      0 18px 44px rgb(0 0 0 / 0.08);
-    -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.16);
-    backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.16);
+    border-color: var(--v2-panel-line);
+    background: var(--v2-panel-surface);
+    box-shadow: var(--v2-panel-shadow);
+    -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+    backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
   }
 
   .v2-main-content {
