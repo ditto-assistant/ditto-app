@@ -41,7 +41,6 @@ import {
   v2RecentFileKey,
   v2SortRecentArtifacts,
 } from "@/lib/v2RecentFiles"
-import { isV2AppShell } from "@/lib/v2Shell"
 
 interface V2FilesDirectory {
   view: Accessor<V2FilesView>
@@ -105,7 +104,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
   const surfaces = useSurfaceCoordinator()
   const activeGraphKgID = useActiveGraphKgID()
-  const directoryActive = () => isV2AppShell() && mainSurface() === "files"
+  const directoryActive = () => mainSurface() === "files"
   const storageQuery = useHippiusStorage(directoryActive)
   const createArtifact = useCreateAgentArtifact()
   const allAgentIds = () => sessions().map((session) => session.id)

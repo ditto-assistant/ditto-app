@@ -16,17 +16,13 @@ import {
   CornerDownRight,
   FileText,
   GripVertical,
-  Image,
   KeyRound,
   Layers,
   Loader2,
   Mic,
-  Network,
   Paperclip,
   Pencil,
   PhoneCall,
-  Plus,
-  SendHorizonal,
   Sparkles,
   Square,
   Trash2,
@@ -184,7 +180,6 @@ import {
   validateDocxFilename,
 } from "@/lib/docx"
 import { getModelIcon } from "@/lib/vendor-utils"
-import { isV2AppShell } from "@/lib/v2Shell"
 import { RepoMentionPopover } from "@/components/RepoMentionPopover"
 import { useGitHubRepos } from "@/hooks/useGitHub"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
@@ -536,9 +531,6 @@ export default function SendMessage(props: SendMessageProps) {
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
   const activeKgID = () => activeGraph().kgID
-  const composerWorkspaceLabel = () =>
-    activeGraph().label ||
-    (activeGraph().status === "main" ? "Main memory" : activeGraph().alias)
   const composerWriteBlockedReason = () => {
     const graph = activeGraph()
     if (graph.status === "loading") return "Workspace is still loading"
@@ -1257,15 +1249,14 @@ export default function SendMessage(props: SendMessageProps) {
         isAnySessionStreaming())
   )
   const composerHasText = () => message().trim().length > 0
-  const v2ComposerLayout = createMemo<"idle" | "context">(() => {
-    if (!isV2AppShell()) return "idle"
-    return composerHasText() ||
-      isTextareaFocused() ||
-      isV2ContextMenuOpen() ||
-      isModelSwitchOpen()
+  const v2ComposerLayout = createMemo<"idle" | "context">(() =>
+    composerHasText() ||
+    isTextareaFocused() ||
+    isV2ContextMenuOpen() ||
+    isModelSwitchOpen()
       ? "context"
       : "idle"
-  })
+  )
 
   // Latches true once we know the active agent has a queue, so the fetch gate
   // can keep the panel alive between turns even if the socket briefly degrades.
@@ -4250,12 +4241,6 @@ export default function SendMessage(props: SendMessageProps) {
     document.getElementById("pdf-upload")?.click()
   }
 
-  const handleAudioClick = () => {
-    if (isSimulator) return gate()
-    if (rejectUnsupportedAudioInput()) return
-    document.getElementById("audio-upload")?.click()
-  }
-
   const startVoiceRecording = () => {
     if (isSimulator) return gate()
     track("media", {
@@ -5023,47 +5008,30 @@ export default function SendMessage(props: SendMessageProps) {
                   (message text, upload/streaming flags), so it stays mounted —
                   and keeps focus + in-flight keystrokes — across ANY transient
                   suspend in the surrounding model/queue chrome. */}
-              {/* V2 already names the active workspace in the sidebar strip, so
-                  the steady-state "Workspace · <name>" line would be a second
-                  header inside the command band. Keep it for legacy, and in V2
-                  surface only an actionable reason (read-only workspace, queue
-                  unavailable) using V2's own status material. */}
+              {/* The sidebar strip already names the active workspace, so a
+                  steady-state "Workspace · <name>" line would be a second header
+                  inside the command band. Surface only an actionable reason
+                  (read-only workspace, queue unavailable) instead. */}
               <Show
-                when={
-                  !isV2AppShell() ||
-                  composerWriteBlockedReason() ||
-                  queueUnavailableReason()
-                }
+                when={composerWriteBlockedReason() || queueUnavailableReason()}
               >
                 <div
                   data-testid="composer-workspace-context"
-                  class={
-                    isV2AppShell()
-                      ? "v2-composer-status"
-                      : "mb-1.5 flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 overflow-hidden px-1 text-xs text-muted-foreground"
-                  }
+                  class="v2-composer-status"
                   aria-live="polite"
                   id="composer-workspace-status"
                 >
-                  <Show when={!isV2AppShell()}>
-                    <Network class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span class="shrink-0">Workspace</span>
-                    <span aria-hidden="true">·</span>
-                    <span class="min-w-0 max-w-[min(45vw,18rem)] truncate font-medium text-foreground">
-                      {composerWorkspaceLabel()}
-                    </span>
-                  </Show>
                   <Show when={composerWriteBlockedReason()}>
                     {(reason) => (
                       <span class="min-w-0 max-w-full truncate text-muted-foreground">
-                        {isV2AppShell() ? reason() : `· ${reason()}`}
+                        {reason()}
                       </span>
                     )}
                   </Show>
                   <Show when={queueUnavailableReason()}>
                     {(reason) => (
                       <span class="min-w-0 max-w-full truncate text-muted-foreground">
-                        {isV2AppShell() ? reason() : `· ${reason()}`}
+                        {reason()}
                       </span>
                     )}
                   </Show>
@@ -5136,7 +5104,7 @@ export default function SendMessage(props: SendMessageProps) {
               <Suspense
                 fallback={<div class="h-10 w-full" aria-hidden="true" />}
               >
-                <Show when={isV2AppShell()}>
+                <>
                   <div
                     class="v2-composer-context-deck"
                     data-layout={v2ComposerLayout()}
@@ -5268,7 +5236,7 @@ export default function SendMessage(props: SendMessageProps) {
                       </DropdownMenu>
                     </div>
                   </div>
-                </Show>
+                </>
 
                 <Show
                   when={!isVoiceRecording()}
@@ -5325,37 +5293,18 @@ export default function SendMessage(props: SendMessageProps) {
                         <DropdownMenu>
                           <DropdownMenuTrigger
                             disabled={!!mediaInputDisabledReason()}
-                            aria-label={
-                              isV2AppShell()
-                                ? "Add context or action"
-                                : "Add media"
-                            }
+                            aria-label="Add context or action"
                             class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                             onPointerDown={vibrateLight}
                           >
-                            <Show
-                              when={isV2AppShell()}
-                              fallback={<Plus class="h-5 w-5" />}
-                            >
-                              <V2KitchenPlusIcon class="v2-icon" />
-                              <span class="v2-composer-plus-label">Add</span>
-                            </Show>
+                            <V2KitchenPlusIcon class="v2-icon" />
+                            <span class="v2-composer-plus-label">Add</span>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent
                             align="start"
-                            class={
-                              isV2AppShell()
-                                ? "v2-composer-action-menu v2-floating-menu v2-portal-scope"
-                                : undefined
-                            }
+                            class="v2-composer-action-menu v2-floating-menu v2-portal-scope"
                           >
-                            <Show
-                              when={
-                                (shouldUseCompactMediaControls() ||
-                                  isV2AppShell()) &&
-                                hasCamera()
-                              }
-                            >
+                            <Show when={hasCamera()}>
                               <DropdownMenuItem
                                 onClick={() => {
                                   if (isSimulator) return gate()
@@ -5368,42 +5317,24 @@ export default function SendMessage(props: SendMessageProps) {
                                 }}
                                 disabled={!!imageInputDisabledReason()}
                                 onPointerDown={vibrateLight}
-                                class={
-                                  isV2AppShell()
-                                    ? "v2-composer-menu-item"
-                                    : "h-12"
-                                }
+                                class="v2-composer-menu-item"
                               >
-                                <Show
-                                  when={isV2AppShell()}
-                                  fallback={<Camera class="mr-2 h-4 w-4" />}
-                                >
-                                  <V2Icon name="camera" />
-                                </Show>
+                                <V2Icon name="camera" />
                                 <span>Camera</span>
                               </DropdownMenuItem>
                             </Show>
-                            <Show when={!isV2AppShell() || !hasCamera()}>
+                            <Show when={!hasCamera()}>
                               <DropdownMenuItem
                                 onClick={handleGalleryClick}
                                 disabled={!!imageInputDisabledReason()}
                                 onPointerDown={vibrateLight}
-                                class={
-                                  isV2AppShell()
-                                    ? "v2-composer-menu-item"
-                                    : "h-12"
-                                }
+                                class="v2-composer-menu-item"
                               >
-                                <Show
-                                  when={isV2AppShell()}
-                                  fallback={<Image class="mr-2 h-4 w-4" />}
-                                >
-                                  <V2Icon name="image" />
-                                </Show>
+                                <V2Icon name="image" />
                                 <span>Photo</span>
                               </DropdownMenuItem>
                             </Show>
-                            <Show when={isV2AppShell() && hasAudioInput()}>
+                            <Show when={hasAudioInput()}>
                               <DropdownMenuItem
                                 onClick={startLiveMode}
                                 disabled={
@@ -5429,43 +5360,19 @@ export default function SendMessage(props: SendMessageProps) {
                               onClick={handleDocumentClick}
                               disabled={!!fileInputDisabledReason()}
                               onPointerDown={vibrateLight}
-                              class={
-                                isV2AppShell()
-                                  ? "v2-composer-menu-item"
-                                  : "h-12"
-                              }
+                              class="v2-composer-menu-item"
                             >
-                              <Show
-                                when={isV2AppShell()}
-                                fallback={<FileText class="mr-2 h-4 w-4" />}
-                              >
-                                <V2Icon name="folder" />
-                              </Show>
-                              <span>
-                                {isV2AppShell() ? "Files" : "Document"}
-                              </span>
+                              <V2Icon name="folder" />
+                              <span>Files</span>
                             </DropdownMenuItem>
-                            <Show when={!isV2AppShell()}>
-                              <DropdownMenuItem
-                                onClick={handleAudioClick}
-                                disabled={!!audioInputDisabledReason()}
-                                onPointerDown={vibrateLight}
-                                class="h-12"
-                              >
-                                <AudioLines class="mr-2 h-4 w-4" />
-                                <span>Audio</span>
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={isV2AppShell()}>
-                              <DropdownMenuItem
-                                onClick={requestAgentTasks}
-                                onPointerDown={vibrateLight}
-                                class="v2-composer-menu-item"
-                              >
-                                <V2Icon name="check" />
-                                <span>Create task</span>
-                              </DropdownMenuItem>
-                            </Show>
+                            <DropdownMenuItem
+                              onClick={requestAgentTasks}
+                              onPointerDown={vibrateLight}
+                              class="v2-composer-menu-item"
+                            >
+                              <V2Icon name="check" />
+                              <span>Create task</span>
+                            </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
@@ -5779,14 +5686,7 @@ export default function SendMessage(props: SendMessageProps) {
                               when={
                                 isVisibleAgentStreaming() && !composerHasText()
                               }
-                              fallback={
-                                <Show
-                                  when={isV2AppShell()}
-                                  fallback={<SendHorizonal class="h-5 w-5" />}
-                                >
-                                  <V2Icon name="send" />
-                                </Show>
-                              }
+                              fallback={<V2Icon name="send" />}
                             >
                               <Square class="h-5 w-5" />
                             </Show>

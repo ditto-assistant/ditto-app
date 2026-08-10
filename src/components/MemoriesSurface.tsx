@@ -7,13 +7,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import {
-  ArrowLeft,
-  Hash,
-  Lightbulb,
-  Network,
-  Share2,
-} from "@/components/v2/V2AppIcons"
+import { Network, Share2 } from "@/components/v2/V2AppIcons"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { DittoGlyph } from "@/components/brand"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
@@ -22,33 +16,17 @@ import InsightsView from "@/components/memories/InsightsView"
 import { SubjectBrowser } from "@/components/SubjectSurface"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
-import {
-  type MemoriesTab,
-  memoriesTab,
-  setActiveSubject,
-  setMemoriesTab,
-} from "@/hooks/useHomeScreen"
+import { memoriesTab, setActiveSubject } from "@/hooks/useHomeScreen"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import ErrorState from "@/components/ui/ErrorState"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
-import { isV2AppShell } from "@/lib/v2Shell"
 
 // The Sigma/graphology graph bundle is large; only load it when the Map tab is
 // actually viewed.
 const MemoryMapView = lazy(() => import("@/components/memories/MemoryMapView"))
-
-const TABS: ReadonlyArray<{
-  id: MemoriesTab
-  label: string
-  icon: typeof Network
-}> = [
-  { id: "map", label: "Atlas", icon: Network },
-  { id: "subjects", label: "Subjects", icon: Hash },
-  { id: "insights", label: "Insights", icon: Lightbulb },
-]
 
 function graphFileTitle(graph: AccessibleKnowledgeGraph): string {
   if (graph.isMain) return "Your Graph"
@@ -204,7 +182,6 @@ const V2MemoriesDirectory: Component<{
 const MemoriesSurface: Component = () => {
   const atlas = useAtlasStatus()
   const surfaces = useSurfaceCoordinator()
-  const nestedInFiles = isV2AppShell()
   // Graph-scoped emptiness: a brand-new user (or an empty graph) has no subjects
   // yet. Short-circuit on isLoading so we never read atlas.status() while the
   // query is still pending (which would suspend the surface).
@@ -215,97 +192,39 @@ const MemoriesSurface: Component = () => {
   // cached keeps the rendered surface instead of blowing it away.
   const isErrored = () => atlas.isError() && atlas.status() === null
 
-  const selectTab = (tab: MemoriesTab) => {
-    if (memoriesTab() === tab) return
-    setMemoriesTab(tab)
-    track("memories", { action: "tab", tab })
-  }
-
+  // Memories is nested under Files in the shell, so "back" walks that nesting:
+  // the graph returns to the subject list, and the subject list returns to Files.
   const leaveMemories = (): void => {
-    if (nestedInFiles) {
-      if (memoriesTab() === "map") {
-        surfaces.openMemories("subjects")
-        return
-      }
-      surfaces.openFiles({ workspaceId: null })
+    if (memoriesTab() === "map") {
+      surfaces.openMemories("subjects")
       return
     }
-    surfaces.openMainAgent()
+    surfaces.openFiles({ workspaceId: null })
   }
 
   return (
     <Show
-      when={nestedInFiles && memoriesTab() === "subjects"}
+      when={memoriesTab() === "subjects"}
       fallback={
-        <div
-          class={cn(
-            "flex h-full min-h-0 flex-col bg-background",
-            nestedInFiles && "v2-memory-graph-route"
-          )}
-        >
-          <header
-            class={cn(
-              "flex shrink-0 items-center gap-2 border-b border-border px-3 py-2",
-              nestedInFiles && "v2-memory-graph-header"
-            )}
-          >
+        <div class="v2-memory-graph-route flex h-full min-h-0 flex-col bg-background">
+          <header class="v2-memory-graph-header flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
             <button
               type="button"
               onClick={leaveMemories}
               class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
               aria-label={
-                nestedInFiles
-                  ? memoriesTab() === "map"
-                    ? "Back to memories"
-                    : "Back to files"
-                  : "Back to chat"
+                memoriesTab() === "map" ? "Back to memories" : "Back to files"
               }
               title={
-                nestedInFiles
-                  ? memoriesTab() === "map"
-                    ? "Back to memories"
-                    : "Back to files"
-                  : "Back to chat"
+                memoriesTab() === "map" ? "Back to memories" : "Back to files"
               }
             >
-              <Show
-                when={nestedInFiles}
-                fallback={<ArrowLeft class="h-4 w-4" />}
-              >
-                <V2Icon name="back" />
-              </Show>
+              <V2Icon name="back" />
             </button>
             <h1 class="mr-1 text-sm font-semibold text-foreground">
-              {nestedInFiles && memoriesTab() === "map" ? "Graph" : "Memories"}
+              {memoriesTab() === "map" ? "Graph" : "Memories"}
             </h1>
-            <Show when={!nestedInFiles}>
-              <div
-                role="tablist"
-                aria-label="Memories views"
-                class="flex items-center gap-1 rounded-lg bg-muted/60 p-1"
-              >
-                <For each={TABS}>
-                  {(tab) => (
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={memoriesTab() === tab.id}
-                      onClick={() => selectTab(tab.id)}
-                      class={cn(
-                        "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
-                        memoriesTab() === tab.id
-                          ? "bg-background text-foreground shadow-sm ring-1 ring-border/70"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <tab.icon class="h-4 w-4" />
-                      <span>{tab.label}</span>
-                    </button>
-                  )}
-                </For>
-              </div>
-            </Show>
-            <Show when={nestedInFiles && memoriesTab() !== "map"}>
+            <Show when={memoriesTab() !== "map"}>
               <button
                 type="button"
                 onClick={() => surfaces.openMemories("map")}
@@ -330,7 +249,7 @@ const MemoriesSurface: Component = () => {
               }}
               class={cn(
                 "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35",
-                !nestedInFiles || memoriesTab() === "map" ? "ml-auto" : ""
+                memoriesTab() === "map" ? "ml-auto" : ""
               )}
               aria-label="Share this workspace"
               title="Share this workspace"
@@ -343,26 +262,15 @@ const MemoriesSurface: Component = () => {
           {/* Plain-language framing so the Atlas isn't a wall of unexplained nodes.
           Hidden once a graph is empty — the empty state does the explaining. */}
           <Show when={memoriesTab() === "map" && !isEmpty() && !isErrored()}>
-            <p
-              class={cn(
-                "shrink-0 border-b border-border/60 px-3 py-1.5 text-xs leading-snug text-muted-foreground",
-                nestedInFiles && "v2-memory-graph-copy"
-              )}
-            >
+            <p class="v2-memory-graph-copy shrink-0 border-b border-border/60 px-3 py-1.5 text-xs leading-snug text-muted-foreground">
               Your memories are grouped by topic. Each bubble is something Ditto
               has learned about you.
             </p>
           </Show>
 
-          <AtlasPipeline v2={nestedInFiles} />
+          <AtlasPipeline v2 />
 
-          <div
-            class={cn(
-              "min-h-0 flex-1",
-              nestedInFiles && "v2-memory-graph-body"
-            )}
-            role="tabpanel"
-          >
+          <div class="v2-memory-graph-body min-h-0 flex-1" role="tabpanel">
             <Switch>
               <Match when={isErrored()}>
                 <ErrorState
@@ -390,7 +298,7 @@ const MemoriesSurface: Component = () => {
               </Match>
               <Match when={memoriesTab() === "map"}>
                 <SidebarErrorBoundary context="memories_map">
-                  <MemoryMapView v2={nestedInFiles} />
+                  <MemoryMapView v2 />
                 </SidebarErrorBoundary>
               </Match>
               <Match when={memoriesTab() === "subjects"}>
