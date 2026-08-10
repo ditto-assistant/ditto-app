@@ -825,7 +825,8 @@ function validateGraphNode(
   id: string,
   outEdges: GraphEdgeLike[],
   label: (id: string) => string,
-  ownRecipeId?: string
+  ownRecipeId?: string,
+  t: TranslateFn = identityT
 ): GraphValidationError | null {
   const name = label(id)
   // loop_back guard checks apply to every kind; a loop_back out of a router is
@@ -835,18 +836,27 @@ function validateGraphNode(
     if (node.kind === "router")
       return {
         nodeKey: id,
-        message: `${name}: a router can't have a loop-back edge — route with branch edges instead.`,
+        message: t(
+          msg(
+            "{{name}}: a router can't have a loop-back edge — route with branch edges instead."
+          ),
+          { name }
+        ),
       }
     if (e.guard) {
       if (!e.guard.key?.trim())
         return {
           nodeKey: id,
-          message: `${name}: a loop-back guard needs a context key.`,
+          message: t(msg("{{name}}: a loop-back guard needs a context key."), {
+            name,
+          }),
         }
       if (!isValidConditionOp(e.guard.op))
         return {
           nodeKey: id,
-          message: `${name}: unknown loop-back guard operator.`,
+          message: t(msg("{{name}}: unknown loop-back guard operator."), {
+            name,
+          }),
         }
     }
   }
@@ -862,23 +872,35 @@ function validateGraphNode(
         if (!e.guard.key?.trim())
           return {
             nodeKey: id,
-            message: `${name}: a branch guard needs a context key.`,
+            message: t(msg("{{name}}: a branch guard needs a context key."), {
+              name,
+            }),
           }
         if (!isValidConditionOp(e.guard.op))
           return {
             nodeKey: id,
-            message: `${name}: unknown branch guard operator.`,
+            message: t(msg("{{name}}: unknown branch guard operator."), {
+              name,
+            }),
           }
       }
       if (defaults > 1)
         return {
           nodeKey: id,
-          message: `${name}: a router allows at most one unguarded default branch (got ${defaults}).`,
+          message: t(
+            msg(
+              "{{name}}: a router allows at most one unguarded default branch (got {{defaults}})."
+            ),
+            { name, defaults }
+          ),
         }
       if (outEdges.length === 0)
         return {
           nodeKey: id,
-          message: `${name}: a router needs at least one branch to route to.`,
+          message: t(
+            msg("{{name}}: a router needs at least one branch to route to."),
+            { name }
+          ),
         }
       return null
     }
@@ -887,17 +909,27 @@ function validateGraphNode(
       if (!c || !c.sourceKey?.trim())
         return {
           nodeKey: id,
-          message: `${name}: fan-out needs a source list (context key) to map over.`,
+          message: t(
+            msg(
+              "{{name}}: fan-out needs a source list (context key) to map over."
+            ),
+            { name }
+          ),
         }
       if (!c.subGoal?.trim())
         return {
           nodeKey: id,
-          message: `${name}: fan-out needs a per-item sub-goal.`,
+          message: t(msg("{{name}}: fan-out needs a per-item sub-goal."), {
+            name,
+          }),
         }
       if (!c.maxItems || c.maxItems <= 0 || c.maxItems > MAX_FANOUT_ITEMS)
         return {
           nodeKey: id,
-          message: `${name}: fan-out max items must be between 1 and ${MAX_FANOUT_ITEMS}.`,
+          message: t(
+            msg("{{name}}: fan-out max items must be between 1 and {{max}}."),
+            { name, max: MAX_FANOUT_ITEMS }
+          ),
         }
       return null
     }
@@ -906,12 +938,19 @@ function validateGraphNode(
       if (!c || !c.recipeId?.trim())
         return {
           nodeKey: id,
-          message: `${name}: a sub-workflow needs a workflow to call.`,
+          message: t(
+            msg("{{name}}: a sub-workflow needs a workflow to call."),
+            {
+              name,
+            }
+          ),
         }
       if (ownRecipeId && c.recipeId.trim() === ownRecipeId)
         return {
           nodeKey: id,
-          message: `${name}: a sub-recipe can't call its own recipe.`,
+          message: t(msg("{{name}}: a sub-recipe can't call its own recipe."), {
+            name,
+          }),
         }
       return null
     }
@@ -922,7 +961,12 @@ function validateGraphNode(
         if (edgeKind(e) !== "loop_back" && e.guard)
           return {
             nodeKey: id,
-            message: `${name}: a guarded connection only works out of a router — add a router to branch on a condition.`,
+            message: t(
+              msg(
+                "{{name}}: a guarded connection only works out of a router — add a router to branch on a condition."
+              ),
+              { name }
+            ),
           }
       return null
     }
