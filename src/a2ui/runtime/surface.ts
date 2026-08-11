@@ -26,6 +26,15 @@ export interface SurfaceState {
   rootId: string | null
   data: unknown
   sendDataModel: boolean
+  /**
+   * True while components are still arriving. A2UI streams `updateComponents`
+   * in chunks, and a parent routinely arrives before its children — so during
+   * a stream an unresolved child id means "not here yet", not "broken". The
+   * renderer shows a placeholder while this is true and a hard error once
+   * `finalize()` has been called. Opt-in: surfaces built in one shot never set
+   * it, so their missing references still fail loudly.
+   */
+  streaming: boolean
 }
 
 export interface SurfaceOptions {
@@ -59,10 +68,33 @@ export function createSurface(options: SurfaceOptions = {}) {
     rootId: null,
     data: {},
     sendDataModel: false,
+    streaming: false,
   })
+
+  /**
+   * Local functions run entirely on the client — no server round-trip, so a
+   * disclosure opening or a choice highlighting is instant. They can only
+   * touch this surface's own data model; there is no escape hatch to app state.
+   */
+  const stateFunctions: LocalFunctions = {
+    setData: (args) => {
+      const path = typeof args.path === "string" ? args.path : ""
+      if (path) setState("data", (c) => setAtPointer(c, path, args.value))
+    },
+    toggleData: (args) => {
+      const path = typeof args.path === "string" ? args.path : ""
+      if (!path) return
+      setState("data", (c) => setAtPointer(c, path, !getAtPointer(c, path, "")))
+    },
+    copyText: (args) => {
+      const text = typeof args.text === "string" ? args.text : ""
+      if (text) void navigator.clipboard?.writeText(text)
+    },
+  }
 
   const functions: LocalFunctions = {
     ...defaultFunctions,
+    ...stateFunctions,
     ...options.functions,
   }
 
@@ -77,6 +109,8 @@ export function createSurface(options: SurfaceOptions = {}) {
         components: {},
         rootId: null,
         data: {},
+        // A newly created surface keeps whatever stream mode the host set.
+        streaming: state.streaming,
       })
       return
     }
@@ -104,6 +138,19 @@ export function createSurface(options: SurfaceOptions = {}) {
       const { path, value } = message.updateDataModel
       setState("data", (current) => setAtPointer(current, path, value))
     }
+  }
+
+  /**
+   * Enter streaming mode: unresolved child references render as placeholders
+   * instead of errors until `finalize()` closes the stream.
+   */
+  function beginStream() {
+    setState("streaming", true)
+  }
+
+  /** Close the stream — from here on, a missing reference is a real error. */
+  function finalize() {
+    setState("streaming", false)
   }
 
   /** Write a value into the local data model (two-way bindings). */
@@ -150,7 +197,16 @@ export function createSurface(options: SurfaceOptions = {}) {
     }
   }
 
-  return { state, apply, setData, getData, dispatch, functions }
+  return {
+    state,
+    apply,
+    setData,
+    getData,
+    dispatch,
+    functions,
+    beginStream,
+    finalize,
+  }
 }
 
 export type Surface = ReturnType<typeof createSurface>

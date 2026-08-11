@@ -140,3 +140,9 @@ export type LocalFunctions = Record<
   string,
   (args: Record<string, unknown>) => void
 >
+
+/** A time-coded transcript cue for `MediaPlayer`. */
+export interface TranscriptCue {
+  timeMs: number
+  text: string
+}

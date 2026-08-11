@@ -137,6 +137,8 @@ So the wire format is unchanged and the _rendering_ is upgraded instead:
 | `checklist`      | `List` + `ListRow` + `StatusChip`                 |
 | `progress`       | `Progress` + per-item rows                        |
 | `options`        | `ChoicePanel` (≤4) or `RadioGroup` (>4)           |
+| `media`          | `MediaPlayer` (audio/video + transcript)          |
+| `links`          | `FileRefCard` (own files) / `CitationChip` (web)  |
 | `settingControl` | `RadioGroup` (≤4) or `Select` (>4)                |
 | `actions`        | `Button` (primary / secondary / destructive tone) |
 
@@ -148,3 +150,59 @@ unchanged.
 `bridge/genUIBridge.test.ts` asserts every emitted tree is catalog-valid, that
 all child/template references resolve, that `ChoicePanel` never exceeds the
 catalog's four-option cap, and that expansion is deterministic.
+
+## Media and linked content: why there is no `url` field
+
+Generated cards can show the user's own audio, video, images and documents,
+and can cite the web. Neither capability lets the model choose something for
+the browser to fetch — the asymmetry is the whole design:
+
+|                 | how the model refers to it | what happens on render                                                  |
+| --------------- | -------------------------- | ----------------------------------------------------------------------- |
+| user's own file | `fileId`                   | host looks the id up in the VIEWER's artifact list and supplies the URL |
+| external source | `href`                     | nothing is fetched; an inert chip shows the domain, parsed locally      |
+
+A model-authored `src`/`url` that the renderer loaded would make merely
+displaying a card leak the viewer's IP to a host the model picked, and turn any
+card into a tracking pixel or a phishing frame. So that field does not exist —
+not in the catalog, not on the wire. `Image` was migrated from `url` to
+`fileId` for the same reason.
+
+Consequences that fall out of this, all covered by `render/media.test.tsx`:
+
+- An id the viewer does not own is simply absent from the lookup, so a
+  hallucinated or cross-tenant `fileId` renders "unavailable" — **fail closed**,
+  with no request attempted.
+- `MediaPlayer` never autoplays and sets `preload="none"`, so a card sitting in
+  the transcript costs no bandwidth and signals nothing.
+- Citations render **no favicon and no preview**: fetching either would tell the
+  linked host that this user read this card. The domain is parsed from the href
+  locally so the destination is still visible before clicking.
+- Non-`http(s)` links refuse to render as links at all.
+- A surface rendered **without** a file host (tests, docs, exports) resolves
+  nothing — the safe default.
+- Referencing a file needs no URL, but playing or displaying one does: a text
+  artifact is a valid `FileRefCard` and an unavailable `MediaPlayer`.
+
+The resolver is `components/chat-message/useGenUIFileHost.ts`; pass any
+`FileRefHost` to `<A2UISurface files={…}>`.
+
+## Streaming and local interaction
+
+`surface.beginStream()` / `surface.finalize()` bracket a progressive render. A
+parent routinely arrives before its children, so mid-stream an unresolved child
+id means "not here yet" and renders a placeholder; after `finalize()` it is a
+real error again. Surfaces built in one shot never enter stream mode, so their
+missing references still fail loudly.
+
+`functionCall` actions run entirely on the client — `setData`, `toggleData`,
+`copyText` — so a disclosure opening or a choice highlighting costs no server
+round-trip. Combined with `visible` bindings this gives real conditional UI
+without widening what the model may author.
+
+> Reactivity note: `getAtPointer` reads a key **before** applying its
+> own-property guard. That ordering is load-bearing — `data` is a Solid store
+> proxy, and only an actual property read subscribes, so checking
+> `hasOwnProperty` first meant a binding to a path that did not exist yet (the
+> normal case for a `visible` flag) never re-rendered when the value arrived.
+> Inherited keys still resolve to `undefined`.

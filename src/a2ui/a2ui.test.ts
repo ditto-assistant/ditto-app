@@ -179,6 +179,12 @@ describe("data model", () => {
   it("never walks the prototype chain from agent input", () => {
     expect(getAtPointer(data, "/user/constructor")).toBeUndefined()
     expect(getAtPointer(data, "/__proto__/polluted")).toBeUndefined()
+    // `getAtPointer` reads the key before applying the own-property guard (so
+    // Solid's store proxy registers a dependency on paths that do not exist
+    // yet). Inherited members must still resolve to undefined despite that.
+    expect(getAtPointer(data, "/user/toString")).toBeUndefined()
+    expect(getAtPointer(data, "/user/valueOf")).toBeUndefined()
+    expect(getAtPointer(data, "/user/hasOwnProperty")).toBeUndefined()
   })
 
   it("sets values immutably and creates containers", () => {

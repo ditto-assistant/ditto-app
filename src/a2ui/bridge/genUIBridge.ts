@@ -365,6 +365,53 @@ function expandSection(
       break
     }
 
+    case "media": {
+      // One player per item that actually names a user-owned file. Items
+      // without a fileId are dropped rather than rendered as broken players —
+      // a model that forgets the id gets nothing, not a dead control.
+      section.items
+        .filter((item) => item.fileId)
+        .forEach((item, i) => {
+          out.push({
+            id: `${id}-media-${i}`,
+            component: "MediaPlayer",
+            fileId: item.fileId as string,
+            title: item.label,
+            // The transcript rides on the section, so a single recording can
+            // carry cues without inflating every item.
+            ...(i === 0 && section.transcript?.length
+              ? { transcript: section.transcript }
+              : {}),
+          })
+        })
+      break
+    }
+
+    case "links": {
+      // Ditto files become file cards (openable in-product); external links
+      // become inert citation chips that fetch nothing until clicked.
+      section.items.forEach((item, i) => {
+        if (item.fileId) {
+          out.push({
+            id: `${id}-file-${i}`,
+            component: "FileRefCard",
+            fileId: item.fileId,
+            label: item.label,
+            caption: item.description || undefined,
+          })
+        } else if (item.href) {
+          out.push({
+            id: `${id}-cite-${i}`,
+            component: "CitationChip",
+            href: item.href,
+            label: item.label,
+            index: i + 1,
+          })
+        }
+      })
+      break
+    }
+
     default:
       break
   }

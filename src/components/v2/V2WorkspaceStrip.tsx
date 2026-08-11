@@ -100,7 +100,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="start"
-            class="v2-workspace-menu v2-floating-menu v2-portal-scope"
+            class="v2-workspace-menu v2-floating-menu v2-portal-scope z-[140]"
           >
             <For each={groups()}>
               {(group) => (

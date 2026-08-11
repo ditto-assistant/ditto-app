@@ -4,6 +4,7 @@ import { genUIToA2UI } from "@/a2ui/bridge/genUIBridge"
 import { A2UISurface } from "@/a2ui/render/A2UIRenderer"
 import { createSurface } from "@/a2ui/runtime/surface"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { useGenUIFileHost } from "./useGenUIFileHost"
 import type { GenUICardValue } from "./genUIProtocol"
 
 // `genUIProtocol` owns the wire contract with backend#2125, including
@@ -33,6 +34,7 @@ export interface GenUIA2UICardProps {
 
 export default function GenUIA2UICard(props: GenUIA2UICardProps) {
   const compose = useComposeContext()
+  const files = useGenUIFileHost()
   const [sent, setSent] = createSignal<string | null>(null)
 
   const surface = createSurface({
@@ -59,6 +61,10 @@ export default function GenUIA2UICard(props: GenUIA2UICardProps) {
   })
 
   const bridged = genUIToA2UI(props.card)
+  // Components arrive as one batch here, but stream mode keeps the tree quiet
+  // while it is assembled — and `finalize()` restores hard errors for any
+  // reference that genuinely never resolves.
+  surface.beginStream()
   surface.apply({
     version: "v0.9",
     createSurface: {
@@ -83,12 +89,18 @@ export default function GenUIA2UICard(props: GenUIA2UICardProps) {
       components: bridged.components,
     },
   })
+  surface.finalize()
 
   return (
     <>
       {/* `conversation` gives it V2's light chat-card material in both shell
           themes, matching every other rich object in the transcript. */}
-      <A2UISurface surface={surface} conversation class="dt-pad-md" />
+      <A2UISurface
+        surface={surface}
+        files={files}
+        conversation
+        class="dt-pad-md"
+      />
       <Show when={sent()}>
         <p class="px-4 pb-3 text-xs text-muted-foreground">Sent “{sent()}”</p>
       </Show>

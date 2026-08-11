@@ -5,6 +5,21 @@ export const A2UI_MIME_TYPE = "application/a2ui+json" as const
 export const DITTO_GEN_UI_CATALOG_ID =
   "https://heyditto.ai/a2ui/catalogs/gen-ui/v1" as const
 
+/**
+ * `fileId` and `href` are the ONLY ways an item can point outward, and they
+ * are deliberately asymmetric:
+ *
+ *   fileId — names a file the USER already owns. The host resolves it to a
+ *            real URL; an id the viewer cannot access renders as unavailable.
+ *            The model can therefore surface the user's own media without ever
+ *            authoring a URL.
+ *   href   — an external http(s) link. It is NEVER fetched on render (no
+ *            favicon, preview, or prefetch), only opened on an explicit click,
+ *            so showing a citation cannot tell the linked host who read it.
+ *
+ * There is no `src`/`url` field by design: a model-authored URL that the
+ * renderer loads would leak the viewer's IP to a host the model picked.
+ */
 export const GenUIItemSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
@@ -18,13 +33,30 @@ export const GenUIItemSchema = z.object({
     "failed",
     "selected",
   ]),
+  fileId: z.string().min(1).optional(),
+  href: z.string().url().optional(),
+})
+
+export const GenUITranscriptCueSchema = z.object({
+  timeMs: z.number().int().min(0),
+  text: z.string().min(1),
 })
 
 export const GenUISectionSchema = z.object({
-  type: z.enum(["text", "facts", "checklist", "options", "progress"]),
+  type: z.enum([
+    "text",
+    "facts",
+    "checklist",
+    "options",
+    "progress",
+    "media",
+    "links",
+  ]),
   title: z.string(),
   body: z.string(),
   items: z.array(GenUIItemSchema).max(8),
+  /** Only meaningful for `media` sections; cues seek the player. */
+  transcript: z.array(GenUITranscriptCueSchema).max(200).optional(),
 })
 
 export const GenUIActionSchema = z.object({

@@ -290,3 +290,64 @@ describe("genUIToA2UI", () => {
     )
   })
 })
+
+describe("media and linked content", () => {
+  it("renders a media section as a player bound to a user-owned file", () => {
+    const { components } = genUIToA2UI({
+      ...base,
+      sections: [
+        {
+          type: "media",
+          title: "Recording",
+          body: "",
+          items: [item({ fileId: "f_9" })],
+          transcript: [{ timeMs: 0, text: "Hello" }],
+        },
+      ],
+    })
+    const player = components.find((c) => c.component === "MediaPlayer")
+    expect(player?.fileId).toBe("f_9")
+    expect(player?.transcript).toEqual([{ timeMs: 0, text: "Hello" }])
+    // The model can never hand the renderer a URL to fetch.
+    expect(player?.src).toBeUndefined()
+    expect(player?.url).toBeUndefined()
+    assertCatalogValid(components as never)
+    assertRefsResolve(components as never)
+  })
+
+  it("drops media items that name no file instead of rendering a dead player", () => {
+    const { components } = genUIToA2UI({
+      ...base,
+      sections: [
+        { type: "media", title: "Recording", body: "", items: [item()] },
+      ],
+    })
+    expect(
+      components.find((c) => c.component === "MediaPlayer")
+    ).toBeUndefined()
+    assertRefsResolve(components as never)
+  })
+
+  it("splits a links section into file cards and external citations", () => {
+    const { components } = genUIToA2UI({
+      ...base,
+      sections: [
+        {
+          type: "links",
+          title: "Sources",
+          body: "",
+          items: [
+            item({ id: "a", fileId: "f_1", label: "Brief.pdf" }),
+            item({ id: "b", href: "https://arxiv.org/abs/1", label: "Paper" }),
+          ],
+        },
+      ],
+    })
+    const file = components.find((c) => c.component === "FileRefCard")
+    const cite = components.find((c) => c.component === "CitationChip")
+    expect(file?.fileId).toBe("f_1")
+    expect(cite?.href).toBe("https://arxiv.org/abs/1")
+    assertCatalogValid(components as never)
+    assertRefsResolve(components as never)
+  })
+})

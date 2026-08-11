@@ -135,6 +135,16 @@ describe("V2WorkspaceStrip", () => {
     expect(mocks.selectWorkspace).toHaveBeenCalledWith(company)
   })
 
+  it("renders its menu above the mobile sidebar overlay", () => {
+    render(() => <V2WorkspaceStrip />)
+    openMenu()
+
+    // The mobile sidebar is a z-120 overlay. Kobalte copies the menu content's
+    // computed z-index onto its portal positioner, so this must stay higher or
+    // the options render behind the drawer and cannot be seen on mobile.
+    expect(screen.getByRole("menu")).toHaveClass("z-[140]")
+  })
+
   it("still renders when main memory is the only graph", () => {
     mocks.sharedWorkspaces.mockReturnValue([])
     mocks.workspaces.mockReturnValue([personal])

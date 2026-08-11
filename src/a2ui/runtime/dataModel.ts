@@ -42,9 +42,22 @@ export function getAtPointer(
       // Guard against `arr["length"]` and other prototype leaks.
       current = Number.isInteger(index) ? current[index] : undefined
     } else if (typeof current === "object") {
-      // Own properties only — never walk the prototype chain from agent input.
+      // Read FIRST, then apply the own-property guard.
+      //
+      // Order matters for reactivity: `data` is a Solid store proxy, and only
+      // an actual property read registers a dependency. Checking
+      // `hasOwnProperty` first and bailing out meant a binding to a path that
+      // did not exist YET (`/open` before anything sets it — the normal case
+      // for a `visible` flag or an unselected choice) never subscribed, so the
+      // node stayed frozen when the value later arrived.
+      //
+      // The guard itself is unchanged: inherited keys still resolve to
+      // undefined, so agent input can never walk the prototype chain. Reading
+      // a key is side-effect free; pollution is a concern for writes, which
+      // `setAtPointer` guards separately.
+      const raw = (current as Record<string, unknown>)[token]
       current = Object.prototype.hasOwnProperty.call(current, token)
-        ? (current as Record<string, unknown>)[token]
+        ? raw
         : undefined
     } else {
       return undefined

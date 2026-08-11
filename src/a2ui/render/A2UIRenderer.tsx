@@ -33,7 +33,15 @@ import {
   resolveBoolean,
   resolveNumber,
   resolveString,
+  resolve as resolveValue,
 } from "../runtime/dataModel"
+import {
+  type FileRefHost,
+  FileRefProvider,
+  formatBytes,
+  linkDomain,
+  useFileRefs,
+} from "../runtime/fileRefs"
 import { runChecks, type Surface } from "../runtime/surface"
 import type {
   A2UIAction,
@@ -43,6 +51,7 @@ import type {
   IconName,
   StatusValue,
 } from "../runtime/types"
+import MediaPlayer from "./MediaPlayer"
 import "../a2ui.css"
 
 /** Icons chosen so status never depends on colour alone. */
@@ -102,6 +111,151 @@ function RenderError(props: { message: string }) {
   return <div class="dt-render-error">A2UI: {props.message}</div>
 }
 
+/** An image sourced from a user-owned file, never a model-authored URL. */
+function A2UIImage(props: {
+  fileId: string
+  alt: string
+  testId?: string
+  style?: JSX.CSSProperties
+  aspect?: string
+  fit?: string
+}) {
+  const files = useFileRefs()
+  // Displaying an image needs a real URL; a reference without one is not
+  // renderable here even though FileRefCard can still link to it.
+  const file = createMemo(() => {
+    const resolved = files.resolve(props.fileId)
+    return resolved?.url ? resolved : undefined
+  })
+  return (
+    <Show
+      when={file()}
+      fallback={
+        <div
+          class="dt-image-missing"
+          role="img"
+          aria-label={`${props.alt} (unavailable)`}
+        />
+      }
+    >
+      {(resolved) => (
+        <img
+          src={resolved().url}
+          alt={props.alt}
+          data-testid={props.testId}
+          style={props.style}
+          loading="lazy"
+          class={cn(
+            "rounded-[var(--ditto-r-control)]",
+            props.aspect === "square" && "aspect-square",
+            props.aspect === "video" && "aspect-video",
+            props.fit === "contain" ? "object-contain" : "object-cover"
+          )}
+        />
+      )}
+    </Show>
+  )
+}
+
+/** A reference to one of the user's own files; opens in the Files surface. */
+function A2UIFileRefCard(props: {
+  fileId: string
+  label?: string
+  caption?: string
+  testId?: string
+}) {
+  const files = useFileRefs()
+  const file = createMemo(() => files.resolve(props.fileId))
+  const name = () => props.label || file()?.name || "File"
+  const meta = () => {
+    const parts = [props.caption, formatBytes(file()?.sizeBytes)].filter(
+      Boolean
+    )
+    return parts.join(" · ")
+  }
+  return (
+    <Show
+      when={file()}
+      fallback={
+        <div class="dt-fileref dt-fileref-missing" data-testid={props.testId}>
+          <A2UIIcon name="doc" size={18} />
+          <span class="dt-fileref-name">{name()}</span>
+          <span class="dt-caption">Unavailable</span>
+        </div>
+      }
+    >
+      {(resolved) => (
+        <button
+          type="button"
+          class="dt-fileref"
+          data-testid={props.testId}
+          onClick={() => files.open?.(resolved().fileId)}
+        >
+          <A2UIIcon
+            name={
+              resolved().mime.startsWith("image/")
+                ? "image"
+                : resolved().mime.startsWith("audio/")
+                  ? "audio"
+                  : resolved().mime.startsWith("video/")
+                    ? "video"
+                    : "doc"
+            }
+            size={18}
+          />
+          <span class="dt-fileref-body">
+            <span class="dt-fileref-name">{name()}</span>
+            <Show when={meta()}>
+              <span class="dt-caption">{meta()}</span>
+            </Show>
+          </span>
+          <A2UIIcon name="forward" size={16} />
+        </button>
+      )}
+    </Show>
+  )
+}
+
+/**
+ * An external reference. Renders NOTHING remote: no favicon, no preview fetch,
+ * no prefetch — showing the chip must not tell a third-party host that this
+ * user read this card. The domain is parsed from the href locally so the user
+ * can see where a click will take them before taking it.
+ */
+function A2UICitationChip(props: {
+  href: string
+  label: string
+  index?: number
+  onOpen: () => void
+}) {
+  const domain = createMemo(() => linkDomain(props.href))
+  return (
+    <Show
+      when={domain()}
+      fallback={
+        // Not http(s) — refuse to render a link at all.
+        <span class="dt-citation dt-citation-blocked">
+          {props.label} <span class="dt-caption">(unsupported link)</span>
+        </span>
+      }
+    >
+      <button
+        type="button"
+        class="dt-citation"
+        onClick={props.onOpen}
+        title={props.href}
+      >
+        <Show when={props.index !== undefined}>
+          <span class="dt-citation-index">{props.index}</span>
+        </Show>
+        <span class="dt-citation-label">{props.label}</span>
+        <span class="dt-citation-domain dt-caption">{domain()}</span>
+        <A2UIIcon name="link" size={14} />
+      </button>
+    </Show>
+  )
+}
+
 export interface NodeProps {
   id: string
   surface: Surface
@@ -121,10 +275,29 @@ export function A2UINode(props: NodeProps): JSX.Element {
   const node = () => props.surface.state.components[props.id]
   const data = () => props.surface.state.data
 
+  // An explicit memo, not an inline expression: `visible` is the one prop that
+  // must re-evaluate whenever the data model changes (local functionCalls flip
+  // disclosures with no server round-trip), and an inline `when={...}` inside
+  // Show's callback does not reliably re-track that dependency.
+  const isVisible = createMemo(() => {
+    const component = node()
+    if (!component || component.visible === undefined) return true
+    return resolveBoolean(component.visible as never, data(), scope())
+  })
+
   return (
     <Show
       when={node()}
-      fallback={<RenderError message={`missing component "${props.id}"`} />}
+      fallback={
+        // Mid-stream a parent routinely lands before its children, so an
+        // unresolved id means "not here yet" — show the space it will occupy
+        // rather than flashing an error box that resolves itself.
+        props.surface.state.streaming ? (
+          <div class="dt-node-pending" aria-hidden="true" />
+        ) : (
+          <RenderError message={`missing component "${props.id}"`} />
+        )
+      }
     >
       {(component) => (
         <Show
@@ -133,12 +306,7 @@ export function A2UINode(props: NodeProps): JSX.Element {
             <RenderError message={`reference cycle at "${props.id}"`} />
           }
         >
-          <Show
-            when={
-              component().visible === undefined ||
-              resolveBoolean(component().visible as never, data(), scope())
-            }
-          >
+          <Show when={isVisible()}>
             <ComponentSwitch
               node={component()}
               surface={props.surface}
@@ -245,18 +413,58 @@ function ComponentSwitch(props: SwitchProps) {
       )
 
     case "Image":
+      // Resolved from a fileId the user owns — never a model-authored URL,
+      // which would make rendering a card leak the viewer's IP to a host the
+      // model picked. An unresolvable id shows an inert placeholder.
       return (
-        <img
-          src={str(n().url)}
+        <A2UIImage
+          fileId={str(n().fileId)}
           alt={str(n().alt)}
-          data-testid={n().testId}
+          testId={n().testId as string | undefined}
           style={style()}
-          class={cn(
-            "rounded-[var(--ditto-r-control)]",
-            n().aspect === "square" && "aspect-square",
-            n().aspect === "video" && "aspect-video",
-            n().fit === "contain" ? "object-contain" : "object-cover"
-          )}
+          aspect={n().aspect as string | undefined}
+          fit={n().fit as string | undefined}
+        />
+      )
+
+    case "MediaPlayer":
+      return (
+        <MediaPlayer
+          fileId={str(n().fileId)}
+          title={n().title === undefined ? undefined : str(n().title)}
+          kind={n().kind as "audio" | "video" | undefined}
+          transcript={
+            (resolveValue(n().transcript, data(), props.scope) as
+              | { timeMs: number; text: string }[]
+              | undefined) ?? undefined
+          }
+        />
+      )
+
+    case "FileRefCard":
+      return (
+        <A2UIFileRefCard
+          fileId={str(n().fileId)}
+          label={n().label === undefined ? undefined : str(n().label)}
+          caption={n().caption === undefined ? undefined : str(n().caption)}
+          testId={n().testId as string | undefined}
+        />
+      )
+
+    case "CitationChip":
+      return (
+        <A2UICitationChip
+          href={str(n().href)}
+          label={str(n().label)}
+          index={n().index as number | undefined}
+          onOpen={() =>
+            props.surface.dispatch(
+              {
+                functionCall: { call: "openUrl", args: { url: str(n().href) } },
+              },
+              props.scope
+            )
+          }
         />
       )
 
@@ -1615,6 +1823,11 @@ export interface A2UISurfaceProps {
    * 24px conversation-card radius, matching `[data-chat-inline-card]`.
    */
   conversation?: boolean
+  /**
+   * Resolves model-supplied fileIds to real files the viewer owns. Omit and
+   * every media/file component renders as unavailable — no network access.
+   */
+  files?: FileRefHost
 }
 
 /** Root of an A2UI surface. A V2 portal surface that owns its theme scope. */
@@ -1624,8 +1837,11 @@ export function A2UISurface(props: A2UISurfaceProps) {
     "class",
     "theme",
     "conversation",
+    "files",
   ])
-  return (
+  // A function, not a value: Solid resolves context at creation time, so the
+  // tree must be built INSIDE the provider below to see the file host.
+  const content = () => (
     <div
       // `v2-portal-scope` resolves the --v2-* tokens when this renders
       // outside the shell (portals, docs, exports).
@@ -1645,6 +1861,14 @@ export function A2UISurface(props: A2UISurfaceProps) {
         {(rootId) => <A2UINode id={rootId()} surface={local.surface} />}
       </Show>
     </div>
+  )
+
+  // Without a host, media/file components resolve to nothing and render inert
+  // placeholders — the safe default for tests, docs, and exports.
+  return (
+    <Show when={local.files} fallback={content()}>
+      {(host) => <FileRefProvider value={host()}>{content()}</FileRefProvider>}
+    </Show>
   )
 }
 

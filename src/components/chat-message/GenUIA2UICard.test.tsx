@@ -11,6 +11,22 @@ vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({ setMessage, handleSubmit: submit }),
 }))
 
+// The card resolves fileIds against the viewer's own artifacts and can open
+// one in Files. Both are app-wide providers; stub them so this stays a unit
+// test of the card rather than of the shell.
+const openFiles = vi.fn()
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openFiles }),
+}))
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  ALL_AGENT_ARTIFACTS_ID: "__all__",
+  useAgentArtifacts: () => ({
+    isPending: false,
+    isLoading: false,
+    data: { items: [] },
+  }),
+}))
+
 import GenUIA2UICard, { GenUICardSchema } from "./GenUIA2UICard"
 import { renderGenerativeCard } from "./GenerativeCardRuntime"
 

@@ -980,3 +980,274 @@
 .ditto-a2ui .table-container {
   border-radius: var(--ditto-r-card);
 }
+
+/* --- Streaming placeholder ---------------------------------------------
+   A child that has not arrived yet occupies the space it will fill, so a
+   streaming card grows downward instead of jumping as each chunk lands. */
+
+.ditto-a2ui .dt-node-pending {
+  height: var(--ditto-sp-lg);
+  border-radius: var(--ditto-r-control);
+  background: color-mix(in oklab, var(--ditto-line) 45%, transparent);
+}
+
+/* --- Media -------------------------------------------------------------- */
+
+.ditto-a2ui .dt-media {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ditto-sp-sm);
+  margin: 0;
+  border: 1px solid var(--ditto-line);
+  border-radius: var(--ditto-r-card);
+  padding: var(--ditto-sp-sm);
+  background: color-mix(in oklab, var(--ditto-line) 18%, transparent);
+}
+
+.ditto-a2ui .dt-media-el {
+  width: 100%;
+}
+
+.ditto-a2ui audio.dt-media-el {
+  /* The custom transport below is the control surface; the element itself is
+     only a playback engine. It stays in the DOM (never `display:none`) so
+     assistive tech can still reach native controls if the user prefers. */
+  height: 0;
+  visibility: hidden;
+}
+
+.ditto-a2ui .dt-media-video {
+  border-radius: var(--ditto-r-control);
+  background: oklch(0% 0 0);
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+}
+
+.ditto-a2ui .dt-media-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--ditto-sp-sm);
+}
+
+.ditto-a2ui .dt-media-play,
+.ditto-a2ui .dt-media-mute {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--ditto-line);
+  border-radius: 999px;
+  background: var(--ditto-surface);
+  color: var(--ditto-ink);
+  cursor: pointer;
+}
+
+.ditto-a2ui .dt-media-play:hover,
+.ditto-a2ui .dt-media-mute:hover {
+  background: color-mix(in oklab, var(--ditto-ink) 8%, var(--ditto-surface));
+}
+
+.ditto-a2ui .dt-media-meta {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ditto-a2ui .dt-media-title {
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ditto-a2ui .dt-media-scrub {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  margin: 0;
+  background: color-mix(in oklab, var(--ditto-ink) 22%, transparent);
+  accent-color: var(--ditto-ink);
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ditto-a2ui .dt-media-scrub::-webkit-slider-thumb {
+  width: 13px;
+  height: 13px;
+  border: none;
+  border-radius: 999px;
+  background: var(--ditto-ink);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ditto-a2ui .dt-media-scrub::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border: none;
+  border-radius: 999px;
+  background: var(--ditto-ink);
+}
+
+.ditto-a2ui .dt-media-scrub:focus-visible {
+  outline: 2px solid var(--ditto-ink);
+  outline-offset: 3px;
+}
+
+.ditto-a2ui .dt-media-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ditto-a2ui .dt-media-transcript {
+  max-height: 190px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--ditto-line);
+  padding-top: var(--ditto-sp-xs);
+  list-style: none;
+}
+
+.ditto-a2ui .dt-media-cue {
+  display: flex;
+  width: 100%;
+  gap: var(--ditto-sp-sm);
+  border: none;
+  border-radius: var(--ditto-r-control);
+  padding: 7px var(--ditto-sp-xs);
+  background: none;
+  color: var(--ditto-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ditto-a2ui .dt-media-cue:hover {
+  background: color-mix(in oklab, var(--ditto-ink) 7%, transparent);
+}
+
+/* The active cue is marked by weight + a rule, not colour alone. */
+.ditto-a2ui .dt-media-cue[data-active] {
+  box-shadow: inset 2px 0 0 var(--ditto-ink);
+  color: var(--ditto-ink);
+  font-weight: 600;
+}
+
+.ditto-a2ui .dt-media-cue-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ditto-a2ui .dt-media-missing,
+.ditto-a2ui .dt-image-missing {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  justify-content: center;
+  min-height: 64px;
+  border: 1px dashed var(--ditto-line);
+  border-radius: var(--ditto-r-card);
+  padding: var(--ditto-sp-sm);
+  color: var(--ditto-muted);
+}
+
+.ditto-a2ui .dt-media-missing-title {
+  color: var(--ditto-ink);
+  font-weight: 600;
+}
+
+/* --- File references + citations ---------------------------------------- */
+
+.ditto-a2ui .dt-fileref {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--ditto-sp-sm);
+  min-height: 44px;
+  border: 1px solid var(--ditto-line);
+  border-radius: var(--ditto-r-control);
+  padding: var(--ditto-sp-xs) var(--ditto-sp-sm);
+  background: var(--ditto-surface);
+  color: var(--ditto-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ditto-a2ui .dt-fileref:hover {
+  background: color-mix(in oklab, var(--ditto-ink) 6%, var(--ditto-surface));
+}
+
+.ditto-a2ui .dt-fileref-missing {
+  border-style: dashed;
+  color: var(--ditto-muted);
+  cursor: default;
+}
+
+.ditto-a2ui .dt-fileref-body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.ditto-a2ui .dt-fileref-name {
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ditto-a2ui .dt-citation {
+  display: inline-flex;
+  /* Chips size to their label. Without this they inherit a flex column's
+     default `align-items: stretch` and render as full-width bars. */
+  align-self: flex-start;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  border: 1px solid var(--ditto-line);
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: var(--ditto-surface);
+  color: var(--ditto-ink);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.ditto-a2ui .dt-citation:hover {
+  background: color-mix(in oklab, var(--ditto-ink) 8%, var(--ditto-surface));
+}
+
+.ditto-a2ui .dt-citation-index {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ditto-ink) 14%, transparent);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ditto-a2ui .dt-citation-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ditto-a2ui .dt-citation-domain {
+  flex: none;
+}
+
+.ditto-a2ui .dt-citation-blocked {
+  color: var(--ditto-muted);
+  cursor: default;
+}

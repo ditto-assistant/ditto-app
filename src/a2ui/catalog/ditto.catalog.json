@@ -3,7 +3,7 @@
   "$id": "https://heyditto.ai/a2ui/v0_9/catalogs/ditto/catalog.json",
   "catalogId": "https://heyditto.ai/a2ui/v0_9/catalogs/ditto/catalog.json",
   "title": "Ditto V2 Catalog",
-  "description": "The Ditto V2 generative-UI catalog. A monochrome, prompt-first component vocabulary derived from the Ditto V2 design system (DESIGN.md) and rendered with Basecoat UI (luma).\n\nTHIS CATALOG IS THE GUARDRAIL. Agents may only emit components defined here, so the design system's rules are enforced structurally rather than by instruction:\n\n1. MONOCHROME RULE — no component accepts a color, fill, gradient, or hex property. The palette lives in the renderer's tokens. The only chromatic affordance is `tone: \"destructive\"`, permitted on a small set of components, and only for removing access, revoking, deleting, destructive confirmation, or a genuine error. It is never a brand accent.\n2. STATE IS NEVER COLOR ALONE — components that express state carry a label and/or icon alongside any tone, satisfying the Contrast Rule.\n3. NO NESTED CARDS — `Card`, `DecisionCard`, and `PermissionCard` reject card-family children (see `$defs/NonCardChild`).\n4. ONE COMPOSER GRAMMAR — `Composer` is fixed as plus-left, text-center, send-right. There is no property to reorder, relabel, or restyle it, and list surfaces simply omit it.\n5. HONEST STATE — `EmptyState`, `WhatsNextItem`, and `ChoicePanel` require real copy and expose explicit result/status states so an agent cannot fake completion.\n6. TOUCH TARGETS AND FOCUS are renderer-owned (min 44x44px, visible focus ring); no component can opt out.\n\nTypography, spacing, radii, elevation, and motion are renderer-owned and follow DESIGN.md. Agents choose semantics, never styling.",
+  "description": "The Ditto V2 generative-UI catalog. A monochrome, prompt-first component vocabulary derived from the Ditto V2 design system (DESIGN.md) and rendered with Basecoat UI (luma).\n\nTHIS CATALOG IS THE GUARDRAIL. Agents may only emit components defined here, so the design system's rules are enforced structurally rather than by instruction:\n\n1. MONOCHROME RULE \u2014 no component accepts a color, fill, gradient, or hex property. The palette lives in the renderer's tokens. The only chromatic affordance is `tone: \"destructive\"`, permitted on a small set of components, and only for removing access, revoking, deleting, destructive confirmation, or a genuine error. It is never a brand accent.\n2. STATE IS NEVER COLOR ALONE \u2014 components that express state carry a label and/or icon alongside any tone, satisfying the Contrast Rule.\n3. NO NESTED CARDS \u2014 `Card`, `DecisionCard`, and `PermissionCard` reject card-family children (see `$defs/NonCardChild`).\n4. ONE COMPOSER GRAMMAR \u2014 `Composer` is fixed as plus-left, text-center, send-right. There is no property to reorder, relabel, or restyle it, and list surfaces simply omit it.\n5. HONEST STATE \u2014 `EmptyState`, `WhatsNextItem`, and `ChoicePanel` require real copy and expose explicit result/status states so an agent cannot fake completion.\n6. TOUCH TARGETS AND FOCUS are renderer-owned (min 44x44px, visible focus ring); no component can opt out.\n\nTypography, spacing, radii, elevation, and motion are renderer-owned and follow DESIGN.md. Agents choose semantics, never styling.",
   "components": {
     "Text": {
       "type": "object",
@@ -104,8 +104,9 @@
             "component": {
               "const": "Image"
             },
-            "url": {
-              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            "fileId": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Id of a file the USER owns. Resolved to a real URL by the host. A URL cannot be supplied: rendering a model-chosen URL would leak the viewer's IP to that host."
             },
             "alt": {
               "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
@@ -122,7 +123,7 @@
               "default": "cover"
             }
           },
-          "required": ["component", "url", "alt"]
+          "required": ["component", "fileId", "alt"]
         }
       ]
     },
@@ -429,7 +430,7 @@
                 }
               ],
               "default": "idle",
-              "description": "Selects a monochrome glyph AND the label weight. May be bound so each row in a List reflects its own state — the glyph must never be a constant while the label varies, or state becomes text-only."
+              "description": "Selects a monochrome glyph AND the label weight. May be bound so each row in a List reflects its own state \u2014 the glyph must never be a constant while the label varies, or state becomes text-only."
             }
           },
           "required": ["component", "label", "status"]
@@ -1492,7 +1493,7 @@
     },
     "Accordion": {
       "type": "object",
-      "description": "Progressive disclosure. DESIGN.md requires technical detail (harness steps, agent traces, raw output) to stay collapsed behind ONE disclosure by default — this is that control. Do not use it to hide information the user needs to make the current decision.",
+      "description": "Progressive disclosure. DESIGN.md requires technical detail (harness steps, agent traces, raw output) to stay collapsed behind ONE disclosure by default \u2014 this is that control. Do not use it to hide information the user needs to make the current decision.",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1680,7 +1681,7 @@
     },
     "Kbd": {
       "type": "object",
-      "description": "A keyboard shortcut rendered as a key cap. Use when teaching a real, currently-bound shortcut — never as decoration.",
+      "description": "A keyboard shortcut rendered as a key cap. Use when teaching a real, currently-bound shortcut \u2014 never as decoration.",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1778,7 +1779,7 @@
     },
     "Wordmark": {
       "type": "object",
-      "description": "The Ditto wordmark. With `animateIn`, the dots appear, the bowl and letter strokes draw left to right, and the O closes with no seam. Use for launch, first-run, and brand moments — NOT as a header on ordinary surfaces, which already carry the mark in app chrome.",
+      "description": "The Ditto wordmark. With `animateIn`, the dots appear, the bowl and letter strokes draw left to right, and the O closes with no seam. Use for launch, first-run, and brand moments \u2014 NOT as a header on ordinary surfaces, which already carry the mark in app chrome.",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1805,7 +1806,7 @@
             "wink": {
               "type": "boolean",
               "default": false,
-              "description": "Idle blink. The mark in the horizontal wordmark lies on its side, so its eyelids close along the face's own axis — the renderer owns this; there is no way to get it wrong from here."
+              "description": "Idle blink. The mark in the horizontal wordmark lies on its side, so its eyelids close along the face's own axis \u2014 the renderer owns this; there is no way to get it wrong from here."
             }
           },
           "required": ["component"]
@@ -1814,7 +1815,7 @@
     },
     "BrandWave": {
       "type": "object",
-      "description": "The monochrome pixel-water grid: a dimensional field that flows left to right, reveals the Ditto wordmark, then FREEZES into a static composition rather than looping. Reserved for launch, hero, and brand-export surfaces. Never use it as decoration behind ordinary content, and never run it while real work is happening — that is what ThinkingIndicator and LoaderSweep are for. The renderer caps device pixel ratio, pauses the loop when offscreen, and renders a single static frame under reduced motion.",
+      "description": "The monochrome pixel-water grid: a dimensional field that flows left to right, reveals the Ditto wordmark, then FREEZES into a static composition rather than looping. Reserved for launch, hero, and brand-export surfaces. Never use it as decoration behind ordinary content, and never run it while real work is happening \u2014 that is what ThinkingIndicator and LoaderSweep are for. The renderer caps device pixel ratio, pauses the loop when offscreen, and renders a single static frame under reduced motion.",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1837,7 +1838,7 @@
             "animated": {
               "type": "boolean",
               "default": true,
-              "description": "false renders the settled frame directly — the correct choice for still exports and for any surface where motion would compete with a task."
+              "description": "false renders the settled frame directly \u2014 the correct choice for still exports and for any surface where motion would compete with a task."
             },
             "child": {
               "$ref": "#/$defs/NonCardChild",
@@ -1891,6 +1892,139 @@
             }
           },
           "required": ["component", "activity", "status"]
+        }
+      ]
+    },
+    "MediaPlayer": {
+      "type": "object",
+      "description": "An audio or video player for a file the user owns. Never autoplays and fetches nothing until the user presses play.",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "MediaPlayer"
+            },
+            "fileId": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Id of a user-owned media file. A URL cannot be supplied."
+            },
+            "title": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Human label; defaults to the file's own name."
+            },
+            "kind": {
+              "type": "string",
+              "enum": ["audio", "video"],
+              "description": "Optional override; inferred from the file's MIME type otherwise."
+            },
+            "transcript": {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "maxItems": 200,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "timeMs": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["timeMs", "text"],
+                    "additionalProperties": false
+                  }
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["path"]
+                }
+              ],
+              "description": "Time-coded cues. Rendered as a clickable transcript that seeks the player."
+            }
+          },
+          "required": ["component", "fileId"]
+        }
+      ]
+    },
+    "FileRefCard": {
+      "type": "object",
+      "description": "A reference to one of the user's own files. Clicking opens it in the Files surface.",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "FileRefCard"
+            },
+            "fileId": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Id of a user-owned file."
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Defaults to the file's own name."
+            },
+            "caption": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Short context, e.g. why this file is relevant."
+            }
+          },
+          "required": ["component", "fileId"]
+        }
+      ]
+    },
+    "CitationChip": {
+      "type": "object",
+      "description": "An external source reference. Inert until clicked: no favicon, preview, or prefetch is ever loaded, so displaying a citation does not tell the linked host that this user read this card. Non-http(s) links refuse to render.",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "CitationChip"
+            },
+            "href": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "An http(s) URL. Other schemes render as inert text."
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "What the source says or is. The domain is shown separately, parsed locally."
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Optional footnote number."
+            }
+          },
+          "required": ["component", "href", "label"]
         }
       ]
     }
