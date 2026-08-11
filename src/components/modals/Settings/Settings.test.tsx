@@ -43,6 +43,7 @@ vi.mock("lucide-solid", () => {
     HardDrive: Icon,
     Import: Icon,
     Info: Icon,
+    Keyboard: Icon,
     KeyRound: Icon,
     LayoutGrid: Icon,
     Luggage: Icon,
@@ -123,6 +124,10 @@ vi.mock("@/components/modals/Settings/PassportTabContent", () => ({
 
 vi.mock("@/components/modals/Settings/PreferencesTabContent", () => ({
   default: () => <div>Preferences settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/KeyboardShortcutsTabContent", () => ({
+  default: () => <div>Keyboard shortcuts settings content</div>,
 }))
 
 vi.mock("@/components/modals/Settings/UsageTabContent", () => ({
@@ -237,6 +242,16 @@ describe("SettingsSurfaceContent", () => {
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
 
     expect(screen.getByText("Archived settings content")).toBeInTheDocument()
+  })
+
+  it("renders the Keyboard tab content when the keyboard tab is active", () => {
+    mocks.settingsTab = "keyboard"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(
+      screen.getByText("Keyboard shortcuts settings content")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Account settings content")).toBeNull()
   })
 
   // Regression for audit E1: the groups tab must have its own <Match> in the

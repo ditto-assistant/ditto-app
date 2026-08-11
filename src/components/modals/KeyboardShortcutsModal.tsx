@@ -4,13 +4,14 @@ import Modal from "@/components/modals/Modal"
 import { ModalId } from "@/hooks/useModal"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { getPlatformInfo } from "@/lib/platform"
+import {
+  KEYBOARD_SHORTCUT_DEFINITIONS,
+  keyboardShortcut,
+  shortcutDisplayParts,
+} from "@/lib/keyboardShortcuts"
 
-const { modKey, isMac } = getPlatformInfo()
-// Strip trailing "+" from modKey for clean <kbd> display (modKey is "⌘" or "Ctrl+")
-const mod = modKey.replace(/\+$/, "")
-const altKey = isMac ? "⌥" : "Alt"
 interface Shortcut {
-  keys: string[]
+  binding: string
   description: string
 }
 
@@ -21,50 +22,49 @@ interface ShortcutSection {
 
 const KeyboardShortcutsModal: Component = () => {
   const { enterKeyBehavior } = useEnterKeyBehavior()
+  const { isMac } = getPlatformInfo()
 
   const messagingShortcuts = (): Shortcut[] => {
     const sendsBehavior = enterKeyBehavior() === "newline"
     return [
       {
-        keys: [
-          sendsBehavior ? `${mod}` : "Enter",
-          sendsBehavior ? "Enter" : "",
-        ],
+        binding: sendsBehavior ? "Mod+Enter" : "Enter",
         description: "Send message",
       },
       {
-        keys: [
-          sendsBehavior ? "Enter" : `${mod}`,
-          sendsBehavior ? "" : "Enter",
-        ],
+        binding: sendsBehavior ? "Enter" : "Mod+Enter",
         description: "New line",
       },
-      { keys: ["Shift", "↑"], description: "Open compose (expand editor)" },
-      { keys: [altKey, "C"], description: "Focus chat input" },
+      {
+        binding: "Shift+ArrowUp",
+        description: "Open compose (expand editor)",
+      },
+      ...KEYBOARD_SHORTCUT_DEFINITIONS.filter(
+        (shortcut) => shortcut.group === "Chat"
+      ).map((shortcut) => ({
+        binding: keyboardShortcut(shortcut.id),
+        description: shortcut.label,
+      })),
     ]
   }
 
   const sections = (): ShortcutSection[] => [
     {
       title: "Navigation",
-      shortcuts: [
-        { keys: ["Shift", "/"], description: "Show keyboard shortcuts" },
-        { keys: [`${mod}`, "K"], description: "Quick search" },
-        { keys: [`${mod}`, "Shift", "K"], description: "Switch workspace" },
-        { keys: [`${mod}`, ","], description: "Open settings" },
-        { keys: [altKey, "N"], description: "New chat" },
-        { keys: [altKey, "M"], description: "Switch model" },
-      ],
+      shortcuts: KEYBOARD_SHORTCUT_DEFINITIONS.filter(
+        (shortcut) => shortcut.group === "Navigation"
+      ).map((shortcut) => ({
+        binding: keyboardShortcut(shortcut.id),
+        description: shortcut.label,
+      })),
     },
     {
       title: "Messaging",
-      shortcuts: messagingShortcuts().filter((s) =>
-        s.keys.some((k) => k !== "")
-      ),
+      shortcuts: messagingShortcuts(),
     },
     {
       title: "General",
-      shortcuts: [{ keys: ["Esc"], description: "Close modal or cancel" }],
+      shortcuts: [{ binding: "Escape", description: "Close modal or cancel" }],
     },
   ]
 
@@ -87,14 +87,15 @@ const KeyboardShortcutsModal: Component = () => {
               <div class="space-y-2">
                 <For each={section.shortcuts}>
                   {(shortcut) => {
-                    const filteredKeys = shortcut.keys.filter((k) => k !== "")
+                    const keys = () =>
+                      shortcutDisplayParts(shortcut.binding, isMac)
                     return (
                       <div class="flex items-center justify-between">
                         <span class="text-sm text-foreground">
                           {shortcut.description}
                         </span>
                         <div class="flex items-center gap-1">
-                          <For each={filteredKeys}>
+                          <For each={keys()}>
                             {(key, i) => (
                               <>
                                 <Show when={i() > 0}>
@@ -118,7 +119,8 @@ const KeyboardShortcutsModal: Component = () => {
           )}
         </For>
         <p class="text-xs text-muted-foreground pt-1 border-t border-border">
-          Enter key behavior can be changed in Settings → Voice & Input.
+          Customize app shortcuts in Settings → Keyboard. Enter key behavior
+          lives in Settings → Interface.
         </p>
       </div>
     </Modal>

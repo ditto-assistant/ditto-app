@@ -12,15 +12,8 @@ import {
   Search,
   X,
 } from "lucide-solid"
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import { Portal } from "solid-js/web"
 import { toast } from "sonner-solid"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
@@ -42,6 +35,7 @@ import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
+import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { cn } from "@/lib/utils"
 import {
   companyGraphDepth,
@@ -320,27 +314,18 @@ export default function GraphSwitcher(props: {
     }
   }
 
-  // Global ⌘⇧K / Ctrl+Shift+K to open the switcher. ⌘K is reserved for Quick
-  // Search (see TopBar); the graph palette uses the shifted chord to avoid the
-  // conflict.
-  onMount(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        e.shiftKey &&
-        e.key.toLowerCase() === "k"
-      ) {
-        e.preventDefault()
-        if (open()) {
-          close()
-        } else {
-          openPalette()
-        }
+  createHotkey(
+    () => registerableKeyboardShortcut("switch-workspace"),
+    (event) => {
+      event.preventDefault()
+      if (open()) {
+        close()
+      } else {
+        openPalette()
       }
-    }
-    window.addEventListener("keydown", onKey)
-    onCleanup(() => window.removeEventListener("keydown", onKey))
-  })
+    },
+    { ignoreInputs: false }
+  )
 
   // Always render the switcher (even when the user only has their Main graph) so
   // the Graphs concept is discoverable and a new graph is creatable. We wait for
