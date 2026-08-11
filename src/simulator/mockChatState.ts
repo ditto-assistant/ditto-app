@@ -221,16 +221,6 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-30T01:15:00.000Z",
     updatedAt: "2026-04-30T01:15:00.000Z",
   },
-  ...genUIScenarios.map((scenario, index) => ({
-    id: scenario.id,
-    type: "chat" as const,
-    title: scenario.title,
-    status: "active" as const,
-    pinned: false,
-    metadata: null,
-    createdAt: `2026-04-30T02:${String(index).padStart(2, "0")}:00.000Z`,
-    updatedAt: `2026-04-30T02:${String(index).padStart(2, "0")}:00.000Z`,
-  })),
   {
     id: "sim-automation-proposal",
     type: "chat",
@@ -267,20 +257,6 @@ export const simulatorSessions: Session[] = [
 ]
 
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
-  ...genUIScenarios.map(
-    (scenario, index) =>
-      [
-        scenario.id,
-        [
-          makeSimulatorPartsMemory(
-            `${scenario.id}-memory`,
-            [makeText(scenario.prompt)],
-            genUICardParts(scenario.card),
-            `2026-04-30T02:${String(index).padStart(2, "0")}:00.000Z`
-          ),
-        ],
-      ] as [string, Memory[]]
-  ),
   [
     "sim-workflow-proposal",
     [
@@ -663,11 +639,9 @@ export const simulatorUserPathPattern = (suffix: string) =>
 /**
  * A live gen_ui reply for the simulator's chat.
  *
- * The seeded "Gen UI · …" conversations are fixtures: they prove the renderer
- * works, but they never exercise the path that actually matters — a card
- * arriving as the ANSWER to something you just typed. backend#2125 is not
- * deployed, so without this the live flow can only ever return prose and gen UI
- * is invisible in normal use.
+ * Cards arrive as the ANSWER to what you just typed, in whatever chat you are
+ * already in — which is the only way gen UI is actually used. There are no
+ * seeded "Gen UI · …" threads; type a trigger phrase instead.
  *
  * Returns `null` for anything unrecognised, so the default long-paragraph
  * response (which the scroll harness depends on) is untouched.
@@ -676,158 +650,18 @@ export const simulatorGenUIReply = (
   prompt: string
 ): { card: SimGenUICard; text: string } | null => {
   const text = prompt.toLowerCase()
-  const has = (...words: string[]) => words.some((w) => text.includes(w))
-
-  if (has("share", "send the", "launch brief")) {
-    return {
-      text: "Here's what sharing this would do.",
-      card: makeGenUICard({
-        uiId: `live-share-${Date.now()}`,
-        presentation: "review",
-        state: "approval",
-        eyebrow: "Founder Ops",
-        title: "Ready to share the launch brief?",
-        summary: "Sharing notifies six people in Product and posts a link.",
-        sections: [
-          {
-            type: "facts",
-            title: "What will be shared",
-            body: "",
-            items: [
-              simItem("f1", "File", { value: "Launch brief.pdf" }),
-              simItem("f2", "Recipients", { value: "6 people in Product" }),
-            ],
-          },
-          {
-            type: "options",
-            title: "Who should get it?",
-            body: "You can change this later.",
-            items: [
-              simItem("o1", "Product team", { value: "6 people" }),
-              simItem("o2", "Leads only", { value: "2 people" }),
-              simItem("o3", "Whole workspace", { value: "24 people" }),
-            ],
-          },
-        ],
-        actions: [
-          {
-            id: "share",
-            label: "Share it",
-            kind: "respond",
-            response: "Share the launch brief",
-            style: "primary",
-          },
-          {
-            id: "later",
-            label: "Later",
-            kind: "respond",
-            response: "Not now",
-            style: "secondary",
-          },
-        ],
-      }),
-    }
+  const scenario =
+    genUIScenarios.find((s) => s.triggers.some((t) => text.includes(t))) ??
+    (text.includes("gen ui") || text.includes("card")
+      ? genUIScenarios[0]
+      : undefined)
+  if (!scenario) return null
+  return {
+    text: scenario.reply,
+    // A fresh surface id per reply, so sending the same prompt twice yields two
+    // independent cards rather than two views of one surface.
+    card: { ...scenario.card, uiId: `${scenario.id}-${Date.now()}` },
   }
-
-  if (has("standup", "recording", "transcript", "summarise", "summarize")) {
-    return {
-      text: "Here's yesterday's standup.",
-      card: makeGenUICard({
-        uiId: `live-standup-${Date.now()}`,
-        presentation: "receipt",
-        state: "complete",
-        eyebrow: "Standup digest",
-        title: "Here's yesterday's standup",
-        summary: "12 minutes, three decisions. Jump to any moment.",
-        sections: [
-          {
-            type: "media",
-            title: "Recording",
-            body: "",
-            items: [
-              simItem("m1", "Standup recording", {
-                fileId: "sim-audio-standup",
-              }),
-            ],
-            transcript: [
-              { timeMs: 0, text: "Kicking off — three things today." },
-              { timeMs: 2_000, text: "Drive scope stays behind verification." },
-              { timeMs: 5_000, text: "Launch brief goes out Thursday." },
-            ],
-          },
-          {
-            type: "links",
-            title: "Sources",
-            body: "",
-            items: [
-              simItem("l1", "Launch Partner Checklist", {
-                fileId: "sim-artifact-short",
-              }),
-              simItem("l2", "A2UI specification", {
-                href: "https://a2ui.org/specification/v0_9",
-              }),
-            ],
-          },
-        ],
-        actions: [],
-      }),
-    }
-  }
-
-  if (has("clean up", "delete", "remove", "archive")) {
-    return {
-      text: "Here's what I'd remove.",
-      card: makeGenUICard({
-        uiId: `live-cleanup-${Date.now()}`,
-        presentation: "review",
-        state: "attention",
-        eyebrow: "Workspace cleanup",
-        title: "Remove 3 stale drafts?",
-        summary: "None have been opened in 90 days. This cannot be undone.",
-        sections: [
-          {
-            type: "checklist",
-            title: "Would be removed",
-            body: "",
-            items: [
-              simItem("c1", "Q1 pricing draft", {
-                description: "Last opened ­­­­­­Feb 2",
-              }),
-              simItem("c2", "Old onboarding copy", {
-                description: "Last opened Jan 14",
-              }),
-              simItem("c3", "Untitled note", { description: "Never opened" }),
-            ],
-          },
-        ],
-        actions: [
-          {
-            id: "remove",
-            label: "Remove them",
-            kind: "respond",
-            response: "Remove the stale drafts",
-            style: "destructive",
-          },
-          {
-            id: "keep",
-            label: "Keep everything",
-            kind: "respond",
-            response: "Keep them",
-            style: "secondary",
-          },
-        ],
-      }),
-    }
-  }
-
-  if (has("gen ui", "genui", "card")) {
-    return {
-      text: "Here's a generated card.",
-      card: makeGenUICard({ uiId: `live-demo-${Date.now()}` }),
-    }
-  }
-
-  return null
 }
 
 /** The chat parts for a live gen_ui reply, in the shape the renderer expects. */
