@@ -10,7 +10,11 @@ import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
-import { addSimulatorConversation } from "@/simulator/mockChatState"
+import {
+  addSimulatorConversation,
+  simulatorGenUIParts,
+  simulatorGenUIReply,
+} from "@/simulator/mockChatState"
 import type { PromptContentType } from "@/types/content"
 import {
   DittoBackendError,
@@ -501,6 +505,31 @@ export async function prompt(opts: {
     // the dialog the real backend triggers.
     if (inputText.toLowerCase().includes("usage limit dialog")) {
       throw new DittoHTTPError(402, "payment required")
+    }
+
+    // A gen_ui card as the ANSWER to what was just typed — the path that
+    // matters, and the one the seeded "Gen UI · …" fixtures cannot exercise.
+    // Only fires on recognised intents, so the default long-paragraph response
+    // the scroll harness depends on is untouched.
+    const genUI = simulatorGenUIReply(inputText)
+    if (genUI) {
+      const pairId = `sim-gen-ui-live-${Date.now()}`
+      opts.onToolResult?.({
+        id: `${genUI.card.uiId}-call`,
+        output: JSON.stringify(genUI.card),
+      })
+      opts.textCallback?.(genUI.text)
+      const memory = addSimulatorConversation(
+        opts.sessionId,
+        opts.input,
+        genUI.text,
+        pairId
+      )
+      // Persist the card parts so it survives a reload, exactly as a real
+      // tool result would.
+      memory.output = simulatorGenUIParts(genUI.card, genUI.text)
+      opts.onPairID?.(memory.id)
+      return genUI.text
     }
 
     if (inputText.toLowerCase().includes("usage footer race")) {
