@@ -880,12 +880,12 @@
 }
 
 .v2-onboarding {
-  --v2-onboarding-ink: var(--v2-chat-card-ink);
-  --v2-onboarding-muted: var(--v2-chat-card-muted);
-  --v2-onboarding-line: var(--v2-chat-card-line);
-  --v2-onboarding-surface: var(--v2-chat-card-surface);
-  --v2-onboarding-raised: var(--v2-chat-card-raised);
-  --v2-onboarding-accent: var(--v2-chat-card-action);
+  --v2-onboarding-ink: var(--v2-paper-ink);
+  --v2-onboarding-muted: var(--v2-paper-muted);
+  --v2-onboarding-line: var(--v2-paper-line);
+  --v2-onboarding-surface: var(--v2-paper-surface);
+  --v2-onboarding-raised: var(--v2-paper-raised);
+  --v2-onboarding-accent: var(--v2-paper-action);
   display: grid;
   width: min(100%, 640px);
   margin: 0 auto;

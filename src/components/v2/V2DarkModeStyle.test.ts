@@ -24,6 +24,57 @@ describe("V2 dark mode style contract", () => {
     expect(styles).not.toContain("background: #101010")
   })
 
+  // The chat-card family was declared once, in the dark base block, at
+  // near-white. Light mode inherited it and looked right by accident; sepia
+  // overrode it; dark kept the white, so every card in the transcript — the
+  // agent activity disclosure most visibly — was a white slab on the dark
+  // canvas. Read the resolved lightness per theme rather than matching a
+  // literal, so the contract survives a palette tweak.
+  const themeBlock = (selector: string): string => {
+    const start = tokens.indexOf(selector)
+    if (start === -1) throw new Error(`missing theme block: ${selector}`)
+    const end = tokens.indexOf("\n}", start)
+    if (end === -1) throw new Error(`unterminated theme block: ${selector}`)
+    return tokens.slice(start, end)
+  }
+
+  const DARK = themeBlock(":where(.v2-product-shell, .v2-portal-scope) {")
+  const LIGHT = themeBlock("html:not(.dark) :where(")
+  const SEPIA = themeBlock('html[data-theme="sepia"] :where(')
+
+  const declared = (block: string, name: string): string | undefined =>
+    block.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1].trim()
+
+  // Themes alias to the paper family, which only the dark block declares in
+  // full — resolve one hop, then fall back the way the cascade does.
+  const lightnessOf = (block: string, name: string): number => {
+    const raw = declared(block, name) ?? declared(DARK, name)
+    if (!raw) throw new Error(`no value for ${name}`)
+    const alias = raw.match(/^var\((--[\w-]+)\)$/)?.[1]
+    const value = alias
+      ? (declared(block, alias) ?? declared(DARK, alias))
+      : raw
+    const lightness = value?.match(/oklch\(([\d.]+)%/)?.[1]
+    if (!lightness) throw new Error(`${name} is not an oklch value: ${value}`)
+    return Number(lightness)
+  }
+
+  it("gives transcript cards a material per theme, not one white card", () => {
+    expect(lightnessOf(DARK, "--v2-chat-card-surface")).toBeLessThan(40)
+    expect(lightnessOf(DARK, "--v2-chat-card-ink")).toBeGreaterThan(80)
+    expect(lightnessOf(LIGHT, "--v2-chat-card-surface")).toBeGreaterThan(90)
+    expect(lightnessOf(SEPIA, "--v2-chat-card-surface")).toBeGreaterThan(90)
+  })
+
+  it("leaves the onboarding deck on its paper material", () => {
+    // The deck is its own surface, not an object in the transcript, so it
+    // keeps the light card in dark mode. It must not ride the chat-card
+    // alias, or theming the transcript silently repaints onboarding too.
+    expect(styles).toContain("--v2-onboarding-surface: var(--v2-paper-surface)")
+    expect(styles).not.toMatch(/--v2-onboarding-[\w-]+: var\(--v2-chat-card-/)
+    expect(lightnessOf(DARK, "--v2-paper-surface")).toBeGreaterThan(90)
+  })
+
   it("uses translucent dark chrome with distinct panel hairlines", () => {
     expect(tokens).toContain("--v2-selected-shadow:")
     expect(tokens).toContain("--v2-panel-surface:")
