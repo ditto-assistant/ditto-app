@@ -151,8 +151,8 @@ export default function V2ThreadList(props: {
       </header>
 
       <Show when={connectedSources().length > 0}>
-        <section class="v2-connected-sources" aria-label="Chat folders">
-          <p>Chat folders</p>
+        <section class="v2-connected-sources" aria-label="Connections">
+          <p>Connections</p>
           <div
             ref={(element) => {
               sourceFilters = element
