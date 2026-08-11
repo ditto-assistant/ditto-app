@@ -9,11 +9,20 @@ import {
   Show,
 } from "solid-js"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
+import V2CreateControl from "@/components/v2/V2CreateSheet"
 import { useThreads } from "@/hooks/useThreads"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 
-export default function V2ThreadList(props: { onNavigate?: () => void }) {
+export default function V2ThreadList(props: {
+  onNavigate?: () => void
+  /**
+   * Mobile renders this directory as the Chats surface itself, with no sidebar
+   * in sight, so it carries its own Create button. The sidebars already have
+   * one in their command area and must not show a second.
+   */
+  showCreate?: boolean
+}) {
   const { activeThreadId, isError, isPending, sessions } = useThreads()
   const surfaces = useSurfaceCoordinator()
   const [sourceScrollActive, setSourceScrollActive] = createSignal(false)
@@ -136,6 +145,9 @@ export default function V2ThreadList(props: { onNavigate?: () => void }) {
     <section class="v2-thread-directory" aria-label="Chats">
       <header>
         <span>Chats</span>
+        <Show when={props.showCreate}>
+          <V2CreateControl variant="compact" />
+        </Show>
       </header>
 
       <Show when={connectedSources().length > 0}>
