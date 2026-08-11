@@ -80,7 +80,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "keyboard",
     category: "account",
     summary:
-      "View and customize Ditto's app-wide keyboard shortcuts with platform-aware Command keys on Apple devices and Ctrl keys on Windows and Linux.",
+      "View and customize Ditto's app-wide keyboard shortcuts with platform- and browser-aware key bindings on Apple, Windows, and Linux.",
     exampleQueries: [
       "change my keyboard shortcuts",
       "edit the shortcut for quick search",

@@ -9,6 +9,7 @@ import KeyboardShortcutsTabContent from "./KeyboardShortcutsTabContent"
 
 const mocks = vi.hoisted(() => ({
   isMac: false,
+  isSafari: false,
   success: vi.fn(),
   recorderHandler: undefined as ((event: KeyboardEvent) => void) | undefined,
 }))
@@ -57,7 +58,10 @@ vi.mock("@tanstack/solid-hotkeys", () => ({
 }))
 
 vi.mock("@/lib/platform", () => ({
-  getPlatformInfo: () => ({ isMac: mocks.isMac }),
+  getPlatformInfo: () => ({
+    isMac: mocks.isMac,
+    isSafari: mocks.isSafari,
+  }),
 }))
 
 vi.mock("sonner-solid", () => ({
@@ -72,6 +76,7 @@ describe("KeyboardShortcutsTabContent", () => {
     }
     resetAllKeyboardShortcuts()
     mocks.isMac = false
+    mocks.isSafari = false
     mocks.success.mockReset()
   })
 
@@ -112,11 +117,25 @@ describe("KeyboardShortcutsTabContent", () => {
     expect(screen.queryByText(/Hold at least one modifier/)).toBeNull()
   })
 
-  it("shows Apple modifier symbols on Apple hardware", () => {
+  it("shows Apple modifier symbols without an OS explanation banner", () => {
     mocks.isMac = true
     render(() => <KeyboardShortcutsTabContent />)
 
-    expect(screen.getByText("Apple keys")).toBeInTheDocument()
+    expect(screen.queryByText("Apple keys")).not.toBeInTheDocument()
+    expect(screen.queryByText("Windows and Linux keys")).not.toBeInTheDocument()
     expect(screen.getAllByText("⌘").length).toBeGreaterThan(0)
+  })
+
+  it("shows Option and comma for Open settings in Safari", () => {
+    mocks.isMac = true
+    mocks.isSafari = true
+    render(() => <KeyboardShortcutsTabContent />)
+
+    expect(keyboardShortcut("open-settings")).toBe("Alt+Comma")
+    expect(
+      screen.getByRole("button", {
+        name: /Change Open settings shortcut, currently Option plus ,/i,
+      })
+    ).toBeInTheDocument()
   })
 })

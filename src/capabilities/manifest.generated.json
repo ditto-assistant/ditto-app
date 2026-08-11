@@ -2187,7 +2187,7 @@
     {
       "id": "settings.keyboard",
       "title": "Keyboard Shortcuts",
-      "summary": "View and customize Ditto's app-wide keyboard shortcuts with platform-aware Command keys on Apple devices and Ctrl keys on Windows and Linux.",
+      "summary": "View and customize Ditto's app-wide keyboard shortcuts with platform- and browser-aware key bindings on Apple, Windows, and Linux.",
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/keyboard",

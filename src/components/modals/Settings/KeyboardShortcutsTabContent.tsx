@@ -1,5 +1,5 @@
 import { createHotkeyRecorder } from "@tanstack/solid-hotkeys"
-import { Command, Keyboard, RotateCcw } from "lucide-solid"
+import { RotateCcw } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
@@ -116,7 +116,7 @@ const KeyboardShortcutsTabContent: Component = () => {
 
   return (
     <div class="mx-auto w-full max-w-3xl space-y-7 px-4 py-6 sm:px-6 sm:py-8">
-      <header class="space-y-3">
+      <header>
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="max-w-2xl">
             <h2 class="text-xl font-semibold tracking-tight text-foreground">
@@ -136,23 +136,6 @@ const KeyboardShortcutsTabContent: Component = () => {
             <RotateCcw class="h-3.5 w-3.5" />
             Reset all
           </Button>
-        </div>
-
-        <div class="flex items-start gap-3 rounded-lg border border-border bg-muted/30 px-3.5 py-3 text-sm">
-          <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-background text-primary ring-1 ring-border">
-            <Show when={platform.isMac} fallback={<Keyboard class="h-4 w-4" />}>
-              <Command class="h-4 w-4" />
-            </Show>
-          </span>
-          <div>
-            <p class="font-medium text-foreground">
-              {platform.isMac ? "Apple keys" : "Windows and Linux keys"}
-            </p>
-            <p class="mt-0.5 leading-5 text-muted-foreground">
-              The primary modifier adapts automatically: Command on Apple, Ctrl
-              on Windows and Linux.
-            </p>
-          </div>
         </div>
       </header>
 

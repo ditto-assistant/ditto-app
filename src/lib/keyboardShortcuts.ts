@@ -92,6 +92,13 @@ const defaultBindings = Object.fromEntries(
   ])
 ) as Record<KeyboardShortcutAction, string>
 
+function defaultKeyboardShortcut(action: KeyboardShortcutAction): string {
+  if (action === "open-settings" && getPlatformInfo().isSafari) {
+    return "Alt+Comma"
+  }
+  return defaultBindings[action]
+}
+
 const shortcutKeyAliases: Record<string, string> = {
   ",": "Comma",
   ".": "Period",
@@ -159,7 +166,7 @@ function readCustomBindings(): Partial<Record<KeyboardShortcutAction, string>> {
         }
         const shortcutAction = action as KeyboardShortcutAction
         const normalized = normalizeBinding(binding)
-        return normalized === defaultBindings[shortcutAction]
+        return normalized === defaultKeyboardShortcut(shortcutAction)
           ? []
           : [[shortcutAction, normalized]]
       })
@@ -190,7 +197,7 @@ function persistCustomBindings(
 }
 
 export function keyboardShortcut(action: KeyboardShortcutAction): string {
-  return customBindings()[action] ?? defaultBindings[action]
+  return customBindings()[action] ?? defaultKeyboardShortcut(action)
 }
 
 export function setKeyboardShortcut(
@@ -202,7 +209,7 @@ export function setKeyboardShortcut(
 
   setCustomBindings((current) => {
     const next = { ...current }
-    if (normalized === defaultBindings[action]) {
+    if (normalized === defaultKeyboardShortcut(action)) {
       delete next[action]
     } else {
       next[action] = normalized

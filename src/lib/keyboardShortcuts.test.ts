@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   findKeyboardShortcutConflict,
   isKeyboardShortcutCustomized,
@@ -11,8 +11,15 @@ import {
   shortcutDisplayParts,
 } from "./keyboardShortcuts"
 
+const platformMock = vi.hoisted(() => ({ isSafari: false }))
+
+vi.mock("@/lib/platform", () => ({
+  getPlatformInfo: () => ({ isMac: false, isSafari: platformMock.isSafari }),
+}))
+
 describe("keyboard shortcuts", () => {
   beforeEach(() => {
+    platformMock.isSafari = false
     resetAllKeyboardShortcuts()
   })
 
@@ -61,5 +68,20 @@ describe("keyboard shortcuts", () => {
       alt: false,
       meta: false,
     })
+  })
+
+  it("uses Option and comma to open settings in Safari", () => {
+    platformMock.isSafari = true
+
+    expect(keyboardShortcut("open-settings")).toBe("Alt+Comma")
+    expect(registerableKeyboardShortcut("open-settings")).toEqual({
+      key: ",",
+      mod: false,
+      ctrl: false,
+      shift: false,
+      alt: true,
+      meta: false,
+    })
+    expect(isKeyboardShortcutCustomized("open-settings")).toBe(false)
   })
 })
