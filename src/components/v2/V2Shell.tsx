@@ -268,9 +268,11 @@ function V2Sidebar(props: {
 
       <div class="v2-sidebar-command-area">
         <V2SidebarBalance />
-        <Show when={props.persistent}>
-          <V2CreateControl />
-        </Show>
+        {/* Create belongs to the sidebar's command area in both layouts. It
+            used to be gated on `persistent`, so the mobile drawer — the same
+            component, same command area — silently lost it, and New agent had
+            no entry point on a phone at all. */}
+        <V2CreateControl />
         <nav class="v2-sidebar-navigation" aria-label="Primary navigation">
           <div class="v2-dock-cluster">
             <For each={V2_DOCK_DESTINATIONS}>
