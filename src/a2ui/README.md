@@ -206,3 +206,41 @@ without widening what the model may author.
 > `hasOwnProperty` first meant a binding to a path that did not exist yet (the
 > normal case for a `visible` flag) never re-rendered when the value arrived.
 > Inherited keys still resolve to `undefined`.
+
+## What we hold ourselves to
+
+Three things separate this from a component library an agent can call.
+
+**Bad UI is inexpressible, not discouraged.** The catalog has no `color`,
+`class`, `style` or raw dimensions; `ChoicePanel` caps at four options; cards
+cannot nest; `List` requires an `emptyState`; `PermissionCard` requires a
+benefit, the data used, the processing, and a way to decline. These are schema
+constraints, so an off-brand or dishonest card fails validation rather than
+review.
+
+**Every card is measured, not just validated.** `quality.test.ts` runs every
+card shape the product can emit through a rubric: state never by colour alone,
+one primary action at most, destructive last and never primary, collections
+say something when empty, templated rows bind their own state, nothing
+smuggles styling, every reference resolves. Each rule records the failure it
+prevents — and `the rubric has teeth` proves the rules fail on cards that
+break them, so the rubric cannot rot into decoration.
+
+**Anything a card changes can be taken back.** `applySettingReversibly`
+captures the previous value and the card renders "X changed from A to B ·
+Undo". A generated interface that silently rewrites your app is the fastest
+way to make generated UI feel unsafe, so reversibility is a property of the
+registry rather than a feature of one card.
+
+### Reach is declared, not implied
+
+Every catalog entry carries `x-reach`:
+
+- `product` — a bridge emits it today, so a user can actually encounter it (21)
+- `library` — the renderer supports it and the demo shows it, but nothing emits
+  it yet (26)
+
+`a2ui.test.ts` fails if either claim is wrong in either direction. The catalog
+was 47 components while the bridges emitted 21, with nothing saying so; a
+vocabulary that is half aspirational is one nobody can trust, and the fix is to
+state which half rather than to quietly imply reach.

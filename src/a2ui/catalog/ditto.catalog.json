@@ -8,6 +8,7 @@
     "Text": {
       "type": "object",
       "description": "A run of text. Variants map to the DESIGN.md type ramp; agents pick meaning, not size. Supports light Markdown for emphasis and links.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -62,6 +63,7 @@
     "Icon": {
       "type": "object",
       "description": "A glyph from the Ditto icon set. Icons are monochrome and inherit the surrounding text colour.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -91,6 +93,7 @@
     "Image": {
       "type": "object",
       "description": "A real image: user content, file preview, or avatar photo. Never decorative ornament.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -130,6 +133,7 @@
     "Column": {
       "type": "object",
       "description": "Vertical stack. The default layout container.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -168,6 +172,7 @@
     "Row": {
       "type": "object",
       "description": "Horizontal stack. Wraps to protect small viewports unless `wrap` is false.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -212,6 +217,7 @@
     "Divider": {
       "type": "object",
       "description": "A 1px rule. Ditto is border-led, so dividers do real structural work.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -233,6 +239,7 @@
     "Section": {
       "type": "object",
       "description": "A titled group of related content, with an optional structural eyebrow and one trailing action. Use instead of nesting cards.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -267,6 +274,7 @@
     "Card": {
       "type": "object",
       "description": "A bordered, shadowless surface grouping one coherent idea. NESTED CARDS ARE FORBIDDEN: `child` must not resolve to Card, DecisionCard, or PermissionCard.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -291,6 +299,7 @@
     "Button": {
       "type": "object",
       "description": "A text action in a fully rounded pill, minimum 44x44px. A focused region contains exactly one 'primary'.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -345,6 +354,7 @@
     "IconButton": {
       "type": "object",
       "description": "A circular icon-only action, minimum 44x44px. `label` is required as its accessible name.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -389,6 +399,7 @@
     "StatusChip": {
       "type": "object",
       "description": "A compact state pill. Always pairs an icon with text so state never depends on colour alone.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -440,6 +451,7 @@
     "Avatar": {
       "type": "object",
       "description": "A person, workspace, or Ditto identity. Falls back to monochrome initials; never a coloured identity chip.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -479,6 +491,7 @@
     "ListRow": {
       "type": "object",
       "description": "The workhorse row for chats, files, people, connections, and settings entries. Border-led, 44px minimum, no coloured side stripe.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -525,6 +538,7 @@
     "List": {
       "type": "object",
       "description": "Repeats a template component over a bound collection. Prefer this over emitting many ListRows by hand.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -567,6 +581,7 @@
     "DecisionCard": {
       "type": "object",
       "description": "One decision: an approval, suggestion, or staged piece of work. Anatomy is fixed to one title, a concise effect, source metadata, and one or two explicit actions. Nested cards are forbidden.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -623,6 +638,7 @@
     "DecisionDeck": {
       "type": "object",
       "description": "A stack of DecisionCards reviewed one at a time. Swipe right acts on the current decision, swipe left saves the whole deck to What's Next. Both gestures always have visible button equivalents, and a saved deck must persist to the real queue.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -662,6 +678,7 @@
     "ChoicePanel": {
       "type": "object",
       "description": "The generative-UI mini-app: rendered inside a conversation when a choice is clearer than prose. One headline, concise context, up to FOUR direct options, and an honest selected/result state. Do not use it to replace ordinary prose answers.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -731,6 +748,7 @@
     "PermissionCard": {
       "type": "object",
       "description": "A single contextual OS permission request. Every field is mandatory because a permission asked without benefit, scope, and processing location is not honest. `preview` must be a product-shaped miniature showing the data in use: a decorative mark or orbiting dots are explicitly insufficient.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -787,6 +805,7 @@
     "WhatsNextItem": {
       "type": "object",
       "description": "One actionable returning-work item with source, status, and consequence. Presented one at a time. If it autoplays, a visible countdown with pause and defer is mandatory.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -851,6 +870,7 @@
     "Composer": {
       "type": "object",
       "description": "The one composer grammar: plus on the left, editable text in the centre, send on the right. There is deliberately no property to reorder or restyle it. Send is disabled while empty and activates without layout shift. NEVER place a Composer on a list surface (Chats, Friends, Files, Search).",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -895,6 +915,7 @@
     "SegmentedControl": {
       "type": "object",
       "description": "Level-one context switch, most often Life/Work. The indicator slides 190-240ms with ease-out-quint and never bounces. A segment may be locked until configured.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -950,6 +971,7 @@
     "FilterPills": {
       "type": "object",
       "description": "Level-two horizontally scrollable filters: real workspaces, organizations, or ownership buckets. Labels come from real data; never invent demo organizations.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1002,6 +1024,7 @@
     "TextField": {
       "type": "object",
       "description": "A single-line input with a full 1px rule, visible focus, and inline validation.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1067,6 +1090,7 @@
     "Switch": {
       "type": "object",
       "description": "A binary control. Use `tone: destructive` only when ON grants access that turning OFF revokes, so revocation reads as removal.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1111,6 +1135,7 @@
     "CheckBox": {
       "type": "object",
       "description": "A checkbox with a visible label. Use for multi-select and consent, never as a styled button.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1150,6 +1175,7 @@
     "Progress": {
       "type": "object",
       "description": "Determinate progress for real, measurable work. For indeterminate waits use ThinkingIndicator or LoaderSweep instead.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1184,6 +1210,7 @@
     "ThinkingIndicator": {
       "type": "object",
       "description": "The Ditto orbital thinking motion. Emit ONLY while reasoning is genuinely happening; never as ambient decoration.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1209,6 +1236,7 @@
     "LoaderSweep": {
       "type": "object",
       "description": "The canonical Ditto sweep-land-wink loader for waits longer than 2.5 seconds. Set `done` when the work truly completes so the sweep lands as the face.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1236,6 +1264,7 @@
     "Skeleton": {
       "type": "object",
       "description": "A wireframe placeholder that mirrors the shape of the content being loaded, preventing layout shift on arrival.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1268,6 +1297,7 @@
     "EmptyState": {
       "type": "object",
       "description": "An honest, instructional empty state. New-user mode is empty and explanatory, never populated with placeholder people, fake workspaces, or mock data.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1303,6 +1333,7 @@
     "Callout": {
       "type": "object",
       "description": "An inline notice. Full border, no coloured side stripe. `destructive` is reserved for genuine errors and destructive confirmation.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1341,6 +1372,7 @@
     "Tabs": {
       "type": "object",
       "description": "Switches between sibling views inside one surface. Tabs must be real filters over real content, not decoration.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1393,6 +1425,7 @@
     "Sheet": {
       "type": "object",
       "description": "A temporary surface above the current task: create actions, confirmations, or detail. It carries Overlay Lift because it genuinely floats. It must NOT introduce a second navigation shell (the One-Surface Rule).",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1432,6 +1465,7 @@
     "Table": {
       "type": "object",
       "description": "Tabular data with a sticky header and horizontal overflow contained to the table itself. Use when the user needs to COMPARE rows across the same fields; a List is better for scanning or acting on individual items. Never use it purely for layout.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1494,6 +1528,7 @@
     "Accordion": {
       "type": "object",
       "description": "Progressive disclosure. DESIGN.md requires technical detail (harness steps, agent traces, raw output) to stay collapsed behind ONE disclosure by default \u2014 this is that control. Do not use it to hide information the user needs to make the current decision.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1539,6 +1574,7 @@
     "Select": {
       "type": "object",
       "description": "A native select for choosing ONE option from many. Use when there are more than four options, where ChoicePanel would be wrong; for two to four meaningful choices prefer ChoicePanel or RadioGroup, which show the options without a click.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1597,6 +1633,7 @@
     "RadioGroup": {
       "type": "object",
       "description": "Single-select where every option must stay visible, e.g. a plan, a scope, or a privacy level. Unlike ChoicePanel this is a form control inside a larger form, not a standalone conversational mini-app.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1652,6 +1689,7 @@
     "Badge": {
       "type": "object",
       "description": "A small count or classification label. For a live activity/progress state use StatusChip instead, which pairs an icon with the label so state never depends on colour.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1682,6 +1720,7 @@
     "Kbd": {
       "type": "object",
       "description": "A keyboard shortcut rendered as a key cap. Use when teaching a real, currently-bound shortcut \u2014 never as decoration.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1711,6 +1750,7 @@
     "ButtonGroup": {
       "type": "object",
       "description": "Segments related actions into one control. Use for a small set of sibling actions on the same object; it is NOT a navigation or filter control (use SegmentedControl or FilterPills for those).",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1740,6 +1780,7 @@
     "Breadcrumb": {
       "type": "object",
       "description": "Shows WHERE the user is across the organization / workspace / folder hierarchy, satisfying the One-Glance Rule. The final entry is the current location and is not a link.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1780,6 +1821,7 @@
     "Wordmark": {
       "type": "object",
       "description": "The Ditto wordmark. With `animateIn`, the dots appear, the bowl and letter strokes draw left to right, and the O closes with no seam. Use for launch, first-run, and brand moments \u2014 NOT as a header on ordinary surfaces, which already carry the mark in app chrome.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1816,6 +1858,7 @@
     "BrandWave": {
       "type": "object",
       "description": "The monochrome pixel-water grid: a dimensional field that flows left to right, reveals the Ditto wordmark, then FREEZES into a static composition rather than looping. Reserved for launch, hero, and brand-export surfaces. Never use it as decoration behind ordinary content, and never run it while real work is happening \u2014 that is what ThinkingIndicator and LoaderSweep are for. The renderer caps device pixel ratio, pauses the loop when offscreen, and renders a single static frame under reduced motion.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1852,6 +1895,7 @@
     "ActivityIsland": {
       "type": "object",
       "description": "The top activity capsule reporting real current state without consuming a toolbar row. Compact shows the activity plus ONE relevant action; it is not a generic notification drawer. Devices without hardware islands get an equivalent top-centre capsule.",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1898,6 +1942,7 @@
     "MediaPlayer": {
       "type": "object",
       "description": "An audio or video player for a file the user owns. Never autoplays and fetches nothing until the user presses play.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1964,6 +2009,7 @@
     "FileRefCard": {
       "type": "object",
       "description": "A reference to one of the user's own files. Clicking opens it in the Files surface.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1997,6 +2043,7 @@
     "CitationChip": {
       "type": "object",
       "description": "An external source reference. Inert until clicked: no favicon, preview, or prefetch is ever loaded, so displaying a citation does not tell the linked host that this user read this card. Non-http(s) links refuse to render.",
+      "x-reach": "product",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -2226,5 +2273,9 @@
         "volume"
       ]
     }
+  },
+  "x-reachLegend": {
+    "product": "A Ditto bridge can emit this today, so a user can actually encounter it.",
+    "library": "Supported by the renderer and shown in the demo, but no bridge emits it yet \u2014 it cannot appear in the product. Kept because the design system needs it; `a2ui.test.ts` fails if this claim is wrong in either direction."
   }
 }

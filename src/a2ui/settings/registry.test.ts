@@ -3,11 +3,14 @@ import { GenUISettingControlSchema } from "@/components/chat-message/genUIProtoc
 import { DEFAULT_APPEARANCE } from "@/lib/appearance"
 import {
   applySetting,
+  applySettingReversibly,
   findSetting,
+  optionLabel,
   readSetting,
   SETTING_KEYS,
   SETTINGS,
   type SettingsHost,
+  undoSettingChange,
 } from "./registry"
 
 function makeHost(overrides: Partial<SettingsHost> = {}) {
@@ -165,5 +168,72 @@ describe("registry matches the appearance model", () => {
       "default",
       "rounded",
     ])
+  })
+})
+
+describe("every change is reversible", () => {
+  it("reports what it takes to undo, and undoing restores the old value", () => {
+    let theme = "dark"
+    const host: SettingsHost = {
+      appearance: () => ({ ...DEFAULT_APPEARANCE, theme }) as never,
+      setAppearance: (patch) => {
+        if (patch.theme) theme = patch.theme
+      },
+      enterKeyBehavior: () => "send",
+      setEnterKeyBehavior: () => {},
+    }
+
+    const change = applySettingReversibly(host, "theme", "sepia")
+    expect(change).toEqual({ key: "theme", from: "dark", to: "sepia" })
+    expect(theme).toBe("sepia")
+
+    expect(undoSettingChange(host, change!)).toBe(true)
+    expect(theme, "undo must restore the exact previous value").toBe("dark")
+  })
+
+  it("offers no undo when nothing actually changed", () => {
+    const { host } = makeHost()
+    const current = readSetting(host, "theme")
+    // Re-selecting the current value is a no-op, not a change to take back.
+    expect(applySettingReversibly(host, "theme", current)).toBeNull()
+  })
+
+  it("offers no undo for a rejected value", () => {
+    const { host, setAppearance } = makeHost()
+    expect(applySettingReversibly(host, "theme", "neon")).toBeNull()
+    expect(applySettingReversibly(host, "not_a_setting", "x")).toBeNull()
+    expect(setAppearance).not.toHaveBeenCalled()
+  })
+
+  it("validates on the way back too", () => {
+    const { host } = makeHost()
+    // A recorded `from` that is no longer legal must fail closed rather than
+    // writing junk back into the store.
+    expect(
+      undoSettingChange(host, { key: "theme", from: "gone", to: "light" })
+    ).toBe(false)
+  })
+
+  it("names options in human terms for the undo message", () => {
+    expect(optionLabel("theme", "high-contrast")).toBe("High contrast")
+    expect(optionLabel("font_size", "large")).toBe("Large")
+    // Unknown values degrade to the raw value rather than throwing.
+    expect(optionLabel("theme", "mystery")).toBe("mystery")
+  })
+
+  it("is reversible for every setting in the registry", () => {
+    for (const setting of SETTINGS) {
+      const { host } = makeHost()
+      const from = readSetting(host, setting.key)
+      const to = setting.options.find((o) => o.value !== from)
+      if (!to) continue
+      // The registry is the contract; no setting may be a one-way door.
+      const change = applySettingReversibly(host, setting.key, to.value)
+      expect(change, `${setting.key} is not reversible`).toEqual({
+        key: setting.key,
+        from,
+        to: to.value,
+      })
+    }
   })
 })

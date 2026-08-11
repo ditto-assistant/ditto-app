@@ -287,6 +287,30 @@ describe("demo scenes validate against the catalog", () => {
     expect(unknown).toEqual(["MarketingHeroGradient"])
   })
 
+  it("declares honestly which components the product can emit", () => {
+    // The catalog listed 47 components while the bridges emitted 21, and
+    // nothing said so — half the vocabulary was aspirational and a reader had
+    // no way to tell which half. `x-reach` states it per component and this
+    // test keeps the claim true in BOTH directions: wire a component up and
+    // the annotation must change; drop one and it must change back.
+    const bridges = [
+      readFileSync(resolvePath(__dirname, "bridge/genUIBridge.ts"), "utf8"),
+      readFileSync(resolvePath(__dirname, "bridge/agentJobToA2UI.ts"), "utf8"),
+    ].join("\n")
+    const emittable = new Set(
+      [...bridges.matchAll(/component:\s*"([A-Za-z]+)"/g)].map((m) => m[1])
+    )
+    for (const [name, schema] of Object.entries(catalog.components)) {
+      const reach = (schema as unknown as { "x-reach"?: string })["x-reach"]
+      expect(reach, `${name} must declare x-reach`).toMatch(
+        /^(product|library)$/
+      )
+      expect(reach, `${name} reach is wrong`).toBe(
+        emittable.has(name) ? "product" : "library"
+      )
+    }
+  })
+
   it("shows every component the product can actually emit", () => {
     // This direction was missing: the suite only checked demo -> catalog
     // ("does the demo use anything unknown?"), never catalog -> demo. Three

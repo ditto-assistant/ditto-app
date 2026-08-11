@@ -19,10 +19,14 @@ const openFiles = vi.fn()
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openFiles }),
 }))
-const setAppearance = vi.fn()
+// Stateful, so a change and its undo are both observable.
+let themeState = "dark"
+const setAppearance = vi.fn((patch: { theme?: string }) => {
+  if (patch.theme) themeState = patch.theme
+})
 vi.mock("@/components/appearance-provider", () => ({
   useAppearance: () => ({
-    appearance: () => DEFAULT_APPEARANCE,
+    appearance: () => ({ ...DEFAULT_APPEARANCE, theme: themeState }),
     setAppearance,
     resetAppearance: () => {},
     effectiveTheme: () => "dark",
@@ -50,6 +54,7 @@ import { renderGenerativeCard } from "./GenerativeCardRuntime"
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  themeState = "dark"
 })
 
 /** A card exactly as backend#2125's gen_ui tool emits it. */
@@ -229,5 +234,42 @@ describe("placement and presentation are honoured", () => {
     expect(
       container.querySelector(".ditto-a2ui")?.getAttribute("data-presentation")
     ).toBe("receipt")
+  })
+})
+
+describe("a card's changes can be taken back", () => {
+  const themeCard = {
+    ...card,
+    settingControl: {
+      key: "theme",
+      label: "Theme",
+      current: "dark",
+      options: [
+        { value: "dark", label: "Dark", description: "" },
+        { value: "light", label: "Light", description: "" },
+        { value: "sepia", label: "Sepia", description: "" },
+      ],
+    },
+  }
+
+  it("names what changed and restores it on undo", async () => {
+    render(() => <GenUIA2UICard card={GenUICardSchema.parse(themeCard)} />)
+    screen.getByRole("radio", { name: /Light/ }).click()
+    await Promise.resolve()
+
+    // The user must be told what moved, in their own words...
+    expect(screen.getByText(/changed from/i).textContent).toContain("Dark")
+    expect(themeState).toBe("light")
+
+    // ...and be one action away from putting it back.
+    screen.getByRole("button", { name: "Undo" }).click()
+    await Promise.resolve()
+    expect(themeState, "undo must restore the previous value").toBe("dark")
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+  })
+
+  it("offers no undo until something has actually changed", () => {
+    render(() => <GenUIA2UICard card={GenUICardSchema.parse(themeCard)} />)
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
   })
 })

@@ -270,3 +270,52 @@ export function applySetting(
 
 /** Every key, for the wire schema. Sorted so the enum is stable. */
 export const SETTING_KEYS = SETTINGS.map((s) => s.key).sort()
+
+/** A single reversible change, captured before it was applied. */
+export interface SettingChange {
+  key: string
+  /** The value before the change — what `undo` restores. */
+  from: string
+  to: string
+}
+
+/** The human label for an option, e.g. "sepia" → "Sepia". */
+export function optionLabel(key: string, value: string): string {
+  const option = BY_KEY.get(key)?.options.find((o) => o.value === value)
+  return option?.label ?? value
+}
+
+/**
+ * Apply a setting and return what it takes to undo it.
+ *
+ * Anything a generated card changes must be one action away from reverting:
+ * a card that silently rewrites your interface is the fastest way to make
+ * generated UI feel unsafe. Returns `null` when nothing changed (unknown key,
+ * value not an option, or already set), so callers never offer a no-op undo.
+ */
+export function applySettingReversibly(
+  host: SettingsHost,
+  key: string,
+  value: string
+): SettingChange | null {
+  const definition = BY_KEY.get(key)
+  if (!definition) return null
+  if (!definition.options.some((o) => o.value === value)) return null
+
+  const from = readSetting(host, key)
+  if (from === value) return null
+  if (!applySetting(host, key, value)) return null
+  return { key, from, to: value }
+}
+
+/**
+ * Revert a change. Goes back through `applySetting`, so restoring is validated
+ * exactly like setting — a recorded `from` that is no longer a legal option
+ * (the app changed under us) fails closed rather than writing junk.
+ */
+export function undoSettingChange(
+  host: SettingsHost,
+  change: SettingChange
+): boolean {
+  return applySetting(host, change.key, change.from)
+}

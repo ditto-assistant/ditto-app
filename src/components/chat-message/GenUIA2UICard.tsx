@@ -6,9 +6,12 @@ import { createSurface } from "@/a2ui/runtime/surface"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { toast } from "sonner-solid"
 import {
-  applySetting,
+  applySettingReversibly,
   findSetting,
+  optionLabel,
   readSetting,
+  type SettingChange,
+  undoSettingChange,
 } from "@/a2ui/settings/registry"
 import { useGenUIFileHost } from "./useGenUIFileHost"
 import { useSettingsHost } from "./useSettingsHost"
@@ -44,6 +47,10 @@ export default function GenUIA2UICard(props: GenUIA2UICardProps) {
   const files = useGenUIFileHost()
   const settings = useSettingsHost()
   const [sent, setSent] = createSignal<string | null>(null)
+  // The last change this card made, so it can be taken back. A card that
+  // silently rewrites your interface is the fastest way to make generated UI
+  // feel unsafe.
+  const [lastChange, setLastChange] = createSignal<SettingChange | null>(null)
 
   const surface = createSurface({
     onEvent: async (event) => {
@@ -54,7 +61,12 @@ export default function GenUIA2UICard(props: GenUIA2UICardProps) {
       if (event.name === "settingChange") {
         const key = String(event.context?.key ?? "")
         const value = String(event.context?.value ?? "")
-        if (!applySetting(settings, key, value)) {
+        const change = applySettingReversibly(settings, key, value)
+        if (change) {
+          setLastChange(change)
+        } else if (readSetting(settings, key) !== value) {
+          // Only an error if the value genuinely did not take; re-selecting
+          // the current value is a no-op, not a failure.
           toast.error("That setting could not be changed.")
         }
         return
@@ -139,6 +151,39 @@ export default function GenUIA2UICard(props: GenUIA2UICardProps) {
         presentation={props.card.presentation}
         class="dt-pad-md"
       />
+      <Show when={lastChange()}>
+        {(change) => (
+          <p class="flex flex-wrap items-center gap-2 px-4 pb-3 text-xs text-muted-foreground">
+            <span>
+              {findSetting(change().key)?.label} changed from{" "}
+              <strong class="font-medium text-foreground">
+                {optionLabel(change().key, change().from)}
+              </strong>{" "}
+              to{" "}
+              <strong class="font-medium text-foreground">
+                {optionLabel(change().key, change().to)}
+              </strong>
+            </span>
+            <button
+              type="button"
+              class="min-h-11 rounded-md px-2 font-medium text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => {
+                const current = change()
+                if (undoSettingChange(settings, current)) {
+                  setLastChange(null)
+                  // Put the control back where it was, so the card and the app
+                  // never disagree about what is selected.
+                  surface.setData(`/setting/${current.key}`, current.from)
+                } else {
+                  toast.error("That change could not be undone.")
+                }
+              }}
+            >
+              Undo
+            </button>
+          </p>
+        )}
+      </Show>
       <Show when={sent()}>
         <p class="px-4 pb-3 text-xs text-muted-foreground">Sent “{sent()}”</p>
       </Show>
