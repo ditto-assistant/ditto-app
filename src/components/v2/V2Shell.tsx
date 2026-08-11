@@ -177,13 +177,7 @@ export default function V2Shell(props: V2ShellProps) {
               <V2ActivityIslandBoundary />
             </div>
           </Show>
-          <Show
-            when={
-              !isDesktop() &&
-              mainSurface() !== "new-chat" &&
-              mainSurface() !== "chat"
-            }
-          >
+          <Show when={!isDesktop()}>
             <div class="v2-persistent-island">
               <V2ActivityIslandBoundary />
             </div>
@@ -311,8 +305,6 @@ function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
           <span class="v2-header-back-label">Chats</span>
         </button>
       </Show>
-
-      <V2ActivityIslandBoundary />
       <h1 class="v2-header-title">{threadTitle()}</h1>
       <button
         type="button"

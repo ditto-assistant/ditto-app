@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js"
 import { z } from "zod"
+import { isNativeIOSPlatform } from "@/lib/platform"
 import type { Memory } from "@/types/memory"
 
 export const V2_ONBOARDING_VERSION = "v1" as const
@@ -8,6 +9,7 @@ export const V2OnboardingCardIDSchema = z.enum([
   "connect-chats",
   "connect-agents",
   "claim-handle",
+  "enable-notifications",
 ])
 
 export type V2OnboardingCardID = z.infer<typeof V2OnboardingCardIDSchema>
@@ -75,6 +77,12 @@ const SETUP: V2OnboardingSetup = {
       id: "claim-handle",
       title: "Claim your @",
       summary: "Choose the handle people and shared work will recognize.",
+    },
+    {
+      id: "enable-notifications",
+      title: "Keep Ditto close",
+      summary:
+        "Let shared files and ongoing work reach you when Ditto is in the background.",
     },
   ],
 }
@@ -178,7 +186,11 @@ export function hasUnresolvedV2OnboardingCards(uid: string): boolean {
   const state = readStoredState(uid)
   return (
     state.active &&
-    SETUP.cards.some((card) => state.resolutions[card.id] === undefined)
+    SETUP.cards.some(
+      (card) =>
+        (card.id !== "enable-notifications" || isNativeIOSPlatform()) &&
+        state.resolutions[card.id] === undefined
+    )
   )
 }
 

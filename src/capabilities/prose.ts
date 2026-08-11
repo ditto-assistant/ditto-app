@@ -77,6 +77,22 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
+    tab: "notifications",
+    category: "account",
+    summary:
+      "Manage iPhone notifications, foreground liquid alerts, and Live Activity availability.",
+    exampleQueries: [
+      "turn on notifications",
+      "show Ditto tasks in the Dynamic Island",
+      "disable liquid alerts",
+    ],
+    howTo: [
+      "Open Settings → Notifications",
+      "Enable iPhone notifications and choose whether alerts flow from the top cutout while Ditto is open",
+    ],
+    platforms: ["ios"],
+  },
+  {
     tab: "keyboard",
     category: "account",
     summary:

@@ -27,6 +27,7 @@ import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabConten
 import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
 import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGraphsTabContent"
+import NotificationsTabContent from "@/components/modals/Settings/NotificationsTabContent"
 import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardShortcutsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
@@ -197,6 +198,8 @@ function useSettingsContent() {
         return generalTabContent
       case "preferences":
         return <PreferencesTabContent />
+      case "notifications":
+        return <NotificationsTabContent />
       case "keyboard":
         return <KeyboardShortcutsTabContent />
       case "friends":
@@ -428,6 +431,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={activeTab() === "preferences"}>
               {content.tabContent("preferences")}
+            </Match>
+            <Match when={activeTab() === "notifications"}>
+              {content.tabContent("notifications")}
             </Match>
             <Match when={activeTab() === "keyboard"}>
               {content.tabContent("keyboard")}

@@ -557,6 +557,17 @@
   cursor: pointer;
 }
 
+.v2-island-anchor.is-notifying .v2-island-toggle {
+  position: absolute;
+  left: 50%;
+  width: min(212px, calc(100vw - 112px));
+  transform: translateX(-50%);
+}
+
+.v2-island-anchor.is-notifying .v2-island-summary {
+  max-width: min(154px, calc(100vw - 174px));
+}
+
 .v2-island-mark {
   display: grid;
   width: 20px;
@@ -633,6 +644,145 @@
   pointer-events: auto;
   transform: translate3d(-50%, 0, 0) scale(1);
   transition-delay: 0s;
+}
+
+.v2-island-notification {
+  position: absolute;
+  z-index: 2;
+  top: 40px;
+  left: 50%;
+  display: grid;
+  width: min(316px, calc(100vw - 28px));
+  gap: 8px;
+  overflow: visible;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-radius: 10px 10px 24px 24px;
+  padding: 15px 14px 14px;
+  background: var(--v2-island);
+  color: var(--v2-island-ink);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.38);
+  transform: translateX(-50%);
+  transform-origin: 50% 0;
+  animation: v2-island-liquid-reveal var(--v2-motion-surface)
+    var(--v2-ease-out-expo) both;
+}
+
+.v2-island-liquid-neck {
+  position: absolute;
+  z-index: -1;
+  top: -18px;
+  left: 50%;
+  width: 82px;
+  height: 28px;
+  border-radius: 0 0 42px 42px;
+  background: var(--v2-island);
+  transform: translateX(-50%);
+  transform-origin: 50% 0;
+  animation: v2-island-liquid-neck var(--v2-motion-state)
+    var(--v2-ease-out-quint) both;
+}
+
+@keyframes v2-island-liquid-reveal {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, -18px, 0) scale(0.46, 0.12);
+  }
+  55% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+}
+
+@keyframes v2-island-liquid-neck {
+  from {
+    transform: translateX(-50%) scale(0.34, 0.2);
+  }
+  to {
+    transform: translateX(-50%) scale(1);
+  }
+}
+
+.v2-island-notification-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: start;
+  gap: 8px;
+}
+
+.v2-island-notification-heading > span {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.v2-island-notification-heading small {
+  color: var(--v2-island-muted);
+  font-size: var(--v2-font-meta);
+  font-weight: 700;
+}
+
+.v2-island-notification-heading strong {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 720;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-island-notification p {
+  margin: 0;
+  color: var(--v2-island-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.v2-island-notification-close {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  color: var(--v2-island-muted);
+  cursor: pointer;
+}
+
+.v2-island-notification-close .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.v2-island-notification-action {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 14px;
+  padding: 0 12px;
+  background: var(--v2-island-raised);
+  color: var(--v2-island-ink);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 720;
+}
+
+.v2-island-notification-action .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.v2-island-notification-close:focus-visible,
+.v2-island-notification-action:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .v2-island-panel-heading {
@@ -1321,6 +1471,51 @@
   margin: 0;
   border: 0;
   padding: 0;
+}
+
+.v2-onboarding-notification-preview {
+  position: relative;
+  display: grid;
+  min-height: 104px;
+  place-items: start center;
+  overflow: hidden;
+  border: 1px solid var(--v2-onboarding-line);
+  border-radius: 18px;
+  background: var(--v2-onboarding-surface);
+}
+
+.v2-onboarding-notification-cutout {
+  width: 104px;
+  height: 28px;
+  border-radius: 0 0 18px 18px;
+  background: var(--v2-island);
+}
+
+.v2-onboarding-notification-drop {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  display: flex;
+  width: min(236px, calc(100% - 24px));
+  min-height: 58px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 10px 10px 22px 22px;
+  padding: 12px;
+  background: var(--v2-island);
+  color: var(--v2-island-ink);
+  transform: translateX(-50%);
+}
+
+.v2-onboarding-notification-drop .v2-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.v2-onboarding-notification-drop b {
+  font-size: 13px;
+  font-weight: 720;
 }
 
 .v2-onboarding-radio {

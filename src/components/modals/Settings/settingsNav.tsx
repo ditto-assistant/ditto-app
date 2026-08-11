@@ -1,5 +1,6 @@
 import {
   Archive,
+  Bell,
   Bot,
   Building2,
   CalendarClock,
@@ -97,6 +98,13 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "ui",
       "look",
     ],
+  },
+  {
+    id: "notifications",
+    label: "Notifications",
+    icon: <Bell size={16} />,
+    section: "Personalization",
+    aliases: ["alerts", "push", "live activities", "dynamic island"],
   },
   {
     id: "keyboard",

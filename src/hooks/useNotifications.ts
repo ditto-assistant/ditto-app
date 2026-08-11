@@ -11,6 +11,11 @@ import {
 import { requestArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
 import { setFilesSurfaceWorkspaceId } from "@/hooks/useFilesSurfaceSelection"
+import {
+  enqueueActivityIslandNotification,
+  liquidActivityIslandAlertsEnabled,
+} from "@/lib/activityIslandNotifications"
+import { isNativeIOSPlatform } from "@/lib/platform"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -114,22 +119,13 @@ export async function markAllFileNotificationsRead() {
 }
 
 /**
- * Handle a realtime `type: "notification"` frame from the `user:<uid>` topic:
- * push it into the store, bump the unread badge instantly, and raise a toast
- * whose action opens + highlights the shared file. Called from
- * ChatSocketProvider; kept here so the socket wiring stays thin and this logic
- * is unit-testable in isolation.
+ * Publish one validated notification from either realtime or native push.
+ * The notification id deduplicates a foreground FCM delivery against the same
+ * websocket frame before the badge or visible alert is updated twice.
  */
-export function handleNotificationEvent(event: ChatSocketEvent) {
-  const parsed = NotificationSchema.safeParse(event.data)
-  if (!parsed.success) {
-    if (import.meta.env.DEV) {
-      console.warn("[notifications] Dropped malformed notification", event.data)
-    }
-    return
-  }
-  const notification = parsed.data
-
+export function handleIncomingNotification(
+  notification: FileNotification
+): boolean {
   // De-dupe: the `user:<uid>` topic replays frames on reconnect/resync, so the
   // same notification can be redelivered. Track whether THIS frame is new inside
   // the store updater (Solid runs the updater synchronously, so `isNew` is set
@@ -143,7 +139,7 @@ export function handleNotificationEvent(event: ChatSocketEvent) {
     isNew = true
     return [notification, ...prev]
   })
-  if (!isNew) return
+  if (!isNew) return false
 
   bumpUnreadCount(1)
   refreshUnreadCount()
@@ -151,14 +147,40 @@ export function handleNotificationEvent(event: ChatSocketEvent) {
   if (notification.type === "file_shared") {
     const actor = notification.actorName || "Someone"
     const title = notification.title || "a file"
-    toast(`📎 ${actor} shared "${title}" with you`, {
-      action: {
-        label: "View",
-        onClick: () => openFileNotification(notification),
-      },
-      duration: 10_000,
-    })
+    const useLiquidAlert =
+      isNativeIOSPlatform() && liquidActivityIslandAlertsEnabled()
+    if (useLiquidAlert) {
+      enqueueActivityIslandNotification({
+        id: notification.notificationId,
+        kind: notification.type,
+        eyebrow: "Files",
+        title: `${actor} shared a file`,
+        body: title,
+        actionLabel: "View file",
+        onAction: () => openFileNotification(notification),
+      })
+    } else {
+      toast(`📎 ${actor} shared "${title}" with you`, {
+        action: {
+          label: "View",
+          onClick: () => openFileNotification(notification),
+        },
+        duration: 10_000,
+      })
+    }
   }
+  return true
+}
+
+export function handleNotificationEvent(event: ChatSocketEvent) {
+  const parsed = NotificationSchema.safeParse(event.data)
+  if (!parsed.success) {
+    if (import.meta.env.DEV) {
+      console.warn("[notifications] Dropped malformed notification", event.data)
+    }
+    return
+  }
+  handleIncomingNotification(parsed.data)
 }
 
 /**

@@ -2332,6 +2332,35 @@
       "source": "settingsNav"
     },
     {
+      "id": "settings.notifications",
+      "title": "Notifications",
+      "summary": "Manage iPhone notifications, foreground liquid alerts, and Live Activity availability.",
+      "category": "account",
+      "kind": "settings-tab",
+      "deepLink": "/settings/notifications",
+      "exampleQueries": [
+        "turn on notifications",
+        "show Ditto tasks in the Dynamic Island",
+        "disable liquid alerts"
+      ],
+      "howTo": [
+        "Open Settings → Notifications",
+        "Enable iPhone notifications and choose whether alerts flow from the top cutout while Ditto is open"
+      ],
+      "keywords": [
+        "notifications",
+        "alerts",
+        "push",
+        "live activities",
+        "dynamic island"
+      ],
+      "requires": [],
+      "platforms": [
+        "ios"
+      ],
+      "source": "settingsNav"
+    },
+    {
       "id": "settings.passport",
       "title": "Passport",
       "summary": "Export your entire memory graph as a signed, portable ZIP you can verify or move to another account.",

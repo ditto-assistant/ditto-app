@@ -1,9 +1,22 @@
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { FLAG_GEN_UI } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  activityIslandNotifications,
+  dismissActivityIslandNotification,
+  liquidActivityIslandAlertsEnabled,
+} from "@/lib/activityIslandNotifications"
 import { getActivityIslandDeviceContext } from "@/lib/activityIslandDevice"
 import { V2Icon } from "@/components/v2/V2Brand"
 import {
@@ -11,6 +24,8 @@ import {
   v2CardAttentionCount,
   v2CardSurfaceView,
 } from "@/components/v2/v2CardSurfaceState"
+
+const NOTIFICATION_VISIBLE_MS = 8_000
 
 const surfaceNames = {
   "agent-tasks": "Tasks",
@@ -25,11 +40,23 @@ const surfaceNames = {
 
 export default function V2ActivityIsland() {
   const [expanded, setExpanded] = createSignal(false)
+  const [autoDismissPaused, setAutoDismissPaused] = createSignal(false)
   const { count: runningJobCount } = useRunningJobCount()
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const surfaces = useSurfaceCoordinator()
   const deviceContext = getActivityIslandDeviceContext()
-  const hasCardAttention = () => genUIEnabled() && v2CardAttentionCount() > 0
+  const visibleNotification = createMemo(() => {
+    if (
+      expanded() ||
+      deviceContext.runtime !== "native-ios" ||
+      !liquidActivityIslandAlertsEnabled()
+    ) {
+      return undefined
+    }
+    return activityIslandNotifications()[0]
+  })
+  const hasCardAttention = () =>
+    !visibleNotification() && genUIEnabled() && v2CardAttentionCount() > 0
   const cardsActive = () =>
     hasCardAttention() && v2CardSurfaceView() === "cards"
   let rootRef: HTMLDivElement | undefined
@@ -69,6 +96,31 @@ export default function V2ActivityIsland() {
     setExpanded(false)
   }
 
+  const dismissNotification = (): void => {
+    const notification = visibleNotification()
+    if (notification) dismissActivityIslandNotification(notification.id)
+  }
+
+  const runNotificationAction = (): void => {
+    const notification = visibleNotification()
+    if (!notification) return
+    dismissActivityIslandNotification(notification.id)
+    notification.onAction?.()
+  }
+
+  createEffect(
+    on(
+      () => [visibleNotification()?.id, autoDismissPaused()] as const,
+      ([notificationID, paused]) => {
+        if (!notificationID || paused) return
+        const timeout = window.setTimeout(() => {
+          dismissActivityIslandNotification(notificationID)
+        }, NOTIFICATION_VISIBLE_MS)
+        onCleanup(() => window.clearTimeout(timeout))
+      }
+    )
+  )
+
   onMount(() => {
     const handlePointerDown = (event: PointerEvent): void => {
       if (expanded() && rootRef && !rootRef.contains(event.target as Node)) {
@@ -90,11 +142,22 @@ export default function V2ActivityIsland() {
     <div
       ref={setRootRef}
       class="v2-island-anchor"
-      classList={{ "is-expanded": expanded() }}
+      classList={{
+        "is-expanded": expanded(),
+        "is-notifying": Boolean(visibleNotification()),
+      }}
       data-device-context={deviceContext.runtime}
       data-native-runtime={deviceContext.isNative ? "true" : "false"}
       data-safe-area-aware={deviceContext.safeAreaAware ? "true" : "false"}
       data-hardware-replica="false"
+      onPointerEnter={() => setAutoDismissPaused(true)}
+      onPointerLeave={() => setAutoDismissPaused(false)}
+      onFocusIn={() => setAutoDismissPaused(true)}
+      onFocusOut={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setAutoDismissPaused(false)
+        }
+      }}
     >
       <button
         type="button"
@@ -105,15 +168,23 @@ export default function V2ActivityIsland() {
           hasCardAttention() ? "v2-attention-card-surface" : "v2-island-panel"
         }
         aria-label={
-          hasCardAttention()
-            ? cardsActive()
-              ? "Show chat"
-              : `Show ${v2CardAttentionCount()} ${v2CardAttentionCount() === 1 ? "card" : "cards"} needing attention`
-            : expanded()
-              ? "Close Ditto activity"
-              : "Open Ditto activity"
+          visibleNotification()
+            ? visibleNotification()?.onAction
+              ? `Open notification: ${visibleNotification()?.title}`
+              : "Dismiss notification"
+            : hasCardAttention()
+              ? cardsActive()
+                ? "Show chat"
+                : `Show ${v2CardAttentionCount()} ${v2CardAttentionCount() === 1 ? "card" : "cards"} needing attention`
+              : expanded()
+                ? "Close Ditto activity"
+                : "Open Ditto activity"
         }
         onClick={() => {
+          if (visibleNotification()) {
+            runNotificationAction()
+            return
+          }
           if (hasCardAttention()) {
             setExpanded(false)
             toggleV2CardSurface()
@@ -123,14 +194,15 @@ export default function V2ActivityIsland() {
         }}
       >
         <span class="v2-island-mark" aria-hidden="true">
-          <V2Icon name="bolt" />
+          <V2Icon name={visibleNotification() ? "bell" : "bolt"} />
         </span>
         <span class="v2-island-summary">
-          {hasCardAttention()
-            ? "@ditto"
-            : runningJobCount() > 0
-              ? `${runningJobCount()} active`
-              : "@ditto"}
+          {visibleNotification()?.title ??
+            (hasCardAttention()
+              ? "@ditto"
+              : runningJobCount() > 0
+                ? `${runningJobCount()} active`
+                : "@ditto")}
         </span>
         <Show when={hasCardAttention()}>
           <span class="v2-island-card-count" aria-hidden="true">
@@ -141,6 +213,44 @@ export default function V2ActivityIsland() {
           <span class="v2-island-live-dot" aria-hidden="true" />
         </Show>
       </button>
+
+      <Show when={visibleNotification()}>
+        {(notification) => (
+          <section
+            class="v2-island-notification"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <span class="v2-island-liquid-neck" aria-hidden="true" />
+            <div class="v2-island-notification-heading">
+              <span>
+                <small>{notification().eyebrow}</small>
+                <strong>{notification().title}</strong>
+              </span>
+              <button
+                type="button"
+                class="v2-island-notification-close"
+                aria-label="Dismiss notification"
+                onClick={dismissNotification}
+              >
+                <V2Icon name="close" />
+              </button>
+            </div>
+            <p>{notification().body}</p>
+            <Show when={notification().actionLabel}>
+              <button
+                type="button"
+                class="v2-island-notification-action"
+                onClick={runNotificationAction}
+              >
+                <span>{notification().actionLabel}</span>
+                <V2Icon name="forward" />
+              </button>
+            </Show>
+          </section>
+        )}
+      </Show>
 
       <section
         id="v2-island-panel"

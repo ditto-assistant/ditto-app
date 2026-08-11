@@ -37,6 +37,12 @@ const config: CapacitorConfig = {
       skipNativeAuth: true,
       providers: ["google.com", "github.com", "apple.com", "twitter.com"],
     },
+    FirebaseMessaging: {
+      // Foreground iOS notifications render through Ditto's liquid island. The
+      // listener still receives the payload; this suppresses a duplicate system
+      // banner while the app is visible.
+      presentationOptions: [],
+    },
   },
 }
 

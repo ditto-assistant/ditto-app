@@ -1,6 +1,10 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2ActivityIsland from "./V2ActivityIsland"
+import {
+  enqueueActivityIslandNotification,
+  resetActivityIslandNotificationsForTests,
+} from "@/lib/activityIslandNotifications"
 import {
   setV2CardAttentionCount,
   showV2Chat,
@@ -11,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   count: vi.fn(() => 0),
   genUIEnabled: vi.fn(() => true),
   requestAgentTasks: vi.fn(),
+  runtime: "web" as "web" | "native-ios",
 }))
 
 vi.mock("@/hooks/useAgentJobs", () => ({
@@ -34,20 +39,23 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 
 vi.mock("@/lib/activityIslandDevice", () => ({
   getActivityIslandDeviceContext: () => ({
-    runtime: "web",
-    isNative: false,
-    safeAreaAware: false,
+    runtime: mocks.runtime,
+    isNative: mocks.runtime === "native-ios",
+    safeAreaAware: mocks.runtime === "native-ios",
     hardwareReplica: false,
   }),
 }))
 
-afterEach(() => {
-  showV2Chat()
-  setV2CardAttentionCount(0)
-  mocks.genUIEnabled.mockReturnValue(true)
-})
-
 describe("V2ActivityIsland", () => {
+  beforeEach(() => {
+    mocks.runtime = "web"
+    resetActivityIslandNotificationsForTests()
+    showV2Chat()
+    setV2CardAttentionCount(0)
+    mocks.genUIEnabled.mockReturnValue(true)
+    vi.clearAllMocks()
+  })
+
   it("renders a software activity pill without camera or sensor hardware", () => {
     const { container } = render(() => <V2ActivityIsland />)
 
@@ -71,6 +79,31 @@ describe("V2ActivityIsland", () => {
       screen.getByRole("button", { name: "Message Ditto" })
     ).toBeInTheDocument()
     expect(mocks.requestAgentTasks).not.toHaveBeenCalled()
+  })
+
+  it("reveals a native iOS notification and runs its contextual action", async () => {
+    mocks.runtime = "native-ios"
+    const onAction = vi.fn()
+    enqueueActivityIslandNotification({
+      id: "notification-1",
+      kind: "file_shared",
+      eyebrow: "Files",
+      title: "Ada shared a file",
+      body: "Project notes",
+      actionLabel: "View file",
+      onAction,
+    })
+
+    const { container } = render(() => <V2ActivityIsland />)
+
+    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
+      "is-notifying"
+    )
+    expect(screen.getByText("Project notes")).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "View file" }))
+
+    expect(onAction).toHaveBeenCalledOnce()
+    expect(screen.queryByText("Project notes")).not.toBeInTheDocument()
   })
 
   it("uses @ditto to toggle the card queue without replacing the shell", async () => {

@@ -8,6 +8,10 @@ import {
   Switch,
 } from "solid-js"
 import { validateDittoHandle } from "@/api/handle"
+import {
+  nativeNotificationPermission,
+  requestNativeNotificationPermission,
+} from "@/components/NativeNotificationsController"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useAgentAccountsList } from "@/hooks/useAgentAccounts"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
@@ -21,6 +25,8 @@ import {
 } from "@/hooks/useUser"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
+import { openNativeAppSettings } from "@/lib/nativeAppSettings"
+import { isNativeIOSPlatform } from "@/lib/platform"
 import {
   isV2OnboardingCardResolved,
   resolveV2OnboardingCard,
@@ -115,6 +121,7 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
   const [handleDraft, setHandleDraft] = createSignal("")
   const [handleError, setHandleError] = createSignal("")
   const [claimedHandle, setClaimedHandle] = createSignal("")
+  const [notificationStatus, setNotificationStatus] = createSignal("")
   const [pulledCardID, setPulledCardID] =
     createSignal<V2OnboardingCardID | null>(null)
   const [swipeOffsetX, setSwipeOffsetX] = createSignal(0)
@@ -153,6 +160,11 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
   const isReallyComplete = (cardID: V2OnboardingCardID): boolean => {
     if (cardID === "connect-chats") return hasConnectedChat()
     if (cardID === "connect-agents") return hasConnectedAgent()
+    if (cardID === "enable-notifications") {
+      return (
+        !isNativeIOSPlatform() || nativeNotificationPermission() === "granted"
+      )
+    }
     return Boolean(existingHandle() || claimedHandle())
   }
 
@@ -188,6 +200,24 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
     setSelectedAgent(null)
     setAgentStatus("")
     setHandleError("")
+    setNotificationStatus("")
+  }
+
+  const enableNotifications = async (): Promise<void> => {
+    if (nativeNotificationPermission() === "denied") {
+      await openNativeAppSettings()
+      return
+    }
+    const permission = await requestNativeNotificationPermission()
+    if (permission === "granted") {
+      resolveCard("enable-notifications", "completed")
+      return
+    }
+    setNotificationStatus(
+      permission === "denied"
+        ? "Notifications are blocked. You can enable them later in iOS Settings."
+        : "Notifications are available in the native iPhone app."
+    )
   }
 
   const dismissCurrentCard = () => {
@@ -466,9 +496,13 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
             >
               <div class="v2-onboarding-card-header">
                 <div class="v2-onboarding-card-progress" aria-hidden="true">
-                  <span class="is-current" />
-                  <span />
-                  <span />
+                  <For each={props.setup.cards}>
+                    {(setupCard) => (
+                      <span
+                        classList={{ "is-current": setupCard.id === card().id }}
+                      />
+                    )}
+                  </For>
                 </div>
                 <button
                   type="button"
@@ -674,6 +708,49 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
                         </p>
                       </Show>
                     </form>
+                  </Match>
+
+                  <Match when={card().id === "enable-notifications"}>
+                    <div class="v2-onboarding-control-section">
+                      <div
+                        class="v2-onboarding-notification-preview"
+                        aria-hidden="true"
+                      >
+                        <span class="v2-onboarding-notification-cutout" />
+                        <span class="v2-onboarding-notification-drop">
+                          <V2Icon name="bell" />
+                          <b>Ditto is working</b>
+                        </span>
+                      </div>
+                      <p class="v2-onboarding-truth-note">
+                        Ongoing tasks can use Live Activities. One-time alerts
+                        remain ordinary iPhone notifications when Ditto is
+                        closed.
+                      </p>
+                      <div class="v2-onboarding-card-actions">
+                        <button
+                          type="button"
+                          class="v2-onboarding-action v2-onboarding-action-secondary"
+                          onClick={dismissCurrentCard}
+                        >
+                          Not now
+                        </button>
+                        <button
+                          type="button"
+                          class="v2-onboarding-action v2-onboarding-action-primary"
+                          onClick={() => void enableNotifications()}
+                        >
+                          {nativeNotificationPermission() === "denied"
+                            ? "Open iOS Settings"
+                            : "Enable notifications"}
+                        </button>
+                      </div>
+                      <Show when={notificationStatus()}>
+                        <p role="status" class="v2-onboarding-truth-note">
+                          {notificationStatus()}
+                        </p>
+                      </Show>
+                    </div>
                   </Match>
                 </Switch>
               </div>

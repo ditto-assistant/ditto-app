@@ -76,6 +76,7 @@ describe("V2 onboarding ChatFeed projection state", () => {
     expect(hasUnresolvedV2OnboardingCards("fresh-user")).toBe(true)
 
     resolveV2OnboardingCard("fresh-user", "claim-handle", "completed")
+    // Notification permission is an applicable setup step only in native iOS.
     expect(hasUnresolvedV2OnboardingCards("fresh-user")).toBe(false)
   })
 })
