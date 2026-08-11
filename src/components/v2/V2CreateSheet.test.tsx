@@ -88,6 +88,19 @@ describe("V2CreateControl", () => {
     expect(mocks.openNewChat).not.toHaveBeenCalled()
   })
 
+  it("keeps the compact trigger reachable without a visible label", () => {
+    // The mobile Chats header already says "Chats", so the trigger is icon-only
+    // there — but it still has to be findable by name and open the same sheet.
+    render(() => <V2CreateControl variant="compact" />)
+
+    const trigger = screen.getByRole("button", { name: "Create" })
+    expect(trigger).toHaveClass("is-compact")
+    expect(trigger.textContent).toBe("")
+
+    fireEvent.click(trigger)
+    expect(screen.getByText("New agent")).toBeInTheDocument()
+  })
+
   it("returns focus to the trigger after the agent sheet closes", async () => {
     render(() => <V2CreateControl />)
     openCreateSheet()
