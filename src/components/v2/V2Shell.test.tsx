@@ -179,7 +179,29 @@ describe("V2Shell desktop sidebar", () => {
 
     render(() => <V2Shell chatFeed={<div>Friends canvas</div>} />)
 
+    // The shell chrome itself stays clear of Create; it belongs to the sidebar
+    // command area and to the surface that owns the thing being created.
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
+  })
+
+  it("carries Create in the mobile drawer, like the desktop sidebar", async () => {
+    // Create used to be gated on the sidebar being persistent, so the drawer —
+    // the same component, same command area — dropped it, and New agent had no
+    // entry point anywhere on a phone.
+    mocks.isDesktop = false
+    mocks.mainSurface = "new-chat"
+
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open profile menu" })
+    )
+
+    const drawer = await screen.findByRole("dialog", {
+      name: "Account and workspace sidebar",
+    })
+    expect(
+      within(drawer).getByRole("button", { name: "Create" })
+    ).toBeInTheDocument()
   })
 
   it("uses the board navigation names and icons on the shared mobile dock", () => {

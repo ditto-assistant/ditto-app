@@ -25,7 +25,7 @@ export default function V2HomeSurface() {
         when={isDesktop()}
         fallback={
           <div class="v2-mobile-chat-directory">
-            <V2ThreadList />
+            <V2ThreadList showCreate />
           </div>
         }
       >

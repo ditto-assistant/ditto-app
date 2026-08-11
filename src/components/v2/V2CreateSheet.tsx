@@ -3,6 +3,7 @@ import { Portal } from "solid-js/web"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import V2NewAgentSheet from "@/components/v2/V2NewAgentSheet"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
@@ -53,11 +54,19 @@ const createActions: CreateAction[] = [
   },
 ]
 
-export default function V2CreateControl() {
+export default function V2CreateControl(props: {
+  /**
+   * "sidebar" is the labelled pill the desktop and mobile sidebars carry.
+   * "compact" is the icon-only button the mobile Chats directory puts in its
+   * header, so Create is reachable without opening the sidebar at all.
+   */
+  variant?: "sidebar" | "compact"
+}) {
   const [open, setOpen] = createSignal(false)
   const [newAgentOpen, setNewAgentOpen] = createSignal(false)
   const surfaces = useSurfaceCoordinator()
   const files = useV2FilesDirectory()
+  const isCompact = () => props.variant === "compact"
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let triggerRef: HTMLButtonElement | undefined
 
@@ -100,7 +109,11 @@ export default function V2CreateControl() {
       <button
         ref={triggerRef}
         type="button"
-        class="v2-create-control is-desktop"
+        class="v2-create-control"
+        classList={{
+          "is-labelled": !isCompact(),
+          "is-compact": isCompact(),
+        }}
         aria-label="Create"
         aria-haspopup="dialog"
         aria-expanded={open()}
@@ -108,7 +121,9 @@ export default function V2CreateControl() {
         onClick={() => setOpen(true)}
       >
         <V2Icon name="plus" />
-        <span>Create</span>
+        <Show when={!isCompact()}>
+          <span>Create</span>
+        </Show>
       </button>
 
       <Show when={open()}>
@@ -128,6 +143,10 @@ function V2CreateSheet(props: {
 }) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let panelRef: HTMLDivElement | undefined
+  // The desktop sheet is a popover anchored to the sidebar button. There is no
+  // sidebar to anchor to on a phone, and 84px off the bottom edge lands inside
+  // the command drawer — so mobile gets a bottom sheet instead.
+  const isDesktop = useMediaQuery("(min-width: 960px)")
 
   onMount(() => {
     if (!panelRef) return
@@ -154,7 +173,11 @@ function V2CreateSheet(props: {
         <div
           ref={panelRef}
           id="v2-create-sheet"
-          class="v2-create-sheet is-desktop"
+          class="v2-create-sheet"
+          classList={{
+            "is-desktop": isDesktop(),
+            "is-mobile": !isDesktop(),
+          }}
           role="dialog"
           aria-modal="true"
           aria-labelledby="v2-create-title"

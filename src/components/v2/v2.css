@@ -5295,7 +5295,10 @@ button.v2-search-result {
   cursor: pointer;
 }
 
-.v2-create-control.is-desktop {
+/* The labelled pill, in whichever sidebar is on screen — persistent on desktop,
+   drawer on mobile. Named for the presentation, not the breakpoint: only the
+   sheet below varies by layout. */
+.v2-create-control.is-labelled {
   display: flex;
   width: 100%;
   align-items: center;
@@ -5304,6 +5307,17 @@ button.v2-search-result {
   border-radius: 22px;
   font-size: 13px;
   font-weight: 720;
+}
+
+/* Icon-only Create, for headers that already carry their own title. */
+.v2-create-control.is-compact {
+  display: grid;
+  width: var(--v2-target-min);
+  height: var(--v2-target-min);
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  padding: 0;
 }
 
 .v2-create-overlay {
@@ -5345,6 +5359,30 @@ button.v2-search-result {
     opacity: 0;
     border-radius: 999px;
     transform: translate3d(-8px, 10px, 0) scale(0.9);
+  }
+}
+
+/* Mobile has no sidebar to anchor a popover to, so Create arrives as a bottom
+   sheet: full-bleed, rounded where it meets the feed, square where it meets
+   the screen — the same grammar as the command drawer. */
+.v2-create-sheet.is-mobile {
+  bottom: 0;
+  left: 50%;
+  width: min(480px, 100%);
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+  border-bottom: 0;
+  border-radius: var(--v2-radius-shell) var(--v2-radius-shell) 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  transform: translate3d(-50%, 0, 0);
+  animation: v2-create-bottom-sheet-in var(--v2-motion-surface)
+    var(--v2-ease-out-expo) both;
+}
+
+@keyframes v2-create-bottom-sheet-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, 16px, 0);
   }
 }
 

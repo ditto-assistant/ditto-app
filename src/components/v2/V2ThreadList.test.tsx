@@ -35,6 +35,12 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => "new-chat",
 }))
 
+vi.mock("@/components/v2/V2CreateSheet", () => ({
+  default: (props: { variant?: string }) => (
+    <button type="button" aria-label="Create" data-variant={props.variant} />
+  ),
+}))
+
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openMainAgent: mocks.openMainAgent,
@@ -49,6 +55,19 @@ describe("V2ThreadList", () => {
     expect(screen.getByText("Chats")).toBeInTheDocument()
     expect(screen.queryByLabelText("New agent")).not.toBeInTheDocument()
     expect(screen.queryByText("Agents")).not.toBeInTheDocument()
+    // Inside a sidebar the command area already owns Create, so the directory
+    // must not add a second one.
+    expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
+  })
+
+  it("carries its own Create when it is the whole Chats surface", () => {
+    // On mobile this directory *is* the Chats surface — no sidebar in sight —
+    // so Create has to be reachable right here rather than behind the drawer.
+    render(() => <V2ThreadList showCreate />)
+
+    const create = screen.getByRole("button", { name: "Create" })
+    expect(create).toHaveAttribute("data-variant", "compact")
+    expect(create.closest("header")).toBeTruthy()
   })
 
   it("separates connected sources from chat conversations", () => {
