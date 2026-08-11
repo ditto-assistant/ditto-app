@@ -74,7 +74,7 @@ describe("V2ThreadList", () => {
     render(() => <V2ThreadList />)
 
     expect(
-      screen.getByRole("region", { name: "Chat folders" })
+      screen.getByRole("region", { name: "Connections" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Telegram" })).toBeInTheDocument()
     expect(
