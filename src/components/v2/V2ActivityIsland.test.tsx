@@ -15,6 +15,13 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useAgentJobs", () => ({
   useRunningJobCount: () => ({ count: mocks.count }),
+  // The island also registers the task-card provider, which reads the job
+  // list. Empty here: this suite is about the pill, not the card.
+  useAgentJobsList: () => ({
+    isPending: false,
+    isLoading: false,
+    data: { jobs: [] },
+  }),
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({

@@ -44,6 +44,7 @@ import {
   type StreamingAssistant,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
+import { useTaskCards } from "@/components/chat-message/useTaskCards"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
 import {
   type SenderResolver,
@@ -128,6 +129,12 @@ interface ChatFeedProps {
 }
 
 const ChatFeed: Component<ChatFeedProps> = (props) => {
+  // Registers the task-card provider, so "what's running?" is answered from
+  // the user's real jobs. It lives here rather than on the composer
+  // (SendMessage is kept off query-suspending paths, per AGENTS.md) or the
+  // activity island (mobile-only, so desktop never registered). Guarded
+  // internally against a cold jobs query.
+  useTaskCards()
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { isLoading: isAuthLoading, user: authUser } = useAuth()

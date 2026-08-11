@@ -59,7 +59,19 @@ export const GenUISectionSchema = z.object({
   transcript: z.array(GenUITranscriptCueSchema).max(200).optional(),
 })
 
-export const GenUIActionSchema = z.object({
+/**
+ * A card's buttons.
+ *
+ * `respond` sends the given text as the user's next message — the original
+ * verb, and the right one for "shall I?". `invoke` runs one of the actions in
+ * `a2ui/actions/registry.ts`, which is what lets a card DO something rather
+ * than only ask. The action name is validated against that registry at
+ * dispatch, so an unknown or misspelled action runs nothing.
+ *
+ * The two are a discriminated union rather than optional fields so a
+ * `respond` action cannot carry an `action`, or vice versa.
+ */
+export const GenUIRespondActionSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   kind: z.literal("respond"),
@@ -68,6 +80,23 @@ export const GenUIActionSchema = z.object({
   // Present when the action came from an A2UI surface. Legacy cards omit it.
   sourceComponentId: z.string().min(1).optional(),
 })
+
+export const GenUIInvokeActionSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  kind: z.literal("invoke"),
+  /** A key from the action registry. Anything else is refused at dispatch. */
+  action: z.string().min(1),
+  /** String arguments only; the registry drops any it did not declare. */
+  args: z.record(z.string(), z.string()).default({}),
+  style: z.enum(["primary", "secondary", "destructive"]),
+  sourceComponentId: z.string().min(1).optional(),
+})
+
+export const GenUIActionSchema = z.discriminatedUnion("kind", [
+  GenUIRespondActionSchema,
+  GenUIInvokeActionSchema,
+])
 
 export const GenUISettingOptionSchema = z.object({
   value: z.string().min(1),
@@ -535,7 +564,8 @@ export function buildA2UIClientAction(
       timestamp: now.toISOString(),
       context: {
         actionId: action.id,
-        response: action.response,
+        // Only a `respond` action carries reply text.
+        response: action.kind === "respond" ? action.response : "",
       },
     },
   })

@@ -10,6 +10,7 @@ import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
+import { provideCard } from "@/a2ui/providers/live"
 import {
   addSimulatorConversation,
   simulatorGenUIParts,
@@ -511,7 +512,9 @@ export async function prompt(opts: {
     // matters, and the one the seeded "Gen UI · …" fixtures cannot exercise.
     // Only fires on recognised intents, so the default long-paragraph response
     // the scroll harness depends on is untouched.
-    const genUI = simulatorGenUIReply(inputText)
+    // Providers answer first: they build from REAL app state (the user's own
+    // jobs), so they take precedence over anything the simulator synthesises.
+    const genUI = provideCard(inputText) ?? simulatorGenUIReply(inputText)
     if (genUI) {
       const pairId = `sim-gen-ui-live-${Date.now()}`
       opts.onToolResult?.({

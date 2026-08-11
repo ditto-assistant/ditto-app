@@ -201,14 +201,27 @@ export function genUIToA2UI(card: GenUICardValue): BridgeResult {
         label: action.label,
         variant: action.style === "destructive" ? "secondary" : action.style,
         tone: action.style === "destructive" ? "destructive" : undefined,
-        // Mirrors the backend's own event: name "respond" with actionId +
-        // response, so the client contract is unchanged.
-        action: {
-          event: {
-            name: "respond",
-            context: { actionId: action.id, response: action.response },
-          },
-        },
+        // `respond` mirrors the backend's own event (actionId + response), so
+        // that contract is unchanged. `invoke` names a registry action and its
+        // arguments; the host validates both before anything runs.
+        action:
+          action.kind === "invoke"
+            ? {
+                event: {
+                  name: "invoke",
+                  context: {
+                    actionId: action.id,
+                    invoke: action.action,
+                    args: action.args,
+                  },
+                },
+              }
+            : {
+                event: {
+                  name: "respond",
+                  context: { actionId: action.id, response: action.response },
+                },
+              },
       })
       return id
     })

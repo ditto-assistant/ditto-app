@@ -13,7 +13,9 @@ import {
   type SettingChange,
   undoSettingChange,
 } from "@/a2ui/settings/registry"
+import { findAction, runAction } from "@/a2ui/actions/registry"
 import { useGenUIFileHost } from "./useGenUIFileHost"
+import { useActionHost } from "./useActionHost"
 import { useSettingsHost } from "./useSettingsHost"
 import type { GenUICardValue } from "./genUIProtocol"
 
@@ -46,6 +48,14 @@ export default function GenUIA2UICard(props: GenUIA2UICardProps) {
   const compose = useComposeContext()
   const files = useGenUIFileHost()
   const settings = useSettingsHost()
+  const actionHost = useActionHost()
+  // A destructive action waits here until the user says yes. Confidence is
+  // not consent, so the card asks before it throws work away.
+  const [pending, setPending] = createSignal<{
+    key: string
+    args: Record<string, string>
+    label: string
+  } | null>(null)
   const [sent, setSent] = createSignal<string | null>(null)
   // The last change this card made, so it can be taken back. A card that
   // silently rewrites your interface is the fastest way to make generated UI
@@ -68,6 +78,22 @@ export default function GenUIA2UICard(props: GenUIA2UICardProps) {
           // Only an error if the value genuinely did not take; re-selecting
           // the current value is a no-op, not a failure.
           toast.error("That setting could not be changed.")
+        }
+        return
+      }
+
+      if (event.name === "invoke") {
+        const key = String(event.context?.invoke ?? "")
+        const args = (event.context?.args ?? {}) as Record<string, string>
+        const outcome = await runAction(actionHost, key, args)
+        if (outcome.status === "needs-confirmation") {
+          setPending({ key, args, label: outcome.action.label })
+        } else if (outcome.status === "unknown-action") {
+          // The action registry is the whole blast radius; anything else is
+          // refused rather than guessed at.
+          toast.error("Ditto can't do that from here.")
+        } else if (outcome.status === "missing-args") {
+          toast.error("That action was missing something it needed.")
         }
         return
       }
@@ -151,6 +177,37 @@ export default function GenUIA2UICard(props: GenUIA2UICardProps) {
         presentation={props.card.presentation}
         class="dt-pad-md"
       />
+      <Show when={pending()}>
+        {(request) => (
+          <div class="flex flex-wrap items-center gap-2 px-4 pb-3 text-xs">
+            <span class="text-muted-foreground">
+              {findAction(request().key)?.label ?? request().label} can't be
+              undone. Continue?
+            </span>
+            <button
+              type="button"
+              class="min-h-11 rounded-md px-2 font-medium text-destructive underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={async () => {
+                const request_ = pending()
+                if (!request_) return
+                setPending(null)
+                await runAction(actionHost, request_.key, request_.args, {
+                  confirmed: true,
+                })
+              }}
+            >
+              Yes, {request().label.toLowerCase()}
+            </button>
+            <button
+              type="button"
+              class="min-h-11 rounded-md px-2 font-medium text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => setPending(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+      </Show>
       <Show when={lastChange()}>
         {(change) => (
           <p class="flex flex-wrap items-center gap-2 px-4 pb-3 text-xs text-muted-foreground">
