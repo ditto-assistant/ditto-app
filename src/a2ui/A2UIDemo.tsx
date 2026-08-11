@@ -207,6 +207,62 @@ const scenes: Scene[] = [
   },
 
   {
+    title: "Media, files, and citations",
+    note: "The model never supplies a URL. `fileId` is looked up in the VIEWER's own files by the host, so an id they cannot access renders inert — as the third row does here, since this demo deliberately supplies no file host. `href` is never fetched on render: no favicon, no preview, no prefetch, so showing a citation cannot tell the linked host who read it. Non-http(s) refuses to render as a link at all.",
+    data: {},
+    components: [
+      {
+        id: "root",
+        component: "Column",
+        gap: "sm",
+        children: ["m1", "f1", "f2", "c1", "c2", "c3"],
+      },
+      {
+        id: "m1",
+        component: "MediaPlayer",
+        fileId: "demo-audio",
+        title: "Standup recording",
+        transcript: [
+          { timeMs: 0, text: "Kicking off — three things today." },
+          { timeMs: 62000, text: "Launch brief goes out Thursday." },
+        ],
+      },
+      {
+        id: "f1",
+        component: "FileRefCard",
+        fileId: "demo-doc",
+        label: "Launch brief.pdf",
+        caption: "Referenced at 1:02",
+      },
+      {
+        id: "f2",
+        component: "FileRefCard",
+        fileId: "not-your-file",
+        label: "Someone else's file",
+      },
+      {
+        id: "c1",
+        component: "CitationChip",
+        href: "https://a2ui.org/specification/v0_9",
+        label: "A2UI specification",
+        index: 1,
+      },
+      {
+        id: "c2",
+        component: "CitationChip",
+        href: "https://www.arxiv.org/abs/1706.03762",
+        label: "Attention is all you need",
+        index: 2,
+      },
+      {
+        id: "c3",
+        component: "CitationChip",
+        href: "javascript:alert(1)",
+        label: "Blocked scheme",
+      },
+    ],
+  },
+  {
     title: "Typography + primitives",
     note: "The DESIGN.md type ramp. Agents choose meaning (display/headline/title/body/label/caption), never size.",
     data: { user: { name: "Alan" } },

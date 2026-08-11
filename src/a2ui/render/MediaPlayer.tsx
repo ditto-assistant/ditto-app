@@ -45,7 +45,19 @@ export default function MediaPlayer(props: MediaPlayerProps) {
 
   const [playing, setPlaying] = createSignal(false)
   const [current, setCurrent] = createSignal(0)
-  const [duration, setDuration] = createSignal(0)
+  // `preload="none"` means metadata never loads until the user presses play,
+  // so the element's own duration is 0 up to that point. The host-supplied
+  // durationMs fills the gap; without it the transport claimed a 0:00 track
+  // with a dead-looking scrubber.
+  const [loadedDuration, setLoadedDuration] = createSignal(0)
+  const duration = createMemo(() => {
+    const loaded = loadedDuration()
+    if (loaded > 0) return loaded
+    const known = file()?.durationMs
+    return known && known > 0 ? known / 1000 : 0
+  })
+  /** False until a duration is known from EITHER source. */
+  const hasDuration = createMemo(() => duration() > 0)
   const [muted, setMuted] = createSignal(false)
   const [failed, setFailed] = createSignal(false)
 
@@ -86,7 +98,9 @@ export default function MediaPlayer(props: MediaPlayerProps) {
       setCurrent(element.currentTime)
     )
     element.addEventListener("loadedmetadata", () =>
-      setDuration(Number.isFinite(element.duration) ? element.duration : 0)
+      setLoadedDuration(
+        Number.isFinite(element.duration) ? element.duration : 0
+      )
     )
   }
 
@@ -149,17 +163,23 @@ export default function MediaPlayer(props: MediaPlayerProps) {
                 class="dt-media-scrub"
                 type="range"
                 min="0"
-                max={Math.max(duration(), 0.001)}
+                max={hasDuration() ? duration() : 1}
                 step="0.01"
                 value={current()}
+                disabled={!hasDuration()}
                 onInput={(e) => seekTo(e.currentTarget.valueAsNumber)}
                 aria-label={`Seek ${label()}`}
-                aria-valuetext={`${formatTime(current())} of ${formatTime(duration())}`}
+                aria-valuetext={
+                  hasDuration()
+                    ? `${formatTime(current())} of ${formatTime(duration())}`
+                    : `${formatTime(current())}, total length unknown until playback starts`
+                }
               />
             </div>
 
             <span class="dt-media-time dt-caption">
-              {formatTime(current())} / {formatTime(duration())}
+              {formatTime(current())} /{" "}
+              {hasDuration() ? formatTime(duration()) : "—:—"}
             </span>
 
             <button

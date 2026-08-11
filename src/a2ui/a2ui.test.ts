@@ -287,6 +287,26 @@ describe("demo scenes validate against the catalog", () => {
     expect(unknown).toEqual(["MarketingHeroGradient"])
   })
 
+  it("shows every component the product can actually emit", () => {
+    // This direction was missing: the suite only checked demo -> catalog
+    // ("does the demo use anything unknown?"), never catalog -> demo. Three
+    // components were added with renderers and tests and no scene, and nothing
+    // complained. A component a bridge can emit MUST be visible somewhere a
+    // human reviews.
+    const used = new Set(
+      [...demoSource.matchAll(/component:\s*"([A-Za-z]+)"/g)].map((m) => m[1])
+    )
+    const bridges = [
+      readFileSync(resolvePath(__dirname, "bridge/genUIBridge.ts"), "utf8"),
+      readFileSync(resolvePath(__dirname, "bridge/agentJobToA2UI.ts"), "utf8"),
+    ].join("\n")
+    const emittable = new Set(
+      [...bridges.matchAll(/component:\s*"([A-Za-z]+)"/g)].map((m) => m[1])
+    )
+    const missing = [...emittable].filter((name) => !used.has(name)).sort()
+    expect(missing, "emittable but absent from the demo").toEqual([])
+  })
+
   it("uses only catalog icon names", () => {
     const used = [...demoSource.matchAll(/icon:\s*"([a-z]+)"/g)].map(
       (m) => m[1]

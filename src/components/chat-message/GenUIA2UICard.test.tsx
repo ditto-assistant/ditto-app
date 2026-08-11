@@ -197,3 +197,37 @@ describe("setting controls actually change settings", () => {
     expect(setAppearance).not.toHaveBeenCalled()
   })
 })
+
+describe("placement and presentation are honoured", () => {
+  it("marks an attention card so it does not read as one more inline block", () => {
+    // Both fields were validated on the wire and then ignored by the renderer:
+    // an "attention" card rendered identically to an inline one.
+    const { container } = render(() => (
+      <GenUIA2UICard
+        card={GenUICardSchema.parse({
+          ...card,
+          placement: "attention",
+          presentation: "choice",
+        })}
+      />
+    ))
+    const surface = container.querySelector(".ditto-a2ui")
+    expect(surface?.getAttribute("data-placement")).toBe("attention")
+    expect(surface?.getAttribute("data-presentation")).toBe("choice")
+  })
+
+  it("distinguishes a receipt from a request", () => {
+    const { container } = render(() => (
+      <GenUIA2UICard
+        card={GenUICardSchema.parse({
+          ...card,
+          placement: "inline",
+          presentation: "receipt",
+        })}
+      />
+    ))
+    expect(
+      container.querySelector(".ditto-a2ui")?.getAttribute("data-presentation")
+    ).toBe("receipt")
+  })
+})

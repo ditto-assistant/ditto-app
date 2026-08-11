@@ -135,6 +135,8 @@ export default function GenUIA2UICard(props: GenUIA2UICardProps) {
         surface={surface}
         files={files}
         conversation
+        placement={props.card.placement}
+        presentation={props.card.presentation}
         class="dt-pad-md"
       />
       <Show when={sent()}>

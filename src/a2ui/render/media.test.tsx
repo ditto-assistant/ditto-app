@@ -80,6 +80,30 @@ describe("file references", () => {
     expect(audio?.getAttribute("preload")).toBe("none")
   })
 
+  it("never invents a duration it does not know", () => {
+    // preload="none" means metadata is absent until the user presses play, so
+    // the element reports 0. Claiming "0:00 / 0:00" told the user the track
+    // was empty and left a dead-looking scrubber.
+    mount([{ id: "root", component: "MediaPlayer", fileId: "f_1" }], host)
+    expect(screen.getByText(/—:—/)).toBeTruthy()
+    const scrub = screen.getByLabelText(/^Seek/) as HTMLInputElement
+    expect(scrub.disabled, "unknown length must not be scrubbable").toBe(true)
+  })
+
+  it("uses the host-supplied duration before playback starts", () => {
+    const withDuration: FileRefHost = {
+      resolve: () => ({ ...FILE, durationMs: 754_000 }),
+    }
+    mount(
+      [{ id: "root", component: "MediaPlayer", fileId: "f_1" }],
+      withDuration
+    )
+    // 754s = 12:34, known without fetching a byte.
+    expect(screen.getByText(/12:34/)).toBeTruthy()
+    const scrub = screen.getByLabelText(/^Seek/) as HTMLInputElement
+    expect(scrub.disabled).toBe(false)
+  })
+
   it("exposes a keyboard-operable scrubber, not a bare div", () => {
     mount([{ id: "root", component: "MediaPlayer", fileId: "f_1" }], host)
     const scrub = screen.getByLabelText(/^Seek/) as HTMLInputElement

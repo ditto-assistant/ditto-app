@@ -1251,3 +1251,43 @@
   color: var(--ditto-muted);
   cursor: default;
 }
+
+/* --- Placement and presentation ----------------------------------------
+   Both come from validated wire fields (never from the agent) and were until
+   now accepted and then ignored — an "attention" card rendered identically to
+   an inline one. Each maps to one fixed treatment here, so the vocabulary
+   stays closed. */
+
+/* A card that is ASKING, not reporting: lift it off the transcript so it does
+   not read as one more inline block. */
+.ditto-a2ui[data-placement="attention"] {
+  box-shadow: 0 0 0 2px var(--ditto-ink);
+}
+
+/* A record of something already done recedes: it is reference, not a request.
+   Weight only — never a colour-only signal. */
+.ditto-a2ui[data-presentation="receipt"] .dt-headline {
+  font-size: 1rem;
+}
+
+.ditto-a2ui[data-presentation="receipt"] {
+  --ditto-card-emphasis: 0;
+}
+
+/* Reporting progress, so the action row (if any) is secondary to the state. */
+.ditto-a2ui[data-presentation="status"] .btn[data-variant="primary"] {
+  font-weight: 500;
+}
+
+/* The options ARE the card, so the framing above them gets out of the way. */
+.ditto-a2ui[data-presentation="choice"] .dt-prose {
+  color: var(--ditto-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ditto-a2ui[data-placement="attention"] {
+    /* Emphasis is structural, not animated — nothing to disable, but keep the
+       ring so the distinction survives reduced-motion. */
+    box-shadow: 0 0 0 2px var(--ditto-ink);
+  }
+}

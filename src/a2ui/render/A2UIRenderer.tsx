@@ -1828,6 +1828,20 @@ export interface A2UISurfaceProps {
    * every media/file component renders as unavailable — no network access.
    */
   files?: FileRefHost
+  /**
+   * How prominent this surface is. `attention` is for a card that is asking
+   * rather than reporting — it gets emphasis so it does not read as one more
+   * inline block. Comes from the validated wire field, never from the agent.
+   */
+  placement?: "inline" | "attention"
+  /**
+   * What KIND of thing the card is, which changes how it reads:
+   *   review   — a decision to make (default emphasis)
+   *   choice   — the options are the point
+   *   status   — reporting progress, not asking
+   *   receipt  — a record of something already done, so it recedes
+   */
+  presentation?: "review" | "choice" | "status" | "receipt"
 }
 
 /** Root of an A2UI surface. A V2 portal surface that owns its theme scope. */
@@ -1838,6 +1852,8 @@ export function A2UISurface(props: A2UISurfaceProps) {
     "theme",
     "conversation",
     "files",
+    "placement",
+    "presentation",
   ])
   // A function, not a value: Solid resolves context at creation time, so the
   // tree must be built INSIDE the provider below to see the file host.
@@ -1851,6 +1867,8 @@ export function A2UISurface(props: A2UISurfaceProps) {
         local.class
       )}
       data-chat-inline-card={local.conversation ? "" : undefined}
+      data-placement={local.placement}
+      data-presentation={local.presentation}
     >
       <Show
         when={local.surface.state.rootId}
