@@ -1,3 +1,4 @@
+import { SETTINGS } from "@/a2ui/settings/registry"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
@@ -637,30 +638,54 @@ export const simulatorUserPathPattern = (suffix: string) =>
   new RegExp(`^/api/v\\d+/users/${SIMULATOR_USER_ID}/${suffix}`)
 
 /**
- * A live gen_ui reply for the simulator's chat.
+ * A gen_ui card for a real setting.
  *
- * Cards arrive as the ANSWER to what you just typed, in whatever chat you are
- * already in — which is the only way gen UI is actually used. There are no
- * seeded "Gen UI · …" threads; type a trigger phrase instead.
+ * This is the ONLY card the simulator produces, and it invents nothing: the
+ * key, label and options come from the settings registry — the same list the
+ * Settings UI uses — and the CURRENT value is read live from the user's own
+ * appearance state by `GenUIA2UICard`, not supplied here.
  *
- * Returns `null` for anything unrecognised, so the default long-paragraph
- * response (which the scroll harness depends on) is untouched.
+ * Every other card must come from the backend `gen_ui` tool. Fabricated
+ * fixtures ("Launch brief.pdf", "6 people in Product", a synthesised standup
+ * recording) were removed: they demoed the renderer against invented data and
+ * made it impossible to tell real behaviour from staging.
+ *
+ * Returns `null` for anything else, so the default streaming response (which
+ * the scroll harness depends on) is untouched.
  */
 export const simulatorGenUIReply = (
   prompt: string
 ): { card: SimGenUICard; text: string } | null => {
   const text = prompt.toLowerCase()
-  const scenario =
-    genUIScenarios.find((s) => s.triggers.some((t) => text.includes(t))) ??
-    (text.includes("gen ui") || text.includes("card")
-      ? genUIScenarios[0]
-      : undefined)
-  if (!scenario) return null
+  if (!/change|set|switch|make|turn|adjust|use/.test(text)) return null
+
+  const setting = SETTINGS.find(
+    (s) =>
+      text.includes(s.key.replace(/_/g, " ")) ||
+      text.includes(s.label.toLowerCase())
+  )
+  if (!setting) return null
+
   return {
-    text: scenario.reply,
-    // A fresh surface id per reply, so sending the same prompt twice yields two
-    // independent cards rather than two views of one surface.
-    card: { ...scenario.card, uiId: `${scenario.id}-${Date.now()}` },
+    text: `Here's ${setting.label.toLowerCase()}.`,
+    card: makeGenUICard({
+      uiId: `setting-${setting.key}-${Date.now()}`,
+      presentation: "choice",
+      state: "attention",
+      eyebrow: "Settings",
+      title: setting.label,
+      summary: "Pick one — it applies immediately.",
+      sections: [{ type: "text", title: "", body: "", items: [] }],
+      actions: [],
+      settingControl: {
+        key: setting.key,
+        label: setting.label,
+        // Overwritten with the live value before first paint; see
+        // GenUIA2UICard. Never presented to the user as-is.
+        current: "",
+        options: setting.options,
+      },
+    }),
   }
 }
 

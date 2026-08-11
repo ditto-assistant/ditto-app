@@ -76,17 +76,30 @@ export const GenUISettingOptionSchema = z.object({
 })
 
 export const GenUISettingControlSchema = z.object({
+  /**
+   * Which setting this control changes.
+   *
+   * These keys mirror `src/a2ui/settings/registry.ts`, which is the single
+   * source of truth: it owns the option list and the setter, and
+   * `registry.test.ts` fails if the two ever disagree. The previous hand-
+   * written enum had drifted — several keys named nothing the app stored.
+   *
+   * Only ENUMERABLE settings appear here. Free text, secrets, billing,
+   * membership and destructive actions have no entry, so a card cannot name
+   * them.
+   */
   key: z.enum([
-    "theme",
-    "main_model",
-    "read_aloud_voice",
-    "reasoning_effort",
+    "agent_chat_font",
+    "agent_chat_style",
+    "density",
     "enter_key_behavior",
-    "interface_font",
+    "font_family",
     "font_size",
+    "radius",
     "text_spacing",
-    "layout_density",
-    "corner_radius",
+    "theme",
+    "user_chat_font",
+    "user_chat_style",
   ]),
   label: z.string().min(1),
   current: z.string(),

@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { cleanup, render, screen } from "@solidjs/testing-library"
+import { DEFAULT_APPEARANCE } from "@/lib/appearance"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const submit = vi.fn(async () => ({ status: "started" as const }))
@@ -17,6 +18,22 @@ vi.mock("@/contexts/ComposeContext", () => ({
 const openFiles = vi.fn()
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openFiles }),
+}))
+const setAppearance = vi.fn()
+vi.mock("@/components/appearance-provider", () => ({
+  useAppearance: () => ({
+    appearance: () => DEFAULT_APPEARANCE,
+    setAppearance,
+    resetAppearance: () => {},
+    effectiveTheme: () => "dark",
+  }),
+}))
+vi.mock("@/hooks/useEnterKeyBehavior", () => ({
+  useEnterKeyBehavior: () => ({
+    enterKeyBehavior: () => "send",
+    setEnterKeyBehavior: vi.fn(),
+    isPending: false,
+  }),
 }))
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   ALL_AGENT_ARTIFACTS_ID: "__all__",
@@ -138,5 +155,45 @@ describe("gen_ui integration", () => {
 
     // Nothing went out, so the card must not look permanently answered.
     expect(screen.queryByText(/^Sent/)).toBeNull()
+  })
+})
+
+describe("setting controls actually change settings", () => {
+  const settingCard = {
+    ...card,
+    settingControl: {
+      key: "theme",
+      label: "Theme",
+      current: "dark",
+      options: [
+        { value: "dark", label: "Dark", description: "" },
+        { value: "light", label: "Light", description: "" },
+        { value: "sepia", label: "Sepia", description: "" },
+      ],
+    },
+  }
+
+  it("applies the chosen value through the real setter", async () => {
+    render(() => <GenUIA2UICard card={GenUICardSchema.parse(settingCard)} />)
+    const light = screen.getByRole("radio", { name: /Light/ })
+    light.click()
+    await Promise.resolve()
+
+    // Before this, the bridge emitted `settingChange` and nothing listened —
+    // the control moved and the app never changed.
+    expect(setAppearance).toHaveBeenCalledWith({ theme: "light" })
+  })
+
+  it("refuses a value outside the setting's own options", async () => {
+    // The card cannot write a value the user could not have picked.
+    const { applySetting } = await import("@/a2ui/settings/registry")
+    const host = {
+      appearance: () => DEFAULT_APPEARANCE,
+      setAppearance,
+      enterKeyBehavior: () => "send",
+      setEnterKeyBehavior: () => {},
+    }
+    expect(applySetting(host, "theme", "neon")).toBe(false)
+    expect(setAppearance).not.toHaveBeenCalled()
   })
 })

@@ -4,7 +4,14 @@ import { genUIToA2UI } from "@/a2ui/bridge/genUIBridge"
 import { A2UISurface } from "@/a2ui/render/A2UIRenderer"
 import { createSurface } from "@/a2ui/runtime/surface"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { toast } from "sonner-solid"
+import {
+  applySetting,
+  findSetting,
+  readSetting,
+} from "@/a2ui/settings/registry"
 import { useGenUIFileHost } from "./useGenUIFileHost"
+import { useSettingsHost } from "./useSettingsHost"
 import type { GenUICardValue } from "./genUIProtocol"
 
 // `genUIProtocol` owns the wire contract with backend#2125, including
@@ -35,10 +42,24 @@ export interface GenUIA2UICardProps {
 export default function GenUIA2UICard(props: GenUIA2UICardProps) {
   const compose = useComposeContext()
   const files = useGenUIFileHost()
+  const settings = useSettingsHost()
   const [sent, setSent] = createSignal<string | null>(null)
 
   const surface = createSurface({
     onEvent: async (event) => {
+      // A `settingControl` used to render a working-looking control that
+      // changed nothing: the bridge emitted `settingChange` and no one
+      // listened. Apply it through the registry, which validates the key AND
+      // the value against the options a user could have picked themselves.
+      if (event.name === "settingChange") {
+        const key = String(event.context?.key ?? "")
+        const value = String(event.context?.value ?? "")
+        if (!applySetting(settings, key, value)) {
+          toast.error("That setting could not be changed.")
+        }
+        return
+      }
+
       if (event.name !== "respond") return
       const response = String(event.context?.response ?? "")
       if (!response || sent()) return
@@ -79,6 +100,21 @@ export default function GenUIA2UICard(props: GenUIA2UICardProps) {
         surfaceId: props.card.uiId,
         path: `/${key}`,
         value,
+      },
+    })
+  }
+  // A setting control must show what the setting IS, not what the sender
+  // thought it was. `current` on the wire is the sender's snapshot and can be
+  // stale or simply wrong, so the real value is read from the registry and
+  // overwrites it before first paint.
+  const control = props.card.settingControl
+  if (control && findSetting(control.key)) {
+    surface.apply({
+      version: "v0.9",
+      updateDataModel: {
+        surfaceId: props.card.uiId,
+        path: `/setting/${control.key}`,
+        value: readSetting(settings, control.key),
       },
     })
   }

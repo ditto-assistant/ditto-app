@@ -159,7 +159,12 @@ export function genUIToA2UI(card: GenUICardValue): BridgeResult {
         action: {
           event: {
             name: "settingChange",
-            context: { key: control.key },
+            // The chosen value rides along as a binding, resolved at dispatch.
+            // Without it the host knew WHICH setting changed but not to what.
+            context: {
+              key: control.key,
+              value: { path: `/setting/${control.key}` },
+            },
           },
         },
       })
@@ -174,7 +179,13 @@ export function genUIToA2UI(card: GenUICardValue): BridgeResult {
           label: o.label,
         })),
         action: {
-          event: { name: "settingChange", context: { key: control.key } },
+          event: {
+            name: "settingChange",
+            context: {
+              key: control.key,
+              value: { path: `/setting/${control.key}` },
+            },
+          },
         },
       })
     }
