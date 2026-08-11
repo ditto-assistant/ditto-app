@@ -22,7 +22,26 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 /** How many of the user's most recent artifacts a card may reference. */
 const LOOKUP_PAGE_SIZE = 100
 
+/**
+ * Resolves nothing and opens nothing. Used when this hook is called outside the
+ * app's provider stack (tests, isolated renders): components then show their
+ * inert "unavailable" state, which is the documented safe default.
+ */
+const NULL_HOST: FileRefHost = { resolve: () => undefined }
+
 export function useGenUIFileHost(): FileRefHost {
+  // Solid components run their body exactly once, so reading context inside
+  // try/catch is safe here (unlike React's hook rules). Degrading to the null
+  // host keeps a file reference from taking down an entire surface just
+  // because it was rendered without the auth/thread providers.
+  try {
+    return useGenUIFileHostInner()
+  } catch {
+    return NULL_HOST
+  }
+}
+
+function useGenUIFileHostInner(): FileRefHost {
   const surfaces = useSurfaceCoordinator()
   const artifacts = useAgentArtifacts(
     () => ALL_AGENT_ARTIFACTS_ID,

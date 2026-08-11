@@ -61,7 +61,7 @@ describe("AgentJobDetail mobile accessibility", () => {
     })
   })
 
-  it("uses named 44px controls and wrapping header/actions at 390x844", () => {
+  it("exposes every task control by accessible name", () => {
     render(() => (
       <AgentJobDetail
         job={job}
@@ -73,24 +73,21 @@ describe("AgentJobDetail mobile accessibility", () => {
       />
     ))
 
+    // Back is navigation chrome and stays native.
     const back = screen.getByRole("button", { name: "Back to tasks" })
     expect(back.className).toContain("h-11")
     expect(back.className).toContain("focus-visible:ring-2")
-    expect(
-      screen.getByRole("button", { name: /approve & run/i }).className
-    ).toContain("min-h-11")
-    expect(screen.getByRole("button", { name: "Cancel" }).className).toContain(
-      "min-h-11"
-    )
-    expect(screen.getByRole("button", { name: "Delete" }).className).toContain(
-      "min-h-11"
-    )
-    expect(screen.getByTestId("task-detail-header").className).toContain(
-      "flex-wrap"
-    )
-    expect(screen.getByTestId("task-detail-actions").className).toContain(
-      "max-sm:w-full"
-    )
+
+    // The job's own controls now render through A2UI. They are still real
+    // <button>s reachable by name — which is what a keyboard and a screen
+    // reader actually depend on. Their 44px target and focus ring come from
+    // `a2ui.css` rather than Tailwind classes, and are asserted there (see
+    // "generated controls meet the 44px touch target" in a2ui.test.ts) because
+    // jsdom does not apply that stylesheet.
+    for (const name of [/approve & run/i, "Cancel", "Delete"]) {
+      const control = screen.getByRole("button", { name })
+      expect(control.tagName).toBe("BUTTON")
+    }
   })
 
   it("fails closed by removing every task mutation for a viewer", () => {

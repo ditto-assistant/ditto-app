@@ -1,21 +1,10 @@
 import {
-  AlertTriangle,
   ArrowLeft,
-  Briefcase,
-  Check,
-  ChevronRight,
   Clock,
-  Coins,
   Compass,
-  Cpu,
   FileText,
   HelpCircle,
-  Pause,
-  Play,
-  RefreshCw,
   Send,
-  StopCircle,
-  Trash2,
   X,
 } from "lucide-solid"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
@@ -39,12 +28,15 @@ import {
 import { requestFiles } from "@/hooks/useHomeScreen"
 import { findDocxJobArtifact } from "@/lib/taskArtifacts"
 import { queryClient } from "@/lib/queryClient"
-import { StatusBadge } from "./StatusBadge"
-import { CollapsibleSection } from "./CollapsibleSection"
 import { AgentEventLog } from "./AgentEventLog"
 import { AgentJobArtifacts } from "./AgentJobArtifacts"
 import { JobQAPanel } from "./JobQAPanel"
 import { harnessLabel } from "@/lib/harness"
+import { DITTO_CATALOG_ID } from "@/a2ui"
+import { agentJobToA2UI } from "@/a2ui/bridge/agentJobToA2UI"
+import { A2UISurface } from "@/a2ui/render/A2UIRenderer"
+import { createSurface } from "@/a2ui/runtime/surface"
+import { useGenUIFileHost } from "@/components/chat-message/useGenUIFileHost"
 
 interface AgentJobDetailProps {
   job: AgentJob
@@ -54,18 +46,6 @@ interface AgentJobDetailProps {
   /** Opens a delete confirmation; deletion + closing this view happen on confirm. */
   onDelete: (jobId: string) => Promise<void>
   onCancel: (jobId: string) => Promise<void>
-}
-
-function formatRuntime(seconds: number): string {
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  const m = Math.floor(seconds / 60)
-  const s = Math.round(seconds % 60)
-  return s > 0 ? `${m}m ${s}s` : `${m}m`
-}
-
-function formatCost(millicents: number): string {
-  if (millicents === 0) return "$0.00"
-  return `$${(millicents / 100_000).toFixed(4)}`
 }
 
 // Friendly badge text for backend error codes. Unknown codes fall through to
@@ -201,6 +181,9 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       ? undefined
       : findDocxJobArtifact(docxArtifacts.data?.artifacts ?? [])
   const { viewArtifact } = useArtifactViewer()
+  // Same resolver generated cards use, so any file reference this surface
+  // renders fails closed on an artifact the viewer cannot access.
+  const files = useGenUIFileHost()
 
   const openCompletedDocx = () => {
     const artifact = completedDocx()
@@ -247,6 +230,29 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     )
   )
 
+  /** Opens the run's project in the Files surface, wherever Files currently is. */
+  const openProjectInFiles = () => {
+    queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+    // Open the files view first, then set the filter once it has mounted.
+    const filesInCenter = document.querySelector('[data-main-surface="files"]')
+    if (filesInCenter) {
+      window.dispatchEvent(
+        new CustomEvent("ditto:set-files-tab", { detail: { tab: "files" } })
+      )
+    } else if (rightSidebarOpen()) {
+      setRightPaneTab("files")
+    } else {
+      requestFiles()
+    }
+    setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent("ditto:set-artifact-filter", {
+          detail: { filter: "projects" },
+        })
+      )
+    }, 100)
+  }
+
   const handleApprove = async () => {
     if (!props.canMutate || acting()) return
     setActing(true)
@@ -285,13 +291,101 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     }
   }
 
+  // --- A2UI surface for the job -------------------------------------------
+  //
+  // Actions are dispatched as EVENTS and handled here, so every mutation still
+  // runs through the same guarded handlers as before — the bridge only decides
+  // what is drawn, never what happens.
+  const makeJobSurface = () =>
+    createSurface({
+      onEvent: (event) => {
+        switch (event.name) {
+          case "approve":
+            void handleApprove()
+            break
+          case "pause":
+          case "resume":
+            void handlePauseResume()
+            break
+          case "stop":
+            void handleCancel()
+            break
+          case "delete":
+            void handleDelete()
+            break
+          case "openTask":
+            setShowTask(true)
+            break
+          case "openFiles":
+            openProjectInFiles()
+            break
+        }
+      },
+    })
+
+  const headSurface = makeJobSurface()
+  const footSurface = makeJobSurface()
+
+  // Artifacts and activity stay native (see `agentJobToA2UI` for why), so they
+  // are deliberately not passed to the bridge.
+  const applyPart = (
+    surface: ReturnType<typeof createSurface>,
+    part: "head" | "foot"
+  ) => {
+    const bridged = agentJobToA2UI({
+      part,
+      job: {
+        id: props.job.id,
+        status: props.job.status,
+        title: taskTitle(),
+        prompt: props.job.prompt,
+        pipelineLabel: pipelineLabel(),
+        awaitingApproval: isAwaitingApproval(),
+        paused: paused(),
+        attempt: props.job.attempt ?? 1,
+        maxAttempts: props.job.maxAttempts ?? 1,
+        errorMessage: props.job.errorMessage,
+        // Friendly text, not the raw server code — the bespoke error block
+        // used to do this mapping and the bridge only renders what it is given.
+        errorCode: props.job.errorCode
+          ? errorCodeLabel(props.job.errorCode)
+          : null,
+        modelCalls: props.job.modelCalls,
+        inputTokens: props.job.inputTokens,
+        outputTokens: props.job.outputTokens,
+        totalTokens: props.job.totalTokens,
+        estimatedCostMillicents: props.job.estimatedCostMillicents,
+        runtimeSeconds: props.job.runtimeSeconds,
+      },
+      capabilities: {
+        canMutate: props.canMutate,
+        canControlRun: !isDocx(),
+      },
+    })
+    const surfaceId = `${props.job.id}:${part}`
+    surface.apply({
+      version: "v0.9",
+      createSurface: { surfaceId, catalogId: DITTO_CATALOG_ID },
+    })
+    for (const [key, value] of Object.entries(bridged.data)) {
+      surface.apply({
+        version: "v0.9",
+        updateDataModel: { surfaceId, path: `/${key}`, value },
+      })
+    }
+    surface.apply({
+      version: "v0.9",
+      updateComponents: { surfaceId, components: bridged.components },
+    })
+  }
+
+  createEffect(() => applyPart(headSurface, "head"))
+  createEffect(() => applyPart(footSurface, "foot"))
+
   return (
     <div class="flex flex-col gap-4 p-4">
-      {/* Header */}
-      <div
-        data-testid="task-detail-header"
-        class="flex flex-wrap items-start gap-3"
-      >
+      {/* Back — navigation chrome stays native; it is not part of the job. */}
+      <div class="flex items-start gap-3">
         <button
           type="button"
           onClick={props.onBack}
@@ -300,105 +394,20 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         >
           <ArrowLeft class="h-4 w-4" />
         </button>
-        <div class="flex min-h-11 min-w-0 flex-[1_1_180px] flex-wrap items-center gap-2">
-          <StatusBadge status={props.job.status} />
-          <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            {pipelineLabel()}
-          </span>
-          <Show when={isLive()}>
-            <TimeRemaining
-              startISO={startISO()}
-              timeoutSeconds={props.job.timeoutSeconds}
-            />
-            <Show when={!isDocx() && paused()}>
-              <span class="rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-400">
-                Paused
-              </span>
-            </Show>
-          </Show>
-          {/* Shown only when the reconciler has auto-relaunched a startup
-              failure, so a retry is never silent. */}
-          <Show when={(props.job.attempt ?? 1) > 1}>
-            <span
-              class="flex items-center gap-1 rounded-md bg-blue-400/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-400"
-              title="This job was automatically retried after its runner failed to start."
-            >
-              <RefreshCw class="h-3 w-3" />
-              Attempt {props.job.attempt} of {props.job.maxAttempts}
-            </span>
-          </Show>
-        </div>
-        <div
-          data-testid="task-detail-actions"
-          class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 max-sm:ml-0 max-sm:w-full max-sm:justify-start"
-        >
-          {/* Durable, refresh-proof approve for a job stuck awaiting approval —
-              the same gate the inline chat card offers, but server-backed so it
-              survives reload / a lost chat card. */}
-          <Show when={props.canMutate && isAwaitingApproval()}>
-            <button
-              type="button"
-              onClick={handleApprove}
-              disabled={acting()}
-              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-green-400/30 bg-green-400/10 px-3 text-[11px] font-medium text-green-400 transition-colors hover:bg-green-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-            >
-              <Check class="h-3.5 w-3.5" />
-              Approve &amp; run
-            </button>
-          </Show>
-          <Show when={props.canMutate && isLive() && !isDocx()}>
-            <button
-              type="button"
-              onClick={handlePauseResume}
-              disabled={acting()}
-              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-400/10 px-3 text-[11px] font-medium text-sky-400 transition-colors hover:bg-sky-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-            >
-              <Show when={paused()} fallback={<Pause class="h-3.5 w-3.5" />}>
-                <Play class="h-3.5 w-3.5" />
-              </Show>
-              {paused() ? "Resume" : "Pause"}
-            </button>
-          </Show>
-          <Show when={props.canMutate && (isRunning() || isAwaitingApproval())}>
-            <button
-              type="button"
-              onClick={handleCancel}
-              disabled={acting()}
-              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-            >
-              <StopCircle class="h-3.5 w-3.5" />
-              {isAwaitingApproval() ? "Cancel" : "Stop"}
-            </button>
-          </Show>
-          <Show when={props.canMutate}>
-            <button
-              type="button"
-              onClick={handleDelete}
-              disabled={acting()}
-              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-red-400/30 bg-red-400/10 px-3 text-[11px] font-medium text-red-400 transition-colors hover:bg-red-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-            >
-              <Trash2 class="h-3.5 w-3.5" />
-              Delete
-            </button>
-          </Show>
-        </div>
+        <Show when={isLive()}>
+          <TimeRemaining
+            startISO={startISO()}
+            timeoutSeconds={props.job.timeoutSeconds}
+          />
+        </Show>
       </div>
 
-      {/* Task chip — the task lives here now (not a separate card); click to
-          read the full prompt rendered as markdown. */}
-      <button
-        type="button"
-        onClick={() => setShowTask(true)}
-        class="flex min-h-11 items-center gap-2 self-start rounded-lg border border-border bg-muted/30 px-3 py-2 text-left text-[12px] transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        title="View full task"
-      >
-        <FileText class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <Show when={isLive()}>
-          <span class="text-muted-foreground">Working on</span>
-        </Show>
-        <span class="font-medium text-foreground/90">{taskTitle()}</span>
-        <ChevronRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-      </button>
+      {/* The job itself renders through A2UI — the same catalog and renderer
+          that draw generated cards. Status, the task row, errors, usage and
+          the action row all come from `agentJobToA2UI`, so this surface speaks
+          one visual language with the rest of the product (and state is a
+          glyph + label rather than a bespoke colour). */}
+      <A2UISurface surface={headSurface} files={files} />
 
       {/* View in Files */}
       <Show when={props.job.status === "completed" && isDocx()}>
@@ -415,42 +424,6 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             : completedDocx()
               ? "Open document"
               : "Document unavailable"}
-        </button>
-      </Show>
-      <Show when={props.job.status === "completed" && !isDocx()}>
-        <button
-          type="button"
-          onClick={() => {
-            queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
-            // Open files view first, then set filter after it mounts
-            const filesInCenter = document.querySelector(
-              '[data-main-surface="files"]'
-            )
-            if (filesInCenter) {
-              // Files already in center — switch its tab to files
-              window.dispatchEvent(
-                new CustomEvent("ditto:set-files-tab", {
-                  detail: { tab: "files" },
-                })
-              )
-            } else if (rightSidebarOpen()) {
-              setRightPaneTab("files")
-            } else {
-              requestFiles()
-            }
-            // Delay filter event so the Files view has time to mount
-            setTimeout(() => {
-              window.dispatchEvent(
-                new CustomEvent("ditto:set-artifact-filter", {
-                  detail: { filter: "projects" },
-                })
-              )
-            }, 100)
-          }}
-          class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/20"
-        >
-          <Briefcase class="h-4 w-4" />
-          View project in Files
         </button>
       </Show>
 
@@ -474,64 +447,10 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         executionKind={props.job.executionKind}
       />
 
-      {/* Error */}
-      <Show when={props.job.errorMessage}>
-        <div class="rounded-xl border border-red-400/20 bg-red-400/5 p-4">
-          <div class="flex items-center gap-2 text-[13px] font-medium text-red-400">
-            <AlertTriangle class="h-4 w-4" />
-            Error
-            <Show when={props.job.errorCode}>
-              <span class="rounded bg-red-400/10 px-1.5 py-0.5 text-[10px]">
-                {errorCodeLabel(props.job.errorCode!)}
-              </span>
-            </Show>
-          </div>
-          <p class="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-red-300/85">
-            {props.job.errorMessage}
-          </p>
-        </div>
-      </Show>
-
-      {/* Usage Stats */}
-      <Show
-        when={
-          props.job.modelCalls > 0 ||
-          props.job.totalTokens > 0 ||
-          props.job.runtimeSeconds > 0
-        }
-      >
-        <CollapsibleSection title="Usage" defaultExpanded={false}>
-          <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <StatCard
-              icon={<Cpu class="h-3.5 w-3.5" />}
-              label="Model Calls"
-              value={String(props.job.modelCalls)}
-            />
-            <StatCard
-              label="Input Tokens"
-              value={props.job.inputTokens.toLocaleString()}
-            />
-            <StatCard
-              label="Output Tokens"
-              value={props.job.outputTokens.toLocaleString()}
-            />
-            <StatCard
-              label="Total Tokens"
-              value={props.job.totalTokens.toLocaleString()}
-            />
-            <StatCard
-              icon={<Coins class="h-3.5 w-3.5" />}
-              label="Est. Cost"
-              value={formatCost(props.job.estimatedCostMillicents)}
-            />
-            <StatCard
-              icon={<Clock class="h-3.5 w-3.5" />}
-              label="Runtime"
-              value={formatRuntime(props.job.runtimeSeconds)}
-            />
-          </div>
-        </CollapsibleSection>
-      </Show>
+      {/* Usage + the action row render BELOW the native panels, so the primary
+          controls are the last thing on the screen rather than stranded in the
+          middle of it. */}
+      <A2UISurface surface={footSurface} files={files} />
 
       {/* Chat message bar — pinned to the bottom for a running agent */}
       <Show when={props.canMutate && isLive() && !isDocx()}>
@@ -619,20 +538,6 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           </div>
         </Portal>
       </Show>
-    </div>
-  )
-}
-
-function StatCard(props: { label: string; value: string; icon?: any }) {
-  return (
-    <div class="rounded-lg border border-border bg-muted/30 px-3 py-2">
-      <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-        <Show when={props.icon}>{props.icon}</Show>
-        {props.label}
-      </div>
-      <div class="mt-0.5 text-[13px] font-medium text-foreground">
-        {props.value}
-      </div>
     </div>
   )
 }

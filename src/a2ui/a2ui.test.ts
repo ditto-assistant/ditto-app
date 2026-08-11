@@ -369,3 +369,26 @@ describe("monochrome token bridge", () => {
     expect(css).toContain(".ditto-a2ui {")
   })
 })
+
+describe("generated controls meet the 44px touch target", () => {
+  // AgentJobDetail's mobile a11y test used to assert `min-h-11` on each button
+  // it rendered. Those controls now come from the catalog, so the guarantee
+  // moves here — to the stylesheet that actually provides it — rather than
+  // being dropped when the markup changed.
+  const css = readFileSync(resolvePath(__dirname, "a2ui.css"), "utf8")
+
+  it("gives buttons a 44px minimum height", () => {
+    const rule = css.slice(css.indexOf(".ditto-a2ui .btn,"))
+    expect(rule.slice(0, 400)).toContain("min-height: 44px")
+  })
+
+  it("gives buttons a visible focus ring", () => {
+    expect(css).toContain(".ditto-a2ui .btn:focus-visible")
+    expect(
+      css.slice(
+        css.indexOf(".ditto-a2ui .btn:focus-visible"),
+        css.indexOf(".ditto-a2ui .btn:focus-visible") + 200
+      )
+    ).toContain("--ditto-focus-ring")
+  })
+})
