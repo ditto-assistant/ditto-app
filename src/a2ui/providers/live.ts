@@ -12,6 +12,7 @@
  */
 
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
+import { capabilityCard, matchTopic } from "./capabilities"
 import { matchSetting, settingsCard } from "./settings"
 
 export interface LiveCard {
@@ -39,11 +40,20 @@ const providers = new Set<CardProvider>()
  * mounted somewhere.
  */
 const staticProviders: CardProvider[] = [
+  // An enumerable setting the card can CHANGE wins: "set it to light mode"
+  // should hand you the control, not a link to the Interface tab.
   (prompt) => {
     const key = matchSetting(prompt)
     if (!key) return null
     const card = settingsCard(key)
     return card ? { card, text: `Here's ${card.title.toLowerCase()}.` } : null
+  },
+  // Everything else the app can do: every Settings tab and every curated
+  // capability, from the same prose catalogue the capability manifest uses.
+  (prompt) => {
+    const topic = matchTopic(prompt)
+    if (!topic) return null
+    return { card: capabilityCard(topic), text: `Here's ${topic.title}.` }
   },
 ]
 

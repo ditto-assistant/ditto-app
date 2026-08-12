@@ -21,6 +21,10 @@
 export type ActionArgs = Record<string, string>
 
 export interface ActionHost {
+  /** Open a specific Settings tab, e.g. "agents". */
+  openSettingsTab: (tab: string) => void
+  /** Start the GitHub OAuth flow in place. */
+  connectGitHub: () => Promise<void> | void
   approveTask: (jobId: string) => Promise<void> | void
   cancelTask: (jobId: string) => Promise<void> | void
   openFile: (fileId: string) => void
@@ -54,6 +58,21 @@ export const ACTIONS: ActionDefinition[] = [
     // Stopping a run throws away in-flight work and cannot be resumed.
     destructive: true,
     run: (host, args) => host.cancelTask(args.jobId),
+  },
+  {
+    // The point of a card is that the thing happens IN it. Sending someone to
+    // Settings to press a button we could have offered here is a card that
+    // gave instructions instead of doing the work.
+    key: "connectGitHub",
+    label: "Connect GitHub",
+    args: [],
+    run: (host) => host.connectGitHub(),
+  },
+  {
+    key: "openSettingsTab",
+    label: "Open settings",
+    args: ["tab"],
+    run: (host, args) => host.openSettingsTab(args.tab),
   },
   {
     key: "openFile",

@@ -9,6 +9,8 @@ import {
 
 function makeHost() {
   const host: ActionHost = {
+    openSettingsTab: vi.fn(),
+    connectGitHub: vi.fn(),
     approveTask: vi.fn(),
     cancelTask: vi.fn(),
     openFile: vi.fn(),
@@ -18,6 +20,8 @@ function makeHost() {
 
 /** A valid argument set for each action, so the table stays exhaustive. */
 const ARGS: Record<string, Record<string, string>> = {
+  openSettingsTab: { tab: "agents" },
+  connectGitHub: {},
   approveTask: { jobId: "j1" },
   cancelTask: { jobId: "j1" },
   openFile: { fileId: "f1" },
@@ -132,6 +136,8 @@ describe("nothing in the registry is decoration", () => {
     // that way — defined, handled, unreachable.
     const { tasksCard, attentionCard } = await import("../providers/tasks")
     const { jobDetailCard } = await import("../providers/jobDetail")
+    const { capabilityCard, matchTopic } =
+      await import("../providers/capabilities")
     const { genUIToA2UI } = await import("../bridge/genUIBridge")
 
     const job = (over = {}) => ({
@@ -144,6 +150,8 @@ describe("nothing in the registry is decoration", () => {
     const cards = [
       tasksCard([job()])!,
       attentionCard([job({ status: "awaiting_approval" })])!,
+      capabilityCard(matchTopic("show me github settings")!),
+      capabilityCard(matchTopic("show me model settings")!),
       jobDetailCard({
         id: "j1",
         title: "T",

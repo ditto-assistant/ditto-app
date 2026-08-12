@@ -14,9 +14,13 @@
 import type { ActionHost } from "@/a2ui/actions/registry"
 import { useAgentJobActions } from "@/hooks/useAgentJobs"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useGitHubOAuth } from "@/hooks/useGitHub"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 
 /** Navigates nowhere, runs nothing. */
 const INERT_HOST: ActionHost = {
+  openSettingsTab: () => {},
+  connectGitHub: () => {},
   approveTask: () => {},
   cancelTask: () => {},
   openFile: () => {},
@@ -25,9 +29,18 @@ const INERT_HOST: ActionHost = {
 export function useActionHost(): ActionHost {
   try {
     const jobs = useAgentJobActions()
+    const surfaces = useSurfaceCoordinator()
+    const github = useGitHubOAuth()
     const { viewArtifact } = useArtifactViewer()
 
     return {
+      // The real, platform-aware OAuth flow the Settings screen uses — native
+      // in-app browser or web popup — so the card connects without a detour.
+      connectGitHub: () => github.connect(),
+      openSettingsTab: (tab) =>
+        surfaces.openSettings(
+          tab as Parameters<typeof surfaces.openSettings>[0]
+        ),
       approveTask: (jobId) => jobs.approveJob(jobId),
       cancelTask: (jobId) => jobs.cancelJob(jobId),
       openFile: (fileId) => {

@@ -94,104 +94,126 @@ export function useIslandDeck() {
   )
 }
 
+/**
+ * Depth for the cards behind the front one.
+ *
+ * Same idea as the reference stack: each card back is a little smaller and
+ * peeks above, so the deck reads as "there are more of these" at a glance
+ * rather than as one card that mysteriously changes.
+ */
+const DEPTH = [
+  { scale: 1, y: 0 },
+  { scale: 0.95, y: -14 },
+  { scale: 0.9, y: -26 },
+]
+
 export default function V2IslandDeck(props: { cards: GenUICardValue[] }) {
   const [index, setIndex] = createSignal(0)
-  let track: HTMLDivElement | undefined
+  const [drag, setDrag] = createSignal(0)
+  const [height, setHeight] = createSignal(0)
+  let frontRef: HTMLDivElement | undefined
 
-  /**
-   * Height the panel to the card you are actually looking at.
-   *
-   * A flex scroller is as tall as its tallest child, so a short card sat above
-   * a large empty panel. Following the active slide keeps the panel the size
-   * of its contents; the transition stops it snapping between heights.
-   */
-  const fitHeight = (): void => {
-    if (!track) return
-    const slide = track.children[index()] as HTMLElement | undefined
-    // Guard the zero: running before layout once pinned the track to 0px and
-    // it never recovered, because nothing re-measured until a scroll.
-    if (slide && slide.offsetHeight > 0) {
-      track.style.height = `${slide.offsetHeight}px`
-    }
+  /** Cards from the current one back, at most three deep. */
+  const visible = createMemo(() => {
+    const cards = props.cards
+    return cards.map((card, i) => ({ card, i })).slice(index(), index() + 3)
+  })
+
+  const advance = (step: number): void => {
+    const next = index() + step
+    setIndex(Math.max(0, Math.min(next, props.cards.length - 1)))
   }
 
-  /** Which card is centred, derived from scroll position. */
-  const syncIndex = (): void => {
-    if (!track) return
-    const width = track.clientWidth
-    if (width === 0) return
-    const next = Math.round(track.scrollLeft / width)
-    if (next !== index()) setIndex(next)
-    fitHeight()
+  /** The deck is as tall as its front card, so the panel never has a void. */
+  const fit = (): void => {
+    if (frontRef && frontRef.offsetHeight > 0) setHeight(frontRef.offsetHeight)
   }
 
-  const goTo = (next: number): void => {
-    if (!track) return
-    const clamped = Math.max(0, Math.min(next, props.cards.length - 1))
-    track.scrollTo({ left: clamped * track.clientWidth, behavior: "smooth" })
-    setIndex(clamped)
-    fitHeight()
+  let startX = 0
+  let dragging = false
+  const onPointerDown = (event: PointerEvent): void => {
+    dragging = true
+    startX = event.clientX
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  }
+  const onPointerMove = (event: PointerEvent): void => {
+    if (dragging) setDrag(event.clientX - startX)
+  }
+  const onPointerUp = (): void => {
+    if (!dragging) return
+    dragging = false
+    // A flick past a quarter of the card commits; anything less springs back.
+    const threshold = (frontRef?.offsetWidth ?? 300) / 4
+    if (drag() < -threshold) advance(1)
+    else if (drag() > threshold) advance(-1)
+    setDrag(0)
   }
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    // Swipe is the primary gesture; arrows are the keyboard equivalent, so the
-    // deck is not mouse/touch-only.
     if (event.key === "ArrowRight") {
       event.preventDefault()
-      goTo(index() + 1)
+      advance(1)
     } else if (event.key === "ArrowLeft") {
       event.preventDefault()
-      goTo(index() - 1)
+      advance(-1)
     }
   }
-
-  let raf = 0
-  const onScroll = (): void => {
-    cancelAnimationFrame(raf)
-    raf = requestAnimationFrame(syncIndex)
-  }
-  onCleanup(() => cancelAnimationFrame(raf))
 
   return (
     <Show when={props.cards.length > 0}>
       <div class="v2-island-deck">
         <div
-          ref={(el) => {
-            track = el
-            // Cards lay out after this ref runs, and their height can change
-            // again as content settles — so measure on the next frame AND
-            // whenever a slide resizes, rather than once and hopefully.
-            requestAnimationFrame(fitHeight)
-            // Absent in jsdom and on the server; the rAF measure above is the
-            // baseline and this only keeps it honest as content settles.
-            if (typeof ResizeObserver === "undefined") return
-            const observer = new ResizeObserver(fitHeight)
-            for (const child of Array.from(el.children)) observer.observe(child)
-            onCleanup(() => observer.disconnect())
-          }}
-          class="v2-island-deck-track"
+          class="v2-island-deck-stack"
+          style={{ height: height() > 0 ? `${height()}px` : undefined }}
           role="group"
           aria-label={`${props.cards.length} cards`}
           tabindex="0"
-          onScroll={onScroll}
           onKeyDown={onKeyDown}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
         >
-          <For each={props.cards}>
-            {(card, i) => (
-              <div
-                class="v2-island-deck-slide"
-                role="group"
-                aria-roledescription="slide"
-                aria-label={`${i() + 1} of ${props.cards.length}`}
-              >
-                <DeckCard card={card} />
-              </div>
-            )}
+          <For each={visible()}>
+            {(entry, depth) => {
+              const style = () => {
+                const d = DEPTH[depth()] ?? DEPTH[2]
+                const isFront = depth() === 0
+                const x = isFront ? drag() : 0
+                return {
+                  transform: `translate3d(calc(-50% + ${x}px), ${d.y}px, 0) scale(${d.scale})`,
+                  "z-index": String(10 - depth()),
+                  // Only the front card animates back from a drag; the others
+                  // would judder as the stack re-indexes under them.
+                  transition: dragging && isFront ? "none" : undefined,
+                }
+              }
+              return (
+                <div
+                  class="v2-island-deck-card"
+                  data-front={depth() === 0 ? "" : undefined}
+                  aria-hidden={depth() === 0 ? undefined : "true"}
+                  style={style()}
+                  ref={(el) => {
+                    if (depth() === 0) {
+                      frontRef = el
+                      requestAnimationFrame(fit)
+                      if (typeof ResizeObserver === "undefined") return
+                      const observer = new ResizeObserver(fit)
+                      observer.observe(el)
+                      onCleanup(() => observer.disconnect())
+                    }
+                  }}
+                >
+                  <DeckCard card={entry.card} />
+                </div>
+              )
+            }}
           </For>
         </div>
 
-        {/* Position is otherwise invisible in a snap scroller: without this a
-            deck of three looks like one card that mysteriously changes. */}
+        {/* Position is otherwise invisible in a stack: without this a deck of
+            three looks like one card that changes when you touch it. */}
         <Show when={props.cards.length > 1}>
           <div class="v2-island-deck-dots">
             <For each={props.cards}>
@@ -202,7 +224,7 @@ export default function V2IslandDeck(props: { cards: GenUICardValue[] }) {
                   data-active={i() === index() ? "" : undefined}
                   aria-label={`Card ${i() + 1} of ${props.cards.length}`}
                   aria-current={i() === index() ? "true" : undefined}
-                  onClick={() => goTo(i())}
+                  onClick={() => setIndex(i())}
                 />
               )}
             </For>
