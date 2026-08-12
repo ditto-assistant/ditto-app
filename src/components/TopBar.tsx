@@ -56,6 +56,7 @@ import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
+import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
@@ -100,7 +101,7 @@ const TopBar: Component = () => {
   // Global keyboard shortcuts via TanStack Hotkeys.
   // Quick search remains available while typing so keyboard-first users can switch agents from the composer.
   createHotkey(
-    "Mod+K",
+    () => registerableKeyboardShortcut("quick-search"),
     () => {
       setSearchOpen((open) => {
         if (open) return false
@@ -115,12 +116,12 @@ const TopBar: Component = () => {
     }
   )
   createHotkey(
-    { key: "/", shift: true },
+    () => registerableKeyboardShortcut("show-shortcuts"),
     () => modal.createOpenHandler(ModalIdEnum.keyboardShortcuts)(),
     { ignoreInputs: true }
   )
   createHotkey(
-    "Mod+,",
+    () => registerableKeyboardShortcut("open-settings"),
     () => {
       track("settings", { action: "view", entry: "keyboard_shortcut" })
       if (isWidescreen()) {
@@ -132,7 +133,7 @@ const TopBar: Component = () => {
     { ignoreInputs: false }
   )
   createHotkey(
-    "Alt+N",
+    () => registerableKeyboardShortcut("new-chat"),
     () => {
       track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
       setEditingSession(null)

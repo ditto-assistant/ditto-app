@@ -26,6 +26,7 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
     expect(settingsNavTitleForTab("groups")).toBe("Dittos")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
+    expect(settingsNavTitleForTab("keyboard")).toBe("Keyboard Shortcuts")
   })
 })
 
@@ -45,7 +46,14 @@ describe("settingsNavItems", () => {
     expect(ids).toContain("apps")
     expect(ids).toContain("developer")
     expect(ids).toContain("storage")
+    expect(ids).toContain("keyboard")
     expect(ids).toContain("dev")
+  })
+
+  it("places keyboard shortcuts under Personalization", () => {
+    expect(
+      settingsNavItems().find((item) => item.id === "keyboard")?.section
+    ).toBe("Personalization")
   })
 
   it("hides the Dev tab in native apps", () => {

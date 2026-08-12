@@ -8,6 +8,8 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+vi.mock("@tanstack/solid-hotkeys", () => ({ createHotkey: vi.fn() }))
+
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => ({
     isLoading: false,
