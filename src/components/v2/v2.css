@@ -12491,10 +12491,23 @@ html.dark
 
 .v2-island-anchor:has(.v2-island-deck) .v2-island-panel {
   width: min(420px, calc(100vw - 32px));
-  padding: 10px;
+  /* No chrome of its own. The panel's dark island background, border and
+     padding framed every light card in a thick black surround — the cards ARE
+     the surface here, and they already carry their own material, radius and
+     shadow. */
+  border: none;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
   /* The track scrolls, not the panel — otherwise the panel scrolls vertically
      AND the deck horizontally, which fight each other on a trackpad. */
-  overflow: hidden;
+  overflow: visible;
+}
+
+/* Dots sit outside the cards now, so they need their own contrast rather than
+   the island ink they inherited from the dark panel. */
+.v2-island-anchor:has(.v2-island-deck) .v2-island-deck-dot {
+  background: var(--v2-ink);
 }
 
 .v2-island-deck {
