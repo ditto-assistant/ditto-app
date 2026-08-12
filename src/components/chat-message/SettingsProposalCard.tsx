@@ -9,6 +9,7 @@ import {
 import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
+import { msg, T, useT } from "@/i18n"
 
 const SettingChangeSchema = z.object({
   key: z.string(),
@@ -117,6 +118,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
 export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
   props
 ) => {
+  const t = useT()
   const userQuery = useUser()
   const mutation = useUserPreferences()
   const appearance = useAppearance()
@@ -157,7 +159,7 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
       // true and status() derives "applied".
       onSuccess: () => setLocal("idle"),
       onError: (err) => {
-        setErrorMsg(err?.message || "Failed to apply settings")
+        setErrorMsg(err?.message || t(msg("Failed to apply settings")))
         setLocal("error")
       },
     })
@@ -171,16 +173,19 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
         <SlidersHorizontal size={16} class="text-blue-600 dark:text-blue-400" />
         <div class="min-w-0 flex-1 text-left">
           <div class="text-sm font-medium text-blue-700 dark:text-blue-300">
-            <Show when={status() === "applied"} fallback="Settings change">
-              Settings updated
+            <Show
+              when={status() === "applied"}
+              fallback={<T>Settings change</T>}
+            >
+              <T>Settings updated</T>
             </Show>
           </div>
           <div class="truncate text-xs text-muted-foreground">
             <Show
               when={status() === "applied"}
-              fallback="Review and apply the change below"
+              fallback={<T>Review and apply the change below</T>}
             >
-              These changes are now active
+              <T>These changes are now active</T>
             </Show>
           </div>
         </div>
@@ -209,28 +214,28 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
       <div class="flex items-center gap-2 px-3 pb-3">
         <Show when={status() === "pending"}>
           <Button size="sm" onClick={onApply}>
-            Apply
+            <T>Apply</T>
           </Button>
           <Button size="sm" variant="outline" onClick={onCancel}>
-            Cancel
+            <T>Cancel</T>
           </Button>
         </Show>
         <Show when={status() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 size={14} class="animate-spin" />
-            Applying...
+            <T>Applying...</T>
           </span>
         </Show>
         <Show when={status() === "applied"}>
           <span class="flex items-center gap-1.5 text-sm text-green-700 dark:text-green-400">
             <Check size={14} />
-            Applied
+            <T>Applied</T>
           </span>
         </Show>
         <Show when={status() === "cancelled"}>
           <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
             <X size={14} />
-            Dismissed
+            <T>Dismissed</T>
           </span>
         </Show>
         <Show when={status() === "error"}>
@@ -239,7 +244,7 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
               {errorMsg()}
             </span>
             <Button size="sm" variant="outline" onClick={onApply}>
-              Retry
+              <T>Retry</T>
             </Button>
           </div>
         </Show>

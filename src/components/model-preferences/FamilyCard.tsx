@@ -3,6 +3,7 @@ import { Component, createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
 import { ModelDetailSheet } from "@/components/model-preferences/ModelDetailSheet"
 import { ModelQuickPeek } from "@/components/model-preferences/ModelQuickPeek"
+import { msg, T, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   getBestFlavor,
@@ -36,6 +37,7 @@ interface FamilyCardProps {
 const LONG_PRESS_DURATION = 400
 
 export const FamilyCard: Component<FamilyCardProps> = (props) => {
+  const t = useT()
   const provider = () => props.family.provider as Vendor
   const primaryColor = () => VENDOR_COLORS[provider()] || "var(--primary)"
   const { isMobile } = getPlatformInfo()
@@ -208,8 +210,12 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
           aria-pressed={props.isStarred?.(displayModel()) ?? false}
           aria-label={
             props.isStarred?.(displayModel())
-              ? `Remove ${displayModel().displayName} from favorites`
-              : `Add ${displayModel().displayName} to favorites`
+              ? t(msg("Remove {{name}} from favorites"), {
+                  name: displayModel().displayName,
+                })
+              : t(msg("Add {{name}} to favorites"), {
+                  name: displayModel().displayName,
+                })
           }
           onClick={(event) => {
             event.stopPropagation()
@@ -228,7 +234,7 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
         <div class="absolute bottom-2 left-2 right-2 flex justify-between items-end">
           <Show when={!isFamilyAccessible()}>
             <div class="bg-card text-foreground text-[10px] px-1.5 py-0.5 rounded font-medium uppercase tracking-wider border border-border">
-              API key
+              <T>API key</T>
             </div>
           </Show>
         </div>
@@ -252,12 +258,16 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
           <div
             class="flex flex-wrap items-center gap-1 mt-1.5"
             role="group"
-            aria-label={`${props.family.name} variants`}
+            aria-label={t(msg("{{name}} variants"), {
+              name: props.family.name,
+            })}
           >
             <div
               class="flex flex-wrap items-center gap-1"
               role="radiogroup"
-              aria-label={`${props.family.name} primary variants`}
+              aria-label={t(msg("{{name}} primary variants"), {
+                name: props.family.name,
+              })}
             >
               <For each={visibleFlavors()}>
                 {(flavor) => {
@@ -326,7 +336,9 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
                 type="button"
                 role="switch"
                 aria-checked={isProSelected()}
-                aria-label={`Use ${props.family.name} Pro variants`}
+                aria-label={t(msg("Use {{name}} Pro variants"), {
+                  name: props.family.name,
+                })}
                 onClick={(event) => {
                   event.stopPropagation()
                   toggleProMode()
@@ -339,7 +351,9 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
                     : "bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
                 )}
               >
-                <span>Pro</span>
+                <span>
+                  <T>Pro</T>
+                </span>
                 <span
                   aria-hidden="true"
                   class={cn(

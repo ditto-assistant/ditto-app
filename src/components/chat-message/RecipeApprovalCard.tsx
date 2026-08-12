@@ -43,6 +43,7 @@ import {
 } from "@/hooks/useAutomations"
 import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
 import type { AutomationWriteSpec } from "@/api/automations"
+import { msg, Plural, T, useT } from "@/i18n"
 
 /**
  * RecipeApprovalProposalSchema mirrors the backend recipeProposal emitted by the
@@ -205,6 +206,7 @@ export const RecipeApprovalCard: Component<{
   // no-op, and used to self-heal the card to its terminal state on reload.
   idempotencyKey?: string
 }> = (props) => {
+  const t = useT()
   const mutation = useCreateRecipe()
   const updateMutation = useUpdateRecipe()
   const createAutomation = useCreateAutomation()
@@ -312,11 +314,21 @@ export const RecipeApprovalCard: Component<{
         await reconcileSchedule(created.id)
       } catch (e) {
         setState("error")
-        const detail = e instanceof Error ? e.message : "unknown error"
+        const detail = e instanceof Error ? e.message : t(msg("unknown error"))
         setErrorMsg(
           isUpdate()
-            ? `Steps updated, but the schedule could not be changed: ${detail}. Adjust it in Settings → Workflows.`
-            : `Workflow created, but the schedule could not be set: ${detail}. Add it in Settings → Workflows.`
+            ? t(
+                msg(
+                  "Steps updated, but the schedule could not be changed: {{detail}}. Adjust it in Settings → Workflows."
+                ),
+                { detail }
+              )
+            : t(
+                msg(
+                  "Workflow created, but the schedule could not be set: {{detail}}. Add it in Settings → Workflows."
+                ),
+                { detail }
+              )
         )
         return
       }
@@ -327,8 +339,8 @@ export const RecipeApprovalCard: Component<{
         e instanceof Error
           ? e.message
           : isUpdate()
-            ? "Failed to update workflow"
-            : "Failed to create workflow"
+            ? t(msg("Failed to update workflow"))
+            : t(msg("Failed to create workflow"))
       )
     }
   }
@@ -339,12 +351,12 @@ export const RecipeApprovalCard: Component<{
   const scheduleLine = () => {
     const s = schedule()
     if (isUpdate() && (props.proposal.scheduleAction ?? "") === "clear") {
-      return "Will run only when you start it"
+      return t(msg("Will run only when you start it"))
     }
-    if (!s) return "Runs when you start it"
-    const summary = s.summary ?? "Runs on a schedule"
+    if (!s) return t(msg("Runs when you start it"))
+    const summary = s.summary ?? t(msg("Runs on a schedule"))
     return isUpdate() && (props.proposal.scheduleAction ?? "") === ""
-      ? `${summary} (unchanged)`
+      ? t(msg("{{summary}} (unchanged)"), { summary })
       : summary
   }
 
@@ -403,7 +415,7 @@ export const RecipeApprovalCard: Component<{
               <p class="text-sm text-muted-foreground">{spec().description}</p>
             </Show>
             <p class="mt-1 text-xs text-muted-foreground">
-              {steps().length} step{steps().length === 1 ? "" : "s"}
+              <Plural n={steps().length} one="1 step" other="{n} steps" />
               {" · "}
               {scheduleLine()}
             </p>
@@ -412,7 +424,9 @@ export const RecipeApprovalCard: Component<{
                 so it's clear what the user will be asked for on each run. */}
             <Show when={inputs().length > 0}>
               <div class="mt-2 flex flex-wrap items-center gap-1.5">
-                <span class="text-xs text-muted-foreground">Inputs:</span>
+                <span class="text-xs text-muted-foreground">
+                  <T>Inputs:</T>
+                </span>
                 <For each={inputs()}>
                   {(p) => (
                     <span
@@ -422,7 +436,10 @@ export const RecipeApprovalCard: Component<{
                       {p.name}
                       <span class="opacity-60"> {p.type}</span>
                       <Show when={p.required}>
-                        <span class="text-destructive" aria-label="required">
+                        <span
+                          class="text-destructive"
+                          aria-label={t(msg("required"))}
+                        >
                           {" "}
                           *
                         </span>
@@ -440,7 +457,15 @@ export const RecipeApprovalCard: Component<{
               <div
                 class="mt-3 overflow-x-auto rounded-md border border-border bg-muted/30 p-2"
                 role="img"
-                aria-label={`Workflow diagram: ${canvas().nodes.length} steps, ${canvas().edges.length} connections`}
+                aria-label={t(
+                  msg(
+                    "Workflow diagram: {{steps}} steps, {{edges}} connections"
+                  ),
+                  {
+                    steps: canvas().nodes.length,
+                    edges: canvas().edges.length,
+                  }
+                )}
               >
                 <RecipeCanvas
                   nodes={canvas().nodes}
@@ -450,7 +475,7 @@ export const RecipeApprovalCard: Component<{
                 />
               </div>
               <p class="mt-1.5 text-xs text-muted-foreground">
-                Click Edit to open this flow in the editor.
+                <T>Click Edit to open this flow in the editor.</T>
               </p>
             </Show>
 
@@ -493,7 +518,7 @@ export const RecipeApprovalCard: Component<{
               <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
                 <div class="flex items-center gap-1.5 text-sm font-medium text-amber-600 dark:text-amber-400">
                   <AlertTriangle size={14} />
-                  Runs destructive actions automatically
+                  <T>Runs destructive actions automatically</T>
                 </div>
                 <ul class="mt-1 space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
                   <For each={implications()}>{(line) => <li>{line}</li>}</For>
@@ -517,13 +542,17 @@ export const RecipeApprovalCard: Component<{
                 fallback={
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
                     <Check size={14} />
-                    {state() === "applied"
-                      ? isUpdate()
-                        ? "Workflow updated"
-                        : "Workflow created"
-                      : state() === "superseded"
-                        ? "Replaced by a newer version below"
-                        : "Dismissed"}
+                    {state() === "applied" ? (
+                      isUpdate() ? (
+                        <T>Workflow updated</T>
+                      ) : (
+                        <T>Workflow created</T>
+                      )
+                    ) : state() === "superseded" ? (
+                      <T>Replaced by a newer version below</T>
+                    ) : (
+                      <T>Dismissed</T>
+                    )}
                   </span>
                 }
               >
@@ -536,16 +565,18 @@ export const RecipeApprovalCard: Component<{
                     when={state() === "applying"}
                     fallback={
                       <>
-                        {isUpdate()
-                          ? "Update workflow"
-                          : schedule()
-                            ? "Create and schedule"
-                            : "Create workflow"}
+                        {isUpdate() ? (
+                          <T>Update workflow</T>
+                        ) : schedule() ? (
+                          <T>Create and schedule</T>
+                        ) : (
+                          <T>Create workflow</T>
+                        )}
                       </>
                     }
                   >
                     <Loader2 size={14} class="animate-spin" />{" "}
-                    {isUpdate() ? "Updating…" : "Creating…"}
+                    {isUpdate() ? <T>Updating…</T> : <T>Creating…</T>}
                   </Show>
                 </Button>
                 <Button
@@ -554,7 +585,7 @@ export const RecipeApprovalCard: Component<{
                   onClick={() => setEditing(true)}
                   disabled={state() === "applying"}
                 >
-                  <Pencil size={14} /> Edit
+                  <Pencil size={14} /> <T>Edit</T>
                 </Button>
                 <Button
                   size="sm"
@@ -562,7 +593,7 @@ export const RecipeApprovalCard: Component<{
                   onClick={() => setState("cancelled")}
                   disabled={state() === "applying"}
                 >
-                  <X size={14} /> Dismiss
+                  <X size={14} /> <T>Dismiss</T>
                 </Button>
               </Show>
             </div>

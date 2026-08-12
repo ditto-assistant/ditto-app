@@ -71,6 +71,7 @@ import {
   useMyAppInvites,
   useStoreApps,
 } from "@/hooks/useAppStore"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
@@ -107,7 +108,9 @@ const AppCard: Component<{
           <div class="flex items-center gap-2">
             <span class="text-sm font-medium">{props.app.name}</span>
             <span class="text-xs text-muted-foreground">
-              {props.app.toolCount} tools
+              <T>
+                <Var>{props.app.toolCount}</Var> tools
+              </T>
             </span>
           </div>
           <p class="text-xs text-muted-foreground mt-0.5 truncate">
@@ -119,7 +122,7 @@ const AppCard: Component<{
         checked={props.enabled}
         onChange={props.onToggle}
         disabled={!props.isConnected}
-        aria-label={`Toggle ${props.app.name}`}
+        aria-label={t(msg("Toggle {{name}}"), { name: props.app.name })}
         class="ml-3 flex-shrink-0"
       />
     </div>
@@ -135,6 +138,7 @@ const ConnectedAccountRow: Component<{
   isSavingNickname: boolean
   isDisconnecting: boolean
 }> = (props) => {
+  const t = useT()
   const [nickname, setNickname] = createSignal(props.account.nickname)
 
   createEffect(() => {
@@ -165,7 +169,7 @@ const ConnectedAccountRow: Component<{
             <Show when={props.account.isPrimary}>
               <Badge variant="default" class="text-[10px] px-1.5 py-0 gap-1">
                 <Check class="h-3 w-3" />
-                Primary
+                <T>Primary</T>
               </Badge>
             </Show>
           </div>
@@ -176,8 +180,10 @@ const ConnectedAccountRow: Component<{
             <Input
               value={nickname()}
               onInput={(event) => setNickname(event.currentTarget.value)}
-              placeholder="Nickname (e.g. Work or Personal)"
-              aria-label={`Nickname for ${props.account.email}`}
+              placeholder={t(msg("Nickname (e.g. Work or Personal)"))}
+              aria-label={t(msg("Nickname for {{email}}"), {
+                email: props.account.email,
+              })}
               class="h-8 text-xs"
             />
             <Button
@@ -187,7 +193,7 @@ const ConnectedAccountRow: Component<{
               onClick={() => props.onSaveNickname(nickname().trim())}
               disabled={!nicknameDirty() || props.isSavingNickname}
             >
-              Save Nickname
+              <T>Save Nickname</T>
             </Button>
           </div>
         </div>
@@ -201,7 +207,7 @@ const ConnectedAccountRow: Component<{
             onClick={props.onMakeActive}
             disabled={props.isUpdating}
           >
-            Use This Account
+            <T>Use This Account</T>
           </Button>
         </Show>
         <Button
@@ -210,7 +216,9 @@ const ConnectedAccountRow: Component<{
           class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
           onClick={props.onDisconnect}
           disabled={props.isDisconnecting}
-          aria-label={`Disconnect ${props.account.email}`}
+          aria-label={t(msg("Disconnect {{email}}"), {
+            email: props.account.email,
+          })}
         >
           <Trash2 class="h-3.5 w-3.5" />
         </Button>
@@ -232,11 +240,15 @@ const MyInvites: Component = () => {
         <CardContent class="pt-6">
           <section class="space-y-3">
             <div>
-              <h3 class="text-sm font-semibold">App invitations</h3>
+              <h3 class="text-sm font-semibold">
+                <T>App invitations</T>
+              </h3>
               <p class="text-xs text-muted-foreground">
-                Apps that invited you to try them. Accepting gives the app its
-                own isolated memory for you. It must ask separately before
-                touching your main memory.
+                <T>
+                  Apps that invited you to try them. Accepting gives the app its
+                  own isolated memory for you. It must ask separately before
+                  touching your main memory.
+                </T>
               </p>
             </div>
             <For each={list()}>
@@ -249,7 +261,9 @@ const MyInvites: Component = () => {
                     </div>
                     <Show when={inv.adminEmail}>
                       <div class="truncate text-xs text-muted-foreground">
-                        Invited by {inv.adminEmail}
+                        <T>
+                          Invited by <Var>{inv.adminEmail}</Var>
+                        </T>
                       </div>
                     </Show>
                   </div>
@@ -258,7 +272,7 @@ const MyInvites: Component = () => {
                     disabled={accept.isPending}
                     onClick={() => accept.mutate(inv.token)}
                   >
-                    Accept
+                    <T>Accept</T>
                   </Button>
                 </div>
               )}
@@ -277,15 +291,19 @@ const DiscoverApps: Component = () => {
   return (
     <section class="space-y-3">
       <div>
-        <h3 class="text-sm font-semibold">Discover apps</h3>
+        <h3 class="text-sm font-semibold">
+          <T>Discover apps</T>
+        </h3>
         <p class="text-xs text-muted-foreground">
-          Approved apps anyone can connect.
+          <T>Approved apps anyone can connect.</T>
         </p>
       </div>
       <Show
         when={list().length > 0}
         fallback={
-          <p class="text-sm text-muted-foreground">No apps published yet.</p>
+          <p class="text-sm text-muted-foreground">
+            <T>No apps published yet.</T>
+          </p>
         }
       >
         <div class="grid gap-2 sm:grid-cols-2">
@@ -311,6 +329,7 @@ const DiscoverApps: Component = () => {
 }
 
 const AppsTabContent: Component = () => {
+  const t = useT()
   const googleStatus = useGoogleStatus()
   const updateSettings = useUpdateGoogleSettings()
   const updateAccount = useUpdateGoogleAccount()
@@ -342,10 +361,15 @@ const AppsTabContent: Component = () => {
 
   const handleDisconnect = (account: GoogleAccount) => {
     showConfirmationDialog({
-      title: "Disconnect Google Account",
-      content: `Disconnect ${account.email}? All Google app tools will stop working until you reconnect.`,
-      confirmLabel: "Disconnect",
-      cancelLabel: "Cancel",
+      title: t(msg("Disconnect Google Account")),
+      content: t(
+        msg(
+          "Disconnect {{email}}? All Google app tools will stop working until you reconnect."
+        ),
+        { email: account.email }
+      ),
+      confirmLabel: t(msg("Disconnect")),
+      cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
         track("apps", { action: "disconnect", email: account.email })
         disconnectAccount.mutate(account.id)
@@ -403,7 +427,9 @@ const AppsTabContent: Component = () => {
       <Card>
         <CardHeader>
           <div class="flex items-center justify-between">
-            <CardTitle class="text-base">Google Accounts</CardTitle>
+            <CardTitle class="text-base">
+              <T>Google Accounts</T>
+            </CardTitle>
             <Button
               variant="outline"
               size="sm"
@@ -414,37 +440,41 @@ const AppsTabContent: Component = () => {
               disabled={isConnecting()}
             >
               <Plus class="h-4 w-4 mr-1" />
-              {isConnecting() ? "Connecting..." : "Add Account"}
+              {isConnecting() ? <T>Connecting...</T> : <T>Add Account</T>}
             </Button>
           </div>
         </CardHeader>
         <CardContent>
           <div
             role="note"
-            aria-label="Google verification notice"
+            aria-label={t(msg("Google verification notice"))}
             class="mb-4 flex gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3"
           >
             <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <div class="space-y-1">
               <p class="text-xs font-medium text-foreground">
-                Google verification is in progress
+                <T>Google verification is in progress</T>
               </p>
               <p class="text-xs leading-relaxed text-muted-foreground">
-                Google has not yet approved Ditto for expanded Workspace access.
-                Full Drive access requires additional verification and a
-                security audit. The broader Gmail access we're working toward
-                does too. Until that review is complete, Google may show an
-                “unverified app” warning when you connect. This review is common
-                for apps requesting broad account permissions; please review the
-                permissions Google shows before continuing.
+                <T>
+                  Google has not yet approved Ditto for expanded Workspace
+                  access. Full Drive access requires additional verification and
+                  a security audit. The broader Gmail access we're working
+                  toward does too. Until that review is complete, Google may
+                  show an “unverified app” warning when you connect. This review
+                  is common for apps requesting broad account permissions;
+                  please review the permissions Google shows before continuing.
+                </T>
               </p>
             </div>
           </div>
           <p class="text-xs text-muted-foreground mb-3">
-            Ditto uses the primary account for Google Workspace tools. Add
-            multiple accounts, then choose which one should power Gmail,
-            Calendar, Docs, Sheets, and Drive actions. You can also save a
-            nickname like Work or Personal to make account selection clearer.
+            <T>
+              Ditto uses the primary account for Google Workspace tools. Add
+              multiple accounts, then choose which one should power Gmail,
+              Calendar, Docs, Sheets, and Drive actions. You can also save a
+              nickname like Work or Personal to make account selection clearer.
+            </T>
           </p>
           <Show
             when={!googleStatus.isPending}
@@ -463,14 +493,14 @@ const AppsTabContent: Component = () => {
                   fallback={
                     <div class="space-y-2" role="alert">
                       <p class="text-sm text-destructive">
-                        We couldn&apos;t check your Google connection.
+                        <T>We couldn&apos;t check your Google connection.</T>
                       </p>
                       <Button
                         onClick={() => void googleStatus.refetch()}
                         variant="outline"
                         size="sm"
                       >
-                        Try again
+                        <T>Try again</T>
                       </Button>
                     </div>
                   }
@@ -478,10 +508,12 @@ const AppsTabContent: Component = () => {
                   <div class="text-center py-6">
                     <Unlink class="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-40" />
                     <p class="text-sm text-muted-foreground">
-                      No Google accounts connected
+                      <T>No Google accounts connected</T>
                     </p>
                     <p class="text-xs text-muted-foreground mt-1">
-                      Connect your Google account to enable Workspace apps
+                      <T>
+                        Connect your Google account to enable Workspace apps
+                      </T>
                     </p>
                   </div>
                 </Show>
@@ -513,10 +545,14 @@ const AppsTabContent: Component = () => {
       <Card>
         <CardHeader>
           <div class="flex items-center justify-between">
-            <CardTitle class="text-base">Services</CardTitle>
+            <CardTitle class="text-base">
+              <T>Services</T>
+            </CardTitle>
             <Show when={activeCount() > 0}>
               <Badge variant="secondary" class="text-xs">
-                {activeCount()} active
+                <T>
+                  <Var>{activeCount()}</Var> active
+                </T>
               </Badge>
             </Show>
           </div>
@@ -565,23 +601,30 @@ const AppsTabContent: Component = () => {
 const CODE_MODE_AUTO_THRESHOLD = 40
 
 const CodeModeSection: Component = () => {
+  const t = useT()
   const codeMode = useCodeModePreference()
   return (
     <Card>
       <CardHeader>
-        <CardTitle class="text-base">Code Mode</CardTitle>
+        <CardTitle class="text-base">
+          <T>Code Mode</T>
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <div class="rounded-lg border p-3">
           <div class="flex items-center justify-between gap-3">
             <div class="space-y-0.5">
-              <div class="text-sm font-medium">Use Code Mode for tools</div>
+              <div class="text-sm font-medium">
+                <T>Use Code Mode for tools</T>
+              </div>
               <p class="text-xs text-muted-foreground">
-                Have the agent discover and call tools by writing code in a
-                sandbox instead of receiving every tool's schema. Scales to many
-                connected tools and apps. When off, Ditto turns this on
-                automatically once you have more than {CODE_MODE_AUTO_THRESHOLD}{" "}
-                connected tools.
+                <T>
+                  Have the agent discover and call tools by writing code in a
+                  sandbox instead of receiving every tool's schema. Scales to
+                  many connected tools and apps. When off, Ditto turns this on
+                  automatically once you have more than{" "}
+                  <Var>{CODE_MODE_AUTO_THRESHOLD}</Var> connected tools.
+                </T>
               </p>
               <a
                 href="/settings/code-mode"
@@ -589,14 +632,14 @@ const CodeModeSection: Component = () => {
                 rel="noopener noreferrer"
                 class="inline-block text-xs font-medium text-primary underline-offset-2 hover:underline"
               >
-                How Code Mode works &amp; full tool reference ↗
+                <T>How Code Mode works &amp; full tool reference ↗</T>
               </a>
             </div>
             <Switch
               checked={codeMode.codeMode()}
               onChange={(v) => codeMode.setCodeMode(v)}
               disabled={codeMode.isPending()}
-              aria-label="Use Code Mode for tools"
+              aria-label={t(msg("Use Code Mode for tools"))}
             />
           </div>
         </div>
@@ -606,6 +649,7 @@ const CodeModeSection: Component = () => {
 }
 
 const GitHubSection: Component = () => {
+  const t = useT()
   const status = useGitHubStatus()
   const repos = useGitHubRepos()
   const {
@@ -624,11 +668,14 @@ const GitHubSection: Component = () => {
 
   const handleDisconnect = () => {
     showConfirmationDialog({
-      title: "Disconnect GitHub",
-      content:
-        "Disconnect GitHub from this Ditto account? Other Ditto accounts using the same GitHub login will stay connected.",
-      confirmLabel: "Disconnect",
-      cancelLabel: "Cancel",
+      title: t(msg("Disconnect GitHub")),
+      content: t(
+        msg(
+          "Disconnect GitHub from this Ditto account? Other Ditto accounts using the same GitHub login will stay connected."
+        )
+      ),
+      confirmLabel: t(msg("Disconnect")),
+      cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
         disconnect()
       },
@@ -689,8 +736,10 @@ const GitHubSection: Component = () => {
       </CardHeader>
       <CardContent class="space-y-4">
         <p class="text-sm text-muted-foreground">
-          Connect your GitHub account to let Ditto Code clone and work on your
-          repositories.
+          <T>
+            Connect your GitHub account to let Ditto Code clone and work on your
+            repositories.
+          </T>
         </p>
 
         <Show
@@ -701,7 +750,7 @@ const GitHubSection: Component = () => {
               aria-live="polite"
             >
               <Loader2 class="h-4 w-4 animate-spin" />
-              Checking connection...
+              <T>Checking connection...</T>
             </div>
           }
         >
@@ -719,14 +768,14 @@ const GitHubSection: Component = () => {
                     fallback={
                       <div class="space-y-2" role="alert">
                         <p class="text-sm text-destructive">
-                          We couldn&apos;t check your GitHub connection.
+                          <T>We couldn&apos;t check your GitHub connection.</T>
                         </p>
                         <Button
                           onClick={() => void status.refetch()}
                           variant="outline"
                           size="sm"
                         >
-                          Try again
+                          <T>Try again</T>
                         </Button>
                       </div>
                     }
@@ -743,7 +792,11 @@ const GitHubSection: Component = () => {
                       >
                         <Loader2 class="h-4 w-4 animate-spin" />
                       </Show>
-                      {isConnecting() ? "Connecting..." : "Connect GitHub"}
+                      {isConnecting() ? (
+                        <T>Connecting...</T>
+                      ) : (
+                        <T>Connect GitHub</T>
+                      )}
                     </Button>
                   </Show>
                 }
@@ -756,11 +809,14 @@ const GitHubSection: Component = () => {
                     <Github class="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
                     <div class="min-w-0 space-y-1">
                       <p class="text-sm font-medium text-amber-400">
-                        GitHub connection expired
+                        <T>GitHub connection expired</T>
                       </p>
                       <p class="text-xs text-muted-foreground">
-                        @{status.data?.connection?.githubLogin} needs to
-                        reconnect before Ditto can access repositories.
+                        <T>
+                          @<Var>{status.data?.connection?.githubLogin}</Var>{" "}
+                          needs to reconnect before Ditto can access
+                          repositories.
+                        </T>
                       </p>
                     </div>
                   </div>
@@ -777,7 +833,11 @@ const GitHubSection: Component = () => {
                     >
                       <Loader2 class="h-4 w-4 animate-spin" />
                     </Show>
-                    {isConnecting() ? "Reconnecting..." : "Reconnect GitHub"}
+                    {isConnecting() ? (
+                      <T>Reconnecting...</T>
+                    ) : (
+                      <T>Reconnect GitHub</T>
+                    )}
                   </Button>
                 </div>
               </Show>
@@ -812,11 +872,11 @@ const GitHubSection: Component = () => {
                             class="text-[10px] px-1.5 py-0 gap-1"
                           >
                             <Check class="h-3 w-3" />
-                            Connected
+                            <T>Connected</T>
                           </Badge>
                         </div>
                         <p class="text-xs text-muted-foreground">
-                          Connected{" "}
+                          <T>Connected</T>{" "}
                           {new Date(conn()!.createdAt).toLocaleDateString()}
                         </p>
                       </div>
@@ -827,7 +887,7 @@ const GitHubSection: Component = () => {
                       onClick={handleDisconnect}
                       disabled={isDisconnecting()}
                       class="min-h-[44px] min-w-[44px] shrink-0 text-red-400 hover:bg-red-400/10 hover:text-red-300"
-                      aria-label="Disconnect GitHub"
+                      aria-label={t(msg("Disconnect GitHub"))}
                     >
                       <Show
                         when={!isDisconnecting()}
@@ -847,35 +907,42 @@ const GitHubSection: Component = () => {
                     <div class="flex items-center justify-between gap-3">
                       <div class="space-y-0.5">
                         <div class="text-sm font-medium">
-                          Use GitHub tools in chat
+                          <T>Use GitHub tools in chat</T>
                         </div>
                         <p class="text-xs text-muted-foreground">
-                          Let the main Ditto agent read code and file or update
-                          issues and pull requests directly via GitHub's
-                          official tools — no Ditto Code run required.
+                          <T>
+                            Let the main Ditto agent read code and file or
+                            update issues and pull requests directly via
+                            GitHub's official tools — no Ditto Code run
+                            required.
+                          </T>
                         </p>
                       </div>
                       <Switch
                         checked={ghTools.githubTools()}
                         onChange={(v) => ghTools.setGitHubTools(v)}
                         disabled={ghTools.isPending()}
-                        aria-label="Use GitHub tools in chat"
+                        aria-label={t(msg("Use GitHub tools in chat"))}
                       />
                     </div>
                     <Show when={ghTools.githubTools()}>
                       <div class="flex items-center justify-between gap-3 border-t pt-3">
                         <div class="space-y-0.5">
-                          <div class="text-sm font-medium">Read-only mode</div>
+                          <div class="text-sm font-medium">
+                            <T>Read-only mode</T>
+                          </div>
                           <p class="text-xs text-muted-foreground">
-                            Restrict to reading code and issues. Prevents
-                            creating or editing issues and pull requests.
+                            <T>
+                              Restrict to reading code and issues. Prevents
+                              creating or editing issues and pull requests.
+                            </T>
                           </p>
                         </div>
                         <Switch
                           checked={ghTools.githubReadOnly()}
                           onChange={(v) => ghTools.setGitHubReadOnly(v)}
                           disabled={ghTools.isPending()}
-                          aria-label="GitHub read-only mode"
+                          aria-label={t(msg("GitHub read-only mode"))}
                         />
                       </div>
                     </Show>
@@ -886,11 +953,13 @@ const GitHubSection: Component = () => {
                     <div class="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 space-y-2">
                       <div class="flex items-center gap-2 text-sm font-medium text-amber-400">
                         <Download class="h-4 w-4" />
-                        Install Ditto Code on GitHub
+                        <T>Install Ditto Code on GitHub</T>
                       </div>
                       <p class="text-xs text-muted-foreground">
-                        Install the app on your GitHub account to grant access
-                        to your private repositories and organizations.
+                        <T>
+                          Install the app on your GitHub account to grant access
+                          to your private repositories and organizations.
+                        </T>
                       </p>
                       <Button
                         as="a"
@@ -918,9 +987,11 @@ const GitHubSection: Component = () => {
                         >
                           <Github class="h-3.5 w-3.5" />
                         </Show>
-                        {isInstalling()
-                          ? "Checking installation..."
-                          : "Install on GitHub"}
+                        {isInstalling() ? (
+                          <T>Checking installation...</T>
+                        ) : (
+                          <T>Install on GitHub</T>
+                        )}
                       </Button>
                     </div>
                   </Show>
@@ -944,20 +1015,20 @@ const GitHubSection: Component = () => {
                           fallback={
                             <div class="space-y-2" role="alert">
                               <p class="text-sm text-destructive">
-                                We couldn&apos;t load your repositories.
+                                <T>We couldn&apos;t load your repositories.</T>
                               </p>
                               <Button
                                 onClick={() => void repos.refetch()}
                                 variant="outline"
                                 size="sm"
                               >
-                                Try again
+                                <T>Try again</T>
                               </Button>
                             </div>
                           }
                         >
                           <p class="text-xs text-muted-foreground/70 py-2">
-                            No repositories found.
+                            <T>No repositories found.</T>
                           </p>
                         </Show>
                       }
@@ -969,7 +1040,7 @@ const GitHubSection: Component = () => {
                           <Input
                             value={search()}
                             onInput={(e) => setSearch(e.currentTarget.value)}
-                            placeholder="Search repos..."
+                            placeholder={t(msg("Search repos..."))}
                             class="h-8 pl-8 text-xs"
                           />
                         </div>
@@ -984,10 +1055,12 @@ const GitHubSection: Component = () => {
                               }
                               class="rounded-md border border-border px-2 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-muted"
                             >
-                              Sort:{" "}
-                              {sortBy() === "updated"
-                                ? "Recently updated"
-                                : "Name"}
+                              <T>Sort:</T>{" "}
+                              {sortBy() === "updated" ? (
+                                <T>Recently updated</T>
+                              ) : (
+                                <T>Name</T>
+                              )}
                             </button>
                           </div>
                           <Show when={languages().length > 1}>
@@ -998,14 +1071,19 @@ const GitHubSection: Component = () => {
                               }
                               class="rounded-md border border-border bg-transparent px-2 py-0.5 text-[10px] text-muted-foreground"
                             >
-                              <option value="">All languages</option>
+                              <option value="">
+                                {t(msg("All languages"))}
+                              </option>
                               <For each={languages()}>
                                 {(lang) => <option value={lang}>{lang}</option>}
                               </For>
                             </select>
                           </Show>
                           <span class="text-[10px] text-muted-foreground ml-auto">
-                            {totalFiltered()} / {allRepos().length} repos
+                            <T>
+                              <Var>{totalFiltered()}</Var> /{" "}
+                              <Var>{allRepos().length}</Var> repos
+                            </T>
                           </span>
                         </div>
                       </div>
@@ -1071,29 +1149,37 @@ const GitHubSection: Component = () => {
 const SLACK_LIMIT_FIELDS = [
   {
     key: "maxTurns",
-    label: "Reasoning rounds",
-    help: "How many model⇄tool rounds one reply may take. Higher = deeper agentic reasoning, but slower.",
+    label: msg("Reasoning rounds"),
+    help: msg(
+      "How many model⇄tool rounds one reply may take. Higher = deeper agentic reasoning, but slower."
+    ),
     def: 5,
     max: 12,
   },
   {
     key: "maxToolCalls",
-    label: "Tool calls per reply",
-    help: "Total tool calls allowed across one reply. Higher = gathers/acts more in a single answer.",
+    label: msg("Tool calls per reply"),
+    help: msg(
+      "Total tool calls allowed across one reply. Higher = gathers/acts more in a single answer."
+    ),
     def: 10,
     max: 40,
   },
   {
     key: "maxHistory",
-    label: "History messages",
-    help: "How many prior thread messages are loaded as context. Higher = better continuity, more tokens.",
+    label: msg("History messages"),
+    help: msg(
+      "How many prior thread messages are loaded as context. Higher = better continuity, more tokens."
+    ),
     def: 20,
     max: 100,
   },
   {
     key: "retrievalTopN",
-    label: "Memories retrieved",
-    help: "How many memories are pulled to ground a reply. Higher = broader recall, but more noise.",
+    label: msg("Memories retrieved"),
+    help: msg(
+      "How many memories are pulled to ground a reply. Higher = broader recall, but more noise."
+    ),
     def: 6,
     max: 25,
   },
@@ -1103,6 +1189,7 @@ const SlackInstallRow: Component<{
   install: SlackInstall
   onDisconnect: () => void
 }> = (props) => {
+  const t = useT()
   const updateInstall = useUpdateSlackInstall()
   const graphs = useAccessibleKnowledgeGraphs()
   const toolCatalog = useAutomationTools()
@@ -1225,12 +1312,12 @@ const SlackInstallRow: Component<{
                 class="text-[10px] px-1.5 py-0 gap-1 flex-shrink-0"
               >
                 <Check class="h-3 w-3" />
-                Connected
+                <T>Connected</T>
               </Badge>
             </div>
             <Show when={props.install.createdAt}>
               <p class="text-xs text-muted-foreground">
-                Connected{" "}
+                <T>Connected</T>{" "}
                 {new Date(props.install.createdAt).toLocaleDateString()}
               </p>
             </Show>
@@ -1241,7 +1328,9 @@ const SlackInstallRow: Component<{
           size="sm"
           onClick={props.onDisconnect}
           class="text-red-400 hover:text-red-300 hover:bg-red-400/10 min-w-[44px] min-h-[44px]"
-          aria-label={`Disconnect ${props.install.teamName || props.install.teamId}`}
+          aria-label={t(msg("Disconnect {{name}}"), {
+            name: props.install.teamName || props.install.teamId,
+          })}
         >
           <Unlink class="h-4 w-4" />
         </Button>
@@ -1252,19 +1341,23 @@ const SlackInstallRow: Component<{
         {/* Channel memory saving */}
         <div class="flex items-center justify-between gap-3">
           <div class="space-y-0.5">
-            <div class="text-sm font-medium">Save channel memories</div>
+            <div class="text-sm font-medium">
+              <T>Save channel memories</T>
+            </div>
             <p class="text-xs text-muted-foreground">
-              Let Ditto remember channel conversations in this workspace, saved
-              to one shared workspace the whole team can search. Off by default.
-              Your DMs always save to your personal memory, regardless of this
-              setting.
+              <T>
+                Let Ditto remember channel conversations in this workspace,
+                saved to one shared workspace the whole team can search. Off by
+                default. Your DMs always save to your personal memory,
+                regardless of this setting.
+              </T>
             </p>
           </div>
           <Switch
             checked={memorySavesEnabled()}
             onChange={handleMemorySavesToggle}
             disabled={updateInstall.isPending}
-            aria-label="Save channel memories"
+            aria-label={t(msg("Save channel memories"))}
           />
         </div>
 
@@ -1275,7 +1368,7 @@ const SlackInstallRow: Component<{
               for={`slack-graph-${props.install.id}`}
               class="text-xs font-medium"
             >
-              Shared memory workspace
+              <T>Shared memory workspace</T>
             </label>
             <select
               id={`slack-graph-${props.install.id}`}
@@ -1284,7 +1377,7 @@ const SlackInstallRow: Component<{
               disabled={updateInstall.isPending}
               class="w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground disabled:opacity-50"
             >
-              <option value="">Select a workspace…</option>
+              <option value="">{t(msg("Select a workspace…"))}</option>
               {/* Keep the current value visible even if it isn't in the writable
                   list (e.g. a company graph not returned here) so opening
                   settings never silently drops the target. */}
@@ -1303,18 +1396,20 @@ const SlackInstallRow: Component<{
                 <div class="flex items-start gap-1.5 text-xs text-amber-500">
                   <AlertTriangle class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
                   <span>
-                    Pick a shared workspace so channel memories have a home —
-                    until then nothing is saved from channels.
+                    <T>
+                      Pick a shared workspace so channel memories have a home —
+                      until then nothing is saved from channels.
+                    </T>
                   </span>
                 </div>
               }
             >
               <p class="text-xs text-muted-foreground">
-                Channel memories save to{" "}
+                <T>Channel memories save to</T>{" "}
                 <span class="font-medium">
-                  {selectedGraphLabel() || "the selected workspace"}
+                  {selectedGraphLabel() || t(msg("the selected workspace"))}
                 </span>
-                , visible to anyone with access to it.
+                <T>, visible to anyone with access to it.</T>
               </p>
             </Show>
           </div>
@@ -1323,14 +1418,25 @@ const SlackInstallRow: Component<{
         {/* Tools Ditto can use + per-tool auto-run */}
         <div class="space-y-2 border-t pt-3">
           <div class="space-y-0.5">
-            <div class="text-sm font-medium">Tools Ditto can use</div>
+            <div class="text-sm font-medium">
+              <T>Tools Ditto can use</T>
+            </div>
             <p class="text-xs text-muted-foreground">
-              By default Ditto can use every tool you've connected. Uncheck{" "}
-              <span class="font-medium">Allow</span> to restrict what it can do
-              in this workspace. <span class="font-medium">Auto-run</span> lets
-              an action that changes things (send, delete, settings, run code,
-              connected-app writes) execute without asking first. Otherwise,
-              Ditto stops and asks for approval.
+              <T>
+                By default Ditto can use every tool you've connected. Uncheck
+              </T>{" "}
+              <span class="font-medium">
+                <T>Allow</T>
+              </span>{" "}
+              <T>to restrict what it can do in this workspace.</T>{" "}
+              <span class="font-medium">
+                <T>Auto-run</T>
+              </span>{" "}
+              <T>
+                lets an action that changes things (send, delete, settings, run
+                code, connected-app writes) execute without asking first.
+                Otherwise, Ditto stops and asks for approval.
+              </T>
             </p>
           </div>
           <ToolAccessMatrix
@@ -1357,15 +1463,24 @@ const SlackInstallRow: Component<{
             for={`slack-codemode-${props.install.id}`}
             class="text-sm font-medium"
           >
-            How Ditto uses tools
+            <T>How Ditto uses tools</T>
           </label>
           <p class="text-xs text-muted-foreground">
-            <span class="font-medium">Auto</span> (recommended): Ditto writes
-            and runs sandboxed code for fast computation and to combine many
-            tools in one step. <span class="font-medium">Off</span>: only
-            direct, one-at-a-time tool calls.{" "}
-            <span class="font-medium">Always</span>: prefer code even for simple
-            asks.
+            <span class="font-medium">
+              <T>Auto</T>
+            </span>{" "}
+            <T>
+              (recommended): Ditto writes and runs sandboxed code for fast
+              computation and to combine many tools in one step.
+            </T>{" "}
+            <span class="font-medium">
+              <T>Off</T>
+            </span>
+            <T>: only direct, one-at-a-time tool calls.</T>{" "}
+            <span class="font-medium">
+              <T>Always</T>
+            </span>
+            <T>: prefer code even for simple asks.</T>
           </p>
           <select
             id={`slack-codemode-${props.install.id}`}
@@ -1378,29 +1493,33 @@ const SlackInstallRow: Component<{
             disabled={updateInstall.isPending}
             class="w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground disabled:opacity-50"
           >
-            <option value="auto">Auto: code when it helps (recommended)</option>
-            <option value="off">Off: direct tool calls only</option>
-            <option value="always">Always: prefer code mode</option>
+            <option value="auto">
+              {t(msg("Auto: code when it helps (recommended)"))}
+            </option>
+            <option value="off">{t(msg("Off: direct tool calls only"))}</option>
+            <option value="always">{t(msg("Always: prefer code mode"))}</option>
           </select>
         </div>
 
         {/* Advanced — per-install turn limits */}
         <details class="border-t pt-3">
           <summary class="cursor-pointer text-sm font-medium select-none">
-            Advanced limits
+            <T>Advanced limits</T>
           </summary>
           <p class="mt-1 text-xs text-muted-foreground">
-            Tune how much work one reply may do. Leave a field at 0 to use the
-            recommended default. Higher values are clamped to a safe maximum
-            that keeps replies fast.
+            <T>
+              Tune how much work one reply may do. Leave a field at 0 to use the
+              recommended default. Higher values are clamped to a safe maximum
+              that keeps replies fast.
+            </T>
           </p>
           <div class="mt-2 space-y-2">
             <For each={SLACK_LIMIT_FIELDS}>
               {(f) => (
                 <div class="flex items-center justify-between gap-3">
                   <div class="min-w-0 space-y-0.5">
-                    <div class="text-xs font-medium">{f.label}</div>
-                    <p class="text-[11px] text-muted-foreground">{f.help}</p>
+                    <div class="text-xs font-medium">{t(f.label)}</div>
+                    <p class="text-[11px] text-muted-foreground">{t(f.help)}</p>
                   </div>
                   <input
                     type="number"
@@ -1412,7 +1531,7 @@ const SlackInstallRow: Component<{
                       handleLimitChange(f.key, e.currentTarget.value, f.max)
                     }
                     disabled={updateInstall.isPending}
-                    aria-label={f.label}
+                    aria-label={t(f.label)}
                     class="w-16 flex-shrink-0 rounded-md border border-border bg-transparent px-2 py-1 text-xs text-foreground text-right disabled:opacity-50"
                   />
                 </div>
@@ -1425,11 +1544,15 @@ const SlackInstallRow: Component<{
         <Show when={readableGraphs().length > 0}>
           <div class="space-y-2 border-t pt-3">
             <div class="space-y-0.5">
-              <div class="text-sm font-medium">Memory Ditto can read</div>
+              <div class="text-sm font-medium">
+                <T>Memory Ditto can read</T>
+              </div>
               <p class="text-xs text-muted-foreground">
-                By default Ditto reads from every shared workspace you can
-                access. Check specific workspaces to limit reads to just those.
-                Your personal DM memory is always available regardless.
+                <T>
+                  By default Ditto reads from every shared workspace you can
+                  access. Check specific workspaces to limit reads to just
+                  those. Your personal DM memory is always available regardless.
+                </T>
               </p>
             </div>
             <div class="space-y-1">
@@ -1451,24 +1574,33 @@ const SlackInstallRow: Component<{
               </For>
             </div>
             <p class="text-xs text-muted-foreground">
-              {readGraphIds().length === 0
-                ? "Reading from all accessible workspaces."
-                : `Reading from ${readGraphIds().length} selected workspace${
-                    readGraphIds().length === 1 ? "" : "s"
-                  } only.`}
+              {readGraphIds().length === 0 ? (
+                <T>Reading from all accessible workspaces.</T>
+              ) : (
+                <Plural
+                  n={readGraphIds().length}
+                  one="Reading from 1 selected workspace only."
+                  other="Reading from {n} selected workspaces only."
+                />
+              )}
             </p>
           </div>
         </Show>
 
         <p class="text-xs text-muted-foreground border-t pt-3">
-          Ditto responds{" "}
+          <T>Ditto responds</T>{" "}
           <span class="font-medium">
-            {responseMode() === "all"
-              ? "to every message"
-              : "only when mentioned"}
+            {responseMode() === "all" ? (
+              <T>to every message</T>
+            ) : (
+              <T>only when mentioned</T>
+            )}
           </span>{" "}
-          in this workspace.
-          <Show when={savingLive()}> Channel memories are being saved.</Show>
+          <T>in this workspace.</T>
+          <Show when={savingLive()}>
+            {" "}
+            <T>Channel memories are being saved.</T>
+          </Show>
         </p>
       </div>
     </div>
@@ -1493,40 +1625,52 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
         <ul class="space-y-1.5 text-xs text-muted-foreground">
           <li class="flex items-start gap-2">
             <MessageSquare class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
-            <span>DM Ditto for private, memory-backed answers.</span>
+            <span>
+              <T>DM Ditto for private, memory-backed answers.</T>
+            </span>
           </li>
           <li class="flex items-start gap-2">
             <AtSign class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
             <span>
-              Mention <span class="font-medium">@Ditto</span> in a channel, or
-              run <span class="font-medium">/ditto</span> anywhere.
+              <T>Mention</T> <span class="font-medium">@Ditto</span>{" "}
+              <T>in a channel, or run</T>{" "}
+              <span class="font-medium">/ditto</span> <T>anywhere.</T>
             </span>
           </li>
           <li class="flex items-start gap-2">
             <Lock class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
             <span>
-              Ditto only replies when you address it — it never reads channels
-              passively.
+              <T>
+                Ditto only replies when you address it — it never reads channels
+                passively.
+              </T>
             </span>
           </li>
         </ul>
       }
     >
       <div class="space-y-3 rounded-lg border bg-muted/30 p-3">
-        <div class="text-sm font-medium">Getting started in Slack</div>
+        <div class="text-sm font-medium">
+          <T>Getting started in Slack</T>
+        </div>
         <ol class="space-y-2.5 text-xs text-muted-foreground">
           <li class="flex gap-2.5">
             <span class={SLACK_STEP_BADGE_CLASS}>1</span>
             <div class="space-y-1 pt-0.5">
               <div>
-                <span class="font-medium text-foreground">DM Ditto.</span> In
-                Slack, open a direct message with the{" "}
-                <span class="font-medium">Ditto</span> app and ask a question.
+                <span class="font-medium text-foreground">
+                  <T>DM Ditto.</T>
+                </span>{" "}
+                <T>In Slack, open a direct message with the</T>{" "}
+                <span class="font-medium">Ditto</span>{" "}
+                <T>app and ask a question.</T>
               </div>
               <div>
-                The first time, Ditto replies with a one-tap link to connect
-                your account. Open it and sign in. After that your DMs use and
-                grow your personal memory, just like chatting here.
+                <T>
+                  The first time, Ditto replies with a one-tap link to connect
+                  your account. Open it and sign in. After that your DMs use and
+                  grow your personal memory, just like chatting here.
+                </T>
               </div>
             </div>
           </li>
@@ -1535,17 +1679,19 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
             <div class="space-y-1 pt-0.5">
               <div>
                 <span class="font-medium text-foreground">
-                  Add it to a channel.
+                  <T>Add it to a channel.</T>
                 </span>{" "}
-                Type <code class={SLACK_CODE_CLASS}>/invite @Ditto</code> in the
-                channel, then mention it:
+                <T>Type</T> <code class={SLACK_CODE_CLASS}>/invite @Ditto</code>{" "}
+                <T>in the channel, then mention it:</T>
               </div>
               <div>
                 <code class={SLACK_CODE_CLASS}>
-                  @Ditto what did we decide about pricing?
+                  <T>@Ditto what did we decide about pricing?</T>
                 </code>
               </div>
-              <div>Ditto answers in a thread to keep things tidy.</div>
+              <div>
+                <T>Ditto answers in a thread to keep things tidy.</T>
+              </div>
             </div>
           </li>
           <li class="flex gap-2.5">
@@ -1553,20 +1699,27 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
             <div class="space-y-1 pt-0.5">
               <div>
                 <span class="font-medium text-foreground">
-                  Or use the slash command.
+                  <T>Or use the slash command.</T>
                 </span>{" "}
-                Run <code class={SLACK_CODE_CLASS}>/ditto your question</code>{" "}
-                from any channel, even ones Ditto hasn't been added to.
+                <T>Run</T>{" "}
+                <code class={SLACK_CODE_CLASS}>
+                  <T>/ditto your question</T>
+                </code>{" "}
+                <T>from any channel, even ones Ditto hasn't been added to.</T>
               </div>
             </div>
           </li>
         </ol>
         <p class="border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
-          <span class="font-medium">DMs</span> use and save your personal
-          memory. In channels, Ditto draws on the shared and company knowledge
-          you're authorized to read, but never anyone's private notes. It can
-          save channel memories to a shared team workspace once you enable it
-          below.
+          <span class="font-medium">
+            <T>DMs</T>
+          </span>{" "}
+          <T>
+            use and save your personal memory. In channels, Ditto draws on the
+            shared and company knowledge you're authorized to read, but never
+            anyone's private notes. It can save channel memories to a shared
+            team workspace once you enable it below.
+          </T>
         </p>
       </div>
     </Show>
@@ -1585,6 +1738,7 @@ const MCP_IDENTITY_URL = `${BASE_URL}/userinfo`
 const CopyField: Component<{ label: string; value: string; hint?: string }> = (
   props
 ) => {
+  const t = useT()
   const [copied, setCopied] = createSignal(false)
   const copy = async () => {
     if (await copyTextToClipboard(props.value)) {
@@ -1607,7 +1761,7 @@ const CopyField: Component<{ label: string; value: string; hint?: string }> = (
           size="sm"
           class="h-7 flex-shrink-0 px-2"
           onClick={copy}
-          aria-label={`Copy ${props.label}`}
+          aria-label={t(msg("Copy {{label}}"), { label: props.label })}
         >
           <Show when={copied()} fallback={<Copy class="h-3.5 w-3.5" />}>
             <Check class="h-3.5 w-3.5 text-green-500" />
@@ -1628,48 +1782,66 @@ const CopyField: Component<{ label: string; value: string; hint?: string }> = (
 // save Ditto memories directly — separate from, and complementary to, the Ditto
 // bot above.
 const SlackMCPGuide: Component = () => {
+  const t = useT()
   return (
     <div class="space-y-3 rounded-lg border bg-muted/30 p-3">
       <div class="flex items-center gap-2">
         <Server class="h-4 w-4 flex-shrink-0 text-muted-foreground" />
         <div class="text-sm font-medium">
-          Use Ditto memory in Slack AI (MCP)
+          <T>Use Ditto memory in Slack AI (MCP)</T>
         </div>
       </div>
       <p class="text-xs text-muted-foreground">
-        You can also plug Ditto's memory into{" "}
-        <span class="font-medium">Slack AI</span> as an MCP server, so Slack's
-        own assistant can search and save your Ditto memories. In Slack, go to{" "}
+        <T>You can also plug Ditto's memory into</T>{" "}
+        <span class="font-medium">Slack AI</span>{" "}
+        <T>
+          as an MCP server, so Slack's own assistant can search and save your
+          Ditto memories. In Slack, go to
+        </T>{" "}
         <span class="font-medium">
-          Settings &amp; administration → Workspace/Org settings → Slack AI →
-          MCP servers
+          <T>
+            Settings &amp; administration → Workspace/Org settings → Slack AI →
+            MCP servers
+          </T>
         </span>{" "}
-        and click <span class="font-medium">Add MCP Server</span>, then enter:
+        <T>and click</T>{" "}
+        <span class="font-medium">
+          <T>Add MCP Server</T>
+        </span>
+        <T>, then enter:</T>
       </p>
       <div class="space-y-2.5">
-        <CopyField label="Name" value="Ditto" />
-        <CopyField label="URL" value={MCP_SERVER_URL} />
+        <CopyField label={t(msg("Name"))} value="Ditto" />
+        <CopyField label={t(msg("URL"))} value={MCP_SERVER_URL} />
         <div class="space-y-1">
-          <div class="text-[11px] font-medium text-foreground">Auth type</div>
+          <div class="text-[11px] font-medium text-foreground">
+            <T>Auth type</T>
+          </div>
           <code class={SLACK_CODE_CLASS}>Dynamic Client Registration</code>
         </div>
-        <CopyField label="Identity URL (optional)" value={MCP_IDENTITY_URL} />
         <CopyField
-          label="Account Identifier (optional)"
+          label={t(msg("Identity URL (optional)"))}
+          value={MCP_IDENTITY_URL}
+        />
+        <CopyField
+          label={t(msg("Account Identifier (optional)"))}
           value="$.sub"
-          hint="Keys each Slack user to their own Ditto account."
+          hint={t(msg("Keys each Slack user to their own Ditto account."))}
         />
       </div>
       <p class="border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
-        On save, Slack sends each user through a one-time Ditto sign-in to
-        authorize access. Everyone connects their own memory, and you can revoke
-        it anytime from your Ditto account settings.
+        <T>
+          On save, Slack sends each user through a one-time Ditto sign-in to
+          authorize access. Everyone connects their own memory, and you can
+          revoke it anytime from your Ditto account settings.
+        </T>
       </p>
     </div>
   )
 }
 
 const DiscordSection: Component = () => {
+  const t = useT()
   const discordEnabled = useFeature(FLAG_DISCORD)
   const status = useDiscordStatus()
   const { connect, disconnect, isConnecting } = useDiscordOAuth()
@@ -1681,10 +1853,15 @@ const DiscordSection: Component = () => {
 
   const handleDisconnect = (install: DiscordInstall) => {
     showConfirmationDialog({
-      title: "Remove Discord server",
-      content: `Remove ${install.teamName || install.teamId}? The Ditto bot will leave this server and stop responding to /ditto.`,
-      confirmLabel: "Remove",
-      cancelLabel: "Cancel",
+      title: t(msg("Remove Discord server")),
+      content: t(
+        msg(
+          "Remove {{name}}? The Ditto bot will leave this server and stop responding to /ditto."
+        ),
+        { name: install.teamName || install.teamId }
+      ),
+      confirmLabel: t(msg("Remove")),
+      cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
         track("apps", { action: "disconnect_discord", teamId: install.teamId })
         disconnect(install.id)
@@ -1704,8 +1881,9 @@ const DiscordSection: Component = () => {
         </CardHeader>
         <CardContent class="space-y-4">
           <p class="text-sm text-muted-foreground">
-            Add the Ditto bot to a Discord server, then ask it with{" "}
-            <code>/ditto</code>. It answers from your memories.
+            <T>Add the Ditto bot to a Discord server, then ask it with</T>{" "}
+            <code>/ditto</code>
+            <T>. It answers from your memories.</T>
           </p>
 
           <Show
@@ -1713,7 +1891,7 @@ const DiscordSection: Component = () => {
             fallback={
               <div class="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 class="h-4 w-4 animate-spin" />
-                Checking connection...
+                <T>Checking connection...</T>
               </div>
             }
           >
@@ -1725,14 +1903,14 @@ const DiscordSection: Component = () => {
                   fallback={
                     <div class="space-y-2" role="alert">
                       <p class="text-sm text-destructive">
-                        We couldn&apos;t check your Discord connection.
+                        <T>We couldn&apos;t check your Discord connection.</T>
                       </p>
                       <Button
                         onClick={() => void status.refetch()}
                         variant="outline"
                         size="sm"
                       >
-                        Try again
+                        <T>Try again</T>
                       </Button>
                     </div>
                   }
@@ -1749,7 +1927,11 @@ const DiscordSection: Component = () => {
                     >
                       <Loader2 class="h-4 w-4 animate-spin" />
                     </Show>
-                    {isConnecting() ? "Connecting..." : "Add to Discord"}
+                    {isConnecting() ? (
+                      <T>Connecting...</T>
+                    ) : (
+                      <T>Add to Discord</T>
+                    )}
                   </Button>
                 </Show>
               }
@@ -1770,7 +1952,9 @@ const DiscordSection: Component = () => {
                           size="sm"
                           class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
                           onClick={() => handleDisconnect(install)}
-                          aria-label={`Remove ${install.teamName || install.teamId}`}
+                          aria-label={t(msg("Remove {{name}}"), {
+                            name: install.teamName || install.teamId,
+                          })}
                         >
                           <Trash2 class="h-3.5 w-3.5" />
                         </Button>
@@ -1791,7 +1975,11 @@ const DiscordSection: Component = () => {
                   >
                     <Loader2 class="h-4 w-4 animate-spin" />
                   </Show>
-                  {isConnecting() ? "Connecting..." : "Add another server"}
+                  {isConnecting() ? (
+                    <T>Connecting...</T>
+                  ) : (
+                    <T>Add another server</T>
+                  )}
                 </Button>
               </div>
             </Show>
@@ -1803,6 +1991,7 @@ const DiscordSection: Component = () => {
 }
 
 const SlackSection: Component = () => {
+  const t = useT()
   const slackEnabled = useFeature(FLAG_SLACK)
   const status = useSlackStatus()
   const { connect, disconnect, isConnecting } = useSlackOAuth()
@@ -1814,10 +2003,15 @@ const SlackSection: Component = () => {
 
   const handleDisconnect = (install: SlackInstall) => {
     showConfirmationDialog({
-      title: "Remove Slack workspace",
-      content: `Remove ${install.teamName || install.teamId}? Ditto will stop responding in this workspace until you reconnect.`,
-      confirmLabel: "Remove",
-      cancelLabel: "Cancel",
+      title: t(msg("Remove Slack workspace")),
+      content: t(
+        msg(
+          "Remove {{name}}? Ditto will stop responding in this workspace until you reconnect."
+        ),
+        { name: install.teamName || install.teamId }
+      ),
+      confirmLabel: t(msg("Remove")),
+      cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
         track("apps", { action: "disconnect_slack", teamId: install.teamId })
         disconnect(install.id)
@@ -1837,8 +2031,10 @@ const SlackSection: Component = () => {
         </CardHeader>
         <CardContent class="space-y-4">
           <p class="text-sm text-muted-foreground">
-            Connect Slack to chat with Ditto and save memories from your
-            workspaces.
+            <T>
+              Connect Slack to chat with Ditto and save memories from your
+              workspaces.
+            </T>
           </p>
 
           <Show
@@ -1846,7 +2042,7 @@ const SlackSection: Component = () => {
             fallback={
               <div class="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 class="h-4 w-4 animate-spin" />
-                Checking connection...
+                <T>Checking connection...</T>
               </div>
             }
           >
@@ -1858,14 +2054,14 @@ const SlackSection: Component = () => {
                   fallback={
                     <div class="space-y-2" role="alert">
                       <p class="text-sm text-destructive">
-                        We couldn&apos;t check your Slack connection.
+                        <T>We couldn&apos;t check your Slack connection.</T>
                       </p>
                       <Button
                         onClick={() => void status.refetch()}
                         variant="outline"
                         size="sm"
                       >
-                        Try again
+                        <T>Try again</T>
                       </Button>
                     </div>
                   }
@@ -1883,7 +2079,11 @@ const SlackSection: Component = () => {
                       >
                         <Loader2 class="h-4 w-4 animate-spin" />
                       </Show>
-                      {isConnecting() ? "Connecting..." : "Connect Slack"}
+                      {isConnecting() ? (
+                        <T>Connecting...</T>
+                      ) : (
+                        <T>Connect Slack</T>
+                      )}
                     </Button>
                     <SlackSetupGuide connected={false} />
                   </div>
@@ -1913,7 +2113,7 @@ const SlackSection: Component = () => {
                   >
                     <Loader2 class="h-4 w-4 animate-spin" />
                   </Show>
-                  {isConnecting() ? "Connecting..." : "Add workspace"}
+                  {isConnecting() ? <T>Connecting...</T> : <T>Add workspace</T>}
                 </Button>
               </div>
             </Show>
