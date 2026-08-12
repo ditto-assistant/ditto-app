@@ -254,6 +254,7 @@ describe("NewAgentModal", () => {
       "app_a_owner",
       "job-1"
     )
+    // Dispatch never navigates now: the run is tracked from the conversation.
     expect(mockAgentTaskScope.request).not.toHaveBeenCalled()
     expect(close).not.toHaveBeenCalled()
   })
@@ -277,11 +278,6 @@ describe("NewAgentModal", () => {
       "",
       "job-main-1"
     )
-    expect(mockAgentTaskScope.request).toHaveBeenCalledWith({
-      jobId: "job-main-1",
-      userId: "user-123",
-      kgID: "",
-    })
   })
 
   it("keeps the captured company scope through dispatch", async () => {
@@ -313,11 +309,6 @@ describe("NewAgentModal", () => {
       "app_acme_company-owner",
       "job-company-1"
     )
-    expect(mockAgentTaskScope.request).toHaveBeenCalledWith({
-      jobId: "job-company-1",
-      userId: "user-123",
-      kgID: "app_acme_company-owner",
-    })
   })
 
   it("blocks workflow planning in a read-only workspace", () => {

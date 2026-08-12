@@ -63,11 +63,21 @@ describe("V2 shell destination registry", () => {
     expect(v2DestinationForSurface("settings")).toBe("friends")
   })
 
-  it("falls back to Chats when Settings has no primary return destination", () => {
-    setMainSurface("agent-tasks")
-    requestSettings()
-    expect(v2DestinationForSurface("settings")).toBe("chats")
-    expect(v2DestinationForSurface("agent-tasks")).toBeNull()
+  it("maps every remaining surface to a dock destination", () => {
+    // `agent-tasks` was the only surface with no destination, and it is gone
+    // with its screen — so the null branch is now unreachable by construction.
+    for (const surface of [
+      "new-chat",
+      "chat",
+      "settings",
+      "friends",
+      "files",
+      "search",
+      "memories",
+    ] as const) {
+      if (surface === "settings") continue
+      expect(v2DestinationForSurface(surface), surface).not.toBeNull()
+    }
   })
 
   it("keeps the canonical dock present throughout every main surface", () => {
@@ -75,7 +85,6 @@ describe("V2 shell destination registry", () => {
     expect(shouldShowV2Dock("files")).toBe(true)
     expect(shouldShowV2Dock("chat")).toBe(true)
     expect(shouldShowV2Dock("settings")).toBe(true)
-    expect(shouldShowV2Dock("agent-tasks")).toBe(true)
   })
 
   it("reserves the master sidebar for real master-detail surfaces", () => {
@@ -107,7 +116,6 @@ describe("V2 shell destination registry", () => {
       "files",
       "search",
       "memories",
-      "agent-tasks",
     ] as const) {
       expect(shouldShowV2Composer(surface)).toBe(true)
     }

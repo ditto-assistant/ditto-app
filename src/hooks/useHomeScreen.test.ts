@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from "vitest"
 import {
   mainSurface,
   normalizeSettingsSurfaceTab,
-  requestAgentTasks,
   requestedFilesWorkspaceId,
   requestFiles,
   requestFriends,
@@ -133,11 +132,6 @@ describe("useHomeScreen files navigation", () => {
     requestFiles()
     returnFromFiles()
     expect(mainSurface()).toBe("memories")
-
-    requestAgentTasks()
-    requestFiles()
-    returnFromFiles()
-    expect(mainSurface()).toBe("agent-tasks")
 
     requestSettings()
     requestFiles()

@@ -125,14 +125,6 @@ export function tasksCard(tasks: TaskView[]): GenUICardValue | null {
       live.length === 1
         ? [
             {
-              id: "open",
-              label: "Open tasks",
-              kind: "invoke",
-              action: "openTasks",
-              args: {},
-              style: "secondary",
-            },
-            {
               id: "stop",
               label: "Stop it",
               kind: "invoke",
@@ -141,16 +133,7 @@ export function tasksCard(tasks: TaskView[]): GenUICardValue | null {
               style: "destructive",
             },
           ]
-        : [
-            {
-              id: "open",
-              label: "Open tasks",
-              kind: "invoke",
-              action: "openTasks",
-              args: {},
-              style: "secondary",
-            },
-          ],
+        : [],
   })
 }
 
@@ -211,25 +194,8 @@ export function attentionCard(tasks: TaskView[]): GenUICardValue | null {
               args: { jobId: first.id },
               style: "primary",
             },
-            {
-              id: "open",
-              label: "Review it",
-              kind: "invoke",
-              action: "openTask",
-              args: { jobId: first.id },
-              style: "secondary",
-            },
           ]
-        : [
-            {
-              id: "open",
-              label: "Open tasks",
-              kind: "invoke",
-              action: "openTasks",
-              args: {},
-              style: "secondary",
-            },
-          ],
+        : [],
   })
 }
 
@@ -299,15 +265,6 @@ export function usageCard(tasks: TaskView[]): GenUICardValue | null {
         ],
       },
     ],
-    actions: [
-      {
-        id: "open",
-        label: "Open tasks",
-        kind: "invoke",
-        action: "openTasks",
-        args: {},
-        style: "secondary",
-      },
-    ],
+    actions: [],
   })
 }

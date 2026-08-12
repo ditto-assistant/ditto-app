@@ -10,7 +10,6 @@ import {
 function makeHost() {
   const host: ActionHost = {
     openSurface: vi.fn(),
-    openTask: vi.fn(),
     approveTask: vi.fn(),
     cancelTask: vi.fn(),
     openFile: vi.fn(),
@@ -20,11 +19,9 @@ function makeHost() {
 
 /** A valid argument set for each action, so the table stays exhaustive. */
 const ARGS: Record<string, Record<string, string>> = {
-  openTask: { jobId: "j1" },
   approveTask: { jobId: "j1" },
   cancelTask: { jobId: "j1" },
   openFile: { fileId: "f1" },
-  openTasks: {},
   openFiles: {},
   openSettings: {},
 }
@@ -56,30 +53,39 @@ describe("action registry", () => {
   it("refuses an action that is not in the registry", async () => {
     const host = makeHost()
     // The blast radius is exactly this file; nothing else is invokable.
-    for (const key of ["deleteAccount", "revokeKey", "eval", "__proto__"]) {
+    // `openTask`/`openTasks` are here too: they were removed with the Tasks
+    // screen, and an action that navigates nowhere must not linger.
+    for (const key of [
+      "deleteAccount",
+      "revokeKey",
+      "eval",
+      "__proto__",
+      "openTask",
+      "openTasks",
+    ]) {
       expect((await runAction(host, key, {})).status).toBe("unknown-action")
     }
-    expect(host.openTask).not.toHaveBeenCalled()
+    expect(host.approveTask).not.toHaveBeenCalled()
   })
 
   it("refuses to run without the arguments it declares", async () => {
     const host = makeHost()
-    const outcome = await runAction(host, "openTask", {})
+    const outcome = await runAction(host, "approveTask", {})
     expect(outcome).toEqual({ status: "missing-args", missing: ["jobId"] })
     // Crucially it did NOT call the handler with an empty id.
-    expect(host.openTask).not.toHaveBeenCalled()
+    expect(host.approveTask).not.toHaveBeenCalled()
   })
 
   it("passes only declared arguments to the handler", async () => {
     const host = makeHost()
-    await runAction(host, "openTask", {
+    await runAction(host, "approveTask", {
       jobId: "j1",
       // A card cannot smuggle extra parameters into a handler.
       force: "true",
       scope: "all",
     } as never)
-    expect(host.openTask).toHaveBeenCalledWith("j1")
-    expect(host.openTask).toHaveBeenCalledOnce()
+    expect(host.approveTask).toHaveBeenCalledWith("j1")
+    expect(host.approveTask).toHaveBeenCalledOnce()
   })
 })
 

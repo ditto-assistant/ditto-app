@@ -41,7 +41,7 @@ describe("useArtifactViewer", () => {
   })
 
   it("reveals the Files pane when opening an artifact on widescreen", () => {
-    setRightPaneTab("agent-tasks")
+    setRightSidebarOpen(false)
     const { result } = renderHook(() => useArtifactViewer())
 
     result.viewArtifact("artifact-1", "agent-1")
@@ -53,7 +53,6 @@ describe("useArtifactViewer", () => {
 
   it("opens the artifact modal with the requested path on smaller screens", () => {
     widescreen = false
-    setRightPaneTab("agent-tasks")
     const { result } = renderHook(() => useArtifactViewer())
 
     result.viewArtifact("nested/artifact-2", "agent-2")
@@ -65,6 +64,7 @@ describe("useArtifactViewer", () => {
       "artifact:nested/artifact-2"
     )
     expect(openModal).toHaveBeenCalledTimes(1)
-    expect(rightPaneTab()).toBe("agent-tasks")
+    // Files is the only right-pane tab now that Tasks is gone.
+    expect(rightPaneTab()).toBe("files")
   })
 })

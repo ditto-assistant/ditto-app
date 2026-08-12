@@ -13,7 +13,6 @@ import {
 } from "@/components/v2/v2CardSurfaceState"
 
 const surfaceNames = {
-  "agent-tasks": "Tasks",
   chat: "Chat",
   files: "Files",
   friends: "Friends",
@@ -44,7 +43,9 @@ export default function V2ActivityIsland() {
         kicker: "Background work",
         title: `${count} ${count === 1 ? "task" : "tasks"} running`,
         detail: "Ditto is continuing the work without displacing this screen.",
-        action: "Open tasks",
+        // There is no tasks screen to open any more — ask in the conversation
+        // and Ditto answers with a live card built from the same jobs.
+        action: "Ask about it",
         live: "Live",
       }
     }
@@ -62,7 +63,7 @@ export default function V2ActivityIsland() {
 
   const runAction = (): void => {
     if (runningJobCount() > 0) {
-      surfaces.openAgentTasks()
+      surfaces.openMainAgent()
     } else if (mainSurface() === "new-chat") {
       surfaces.openMainAgent()
     }

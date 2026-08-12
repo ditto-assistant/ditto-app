@@ -4,7 +4,6 @@ import {
   type MainSurface,
   memoriesTab,
   type MemoriesTab,
-  requestAgentTasks,
   requestFiles,
   type RequestFilesOptions,
   requestFriends,
@@ -61,7 +60,6 @@ export interface SurfaceCoordinator {
   openSearch: (options?: OpenSearchOptions) => void
   openSettings: (tab?: SettingsSurfaceTab) => void
   openMemories: (tab?: MemoriesTab) => void
-  openAgentTasks: () => void
   applyView: (view: ParsedView) => void
 }
 
@@ -126,10 +124,6 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestMemories()
   }
 
-  const openAgentTasks = (): void => {
-    requestAgentTasks()
-  }
-
   const openPrimary = (destination: PrimarySurfaceDestination): void => {
     switch (destination) {
       case "chats":
@@ -172,9 +166,6 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "memories":
         openMemories(view.memoriesTab ?? undefined)
         break
-      case "agent-tasks":
-        openAgentTasks()
-        break
     }
   }
 
@@ -201,7 +192,6 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openSearch,
     openSettings,
     openMemories,
-    openAgentTasks,
     applyView,
   }
 }

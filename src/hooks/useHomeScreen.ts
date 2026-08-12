@@ -7,7 +7,6 @@ export type MainSurface =
   | "files"
   | "search"
   | "settings"
-  | "agent-tasks"
   | "memories"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 type FilesReturnSurface = Exclude<MainSurface, "files">
@@ -49,7 +48,6 @@ const requestSettings = () => {
 }
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
-const requestAgentTasks = () => setMainSurface("agent-tasks")
 // Workflows (formerly Automations + Recipes) lives as a Settings tab; opening it
 // selects that tab.
 const requestAutomations = () => {
@@ -257,7 +255,6 @@ export {
   memoriesTab,
   normalizeMemoriesTab,
   requestedFilesWorkspaceId,
-  requestAgentTasks,
   requestAutomations,
   requestFiles,
   requestFriends,

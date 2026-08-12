@@ -14,7 +14,8 @@ const [rightSidebarOpen, setRightSidebarOpen] = createSignal(false)
 const [rightSidebarFullscreen, setRightSidebarFullscreen] = createSignal(false)
 const [requestedEditWithDitto, setRequestedEditWithDitto] = createSignal(false)
 
-export type RightPaneTab = "files" | "agent-tasks"
+// The tasks screen was removed; Files is the only right-pane tab.
+export type RightPaneTab = "files"
 const [rightPaneTab, setRightPaneTab] = createSignal<RightPaneTab>("files")
 
 export const selectedArtifactViewerId = () => requestedArtifact().id

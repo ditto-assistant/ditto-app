@@ -27,7 +27,6 @@ import {
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
@@ -80,10 +79,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import ChatMessage from "./chat-message/ChatMessage"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
-import {
-  AgentTasksSkeleton,
-  MemoriesSkeleton,
-} from "./skeletons/SurfaceSkeletons"
+import { MemoriesSkeleton } from "./skeletons/SurfaceSkeletons"
 import V2FriendsSurface from "@/components/v2/V2FriendsSurface"
 import V2FilesSurface from "@/components/v2/V2FilesSurface"
 import V2AccountSurface from "@/components/v2/V2AccountSurface"
@@ -571,7 +567,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showFriends = createMemo(() => mainSurface() === "friends")
   const showSearch = createMemo(() => mainSurface() === "search")
   const showSettings = createMemo(() => mainSurface() === "settings")
-  const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
   createEffect(
     on(
@@ -701,12 +696,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 stands between SettingsSurface and the app-wide AppSkeleton. */}
             <Suspense fallback={<SettingsSkeleton />}>
               <V2AccountSurface settingsSurface={<SettingsSurface />} />
-            </Suspense>
-          </Match>
-
-          <Match when={showAgentTasks()}>
-            <Suspense fallback={<AgentTasksSkeleton />}>
-              <AgentTasksSurface />
             </Suspense>
           </Match>
 

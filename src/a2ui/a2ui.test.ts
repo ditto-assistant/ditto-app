@@ -293,10 +293,10 @@ describe("demo scenes validate against the catalog", () => {
     // no way to tell which half. `x-reach` states it per component and this
     // test keeps the claim true in BOTH directions: wire a component up and
     // the annotation must change; drop one and it must change back.
-    const bridges = [
-      readFileSync(resolvePath(__dirname, "bridge/genUIBridge.ts"), "utf8"),
-      readFileSync(resolvePath(__dirname, "bridge/agentJobToA2UI.ts"), "utf8"),
-    ].join("\n")
+    const bridges = readFileSync(
+      resolvePath(__dirname, "bridge/genUIBridge.ts"),
+      "utf8"
+    )
     const emittable = new Set(
       [...bridges.matchAll(/component:\s*"([A-Za-z]+)"/g)].map((m) => m[1])
     )
@@ -320,10 +320,10 @@ describe("demo scenes validate against the catalog", () => {
     const used = new Set(
       [...demoSource.matchAll(/component:\s*"([A-Za-z]+)"/g)].map((m) => m[1])
     )
-    const bridges = [
-      readFileSync(resolvePath(__dirname, "bridge/genUIBridge.ts"), "utf8"),
-      readFileSync(resolvePath(__dirname, "bridge/agentJobToA2UI.ts"), "utf8"),
-    ].join("\n")
+    const bridges = readFileSync(
+      resolvePath(__dirname, "bridge/genUIBridge.ts"),
+      "utf8"
+    )
     const emittable = new Set(
       [...bridges.matchAll(/component:\s*"([A-Za-z]+)"/g)].map((m) => m[1])
     )

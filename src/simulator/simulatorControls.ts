@@ -208,7 +208,7 @@ export function installSimulatorControls(
     clearEndpointOverrides: () => clearSimulatorOverrides(),
     listEndpointOverrides: () => listSimulatorOverrides(),
     openAgentTasks: () => {
-      setRightPaneTab("agent-tasks")
+      setRightPaneTab("files")
       setRightSidebarOpen(true)
     },
     refetchAgentTasks: async () => {

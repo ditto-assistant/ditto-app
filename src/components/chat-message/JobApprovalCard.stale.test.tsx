@@ -165,16 +165,12 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
       ))
     )
 
-    const action = screen.getByRole("button", {
-      name: "Track task docx-1 in Tasks",
-    })
-    expect(action.className).toContain("min-h-11")
-    await fireEvent.click(action)
-    expect(mocks.requestTask).toHaveBeenCalledWith({
-      jobId: "docx-1",
-      userId: "u1",
-      kgID: "app_feedback_owner",
-    })
+    // The Tasks screen is gone, so an applied job no longer offers a
+    // "track it there" button — it tells you how to track it from here.
+    expect(
+      screen.queryByRole("button", { name: /Track task/ })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText(/ask .what.s running/i)).toBeTruthy()
   })
 
   it("preserves DOCX edit source fields from the durable tool result", () => {

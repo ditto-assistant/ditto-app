@@ -115,8 +115,10 @@ export function parsePathToView(pathname: string): ParsedView {
         memoriesTab: normalizeMemoriesTab(sub),
       }
     case "agents":
+      // The Tasks screen was removed; runs are surfaced as cards in the
+      // conversation, so /agents lands there rather than on a blank surface.
       return {
-        surface: "agent-tasks",
+        surface: "new-chat",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -180,8 +182,6 @@ export function buildViewPath(args: {
         default:
           return "/files/graph"
       }
-    case "agent-tasks":
-      return "/agents"
     case "new-chat":
     default:
       return "/"

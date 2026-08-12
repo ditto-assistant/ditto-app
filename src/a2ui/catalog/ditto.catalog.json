@@ -63,7 +63,7 @@
     "Icon": {
       "type": "object",
       "description": "A glyph from the Ditto icon set. Icons are monochrome and inherit the surrounding text colour.",
-      "x-reach": "product",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1333,7 +1333,7 @@
     "Callout": {
       "type": "object",
       "description": "An inline notice. Full border, no coloured side stripe. `destructive` is reserved for genuine errors and destructive confirmation.",
-      "x-reach": "product",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1528,7 +1528,7 @@
     "Accordion": {
       "type": "object",
       "description": "Progressive disclosure. DESIGN.md requires technical detail (harness steps, agent traces, raw output) to stay collapsed behind ONE disclosure by default \u2014 this is that control. Do not use it to hide information the user needs to make the current decision.",
-      "x-reach": "product",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
@@ -1689,7 +1689,7 @@
     "Badge": {
       "type": "object",
       "description": "A small count or classification label. For a live activity/progress state use StatusChip instead, which pairs an icon with the label so state never depends on colour.",
-      "x-reach": "product",
+      "x-reach": "library",
       "allOf": [
         {
           "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"

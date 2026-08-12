@@ -18,7 +18,6 @@ import {
   useAgentJobScope,
 } from "@/hooks/useAgentJobs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
-import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useFeature } from "@/hooks/useFeatures"
@@ -267,17 +266,6 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     } finally {
       invalidateAgentJobScope(uid, kgID, props.proposal.jobId)
     }
-  }
-
-  const openExactTask = () => {
-    const uid = user()?.uid
-    const kgID = proposalKgID()
-    if (!uid || !scopeReady() || kgID === undefined) return
-    requestAgentTask({
-      jobId: props.proposal.jobId,
-      userId: uid,
-      kgID,
-    })
   }
 
   const onCancel = async () => {
@@ -534,22 +522,12 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
           </span>
         </Show>
         <Show when={local() === "applied"}>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={openExactTask}
-            disabled={!scopeReady()}
-            title={
-              !scopeReady()
-                ? "Open this task's workspace to track it"
-                : undefined
-            }
-            class="min-h-11 gap-1.5 border-green-600/30 text-green-700 dark:text-green-400"
-            aria-label={`Track task ${props.proposal.jobId} in Tasks`}
-          >
+          {/* There is no Tasks screen to send anyone to. The run is tracked by
+              asking in this conversation, which answers with a live card. */}
+          <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
             <Check size={14} />
-            Track progress in Tasks
-          </Button>
+            Running — ask “what’s running?” to track it
+          </span>
         </Show>
         <Show when={local() === "cancelled"}>
           <span class="flex items-center gap-1.5 text-sm text-muted-foreground">

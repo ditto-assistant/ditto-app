@@ -19,7 +19,6 @@ import {
   writableActiveGraphTarget,
 } from "@/hooks/useActiveGraph"
 import { invalidateAgentJobScope } from "@/hooks/useAgentJobs"
-import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -166,12 +165,9 @@ export function SingleAgentTab(props: {
         return
       }
       toast.success(`Task dispatched to ${target.label}`)
+      // Nothing to navigate to: the run is tracked from the conversation,
+      // which answers "what's running?" with a live card.
       props.close()
-      requestAgentTask({
-        jobId: job.id,
-        userId: props.userId!,
-        kgID: target.kgID,
-      })
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Failed to start agent task"

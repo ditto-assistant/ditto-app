@@ -121,11 +121,7 @@ import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
-import {
-  requestAgentTasks,
-  requestSettings,
-  setSettingsSurfaceTab,
-} from "@/hooks/useHomeScreen"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -5473,7 +5469,11 @@ export default function SendMessage(props: SendMessageProps) {
                               <span>Files</span>
                             </DropdownMenuItem>
                             <DropdownMenuItem
-                              onClick={requestAgentTasks}
+                              // Opens the real "new task" modal. It used to
+                              // open the Tasks screen, which no longer exists.
+                              onClick={() =>
+                                modal.createOpenHandler(ModalId.newAgent)()
+                              }
                               onPointerDown={vibrateLight}
                               class="v2-composer-menu-item"
                             >

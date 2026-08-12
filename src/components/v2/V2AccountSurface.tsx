@@ -411,8 +411,6 @@ function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
         return "Files"
       case "search":
         return "Search"
-      case "agent-tasks":
-        return "Tasks"
       default:
         return "Chats"
     }

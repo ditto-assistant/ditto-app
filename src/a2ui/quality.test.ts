@@ -15,7 +15,6 @@
  */
 
 import { describe, expect, it } from "vitest"
-import { agentJobToA2UI } from "./bridge/agentJobToA2UI"
 import { jobDetailCard, type JobDetailView } from "./providers/jobDetail"
 import {
   attentionCard,
@@ -316,58 +315,6 @@ const CORPUS: { name: string; tree: Tree }[] = [
         { id: "b", title: "Two", status: "awaiting_approval", age: "2m ago" },
       ] as TaskView[])!
     ),
-  },
-  {
-    name: "agent job · running",
-    tree: agentJobToA2UI({
-      job: {
-        id: "j1",
-        status: "running",
-        title: "Add retry states",
-        prompt: "Add retry states",
-        pipelineLabel: "Ditto Code",
-        awaitingApproval: false,
-        paused: false,
-        attempt: 1,
-        maxAttempts: 3,
-        modelCalls: 3,
-        inputTokens: 10,
-        outputTokens: 5,
-        totalTokens: 15,
-        estimatedCostMillicents: 20,
-        runtimeSeconds: 12,
-      },
-      artifacts: [{ fileId: "f_1", label: "notes.md" }],
-      events: [{ id: "e1", label: "Cloned repo", status: "complete" }],
-      capabilities: { canMutate: true, canControlRun: true },
-    }),
-  },
-  {
-    name: "agent job · failed",
-    tree: agentJobToA2UI({
-      job: {
-        id: "j2",
-        status: "failed",
-        title: "Migrate webhook",
-        prompt: "Migrate webhook",
-        pipelineLabel: "Ditto Code",
-        awaitingApproval: false,
-        paused: false,
-        attempt: 2,
-        maxAttempts: 3,
-        errorMessage: "Runner stopped",
-        errorCode: "Runner stopped",
-        modelCalls: 0,
-        inputTokens: 0,
-        outputTokens: 0,
-        totalTokens: 0,
-        estimatedCostMillicents: 0,
-        runtimeSeconds: 0,
-      },
-      artifacts: [],
-      events: [],
-      capabilities: { canMutate: true, canControlRun: true },
-    }),
   },
 ]
 

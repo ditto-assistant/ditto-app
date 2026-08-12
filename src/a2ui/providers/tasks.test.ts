@@ -88,13 +88,13 @@ describe("attentionCard", () => {
     })
 
     // With several waiting, a single "Approve" button would be a lie about
-    // what it does — so it is not offered at all.
+    // what it does — so no action is offered. The card still lists them all.
     const many = attentionCard([
       task({ id: "a", status: "awaiting_approval" }),
       task({ id: "b", status: "awaiting_approval" }),
     ])!
-    expect(many.actions.find((a) => a.id === "approve")).toBeUndefined()
-    expect(many.actions[0]).toMatchObject({ action: "openTasks" })
+    expect(many.actions).toEqual([])
+    expect(many.sections[0].items).toHaveLength(2)
   })
 
   it("falls back to failures when nothing awaits approval", () => {
