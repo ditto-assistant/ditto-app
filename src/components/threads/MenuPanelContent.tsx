@@ -44,7 +44,6 @@ import {
 import { msg, T, useT } from "@/i18n"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
-import { msg, useT } from "@/i18n"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"

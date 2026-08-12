@@ -11526,9 +11526,5117 @@
       "hash": "b95db7d428c84e7d",
       "source": "We've sent a password reset link to {0}. Check your inbox and follow the instructions to reset your password."
     },
-    "Customize app shortcuts in Settings → Keyboard. Enter key behavior lives in Settings → Interface.": {
-      "hash": "e0672fcffa09b863",
-      "source": "Customize app shortcuts in Settings → Keyboard. Enter key behavior lives in Settings → Interface."
+    "— needs setup": {
+      "hash": "89dd6ba4f6d9403a",
+      "source": "— needs setup"
+    },
+    "— set an App link under Listing & links —": {
+      "hash": "7851c3d6277a4262",
+      "source": "— set an App link under Listing & links —"
+    },
+    ", its API keys, store listing, and tester invites. It cannot be undone.": {
+      "hash": "ae2e47df177cda3c",
+      "source": ", its API keys, store listing, and tester invites. It cannot be undone."
+    },
+    ", network, files, or": {
+      "hash": "f4c98fb37a272adb",
+      "source": ", network, files, or"
+    },
+    ", no per-tool schema bloat, and results composed locally instead of streamed back through the model each step.": {
+      "hash": "fcd3e83ba705fca9",
+      "source": ", no per-tool schema bloat, and results composed locally instead of streamed back through the model each step."
+    },
+    ", the model is handed the full schema of": {
+      "hash": "0b6ec6f4c101c589",
+      "source": ", the model is handed the full schema of"
+    },
+    ", then enter:": {
+      "hash": "974643208df876e5",
+      "source": ", then enter:"
+    },
+    ", then:": {
+      "hash": "1e418b2e58442c47",
+      "source": ", then:"
+    },
+    ", visible to anyone with access to it.": {
+      "hash": "cf1d28bc0eecb063",
+      "source": ", visible to anyone with access to it."
+    },
+    ", with no": {
+      "hash": "8a33e63670007712",
+      "source": ", with no"
+    },
+    "; Ditto also switches to it automatically once you connect more than 40 tools.": {
+      "hash": "853df638ecd11f3f",
+      "source": "; Ditto also switches to it automatically once you connect more than 40 tools."
+    },
+    ": only direct, one-at-a-time tool calls.": {
+      "hash": "18a6f6da6d4750b3",
+      "source": ": only direct, one-at-a-time tool calls."
+    },
+    ": prefer code even for simple asks.": {
+      "hash": "b7300f1d23f3123c",
+      "source": ": prefer code even for simple asks."
+    },
+    ". Check your inbox and follow the instructions to reset your password.": {
+      "hash": "2d8d905f3e5137b2",
+      "source": ". Check your inbox and follow the instructions to reset your password."
+    },
+    ". It answers from your memories.": {
+      "hash": "02a600a5a2730fbc",
+      "source": ". It answers from your memories."
+    },
+    ". Tools are the only I/O.": {
+      "hash": "84b47ad80412be28",
+      "source": ". Tools are the only I/O."
+    },
+    "…(truncated)": {
+      "hash": "1de9c2728f37e8cc",
+      "source": "…(truncated)"
+    },
+    "'s access to your memories immediately.": {
+      "hash": "1e9c5ef2e5ec0ba7",
+      "source": "'s access to your memories immediately."
+    },
+    "({0} matched)": {
+      "hash": "226a6cfa0b142f8f",
+      "source": "({0} matched)"
+    },
+    "({0} team companies)": {
+      "hash": "b3830feb438c12af",
+      "source": "({0} team companies)"
+    },
+    "({0} terms)": {
+      "hash": "d4294f7d2605775d",
+      "source": "({0} terms)"
+    },
+    "(coming soon)": {
+      "hash": "871fc45daf09f1a2",
+      "source": "(coming soon)"
+    },
+    "(defaults 180s / 64; set per automation).": {
+      "hash": "df51867003a66835",
+      "source": "(defaults 180s / 64; set per automation)."
+    },
+    "(expired)": {
+      "hash": "5cafb125299e2c90",
+      "source": "(expired)"
+    },
+    "(free)": {
+      "hash": "50d83b6895fbca57",
+      "source": "(free)"
+    },
+    "(joins as {0})": {
+      "hash": "6eeb9a713ff5a10d",
+      "source": "(joins as {0})"
+    },
+    "(on select)": {
+      "hash": "117e3adc6d313aa1",
+      "source": "(on select)"
+    },
+    "(optional, shown in history)": {
+      "hash": "36bb1207276d1881",
+      "source": "(optional, shown in history)"
+    },
+    "(parsed from JSON). Pass one object of arguments, e.g.": {
+      "hash": "d769c8a08db2d61f",
+      "source": "(parsed from JSON). Pass one object of arguments, e.g."
+    },
+    "(recommended): Ditto writes and runs sandboxed code for fast computation and to combine many tools in one step.": {
+      "hash": "bac665fa5be8e945",
+      "source": "(recommended): Ditto writes and runs sandboxed code for fast computation and to combine many tools in one step."
+    },
+    "(revoked)": {
+      "hash": "5b52e695bed553df",
+      "source": "(revoked)"
+    },
+    "(use": {
+      "hash": "f94698d1bad0f9d0",
+      "source": "(use"
+    },
+    ") so you can audit exactly what landed. Re-importing the same export is safe: each memory carries a stable vendor id and duplicates are skipped, not duplicated.": {
+      "hash": "a161d04022b0ddff",
+      "source": ") so you can audit exactly what landed. Re-importing the same export is safe: each memory carries a stable vendor id and duplicates are skipped, not duplicated."
+    },
+    "); a tool that fails returns a value with an": {
+      "hash": "98f9046c60b1d531",
+      "source": "); a tool that fails returns a value with an"
+    },
+    "{{cost}} covered by Ditto": {
+      "hash": "bffce0d5bd222d69",
+      "source": "{{cost}} covered by Ditto"
+    },
+    "{{count}} actions": {
+      "hash": "6b2fcb9abd359432",
+      "source": "{{count}} actions"
+    },
+    "{{count}} artifacts in this agent": {
+      "hash": "1236c4bd3564d81b",
+      "source": "{{count}} artifacts in this agent"
+    },
+    "{{count}} emails": {
+      "hash": "1d3c4a4d6f9cd5bb",
+      "source": "{{count}} emails"
+    },
+    "{{count}} events": {
+      "hash": "c21d68d26a7aad57",
+      "source": "{{count}} events"
+    },
+    "{{count}} memories": {
+      "hash": "16a388a9fafb17fb",
+      "source": "{{count}} memories"
+    },
+    "{0} auto-run": {
+      "hash": "0d93a8ab81082b0f",
+      "source": "{0} auto-run"
+    },
+    "{0} for the Ditto team": {
+      "hash": "8e9f448aa0d0b66b",
+      "source": "{0} for the Ditto team"
+    },
+    "{0} imported · {1} already present · {2} errors · started {3}": {
+      "hash": "3c28f2b3df65d0b5",
+      "source": "{0} imported · {1} already present · {2} errors · started {3}"
+    },
+    "{0} in · {1} out": {
+      "hash": "f48051a036028e6c",
+      "source": "{0} in · {1} out"
+    },
+    "{0} ingesting": {
+      "hash": "7db0234983e12292",
+      "source": "{0} ingesting"
+    },
+    "{0} is a personal company for just you. Upgrade it to a team company to invite members, allow email domains, and share invite links. Your handle, workspace, and memories stay exactly as they are.": {
+      "hash": "feea73003aaaac67",
+      "source": "{0} is a personal company for just you. Upgrade it to a team company to invite members, allow email domains, and share invite links. Your handle, workspace, and memories stay exactly as they are."
+    },
+    "{0} joined": {
+      "hash": "782c2ec589f5fbfd",
+      "source": "{0} joined"
+    },
+    "{0} memories were already in your workspace from a previous import and skipped automatically.": {
+      "hash": "2da48fc313d02544",
+      "source": "{0} memories were already in your workspace from a previous import and skipped automatically."
+    },
+    "{0} model calls, with input re-sent (and re-counted) each step": {
+      "hash": "74e4cc0c95bc6fc1",
+      "source": "{0} model calls, with input re-sent (and re-counted) each step"
+    },
+    "{0} of {1} daily reports remaining. The limit keeps synthesis fast and affordable for everyone.": {
+      "hash": "f778f98653fe3141",
+      "source": "{0} of {1} daily reports remaining. The limit keeps synthesis fast and affordable for everyone."
+    },
+    "{0} records were skipped due to errors (most likely empty turns or unsupported content types).": {
+      "hash": "15dd5fc31404912f",
+      "source": "{0} records were skipped due to errors (most likely empty turns or unsupported content types)."
+    },
+    "{0} selected": {
+      "hash": "acc5536c4d87e47b",
+      "source": "{0} selected"
+    },
+    "{0} shared": {
+      "hash": "05888b5dffab4c52",
+      "source": "{0} shared"
+    },
+    "{0} steps": {
+      "hash": "5cd7f90fcc3ceefd",
+      "source": "{0} steps"
+    },
+    "{0} subjects · {1} links": {
+      "hash": "f1591fb7ce11643d",
+      "source": "{0} subjects · {1} links"
+    },
+    "{0} team companies": {
+      "hash": "da6bd0a9fac6196e",
+      "source": "{0} team companies"
+    },
+    "{0} tokens · {1}": {
+      "hash": "3f37224f55d0233d",
+      "source": "{0} tokens · {1}"
+    },
+    "{0} tools": {
+      "hash": "227175c75d35b1ac",
+      "source": "{0} tools"
+    },
+    "{0} turns": {
+      "hash": "a064a7f03cdffe7f",
+      "source": "{0} turns"
+    },
+    "{0} waiting to connect": {
+      "hash": "9bd99c8d0a45ac73",
+      "source": "{0} waiting to connect"
+    },
+    "1 email": {
+      "hash": "1fe2516d5e0a6771",
+      "source": "1 email"
+    },
+    "1 error": {
+      "hash": "882d2f91549d95c7",
+      "source": "1 error"
+    },
+    "1 event": {
+      "hash": "59a05ce09faa8b87",
+      "source": "1 event"
+    },
+    "1 match": {
+      "hash": "2251ce5acde58317",
+      "source": "1 match"
+    },
+    "1 memory": {
+      "hash": "56acd8156f831a14",
+      "source": "1 memory"
+    },
+    "1 memory was already in your workspace from a previous import and skipped automatically.": {
+      "hash": "27a7b07551bdf320",
+      "source": "1 memory was already in your workspace from a previous import and skipped automatically."
+    },
+    "1 page": {
+      "hash": "0d8a4426418e130f",
+      "source": "1 page"
+    },
+    "1 parallel sub-agent": {
+      "hash": "a8e6ff187dbe294e",
+      "source": "1 parallel sub-agent"
+    },
+    "1 result": {
+      "hash": "15bf3671f0f0ec50",
+      "source": "1 result"
+    },
+    "1 step": {
+      "hash": "3ce6013c3da88dd7",
+      "source": "1 step"
+    },
+    "1 sub-agent": {
+      "hash": "df1a939fa7f16672",
+      "source": "1 sub-agent"
+    },
+    "1 try": {
+      "hash": "3f5d52ba70a88786",
+      "source": "1 try"
+    },
+    "1 turn": {
+      "hash": "c4652fc24372b932",
+      "source": "1 turn"
+    },
+    "1 warning": {
+      "hash": "b0a4d8a2401239ab",
+      "source": "1 warning"
+    },
+    "3–20 letters, digits, or underscores. Editable.": {
+      "hash": "62f580d67aff71fc",
+      "source": "3–20 letters, digits, or underscores. Editable."
+    },
+    "30 days": {
+      "hash": "ffd7280513ce285e",
+      "source": "30 days"
+    },
+    "7 days": {
+      "hash": "7f920bb639c93075",
+      "source": "7 days"
+    },
+    "90 days": {
+      "hash": "38825b0f646bb293",
+      "source": "90 days"
+    },
+    "a .zip": {
+      "hash": "e58d63e938678320",
+      "source": "a .zip"
+    },
+    "A 5-field cron expression, or a shortcut like @daily / @hourly / @weekly.": {
+      "hash": "2c4c37973f995813",
+      "source": "A 5-field cron expression, or a shortcut like @daily / @hourly / @weekly."
+    },
+    "A cross-encoder model re-read your message against each candidate and reordered them by relevance.": {
+      "hash": "ebd03a3b4a3fc5a3",
+      "source": "A cross-encoder model re-read your message against each candidate and reordered them by relevance."
+    },
+    "A friend shared their workspace with you. Subscribe to include it in memory search, or dismiss the invitation.": {
+      "hash": "5fd51e3fb28f7999",
+      "source": "A friend shared their workspace with you. Subscribe to include it in memory search, or dismiss the invitation."
+    },
+    "A gated tool you haven't pre-authorized returns": {
+      "hash": "bbdc06ad911ca6b5",
+      "source": "A gated tool you haven't pre-authorized returns"
+    },
+    "A handle-namespaced slug, like a GitHub repo. Renaming keeps the old address working via a permanent redirect.": {
+      "hash": "f20f55b4c9c2803c",
+      "source": "A handle-namespaced slug, like a GitHub repo. Renaming keeps the old address working via a permanent redirect."
+    },
+    "A look under the hood": {
+      "hash": "a7e269cb63ba142c",
+      "source": "A look under the hood"
+    },
+    "A matching key takes priority for each supported provider operation. Your provider's rates, quotas, and charges apply; Ditto adds no markup or token charge. Operations handled by Ditto, including available fallbacks, use your balance at the listed price with the standard 15% service markup.": {
+      "hash": "2bda1c39833a05be",
+      "source": "A matching key takes priority for each supported provider operation. Your provider's rates, quotas, and charges apply; Ditto adds no markup or token charge. Operations handled by Ditto, including available fallbacks, use your balance at the listed price with the standard 15% service markup."
+    },
+    "Accent color change ready": {
+      "hash": "d6f1b5f3e0aa2cf9",
+      "source": "Accent color change ready"
+    },
+    "Accept workspace transfer": {
+      "hash": "865ef4461be927f6",
+      "source": "Accept workspace transfer"
+    },
+    "Access for {{name}}": {
+      "hash": "e59f60f9daf0fb09",
+      "source": "Access for {{name}}"
+    },
+    "Access Key ID": {
+      "hash": "8761c0ccaff63360",
+      "source": "Access Key ID"
+    },
+    "Access key ID is required": {
+      "hash": "581f42c356df98e5",
+      "source": "Access key ID is required"
+    },
+    "Access key ID is required for a test": {
+      "hash": "3c888ae08e8778ad",
+      "source": "Access key ID is required for a test"
+    },
+    "Access key ID is required when rotating a token": {
+      "hash": "cc0c23c7aa0b39f9",
+      "source": "Access key ID is required when rotating a token"
+    },
+    "Account Identifier (optional)": {
+      "hash": "52fda7e6af6a3e61",
+      "source": "Account Identifier (optional)"
+    },
+    "Acme Inc": {
+      "hash": "42cf7a26a3123b9e",
+      "source": "Acme Inc"
+    },
+    "Actual": {
+      "hash": "c406421c2b35a533",
+      "source": "Actual"
+    },
+    "Add a comment": {
+      "hash": "66aaf2571db80347",
+      "source": "Add a comment"
+    },
+    "Add a registered Ditto user without adding them to the company.": {
+      "hash": "90488944d69700ad",
+      "source": "Add a registered Ditto user without adding them to the company."
+    },
+    "Add Account": {
+      "hash": "3d0d3f78acca7d0d",
+      "source": "Add Account"
+    },
+    "Add another server": {
+      "hash": "6a725253c29870b5",
+      "source": "Add another server"
+    },
+    "Add at least one domain": {
+      "hash": "dca367c0dbdb154e",
+      "source": "Add at least one domain"
+    },
+    "Add at least one email": {
+      "hash": "0cbcd9e0f094fa7a",
+      "source": "Add at least one email"
+    },
+    "Add bucket": {
+      "hash": "f5f19226b67b6ede",
+      "source": "Add bucket"
+    },
+    "Add comment": {
+      "hash": "c4d891e9a87e535f",
+      "source": "Add comment"
+    },
+    "Add domain": {
+      "hash": "d86476ae6cc9e4a5",
+      "source": "Add domain"
+    },
+    "Add Hippius S3 bucket": {
+      "hash": "bdad99840d915065",
+      "source": "Add Hippius S3 bucket"
+    },
+    "Add it to a channel.": {
+      "hash": "8d983138fe2075bc",
+      "source": "Add it to a channel."
+    },
+    "Add MCP Server": {
+      "hash": "2fdba7aa01af420b",
+      "source": "Add MCP Server"
+    },
+    "Add new bucket": {
+      "hash": "8f52e3fd0d147330",
+      "source": "Add new bucket"
+    },
+    "Add the Ditto bot to a Discord server, then ask it with": {
+      "hash": "9f1cfb375bb8da3a",
+      "source": "Add the Ditto bot to a Discord server, then ask it with"
+    },
+    "Add the Hermes skill tap and create an API key.": {
+      "hash": "93314c1df0e3a4f3",
+      "source": "Add the Hermes skill tap and create an API key."
+    },
+    "Add to Discord": {
+      "hash": "52db1ef8e045447c",
+      "source": "Add to Discord"
+    },
+    "Add workspace": {
+      "hash": "926afb39a6b94ab7",
+      "source": "Add workspace"
+    },
+    "Adding connected apps doesn't enlarge the prompt.": {
+      "hash": "dbcee3a0231916f3",
+      "source": "Adding connected apps doesn't enlarge the prompt."
+    },
+    "Admin": {
+      "hash": "c1c224b03cd9bc7b",
+      "source": "Admin"
+    },
+    "Adopt my current workspace": {
+      "hash": "34fbb9e8a88c56b6",
+      "source": "Adopt my current workspace"
+    },
+    "Advanced": {
+      "hash": "9f088dbebd6c3c70",
+      "source": "Advanced"
+    },
+    "Advanced limits": {
+      "hash": "ab5f9e97446706ec",
+      "source": "Advanced limits"
+    },
+    "agent": {
+      "hash": "d4f0bc5a29de06b5",
+      "source": "agent"
+    },
+    "Agent deleted": {
+      "hash": "ac4b2793b2e9550a",
+      "source": "Agent deleted"
+    },
+    "Analyzing your memories to build an insight report…": {
+      "hash": "8e324b78ec17b219",
+      "source": "Analyzing your memories to build an insight report…"
+    },
+    "and calls them by writing one script. Many tool calls, loops, and filtering run inside a single sandboxed pass with": {
+      "hash": "820d4645c0c2f198",
+      "source": "and calls them by writing one script. Many tool calls, loops, and filtering run inside a single sandboxed pass with"
+    },
+    "and click": {
+      "hash": "b46e42f54e4565d3",
+      "source": "and click"
+    },
+    "and open in Files. Repos connected to GitHub stay on GitHub (not copied here); a repo with no GitHub link is stored in Ditto. Build outputs and": {
+      "hash": "3dbb953aea5eb154",
+      "source": "and open in Files. Repos connected to GitHub stay on GitHub (not copied here); a repo with no GitHub link is stored in Ditto. Build outputs and"
+    },
+    "and opens this tab after login.": {
+      "hash": "53f1b985b6e32ea0",
+      "source": "and opens this tab after login."
+    },
+    "and waits for your approval while the script keeps going.": {
+      "hash": "8d8d26815f960380",
+      "source": "and waits for your approval while the script keeps going."
+    },
+    "another account": {
+      "hash": "bacf3f3d6e6db048",
+      "source": "another account"
+    },
+    "Anyone @{{domain}} can now join": {
+      "hash": "6628024f51709487",
+      "source": "Anyone @{{domain}} can now join"
+    },
+    "Anyone can read this group. Editors listed below can also contribute.": {
+      "hash": "7d6db4a14ae53bef",
+      "source": "Anyone can read this group. Editors listed below can also contribute."
+    },
+    "Anyone can search and read your workspace, but cannot edit it.": {
+      "hash": "a4c8d65df2a0db6a",
+      "source": "Anyone can search and read your workspace, but cannot edit it."
+    },
+    "Anyone with a verified email at these domains can join this company.": {
+      "hash": "e175f0f92bddd9b5",
+      "source": "Anyone with a verified email at these domains can join this company."
+    },
+    "Anyone with the link": {
+      "hash": "5b7f701785be58f4",
+      "source": "Anyone with the link"
+    },
+    "anywhere.": {
+      "hash": "8903f0ac534b598d",
+      "source": "anywhere."
+    },
+    "API key": {
+      "hash": "16f0ee47f993d627",
+      "source": "API key"
+    },
+    "app and ask a question.": {
+      "hash": "7c7474fad011c15b",
+      "source": "app and ask a question."
+    },
+    "App data sharing": {
+      "hash": "a93aaf9f517eb388",
+      "source": "App data sharing"
+    },
+    "App invitations": {
+      "hash": "ed6c6fc23c7873a1",
+      "source": "App invitations"
+    },
+    "App link": {
+      "hash": "6e0bc3bbcb0c76fe",
+      "source": "App link"
+    },
+    "App settings": {
+      "hash": "d43fb8a961ff2d1f",
+      "source": "App settings"
+    },
+    "App workspaces": {
+      "hash": "69b80b33c1e81617",
+      "source": "App workspaces"
+    },
+    "Appended artifact": {
+      "hash": "829e754b7c210885",
+      "source": "Appended artifact"
+    },
+    "Appending artifact...": {
+      "hash": "a1e0f5f1a0d28927",
+      "source": "Appending artifact..."
+    },
+    "applied": {
+      "hash": "b4267ce93cbba4e4",
+      "source": "applied"
+    },
+    "Applied": {
+      "hash": "0c79a9c222840ed0",
+      "source": "Applied"
+    },
+    "Applying...": {
+      "hash": "dba1ddefd778ad65",
+      "source": "Applying..."
+    },
+    "Applying…": {
+      "hash": "3329a9bb48b9c8d4",
+      "source": "Applying…"
+    },
+    "Approve selected": {
+      "hash": "86372811f50ed5db",
+      "source": "Approve selected"
+    },
+    "Approved apps anyone can connect.": {
+      "hash": "ea3a7d43a8031ebd",
+      "source": "Approved apps anyone can connect."
+    },
+    "Apps that invited you to try them. Accepting gives the app its own isolated memory for you. It must ask separately before touching your main memory.": {
+      "hash": "0f181eef59031c0f",
+      "source": "Apps that invited you to try them. Accepting gives the app its own isolated memory for you. It must ask separately before touching your main memory."
+    },
+    "Archived agent - updated": {
+      "hash": "0fe2cf94a11cd024",
+      "source": "Archived agent - updated"
+    },
+    "Archived agents": {
+      "hash": "24f42a1087032fed",
+      "source": "Archived agents"
+    },
+    "Artifact": {
+      "hash": "e06171a1c467f2d4",
+      "source": "Artifact"
+    },
+    "Artifact operation completed": {
+      "hash": "156be0fb8ccfd370",
+      "source": "Artifact operation completed"
+    },
+    "Artifact updated": {
+      "hash": "cd61e9d4fa9a783f",
+      "source": "Artifact updated"
+    },
+    "artifact work": {
+      "hash": "c4810a1111e7553f",
+      "source": "artifact work"
+    },
+    "Artifacts listed": {
+      "hash": "39906218c9bef86e",
+      "source": "Artifacts listed"
+    },
+    "as {0}": {
+      "hash": "b2ab4ed2f193ac5d",
+      "source": "as {0}"
+    },
+    "as an MCP server, so Slack's own assistant can search and save your Ditto memories. In Slack, go to": {
+      "hash": "aae79b1e106859e8",
+      "source": "as an MCP server, so Slack's own assistant can search and save your Ditto memories. In Slack, go to"
+    },
+    "Ask a follow-up and I'll go deeper.": {
+      "hash": "7f8c47ddd7145d09",
+      "source": "Ask a follow-up and I'll go deeper."
+    },
+    "Ask me to do it right here in chat": {
+      "hash": "5c21f38e6a875202",
+      "source": "Ask me to do it right here in chat"
+    },
+    "Assistant": {
+      "hash": "391e405152779acc",
+      "source": "Assistant"
+    },
+    "at": {
+      "hash": "b1d6b91b67c2afa5",
+      "source": "at"
+    },
+    "at minute": {
+      "hash": "5f2ed72dfcbcf154",
+      "source": "at minute"
+    },
+    "Atlas ingestion status": {
+      "hash": "f9a931c2beb43760",
+      "source": "Atlas ingestion status"
+    },
+    "Atlas is up to date with your latest memories": {
+      "hash": "1861258a8fc14a92",
+      "source": "Atlas is up to date with your latest memories"
+    },
+    "Atlas synced": {
+      "hash": "3bb2072fb179ada6",
+      "source": "Atlas synced"
+    },
+    "Auth type": {
+      "hash": "8ff1f9a47f14327a",
+      "source": "Auth type"
+    },
+    "Authorization endpoint": {
+      "hash": "91ef8dd96110c183",
+      "source": "Authorization endpoint"
+    },
+    "Authorization header": {
+      "hash": "8e68075cabda5ea7",
+      "source": "Authorization header"
+    },
+    "Auto": {
+      "hash": "0286249762f7c943",
+      "source": "Auto"
+    },
+    "Auto-run": {
+      "hash": "c705e57a57720cee",
+      "source": "Auto-run"
+    },
+    "Auto: code when it helps (recommended)": {
+      "hash": "565579eaabbae995",
+      "source": "Auto: code when it helps (recommended)"
+    },
+    "Available on the {0} plan — upgrade": {
+      "hash": "d31fa03c24449a8a",
+      "source": "Available on the {0} plan — upgrade"
+    },
+    "awaiting approval": {
+      "hash": "84e3eb92c7a8a47c",
+      "source": "awaiting approval"
+    },
+    "Back to previous screen": {
+      "hash": "3f9a4c89aadf2eb0",
+      "source": "Back to previous screen"
+    },
+    "Balanced and versatile": {
+      "hash": "34d0ddd960e247f8",
+      "source": "Balanced and versatile"
+    },
+    "below.": {
+      "hash": "a46435f4df9898de",
+      "source": "below."
+    },
+    "Billed by your provider": {
+      "hash": "e9b93bee113795c7",
+      "source": "Billed by your provider"
+    },
+    "billing:": {
+      "hash": "de0f2198a3058b2f",
+      "source": "billing:"
+    },
+    "Blend up to {0} models into one answer": {
+      "hash": "c2f41c90d7ee1a75",
+      "source": "Blend up to {0} models into one answer"
+    },
+    "BYOK applies per provider operation.": {
+      "hash": "bff07a5f843a5620",
+      "source": "BYOK applies per provider operation."
+    },
+    "Calling a tool": {
+      "hash": "bd8d2ddc1aaac9a7",
+      "source": "Calling a tool"
+    },
+    "Calm and inviting": {
+      "hash": "d2393cf0d51caeed",
+      "source": "Calm and inviting"
+    },
+    "Cancel Edit": {
+      "hash": "fddcfdf8d5f404e1",
+      "source": "Cancel Edit"
+    },
+    "Canceling…": {
+      "hash": "7d0901a3f2e35753",
+      "source": "Canceling…"
+    },
+    "cancelled": {
+      "hash": "8b47045eb7b8ca42",
+      "source": "cancelled"
+    },
+    "Capabilities change ready": {
+      "hash": "6995d6dca68fe560",
+      "source": "Capabilities change ready"
+    },
+    "Chain and combine tools in code rather than one call per turn.": {
+      "hash": "c25bdba8db734836",
+      "source": "Chain and combine tools in code rather than one call per turn."
+    },
+    "Channel memories are being saved.": {
+      "hash": "71b5df23ef349569",
+      "source": "Channel memories are being saved."
+    },
+    "Channel memories save to": {
+      "hash": "54c6df2a2af8fe9a",
+      "source": "Channel memories save to"
+    },
+    "Chat font change ready": {
+      "hash": "6191f4693d618d8e",
+      "source": "Chat font change ready"
+    },
+    "ChatGPT export (.zip)": {
+      "hash": "2cbf4ee24088ea10",
+      "source": "ChatGPT export (.zip)"
+    },
+    "Checked workflow schedules": {
+      "hash": "a59eaf327c608566",
+      "source": "Checked workflow schedules"
+    },
+    "Checked your workflows": {
+      "hash": "754a28d552533b15",
+      "source": "Checked your workflows"
+    },
+    "Checking connection...": {
+      "hash": "1e6fd2a2c7755cfb",
+      "source": "Checking connection..."
+    },
+    "Checking installation...": {
+      "hash": "6616cc26d8cab26e",
+      "source": "Checking installation..."
+    },
+    "Checking workflow schedules...": {
+      "hash": "c2e66df5fa69d16b",
+      "source": "Checking workflow schedules..."
+    },
+    "Checking your workflows...": {
+      "hash": "6b583943b8a4c139",
+      "source": "Checking your workflows..."
+    },
+    "choose a file": {
+      "hash": "daffbef33c9912a1",
+      "source": "choose a file"
+    },
+    "choose a folder": {
+      "hash": "66917482fb603580",
+      "source": "choose a folder"
+    },
+    "Choose a writable workspace first.": {
+      "hash": "260bad9382a896e1",
+      "source": "Choose a writable workspace first."
+    },
+    "Choose the company that should keep these resources. The destination's name, handle, and Main workspace stay unchanged.": {
+      "hash": "47079f91697ad6d7",
+      "source": "Choose the company that should keep these resources. The destination's name, handle, and Main workspace stay unchanged."
+    },
+    "Choose who can subscribe to your graph as read-only context.": {
+      "hash": "207401e305905526",
+      "source": "Choose who can subscribe to your graph as read-only context."
+    },
+    "Clear": {
+      "hash": "83b12c2216efb4fd",
+      "source": "Clear"
+    },
+    "Clear and confident": {
+      "hash": "1f068305939383be",
+      "source": "Clear and confident"
+    },
+    "Clear scope (whole graph)": {
+      "hash": "8ff2fa8d13550691",
+      "source": "Clear scope (whole graph)"
+    },
+    "Click a tool to include it;": {
+      "hash": "15a842734bdf8d78",
+      "source": "Click a tool to include it;"
+    },
+    "Click Edit to open this flow in the editor.": {
+      "hash": "774920a29e00d1b6",
+      "source": "Click Edit to open this flow in the editor."
+    },
+    "Client config (mcp.json)": {
+      "hash": "2ab5e8c7321a8a8f",
+      "source": "Client config (mcp.json)"
+    },
+    "Client ID": {
+      "hash": "8726db013948f070",
+      "source": "Client ID"
+    },
+    "client secret": {
+      "hash": "e934524395ab8aa2",
+      "source": "client secret"
+    },
+    "Close {{name}} details": {
+      "hash": "690cebc1137bad75",
+      "source": "Close {{name}} details"
+    },
+    "Close Code Mode reference": {
+      "hash": "0fa85208e3902444",
+      "source": "Close Code Mode reference"
+    },
+    "Close details": {
+      "hash": "edc82d69e76d6286",
+      "source": "Close details"
+    },
+    "Close menu": {
+      "hash": "6ccd5c7856042d36",
+      "source": "Close menu"
+    },
+    "Clustered": {
+      "hash": "838fdf6500f842ba",
+      "source": "Clustered"
+    },
+    "Clustered layout, grouped by topic region": {
+      "hash": "c7cfdcb9439256cb",
+      "source": "Clustered layout, grouped by topic region"
+    },
+    "Code Mode calls your Ditto tools directly in JavaScript for fast, deterministic execution without per-call model costs. It powers script steps in workflows, and it's also how the chat agent scales to many connected tools: discovering what it needs and calling them in one script instead of being handed every tool's schema. This page documents the runtime and lists every tool available to you with its exact call signature.": {
+      "hash": "89d9378a61bd207f",
+      "source": "Code Mode calls your Ditto tools directly in JavaScript for fast, deterministic execution without per-call model costs. It powers script steps in workflows, and it's also how the chat agent scales to many connected tools: discovering what it needs and calling them in one script instead of being handed every tool's schema. This page documents the runtime and lists every tool available to you with its exact call signature."
+    },
+    "Code Mode documentation": {
+      "hash": "743dcdf90f924dd4",
+      "source": "Code Mode documentation"
+    },
+    "Code Mode flips this.": {
+      "hash": "63a3321918ca38d5",
+      "source": "Code Mode flips this."
+    },
+    "Code Mode powers script steps in workflows, and it's also how the chat agent calls tools at scale. Turn it on for chat under": {
+      "hash": "1bb616679ca3bd8d",
+      "source": "Code Mode powers script steps in workflows, and it's also how the chat agent calls tools at scale. Turn it on for chat under"
+    },
+    "Code Mode reference": {
+      "hash": "1432549695b03644",
+      "source": "Code Mode reference"
+    },
+    "Code Mode scripting": {
+      "hash": "ebbe359f0bd4e82c",
+      "source": "Code Mode scripting"
+    },
+    "Collapse children": {
+      "hash": "010aaefd5d23b31e",
+      "source": "Collapse children"
+    },
+    "Color = topic region · size = connections": {
+      "hash": "afce7733aafcad22",
+      "source": "Color = topic region · size = connections"
+    },
+    "Comment added!": {
+      "hash": "59ef645cbaf185d6",
+      "source": "Comment added!"
+    },
+    "Commit failed: {{error}}": {
+      "hash": "e5f714d0bee76f34",
+      "source": "Commit failed: {{error}}"
+    },
+    "Companies you can join": {
+      "hash": "fd32e6d549490bd0",
+      "source": "Companies you can join"
+    },
+    "Companies you manage": {
+      "hash": "e9783db0e25e70d6",
+      "source": "Companies you manage"
+    },
+    "Companies you're a member of": {
+      "hash": "56785d9a425194be",
+      "source": "Companies you're a member of"
+    },
+    "Company access": {
+      "hash": "64ff4d0731ec19b1",
+      "source": "Company access"
+    },
+    "Company access for {{name}}": {
+      "hash": "1247e96f47c4ee9c",
+      "source": "Company access for {{name}}"
+    },
+    "Company access updated": {
+      "hash": "23caf63fb1d93ed7",
+      "source": "Company access updated"
+    },
+    "Company group": {
+      "hash": "93fb2fc2b732837a",
+      "source": "Company group"
+    },
+    "Company workspace": {
+      "hash": "d3065b848468b443",
+      "source": "Company workspace"
+    },
+    "Complete": {
+      "hash": "143b270a32602d41",
+      "source": "Complete"
+    },
+    "completed": {
+      "hash": "4ddb3e96801a1ee2",
+      "source": "completed"
+    },
+    "Composed and refined": {
+      "hash": "5d70eee726c0d0eb",
+      "source": "Composed and refined"
+    },
+    "Compress sidebar": {
+      "hash": "452e07b963c196ef",
+      "source": "Compress sidebar"
+    },
+    "Configure {0}": {
+      "hash": "76d41ce74c5f8fb9",
+      "source": "Configure {0}"
+    },
+    "Configure addressing and sharing for your main memory or any group you own. This follows the group you have active across the app.": {
+      "hash": "24567ff300fc9f80",
+      "source": "Configure addressing and sharing for your main memory or any group you own. This follows the group you have active across the app."
+    },
+    "Connect Codex, Claude, Cursor, and other MCP clients.": {
+      "hash": "a7828f590a10c397",
+      "source": "Connect Codex, Claude, Cursor, and other MCP clients."
+    },
+    "Connect Ditto memory to agent tools. OpenClaw and Hermes use API keys through the Ditto CLI; MCP clients use the MCP server.": {
+      "hash": "2e3f94cd8ccd87ec",
+      "source": "Connect Ditto memory to agent tools. OpenClaw and Hermes use API keys through the Ditto CLI; MCP clients use the MCP server."
+    },
+    "Connect GitHub": {
+      "hash": "4027e5b24418520f",
+      "source": "Connect GitHub"
+    },
+    "Connect GitHub in Settings → Apps to pick a repo, or type": {
+      "hash": "c309bfc271ddbf0c",
+      "source": "Connect GitHub in Settings → Apps to pick a repo, or type"
+    },
+    "Connect Slack": {
+      "hash": "aa665ddf272707d7",
+      "source": "Connect Slack"
+    },
+    "Connect Slack to chat with Ditto and save memories from your workspaces.": {
+      "hash": "8115fab0b5a91ed0",
+      "source": "Connect Slack to chat with Ditto and save memories from your workspaces."
+    },
+    "Connect your {0} account to run this harness.": {
+      "hash": "2279ba648e4000bb",
+      "source": "Connect your {0} account to run this harness."
+    },
+    "Connect your GitHub account to let Ditto Code clone and work on your repositories.": {
+      "hash": "7160dd25d0538a36",
+      "source": "Connect your GitHub account to let Ditto Code clone and work on your repositories."
+    },
+    "Connect your Google account to enable Workspace apps": {
+      "hash": "facdbac46f42668d",
+      "source": "Connect your Google account to enable Workspace apps"
+    },
+    "Connected apps": {
+      "hash": "c023d120dd17bd62",
+      "source": "Connected apps"
+    },
+    "Connected MCP servers": {
+      "hash": "9345051a788b012b",
+      "source": "Connected MCP servers"
+    },
+    "connected tool on every turn and takes one model round-trip per call. As your connected apps and MCP servers grow into the dozens or hundreds, that prompt balloons, gets slower, and costs more. Multi-step work also means many back-and-forth turns.": {
+      "hash": "72fceb024dd4d5df",
+      "source": "connected tool on every turn and takes one model round-trip per call. As your connected apps and MCP servers grow into the dozens or hundreds, that prompt balloons, gets slower, and costs more. Multi-step work also means many back-and-forth turns."
+    },
+    "Connected topic": {
+      "hash": "aa6558051b489565",
+      "source": "Connected topic"
+    },
+    "connections": {
+      "hash": "1e5fac867454a4fe",
+      "source": "connections"
+    },
+    "Console": {
+      "hash": "29a40861bafe31e7",
+      "source": "Console"
+    },
+    "Convert": {
+      "hash": "5cd425f518c2e59a",
+      "source": "Convert"
+    },
+    "Convert to company": {
+      "hash": "7c65e1ce13b07391",
+      "source": "Convert to company"
+    },
+    "Converting…": {
+      "hash": "4dee4b292a7855e1",
+      "source": "Converting…"
+    },
+    "Copied": {
+      "hash": "8d525e5f158b9afe",
+      "source": "Copied"
+    },
+    "Couldn't load archived agents": {
+      "hash": "fd5d07d6325983e7",
+      "source": "Couldn't load archived agents"
+    },
+    "Couldn't load companies": {
+      "hash": "dee9b8633bafd348",
+      "source": "Couldn't load companies"
+    },
+    "Couldn't load invite links": {
+      "hash": "939ef28512d3f4c1",
+      "source": "Couldn't load invite links"
+    },
+    "Couldn't load members": {
+      "hash": "b96ae0ed5452c2d7",
+      "source": "Couldn't load members"
+    },
+    "Couldn't load past reports": {
+      "hash": "aacee2de03ce9c66",
+      "source": "Couldn't load past reports"
+    },
+    "Couldn't load storage settings.": {
+      "hash": "160aef518197752f",
+      "source": "Couldn't load storage settings."
+    },
+    "Couldn't load this company's groups.": {
+      "hash": "f1ba0d0a5bbee431",
+      "source": "Couldn't load this company's groups."
+    },
+    "Couldn't load tools.": {
+      "hash": "95cdb82923da35f0",
+      "source": "Couldn't load tools."
+    },
+    "Couldn't load topics.": {
+      "hash": "39caa9e74f29216f",
+      "source": "Couldn't load topics."
+    },
+    "Couldn't load voices. Try again later.": {
+      "hash": "0b15a8b0e2847823",
+      "source": "Couldn't load voices. Try again later."
+    },
+    "Couldn't load your insights": {
+      "hash": "947bfe151b506c31",
+      "source": "Couldn't load your insights"
+    },
+    "Couldn't load your memory atlas.": {
+      "hash": "dad63266127267f4",
+      "source": "Couldn't load your memory atlas."
+    },
+    "Create a shareable link your team can use to join. Scope it to your allowed domains, a list of emails, or anyone with the link. Revoke any link at any time.": {
+      "hash": "bdb57bfd1407012f",
+      "source": "Create a shareable link your team can use to join. Scope it to your allowed domains, a list of emails, or anyone with the link. Revoke any link at any time."
+    },
+    "Create and schedule": {
+      "hash": "4efdac05e8b16079",
+      "source": "Create and schedule"
+    },
+    "Create company group (@{0})": {
+      "hash": "6c8df323ce5ae62c",
+      "source": "Create company group (@{0})"
+    },
+    "Create the secret": {
+      "hash": "300849ab08a1f34e",
+      "source": "Create the secret"
+    },
+    "Created {{name}}": {
+      "hash": "a4f2956878e20bb6",
+      "source": "Created {{name}}"
+    },
+    "Created artifact": {
+      "hash": "97d5eb007eb0a131",
+      "source": "Created artifact"
+    },
+    "Created image": {
+      "hash": "dd41b14fa039c956",
+      "source": "Created image"
+    },
+    "Creating a team company is available on the {0} plan — upgrade": {
+      "hash": "9a7ab899566467da",
+      "source": "Creating a team company is available on the {0} plan — upgrade"
+    },
+    "Creating artifact...": {
+      "hash": "6d1959799ec426fa",
+      "source": "Creating artifact..."
+    },
+    "Creating image...": {
+      "hash": "bc5d268cb44dfd3c",
+      "source": "Creating image..."
+    },
+    "Crisp and articulate": {
+      "hash": "4620704d9edd4464",
+      "source": "Crisp and articulate"
+    },
+    "Cross-encoder demoted this {{n}} spot (was #{{before}}, now #{{after}})": {
+      "hash": "a2e56b3513d794ec",
+      "source": "Cross-encoder demoted this {{n}} spot (was #{{before}}, now #{{after}})"
+    },
+    "Cross-encoder demoted this {{n}} spots (was #{{before}}, now #{{after}})": {
+      "hash": "1cd3110c47839066",
+      "source": "Cross-encoder demoted this {{n}} spots (was #{{before}}, now #{{after}})"
+    },
+    "Cross-encoder kept this at #{{after}}": {
+      "hash": "c951b710f11bb153",
+      "source": "Cross-encoder kept this at #{{after}}"
+    },
+    "Cross-encoder promoted this {{n}} spot (was #{{before}}, now #{{after}})": {
+      "hash": "eaa8a0894813b4b1",
+      "source": "Cross-encoder promoted this {{n}} spot (was #{{before}}, now #{{after}})"
+    },
+    "Cross-encoder promoted this {{n}} spots (was #{{before}}, now #{{after}})": {
+      "hash": "2056b3238a138d08",
+      "source": "Cross-encoder promoted this {{n}} spots (was #{{before}}, now #{{after}})"
+    },
+    "CSV file": {
+      "hash": "73aad53a5abb150f",
+      "source": "CSV file"
+    },
+    "CSV File": {
+      "hash": "b93b939f2b0dd2cc",
+      "source": "CSV File"
+    },
+    "Current buckets": {
+      "hash": "8070496da9ac0346",
+      "source": "Current buckets"
+    },
+    "Currently scoped to 1 thread.": {
+      "hash": "eda5b3a5f817a2cf",
+      "source": "Currently scoped to 1 thread."
+    },
+    "Custom range…": {
+      "hash": "c3c73cfd06007e66",
+      "source": "Custom range…"
+    },
+    "Custom theme change ready": {
+      "hash": "8625ddb72c22a622",
+      "source": "Custom theme change ready"
+    },
+    "Custom…": {
+      "hash": "c4e69d543a4475d6",
+      "source": "Custom…"
+    },
+    "d files are skipped.": {
+      "hash": "12acf9af2c11f547",
+      "source": "d files are skipped."
+    },
+    "Daily": {
+      "hash": "b36c2611dcdfa190",
+      "source": "Daily"
+    },
+    "Daily limit of {{limit}} reports reached": {
+      "hash": "507684bfa8cd9438",
+      "source": "Daily limit of {{limit}} reports reached"
+    },
+    "Decline transfer": {
+      "hash": "a4f6229b7c74895e",
+      "source": "Decline transfer"
+    },
+    "Declined {{label}}": {
+      "hash": "62705a17c05fc9cc",
+      "source": "Declined {{label}}"
+    },
+    "Deep and calm": {
+      "hash": "2a4d90cf89ddb170",
+      "source": "Deep and calm"
+    },
+    "Default for new files": {
+      "hash": "7531f8d28458ae7c",
+      "source": "Default for new files"
+    },
+    "Default for new files for {{bucket}}": {
+      "hash": "0f37003fcaf8378d",
+      "source": "Default for new files for {{bucket}}"
+    },
+    "Delete {{name}} forever": {
+      "hash": "5f016969e4f7b7ae",
+      "source": "Delete {{name}} forever"
+    },
+    "Delete {0}?": {
+      "hash": "dc6c5ae4c2450720",
+      "source": "Delete {0}?"
+    },
+    "Delete artifact": {
+      "hash": "c5f3e9c14d36d1f0",
+      "source": "Delete artifact"
+    },
+    "Delete company": {
+      "hash": "46a9de566214ed96",
+      "source": "Delete company"
+    },
+    "Delete forever": {
+      "hash": "42b4896de1e9187a",
+      "source": "Delete forever"
+    },
+    "Delete forever?": {
+      "hash": "2f3298c7b47d7bfe",
+      "source": "Delete forever?"
+    },
+    "Delete permanently": {
+      "hash": "280b10c89cc41d57",
+      "source": "Delete permanently"
+    },
+    "Delete your data in {{label}}": {
+      "hash": "b6defbff9ba2603c",
+      "source": "Delete your data in {{label}}"
+    },
+    "Delete your data in {{label}}?": {
+      "hash": "07e8418857d032fe",
+      "source": "Delete your data in {{label}}?"
+    },
+    "Deleted artifact": {
+      "hash": "7d2a38b154d61885",
+      "source": "Deleted artifact"
+    },
+    "Deleted from your workspace": {
+      "hash": "11243d8f48715da6",
+      "source": "Deleted from your workspace"
+    },
+    "Deleting artifact...": {
+      "hash": "852284fc85f53caf",
+      "source": "Deleting artifact..."
+    },
+    "Delicate and precise": {
+      "hash": "f30aea6c2c77e09e",
+      "source": "Delicate and precise"
+    },
+    "Density change ready": {
+      "hash": "48d12aefbef0fbb3",
+      "source": "Density change ready"
+    },
+    "Design, compile, render, and visually inspect a real DOCX": {
+      "hash": "a0d972cc90f3842e",
+      "source": "Design, compile, render, and visually inspect a real DOCX"
+    },
+    "Designing a workflow...": {
+      "hash": "6151994807b9deb9",
+      "source": "Designing a workflow..."
+    },
+    "Destination": {
+      "hash": "293d404a500f5f9a",
+      "source": "Destination"
+    },
+    "Deterministic steps.": {
+      "hash": "532a1c2588de1291",
+      "source": "Deterministic steps."
+    },
+    "Developer mode": {
+      "hash": "b044b8b0eb0b0814",
+      "source": "Developer mode"
+    },
+    "Disconnect": {
+      "hash": "acfc5be785a9bb3d",
+      "source": "Disconnect"
+    },
+    "Disconnect {{email}}": {
+      "hash": "8ce0746592fcf51d",
+      "source": "Disconnect {{email}}"
+    },
+    "Disconnect {{email}}? All Google app tools will stop working until you reconnect.": {
+      "hash": "7270366bdf38a786",
+      "source": "Disconnect {{email}}? All Google app tools will stop working until you reconnect."
+    },
+    "Disconnect {{name}}": {
+      "hash": "e5497bb022667215",
+      "source": "Disconnect {{name}}"
+    },
+    "Disconnect {{name}}?": {
+      "hash": "c1a7d9b038d496a4",
+      "source": "Disconnect {{name}}?"
+    },
+    "Disconnect GitHub": {
+      "hash": "6c47b175b49c03e4",
+      "source": "Disconnect GitHub"
+    },
+    "Disconnect GitHub from this Ditto account? Other Ditto accounts using the same GitHub login will stay connected.": {
+      "hash": "7a6521733d247b1d",
+      "source": "Disconnect GitHub from this Ditto account? Other Ditto accounts using the same GitHub login will stay connected."
+    },
+    "Disconnect Google Account": {
+      "hash": "b7603008eb8e0a2f",
+      "source": "Disconnect Google Account"
+    },
+    "Discover apps": {
+      "hash": "934a935ee6113d7c",
+      "source": "Discover apps"
+    },
+    "discovers only the tools it needs": {
+      "hash": "28ba800eee709b58",
+      "source": "discovers only the tools it needs"
+    },
+    "Discovery": {
+      "hash": "80fc402133201fbe",
+      "source": "Discovery"
+    },
+    "Dislike response": {
+      "hash": "5c8d2bc9a2c314e5",
+      "source": "Dislike response"
+    },
+    "Dismissed — nothing was deleted": {
+      "hash": "a0c17ef5e22102fc",
+      "source": "Dismissed — nothing was deleted"
+    },
+    "Dismissed — nothing was sent": {
+      "hash": "a37dd83cd4dc7c3d",
+      "source": "Dismissed — nothing was sent"
+    },
+    "Dispatching...": {
+      "hash": "c04094b10214da12",
+      "source": "Dispatching..."
+    },
+    "Ditto access": {
+      "hash": "178d3df0c6f92f90",
+      "source": "Ditto access"
+    },
+    "Ditto address": {
+      "hash": "6941eaf7ed16a52c",
+      "source": "Ditto address"
+    },
+    "Ditto answers in a thread to keep things tidy.": {
+      "hash": "6b65ff6e013963e0",
+      "source": "Ditto answers in a thread to keep things tidy."
+    },
+    "Ditto errs toward redacting, so it sometimes catches an example key that was worth keeping. Your original file is untouched if you want to edit it and import again.": {
+      "hash": "a5bf6e7edf4cc6dc",
+      "source": "Ditto errs toward redacting, so it sometimes catches an example key that was worth keeping. Your original file is untouched if you want to edit it and import again."
+    },
+    "Ditto found text that looks like API keys, tokens, passwords, or private keys and replaced it before storing anything. Agent transcripts often capture these from": {
+      "hash": "004d8d82f1830cfa",
+      "source": "Ditto found text that looks like API keys, tokens, passwords, or private keys and replaced it before storing anything. Agent transcripts often capture these from"
+    },
+    "Ditto is reading across your memories, clustering topics, and writing up what it finds. This can take a little while on a large memory graph.": {
+      "hash": "c4cfd50242c76d14",
+      "source": "Ditto is reading across your memories, clustering topics, and writing up what it finds. This can take a little while on a large memory graph."
+    },
+    "Ditto only replies when you address it — it never reads channels passively.": {
+      "hash": "f6f08e7f37b5829e",
+      "source": "Ditto only replies when you address it — it never reads channels passively."
+    },
+    "Ditto pairs each user→assistant turn into a memory, runs it through the same embedding + KG sync as your live chats, and tags every imported row with its source (": {
+      "hash": "ccc2c78a55843f78",
+      "source": "Ditto pairs each user→assistant turn into a memory, runs it through the same embedding + KG sync as your live chats, and tags every imported row with its source ("
+    },
+    "Ditto prepared 1 structured change.": {
+      "hash": "55cb73e02e1c3ef5",
+      "source": "Ditto prepared 1 structured change."
+    },
+    "Ditto responds": {
+      "hash": "e7fecb6b81f0c630",
+      "source": "Ditto responds"
+    },
+    "Ditto uses the primary account for Google Workspace tools. Add multiple accounts, then choose which one should power Gmail, Calendar, Docs, Sheets, and Drive actions. You can also save a nickname like Work or Personal to make account selection clearer.": {
+      "hash": "71b6af6f420be648",
+      "source": "Ditto uses the primary account for Google Workspace tools. Add multiple accounts, then choose which one should power Gmail, Calendar, Docs, Sheets, and Drive actions. You can also save a nickname like Work or Personal to make account selection clearer."
+    },
+    "Ditto will write {{total}} memories from this {{vendor}} export into {{graph}}. Duplicate memories from a previous import of the same export are skipped automatically. This action cannot be undone — your workspace keeps a permanent copy.": {
+      "hash": "77787ada5db03577",
+      "source": "Ditto will write {{total}} memories from this {{vendor}} export into {{graph}}. Duplicate memories from a previous import of the same export are skipped automatically. This action cannot be undone — your workspace keeps a permanent copy."
+    },
+    "DM Ditto for private, memory-backed answers.": {
+      "hash": "7f7f509cc8df473d",
+      "source": "DM Ditto for private, memory-backed answers."
+    },
+    "DM Ditto.": {
+      "hash": "9243b05c08fcaa43",
+      "source": "DM Ditto."
+    },
+    "DMs": {
+      "hash": "948d02b23577b3fd",
+      "source": "DMs"
+    },
+    "Document queued": {
+      "hash": "008349176f2cf79f",
+      "source": "Document queued"
+    },
+    "DOCX Studio is building and checking this document": {
+      "hash": "af9eec908145cb91",
+      "source": "DOCX Studio is building and checking this document"
+    },
+    "Don't have an export yet? Send this prompt to your other AI, then paste its reply below.": {
+      "hash": "97905770b752d8b3",
+      "source": "Don't have an export yet? Send this prompt to your other AI, then paste its reply below."
+    },
+    "Drafting team feedback...": {
+      "hash": "d1d8ae59ca0083fb",
+      "source": "Drafting team feedback..."
+    },
+    "Drop this key into your pipeline. Pick your platform:": {
+      "hash": "a499a6ea9b48dd62",
+      "source": "Drop this key into your pipeline. Pick your platform:"
+    },
+    "Drop your export file here, or": {
+      "hash": "68c7da4f7b626ec9",
+      "source": "Drop your export file here, or"
+    },
+    "Drop your folder or export here, or": {
+      "hash": "7f4036b24d008e0d",
+      "source": "Drop your folder or export here, or"
+    },
+    "e.g. Q1 2026": {
+      "hash": "febb495b9e7be0fc",
+      "source": "e.g. Q1 2026"
+    },
+    "Each call": {
+      "hash": "82bdbb7979307349",
+      "source": "Each call"
+    },
+    "Each run stops at its": {
+      "hash": "0dd6f42bc8b58488",
+      "source": "Each run stops at its"
+    },
+    "Edit company handle": {
+      "hash": "7be1972bf198f9ed",
+      "source": "Edit company handle"
+    },
+    "Edit company name": {
+      "hash": "6194223c16c2837a",
+      "source": "Edit company name"
+    },
+    "Edit Hippius bucket {{bucket}}": {
+      "hash": "b9f6bcc74c6e7c74",
+      "source": "Edit Hippius bucket {{bucket}}"
+    },
+    "Edit Hippius bucket {{bucket}}, selected": {
+      "hash": "85b3c3c429c525b6",
+      "source": "Edit Hippius bucket {{bucket}}, selected"
+    },
+    "Edit Hippius S3 bucket": {
+      "hash": "f69a54a6f5a58390",
+      "source": "Edit Hippius S3 bucket"
+    },
+    "Edit message": {
+      "hash": "9757ccd5ef123556",
+      "source": "Edit message"
+    },
+    "Edited artifact": {
+      "hash": "afde8770baee81bd",
+      "source": "Edited artifact"
+    },
+    "Editing artifact...": {
+      "hash": "b0b351a79b3fe1e1",
+      "source": "Editing artifact..."
+    },
+    "Editor": {
+      "hash": "936a161c39314b05",
+      "source": "Editor"
+    },
+    "Elegant and poised": {
+      "hash": "cb70aab1f1f17e8e",
+      "source": "Elegant and poised"
+    },
+    "Embedding billable characters": {
+      "hash": "eb461cbe73cbbec5",
+      "source": "Embedding billable characters"
+    },
+    "Emerging topic": {
+      "hash": "be924ccb0dca10c3",
+      "source": "Emerging topic"
+    },
+    "Enable {{bucket}}": {
+      "hash": "7963d15d766f7c8f",
+      "source": "Enable {{bucket}}"
+    },
+    "Enable bucket after saving": {
+      "hash": "a9496aa6649b2048",
+      "source": "Enable bucket after saving"
+    },
+    "Enabled after saving": {
+      "hash": "77184f086155509d",
+      "source": "Enabled after saving"
+    },
+    "Endpoint": {
+      "hash": "3df9726c68ba76d6",
+      "source": "Endpoint"
+    },
+    "Enter a new key pair only when rotating the token. Saving a new pair replaces the stored token.": {
+      "hash": "4801757706c32bfe",
+      "source": "Enter a new key pair only when rotating the token. Saving a new pair replaces the stored token."
+    },
+    "Enter both access key ID and secret access key, or leave both blank": {
+      "hash": "9624f9653bd6d03f",
+      "source": "Enter both access key ID and secret access key, or leave both blank"
+    },
+    "Enter credentials and bucket first": {
+      "hash": "87fa0663fd0140d6",
+      "source": "Enter credentials and bucket first"
+    },
+    "Enter key change ready": {
+      "hash": "5ce155f6d496b5e5",
+      "source": "Enter key change ready"
+    },
+    "error": {
+      "hash": "ca00fccfb408989e",
+      "source": "error"
+    },
+    "Error:": {
+      "hash": "617062906764f3b8",
+      "source": "Error:"
+    },
+    "Error: {0}": {
+      "hash": "43f78154e1d78fbb",
+      "source": "Error: {0}"
+    },
+    "every": {
+      "hash": "66a424a9a958b152",
+      "source": "every"
+    },
+    "Every tool below is callable from your script. Each card shows the call path, its inputs, and what it returns.": {
+      "hash": "30ba13d6fe2ad81c",
+      "source": "Every tool below is callable from your script. Each card shows the call path, its inputs, and what it returns."
+    },
+    "Example": {
+      "hash": "d029f87e3d80f8fd",
+      "source": "Example"
+    },
+    "Execution harness": {
+      "hash": "555f9ab3678bb508",
+      "source": "Execution harness"
+    },
+    "Expand children": {
+      "hash": "d9c01e4a403a85be",
+      "source": "Expand children"
+    },
+    "Expand sidebar": {
+      "hash": "37a5d6485e109bf6",
+      "source": "Expand sidebar"
+    },
+    "Expected": {
+      "hash": "ca99b7f1b14ee2c0",
+      "source": "Expected"
+    },
+    "expired": {
+      "hash": "fa64ea1e82e1206f",
+      "source": "expired"
+    },
+    "Expires {{date}}": {
+      "hash": "b4a8f00a74b395b1",
+      "source": "Expires {{date}}"
+    },
+    "External apps can ask to read or write your Ditto memories. Apps get nothing until you approve, and you can revoke access anytime.": {
+      "hash": "d71a2fdf3f003adf",
+      "source": "External apps can ask to read or write your Ditto memories. Apps get nothing until you approve, and you can revoke access anytime."
+    },
+    "failed": {
+      "hash": "5d28a90f4498a814",
+      "source": "failed"
+    },
+    "Failed to apply settings": {
+      "hash": "7ea026559a34592a",
+      "source": "Failed to apply settings"
+    },
+    "Failed to cancel job": {
+      "hash": "15b8ab726a9397f9",
+      "source": "Failed to cancel job"
+    },
+    "Failed to cancel workflow": {
+      "hash": "fb79c2d35cd91fb4",
+      "source": "Failed to cancel workflow"
+    },
+    "Failed to delete agent": {
+      "hash": "1d6a76e6d67c2f5a",
+      "source": "Failed to delete agent"
+    },
+    "Failed to remove bucket": {
+      "hash": "f90cfe9f3cafbc32",
+      "source": "Failed to remove bucket"
+    },
+    "Failed to remove storage": {
+      "hash": "fbd4581af10ca363",
+      "source": "Failed to remove storage"
+    },
+    "Failed to save storage": {
+      "hash": "00d38aa7d67bb125",
+      "source": "Failed to save storage"
+    },
+    "Failed to test storage": {
+      "hash": "8bd722c294825e23",
+      "source": "Failed to test storage"
+    },
+    "Failed to update storage": {
+      "hash": "59027a7bfc87a772",
+      "source": "Failed to update storage"
+    },
+    "Feature request": {
+      "hash": "89ee3fcc460b5443",
+      "source": "Feature request"
+    },
+    "Feedback": {
+      "hash": "aac77df347205252",
+      "source": "Feedback"
+    },
+    "Feedback draft ready": {
+      "hash": "6155950fd20a0da6",
+      "source": "Feedback draft ready"
+    },
+    "Feedback triage": {
+      "hash": "70cf106ea1c9f5b9",
+      "source": "Feedback triage"
+    },
+    "Female": {
+      "hash": "e8cca808ae5aaa03",
+      "source": "Female"
+    },
+    "Female voices": {
+      "hash": "6a5c3e8e236bb491",
+      "source": "Female voices"
+    },
+    "Fetched memories": {
+      "hash": "8f96d83a8208c01a",
+      "source": "Fetched memories"
+    },
+    "Fetched Memories": {
+      "hash": "b5e00bac399e3784",
+      "source": "Fetched Memories"
+    },
+    "Fetching memories...": {
+      "hash": "4682e87c218dc97d",
+      "source": "Fetching memories..."
+    },
+    "Fewer model turns.": {
+      "hash": "5dddd43254851618",
+      "source": "Fewer model turns."
+    },
+    "field.": {
+      "hash": "db9c4870c1597f2c",
+      "source": "field."
+    },
+    "File edit request": {
+      "hash": "0305bda85ec05bfc",
+      "source": "File edit request"
+    },
+    "File edit response": {
+      "hash": "024ee4f0449aa116",
+      "source": "File edit response"
+    },
+    "files or command output without meaning to. The rest of each memory is kept.": {
+      "hash": "b2bff8bb95f3502f",
+      "source": "files or command output without meaning to. The rest of each memory is kept."
+    },
+    "Files stay on Ditto's servers only during the import.": {
+      "hash": "708bbd05830512fc",
+      "source": "Files stay on Ditto's servers only during the import."
+    },
+    "Files this run created are saved in": {
+      "hash": "f8ecff1244c66e1a",
+      "source": "Files this run created are saved in"
+    },
+    "Filter connections": {
+      "hash": "cdc9475ffb3f362e",
+      "source": "Filter connections"
+    },
+    "Filter tools…": {
+      "hash": "51981b8a5bc1d2e4",
+      "source": "Filter tools…"
+    },
+    "Filter topics": {
+      "hash": "4fae04c104664c1a",
+      "source": "Filter topics"
+    },
+    "Filter topics…": {
+      "hash": "78721e54c6736a6f",
+      "source": "Filter topics…"
+    },
+    "Final billed attempt": {
+      "hash": "b0cd9858fa8e946c",
+      "source": "Final billed attempt"
+    },
+    "Finding tools...": {
+      "hash": "337be8c0da5f6987",
+      "source": "Finding tools..."
+    },
+    "Finish with": {
+      "hash": "5082c6c7089e0d55",
+      "source": "Finish with"
+    },
+    "First-call input (estimated):": {
+      "hash": "0dfde33daab2352c",
+      "source": "First-call input (estimated):"
+    },
+    "Fix the highlighted fields before saving": {
+      "hash": "6cbcc039c9703376",
+      "source": "Fix the highlighted fields before saving"
+    },
+    "Font size change ready": {
+      "hash": "d5ae683eba42f7c6",
+      "source": "Font size change ready"
+    },
+    "for {0}": {
+      "hash": "8c3de8d6d6840527",
+      "source": "for {0}"
+    },
+    "Found tools": {
+      "hash": "d742f119b05971b7",
+      "source": "Found tools"
+    },
+    "Fri": {
+      "hash": "66dab40cea1dea5c",
+      "source": "Fri"
+    },
+    "Friendly and reassuring": {
+      "hash": "4f0d1ada7707785e",
+      "source": "Friendly and reassuring"
+    },
+    "Friendly and upbeat": {
+      "hash": "928d7c21db7c389a",
+      "source": "Friendly and upbeat"
+    },
+    "Friends your workspace is shared with": {
+      "hash": "88a7c0a56b9ccaee",
+      "source": "Friends your workspace is shared with"
+    },
+    "From": {
+      "hash": "218197693424e015",
+      "source": "From"
+    },
+    "from @{0}": {
+      "hash": "546cb171e94bf9db",
+      "source": "from @{0}"
+    },
+    "from any channel, even ones Ditto hasn't been added to.": {
+      "hash": "9091c42af803ac46",
+      "source": "from any channel, even ones Ditto hasn't been added to."
+    },
+    "Fusion sends your prompt to several models, then blends their strongest ideas into one answer. Select up to {0} models below.": {
+      "hash": "ce94f227596971cf",
+      "source": "Fusion sends your prompt to several models, then blends their strongest ideas into one answer. Select up to {0} models below."
+    },
+    "General access": {
+      "hash": "9e090d04c99e49b3",
+      "source": "General access"
+    },
+    "Generate a digest over your whole memory graph": {
+      "hash": "6eb4be586e3f56b0",
+      "source": "Generate a digest over your whole memory graph"
+    },
+    "Generate a scoped digest": {
+      "hash": "ba5e92feeab9636e",
+      "source": "Generate a scoped digest"
+    },
+    "Generate a synthesized, cited digest of what Ditto has learned across your memories — the themes, connections, and where they come from. Use the controls above to cover everything, a time window, or a group of topics.": {
+      "hash": "d5f28268df2d82e4",
+      "source": "Generate a synthesized, cited digest of what Ditto has learned across your memories — the themes, connections, and where they come from. Use the controls above to cover everything, a time window, or a group of topics."
+    },
+    "Generate link": {
+      "hash": "6472eae881f619a3",
+      "source": "Generate link"
+    },
+    "Generate now": {
+      "hash": "bc3ccea63c742c55",
+      "source": "Generate now"
+    },
+    "Generate scoped": {
+      "hash": "c1927e02719c8be9",
+      "source": "Generate scoped"
+    },
+    "Generated {0}": {
+      "hash": "83013967c180980b",
+      "source": "Generated {0}"
+    },
+    "Generated image": {
+      "hash": "df37e04fda71344a",
+      "source": "Generated image"
+    },
+    "Generated Word document": {
+      "hash": "1a9cba0422648169",
+      "source": "Generated Word document"
+    },
+    "Generating image...": {
+      "hash": "ed9620daafe8f2b5",
+      "source": "Generating image..."
+    },
+    "Generating Word document...": {
+      "hash": "a67633403fa29646",
+      "source": "Generating Word document..."
+    },
+    "Gentle and warm": {
+      "hash": "92529f1948eb7a87",
+      "source": "Gentle and warm"
+    },
+    "Get a key": {
+      "hash": "36d2f296e03d65fd",
+      "source": "Get a key"
+    },
+    "Getting started in Slack": {
+      "hash": "052f6bfe10b86ea9",
+      "source": "Getting started in Slack"
+    },
+    "GitHub connected": {
+      "hash": "f69b1053398f54f0",
+      "source": "GitHub connected"
+    },
+    "GitHub connection expired": {
+      "hash": "b8ae6e3e83a7664b",
+      "source": "GitHub connection expired"
+    },
+    "GitHub read-only mode": {
+      "hash": "9f630a13769f58cb",
+      "source": "GitHub read-only mode"
+    },
+    "Give another group's members access here. To share with everyone in a company, choose that company's main group. Nested membership stays in sync automatically.": {
+      "hash": "37bf6e7990037928",
+      "source": "Give another group's members access here. To share with everyone in a company, choose that company's main group. Nested membership stays in sync automatically."
+    },
+    "Gmail connected": {
+      "hash": "f7cb2fb1e08f1d77",
+      "source": "Gmail connected"
+    },
+    "Google Accounts": {
+      "hash": "147803275f624333",
+      "source": "Google Accounts"
+    },
+    "Google Calendar connected": {
+      "hash": "9d541e78d7bb8032",
+      "source": "Google Calendar connected"
+    },
+    "Google Docs connected": {
+      "hash": "c5490071f1501d21",
+      "source": "Google Docs connected"
+    },
+    "Google has not yet approved Ditto for expanded Workspace access. Full Drive access requires additional verification and a security audit. The broader Gmail access we're working toward does too. Until that review is complete, Google may show an “unverified app” warning when you connect. This review is common for apps requesting broad account permissions; please review the permissions Google shows before continuing.": {
+      "hash": "4f6d3581e736ecd7",
+      "source": "Google has not yet approved Ditto for expanded Workspace access. Full Drive access requires additional verification and a security audit. The broader Gmail access we're working toward does too. Until that review is complete, Google may show an “unverified app” warning when you connect. This review is common for apps requesting broad account permissions; please review the permissions Google shows before continuing."
+    },
+    "Google Sheets connected": {
+      "hash": "0cb184ceba5c477d",
+      "source": "Google Sheets connected"
+    },
+    "Google verification is in progress": {
+      "hash": "1233601e8d1d6cbf",
+      "source": "Google verification is in progress"
+    },
+    "Google verification notice": {
+      "hash": "d65bceebcf0b0194",
+      "source": "Google verification notice"
+    },
+    "Google Workspace": {
+      "hash": "e12154eb4ca97411",
+      "source": "Google Workspace"
+    },
+    "Graceful and clear": {
+      "hash": "45cb1e21947b2c06",
+      "source": "Graceful and clear"
+    },
+    "Grant access to your main workspace?": {
+      "hash": "0dc88bc9d7bbe03a",
+      "source": "Grant access to your main workspace?"
+    },
+    "Grant main access": {
+      "hash": "8474022ba2336b88",
+      "source": "Grant main access"
+    },
+    "Graph sharing": {
+      "hash": "5696affc94c3c28e",
+      "source": "Graph sharing"
+    },
+    "Graph visibility": {
+      "hash": "4519bcdcdee0c123",
+      "source": "Graph visibility"
+    },
+    "Grounded and steady": {
+      "hash": "15d4004196ae42ea",
+      "source": "Grounded and steady"
+    },
+    "Guest": {
+      "hash": "5ed8944a85a9763f",
+      "source": "Guest"
+    },
+    "Guest access role": {
+      "hash": "fded0c4d7c358011",
+      "source": "Guest access role"
+    },
+    "Guests": {
+      "hash": "3c8e0fde6fcc71e0",
+      "source": "Guests"
+    },
+    "Guests only see this group. Company and group access is inherited.": {
+      "hash": "26179d68186b8c15",
+      "source": "Guests only see this group. Company and group access is inherited."
+    },
+    "Guests with access": {
+      "hash": "9c15ba65ef32afd3",
+      "source": "Guests with access"
+    },
+    "Handle": {
+      "hash": "fa04ae3d5198bd40",
+      "source": "Handle"
+    },
+    "Handle is now @{{handle}}": {
+      "hash": "81767b03ea8651f9",
+      "source": "Handle is now @{{handle}}"
+    },
+    "Harmful": {
+      "hash": "3f31f7b7c36cc7f0",
+      "source": "Harmful"
+    },
+    "harness:": {
+      "hash": "a794addf93276fb8",
+      "source": "harness:"
+    },
+    "Have the agent discover and call tools by writing code in a sandbox instead of receiving every tool's schema. Scales to many connected tools and apps. When off, Ditto turns this on automatically once you have more than {0} connected tools.": {
+      "hash": "c6d2ea38769a8586",
+      "source": "Have the agent discover and call tools by writing code in a sandbox instead of receiving every tool's schema. Scales to many connected tools and apps. When off, Ditto turns this on automatically once you have more than {0} connected tools."
+    },
+    "Heads up:": {
+      "hash": "edf0c1a56db5dfef",
+      "source": "Heads up:"
+    },
+    "held": {
+      "hash": "c20dea4d876b5b8f",
+      "source": "held"
+    },
+    "Hide content": {
+      "hash": "d711a3fdb72a3333",
+      "source": "Hide content"
+    },
+    "Hide Content": {
+      "hash": "420f63d63edb997a",
+      "source": "Hide Content"
+    },
+    "Hide input context ({0})": {
+      "hash": "1ff421b42f348b94",
+      "source": "Hide input context ({0})"
+    },
+    "High trust — your main memory. Only approve if you trust this app.": {
+      "hash": "545f150cefdd13f8",
+      "source": "High trust — your main memory. Only approve if you trust this app."
+    },
+    "Highlight the “{{label}}” cluster": {
+      "hash": "73c35dcdc58b88a0",
+      "source": "Highlight the “{{label}}” cluster"
+    },
+    "Hippius bucket disabled": {
+      "hash": "7fbf642c3e41dac3",
+      "source": "Hippius bucket disabled"
+    },
+    "Hippius bucket enabled": {
+      "hash": "caaabb92f4f7ff56",
+      "source": "Hippius bucket enabled"
+    },
+    "Hippius bucket removed": {
+      "hash": "93ae52e2bc01734b",
+      "source": "Hippius bucket removed"
+    },
+    "Hippius bucket saved": {
+      "hash": "e92d118e92364df6",
+      "source": "Hippius bucket saved"
+    },
+    "Hippius bucket set as default": {
+      "hash": "14e3f2f0328287d0",
+      "source": "Hippius bucket set as default"
+    },
+    "Hippius bucket updated": {
+      "hash": "2b613f1aa9b5d94e",
+      "source": "Hippius bucket updated"
+    },
+    "Hippius buckets removed": {
+      "hash": "5a4b2a4dce3957e6",
+      "source": "Hippius buckets removed"
+    },
+    "Hippius connection verified": {
+      "hash": "535455f8ef7a9bd6",
+      "source": "Hippius connection verified"
+    },
+    "Import {{total}} memories": {
+      "hash": "5b3c40c8b678371e",
+      "source": "Import {{total}} memories"
+    },
+    "Import {0} memories": {
+      "hash": "18ee14e3cf15de89",
+      "source": "Import {0} memories"
+    },
+    "Import another passport": {
+      "hash": "590ab9a7ca8cb2fd",
+      "source": "Import another passport"
+    },
+    "Import failed": {
+      "hash": "0a26f41abd00f95e",
+      "source": "Import failed"
+    },
+    "Import into {{graph}}?": {
+      "hash": "c20e39f234fcbdec",
+      "source": "Import into {{graph}}?"
+    },
+    "Import your memory": {
+      "hash": "24f601c8c6138e70",
+      "source": "Import your memory"
+    },
+    "Imported {{n}} memories ({{skipped}} already present).": {
+      "hash": "e2125f9fdf192c9f",
+      "source": "Imported {{n}} memories ({{skipped}} already present)."
+    },
+    "Imported {{n}} memories.": {
+      "hash": "dcb684c4242e7621",
+      "source": "Imported {{n}} memories."
+    },
+    "Imported {0} memories from {1}.": {
+      "hash": "451d5ce5fe8b236b",
+      "source": "Imported {0} memories from {1}."
+    },
+    "Importing into": {
+      "hash": "eb78782a5de5b57d",
+      "source": "Importing into"
+    },
+    "Importing into your workspace…": {
+      "hash": "e5b85980725010cb",
+      "source": "Importing into your workspace…"
+    },
+    "Imports are unavailable; only the injected `tools` bindings are accessible.": {
+      "hash": "462ba7f1ecf44e6e",
+      "source": "Imports are unavailable; only the injected `tools` bindings are accessible."
+    },
+    "Imports run as a background job: keep using Ditto, and your workspace fills in. Subjects are regenerated automatically by the knowledge graph sync once memories are in.": {
+      "hash": "ab92ab22391b054a",
+      "source": "Imports run as a background job: keep using Ditto, and your workspace fills in. Subjects are regenerated automatically by the knowledge graph sync once memories are in."
+    },
+    "Improvement": {
+      "hash": "701971d67f7284c7",
+      "source": "Improvement"
+    },
+    "in a channel, or run": {
+      "hash": "59b626b97882825a",
+      "source": "in a channel, or run"
+    },
+    "In Slack, open a direct message with the": {
+      "hash": "6aeb6acd564d61de",
+      "source": "In Slack, open a direct message with the"
+    },
+    "in the channel, then mention it:": {
+      "hash": "8752cd4ea7276ded",
+      "source": "in the channel, then mention it:"
+    },
+    "in this workspace.": {
+      "hash": "7bab80ebee06a6b2",
+      "source": "in this workspace."
+    },
+    "Inappropriate": {
+      "hash": "59794678951f83f1",
+      "source": "Inappropriate"
+    },
+    "incl. {{count}} reasoning": {
+      "hash": "99b317c2e11c85e0",
+      "source": "incl. {{count}} reasoning"
+    },
+    "Inputs:": {
+      "hash": "a37d19387acddca0",
+      "source": "Inputs:"
+    },
+    "Insight scope": {
+      "hash": "ce78aaf55f12a197",
+      "source": "Insight scope"
+    },
+    "Insights views": {
+      "hash": "7caa3920d2269596",
+      "source": "Insights views"
+    },
+    "Install Ditto Code on GitHub": {
+      "hash": "b846194f7d682c24",
+      "source": "Install Ditto Code on GitHub"
+    },
+    "Install on GitHub": {
+      "hash": "4e99ee414683e646",
+      "source": "Install on GitHub"
+    },
+    "Install the app on your GitHub account to grant access to your private repositories and organizations.": {
+      "hash": "9e48d9daa7094f53",
+      "source": "Install the app on your GitHub account to grant access to your private repositories and organizations."
+    },
+    "Install the ClawHub skill and create an API key.": {
+      "hash": "50c09130a824d51b",
+      "source": "Install the ClawHub skill and create an API key."
+    },
+    "Install the Ditto plugin and create an API key.": {
+      "hash": "270889b9bf031b60",
+      "source": "Install the Ditto plugin and create an API key."
+    },
+    "Install with": {
+      "hash": "198b85e1598710ee",
+      "source": "Install with"
+    },
+    "Integrations & Developer": {
+      "hash": "ff5f8daff0b86c86",
+      "source": "Integrations & Developer"
+    },
+    "Interactive memory graph grouped into topic regions. The most-connected subjects show first; zoom in to reveal more. Use the Subjects tab for an accessible, keyboard-navigable list.": {
+      "hash": "b5e5c654f75e3aba",
+      "source": "Interactive memory graph grouped into topic regions. The most-connected subjects show first; zoom in to reveal more. Use the Subjects tab for an accessible, keyboard-navigable list."
+    },
+    "Interface font change ready": {
+      "hash": "3c3def39246e2524",
+      "source": "Interface font change ready"
+    },
+    "Invitations": {
+      "hash": "14210e691c877f63",
+      "source": "Invitations"
+    },
+    "Invite by email": {
+      "hash": "f728553b59c5d29d",
+      "source": "Invite by email"
+    },
+    "Invite link copied": {
+      "hash": "bd769dab6c4dea8f",
+      "source": "Invite link copied"
+    },
+    "Invite link created — copy it below": {
+      "hash": "f4ba77196be9f380",
+      "source": "Invite link created — copy it below"
+    },
+    "Invite link created and copied": {
+      "hash": "57eb4472a5b84d7b",
+      "source": "Invite link created and copied"
+    },
+    "Invite link revoked": {
+      "hash": "0727efedeb3ba05f",
+      "source": "Invite link revoked"
+    },
+    "Invite links": {
+      "hash": "4517d60ea5e22261",
+      "source": "Invite links"
+    },
+    "Invite teammates": {
+      "hash": "34de043e2ac50403",
+      "source": "Invite teammates"
+    },
+    "Invited {{email}} — copy the link to send it": {
+      "hash": "a1a0bed0e0820eb5",
+      "source": "Invited {{email}} — copy the link to send it"
+    },
+    "Invited {{email}} — they'll see it in their Companies tab": {
+      "hash": "34ec00e902711683",
+      "source": "Invited {{email}} — they'll see it in their Companies tab"
+    },
+    "invited you to join": {
+      "hash": "9f7fe81f8a20f39f",
+      "source": "invited you to join"
+    },
+    "is also captured. Both show in run history.": {
+      "hash": "cf1d4ae9139982ca",
+      "source": "is also captured. Both show in run history."
+    },
+    "is also your company handle, which takes priority. A published company workspace at this handle supersedes your personal one. Change your personal handle in Account settings if you want them to differ.": {
+      "hash": "c655469401ba6340",
+      "source": "is also your company handle, which takes priority. A published company workspace at this handle supersedes your personal one. Change your personal handle in Account settings if you want them to differ."
+    },
+    "is this app's secret (manage both above).": {
+      "hash": "b0e3c740429ca27c",
+      "source": "is this app's secret (manage both above)."
+    },
+    "Issuer": {
+      "hash": "39e02c46a08382b7",
+      "source": "Issuer"
+    },
+    "Join": {
+      "hash": "fd30fe681b4b2d9e",
+      "source": "Join"
+    },
+    "Joined {{label}}": {
+      "hash": "73552141bcec6692",
+      "source": "Joined {{label}}"
+    },
+    "JWKS": {
+      "hash": "5546f5c4d6c8ea79",
+      "source": "JWKS"
+    },
+    "Keep": {
+      "hash": "183f00f483d3844e",
+      "source": "Keep"
+    },
+    "Keep using": {
+      "hash": "545cdd1c0de86a51",
+      "source": "Keep using"
+    },
+    "Keep your personal workspace private; the company gets a fresh workspace.": {
+      "hash": "1ebd9daa1554cb13",
+      "source": "Keep your personal workspace private; the company gets a fresh workspace."
+    },
+    "key subject": {
+      "hash": "547f1cb04d309cc4",
+      "source": "key subject"
+    },
+    "Key subject": {
+      "hash": "ac681ec5cb081dc0",
+      "source": "Key subject"
+    },
+    "Keys each Slack user to their own Ditto account.": {
+      "hash": "4b261174b4bf89f1",
+      "source": "Keys each Slack user to their own Ditto account."
+    },
+    "Keyword": {
+      "hash": "a668022aed26067d",
+      "source": "Keyword"
+    },
+    "keyword #{{rank}}": {
+      "hash": "cdf0f691c7af729e",
+      "source": "keyword #{{rank}}"
+    },
+    "Keyword match #{0}": {
+      "hash": "a85285373bda26a9",
+      "source": "Keyword match #{0}"
+    },
+    "Keyword search found this — it matches your exact words. The semantic search missed it{{ranks}}": {
+      "hash": "61632b0830e324c1",
+      "source": "Keyword search found this — it matches your exact words. The semantic search missed it{{ranks}}"
+    },
+    "Label": {
+      "hash": "0e66373f45dcf3dd",
+      "source": "Label"
+    },
+    "Landing page": {
+      "hash": "615e54d4d3a09bfa",
+      "source": "Landing page"
+    },
+    "Last 12 months": {
+      "hash": "b77eef699049a981",
+      "source": "Last 12 months"
+    },
+    "Last 3 months": {
+      "hash": "7fd5aed1ced9de37",
+      "source": "Last 3 months"
+    },
+    "Last 30 days": {
+      "hash": "f8f03fb441b8b4ae",
+      "source": "Last 30 days"
+    },
+    "latest": {
+      "hash": "5e1e2bcac305958b",
+      "source": "latest"
+    },
+    "Launch URL (opened from the user's Apps tab)": {
+      "hash": "f35e2231ddf556a0",
+      "source": "Launch URL (opened from the user's Apps tab)"
+    },
+    "Leave both key fields blank to keep the stored token.": {
+      "hash": "9653ee13fc782fa1",
+      "source": "Leave both key fields blank to keep the stored token."
+    },
+    "Legend": {
+      "hash": "7482e374b5bddc0a",
+      "source": "Legend"
+    },
+    "Let Ditto remember channel conversations in this workspace, saved to one shared workspace the whole team can search. Off by default. Your DMs always save to your personal memory, regardless of this setting.": {
+      "hash": "7aa66cd119a8b902",
+      "source": "Let Ditto remember channel conversations in this workspace, saved to one shared workspace the whole team can search. Off by default. Your DMs always save to your personal memory, regardless of this setting."
+    },
+    "Let the main Ditto agent read code and file or update issues and pull requests directly via GitHub's official tools — no Ditto Code run required.": {
+      "hash": "2090081613868fd1",
+      "source": "Let the main Ditto agent read code and file or update issues and pull requests directly via GitHub's official tools — no Ditto Code run required."
+    },
+    "Let users sign into your app with their Ditto account (OpenID Connect). Use these values in your OAuth client. Your": {
+      "hash": "ee99b856990b0eac",
+      "source": "Let users sign into your app with their Ditto account (OpenID Connect). Use these values in your OAuth client. Your"
+    },
+    "lets an action that changes things (send, delete, settings, run code, connected-app writes) execute without asking first. Otherwise, Ditto stops and asks for approval.": {
+      "hash": "cbf3ac0f9c9f4416",
+      "source": "lets an action that changes things (send, delete, settings, run code, connected-app writes) execute without asking first. Otherwise, Ditto stops and asks for approval."
+    },
+    "lets an approval-gated tool run without asking.": {
+      "hash": "297a0150034998ec",
+      "source": "lets an approval-gated tool run without asking."
+    },
+    "Lifetime budget {{cost}}": {
+      "hash": "19e928abd80683a7",
+      "source": "Lifetime budget {{cost}}"
+    },
+    "Light and airy": {
+      "hash": "aefa6fb5a58d4f2e",
+      "source": "Light and airy"
+    },
+    "Like response": {
+      "hash": "e2a94afb747f633d",
+      "source": "Like response"
+    },
+    "Links between subjects that share memories": {
+      "hash": "ea0e474f186bf9b1",
+      "source": "Links between subjects that share memories"
+    },
+    "Links between subjects with similar meaning": {
+      "hash": "a122025222ab0c23",
+      "source": "Links between subjects with similar meaning"
+    },
+    "Listed artifacts": {
+      "hash": "482076f3212f9aa3",
+      "source": "Listed artifacts"
+    },
+    "Listing & links": {
+      "hash": "2d66853b638efe92",
+      "source": "Listing & links"
+    },
+    "Listing artifacts...": {
+      "hash": "25b9666aa09067f3",
+      "source": "Listing artifacts..."
+    },
+    "Lively and cheerful": {
+      "hash": "9cdcf6af8a671e2e",
+      "source": "Lively and cheerful"
+    },
+    "Load more topics": {
+      "hash": "66009fddcff12e96",
+      "source": "Load more topics"
+    },
+    "Load older reports": {
+      "hash": "7caf4ab5e3a39741",
+      "source": "Load older reports"
+    },
+    "Loading files": {
+      "hash": "f5ecf1932a05b9ad",
+      "source": "Loading files"
+    },
+    "Loading group settings...": {
+      "hash": "48ef7bd16a190ef8",
+      "source": "Loading group settings..."
+    },
+    "Loading impact summary…": {
+      "hash": "1a20451b5330feed",
+      "source": "Loading impact summary…"
+    },
+    "Loading memories": {
+      "hash": "4d47ab8febf99c4c",
+      "source": "Loading memories"
+    },
+    "Loading settings": {
+      "hash": "509c3e500d384e2a",
+      "source": "Loading settings"
+    },
+    "Loading subscribers...": {
+      "hash": "28666fd5207553ea",
+      "source": "Loading subscribers..."
+    },
+    "Loading tasks": {
+      "hash": "cad82c71cbc7deae",
+      "source": "Loading tasks"
+    },
+    "Loading topics…": {
+      "hash": "c6f1891cd4f8751a",
+      "source": "Loading topics…"
+    },
+    "Loading voices...": {
+      "hash": "b53e03eb1e3666e3",
+      "source": "Loading voices..."
+    },
+    "Loading workspace details. Import stays disabled until the destination is confirmed.": {
+      "hash": "765a9951796c2cce",
+      "source": "Loading workspace details. Import stays disabled until the destination is confirmed."
+    },
+    "Loading workspaces...": {
+      "hash": "3f9adb0f75f8f080",
+      "source": "Loading workspaces..."
+    },
+    "Loading your insights…": {
+      "hash": "3eb3c40f7756aba8",
+      "source": "Loading your insights…"
+    },
+    "Loading your tools…": {
+      "hash": "43549c8efab0df5b",
+      "source": "Loading your tools…"
+    },
+    "Logic runs as plain code, not model guesses, making it repeatable across runs.": {
+      "hash": "eeccc5abeff03699",
+      "source": "Logic runs as plain code, not model guesses, making it repeatable across runs."
+    },
+    "Lost connection to passport job — still trying.": {
+      "hash": "c36101be2260752d",
+      "source": "Lost connection to passport job — still trying."
+    },
+    "Lower token cost.": {
+      "hash": "be48a2a6de5c6bb6",
+      "source": "Lower token cost."
+    },
+    "Make private": {
+      "hash": "e83dbc0a3f6bb2ba",
+      "source": "Make private"
+    },
+    "Make workspace private": {
+      "hash": "2912a5eda8c6ba58",
+      "source": "Make workspace private"
+    },
+    "Male": {
+      "hash": "03f8c1273e3da99b",
+      "source": "Male"
+    },
+    "Male voices": {
+      "hash": "5bf5a3225cd31a92",
+      "source": "Male voices"
+    },
+    "Manage subscription": {
+      "hash": "9041c6aa2c3d4670",
+      "source": "Manage subscription"
+    },
+    "Managed through Apple": {
+      "hash": "1a35affd0e6560f1",
+      "source": "Managed through Apple"
+    },
+    "Markdown file": {
+      "hash": "7e1e450abf7596b4",
+      "source": "Markdown file"
+    },
+    "Markdown File": {
+      "hash": "92a776d1a7463d60",
+      "source": "Markdown File"
+    },
+    "Matching features": {
+      "hash": "d4abd78533d24d85",
+      "source": "Matching features"
+    },
+    "max tool calls": {
+      "hash": "50c69f20c8bd5804",
+      "source": "max tool calls"
+    },
+    "MCP server": {
+      "hash": "d938c8168e3acbba",
+      "source": "MCP server"
+    },
+    "Measured and thoughtful": {
+      "hash": "bb47e1f7fad79460",
+      "source": "Measured and thoughtful"
+    },
+    "Mellow and soothing": {
+      "hash": "7a28b424d92cf7ae",
+      "source": "Mellow and soothing"
+    },
+    "Melodic and flowing": {
+      "hash": "058f24692c14e579",
+      "source": "Melodic and flowing"
+    },
+    "Member": {
+      "hash": "7c968fb71f50e335",
+      "source": "Member"
+    },
+    "Members": {
+      "hash": "1044a4c056d0d685",
+      "source": "Members"
+    },
+    "Memories retrieved": {
+      "hash": "2cea33ee1696cd80",
+      "source": "Memories retrieved"
+    },
+    "Memory {0}": {
+      "hash": "6833ebb6f3badcf0",
+      "source": "Memory {0}"
+    },
+    "Memory & Dittos": {
+      "hash": "baee451b9cc8f08e",
+      "source": "Memory & Dittos"
+    },
+    "Memory & web": {
+      "hash": "8e6f3e607051360a",
+      "source": "Memory & web"
+    },
+    "Memory Ditto can read": {
+      "hash": "f457b2fb52482cda",
+      "source": "Memory Ditto can read"
+    },
+    "Memory Search Results": {
+      "hash": "0bfc53df8f29c6d1",
+      "source": "Memory Search Results"
+    },
+    "Mention": {
+      "hash": "d820d8de70e4347c",
+      "source": "Mention"
+    },
+    "Merge {0}": {
+      "hash": "2908a813b05441d0",
+      "source": "Merge {0}"
+    },
+    "Merge company": {
+      "hash": "d9b2386685e5e84d",
+      "source": "Merge company"
+    },
+    "Merge into another company": {
+      "hash": "3912c862bf2d1987",
+      "source": "Merge into another company"
+    },
+    "Merging…": {
+      "hash": "42212e3026cbbecd",
+      "source": "Merging…"
+    },
+    "Message from {{name}}": {
+      "hash": "75162f34cf7d5590",
+      "source": "Message from {{name}}"
+    },
+    "Mode:": {
+      "hash": "7ce1afa3f281b07b",
+      "source": "Mode:"
+    },
+    "Model call": {
+      "hash": "1eeda0f7103f9ac4",
+      "source": "Model call"
+    },
+    "Model change ready": {
+      "hash": "e2ae40526c7de88e",
+      "source": "Model change ready"
+    },
+    "Model execution attempts": {
+      "hash": "458defda3803ffbb",
+      "source": "Model execution attempts"
+    },
+    "model:": {
+      "hash": "408f13277d8d6df6",
+      "source": "model:"
+    },
+    "Mon": {
+      "hash": "f40d7f51f69edfaf",
+      "source": "Mon"
+    },
+    "Move resources and merge": {
+      "hash": "4d4120f54b904d6d",
+      "source": "Move resources and merge"
+    },
+    "Move this company's workspaces, apps, keys, members, domains, and access grants into another company you own. This company is removed after the move succeeds.": {
+      "hash": "b7974ff55477f23c",
+      "source": "Move this company's workspaces, apps, keys, members, domains, and access grants into another company you own. This company is removed after the move succeeds."
+    },
+    "Moved artifact": {
+      "hash": "23a72af4ce55b08c",
+      "source": "Moved artifact"
+    },
+    "Moving artifact...": {
+      "hash": "41a27607a3d5a9df",
+      "source": "Moving artifact..."
+    },
+    "Multi-agent workflow": {
+      "hash": "65c7d9284039a226",
+      "source": "Multi-agent workflow"
+    },
+    "must be among this app's verified callback origins, and your": {
+      "hash": "a75854a136903d69",
+      "source": "must be among this app's verified callback origins, and your"
+    },
+    "Never": {
+      "hash": "6300ef800bb88429",
+      "source": "Never"
+    },
+    "New files will return to Ditto-managed storage. Files already stored in Hippius buckets may no longer be readable from Ditto after removal.": {
+      "hash": "ca5ac09de0679609",
+      "source": "New files will return to Ditto-managed storage. Files already stored in Hippius buckets may no longer be readable from Ditto after removal."
+    },
+    "New files will stop using this bucket. Files already stored there may no longer be readable from Ditto after removal.": {
+      "hash": "3b38a216ae7334aa",
+      "source": "New files will stop using this bucket. Files already stored there may no longer be readable from Ditto after removal."
+    },
+    "New files will use Ditto-managed storage": {
+      "hash": "aa52208cbfc32a90",
+      "source": "New files will use Ditto-managed storage"
+    },
+    "Next image": {
+      "hash": "a4903f732746e9e1",
+      "source": "Next image"
+    },
+    "Nickname (e.g. Work or Personal)": {
+      "hash": "6e609ed46fee41c9",
+      "source": "Nickname (e.g. Work or Personal)"
+    },
+    "Nickname for {{email}}": {
+      "hash": "91a7f15b41970b57",
+      "source": "Nickname for {{email}}"
+    },
+    "No .md or .txt notes found in that folder.": {
+      "hash": "17177d681e16a8c0",
+      "source": "No .md or .txt notes found in that folder."
+    },
+    "No `return` found — the run will have no output value (console.log output is still captured).": {
+      "hash": "d0b884b229f77d9e",
+      "source": "No `return` found — the run will have no output value (console.log output is still captured)."
+    },
+    "No access": {
+      "hash": "9b1f0823459d06f7",
+      "source": "No access"
+    },
+    "No apps have access to your memories.": {
+      "hash": "3efc34efe22af2bb",
+      "source": "No apps have access to your memories."
+    },
+    "No apps published yet.": {
+      "hash": "814f5c874fa0fd27",
+      "source": "No apps published yet."
+    },
+    "No archived agents": {
+      "hash": "3b28db098faf8276",
+      "source": "No archived agents"
+    },
+    "No archived agents match this search": {
+      "hash": "1304cf315963a81e",
+      "source": "No archived agents match this search"
+    },
+    "No description yet.": {
+      "hash": "6d962a3d4e519cf7",
+      "source": "No description yet."
+    },
+    "No Ditto charge": {
+      "hash": "1c798fe8bff76b9f",
+      "source": "No Ditto charge"
+    },
+    "No events recorded.": {
+      "hash": "95604b652591e5f2",
+      "source": "No events recorded."
+    },
+    "No Google accounts connected": {
+      "hash": "dc97862a51926ff0",
+      "source": "No Google accounts connected"
+    },
+    "No Hippius buckets connected.": {
+      "hash": "022fa159c09cbdda",
+      "source": "No Hippius buckets connected."
+    },
+    "No insight report yet": {
+      "hash": "97ece9e7db27404f",
+      "source": "No insight report yet"
+    },
+    "No members yet.": {
+      "hash": "12dc83c54e6c9f84",
+      "source": "No members yet."
+    },
+    "No one is subscribed to your workspace.": {
+      "hash": "c17efccc4e9a81d3",
+      "source": "No one is subscribed to your workspace."
+    },
+    "No output.": {
+      "hash": "dfdba897c3571034",
+      "source": "No output."
+    },
+    "No path returned": {
+      "hash": "d9cfe01dcf0275d4",
+      "source": "No path returned"
+    },
+    "No repositories found.": {
+      "hash": "784455aae45b6df0",
+      "source": "No repositories found."
+    },
+    "No subscribers yet. Publish your company workspace and share its handle to start growing.": {
+      "hash": "4fd2b5347834d541",
+      "source": "No subscribers yet. Publish your company workspace and share its handle to start growing."
+    },
+    "No tools match \"{0}\".": {
+      "hash": "60b5c850541df06b",
+      "source": "No tools match \"{0}\"."
+    },
+    "No tools match your filter.": {
+      "hash": "b6c10f93028f1f51",
+      "source": "No tools match your filter."
+    },
+    "No topics match.": {
+      "hash": "4055c56f30eac42a",
+      "source": "No topics match."
+    },
+    "No workspace subscriptions yet.": {
+      "hash": "9ad0462b5a761688",
+      "source": "No workspace subscriptions yet."
+    },
+    "None": {
+      "hash": "dc937b59892604f5",
+      "source": "None"
+    },
+    "Not shared with any friends yet.": {
+      "hash": "90100d8901fa032f",
+      "source": "Not shared with any friends yet."
+    },
+    "Not signed in": {
+      "hash": "491fc91cd76e5157",
+      "source": "Not signed in"
+    },
+    "of the month": {
+      "hash": "b023a32ccd8adedb",
+      "source": "of the month"
+    },
+    "Off: direct tool calls only": {
+      "hash": "2fb0b7632e9eb6e4",
+      "source": "Off: direct tool calls only"
+    },
+    "Offensive": {
+      "hash": "6076629b56d9c3f0",
+      "source": "Offensive"
+    },
+    "on day": {
+      "hash": "ada1fca3e7ade2de",
+      "source": "on day"
+    },
+    "On save, Slack sends each user through a one-time Ditto sign-in to authorize access. Everyone connects their own memory, and you can revoke it anytime from your Ditto account settings.": {
+      "hash": "9e6e859c4f8e8a0d",
+      "source": "On save, Slack sends each user through a one-time Ditto sign-in to authorize access. Everyone connects their own memory, and you can revoke it anytime from your Ditto account settings."
+    },
+    "one round-trip": {
+      "hash": "a5fdac1b351f3349",
+      "source": "one round-trip"
+    },
+    "Only people and groups with access can open this group.": {
+      "hash": "202bc775055f5536",
+      "source": "Only people and groups with access can open this group."
+    },
+    "Only people with a verified email at these domains can join.": {
+      "hash": "c982ca7d003c6935",
+      "source": "Only people with a verified email at these domains can join."
+    },
+    "Only tapping Approve sends this.": {
+      "hash": "3ee43328a0b506fb",
+      "source": "Only tapping Approve sends this."
+    },
+    "Only tapping Delete removes this artifact from your workspace.": {
+      "hash": "a23a975f0777c08e",
+      "source": "Only tapping Delete removes this artifact from your workspace."
+    },
+    "Only the friends you choose can search and read your workspace.": {
+      "hash": "0cc6b69986ab4034",
+      "source": "Only the friends you choose can search and read your workspace."
+    },
+    "Only these verified addresses can join with the link.": {
+      "hash": "5e7c0384cf17cd8f",
+      "source": "Only these verified addresses can join with the link."
+    },
+    "only when mentioned": {
+      "hash": "b3ec008586bd4dd2",
+      "source": "only when mentioned"
+    },
+    "Only you can access your workspace.": {
+      "hash": "fb67587170269c87",
+      "source": "Only you can access your workspace."
+    },
+    "Open {{kind}}: {{name}}": {
+      "hash": "b81270d85570650c",
+      "source": "Open {{kind}}: {{name}}"
+    },
+    "Open {{name}} — signs you in with Ditto": {
+      "hash": "b607149b81ef0cd7",
+      "source": "Open {{name}} — signs you in with Ditto"
+    },
+    "Open artifact": {
+      "hash": "61ed4a6247dd5bce",
+      "source": "Open artifact"
+    },
+    "Open artifact {{title}}": {
+      "hash": "9fe07446892b8fcd",
+      "source": "Open artifact {{title}}"
+    },
+    "Open full page": {
+      "hash": "a467911cd73fb5a2",
+      "source": "Open full page"
+    },
+    "Open Hippius S3 token documentation": {
+      "hash": "2eba376d8b4a6bcf",
+      "source": "Open Hippius S3 token documentation"
+    },
+    "Open Insights": {
+      "hash": "e8d79cbfc0d64b83",
+      "source": "Open Insights"
+    },
+    "Open the full import guide": {
+      "hash": "205688aec066c5fd",
+      "source": "Open the full import guide"
+    },
+    "Open the task's workspace before approving": {
+      "hash": "3eade6fe450138c6",
+      "source": "Open the task's workspace before approving"
+    },
+    "Open the task's workspace before cancelling": {
+      "hash": "16c6b7d2140aa6a2",
+      "source": "Open the task's workspace before cancelling"
+    },
+    "Open this task's workspace to approve": {
+      "hash": "91a6ba5ee7269457",
+      "source": "Open this task's workspace to approve"
+    },
+    "Open this task's workspace to cancel": {
+      "hash": "2296e67de821d4ee",
+      "source": "Open this task's workspace to cancel"
+    },
+    "Open this task's workspace to track it": {
+      "hash": "cca1e1b81638b53e",
+      "source": "Open this task's workspace to track it"
+    },
+    "Opening artifact...": {
+      "hash": "505c145e372e405d",
+      "source": "Opening artifact..."
+    },
+    "Opening portal": {
+      "hash": "d1fe436c039856d2",
+      "source": "Opening portal"
+    },
+    "Optional details": {
+      "hash": "87f1a72f9b945a17",
+      "source": "Optional details"
+    },
+    "or": {
+      "hash": "7175517a370b5cd2",
+      "source": "or"
+    },
+    "Or add a new version": {
+      "hash": "b2dd3329b135a496",
+      "source": "Or add a new version"
+    },
+    "Or update an existing secret": {
+      "hash": "0b384178d14c5054",
+      "source": "Or update an existing secret"
+    },
+    "Or use the slash command.": {
+      "hash": "ab77bc5227a4cc8c",
+      "source": "Or use the slash command."
+    },
+    "Organic": {
+      "hash": "89b8cb68f4edd75b",
+      "source": "Organic"
+    },
+    "Organic (force-directed) layout": {
+      "hash": "83d39d510875e3e4",
+      "source": "Organic (force-directed) layout"
+    },
+    "Other": {
+      "hash": "f97e9da0e3b879f0",
+      "source": "Other"
+    },
+    "Owned by {0}": {
+      "hash": "55c89be3ec674385",
+      "source": "Owned by {0}"
+    },
+    "Owner": {
+      "hash": "4b1b8aa3608a26da",
+      "source": "Owner"
+    },
+    "Owns this group": {
+      "hash": "6698044ea3c3dcd7",
+      "source": "Owns this group"
+    },
+    "Pages Read": {
+      "hash": "f214de4f44d840e4",
+      "source": "Pages Read"
+    },
+    "Parsing your export…": {
+      "hash": "c386e4705cd524d1",
+      "source": "Parsing your export…"
+    },
+    "Passport file dropzone": {
+      "hash": "9110e6b1f59ac071",
+      "source": "Passport file dropzone"
+    },
+    "Passport parsed — review the preview before committing.": {
+      "hash": "fd476b5797fda4bf",
+      "source": "Passport parsed — review the preview before committing."
+    },
+    "Passport source vendor": {
+      "hash": "7910ed904798ac92",
+      "source": "Passport source vendor"
+    },
+    "Past reports": {
+      "hash": "1b976b2f724553c0",
+      "source": "Past reports"
+    },
+    "Paste into any LLM": {
+      "hash": "fe5f6847f081f452",
+      "source": "Paste into any LLM"
+    },
+    "Paste JSON": {
+      "hash": "16356be77cc6af4c",
+      "source": "Paste JSON"
+    },
+    "Paste secret access key": {
+      "hash": "59f74c89d87f6e8b",
+      "source": "Paste secret access key"
+    },
+    "Pause read aloud": {
+      "hash": "01f307cfc2c21db8",
+      "source": "Pause read aloud"
+    },
+    "Pauses after {{n}} consecutive failures": {
+      "hash": "c5ab80e8a959d42c",
+      "source": "Pauses after {{n}} consecutive failures"
+    },
+    "PDF": {
+      "hash": "1d393b0081b632c5",
+      "source": "PDF"
+    },
+    "PDF Document": {
+      "hash": "0cbeb39b2ff09b68",
+      "source": "PDF Document"
+    },
+    "pending": {
+      "hash": "62a2fed3d6e08c44",
+      "source": "pending"
+    },
+    "Pending invites": {
+      "hash": "18cef9df33e12cec",
+      "source": "Pending invites"
+    },
+    "People and groups with access": {
+      "hash": "08d69259cc641e3d",
+      "source": "People and groups with access"
+    },
+    "Per-run cap {{cost}}": {
+      "hash": "8bb0c3bd975f60de",
+      "source": "Per-run cap {{cost}}"
+    },
+    "Permanently remove this company and its company-owned resources. Merge it into another company first if anything needs to be kept.": {
+      "hash": "9a2e6943db0f160b",
+      "source": "Permanently remove this company and its company-owned resources. Merge it into another company first if anything needs to be kept."
+    },
+    "Personalization": {
+      "hash": "f4e08fefef74dc82",
+      "source": "Personalization"
+    },
+    "Pick a shared workspace so channel memories have a home — until then nothing is saved from channels.": {
+      "hash": "a5ab1915497cbbe5",
+      "source": "Pick a shared workspace so channel memories have a home — until then nothing is saved from channels."
+    },
+    "Pick a voice for Ditto to read messages aloud.": {
+      "hash": "3bb8595063120ac1",
+      "source": "Pick a voice for Ditto to read messages aloud."
+    },
+    "Pick your new personal handle": {
+      "hash": "ccf6149dd11d66d1",
+      "source": "Pick your new personal handle"
+    },
+    "pipeline:": {
+      "hash": "71763340745281d0",
+      "source": "pipeline:"
+    },
+    "Plain JavaScript in a secure sandbox. It is": {
+      "hash": "a586d0001547c76a",
+      "source": "Plain JavaScript in a secure sandbox. It is"
+    },
+    "Plus a keyword search over your exact words, fused with the ranking above": {
+      "hash": "9ed997d11f7c8e96",
+      "source": "Plus a keyword search over your exact words, fused with the ranking above"
+    },
+    "Point any MCP client at Ditto with bearer auth. This key is scoped to this workspace only.": {
+      "hash": "7fb53d4b9df7295f",
+      "source": "Point any MCP client at Ditto with bearer auth. This key is scoped to this workspace only."
+    },
+    "Preview {{name}} voice": {
+      "hash": "66ad4af94fa5cd4c",
+      "source": "Preview {{name}} voice"
+    },
+    "Previous image": {
+      "hash": "f0a859a7ecd77183",
+      "source": "Previous image"
+    },
+    "Private": {
+      "hash": "c63eb6720c6e8849",
+      "source": "Private"
+    },
+    "Private knowledge groups owned by this company. Members only see the groups explicitly shared with them or with one of their groups.": {
+      "hash": "e6a31d46e75db053",
+      "source": "Private knowledge groups owned by this company. Members only see the groups explicitly shared with them or with one of their groups."
+    },
+    "Private storage": {
+      "hash": "c7a81347411d47fc",
+      "source": "Private storage"
+    },
+    "Promises are unavailable; tools return their result synchronously.": {
+      "hash": "c086a353baf77f01",
+      "source": "Promises are unavailable; tools return their result synchronously."
+    },
+    "provider unavailable": {
+      "hash": "9b24e6d217a0930d",
+      "source": "provider unavailable"
+    },
+    "pure tool-calling": {
+      "hash": "454c0ec0e34e6ce1",
+      "source": "pure tool-calling"
+    },
+    "Quick details for {0}": {
+      "hash": "5d4edb0c868a42e1",
+      "source": "Quick details for {0}"
+    },
+    "Quiet and contemplative": {
+      "hash": "70edcd31d6fe5e88",
+      "source": "Quiet and contemplative"
+    },
+    "Ran code": {
+      "hash": "129fafab94e71291",
+      "source": "Ran code"
+    },
+    "Read aloud": {
+      "hash": "0791ec684798037a",
+      "source": "Read aloud"
+    },
+    "Read Aloud Voice": {
+      "hash": "22e07440d186c9e7",
+      "source": "Read Aloud Voice"
+    },
+    "Read artifact": {
+      "hash": "a7348b2aa7b0fa99",
+      "source": "Read artifact"
+    },
+    "Read link": {
+      "hash": "d804cb452433e8af",
+      "source": "Read link"
+    },
+    "Read links": {
+      "hash": "f9cd4eb3d1f26675",
+      "source": "Read links"
+    },
+    "Read the workflow": {
+      "hash": "31f5e12e1fed56d3",
+      "source": "Read the workflow"
+    },
+    "Read-only mode": {
+      "hash": "d06de4d3927da7cc",
+      "source": "Read-only mode"
+    },
+    "Reading artifact...": {
+      "hash": "d2cbe981f2c40e98",
+      "source": "Reading artifact..."
+    },
+    "Reading from {n} selected workspaces only.": {
+      "hash": "bdd2e9e68c96e38a",
+      "source": "Reading from {n} selected workspaces only."
+    },
+    "Reading from 1 selected workspace only.": {
+      "hash": "ac17d6211270b155",
+      "source": "Reading from 1 selected workspace only."
+    },
+    "Reading from all accessible workspaces.": {
+      "hash": "a4a28196b29d9ea5",
+      "source": "Reading from all accessible workspaces."
+    },
+    "Reading link...": {
+      "hash": "100cc82341db1705",
+      "source": "Reading link..."
+    },
+    "Reading links...": {
+      "hash": "6439021a516ad8f4",
+      "source": "Reading links..."
+    },
+    "Reading the workflow...": {
+      "hash": "5d9f29244809095c",
+      "source": "Reading the workflow..."
+    },
+    "reasoning": {
+      "hash": "0c4d01e81bb3d1fd",
+      "source": "reasoning"
+    },
+    "Reasoning change ready": {
+      "hash": "b7f87aca15c6b453",
+      "source": "Reasoning change ready"
+    },
+    "Reasoning rounds": {
+      "hash": "e7e9389016c0859c",
+      "source": "Reasoning rounds"
+    },
+    "Recalled memories": {
+      "hash": "3d75d022b95d77da",
+      "source": "Recalled memories"
+    },
+    "Recalled Memories ({0})": {
+      "hash": "959fc964af30399c",
+      "source": "Recalled Memories ({0})"
+    },
+    "recency": {
+      "hash": "389f62d78ec74217",
+      "source": "recency"
+    },
+    "recent": {
+      "hash": "034a7e52c5c9534b",
+      "source": "recent"
+    },
+    "Recently updated": {
+      "hash": "474b2a869ac1477d",
+      "source": "Recently updated"
+    },
+    "Reconnect GitHub": {
+      "hash": "aa7b6cd19325162e",
+      "source": "Reconnect GitHub"
+    },
+    "Redacted possible secrets from {0} memories": {
+      "hash": "fc92540f560d22f8",
+      "source": "Redacted possible secrets from {0} memories"
+    },
+    "Redacted possible secrets from 1 memory": {
+      "hash": "b3f9d746b3354cbd",
+      "source": "Redacted possible secrets from 1 memory"
+    },
+    "redirect URIs": {
+      "hash": "d09c6ec86ad2dca5",
+      "source": "redirect URIs"
+    },
+    "Region": {
+      "hash": "d3a008ef1335692d",
+      "source": "Region"
+    },
+    "rejected": {
+      "hash": "20cd938a2ea64f61",
+      "source": "rejected"
+    },
+    "relevance": {
+      "hash": "99045570dfa5b0e0",
+      "source": "relevance"
+    },
+    "Relevance is each link's strength — semantic similarity (how close two subjects' meanings are), or shared memories (how often they're tagged together). Higher means more related.": {
+      "hash": "d4b1be7d5baaea85",
+      "source": "Relevance is each link's strength — semantic similarity (how close two subjects' meanings are), or shared memories (how often they're tagged together). Higher means more related."
+    },
+    "Remove {{name}} from this group?": {
+      "hash": "902f650e5b73d8be",
+      "source": "Remove {{name}} from this group?"
+    },
+    "Remove {{name}}? Ditto will stop responding in this workspace until you reconnect.": {
+      "hash": "5201d9302a6d913a",
+      "source": "Remove {{name}}? Ditto will stop responding in this workspace until you reconnect."
+    },
+    "Remove {{name}}? The Ditto bot will leave this server and stop responding to /ditto.": {
+      "hash": "e6502d2ba6fcfe61",
+      "source": "Remove {{name}}? The Ditto bot will leave this server and stop responding to /ditto."
+    },
+    "Remove all": {
+      "hash": "ef7b7e6abe66ba37",
+      "source": "Remove all"
+    },
+    "Remove all Hippius buckets?": {
+      "hash": "ff2cbc3ae10b34c3",
+      "source": "Remove all Hippius buckets?"
+    },
+    "Remove bookmark": {
+      "hash": "b4836106f4890560",
+      "source": "Remove bookmark"
+    },
+    "Remove Discord server": {
+      "hash": "51111e6e95f459af",
+      "source": "Remove Discord server"
+    },
+    "Remove dislike": {
+      "hash": "d22e7da8e959f86e",
+      "source": "Remove dislike"
+    },
+    "Remove guest access": {
+      "hash": "b3af31b75378ea2c",
+      "source": "Remove guest access"
+    },
+    "Remove Hippius bucket?": {
+      "hash": "46dd6dfc0e680d67",
+      "source": "Remove Hippius bucket?"
+    },
+    "Remove like": {
+      "hash": "c6a73a43a98f5265",
+      "source": "Remove like"
+    },
+    "Remove Slack workspace": {
+      "hash": "41ebce9d59baedbd",
+      "source": "Remove Slack workspace"
+    },
+    "Renamed artifact": {
+      "hash": "cbad31fe3423beb6",
+      "source": "Renamed artifact"
+    },
+    "Renamed to {{name}}": {
+      "hash": "5d5c9d7eefe3cf35",
+      "source": "Renamed to {{name}}"
+    },
+    "Renaming artifact...": {
+      "hash": "547ba3ac67f71486",
+      "source": "Renaming artifact..."
+    },
+    "Replace stored Hippius token?": {
+      "hash": "af79df201868c226",
+      "source": "Replace stored Hippius token?"
+    },
+    "Replace token": {
+      "hash": "82f2449b3fb3cfca",
+      "source": "Replace token"
+    },
+    "Replaced by a newer version below": {
+      "hash": "e74cb5a6b9e7d86d",
+      "source": "Replaced by a newer version below"
+    },
+    "repo:": {
+      "hash": "24ec6542f9c05ea6",
+      "source": "repo:"
+    },
+    "Report content that may be inappropriate, harmful, or offensive.": {
+      "hash": "3f3ec00ef0699f67",
+      "source": "Report content that may be inappropriate, harmful, or offensive."
+    },
+    "Report response": {
+      "hash": "a87a5697a4165a02",
+      "source": "Report response"
+    },
+    "Report submitted. Thank you.": {
+      "hash": "aa9aadffc06ecaef",
+      "source": "Report submitted. Thank you."
+    },
+    "Repository": {
+      "hash": "13d6ff07b8a5d792",
+      "source": "Repository"
+    },
+    "request": {
+      "hash": "1f58b9145b24d108",
+      "source": "request"
+    },
+    "Requested": {
+      "hash": "2d9e28289facab94",
+      "source": "Requested"
+    },
+    "Requested {0}; completed with {1} after provider fallback.": {
+      "hash": "a1d289927c800e52",
+      "source": "Requested {0}; completed with {1} after provider fallback."
+    },
+    "required": {
+      "hash": "d0a3630555bbec7f",
+      "source": "required"
+    },
+    "Requires": {
+      "hash": "143f0330d2de85b9",
+      "source": "Requires"
+    },
+    "rerank": {
+      "hash": "7e16e603bbf1519e",
+      "source": "rerank"
+    },
+    "Reranked": {
+      "hash": "482a83ec79747b03",
+      "source": "Reranked"
+    },
+    "Research Results": {
+      "hash": "8ccc2c0e78bc03cd",
+      "source": "Research Results"
+    },
+    "Resources that will be deleted": {
+      "hash": "4440117323b10892",
+      "source": "Resources that will be deleted"
+    },
+    "Resources that will move": {
+      "hash": "3adb13ed9cfaedc1",
+      "source": "Resources that will move"
+    },
+    "Restrict to reading code and issues. Prevents creating or editing issues and pull requests.": {
+      "hash": "8ba4628b684679a0",
+      "source": "Restrict to reading code and issues. Prevents creating or editing issues and pull requests."
+    },
+    "Restricted": {
+      "hash": "a00571bcb257e863",
+      "source": "Restricted"
+    },
+    "Result": {
+      "hash": "6e7d50e84f4731ef",
+      "source": "Result"
+    },
+    "Returns": {
+      "hash": "16dcaa923f16b449",
+      "source": "Returns"
+    },
+    "returns its result directly": {
+      "hash": "00c5fa1f7e4d36c0",
+      "source": "returns its result directly"
+    },
+    "Returns:": {
+      "hash": "aa687b3bdd3ed38a",
+      "source": "Returns:"
+    },
+    "Same conversation": {
+      "hash": "ae890f23d9715d9a",
+      "source": "Same conversation"
+    },
+    "Same thread": {
+      "hash": "f60e201c13b0a9e7",
+      "source": "Same thread"
+    },
+    "Sat": {
+      "hash": "fdeb71b569e0034d",
+      "source": "Sat"
+    },
+    "Save channel memories": {
+      "hash": "47c67675e1d30620",
+      "source": "Save channel memories"
+    },
+    "Save comment": {
+      "hash": "448d2978bb0be184",
+      "source": "Save comment"
+    },
+    "Save listing": {
+      "hash": "c21a1d9b52070f1a",
+      "source": "Save listing"
+    },
+    "Save Nickname": {
+      "hash": "240058bb16cd8550",
+      "source": "Save Nickname"
+    },
+    "Saved to memory by {0}": {
+      "hash": "e5b6fbf8b257d076",
+      "source": "Saved to memory by {0}"
+    },
+    "Saving this key pair replaces the encrypted Sub Token for this bucket. Ditto will use the new token for future access.": {
+      "hash": "1240317061f67cdb",
+      "source": "Saving this key pair replaces the encrypted Sub Token for this bucket. Ditto will use the new token for future access."
+    },
+    "Search ({{modKey}}K)": {
+      "hash": "01a661f926554524",
+      "source": "Search ({{modKey}}K)"
+    },
+    "Search archived agents": {
+      "hash": "a01f65de360ca0a1",
+      "source": "Search archived agents"
+    },
+    "Search repos...": {
+      "hash": "5fa32aee12f72380",
+      "source": "Search repos..."
+    },
+    "Search repositories": {
+      "hash": "a134ed6423fab021",
+      "source": "Search repositories"
+    },
+    "Search subjects": {
+      "hash": "b80cdedfef2412cc",
+      "source": "Search subjects"
+    },
+    "Search subjects…": {
+      "hash": "903da24a9182e75a",
+      "source": "Search subjects…"
+    },
+    "Search tools": {
+      "hash": "fbd165231fa1ce0d",
+      "source": "Search tools"
+    },
+    "Search tools…": {
+      "hash": "e4245bd3a7c406b2",
+      "source": "Search tools…"
+    },
+    "Search your repos…": {
+      "hash": "c3ba3af59168a406",
+      "source": "Search your repos…"
+    },
+    "Searched memories": {
+      "hash": "dbb3a5ea0556706f",
+      "source": "Searched memories"
+    },
+    "Searched memories in subjects": {
+      "hash": "306bb8583be377cd",
+      "source": "Searched memories in subjects"
+    },
+    "Searched subjects": {
+      "hash": "186181a0d619ed78",
+      "source": "Searched subjects"
+    },
+    "Searched the web": {
+      "hash": "7d2580ce3deaf611",
+      "source": "Searched the web"
+    },
+    "Searching memories in subjects...": {
+      "hash": "5e765ebe9bea367f",
+      "source": "Searching memories in subjects..."
+    },
+    "Searching memories...": {
+      "hash": "5e3d3158047c6130",
+      "source": "Searching memories..."
+    },
+    "Searching subjects...": {
+      "hash": "3a7077cae8858b57",
+      "source": "Searching subjects..."
+    },
+    "Searching the web...": {
+      "hash": "b1dde6ec2941d32f",
+      "source": "Searching the web..."
+    },
+    "Secret Access Key": {
+      "hash": "d2aeacd6dbcf8272",
+      "source": "Secret Access Key"
+    },
+    "Secret access key is required": {
+      "hash": "a260333f9245a1b5",
+      "source": "Secret access key is required"
+    },
+    "Secret access key is required for a test": {
+      "hash": "9e064a8f6e4d2c44",
+      "source": "Secret access key is required for a test"
+    },
+    "Secret access key is required when rotating a token": {
+      "hash": "d280d397c9c0f7f1",
+      "source": "Secret access key is required when rotating a token"
+    },
+    "Secret name": {
+      "hash": "5cdf573b8913b247",
+      "source": "Secret name"
+    },
+    "Select a workspace…": {
+      "hash": "698a4dbf62ab2419",
+      "source": "Select a workspace…"
+    },
+    "Semantic": {
+      "hash": "9c11c99c771fe69a",
+      "source": "Semantic"
+    },
+    "semantic #{{rank}}": {
+      "hash": "7cdc3e595f693940",
+      "source": "semantic #{{rank}}"
+    },
+    "Semantic search found this — it means something similar, without matching your words{{ranks}}": {
+      "hash": "b1cb93a47132c21c",
+      "source": "Semantic search found this — it means something similar, without matching your words{{ranks}}"
+    },
+    "Semantic similarity": {
+      "hash": "37daba03c583a09f",
+      "source": "Semantic similarity"
+    },
+    "Send to team": {
+      "hash": "658df931d499dc0f",
+      "source": "Send to team"
+    },
+    "Sending…": {
+      "hash": "b8ed5279e897be5d",
+      "source": "Sending…"
+    },
+    "Sent to the Ditto team": {
+      "hash": "194fa2b161f56038",
+      "source": "Sent to the Ditto team"
+    },
+    "Server URL": {
+      "hash": "22f5ebc3ad3ff763",
+      "source": "Server URL"
+    },
+    "Skip": {
+      "hash": "28d03596d24eeb4e",
+      "source": "Skip"
+    },
+    "skipped": {
+      "hash": "389595a44dc9dce7",
+      "source": "skipped"
+    },
+    "Smooth and relaxed": {
+      "hash": "b499de54cf0a6d26",
+      "source": "Smooth and relaxed"
+    },
+    "Soft and smooth": {
+      "hash": "a6e2decd140ed1e2",
+      "source": "Soft and smooth"
+    },
+    "Someone": {
+      "hash": "864c855e3d64399d",
+      "source": "Someone"
+    },
+    "Something went wrong fetching invite links. Check your connection and try again.": {
+      "hash": "fa52e42e38526dc2",
+      "source": "Something went wrong fetching invite links. Check your connection and try again."
+    },
+    "Something went wrong fetching members. Check your connection and try again.": {
+      "hash": "1a8eb47b80b5b39f",
+      "source": "Something went wrong fetching members. Check your connection and try again."
+    },
+    "Something went wrong fetching your archived agents. Check your connection and try again.": {
+      "hash": "aabe1794724bf151",
+      "source": "Something went wrong fetching your archived agents. Check your connection and try again."
+    },
+    "Something went wrong fetching your companies. Check your connection and try again.": {
+      "hash": "4bdebff79a2428f5",
+      "source": "Something went wrong fetching your companies. Check your connection and try again."
+    },
+    "Something went wrong fetching your latest insight report.": {
+      "hash": "c2ac84a4cbd444fa",
+      "source": "Something went wrong fetching your latest insight report."
+    },
+    "Something went wrong fetching your report history. Check your connection and try again.": {
+      "hash": "b97d547c8535ca5d",
+      "source": "Something went wrong fetching your report history. Check your connection and try again."
+    },
+    "Something went wrong while generating insights.": {
+      "hash": "5a43dd5dcff25dde",
+      "source": "Something went wrong while generating insights."
+    },
+    "Sort:": {
+      "hash": "8f3e7ea6ed491d4f",
+      "source": "Sort:"
+    },
+    "Specific emails": {
+      "hash": "03634415dd2a9cdd",
+      "source": "Specific emails"
+    },
+    "Specific friends": {
+      "hash": "4a1bb86bf4463814",
+      "source": "Specific friends"
+    },
+    "Start an empty company workspace": {
+      "hash": "b4afa5099e2ccc12",
+      "source": "Start an empty company workspace"
+    },
+    "Start over": {
+      "hash": "5eed7e9fc8f3cd68",
+      "source": "Start over"
+    },
+    "Starting workers...": {
+      "hash": "cf8a3ad000973e0b",
+      "source": "Starting workers..."
+    },
+    "Starting…": {
+      "hash": "bbe5fc3b9ef39f99",
+      "source": "Starting…"
+    },
+    "Starts {{date}}": {
+      "hash": "e39e259278008ba8",
+      "source": "Starts {{date}}"
+    },
+    "Stays fast as tools grow.": {
+      "hash": "892beeb65f9aa560",
+      "source": "Stays fast as tools grow."
+    },
+    "Step-by-step inside Ditto": {
+      "hash": "5e8995f2d282ce0f",
+      "source": "Step-by-step inside Ditto"
+    },
+    "Steps updated, but the schedule could not be changed: {{detail}}. Adjust it in Settings → Workflows.": {
+      "hash": "99b607ce56ad3263",
+      "source": "Steps updated, but the schedule could not be changed: {{detail}}. Adjust it in Settings → Workflows."
+    },
+    "Stop {{name}} preview": {
+      "hash": "679e0ccf19ffa2e0",
+      "source": "Stop {{name}} preview"
+    },
+    "Stops after {{n}} runs": {
+      "hash": "dcd51daf240b34f2",
+      "source": "Stops after {{n}} runs"
+    },
+    "Store new uploads and generated files in your own Hippius S3 bucket, and access your existing files.": {
+      "hash": "61de2adbbacfcde5",
+      "source": "Store new uploads and generated files in your own Hippius S3 bucket, and access your existing files."
+    },
+    "Stored token": {
+      "hash": "848ff514d2748460",
+      "source": "Stored token"
+    },
+    "Strong and resonant": {
+      "hash": "555f634e4ecdebd4",
+      "source": "Strong and resonant"
+    },
+    "Subject {{id}}": {
+      "hash": "a227ba205469f4d3",
+      "source": "Subject {{id}}"
+    },
+    "Subject details": {
+      "hash": "93f194a5bab62627",
+      "source": "Subject details"
+    },
+    "Subjects whose connections are still being built into your atlas": {
+      "hash": "bb2c43e38d983cd0",
+      "source": "Subjects whose connections are still being built into your atlas"
+    },
+    "Submit report": {
+      "hash": "b41fd589ad91ed78",
+      "source": "Submit report"
+    },
+    "Submitting...": {
+      "hash": "64115d5b9c794c92",
+      "source": "Submitting..."
+    },
+    "Subscribe": {
+      "hash": "cc0e38da9c41790b",
+      "source": "Subscribe"
+    },
+    "Subscribe to a workspace": {
+      "hash": "1ebcb4ed6656db38",
+      "source": "Subscribe to a workspace"
+    },
+    "Subscribed workspaces": {
+      "hash": "e2440ea475fb2a21",
+      "source": "Subscribed workspaces"
+    },
+    "Subscribed workspaces are included in memory search and fetch.": {
+      "hash": "34ee9b749c532907",
+      "source": "Subscribed workspaces are included in memory search and fetch."
+    },
+    "Subscriber growth over time": {
+      "hash": "ccb1367fc45c2690",
+      "source": "Subscriber growth over time"
+    },
+    "Subscribers": {
+      "hash": "a344c89d660e2f32",
+      "source": "Subscribers"
+    },
+    "Subscription tiers are not available right now.": {
+      "hash": "ecc67b4fa6ddbfe8",
+      "source": "Subscription tiers are not available right now."
+    },
+    "Subscription tiers are unavailable": {
+      "hash": "b0007cec3951fbf3",
+      "source": "Subscription tiers are unavailable"
+    },
+    "Sun": {
+      "hash": "db18f17fe5320076",
+      "source": "Sun"
+    },
+    "Supports up to {{n}} image attachments": {
+      "hash": "cf8ac14103984a8a",
+      "source": "Supports up to {{n}} image attachments"
+    },
+    "synchronous": {
+      "hash": "c1c96793d6698fe7",
+      "source": "synchronous"
+    },
+    "Syntax error: {{message}}": {
+      "hash": "29e80a117a5bb18f",
+      "source": "Syntax error: {{message}}"
+    },
+    "system {0}": {
+      "hash": "a1273b689e3be91e",
+      "source": "system {0}"
+    },
+    "Take ownership of \"{{name}}\" for {{company}}? The company will co-own this workspace (no data moves; the sender's keys keep working).": {
+      "hash": "5ffdca70da82aa6e",
+      "source": "Take ownership of \"{{name}}\" for {{company}}? The company will co-own this workspace (no data moves; the sender's keys keep working)."
+    },
+    "Take ownership of \"{{name}}\" from @{{sender}}? Its memories move into your account and become yours to manage.": {
+      "hash": "39274099e7c61161",
+      "source": "Take ownership of \"{{name}}\" from @{{sender}}? Its memories move into your account and become yours to manage."
+    },
+    "Tell us more about why you didn't like this response.": {
+      "hash": "34b77633346c546d",
+      "source": "Tell us more about why you didn't like this response."
+    },
+    "Tell us more about why you liked this response.": {
+      "hash": "b0541e370fd65f9e",
+      "source": "Tell us more about why you liked this response."
+    },
+    "Text spacing change ready": {
+      "hash": "6e04582bbff1ef19",
+      "source": "Text spacing change ready"
+    },
+    "Thanks for the thumbs down!": {
+      "hash": "25448427cdf3bc09",
+      "source": "Thanks for the thumbs down!"
+    },
+    "Thanks for the thumbs up!": {
+      "hash": "0774f58a3bed409f",
+      "source": "Thanks for the thumbs up!"
+    },
+    "That file is {{size}} — the limit is {{limit}}. Split the export and try again.": {
+      "hash": "4b79b43ca5ea6a7f",
+      "source": "That file is {{size}} — the limit is {{limit}}. Split the export and try again."
+    },
+    "That file isn't a supported type. Drop a folder of notes or a {{accept}} file.": {
+      "hash": "95c8d2c395e4f5b5",
+      "source": "That file isn't a supported type. Drop a folder of notes or a {{accept}} file."
+    },
+    "That folder is {{size}} of notes — the limit is {{limit}}. Import a subset of the vault.": {
+      "hash": "eede41cfb56e0783",
+      "source": "That folder is {{size}} of notes — the limit is {{limit}}. Import a subset of the vault."
+    },
+    "That global is removed from the sandbox.": {
+      "hash": "e99c294f3003b8f1",
+      "source": "That global is removed from the sandbox."
+    },
+    "The {0} adapter is still in QA. Pick ChatGPT, Ditto, or Paste for now.": {
+      "hash": "01c1b46ef7b5030d",
+      "source": "The {0} adapter is still in QA. Pick ChatGPT, Ditto, or Paste for now."
+    },
+    "The agent": {
+      "hash": "750a4ad2a8e39db3",
+      "source": "The agent"
+    },
+    "The first time, Ditto replies with a one-tap link to connect your account. Open it and sign in. After that your DMs use and grow your personal memory, just like chatting here.": {
+      "hash": "917662d1f9f5b68e",
+      "source": "The first time, Ditto replies with a one-tap link to connect your account. Open it and sign in. After that your DMs use and grow your personal memory, just like chatting here."
+    },
+    "The full import covers {0} memories across {1} sessions. Sample shows {2} for context.": {
+      "hash": "982f8bde7cac2ef3",
+      "source": "The full import covers {0} memories across {1} sessions. Sample shows {2} for context."
+    },
+    "The import destination was lost. Start the preview again.": {
+      "hash": "696f558932ff197c",
+      "source": "The import destination was lost. Start the preview again."
+    },
+    "The instructions for this task were updated after this card was posted. You're approving the latest version shown above.": {
+      "hash": "45f0efc55f17a64d",
+      "source": "The instructions for this task were updated after this card was posted. You're approving the latest version shown above."
+    },
+    "The link uses": {
+      "hash": "72b6f1791a51a9df",
+      "source": "The link uses"
+    },
+    "The owner stopped sharing this workspace, so it's excluded from memory search. Remove it, or it resumes if they share again.": {
+      "hash": "d3aef6b0e5b9014b",
+      "source": "The owner stopped sharing this workspace, so it's excluded from memory search. Remove it, or it resumes if they share again."
+    },
+    "The owning company always keeps owner access. You can share this group with another company as Viewer, Editor, or Admin.": {
+      "hash": "7141aed7179007a3",
+      "source": "The owning company always keeps owner access. You can share this group with another company as Viewer, Editor, or Admin."
+    },
+    "The secret is encrypted by Ditto and never shown again.": {
+      "hash": "ff18b72111725c40",
+      "source": "The secret is encrypted by Ditto and never shown again."
+    },
+    "the selected workspace": {
+      "hash": "ec5582cb894ece1a",
+      "source": "the selected workspace"
+    },
+    "the sender": {
+      "hash": "871476d83ef65796",
+      "source": "the sender"
+    },
+    "The start date must be before the end date.": {
+      "hash": "88c4c0f0f98b589e",
+      "source": "The start date must be before the end date."
+    },
+    "Theme change ready": {
+      "hash": "6e49f1751ed21871",
+      "source": "Theme change ready"
+    },
+    "Theme color change ready": {
+      "hash": "b5d25144e7af1dbe",
+      "source": "Theme color change ready"
+    },
+    "Then refined by a cross-encoder for relevance": {
+      "hash": "bae8fbc33f4d9ef9",
+      "source": "Then refined by a cross-encoder for relevance"
+    },
+    "These changes are now active": {
+      "hash": "0eab8dd7bcc96f96",
+      "source": "These changes are now active"
+    },
+    "These instructions were updated after this card. The task below shows the latest version.": {
+      "hash": "3f282e7e3ba3f196",
+      "source": "These instructions were updated after this card. The task below shows the latest version."
+    },
+    "This agent and its messages will be permanently deleted. This can't be undone.": {
+      "hash": "f1e3e721d935daa1",
+      "source": "This agent and its messages will be permanently deleted. This can't be undone."
+    },
+    "This cannot be undone. Company-owned workspaces and their contents, apps, API keys, memberships, domains, and invitations will be permanently removed.": {
+      "hash": "ce84227e7912fe52",
+      "source": "This cannot be undone. Company-owned workspaces and their contents, apps, API keys, memberships, domains, and invitations will be permanently removed."
+    },
+    "This company group uses the company handle: @{0}. Change it in Settings → Companies.": {
+      "hash": "d862b59955985db5",
+      "source": "This company group uses the company handle: @{0}. Change it in Settings → Companies."
+    },
+    "This legacy proposal has no verified workspace.": {
+      "hash": "49a10e4affb0e7e8",
+      "source": "This legacy proposal has no verified workspace."
+    },
+    "This may take a moment": {
+      "hash": "c1049c894d9bfdf3",
+      "source": "This may take a moment"
+    },
+    "Timers are unavailable in the sandbox.": {
+      "hash": "1c84dddc1f92d2ac",
+      "source": "Timers are unavailable in the sandbox."
+    },
+    "To": {
+      "hash": "f4b06ef6d3c81436",
+      "source": "To"
+    },
+    "to confirm": {
+      "hash": "83918ed6bc4f1898",
+      "source": "to confirm"
+    },
+    "to every message": {
+      "hash": "261a82ab135dc116",
+      "source": "to every message"
+    },
+    "to restrict what it can do in this workspace.": {
+      "hash": "0be60a59befce713",
+      "source": "to restrict what it can do in this workspace."
+    },
+    "to set the run's output;": {
+      "hash": "013e210ae1c85ca6",
+      "source": "to set the run's output;"
+    },
+    "Toggle {{name}}": {
+      "hash": "69e2682b3a170514",
+      "source": "Toggle {{name}}"
+    },
+    "Toggle artifact result details": {
+      "hash": "8bd7faaa82620f2e",
+      "source": "Toggle artifact result details"
+    },
+    "Toggle Fusion mode": {
+      "hash": "071c9e8862294690",
+      "source": "Toggle Fusion mode"
+    },
+    "Token endpoint": {
+      "hash": "f60f44154acbc444",
+      "source": "Token endpoint"
+    },
+    "Token usage and billing for this message": {
+      "hash": "7b14e0a2fa8b3065",
+      "source": "Token usage and billing for this message"
+    },
+    "tool bindings": {
+      "hash": "aac3adcfe70041aa",
+      "source": "tool bindings"
+    },
+    "Tool calls per reply": {
+      "hash": "eb4d0c32da4f5e3d",
+      "source": "Tool calls per reply"
+    },
+    "Tool result": {
+      "hash": "9bb620efa692f707",
+      "source": "Tool result"
+    },
+    "Tool schemas are searched on demand, not pasted into every prompt.": {
+      "hash": "e500614c648449ff",
+      "source": "Tool schemas are searched on demand, not pasted into every prompt."
+    },
+    "tools {0}": {
+      "hash": "3192179d953f71e0",
+      "source": "tools {0}"
+    },
+    "Tools Ditto can use": {
+      "hash": "d717bba626c1afc2",
+      "source": "Tools Ditto can use"
+    },
+    "Tools: {0}": {
+      "hash": "92c92719496f0d26",
+      "source": "Tools: {0}"
+    },
+    "Topic cluster": {
+      "hash": "ff9d6adf1a416959",
+      "source": "Topic cluster"
+    },
+    "Topic match": {
+      "hash": "3d6c3ced30be340f",
+      "source": "Topic match"
+    },
+    "Topic regions · size = connections": {
+      "hash": "e652475341ce9003",
+      "source": "Topic regions · size = connections"
+    },
+    "Topics: {{count}} selected": {
+      "hash": "e602d7736ef88072",
+      "source": "Topics: {{count}} selected"
+    },
+    "Total subscribers over time.": {
+      "hash": "b88b00728c41673b",
+      "source": "Total subscribers over time."
+    },
+    "Total tool calls allowed across one reply. Higher = gathers/acts more in a single answer.": {
+      "hash": "ec821e11075ee68d",
+      "source": "Total tool calls allowed across one reply. Higher = gathers/acts more in a single answer."
+    },
+    "Track progress in Tasks": {
+      "hash": "bec248a060cbff08",
+      "source": "Track progress in Tasks"
+    },
+    "Track task {{jobId}} in Tasks": {
+      "hash": "0ef01a45bc7c9d19",
+      "source": "Track task {{jobId}} in Tasks"
+    },
+    "Try {0}": {
+      "hash": "45a7f9999d6bf582",
+      "source": "Try {0}"
+    },
+    "Try again with the controls above.": {
+      "hash": "20de6f49ff83134d",
+      "source": "Try again with the controls above."
+    },
+    "Try it right here in chat": {
+      "hash": "c2fd35d4a7c25147",
+      "source": "Try it right here in chat"
+    },
+    "Tue": {
+      "hash": "d1eb39b09bf52b68",
+      "source": "Tue"
+    },
+    "Tune how much work one reply may do. Leave a field at 0 to use the recommended default. Higher values are clamped to a safe maximum that keeps replies fast.": {
+      "hash": "953edb2686d1ce6c",
+      "source": "Tune how much work one reply may do. Leave a field at 0 to use the recommended default. Higher values are clamped to a safe maximum that keeps replies fast."
+    },
+    "turn {0}": {
+      "hash": "020b3e1ce15ede33",
+      "source": "turn {0}"
+    },
+    "Turn @{0} into a company": {
+      "hash": "f7fde68bdf1d1711",
+      "source": "Turn @{0} into a company"
+    },
+    "Two searches ran and were fused: semantic (meaning) and keyword (your exact words). {{count}} of these came back from the keyword search.": {
+      "hash": "e522b9c62bf56af2",
+      "source": "Two searches ran and were fused: semantic (meaning) and keyword (your exact words). {{count}} of these came back from the keyword search."
+    },
+    "Type:": {
+      "hash": "6cc5ad2e47e3be35",
+      "source": "Type:"
+    },
+    "Unable to open subscription portal": {
+      "hash": "f05e0e804b50e607",
+      "source": "Unable to open subscription portal"
+    },
+    "Unable to start subscription checkout": {
+      "hash": "8d5389b35eb14d4e",
+      "source": "Unable to start subscription checkout"
+    },
+    "Unarchive {{name}}": {
+      "hash": "e19f27b454b2ff0a",
+      "source": "Unarchive {{name}}"
+    },
+    "unknown error": {
+      "hash": "3e4443e52275a9a0",
+      "source": "unknown error"
+    },
+    "Unknown tool \"{{name}}\" — not in your available tools. Check the Code Mode docs for the exact name.": {
+      "hash": "63f792dd2d6c2435",
+      "source": "Unknown tool \"{{name}}\" — not in your available tools. Check the Code Mode docs for the exact name."
+    },
+    "Unnamed session": {
+      "hash": "f1ff2801b7f0c9f1",
+      "source": "Unnamed session"
+    },
+    "Update this bucket's location or rotate its stored Sub Token.": {
+      "hash": "f7b261830c154982",
+      "source": "Update this bucket's location or rotate its stored Sub Token."
+    },
+    "Update workflow": {
+      "hash": "870bb47e073bb1fd",
+      "source": "Update workflow"
+    },
+    "Updated {0}": {
+      "hash": "38a186bb32684c56",
+      "source": "Updated {0}"
+    },
+    "Updated artifact": {
+      "hash": "834440fe2e805f75",
+      "source": "Updated artifact"
+    },
+    "Updated artifacts": {
+      "hash": "07cf7ef2665243e6",
+      "source": "Updated artifacts"
+    },
+    "Updating artifact...": {
+      "hash": "fc4e8e005f997f34",
+      "source": "Updating artifact..."
+    },
+    "Updating…": {
+      "hash": "dfe40efe921fe88e",
+      "source": "Updating…"
+    },
+    "Upgrade to invite teammates": {
+      "hash": "bfd23959ee302854",
+      "source": "Upgrade to invite teammates"
+    },
+    "Upgrade to the {0} plan to invite teammates": {
+      "hash": "05f225cf212bba32",
+      "source": "Upgrade to the {0} plan to invite teammates"
+    },
+    "Upgrading…": {
+      "hash": "085f9cab21395ce6",
+      "source": "Upgrading…"
+    },
+    "Upload & preview": {
+      "hash": "1f1ba1961c1e189d",
+      "source": "Upload & preview"
+    },
+    "Upload failed: {{error}}": {
+      "hash": "f3743632720814a0",
+      "source": "Upload failed: {{error}}"
+    },
+    "Use a bucket-scoped Hippius Sub Token with read, write, and delete access. Existing files stay where they are.": {
+      "hash": "f0bae9827e7a2702",
+      "source": "Use a bucket-scoped Hippius Sub Token with read, write, and delete access. Existing files stay where they are."
+    },
+    "use and save your personal memory. In channels, Ditto draws on the shared and company knowledge you're authorized to read, but never anyone's private notes. It can save channel memories to a shared team workspace once you enable it below.": {
+      "hash": "6208f30cc27a73ad",
+      "source": "use and save your personal memory. In channels, Ditto draws on the shared and company knowledge you're authorized to read, but never anyone's private notes. It can save channel memories to a shared team workspace once you enable it below."
+    },
+    "Use as default bucket": {
+      "hash": "b64fd9d4ec30e7d9",
+      "source": "Use as default bucket"
+    },
+    "Use Code Mode for tools": {
+      "hash": "b08f7f0028f5bf0d",
+      "source": "Use Code Mode for tools"
+    },
+    "Use Ditto memory in Slack AI (MCP)": {
+      "hash": "681ca4cdf3314a8a",
+      "source": "Use Ditto memory in Slack AI (MCP)"
+    },
+    "Use GitHub tools in chat": {
+      "hash": "f4c5e3fcb4d0fab2",
+      "source": "Use GitHub tools in chat"
+    },
+    "Use This Account": {
+      "hash": "67c087a8b3ac0338",
+      "source": "Use This Account"
+    },
+    "User Avatar": {
+      "hash": "2a87bfe3470f9a26",
+      "source": "User Avatar"
+    },
+    "User message": {
+      "hash": "e3462c8140a6b169",
+      "source": "User message"
+    },
+    "UserInfo endpoint": {
+      "hash": "aebc2aa96e6b1b70",
+      "source": "UserInfo endpoint"
+    },
+    "Valid": {
+      "hash": "f5162206318ee964",
+      "source": "Valid"
+    },
+    "Validating…": {
+      "hash": "cd51f8c88998b58c",
+      "source": "Validating…"
+    },
+    "View content": {
+      "hash": "a1eee7dff224a454",
+      "source": "View content"
+    },
+    "View Content": {
+      "hash": "a73bd82878db7ca0",
+      "source": "View Content"
+    },
+    "View full subject": {
+      "hash": "bb674777ca4d0d86",
+      "source": "View full subject"
+    },
+    "View Memory {0}": {
+      "hash": "dda6ac9d3e158b6b",
+      "source": "View Memory {0}"
+    },
+    "View memory details": {
+      "hash": "d13ef62a4d8c0d2e",
+      "source": "View memory details"
+    },
+    "View subject {{name}}": {
+      "hash": "62001c86a7b225f6",
+      "source": "View subject {{name}}"
+    },
+    "Viewer": {
+      "hash": "678bfa6af48b17cd",
+      "source": "Viewer"
+    },
+    "Vivid and engaging": {
+      "hash": "e222bc98394f9a1a",
+      "source": "Vivid and engaging"
+    },
+    "Voice change ready": {
+      "hash": "cff224f246309225",
+      "source": "Voice change ready"
+    },
+    "Voice session summary": {
+      "hash": "e1c87b24409369ad",
+      "source": "Voice session summary"
+    },
+    "Walkthrough": {
+      "hash": "b463b316cebfc244",
+      "source": "Walkthrough"
+    },
+    "wants access": {
+      "hash": "2621d37c39f30994",
+      "source": "wants access"
+    },
+    "Warm and authoritative": {
+      "hash": "0b7c76e538473056",
+      "source": "Warm and authoritative"
+    },
+    "Warm and expressive": {
+      "hash": "6c76230fafcc94d5",
+      "source": "Warm and expressive"
+    },
+    "We couldn't check your Discord connection.": {
+      "hash": "6111e900671a53d9",
+      "source": "We couldn't check your Discord connection."
+    },
+    "We couldn't check your GitHub connection.": {
+      "hash": "3a6f6e48eb5038ee",
+      "source": "We couldn't check your GitHub connection."
+    },
+    "We couldn't check your Google connection.": {
+      "hash": "0161259809bb0c4d",
+      "source": "We couldn't check your Google connection."
+    },
+    "We couldn't check your Slack connection.": {
+      "hash": "922ae8b2851be27c",
+      "source": "We couldn't check your Slack connection."
+    },
+    "We couldn't load your repositories.": {
+      "hash": "b0c11417cf24c49c",
+      "source": "We couldn't load your repositories."
+    },
+    "We've sent a password reset link to": {
+      "hash": "fb1bad1c81703e26",
+      "source": "We've sent a password reset link to"
+    },
+    "Wed": {
+      "hash": "58339f45df960408",
+      "source": "Wed"
+    },
+    "Weekly": {
+      "hash": "2975132481a7a695",
+      "source": "Weekly"
+    },
+    "What does your app do?": {
+      "hash": "feee30232cddccd1",
+      "source": "What does your app do?"
+    },
+    "What gets imported?": {
+      "hash": "47f756f9c1fb4190",
+      "source": "What gets imported?"
+    },
+    "What is Fusion?": {
+      "hash": "1d0d6fc134d2dd86",
+      "source": "What is Fusion?"
+    },
+    "What made this response helpful?": {
+      "hash": "e8e4d9692753aca2",
+      "source": "What made this response helpful?"
+    },
+    "Who can join": {
+      "hash": "35c685351e0dfa92",
+      "source": "Who can join"
+    },
+    "Why Code Mode scales to many tools": {
+      "hash": "951bb3adf3db3fc8",
+      "source": "Why Code Mode scales to many tools"
+    },
+    "Will run only when you start it": {
+      "hash": "0135f2ee5abb0e26",
+      "source": "Will run only when you start it"
+    },
+    "With": {
+      "hash": "b708724a23bf11c2",
+      "source": "With"
+    },
+    "with one of the options below.": {
+      "hash": "d2bb1791d5972f6c",
+      "source": "with one of the options below."
+    },
+    "Word document": {
+      "hash": "10eea543983323e9",
+      "source": "Word document"
+    },
+    "Worked": {
+      "hash": "e7f93aad5026eeaf",
+      "source": "Worked"
+    },
+    "Workers dispatched": {
+      "hash": "20a3883d91ce9d41",
+      "source": "Workers dispatched"
+    },
+    "Workflow approved": {
+      "hash": "333e2e4241712689",
+      "source": "Workflow approved"
+    },
+    "Workflow changes ready to review": {
+      "hash": "3abae98160e351f5",
+      "source": "Workflow changes ready to review"
+    },
+    "Workflow created, but the schedule could not be set: {{detail}}. Add it in Settings → Workflows.": {
+      "hash": "3c2caa916f59d0ac",
+      "source": "Workflow created, but the schedule could not be set: {{detail}}. Add it in Settings → Workflows."
+    },
+    "Workflow diagram: {{steps}} steps, {{edges}} connections": {
+      "hash": "c46b66a2dbf8dbe5",
+      "source": "Workflow diagram: {{steps}} steps, {{edges}} connections"
+    },
+    "Workflow ready to review": {
+      "hash": "f174e8a1b6a45b6c",
+      "source": "Workflow ready to review"
+    },
+    "Workflow ready to run": {
+      "hash": "420dc759c7989f52",
+      "source": "Workflow ready to run"
+    },
+    "Workflow run": {
+      "hash": "d6d341d3854e3044",
+      "source": "Workflow run"
+    },
+    "Working": {
+      "hash": "a92f0449a9f7235b",
+      "source": "Working"
+    },
+    "Working on artifacts...": {
+      "hash": "eb349486ec44169e",
+      "source": "Working on artifacts..."
+    },
+    "Workspace address": {
+      "hash": "d0a30d95578e650b",
+      "source": "Workspace address"
+    },
+    "Workspace slug": {
+      "hash": "13f34e9e41a80e14",
+      "source": "Workspace slug"
+    },
+    "Workspace subscribers": {
+      "hash": "ee2b5ace5e68c32d",
+      "source": "Workspace subscribers"
+    },
+    "Workspace-scoped: runs inside the workspace it was created in.": {
+      "hash": "6ee36fcc7c542d72",
+      "source": "Workspace-scoped: runs inside the workspace it was created in."
+    },
+    "Workspaces other apps created for you. Deleting one removes your data in it without affecting the app.": {
+      "hash": "2a3bda3f90daca75",
+      "source": "Workspaces other apps created for you. Deleting one removes your data in it without affecting the app."
+    },
+    "Workspaces shared with you": {
+      "hash": "88f10f7259be18e8",
+      "source": "Workspaces shared with you"
+    },
+    "Would have cost": {
+      "hash": "3735df55dbd76bd5",
+      "source": "Would have cost"
+    },
+    "You can also plug Ditto's memory into": {
+      "hash": "e485024057d2a04c",
+      "source": "You can also plug Ditto's memory into"
+    },
+    "You can generate more {0}.": {
+      "hash": "966dd75271a86606",
+      "source": "You can generate more {0}."
+    },
+    "You can generate more soon.": {
+      "hash": "b0b8723af9fa3989",
+      "source": "You can generate more soon."
+    },
+    "You can have one team company for now.": {
+      "hash": "bff956a744fb35e3",
+      "source": "You can have one team company for now."
+    },
+    "You can join": {
+      "hash": "df058fd85f4f3a91",
+      "source": "You can join"
+    },
+    "You chose to manage billing through Apple. Open Ditto on iOS or Apple Subscriptions to make changes to this plan.": {
+      "hash": "9c8849b1ae7fb876",
+      "source": "You chose to manage billing through Apple. Open Ditto on iOS or Apple Subscriptions to make changes to this plan."
+    },
+    "You have read-only access to {{label}}. Choose a writable workspace before importing.": {
+      "hash": "bf65ea497a6cf91b",
+      "source": "You have read-only access to {{label}}. Choose a writable workspace before importing."
+    },
+    "You paid": {
+      "hash": "c0c9d25fb72a1937",
+      "source": "You paid"
+    },
+    "You're not in any companies yet.": {
+      "hash": "c8b6b2b5d9a6fef4",
+      "source": "You're not in any companies yet."
+    },
+    "You're viewing a group you don't manage, so there's nothing to configure here. Switch to your main memory or a group you manage.": {
+      "hash": "a4ea62890fe6b8cd",
+      "source": "You're viewing a group you don't manage, so there's nothing to configure here. Switch to your main memory or a group you manage."
+    },
+    "You've reached the daily limit of {0} insight reports.": {
+      "hash": "f6e4c1e04333ae42",
+      "source": "You've reached the daily limit of {0} insight reports."
+    },
+    "You've reached your company limit for this plan": {
+      "hash": "78b0c5ddb57acc55",
+      "source": "You've reached your company limit for this plan"
+    },
+    "your company": {
+      "hash": "3b8edbf66988a959",
+      "source": "your company"
+    },
+    "Your company's display name.": {
+      "hash": "068e71a20c7770bb",
+      "source": "Your company's display name."
+    },
+    "Your company's public handle. Lowercase letters, numbers, and hyphens.": {
+      "hash": "f2efcd3c0bdd5c9a",
+      "source": "Your company's public handle. Lowercase letters, numbers, and hyphens."
+    },
+    "Your connected apps and pending requests couldn't be loaded.": {
+      "hash": "6e0806d33d4f4517",
+      "source": "Your connected apps and pending requests couldn't be loaded."
+    },
+    "Your handle becomes the company handle; you pick a new personal handle and invite your team to co-own the workspace.": {
+      "hash": "dd0b771baa4e6783",
+      "source": "Your handle becomes the company handle; you pick a new personal handle and invite your team to co-own the workspace."
+    },
+    "your main memory": {
+      "hash": "fff48c575476b3b2",
+      "source": "your main memory"
+    },
+    "Your memory atlas is empty for now. As you chat with Ditto or import memories, subjects and their connections will appear here.": {
+      "hash": "b178191336f1f765",
+      "source": "Your memory atlas is empty for now. As you chat with Ditto or import memories, subjects and their connections will appear here."
+    },
+    "Your new personal handle": {
+      "hash": "bc2a1fab629d8aab",
+      "source": "Your new personal handle"
+    },
+    "Your role: {0}": {
+      "hash": "b1315e22cb8ec0d6",
+      "source": "Your role: {0}"
+    },
+    "Your tools": {
+      "hash": "842a09d6a21c401c",
+      "source": "Your tools"
+    },
+    "Zipping {0} of {1} notes…": {
+      "hash": "31d73364f89a8bcc",
+      "source": "Zipping {0} of {1} notes…"
+    },
+    "{{count}} tries": {
+      "hash": "626f7be0901bec95",
+      "source": "{{count}} tries"
+    },
+    "{{date}}: {{count}} total": {
+      "hash": "14d79580afcb2bac",
+      "source": "{{date}}: {{count}} total"
+    },
+    "{{label}} access updated": {
+      "hash": "a466706094456f9b",
+      "source": "{{label}} access updated"
+    },
+    "{{label}} coding harness — review and approve to run": {
+      "hash": "9d79df0883694a8f",
+      "source": "{{label}} coding harness — review and approve to run"
+    },
+    "{{label}} is working on this task": {
+      "hash": "d69df5222ce91dc5",
+      "source": "{{label}} is working on this task"
+    },
+    "{{n}} subject waiting to connect into your atlas — finishes on your next message. Click to view.": {
+      "hash": "287ac57bcfaac5d2",
+      "source": "{{n}} subject waiting to connect into your atlas — finishes on your next message. Click to view."
+    },
+    "{{n}} subjects waiting to connect into your atlas — finishes on your next message. Click to view.": {
+      "hash": "613df230d42dbda0",
+      "source": "{{n}} subjects waiting to connect into your atlas — finishes on your next message. Click to view."
+    },
+    "{{name}} deleted": {
+      "hash": "d01b63de2de3464e",
+      "source": "{{name}} deleted"
+    },
+    "{{name}} is now a team company — invite away!": {
+      "hash": "0dbb74e9a9e210fc",
+      "source": "{{name}} is now a team company — invite away!"
+    },
+    "{{name}} merged into {{target}}": {
+      "hash": "147d6a5b6b3dce2e",
+      "source": "{{name}} merged into {{target}}"
+    },
+    "{{name}} will be able to read your MAIN workspace (your personal memories), not just its own app data. You can revoke this anytime in this panel.": {
+      "hash": "224c6545b1cbbebb",
+      "source": "{{name}} will be able to read your MAIN workspace (your personal memories), not just its own app data. You can revoke this anytime in this panel."
+    },
+    "{{pct}}% from cache": {
+      "hash": "d59fc366ed9a5c17",
+      "source": "{{pct}}% from cache"
+    },
+    "{{prefix}} image": {
+      "hash": "c06624aa7f858c19",
+      "source": "{{prefix}} image"
+    },
+    "{{prefix}} image {{index}}": {
+      "hash": "435a115704279529",
+      "source": "{{prefix}} image {{index}}"
+    },
+    "{{summary}} (unchanged)": {
+      "hash": "7cf24c48e4368d8b",
+      "source": "{{summary}} (unchanged)"
+    },
+    "{{tool}} error": {
+      "hash": "81b076e57b52c65d",
+      "source": "{{tool}} error"
+    },
+    "{{vendor}} import is not available yet. Check back soon — the adapter is in QA.": {
+      "hash": "87ff7d15204b61a3",
+      "source": "{{vendor}} import is not available yet. Check back soon — the adapter is in QA."
+    },
+    "{0} · started {1}": {
+      "hash": "5b51b3afe536f2fb",
+      "source": "{0} · started {1}"
+    },
+    "{0} / {1} repos": {
+      "hash": "cf4ce22eae1bb172",
+      "source": "{0} / {1} repos"
+    },
+    "{0} active": {
+      "hash": "b1f5ab3527860650",
+      "source": "{0} active"
+    },
+    "Agent dispatched": {
+      "hash": "174a27a450797396",
+      "source": "Agent dispatched"
+    },
+    "Agent integrations": {
+      "hash": "107e2d09ff94d22f",
+      "source": "Agent integrations"
+    },
+    "Agent job": {
+      "hash": "10482b9ef178b7af",
+      "source": "Agent job"
+    },
+    "Agent:": {
+      "hash": "687ebf2c19dc312f",
+      "source": "Agent:"
+    },
+    "alias of tools": {
+      "hash": "10d6929a5fef6501",
+      "source": "alias of tools"
+    },
+    "All languages": {
+      "hash": "acce3d0e30f951f6",
+      "source": "All languages"
+    },
+    "All time": {
+      "hash": "9755c8d7d44a6258",
+      "source": "All time"
+    },
+    "All tools allowed": {
+      "hash": "d7bf372c2a23fcb8",
+      "source": "All tools allowed"
+    },
+    "All topics": {
+      "hash": "29366ff59789ad75",
+      "source": "All topics"
+    },
+    "Allow this tool": {
+      "hash": "db5286c26cd2cf6d",
+      "source": "Allow this tool"
+    },
+    "Allow this tool first to auto-run it": {
+      "hash": "42a407a0405bec3c",
+      "source": "Allow this tool first to auto-run it"
+    },
+    "allowed": {
+      "hash": "eabc01f12ec3e7cb",
+      "source": "allowed"
+    },
+    "Allowed domains": {
+      "hash": "bcd60db085128216",
+      "source": "Allowed domains"
+    },
+    "Allowed email domains": {
+      "hash": "4e2b2bebd2f79e6a",
+      "source": "Allowed email domains"
+    },
+    "Allowed emails": {
+      "hash": "ff6dc9b94dc413c9",
+      "source": "Allowed emails"
+    },
+    "Allows overlapping runs": {
+      "hash": "e0cf64a8e29c54bf",
+      "source": "Allows overlapping runs"
+    },
+    "Always": {
+      "hash": "de9f057a471cdb8d",
+      "source": "Always"
+    },
+    "Always: prefer code mode": {
+      "hash": "9c68fee13fe245a8",
+      "source": "Always: prefer code mode"
+    },
+    "an agent": {
+      "hash": "647936ec3e40783d",
+      "source": "an agent"
+    },
+    "An unknown tool": {
+      "hash": "dfa83413e8b009d8",
+      "source": "An unknown tool"
+    },
+    "Bold and clear": {
+      "hash": "11f6d184a1aa83a4",
+      "source": "Bold and clear"
+    },
+    "Bookmark": {
+      "hash": "1bac4007880ba129",
+      "source": "Bookmark"
+    },
+    "Both": {
+      "hash": "b6c1d862f9f75ec3",
+      "source": "Both"
+    },
+    "Both searches found this — semantic similarity and an exact keyword match{{ranks}}": {
+      "hash": "da3ba33f99057c20",
+      "source": "Both searches found this — semantic similarity and an exact keyword match{{ranks}}"
+    },
+    "Bright and natural": {
+      "hash": "7328ac7eed2c47a0",
+      "source": "Bright and natural"
+    },
+    "Bright and spirited": {
+      "hash": "2effe3a55cb1e209",
+      "source": "Bright and spirited"
+    },
+    "Bring people into a company to co-manage shared Dittos and share with your whole team at once.": {
+      "hash": "3e226f7da2efa70e",
+      "source": "Bring people into a company to co-manage shared Dittos and share with your whole team at once."
+    },
+    "Bring your AI memory into Ditto. Drop a ChatGPT export, an Obsidian vault folder, a Joplin export, or any folder of notes, and Ditto indexes everything: searchable, in your workspace, and available to every agent over MCP. To download a signed copy of your memory, see the Passport tab.": {
+      "hash": "655a3270489b9833",
+      "source": "Bring your AI memory into Ditto. Drop a ChatGPT export, an Obsidian vault folder, a Joplin export, or any folder of notes, and Ditto indexes everything: searchable, in your workspace, and available to every agent over MCP. To download a signed copy of your memory, see the Passport tab."
+    },
+    "Browsing your past reports below is always available.": {
+      "hash": "4988e0a74354472f",
+      "source": "Browsing your past reports below is always available."
+    },
+    "Bucket": {
+      "hash": "c83b65791b5b42ce",
+      "source": "Bucket"
+    },
+    "Bucket is required": {
+      "hash": "e1be89c5f9229043",
+      "source": "Bucket is required"
+    },
+    "Bug report": {
+      "hash": "a79b02e8595f17a8",
+      "source": "Bug report"
+    },
+    "Building your insights…": {
+      "hash": "4be6195dd31c7973",
+      "source": "Building your insights…"
+    },
+    "By default Ditto can use every tool you've connected. Uncheck": {
+      "hash": "8da52f11c04c8bcc",
+      "source": "By default Ditto can use every tool you've connected. Uncheck"
+    },
+    "By default Ditto reads from every shared workspace you can access. Check specific workspaces to limit reads to just those. Your personal DM memory is always available regardless.": {
+      "hash": "a78b8aefa9288551",
+      "source": "By default Ditto reads from every shared workspace you can access. Check specific workspaces to limit reads to just those. Your personal DM memory is always available regardless."
+    },
+    "By frequency": {
+      "hash": "60cb1e8981e81333",
+      "source": "By frequency"
+    },
+    "By meaning": {
+      "hash": "f9a00edd1208327a",
+      "source": "By meaning"
+    },
+    "By recency": {
+      "hash": "9c0dda270433dcbc",
+      "source": "By recency"
+    },
+    "By topic": {
+      "hash": "62515705356914cc",
+      "source": "By topic"
+    },
+    "By topic cluster": {
+      "hash": "5d9192af52a47df4",
+      "source": "By topic cluster"
+    },
+    "Copied {{label}}": {
+      "hash": "0756e594aa3d6033",
+      "source": "Copied {{label}}"
+    },
+    "Copy command": {
+      "hash": "9a01feecae675f2f",
+      "source": "Copy command"
+    },
+    "Copy export prompt": {
+      "hash": "7a6a8e43eaa71718",
+      "source": "Copy export prompt"
+    },
+    "Copy failed": {
+      "hash": "5b50e7a693fee952",
+      "source": "Copy failed"
+    },
+    "Copy invite link": {
+      "hash": "5c58cd7963cac4e2",
+      "source": "Copy invite link"
+    },
+    "Copy message": {
+      "hash": "457efe538b254dfb",
+      "source": "Copy message"
+    },
+    "Copy prompt": {
+      "hash": "ffc64b8bb8c4532d",
+      "source": "Copy prompt"
+    },
+    "Corner radius change ready": {
+      "hash": "d486aa7ff90a6cb1",
+      "source": "Corner radius change ready"
+    },
+    "Cost unavailable": {
+      "hash": "b1e2387a957bebec",
+      "source": "Cost unavailable"
+    },
+    "Could not load company access.": {
+      "hash": "c97226575e701f71",
+      "source": "Could not load company access."
+    },
+    "Could not load group access.": {
+      "hash": "cea234ae74b6e357",
+      "source": "Could not load group access."
+    },
+    "Could not load guest access.": {
+      "hash": "cac1d19ec50e3a44",
+      "source": "Could not load guest access."
+    },
+    "Could not load shares.": {
+      "hash": "7dcda45b3e670d34",
+      "source": "Could not load shares."
+    },
+    "Could not load subscribers.": {
+      "hash": "fba6c1a6bf300135",
+      "source": "Could not load subscribers."
+    },
+    "Could not load workspace subscriptions.": {
+      "hash": "08d79bb8c2fc7679",
+      "source": "Could not load workspace subscriptions."
+    },
+    "Could not zip that folder: {{error}}": {
+      "hash": "f9bef5bd7a2153a5",
+      "source": "Could not zip that folder: {{error}}"
+    },
+    "Couldn't build this report": {
+      "hash": "9c80c3108cb68c96",
+      "source": "Couldn't build this report"
+    },
+    "Couldn't check for incoming workspace transfers.": {
+      "hash": "9c022690da8a243e",
+      "source": "Couldn't check for incoming workspace transfers."
+    },
+    "Couldn't copy the prompt — copy it manually instead.": {
+      "hash": "c470846cc20a153b",
+      "source": "Couldn't copy the prompt — copy it manually instead."
+    },
+    "Couldn't load app access": {
+      "hash": "8792cbb1ce6c99c4",
+      "source": "Couldn't load app access"
+    },
+    "Polished and radiant": {
+      "hash": "8ddfade78157f16b",
+      "source": "Polished and radiant"
+    },
+    "Preparing accent color change...": {
+      "hash": "32db339f04f2427f",
+      "source": "Preparing accent color change..."
+    },
+    "Preparing capabilities change...": {
+      "hash": "6160010571dde4c8",
+      "source": "Preparing capabilities change..."
+    },
+    "Preparing chat font change...": {
+      "hash": "2960703014a08cc2",
+      "source": "Preparing chat font change..."
+    },
+    "Preparing corner radius change...": {
+      "hash": "6f5b4aaff3c8c942",
+      "source": "Preparing corner radius change..."
+    },
+    "Preparing custom theme change...": {
+      "hash": "fe80c41352449677",
+      "source": "Preparing custom theme change..."
+    },
+    "Preparing density change...": {
+      "hash": "474e57ae2dcc53b8",
+      "source": "Preparing density change..."
+    },
+    "Preparing enter key change...": {
+      "hash": "4b52c662c7f8fdae",
+      "source": "Preparing enter key change..."
+    },
+    "Preparing font size change...": {
+      "hash": "af4391f26c3d1db2",
+      "source": "Preparing font size change..."
+    },
+    "Preparing interface font change...": {
+      "hash": "4b50ccc0e4370589",
+      "source": "Preparing interface font change..."
+    },
+    "Preparing model change...": {
+      "hash": "515eb1ba5ab6ab0a",
+      "source": "Preparing model change..."
+    },
+    "Preparing reasoning change...": {
+      "hash": "82a55c4630eea597",
+      "source": "Preparing reasoning change..."
+    },
+    "Preparing text spacing change...": {
+      "hash": "450790186a17b638",
+      "source": "Preparing text spacing change..."
+    },
+    "Preparing theme change...": {
+      "hash": "02e2b410336fb500",
+      "source": "Preparing theme change..."
+    },
+    "Preparing theme color change...": {
+      "hash": "732fd162b3c59037",
+      "source": "Preparing theme color change..."
+    },
+    "Preparing to run a workflow...": {
+      "hash": "a2a5c3b72fbdb938",
+      "source": "Preparing to run a workflow..."
+    },
+    "Preparing voice change...": {
+      "hash": "6193bd848cc7047d",
+      "source": "Preparing voice change..."
+    },
+    "Presented artifact": {
+      "hash": "b4d85cc3efaaadd0",
+      "source": "Presented artifact"
+    },
+    "Preview ({0} sessions)": {
+      "hash": "43a660574dad9e9e",
+      "source": "Preview ({0} sessions)"
+    },
+    "Preview (1 session)": {
+      "hash": "787cac9e5eaf0e29",
+      "source": "Preview (1 session)"
+    },
+    "Review and apply the change below": {
+      "hash": "aa2ae0a25eae4423",
+      "source": "Review and apply the change below"
+    },
+    "Revising the workflow...": {
+      "hash": "ba95f10dec6c02d8",
+      "source": "Revising the workflow..."
+    },
+    "Revision:": {
+      "hash": "da79c25ccbcd03e4",
+      "source": "Revision:"
+    },
+    "Revoke {{scope}}": {
+      "hash": "978f6e8390086d43",
+      "source": "Revoke {{scope}}"
+    },
+    "Revoke access": {
+      "hash": "ab292ddb87d6ffac",
+      "source": "Revoke access"
+    },
+    "Revoke invite for {{email}}": {
+      "hash": "436485946f5c02e0",
+      "source": "Revoke invite for {{email}}"
+    },
+    "Revoke invite link": {
+      "hash": "87955f5873104037",
+      "source": "Revoke invite link"
+    },
+    "Revoke workspace access for @{{username}}?": {
+      "hash": "51524a289118229f",
+      "source": "Revoke workspace access for @{{username}}?"
+    },
+    "Rich and steady": {
+      "hash": "760825d3133b99e2",
+      "source": "Rich and steady"
+    },
+    "Role": {
+      "hash": "14736a2eb9f4159f",
+      "source": "Role"
+    },
+    "Role for {{name}}": {
+      "hash": "ac8c1d966698e878",
+      "source": "Role for {{name}}"
+    },
+    "Role updated to {{role}}": {
+      "hash": "32f887aef2607d25",
+      "source": "Role updated to {{role}}"
+    },
+    "Run recipe": {
+      "hash": "7a6031ec956636af",
+      "source": "Run recipe"
+    },
+    "Run started — see it in Settings → Workflows": {
+      "hash": "67119c39c58477c1",
+      "source": "Run started — see it in Settings → Workflows"
+    },
+    "Run this tool automatically without asking": {
+      "hash": "c7482fdf0d0d7623",
+      "source": "Run this tool automatically without asking"
+    },
+    "running": {
+      "hash": "c071cf5f5ed6f884",
+      "source": "running"
+    },
+    "Running code...": {
+      "hash": "cff29975ef4c7594",
+      "source": "Running code..."
+    },
+    "Runs destructive actions automatically": {
+      "hash": "f0d81b7f10e898af",
+      "source": "Runs destructive actions automatically"
+    },
+    "Runs on a schedule": {
+      "hash": "3099bcfedf067528",
+      "source": "Runs on a schedule"
+    },
+    "Runs when you start it": {
+      "hash": "3335c3b4b7086046",
+      "source": "Runs when you start it"
+    },
+    "Services": {
+      "hash": "604dce445e326d95",
+      "source": "Services"
+    },
+    "Sessions": {
+      "hash": "6fa3cbf451b2a1d5",
+      "source": "Sessions"
+    },
+    "set the run's output": {
+      "hash": "12d3ce3ba5eafee2",
+      "source": "set the run's output"
+    },
+    "Set up Ditto billing for {0}": {
+      "hash": "95dbfc8964225ba8",
+      "source": "Set up Ditto billing for {0}"
+    },
+    "Set up Ditto-managed provider access when you do not want to bring your own keys.": {
+      "hash": "1a27322dbf5ffea4",
+      "source": "Set up Ditto-managed provider access when you do not want to bring your own keys."
+    },
+    "Set whether this group is restricted to people with access or readable by anyone.": {
+      "hash": "26cc7a9fa1170210",
+      "source": "Set whether this group is restricted to people with access or readable by anyone."
+    },
+    "Settings & administration → Workspace/Org settings → Slack AI → MCP servers": {
+      "hash": "fe622bb4638f5860",
+      "source": "Settings & administration → Workspace/Org settings → Slack AI → MCP servers"
+    },
+    "Settings → Apps → “Use Code Mode for tools”": {
+      "hash": "da596ed419ce9a88",
+      "source": "Settings → Apps → “Use Code Mode for tools”"
+    },
+    "Settings change": {
+      "hash": "791e99de3fef980e",
+      "source": "Settings change"
+    },
+    "Settings updated": {
+      "hash": "5cb8b6077bd1eeb5",
+      "source": "Settings updated"
+    },
+    "Shared": {
+      "hash": "e3c4b39d6d501347",
+      "source": "Shared"
+    },
+    "Shared memories": {
+      "hash": "0b3ae1036b66921c",
+      "source": "Shared memories"
+    },
+    "Shared memory workspace": {
+      "hash": "f360568e258d7b83",
+      "source": "Shared memory workspace"
+    },
+    "Shared with you": {
+      "hash": "b447129c6d6bb855",
+      "source": "Shared with you"
+    },
+    "Show all connections": {
+      "hash": "e60d4fc268f99138",
+      "source": "Show all connections"
+    },
+    "Show input context ({0})": {
+      "hash": "acfade9a625856e9",
+      "source": "Show input context ({0})"
+    },
+    "Showing top {0} of {1} · zoom in for more": {
+      "hash": "99c331f17280a800",
+      "source": "Showing top {0} of {1} · zoom in for more"
+    },
+    "Sign in with Ditto (OAuth)": {
+      "hash": "6f22bf8d98db4d08",
+      "source": "Sign in with Ditto (OAuth)"
+    },
+    "Similar": {
+      "hash": "3f63a3abbcd6c688",
+      "source": "Similar"
+    },
+    "Similar meaning": {
+      "hash": "05a33b4e5beec8d3",
+      "source": "Similar meaning"
+    },
+    "This permanently deletes": {
+      "hash": "a667ce310b3f5f5e",
+      "source": "This permanently deletes"
+    },
+    "This permanently deletes your memories and content in this app workspace. The app itself is unaffected and can create a fresh empty workspace if you use it again. This can't be undone.": {
+      "hash": "7800c779ef87f623",
+      "source": "This permanently deletes your memories and content in this app workspace. The app itself is unaffected and can create a fresh empty workspace if you use it again. This can't be undone."
+    },
+    "This plan was updated after this card was posted. Open Tasks to review the latest version before approving.": {
+      "hash": "7bacf0f2aed169dc",
+      "source": "This plan was updated after this card was posted. Open Tasks to review the latest version before approving."
+    },
+    "This preview belongs to {{label}}. Switch back to that workspace before importing.": {
+      "hash": "a11d5a61480887e9",
+      "source": "This preview belongs to {{label}}. Switch back to that workspace before importing."
+    },
+    "This preview belongs to {{label}}. Switch back to that workspace or cancel and preview again.": {
+      "hash": "aac40700d964807b",
+      "source": "This preview belongs to {{label}}. Switch back to that workspace or cancel and preview again."
+    },
+    "This preview is locked to {{label}}. Switch back to continue.": {
+      "hash": "38db6eb9421dcedd",
+      "source": "This preview is locked to {{label}}. Switch back to continue."
+    },
+    "This revokes all of": {
+      "hash": "24974c5b1bd31823",
+      "source": "This revokes all of"
+    },
+    "This stops sharing with {{count}} friends and turns off public access. Only you will be able to read your workspace.": {
+      "hash": "6ca188e718ed0d60",
+      "source": "This stops sharing with {{count}} friends and turns off public access. Only you will be able to read your workspace."
+    },
+    "This stops sharing with 1 friend and turns off public access. Only you will be able to read your workspace.": {
+      "hash": "92988f9fb6bb3656",
+      "source": "This stops sharing with 1 friend and turns off public access. Only you will be able to read your workspace."
+    },
+    "This workflow was updated after this card. Open Tasks to review the latest plan before approving.": {
+      "hash": "eed5eebea09c7bf7",
+      "source": "This workflow was updated after this card. Open Tasks to review the latest plan before approving."
+    },
+    "This workspace is unavailable or you no longer have access. Choose another workspace before importing.": {
+      "hash": "1b502f3fecbcea9e",
+      "source": "This workspace is unavailable or you no longer have access. Choose another workspace before importing."
+    },
+    "This year": {
+      "hash": "98597183c8c66328",
+      "source": "This year"
+    },
+    "Thought process": {
+      "hash": "260f9f6f0261268e",
+      "source": "Thought process"
+    },
+    "throws": {
+      "hash": "754c93cbd85e6d1a",
+      "source": "throws"
+    },
+    "Thu": {
+      "hash": "7da11212ed340ea7",
+      "source": "Thu"
+    },
+    "Timeframe": {
+      "hash": "f580cb76d8473a57",
+      "source": "Timeframe"
+    },
+    "Timeline": {
+      "hash": "9dcff98e275f0cb9",
+      "source": "Timeline"
+    },
+    "timeout": {
+      "hash": "f77d1bb58da886e3",
+      "source": "timeout"
+    },
+    "Timeout {{s}}s": {
+      "hash": "ccf0adf0dfb09e3f",
+      "source": "Timeout {{s}}s"
+    },
+    "timeout:": {
+      "hash": "c385a8eee87dcbaa",
+      "source": "timeout:"
+    },
+    "{0} workspaces · {1} apps · {2} API keys · {3} members · {4} domains": {
+      "hash": "a3956c5be8db1a33",
+      "source": "{0} workspaces · {1} apps · {2} API keys · {3} members · {4} domains"
+    },
+    "{n} errors": {
+      "hash": "80e22f881e7c225b",
+      "source": "{n} errors"
+    },
+    "{n} matches": {
+      "hash": "3240b57f4f2dac6f",
+      "source": "{n} matches"
+    },
+    "{n} pages": {
+      "hash": "21c46558c7dd17f8",
+      "source": "{n} pages"
+    },
+    "{n} results": {
+      "hash": "37cf8c48907518b1",
+      "source": "{n} results"
+    },
+    "{n} tries": {
+      "hash": "1e8cf5f12d2fda89",
+      "source": "{n} tries"
+    },
+    "{n} warnings": {
+      "hash": "413257beb47c37d8",
+      "source": "{n} warnings"
+    },
+    "@{{slug}} is now a company — you're @{{handle}}": {
+      "hash": "fe38433b1cf1b4c2",
+      "source": "@{{slug}} is now a company — you're @{{handle}}"
+    },
+    "@username or exact email": {
+      "hash": "6268b3a5b7f91301",
+      "source": "@username or exact email"
+    },
+    "/ditto your question": {
+      "hash": "2eb58503f66adcbf",
+      "source": "/ditto your question"
+    },
+    "`await` is not supported — Code Mode is synchronous. Call tools directly, e.g. const r = tools.search_web({ queries: [\"…\"] }).": {
+      "hash": "c7cb7b38ecafa91a",
+      "source": "`await` is not supported — Code Mode is synchronous. Call tools directly, e.g. const r = tools.search_web({ queries: [\"…\"] })."
+    },
+    "`fetch`/network is unavailable; use tools (e.g. tools.search_web, tools.read_links) for I/O.": {
+      "hash": "d2741bb64bc46f4a",
+      "source": "`fetch`/network is unavailable; use tools (e.g. tools.search_web, tools.read_links) for I/O."
+    },
+    "$0 · Covered by Ditto": {
+      "hash": "8102f895c3fc1ad1",
+      "source": "$0 · Covered by Ditto"
+    },
+    "0 9 * * *  or  @daily": {
+      "hash": "ea24a2a696e1314a",
+      "source": "0 9 * * *  or  @daily"
+    },
+    "1 action": {
+      "hash": "85654ec0c82f7e00",
+      "source": "1 action"
+    },
+    "1 artifact in this agent": {
+      "hash": "9c62ce4613c9cf9b",
+      "source": "1 artifact in this agent"
+    },
+    "history {0}": {
+      "hash": "dfc5a9789d7d3bff",
+      "source": "history {0}"
+    },
+    "History messages": {
+      "hash": "592074d78972e8c8",
+      "source": "History messages"
+    },
+    "Hourly": {
+      "hash": "eab0cd8fdf9bccec",
+      "source": "Hourly"
+    },
+    "How Code Mode runs": {
+      "hash": "b8b9f530ad0bb604",
+      "source": "How Code Mode runs"
+    },
+    "How Code Mode works & full tool reference ↗": {
+      "hash": "129f6395ecdd95f3",
+      "source": "How Code Mode works & full tool reference ↗"
+    },
+    "How could this response be improved?": {
+      "hash": "b8a4615e3d36790f",
+      "source": "How could this response be improved?"
+    },
+    "How Ditto uses tools": {
+      "hash": "e41a15b51f0a8851",
+      "source": "How Ditto uses tools"
+    },
+    "How Ditto works": {
+      "hash": "a752bd5366b126e4",
+      "source": "How Ditto works"
+    },
+    "Hybrid": {
+      "hash": "6c67dc13f83949fe",
+      "source": "Hybrid"
+    },
+    "I couldn't match that to a specific Ditto feature. Tell me what you're trying to do and I'll point you to the right place.": {
+      "hash": "14984f17b29d4a6a",
+      "source": "I couldn't match that to a specific Ditto feature. Tell me what you're trying to do and I'll point you to the right place."
+    },
+    "Identity URL (optional)": {
+      "hash": "93bd402edb3b6c73",
+      "source": "Identity URL (optional)"
+    },
+    "Image {{index}} of {{count}}": {
+      "hash": "e30b0a803d76d26a",
+      "source": "Image {{index}} of {{count}}"
+    },
+    "Image carousel with {{count}} images": {
+      "hash": "dc2f34a5ee48061f",
+      "source": "Image carousel with {{count}} images"
+    },
+    "Image Generated": {
+      "hash": "b3a5fdb4953a65e4",
+      "source": "Image Generated"
+    },
+    "Image generation completed": {
+      "hash": "b39a48699cd4e5b1",
+      "source": "Image generation completed"
+    },
+    "Impact": {
+      "hash": "d1f23f0d13613e27",
+      "source": "Impact"
+    },
+    "How many memories are pulled to ground a reply. Higher = broader recall, but more noise.": {
+      "hash": "6bf066a089e4fc60",
+      "source": "How many memories are pulled to ground a reply. Higher = broader recall, but more noise."
+    },
+    "How many model⇄tool rounds one reply may take. Higher = deeper agentic reasoning, but slower.": {
+      "hash": "67d704731e58b5f1",
+      "source": "How many model⇄tool rounds one reply may take. Higher = deeper agentic reasoning, but slower."
+    },
+    "How many prior thread messages are loaded as context. Higher = better continuity, more tokens.": {
+      "hash": "0ab95b11305eede0",
+      "source": "How many prior thread messages are loaded as context. Higher = better continuity, more tokens."
+    },
+    "How these were ranked": {
+      "hash": "045ccfc1b017b8d6",
+      "source": "How these were ranked"
+    },
+    "@{0} needs to reconnect before Ditto can access repositories.": {
+      "hash": "0546d480beee298e",
+      "source": "@{0} needs to reconnect before Ditto can access repositories."
+    },
+    "@{0}'s workspace becomes the official company workspace. Everyone already subscribed stays subscribed.": {
+      "hash": "ca9f4fec41efc44b",
+      "source": "@{0}'s workspace becomes the official company workspace. Everyone already subscribed stays subscribed."
+    },
+    "@Ditto what did we decide about pricing?": {
+      "hash": "1b0ba986525caf6c",
+      "source": "@Ditto what did we decide about pricing?"
+    },
+    "@friend": {
+      "hash": "f467cf8778207189",
+      "source": "@friend"
     }
   }
 }

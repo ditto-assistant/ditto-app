@@ -31,7 +31,6 @@ import {
   GOOGLE_APPS,
 } from "@/components/apps/GoogleIcons"
 import AppIcon from "@/components/apps/AppIcon"
-import { useT } from "@/i18n"
 import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { Badge } from "@/components/ui/badge"
