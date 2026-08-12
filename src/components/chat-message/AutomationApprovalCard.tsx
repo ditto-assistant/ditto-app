@@ -335,7 +335,10 @@ export const AutomationApprovalCard: Component<{
               </p>
             </Show>
 
-            <div class="mt-3 flex gap-2" aria-live="polite">
+            <div
+              class="mt-3 flex flex-wrap items-center gap-2"
+              aria-live="polite"
+            >
               <Switch>
                 <Match
                   when={
@@ -376,6 +379,10 @@ export const AutomationApprovalCard: Component<{
                     currentAutomation()
                   }
                 >
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Check size={14} />
+                    Workflow scheduled
+                  </span>
                   <Button
                     size="sm"
                     variant="outline"
@@ -393,10 +400,6 @@ export const AutomationApprovalCard: Component<{
                       <Loader2 size={14} class="animate-spin" /> Canceling…
                     </Show>
                   </Button>
-                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                    <Check size={14} />
-                    Workflow scheduled
-                  </span>
                 </Match>
                 <Match when={state() === "applied"}>
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">

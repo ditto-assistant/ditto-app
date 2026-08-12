@@ -507,7 +507,7 @@ export const RecipeApprovalCard: Component<{
               </p>
             </Show>
 
-            <div class="mt-3 flex gap-2" aria-live="polite">
+            <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
               <Show
                 when={
                   state() !== "applied" &&
