@@ -12,7 +12,12 @@
 
 import { createMemo, onCleanup } from "solid-js"
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
-import { attentionCard, tasksCard, type TaskView } from "@/a2ui/providers/tasks"
+import {
+  attentionCard,
+  tasksCard,
+  type TaskView,
+  usageCard,
+} from "@/a2ui/providers/tasks"
 import { mentions, registerCardProvider } from "@/a2ui/providers/live"
 import { useAgentJobsList } from "@/hooks/useAgentJobs"
 
@@ -44,11 +49,21 @@ export function useTaskCards() {
         "Task",
       status: job.status,
       age: ago(job.createdAt),
+      usage:
+        job.modelCalls > 0 || job.totalTokens > 0
+          ? {
+              modelCalls: job.modelCalls,
+              totalTokens: job.totalTokens,
+              runtimeSeconds: job.runtimeSeconds,
+              costMillicents: job.estimatedCostMillicents,
+            }
+          : undefined,
     }))
   })
 
   const statusCard = (): GenUICardValue | null => tasksCard(tasks())
   const needsMeCard = (): GenUICardValue | null => attentionCard(tasks())
+  const costCard = (): GenUICardValue | null => usageCard(tasks())
 
   // Answer task questions in the chat the user is already in, from their real
   // jobs. Returns null when there is nothing real to show, so the normal
@@ -58,6 +73,25 @@ export function useTaskCards() {
       if (mentions(prompt, "needs me", "need me", "waiting on me", "approve")) {
         const card = needsMeCard()
         return card ? { card, text: "Here's what's waiting on you." } : null
+      }
+      // Triggers must be specific phrases, not common words. A bare "usage"
+      // matched "usage footer race" and hijacked an unrelated test path —
+      // substring matching on one-word triggers is how a provider silently
+      // eats someone else's message.
+      if (
+        mentions(
+          prompt,
+          "how much have",
+          "how much did",
+          "task usage",
+          "tasks cost",
+          "task cost",
+          "how much did my",
+          "what did that cost"
+        )
+      ) {
+        const card = costCard()
+        return card ? { card, text: "Here's what that has used." } : null
       }
       if (
         mentions(
@@ -77,5 +111,5 @@ export function useTaskCards() {
     })
   )
 
-  return { tasks, statusCard, attentionCard: needsMeCard }
+  return { tasks, statusCard, attentionCard: needsMeCard, usageCard: costCard }
 }

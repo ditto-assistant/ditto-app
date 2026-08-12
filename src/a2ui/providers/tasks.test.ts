@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { GenUICardSchema } from "@/components/chat-message/genUIProtocol"
-import { attentionCard, tasksCard, type TaskView } from "./tasks"
+import { attentionCard, tasksCard, type TaskView, usageCard } from "./tasks"
 
 const task = (over: Partial<TaskView> = {}): TaskView => ({
   id: "j1",
@@ -121,6 +121,112 @@ describe("attentionCard", () => {
           `${action.action} is not a registered action`
         ).toContain(action.action)
       }
+    }
+  })
+})
+
+describe("stopping a run", () => {
+  it("offers stop only when exactly one run is live", () => {
+    const one = tasksCard([
+      task({ id: "a", status: "running" }),
+      task({ id: "b", status: "completed" }),
+    ])!
+    const stop = one.actions.find((a) => a.id === "stop")!
+    expect(stop).toMatchObject({ action: "cancelTask", args: { jobId: "a" } })
+    // Destructive, so the card confirms before throwing work away.
+    expect(stop.style).toBe("destructive")
+
+    // With two running, "Stop" would not say what it stops.
+    const many = tasksCard([
+      task({ id: "a", status: "running" }),
+      task({ id: "b", status: "running" }),
+    ])!
+    expect(many.actions.find((a) => a.id === "stop")).toBeUndefined()
+  })
+
+  it("puts the destructive action last", () => {
+    const card = tasksCard([task({ id: "a", status: "running" })])!
+    expect(card.actions.at(-1)?.id).toBe("stop")
+  })
+})
+
+describe("usageCard", () => {
+  const withUsage = (over = {}) =>
+    task({
+      status: "completed",
+      usage: {
+        modelCalls: 12,
+        totalTokens: 4200,
+        runtimeSeconds: 64,
+        costMillicents: 250,
+      },
+      ...over,
+    })
+
+  it("says nothing when nothing reported usage", () => {
+    // A table of zeroes is not an answer.
+    expect(usageCard([])).toBeNull()
+    expect(usageCard([task()])).toBeNull()
+    expect(
+      usageCard([
+        task({
+          usage: {
+            modelCalls: 0,
+            totalTokens: 0,
+            runtimeSeconds: 0,
+            costMillicents: 0,
+          },
+        }),
+      ])
+    ).toBeNull()
+  })
+
+  it("totals real usage across tasks as a facts table", () => {
+    const card = usageCard([withUsage(), withUsage({ id: "b" })])!
+    expect(card.sections[0].type).toBe("facts")
+    const values = Object.fromEntries(
+      card.sections[0].items.map((i) => [i.label, i.value])
+    )
+    expect(values["Model calls"]).toBe("24")
+    expect(values["Total tokens"]).toBe("8,400")
+    expect(values["Runtime"]).toBe("2m 08s")
+    expect(values["Est. cost"]).toBe("$0.005")
+  })
+
+  it("is a receipt, so it recedes rather than asking", () => {
+    const card = usageCard([withUsage()])!
+    expect(card.presentation).toBe("receipt")
+    expect(card.placement).toBe("inline")
+    expect(GenUICardSchema.safeParse(card).success).toBe(true)
+  })
+})
+
+describe("progress", () => {
+  it("shows a ratio only when there is one worth showing", () => {
+    // A progress bar over a single task is a decorated status chip.
+    const one = tasksCard([task()])!
+    expect(one.sections.some((s) => s.type === "progress")).toBe(false)
+
+    const many = tasksCard([task({ id: "a" }), task({ id: "b" })])!
+    expect(many.sections.some((s) => s.type === "progress")).toBe(true)
+  })
+})
+
+describe("no section says the same thing twice", () => {
+  it("shows each task exactly once", () => {
+    // A `progress` section renders its own rows, so pairing it with a
+    // checklist listed every task twice in the same card.
+    for (const count of [1, 2, 5]) {
+      const card = tasksCard(
+        Array.from({ length: count }, (_v, i) =>
+          task({ id: `j${i}`, title: `Task ${i}` })
+        )
+      )!
+      expect(card.sections, `${count} tasks`).toHaveLength(1)
+      const ids = card.sections.flatMap((s) => s.items.map((i) => i.id))
+      expect(new Set(ids).size, `${count} tasks: duplicated rows`).toBe(
+        ids.length
+      )
     }
   })
 })

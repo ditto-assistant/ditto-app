@@ -26,6 +26,13 @@ export interface TaskView {
     | "cancelled"
   /** Relative age, e.g. "2m ago" — already formatted by the caller. */
   age: string
+  /** Real usage reported by the run. Absent for jobs that never started. */
+  usage?: {
+    modelCalls: number
+    totalTokens: number
+    runtimeSeconds: number
+    costMillicents: number
+  }
 }
 
 /** Job status → the semantic item status the bridge understands. */
@@ -67,6 +74,15 @@ export function tasksCard(tasks: TaskView[]): GenUICardValue | null {
     (t) => t.status === "running" || t.status === "pending"
   )
   const failed = tasks.filter((t) => t.status === "failed")
+  // Capped at the wire format's own per-section limit; the surface holds
+  // the rest.
+  const rows = tasks.slice(0, 8).map((task) => ({
+    id: task.id,
+    label: task.title,
+    value: "",
+    description: task.age,
+    status: ITEM_STATUS[task.status],
+  }))
 
   return base({
     uiId: `tasks-${tasks.length}`,
@@ -82,31 +98,59 @@ export function tasksCard(tasks: TaskView[]): GenUICardValue | null {
       failed.length > 0
         ? `${failed.length} failed and ${failed.length === 1 ? "needs" : "need"} a look.`
         : "Everything Ditto is working on right now.",
+    // A `progress` section already renders its own rows, so adding a
+    // checklist beside it listed every task twice. One section, chosen by
+    // whether a ratio is meaningful: a bar over a single task is just a
+    // decorated status chip.
     sections: [
-      {
-        type: "checklist",
-        title: "Recent",
-        body: "",
-        // Capped at the wire format's own limit; the surface holds the rest.
-        items: tasks.slice(0, 8).map((task) => ({
-          id: task.id,
-          label: task.title,
-          value: "",
-          description: task.age,
-          status: ITEM_STATUS[task.status],
-        })),
-      },
+      tasks.length > 1
+        ? {
+            type: "progress" as const,
+            title: "Overall",
+            body: "",
+            items: rows,
+          }
+        : {
+            type: "checklist" as const,
+            title: "Recent",
+            body: "",
+            items: rows,
+          },
     ],
-    actions: [
-      {
-        id: "open",
-        label: "Open tasks",
-        kind: "invoke",
-        action: "openTasks",
-        args: {},
-        style: "secondary",
-      },
-    ],
+    // Stopping is offered only when exactly one run is live, for the same
+    // reason approve is: a single "Stop" button with several running would not
+    // say what it stops. It is destructive, so the card confirms before it
+    // throws that work away.
+    actions:
+      live.length === 1
+        ? [
+            {
+              id: "open",
+              label: "Open tasks",
+              kind: "invoke",
+              action: "openTasks",
+              args: {},
+              style: "secondary",
+            },
+            {
+              id: "stop",
+              label: "Stop it",
+              kind: "invoke",
+              action: "cancelTask",
+              args: { jobId: live[0].id },
+              style: "destructive",
+            },
+          ]
+        : [
+            {
+              id: "open",
+              label: "Open tasks",
+              kind: "invoke",
+              action: "openTasks",
+              args: {},
+              style: "secondary",
+            },
+          ],
   })
 }
 
@@ -186,5 +230,84 @@ export function attentionCard(tasks: TaskView[]): GenUICardValue | null {
               style: "secondary",
             },
           ],
+  })
+}
+
+/** Whole credits from millicents, e.g. 250 → "$0.003". */
+const money = (millicents: number) => `$${(millicents / 100_000).toFixed(3)}`
+
+/** "1m 04s" / "2h 03m" — compact enough for a table cell. */
+function runtime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "—"
+  const total = Math.floor(seconds)
+  const s = total % 60
+  const m = Math.floor(total / 60) % 60
+  const h = Math.floor(total / 3600)
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`
+  if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`
+  return `${s}s`
+}
+
+/**
+ * "What has this cost me?" — a receipt over real reported usage.
+ *
+ * Renders as a facts table because these are label/value pairs a user compares
+ * rather than acts on. Null unless something actually reported usage: a table
+ * of zeroes is not an answer.
+ */
+export function usageCard(tasks: TaskView[]): GenUICardValue | null {
+  const withUsage = tasks.filter((t) => t.usage)
+  if (withUsage.length === 0) return null
+
+  const total = withUsage.reduce(
+    (acc, t) => ({
+      modelCalls: acc.modelCalls + (t.usage?.modelCalls ?? 0),
+      totalTokens: acc.totalTokens + (t.usage?.totalTokens ?? 0),
+      runtimeSeconds: acc.runtimeSeconds + (t.usage?.runtimeSeconds ?? 0),
+      costMillicents: acc.costMillicents + (t.usage?.costMillicents ?? 0),
+    }),
+    { modelCalls: 0, totalTokens: 0, runtimeSeconds: 0, costMillicents: 0 }
+  )
+  if (total.modelCalls === 0 && total.totalTokens === 0) return null
+
+  const fact = (id: string, label: string, value: string) => ({
+    id,
+    label,
+    value,
+    description: "",
+    status: "ready" as const,
+  })
+
+  return base({
+    uiId: `usage-${withUsage.length}`,
+    // A record of work already done, so it recedes rather than asking.
+    presentation: "receipt",
+    state: "complete",
+    eyebrow: "Usage",
+    title: `${withUsage.length} ${withUsage.length === 1 ? "task" : "tasks"} reported usage`,
+    summary: `${money(total.costMillicents)} across ${total.modelCalls} model ${total.modelCalls === 1 ? "call" : "calls"}.`,
+    sections: [
+      {
+        type: "facts",
+        title: "Totals",
+        body: "",
+        items: [
+          fact("calls", "Model calls", total.modelCalls.toLocaleString()),
+          fact("tokens", "Total tokens", total.totalTokens.toLocaleString()),
+          fact("runtime", "Runtime", runtime(total.runtimeSeconds)),
+          fact("cost", "Est. cost", money(total.costMillicents)),
+        ],
+      },
+    ],
+    actions: [
+      {
+        id: "open",
+        label: "Open tasks",
+        kind: "invoke",
+        action: "openTasks",
+        args: {},
+        style: "secondary",
+      },
+    ],
   })
 }

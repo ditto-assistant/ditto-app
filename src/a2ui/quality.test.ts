@@ -16,7 +16,12 @@
 
 import { describe, expect, it } from "vitest"
 import { agentJobToA2UI } from "./bridge/agentJobToA2UI"
-import { attentionCard, tasksCard, type TaskView } from "./providers/tasks"
+import {
+  attentionCard,
+  tasksCard,
+  type TaskView,
+  usageCard,
+} from "./providers/tasks"
 import { genUIToA2UI } from "./bridge/genUIBridge"
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
 import type { A2UIComponent } from "./runtime/types"
@@ -210,6 +215,39 @@ const CORPUS: { name: string; tree: Tree }[] = [
           age: "2m ago",
         },
         { id: "j2", title: "Migrate webhook", status: "failed", age: "1h ago" },
+      ] as TaskView[])!
+    ),
+  },
+  {
+    name: "provider · tasks with a live run (stoppable)",
+    tree: genUIToA2UI(
+      tasksCard([
+        {
+          id: "j1",
+          title: "Add retry states",
+          status: "running",
+          age: "2m ago",
+        },
+        { id: "j2", title: "Done thing", status: "completed", age: "1h ago" },
+      ] as TaskView[])!
+    ),
+  },
+  {
+    name: "provider · usage receipt",
+    tree: genUIToA2UI(
+      usageCard([
+        {
+          id: "j1",
+          title: "Add retry states",
+          status: "completed",
+          age: "1h ago",
+          usage: {
+            modelCalls: 12,
+            totalTokens: 4200,
+            runtimeSeconds: 64,
+            costMillicents: 250,
+          },
+        },
       ] as TaskView[])!
     ),
   },

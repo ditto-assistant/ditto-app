@@ -64,6 +64,25 @@ const SIMULATOR_AGENT_JOBS: AgentJob[] = [
     runtimeSeconds: 41,
     completedAt: "2026-06-07T18:01:11.000Z",
   },
+  // The job list previously held only terminal states, so the running and
+  // approval paths of Agent Tasks — and every card that depends on them —
+  // could not be exercised at all.
+  {
+    ...baseJob,
+    id: "sim-job-003",
+    status: "running",
+    prompt: "Refactor the settings registry and add reversibility tests.",
+    output: null,
+    completedAt: null,
+  },
+  {
+    ...baseJob,
+    id: "sim-job-004",
+    status: "awaiting_approval",
+    prompt: "Delete the three stale draft documents in reports/.",
+    output: null,
+    completedAt: null,
+  },
 ]
 
 const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
