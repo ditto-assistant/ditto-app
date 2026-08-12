@@ -11,22 +11,32 @@ afterEach(clearCardProviders)
 const card = { kind: "gen_ui" } as never
 
 describe("provider registry", () => {
-  it("returns nothing when no provider has an answer", () => {
+  it("returns nothing when no provider has an answer", async () => {
     registerCardProvider(() => null)
-    expect(provideCard("anything")).toBeNull()
+    expect(await provideCard("anything")).toBeNull()
   })
 
-  it("uses the first provider with a real answer", () => {
+  it("uses the first provider with a real answer", async () => {
     registerCardProvider(() => null)
     registerCardProvider(() => ({ card, text: "second" }))
-    expect(provideCard("x")?.text).toBe("second")
+    expect((await provideCard("x"))?.text).toBe("second")
   })
 
-  it("stops consulting a provider once it is disposed", () => {
+  it("awaits a provider that has to fetch before it can answer", async () => {
+    // A job-detail card needs that job's artifacts and events; a sync-only
+    // contract is exactly why that card sat unwired.
+    registerCardProvider(async () => {
+      await new Promise((r) => setTimeout(r, 10))
+      return { card, text: "fetched" }
+    })
+    expect((await provideCard("x"))?.text).toBe("fetched")
+  })
+
+  it("stops consulting a provider once it is disposed", async () => {
     const dispose = registerCardProvider(() => ({ card, text: "a" }))
-    expect(provideCard("x")).not.toBeNull()
+    expect(await provideCard("x")).not.toBeNull()
     dispose()
-    expect(provideCard("x")).toBeNull()
+    expect(await provideCard("x")).toBeNull()
   })
 })
 

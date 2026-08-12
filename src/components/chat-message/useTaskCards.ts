@@ -19,7 +19,11 @@ import {
   usageCard,
 } from "@/a2ui/providers/tasks"
 import { mentions, registerCardProvider } from "@/a2ui/providers/live"
+import { getAgentJobArtifacts, listAgentJobEvents } from "@/api/agentJobs"
+import { jobDetailCard } from "@/a2ui/providers/jobDetail"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAgentJobsList } from "@/hooks/useAgentJobs"
+import { useAuth } from "@/hooks/useAuth"
 
 /** "2m ago" / "3h ago" / "5d ago" — coarse on purpose. */
 function ago(iso: string | undefined): string {
@@ -36,6 +40,8 @@ function ago(iso: string | undefined): string {
 
 export function useTaskCards() {
   const jobs = useAgentJobsList()
+  const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
 
   const tasks = createMemo<TaskView[]>(() => {
     // Guarded per the repo's Solid Query rule: reading `.data` while pending
@@ -65,11 +71,102 @@ export function useTaskCards() {
   const needsMeCard = (): GenUICardValue | null => attentionCard(tasks())
   const costCard = (): GenUICardValue | null => usageCard(tasks())
 
+  /** The job a message is asking about, matched on its title. */
+  const findJob = (prompt: string) => {
+    const text = prompt.toLowerCase()
+    const raw = jobs.isPending || jobs.isLoading ? [] : (jobs.data?.jobs ?? [])
+    return raw.find((job) => {
+      const title = (job.title?.trim() || job.prompt).toLowerCase()
+      // Match on a distinctive chunk of the title rather than the whole
+      // string, so "what happened with the billing webhook" finds it.
+      const words = title.split(/\s+/).filter((w) => w.length > 4)
+      return words.some((w) => text.includes(w))
+    })
+  }
+
+  /**
+   * The full card for one run: files (including the ones that were NOT saved
+   * and why), activity, usage, and its controls. This fetches, which is why
+   * providers are async.
+   */
+  const detailCardFor = async (
+    jobId: string
+  ): Promise<GenUICardValue | null> => {
+    const uid = user()?.uid
+    const job = (jobs.data?.jobs ?? []).find((j) => j.id === jobId)
+    if (!uid || !job) return null
+
+    const kgID = activeKgID() ?? ""
+    const [artifacts, events] = await Promise.all([
+      getAgentJobArtifacts(uid, jobId, { manifestLimit: 50 }, kgID).catch(
+        () => null
+      ),
+      listAgentJobEvents(uid, jobId, 0, kgID).catch(() => null),
+    ])
+
+    // The manifest is the whole point: it lists files that were NOT persisted,
+    // with a reason. `artifacts` alone under-reports what a run produced.
+    const files = (artifacts?.manifest ?? []).map((entry) => ({
+      fileId: entry.artifactId || undefined,
+      path: entry.artifactPath || entry.sourcePath,
+      reason: entry.reason || undefined,
+      saved: entry.disposition === "persisted",
+    }))
+
+    return jobDetailCard({
+      id: job.id,
+      title: job.title?.trim() || job.prompt.split("\n")[0].slice(0, 60),
+      status: job.status,
+      pipelineLabel: job.harness ?? "Ditto Code",
+      paused: false,
+      attempt: job.attempt ?? 1,
+      maxAttempts: job.maxAttempts ?? 1,
+      errorMessage: job.errorMessage,
+      errorCode: job.errorCode,
+      files,
+      events: (events?.events ?? []).slice(-8).map((event) => ({
+        id: String(event.id),
+        label: event.eventType.replace(/_/g, " "),
+        detail: "",
+        status: "complete" as const,
+      })),
+      usage:
+        job.modelCalls > 0 || job.totalTokens > 0
+          ? {
+              modelCalls: job.modelCalls,
+              totalTokens: job.totalTokens,
+              runtimeSeconds: job.runtimeSeconds,
+              costMillicents: job.estimatedCostMillicents,
+            }
+          : undefined,
+    })
+  }
+
   // Answer task questions in the chat the user is already in, from their real
   // jobs. Returns null when there is nothing real to show, so the normal
   // response path is untouched.
   onCleanup(
     registerCardProvider((prompt) => {
+      // A specific run, by name. Checked before the summary cards so
+      // "what happened with the billing webhook" gets that run, not a list.
+      if (
+        mentions(
+          prompt,
+          "what happened with",
+          "show me the",
+          "details for",
+          "how did",
+          "why did"
+        )
+      ) {
+        const job = findJob(prompt)
+        if (job) {
+          return detailCardFor(job.id).then((card) =>
+            card ? { card, text: `Here's ${job.title || "that run"}.` } : null
+          )
+        }
+      }
+
       if (mentions(prompt, "needs me", "need me", "waiting on me", "approve")) {
         const card = needsMeCard()
         return card ? { card, text: "Here's what's waiting on you." } : null

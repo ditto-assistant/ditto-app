@@ -20,7 +20,14 @@ export interface LiveCard {
   text: string
 }
 
-export type CardProvider = (prompt: string) => LiveCard | null
+/**
+ * Async so a provider can FETCH what it needs before answering. A job-detail
+ * card needs that job's artifacts and events, and a sync-only contract is why
+ * that card sat unwired: it could be built but never populated.
+ */
+export type CardProvider = (
+  prompt: string
+) => LiveCard | null | Promise<LiveCard | null>
 
 const providers = new Set<CardProvider>()
 
@@ -50,11 +57,11 @@ export function registerCardProvider(provider: CardProvider): () => void {
  * First provider with a real answer wins. Registration order is not meaningful,
  * so providers must not overlap on intent — each owns its own vocabulary.
  */
-export function provideCard(prompt: string): LiveCard | null {
+export async function provideCard(prompt: string): Promise<LiveCard | null> {
   // Mounted providers first: they carry live app state and should win over a
   // static match.
   for (const provider of [...providers, ...staticProviders]) {
-    const result = provider(prompt)
+    const result = await provider(prompt)
     if (result) return result
   }
   return null

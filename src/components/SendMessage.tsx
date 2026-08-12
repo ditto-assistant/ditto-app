@@ -3514,7 +3514,7 @@ export default function SendMessage(props: SendMessageProps) {
         // Answering locally costs no tokens and no round-trip. It is ephemeral
         // by nature — the backend never saw the turn, so the card is not in
         // history after a reload.
-        const providedCard = provideCard(messageText)
+        const providedCard = await provideCard(messageText)
         if (providedCard) {
           const localID = newClientMessageID()
           addOptimisticMessage(optimisticInput, targetThreadId, localID)

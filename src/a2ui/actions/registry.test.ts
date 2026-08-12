@@ -9,7 +9,6 @@ import {
 
 function makeHost() {
   const host: ActionHost = {
-    openSurface: vi.fn(),
     approveTask: vi.fn(),
     cancelTask: vi.fn(),
     openFile: vi.fn(),
@@ -22,8 +21,6 @@ const ARGS: Record<string, Record<string, string>> = {
   approveTask: { jobId: "j1" },
   cancelTask: { jobId: "j1" },
   openFile: { fileId: "f1" },
-  openFiles: {},
-  openSettings: {},
 }
 
 describe("action registry", () => {
@@ -62,6 +59,8 @@ describe("action registry", () => {
       "__proto__",
       "openTask",
       "openTasks",
+      "openFiles",
+      "openSettings",
     ]) {
       expect((await runAction(host, key, {})).status).toBe("unknown-action")
     }
@@ -123,5 +122,56 @@ describe("destructive actions cannot run silently", () => {
     for (const action of ACTIONS.filter((a) => a.destructive)) {
       expect(findAction(action.key)?.destructive).toBe(true)
     }
+  })
+})
+
+describe("nothing in the registry is decoration", () => {
+  it("every action is emitted by a card some provider can build", async () => {
+    // The failure this prevents: adding an action, wiring the handler, and
+    // shipping it while no card ever emits it. openFiles/openSettings sat
+    // that way — defined, handled, unreachable.
+    const { tasksCard, attentionCard } = await import("../providers/tasks")
+    const { jobDetailCard } = await import("../providers/jobDetail")
+    const { genUIToA2UI } = await import("../bridge/genUIBridge")
+
+    const job = (over = {}) => ({
+      id: "j1",
+      title: "T",
+      status: "running" as const,
+      age: "1m",
+      ...over,
+    })
+    const cards = [
+      tasksCard([job()])!,
+      attentionCard([job({ status: "awaiting_approval" })])!,
+      jobDetailCard({
+        id: "j1",
+        title: "T",
+        status: "awaiting_approval",
+        pipelineLabel: "Ditto Code",
+        paused: false,
+        attempt: 1,
+        maxAttempts: 1,
+        files: [{ fileId: "a1", path: "r.md", saved: true }],
+        events: [],
+      }),
+    ]
+
+    const emitted = new Set<string>()
+    for (const card of cards) {
+      for (const action of card.actions) {
+        if (action.kind === "invoke") emitted.add(action.action)
+      }
+      // Row-level actions live in the rendered tree, not on card.actions.
+      for (const component of genUIToA2UI(card).components) {
+        const ctx = (
+          component.action as { event?: { context?: { invoke?: string } } }
+        )?.event?.context
+        if (ctx?.invoke) emitted.add(ctx.invoke)
+      }
+    }
+
+    const unreachable = ACTION_KEYS.filter((key) => !emitted.has(key))
+    expect(unreachable, "defined but no card emits them").toEqual([])
   })
 })

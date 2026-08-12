@@ -21,8 +21,6 @@
 export type ActionArgs = Record<string, string>
 
 export interface ActionHost {
-  /** Move the user to a top-level surface. */
-  openSurface: (surface: "chats" | "files" | "settings") => void
   approveTask: (jobId: string) => Promise<void> | void
   cancelTask: (jobId: string) => Promise<void> | void
   openFile: (fileId: string) => void
@@ -62,18 +60,6 @@ export const ACTIONS: ActionDefinition[] = [
     label: "Open file",
     args: ["fileId"],
     run: (host, args) => host.openFile(args.fileId),
-  },
-  {
-    key: "openFiles",
-    label: "Open files",
-    args: [],
-    run: (host) => host.openSurface("files"),
-  },
-  {
-    key: "openSettings",
-    label: "Open settings",
-    args: [],
-    run: (host) => host.openSurface("settings"),
   },
 ]
 

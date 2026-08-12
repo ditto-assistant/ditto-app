@@ -497,7 +497,7 @@ export async function prompt(opts: {
   // answer, and asking an LLM to describe a control it cannot operate is worse
   // than useless. Providers return null unless they both recognise the intent
   // and have something real to show, so ordinary messages are untouched.
-  const provided = provideCard(promptText)
+  const provided = await provideCard(promptText)
   if (provided) {
     opts.onOpen?.()
     opts.onToolResult?.({

@@ -308,6 +308,9 @@ function expandSection(
         value: item.value,
         description: item.description,
         status: ITEM_TO_STATUS[item.status],
+        // Carried so a row that names a user-owned file can open it. Without
+        // this, a checklist of produced files listed them and did nothing.
+        fileId: item.fileId ?? "",
       }))
       if (section.type === "progress") {
         const done = section.items.filter((i) => i.status === "complete").length
@@ -334,6 +337,19 @@ function expandSection(
         title: "${label}",
         subtitle: "${description}",
         trailing: `${id}-chip`,
+        // Rows without a fileId resolve to an empty id, and `openFile`
+        // refuses a missing argument — so a row for an unsaved file is inert
+        // rather than opening something arbitrary.
+        action: {
+          event: {
+            name: "invoke",
+            context: {
+              actionId: `${id}-open`,
+              invoke: "openFile",
+              args: { fileId: { path: "fileId" } },
+            },
+          },
+        },
       })
       out.push({
         id: `${id}-chip`,

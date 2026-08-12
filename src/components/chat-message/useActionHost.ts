@@ -14,11 +14,9 @@
 import type { ActionHost } from "@/a2ui/actions/registry"
 import { useAgentJobActions } from "@/hooks/useAgentJobs"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
-import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 
 /** Navigates nowhere, runs nothing. */
 const INERT_HOST: ActionHost = {
-  openSurface: () => {},
   approveTask: () => {},
   cancelTask: () => {},
   openFile: () => {},
@@ -26,16 +24,10 @@ const INERT_HOST: ActionHost = {
 
 export function useActionHost(): ActionHost {
   try {
-    const surfaces = useSurfaceCoordinator()
     const jobs = useAgentJobActions()
     const { viewArtifact } = useArtifactViewer()
 
     return {
-      openSurface: (surface) => {
-        if (surface === "files") surfaces.openFiles()
-        else if (surface === "settings") surfaces.openSettings()
-        else surfaces.openMainAgent()
-      },
       approveTask: (jobId) => jobs.approveJob(jobId),
       cancelTask: (jobId) => jobs.cancelJob(jobId),
       openFile: (fileId) => {
