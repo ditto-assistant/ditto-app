@@ -466,10 +466,27 @@ const simulatorUser = {
   },
 }
 
-const simulatorUserResponse = () => ({
-  ...simulatorUser,
-  avatarURL: getSimulatorProfileAvatarURL(),
-})
+// The out-of-usage surfaces need a spent balance AND no BYOK key — the fixture
+// user has both, so that whole state was unreachable in the simulator and its
+// layout went unchecked. `?simUsage=blocked` supplies it.
+const simulatorUsageBlocked = (): boolean =>
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).get("simUsage") === "blocked"
+
+const simulatorUserResponse = () => {
+  const base = {
+    ...simulatorUser,
+    avatarURL: getSimulatorProfileAvatarURL(),
+  }
+  if (!simulatorUsageBlocked()) return base
+  return {
+    ...base,
+    balance: 0,
+    openRouterKey: { ...base.openRouterKey, enabled: false },
+    gmKey: { ...base.gmKey, enabled: false },
+    openAIKey: { ...base.openAIKey, enabled: false },
+  }
+}
 
 let simulatorFusionSelection = {
   models: [] as string[],
