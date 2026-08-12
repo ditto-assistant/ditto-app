@@ -781,6 +781,104 @@ async function runSettingsDeveloperStability(page: Page) {
   }
 }
 
+// Regression: a background refetch of the ["features"] query must not flash
+// the settings <Suspense> boundary. A render-phase read of features .data at
+// mount (before Solid Query's internal resource first resolves) installs a
+// stale suspense tracker that re-fires on the FIRST background refetch after
+// mount, detaching .settings-surface-content and blurring the focused input.
+// Runs on a fresh page load (runScenario navigates), so the mount-time
+// tracker window is exercised.
+async function runSettingsFeaturesRefetchFocusStability(page: Page) {
+  await openSettingsDeveloper(page)
+  const panel = page.locator(".settings-surface-scroll")
+  const appNameInput = panel.locator('input[placeholder="New app name"]')
+  await appNameInput.waitFor({ state: "visible", timeout: 30_000 })
+
+  await appNameInput.scrollIntoViewIfNeeded()
+  await appNameInput.fill("stability-draft")
+  await appNameInput.focus()
+  const beforeTop = await panel.evaluate((element) => element.scrollTop)
+
+  // Count detachments of the settings surface root — the suspense-flash
+  // signature — in addition to the probe's #main-content tracking.
+  await page.evaluate(() => {
+    let surfaceRemovals = 0
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.removedNodes) {
+          if (
+            node instanceof HTMLElement &&
+            (node.classList.contains("settings-surface-content") ||
+              node.querySelector?.(".settings-surface-content"))
+          ) {
+            surfaceRemovals += 1
+          }
+        }
+      }
+    })
+    observer.observe(document.getElementById("root")!, {
+      childList: true,
+      subtree: true,
+    })
+    ;(
+      window as unknown as {
+        __settingsSurfaceRemovalProbe: () => number
+      }
+    ).__settingsSurfaceRemovalProbe = () => {
+      observer.disconnect()
+      return surfaceRemovals
+    }
+  })
+
+  await page.evaluate(() => window.__dittoSimulator!.refetchFeatures())
+  await page.waitForTimeout(900)
+
+  const surfaceRemovals = await page.evaluate(() =>
+    (
+      window as unknown as {
+        __settingsSurfaceRemovalProbe: () => number
+      }
+    ).__settingsSurfaceRemovalProbe()
+  )
+  const afterTop = await panel.evaluate((element) => element.scrollTop)
+  const value = await appNameInput.inputValue()
+  const activeElementStable = await appNameInput.evaluate(
+    (element) => document.activeElement === element
+  )
+  const snapshot = await stabilitySnapshot(page)
+  const delta = Math.abs(afterTop - beforeTop)
+
+  if (snapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${snapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
+    )
+  }
+  if (surfaceRemovals > 0) {
+    throw new Error(
+      `.settings-surface-content was detached ${surfaceRemovals} time(s) during a features refetch (suspense boundary flash)`
+    )
+  }
+  if (!activeElementStable) {
+    throw new Error(
+      "focused 'New app name' input lost focus during features refetch"
+    )
+  }
+  if (value !== "stability-draft") {
+    throw new Error(`app name draft value changed to ${value}`)
+  }
+  if (delta > 120) {
+    throw new Error(
+      `settings scroll moved ${delta.toFixed(1)}px (${beforeTop.toFixed(1)} -> ${afterTop.toFixed(1)})`
+    )
+  }
+
+  return {
+    surfaceRemovals,
+    scrollDelta: delta,
+    mainContentRemovals: snapshot.mainContentRemovals,
+  }
+}
+
 async function runComposerRefocusStability(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openThread("sim-history-long")
@@ -1336,6 +1434,10 @@ async function main() {
     {
       id: "settings-developer-refetch-preserves-shell-scroll-focus",
       run: () => runSettingsDeveloperStability(page),
+    },
+    {
+      id: "settings-developer-features-refetch-preserves-focused-input",
+      run: () => runSettingsFeaturesRefetchFocusStability(page),
     },
     {
       id: "composer-window-focus-does-not-double-refocus",
