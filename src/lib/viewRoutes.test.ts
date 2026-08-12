@@ -20,3 +20,31 @@ describe("settings view routes", () => {
     })
   })
 })
+
+describe("memories view routes", () => {
+  it("round-trips the Timeline tab", () => {
+    expect(
+      buildViewPath({
+        surface: "memories",
+        threadId: null,
+        settingsTab: "general",
+        memoriesTab: "timeline",
+      })
+    ).toBe("/memories/timeline")
+  })
+
+  // normalizeMemoriesTab is the easy step to forget when adding a tab: miss it
+  // and the deep link silently falls back instead of selecting the tab.
+  it("parses the Timeline deep link", () => {
+    expect(parsePathToView("/memories/timeline")).toMatchObject({
+      surface: "memories",
+      memoriesTab: "timeline",
+    })
+  })
+
+  it("rejects an unknown memories subtab", () => {
+    expect(parsePathToView("/memories/nope")).toMatchObject({
+      memoriesTab: null,
+    })
+  })
+})
