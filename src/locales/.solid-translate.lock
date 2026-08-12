@@ -10,10 +10,6 @@
       "hash": "50411d992f9b5c3c",
       "source": ", including all of its memories and content plus its CI/agent keys. This can't be undone. Your other workspaces (including your main Memories) are unaffected."
     },
-    ", its API keys, store listing, and tester invites. It cannot be undone.": {
-      "hash": "ae2e47df177cda3c",
-      "source": ", its API keys, store listing, and tester invites. It cannot be undone."
-    },
     ", required": {
       "hash": "815117e98a1c0cbc",
       "source": ", required"
@@ -21,10 +17,6 @@
     ", with no canonicalisation games. Alter a single memory and its SHA-256 no longer matches the manifest. Alter the manifest and the signature fails. The bundle either verifies whole or it doesn't.": {
       "hash": "a71b638a5989bbee",
       "source": ", with no canonicalisation games. Alter a single memory and its SHA-256 no longer matches the manifest. Alter the manifest and the signature fails. The bundle either verifies whole or it doesn't."
-    },
-    ". Check your inbox and follow the instructions to reset your password.": {
-      "hash": "2d8d905f3e5137b2",
-      "source": ". Check your inbox and follow the instructions to reset your password."
     },
     ". Data it already read is not recalled.": {
       "hash": "bd8eab68d3347650",
@@ -753,14 +745,6 @@
     "and needs a key scoped to it. Claiming mints a CI/agent key bound to": {
       "hash": "ff5b48b62c912a55",
       "source": "and needs a key scoped to it. Claiming mints a CI/agent key bound to"
-    },
-    "and open in Files. Repos connected to GitHub stay on GitHub (not copied here); a repo with no GitHub link is stored in Ditto. Build outputs and": {
-      "hash": "3dbb953aea5eb154",
-      "source": "and open in Files. Repos connected to GitHub stay on GitHub (not copied here); a repo with no GitHub link is stored in Ditto. Build outputs and"
-    },
-    "and opens this tab after login.": {
-      "hash": "53f1b985b6e32ea0",
-      "source": "and opens this tab after login."
     },
     "and plug it into the snippets below.": {
       "hash": "7d11c01b67800fa1",
@@ -2062,10 +2046,6 @@
       "hash": "7d22c5f1e82229b0",
       "source": "Currently scoped to {n} threads."
     },
-    "Currently scoped to 1 thread.": {
-      "hash": "eda5b3a5f817a2cf",
-      "source": "Currently scoped to 1 thread."
-    },
     "Custom": {
       "hash": "494ca78f7374e46f",
       "source": "Custom"
@@ -2077,10 +2057,6 @@
     "Custom instructions": {
       "hash": "60d5d5b0b9ab69ab",
       "source": "Custom instructions"
-    },
-    "d files are skipped.": {
-      "hash": "12acf9af2c11f547",
-      "source": "d files are skipped."
     },
     "Daily insight limit reached ({{limit}} per day). Try again later.": {
       "hash": "3fd9e72a28ec2e88",
@@ -2617,10 +2593,6 @@
     "Ditto prepared {n} structured changes.": {
       "hash": "36a4f21d066a111f",
       "source": "Ditto prepared {n} structured changes."
-    },
-    "Ditto prepared 1 structured change.": {
-      "hash": "55cb73e02e1c3ef5",
-      "source": "Ditto prepared 1 structured change."
     },
     "Ditto returned an edit for a different file.": {
       "hash": "0d9045efc4618112",
@@ -7506,10 +7478,6 @@
       "hash": "b64aa3be3f3a9e69",
       "source": "The graph can never complete — no end point is reachable (a loop with no exit)."
     },
-    "The link uses": {
-      "hash": "72b6f1791a51a9df",
-      "source": "The link uses"
-    },
     "The model used for your Ditto Code (agent) executions. Only models that support tool calling are shown, since Ditto Code drives a coding agent.": {
       "hash": "7d2b45b2e094539e",
       "source": "The model used for your Ditto Code (agent) executions. Only models that support tool calling are shown, since Ditto Code drives a coding agent."
@@ -7769,10 +7737,6 @@
     "This page was opened without a valid local port and state. Re-run the CLI command to start over.": {
       "hash": "a967b963ec74ebb0",
       "source": "This page was opened without a valid local port and state. Re-run the CLI command to start over."
-    },
-    "This permanently deletes": {
-      "hash": "a667ce310b3f5f5e",
-      "source": "This permanently deletes"
     },
     "This permanently deletes the workspace": {
       "hash": "9fbfc5580b2ca0be",
@@ -8206,10 +8170,6 @@
       "hash": "cd713e8095ccf224",
       "source": "We're working to expand availability to more regions in the future."
     },
-    "We've sent a password reset link to": {
-      "hash": "fb1bad1c81703e26",
-      "source": "We've sent a password reset link to"
-    },
     "Weaknesses": {
       "hash": "af393b754ae38e85",
       "source": "Weaknesses"
@@ -8305,10 +8265,6 @@
     "will stop working immediately for any integration using it. This can't be undone.": {
       "hash": "51d3023b6be10434",
       "source": "will stop working immediately for any integration using it. This can't be undone."
-    },
-    "with one of the options below.": {
-      "hash": "d2bb1791d5972f6c",
-      "source": "with one of the options below."
     },
     "Word document did not open": {
       "hash": "ae087c3c5aa9318b",
@@ -9370,10 +9326,6 @@
       "hash": "bf2721e7588f093a",
       "source": "Files produced ({{count}})"
     },
-    "Files this run created are saved in": {
-      "hash": "f8ecff1244c66e1a",
-      "source": "Files this run created are saved in"
-    },
     "Files uploaded to this bucket will appear here.": {
       "hash": "91273dafd47ad5e4",
       "source": "Files uploaded to this bucket will appear here."
@@ -9889,10 +9841,6 @@
     "Keep talking with Ditto about your life, goals, thoughts, and experiences. The more you share, the better they understand you!": {
       "hash": "829a8b83b7993352",
       "source": "Keep talking with Ditto about your life, goals, thoughts, and experiences. The more you share, the better they understand you!"
-    },
-    "Keep using": {
-      "hash": "545cdd1c0de86a51",
-      "source": "Keep using"
     },
     "Key #{{id}}": {
       "hash": "405d48a43a5fdcb8",
@@ -10645,22 +10593,6 @@
     "0 = unlimited": {
       "hash": "3e6fbed9d738ffb3",
       "source": "0 = unlimited"
-    },
-    "1 memory": {
-      "hash": "56acd8156f831a14",
-      "source": "1 memory"
-    },
-    "1 parallel sub-agent": {
-      "hash": "a8e6ff187dbe294e",
-      "source": "1 parallel sub-agent"
-    },
-    "1 step": {
-      "hash": "3ce6013c3da88dd7",
-      "source": "1 step"
-    },
-    "1 sub-agent": {
-      "hash": "df1a939fa7f16672",
-      "source": "1 sub-agent"
     },
     "1 thread": {
       "hash": "69c9bb116fa7a703",
@@ -11549,6 +11481,50 @@
     "Failed to pause/resume": {
       "hash": "4a6747c00f1a4a87",
       "source": "Failed to pause/resume"
+    },
+    "{n} memory": {
+      "hash": "05fc47df5d9cc561",
+      "source": "{n} memory"
+    },
+    "{n} parallel sub-agent": {
+      "hash": "53dd60c69050ffc8",
+      "source": "{n} parallel sub-agent"
+    },
+    "{n} step": {
+      "hash": "f46a3ac0f75161fa",
+      "source": "{n} step"
+    },
+    "{n} sub-agent": {
+      "hash": "c137be71b2645e53",
+      "source": "{n} sub-agent"
+    },
+    "Currently scoped to {n} thread.": {
+      "hash": "7033c7376806b775",
+      "source": "Currently scoped to {n} thread."
+    },
+    "Ditto prepared {n} structured change.": {
+      "hash": "71aa4fbe9dda76d0",
+      "source": "Ditto prepared {n} structured change."
+    },
+    "Files this run created are saved in {0} and open in Files. Repos connected to GitHub stay on GitHub (not copied here); a repo with no GitHub link is stored in Ditto. Build outputs and {1}d files are skipped.": {
+      "hash": "cb1b3d42f3a102eb",
+      "source": "Files this run created are saved in {0} and open in Files. Repos connected to GitHub stay on GitHub (not copied here); a repo with no GitHub link is stored in Ditto. Build outputs and {1}d files are skipped."
+    },
+    "Keep using {0} with one of the options below.": {
+      "hash": "6c33837d5021c0f9",
+      "source": "Keep using {0} with one of the options below."
+    },
+    "The link uses {0} and opens this tab after login.": {
+      "hash": "7c02613c8ccb801d",
+      "source": "The link uses {0} and opens this tab after login."
+    },
+    "This permanently deletes {0}, its API keys, store listing, and tester invites. It cannot be undone.": {
+      "hash": "49a910157b6ba5aa",
+      "source": "This permanently deletes {0}, its API keys, store listing, and tester invites. It cannot be undone."
+    },
+    "We've sent a password reset link to {0}. Check your inbox and follow the instructions to reset your password.": {
+      "hash": "b95db7d428c84e7d",
+      "source": "We've sent a password reset link to {0}. Check your inbox and follow the instructions to reset your password."
     }
   }
 }
