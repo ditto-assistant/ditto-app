@@ -492,6 +492,13 @@ export async function prompt(opts: {
       return text
     }
 
+    // Out-of-usage is otherwise unreachable in the simulator: this branch never
+    // touches the network, so there is no 402 to intercept and no way to see
+    // the dialog the real backend triggers.
+    if (inputText.toLowerCase().includes("usage limit dialog")) {
+      throw new DittoHTTPError(402, "payment required")
+    }
+
     if (inputText.toLowerCase().includes("usage footer race")) {
       const pairId = `sim-usage-footer-${Date.now()}`
       const text =
