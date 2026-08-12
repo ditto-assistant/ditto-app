@@ -43,9 +43,12 @@ export default function V2ActivityIsland() {
         kicker: "Background work",
         title: `${count} ${count === 1 ? "task" : "tasks"} running`,
         detail: "Ditto is continuing the work without displacing this screen.",
-        // There is no tasks screen to open any more — ask in the conversation
-        // and Ditto answers with a live card built from the same jobs.
-        action: "Ask about it",
+        // Says exactly what it does. Two earlier versions promised more —
+        // "Open tasks" (to a screen that no longer exists) and "Ask about it"
+        // (which only navigated, because driving the composer from here races
+        // its mount and silently drops the message). The conversation is where
+        // you ask; this gets you there.
+        action: "Open chat",
         live: "Live",
       }
     }

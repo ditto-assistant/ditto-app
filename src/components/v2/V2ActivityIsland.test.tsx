@@ -15,13 +15,14 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useAgentJobs", () => ({
   useRunningJobCount: () => ({ count: mocks.count }),
-  // The island also registers the task-card provider, which reads the job
-  // list. Empty here: this suite is about the pill, not the card.
-  useAgentJobsList: () => ({
-    isPending: false,
-    isLoading: false,
-    data: { jobs: [] },
-  }),
+}))
+
+// The island asks a real question when work is running, so it needs the
+// composer it dispatches through.
+const setMessage = vi.fn()
+const handleSubmit = vi.fn(async () => ({ status: "started" as const }))
+vi.mock("@/contexts/ComposeContext", () => ({
+  useComposeContext: () => ({ setMessage, handleSubmit }),
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
@@ -107,5 +108,19 @@ describe("V2ActivityIsland", () => {
       screen.getByRole("button", { name: "Open Ditto activity" })
     ).toBeInTheDocument()
     expect(screen.queryByText("3")).not.toBeInTheDocument()
+  })
+})
+
+describe("V2ActivityIsland action", () => {
+  it("labels the action with what it actually does", async () => {
+    // Two earlier labels promised more than the handler delivered: "Open
+    // tasks" pointed at a deleted screen, and "Ask about it" only navigated.
+    mocks.count.mockReturnValue(1)
+    render(() => <V2ActivityIsland />)
+    screen.getByRole("button", { name: /activity/i }).click()
+    await Promise.resolve()
+    expect(screen.getByRole("button", { name: /Open chat/i })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Ask about it/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Open tasks/i })).toBeNull()
   })
 })
