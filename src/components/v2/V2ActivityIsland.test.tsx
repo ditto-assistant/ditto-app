@@ -11,10 +11,44 @@ const mocks = vi.hoisted(() => ({
   count: vi.fn(() => 0),
   genUIEnabled: vi.fn(() => true),
   requestAgentTasks: vi.fn(),
+  jobs: [] as unknown[],
+}))
+
+// The deck's cards resolve files, actions and job scope through app-wide
+// providers. Stubbed so this suite stays about the island.
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  ALL_AGENT_ARTIFACTS_ID: "__all__",
+  useAgentArtifacts: () => ({
+    isPending: false,
+    isLoading: false,
+    data: { items: [] },
+  }),
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
+  rightSidebarOpen: () => false,
+  setRightPaneTab: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAgentJobs", () => ({
   useRunningJobCount: () => ({ count: mocks.count }),
+  // The panel is a deck of real cards now, so the island reads the job list.
+  useAgentJobsList: () => ({
+    isPending: false,
+    isLoading: false,
+    data: { jobs: mocks.jobs },
+  }),
+  useAgentJobActions: () => ({
+    approveJob: vi.fn(),
+    cancelJob: vi.fn(),
+    deleteJob: vi.fn(),
+  }),
 }))
 
 // The island asks a real question when work is running, so it needs the
@@ -74,10 +108,10 @@ describe("V2ActivityIsland", () => {
       screen.getByRole("button", { name: "Open Ditto activity" })
     )
 
-    expect(screen.getByText("Chats is up to date")).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Message Ditto" })
-    ).toBeInTheDocument()
+    // The panel opens real content, not device chrome. What that content IS
+    // is covered by the deck tests below; this suite only asserts the island
+    // never reaches for camera/sensor hardware.
+    expect(document.getElementById("v2-island-panel")).toBeInTheDocument()
     expect(mocks.requestAgentTasks).not.toHaveBeenCalled()
   })
 
@@ -111,16 +145,41 @@ describe("V2ActivityIsland", () => {
   })
 })
 
-describe("V2ActivityIsland action", () => {
-  it("labels the action with what it actually does", async () => {
-    // Two earlier labels promised more than the handler delivered: "Open
-    // tasks" pointed at a deleted screen, and "Ask about it" only navigated.
+describe("V2ActivityIsland panel", () => {
+  it("opens a deck of real cards, not a status sentence", async () => {
+    // The panel used to say "Chats is up to date" — a sentence about the
+    // absence of information — behind the one piece of always-visible chrome.
     mocks.count.mockReturnValue(1)
+    mocks.jobs = [
+      {
+        id: "j1",
+        title: "Delete stale drafts",
+        prompt: "Delete stale drafts",
+        status: "awaiting_approval",
+        createdAt: new Date().toISOString(),
+        modelCalls: 0,
+        totalTokens: 0,
+        runtimeSeconds: 0,
+        estimatedCostMillicents: 0,
+      },
+    ]
     render(() => <V2ActivityIsland />)
     screen.getByRole("button", { name: /activity/i }).click()
     await Promise.resolve()
-    expect(screen.getByRole("button", { name: /Open chat/i })).toBeTruthy()
-    expect(screen.queryByRole("button", { name: /Ask about it/i })).toBeNull()
-    expect(screen.queryByRole("button", { name: /Open tasks/i })).toBeNull()
+
+    expect(document.querySelector(".v2-island-deck")).toBeTruthy()
+    expect(screen.getByText(/needs approval/i)).toBeTruthy()
+    expect(screen.queryByText(/is up to date/i)).toBeNull()
+  })
+
+  it("says nothing rather than filling the panel when nothing needs you", async () => {
+    mocks.count.mockReturnValue(0)
+    mocks.jobs = []
+    render(() => <V2ActivityIsland />)
+    screen.getByRole("button", { name: /activity/i }).click()
+    await Promise.resolve()
+
+    expect(document.querySelector(".v2-island-deck")).toBeNull()
+    expect(screen.getByText(/Nothing needs you right now/i)).toBeTruthy()
   })
 })

@@ -1,32 +1,25 @@
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js"
+import { createSignal, onCleanup, onMount, Show } from "solid-js"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { FLAG_GEN_UI } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
-import { mainSurface } from "@/hooks/useHomeScreen"
-import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { getActivityIslandDeviceContext } from "@/lib/activityIslandDevice"
 import { V2Icon } from "@/components/v2/V2Brand"
+import V2IslandDeck, { useIslandDeck } from "@/components/v2/V2IslandDeck"
 import {
   toggleV2CardSurface,
   v2CardAttentionCount,
   v2CardSurfaceView,
 } from "@/components/v2/v2CardSurfaceState"
 
-const surfaceNames = {
-  chat: "Chat",
-  files: "Files",
-  friends: "Friends",
-  memories: "Memories",
-  "new-chat": "Chats",
-  search: "Search",
-  settings: "Account",
-} as const
-
 export default function V2ActivityIsland() {
   const [expanded, setExpanded] = createSignal(false)
   const { count: runningJobCount } = useRunningJobCount()
+  // Backend-authored attention cards (real gen_ui tool calls, flagged
+  // `attention`) own the pill when there are any: a badge count and a toggle
+  // into the full-screen cards surface, gated behind the flag so rollout is
+  // controlled and fails closed while unresolved.
   const genUIEnabled = useFeature(FLAG_GEN_UI)
-  const surfaces = useSurfaceCoordinator()
+  const deck = useIslandDeck()
   const deviceContext = getActivityIslandDeviceContext()
   const hasCardAttention = () => genUIEnabled() && v2CardAttentionCount() > 0
   const cardsActive = () =>
@@ -34,43 +27,6 @@ export default function V2ActivityIsland() {
   let rootRef: HTMLDivElement | undefined
   const setRootRef = (element: HTMLDivElement): void => {
     rootRef = element
-  }
-
-  const context = createMemo(() => {
-    const count = runningJobCount()
-    if (count > 0) {
-      return {
-        kicker: "Background work",
-        title: `${count} ${count === 1 ? "task" : "tasks"} running`,
-        detail: "Ditto is continuing the work without displacing this screen.",
-        // Says exactly what it does. Two earlier versions promised more —
-        // "Open tasks" (to a screen that no longer exists) and "Ask about it"
-        // (which only navigated, because driving the composer from here races
-        // its mount and silently drops the message). The conversation is where
-        // you ask; this gets you there.
-        action: "Open chat",
-        live: "Live",
-      }
-    }
-
-    const surface = surfaceNames[mainSurface()]
-    return {
-      kicker: "Ready",
-      title: `${surface} is up to date`,
-      detail: "Ditto will surface relevant work here when something changes.",
-      action:
-        mainSurface() === "new-chat" ? "Message Ditto" : `Stay in ${surface}`,
-      live: "Ready",
-    }
-  })
-
-  const runAction = (): void => {
-    if (runningJobCount() > 0) {
-      surfaces.openMainAgent()
-    } else if (mainSurface() === "new-chat") {
-      surfaces.openMainAgent()
-    }
-    setExpanded(false)
   }
 
   onMount(() => {
@@ -153,18 +109,16 @@ export default function V2ActivityIsland() {
         inert={!expanded() || hasCardAttention() ? true : undefined}
         aria-live="polite"
       >
-        <div class="v2-island-panel-heading">
-          <span>
-            <small>{context().kicker}</small>
-            <strong>{context().title}</strong>
-          </span>
-          <b>{context().live}</b>
-        </div>
-        <p>{context().detail}</p>
-        <button type="button" class="v2-island-action" onClick={runAction}>
-          <span>{context().action}</span>
-          <V2Icon name="forward" />
-        </button>
+        {/* Backend-attention cards own the pill above when there are any (see
+            hasCardAttention). This panel is the fallback: real cards built
+            from the user's own state (settings, tasks, capabilities) rather
+            than a status sentence — see V2IslandDeck. */}
+        <Show
+          when={deck().length > 0}
+          fallback={<p class="v2-island-empty">Nothing needs you right now.</p>}
+        >
+          <V2IslandDeck cards={deck()} />
+        </Show>
       </section>
     </div>
   )

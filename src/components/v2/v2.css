@@ -12483,3 +12483,113 @@ html.dark
   opacity: 1 !important;
   box-shadow: none !important;
 }
+
+/* --- Island card deck ---------------------------------------------------
+   A deck, not a list: one card per view, swiped horizontally with scroll
+   snapping. A vertical stack made the second card a scroll target you had to
+   discover. */
+
+.v2-island-anchor:has(.v2-island-deck) .v2-island-panel {
+  width: min(420px, calc(100vw - 32px));
+  padding: 10px;
+  /* The track scrolls, not the panel — otherwise the panel scrolls vertically
+     AND the deck horizontally, which fight each other on a trackpad. */
+  overflow: hidden;
+}
+
+.v2-island-deck {
+  display: grid;
+  gap: 8px;
+  /* The grid must be allowed to be narrower than its content, or the track
+     below cannot clip and every card renders at full width — which is why the
+     cards were cut off at the panel edge. */
+  min-width: 0;
+}
+
+.v2-island-deck-track {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  /* Each slide is its own height. Stretching them to the tallest card left a
+     short card sitting above a large empty panel. */
+  align-items: flex-start;
+  max-height: min(60vh, 480px);
+  transition: height var(--v2-motion-surface) var(--v2-ease-out-quart);
+  overflow-x: auto;
+  overflow-y: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.v2-island-deck-track::-webkit-scrollbar {
+  display: none;
+}
+
+.v2-island-deck-track:focus-visible {
+  outline: 2px solid var(--v2-island-ink);
+  outline-offset: 2px;
+  border-radius: 18px;
+}
+
+.v2-island-deck-slide {
+  /* Exactly one card per view. `min-width: 0` lets the card's own content
+     wrap instead of forcing the flex item wider than the panel. */
+  flex: 0 0 100%;
+  min-width: 0;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+
+.v2-island-deck-slide .ditto-a2ui {
+  border-radius: 18px;
+  /* `dt-pad-md` is defined as `.ditto-a2ui .dt-pad-md` — a DESCENDANT rule —
+     but the class sits on the surface root itself, so it never applied. In a
+     conversation the chat row supplied the padding; here nothing does, and the
+     card's text ran to its own edge. */
+  padding: var(--ditto-sp-md, 16px);
+}
+
+.v2-island-deck-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.v2-island-deck-dot {
+  width: 6px;
+  height: 6px;
+  border: none;
+  border-radius: 999px;
+  padding: 0;
+  background: var(--v2-island-ink);
+  opacity: 0.3;
+  cursor: pointer;
+  transition: opacity var(--v2-motion-state) var(--v2-ease-out-quart);
+}
+
+.v2-island-deck-dot[data-active] {
+  opacity: 1;
+}
+
+/* The dot itself is 6px; the hit area must not be. */
+.v2-island-deck-dot::after {
+  content: "";
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin: -9px;
+}
+
+.v2-island-deck-dot:focus-visible {
+  outline: 2px solid var(--v2-island-ink);
+  outline-offset: 3px;
+}
+
+.v2-island-empty {
+  margin: 0;
+  color: var(--v2-island-ink);
+  font-size: 13px;
+  opacity: 0.7;
+}
