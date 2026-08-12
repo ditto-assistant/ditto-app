@@ -2,6 +2,7 @@ import { Check, Search } from "lucide-solid"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { MCPTool } from "@/api/mcpTools"
 import { Input } from "@/components/ui/input"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 // groupLabel humanizes a tool's group/kind into a section heading.
@@ -19,6 +20,7 @@ const ToolPicker: Component<{
   selected: (name: string) => boolean
   onToggle: (name: string) => void
 }> = (props) => {
+  const t = useT()
   const [query, setQuery] = createSignal("")
 
   // Tools matching the search (by name/title/description), grouped by category.
@@ -58,9 +60,9 @@ const ToolPicker: Component<{
         <Input
           value={query()}
           onInput={(e) => setQuery(e.currentTarget.value)}
-          placeholder="Search tools…"
+          placeholder={t(msg("Search tools…"))}
           class="h-7 pl-7 text-xs"
-          aria-label="Search tools"
+          aria-label={t(msg("Search tools"))}
         />
       </div>
 
@@ -68,7 +70,9 @@ const ToolPicker: Component<{
         when={!empty()}
         fallback={
           <p class="px-1 py-2 text-[11px] text-muted-foreground">
-            No tools match "{query()}".
+            <T>
+              No tools match "<Var>{query()}</Var>".
+            </T>
           </p>
         }
       >
@@ -86,7 +90,7 @@ const ToolPicker: Component<{
                       class="hover:text-foreground hover:underline"
                       onClick={() => setGroup(group.tools, true)}
                     >
-                      All
+                      <T>All</T>
                     </button>
                     <span>·</span>
                     <button
@@ -94,7 +98,7 @@ const ToolPicker: Component<{
                       class="hover:text-foreground hover:underline"
                       onClick={() => setGroup(group.tools, false)}
                     >
-                      None
+                      <T>None</T>
                     </button>
                   </div>
                 </div>

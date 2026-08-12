@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { useAgentWorkflowDetail } from "@/hooks/useAgentWorkflows"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 
 type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
 
@@ -65,6 +66,7 @@ function formatCost(millicents: number): string {
 export const WorkflowApprovalCard: Component<{
   proposal: WorkflowApprovalProposal
 }> = (props) => {
+  const t = useT()
   const { user } = useAuth()
 
   // Self-heal from live status when this card was left actionable (approved or
@@ -116,7 +118,7 @@ export const WorkflowApprovalCard: Component<{
   const onApply = async () => {
     const uid = user()?.uid
     if (!uid) {
-      setErrorMsg("Not signed in")
+      setErrorMsg(t(msg("Not signed in")))
       setOverride("error")
       return
     }
@@ -134,7 +136,7 @@ export const WorkflowApprovalCard: Component<{
   const onCancel = async () => {
     const uid = user()?.uid
     if (!uid) {
-      setErrorMsg("Not signed in")
+      setErrorMsg(t(msg("Not signed in")))
       setOverride("error")
       return
     }
@@ -155,24 +157,32 @@ export const WorkflowApprovalCard: Component<{
         <Layers size={16} class="mt-0.5 text-blue-600 dark:text-blue-400" />
         <div class="min-w-0 flex-1 text-left">
           <div class="text-sm font-medium text-blue-700 dark:text-blue-300">
-            <Show when={local() === "applied"} fallback="Multi-agent workflow">
-              Workflow approved
+            <Show
+              when={local() === "applied"}
+              fallback={<T>Multi-agent workflow</T>}
+            >
+              <T>Workflow approved</T>
             </Show>
           </div>
           <div class="line-clamp-2 text-xs text-muted-foreground">
             {props.proposal.goal}
           </div>
           <div class="mt-0.5 text-[11px] text-muted-foreground">
-            Agent: <span class="font-medium text-foreground">Ditto Code</span>
+            <T>Agent:</T>{" "}
+            <span class="font-medium text-foreground">Ditto Code</span>
           </div>
         </div>
         <Show when={isStale()}>
           <span
             class="flex shrink-0 items-center gap-1 rounded-full border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-600 dark:bg-amber-900/40 dark:text-amber-300"
-            title="This workflow was updated after this card. Open Tasks to review the latest plan before approving."
+            title={t(
+              msg(
+                "This workflow was updated after this card. Open Tasks to review the latest plan before approving."
+              )
+            )}
           >
             <AlertTriangle size={11} />
-            Updated
+            <T>Updated</T>
           </span>
         </Show>
         <Show when={local() === "applied"}>
@@ -182,16 +192,21 @@ export const WorkflowApprovalCard: Component<{
 
       <Show when={isStale()}>
         <div class="border-t border-amber-100 px-3 py-2 text-[11px] text-amber-700 dark:border-amber-900 dark:text-amber-400">
-          This plan was updated after this card was posted. Open Tasks to review
-          the latest version before approving.
+          <T>
+            This plan was updated after this card was posted. Open Tasks to
+            review the latest version before approving.
+          </T>
         </div>
       </Show>
 
       <Show when={subtasks().length > 0}>
         <div class="space-y-1.5 border-t border-blue-100 px-3 py-2 dark:border-blue-900">
           <div class="text-xs font-medium text-muted-foreground">
-            {subtasks().length} parallel sub-agent
-            {subtasks().length === 1 ? "" : "s"}
+            <Plural
+              n={subtasks().length}
+              one="1 parallel sub-agent"
+              other="{n} parallel sub-agents"
+            />
           </div>
           <ul class="space-y-1">
             <For each={subtasks()}>
@@ -217,14 +232,18 @@ export const WorkflowApprovalCard: Component<{
 
       <div class="flex items-center justify-between gap-2 border-t border-blue-100 px-3 py-2 dark:border-blue-900">
         <div class="text-sm">
-          <span class="text-muted-foreground">Est. cost:</span>{" "}
+          <span class="text-muted-foreground">
+            <T>Est. cost:</T>
+          </span>{" "}
           <span class="font-medium text-foreground">
             {formatCost(props.proposal.estimatedMillicents)}
           </span>
           <Show when={showRange()}>
             <span class="text-muted-foreground">
               {" "}
-              (up to {formatCost(highCost())})
+              <T>
+                (up to <Var>{formatCost(highCost())}</Var>)
+              </T>
             </span>
           </Show>
         </div>
@@ -233,28 +252,28 @@ export const WorkflowApprovalCard: Component<{
       <div class="flex items-center gap-2 px-3 pb-3">
         <Show when={local() === "pending"}>
           <Button size="sm" onClick={onApply}>
-            Approve &amp; run
+            <T>Approve &amp; run</T>
           </Button>
           <Button size="sm" variant="outline" onClick={onCancel}>
-            Cancel
+            <T>Cancel</T>
           </Button>
         </Show>
         <Show when={local() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 size={14} class="animate-spin" />
-            Starting workers...
+            <T>Starting workers...</T>
           </span>
         </Show>
         <Show when={local() === "applied"}>
           <span class="flex items-center gap-1.5 text-sm text-green-700 dark:text-green-400">
             <Check size={14} />
-            Workers dispatched
+            <T>Workers dispatched</T>
           </span>
         </Show>
         <Show when={local() === "cancelled"}>
           <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
             <X size={14} />
-            Dismissed
+            <T>Dismissed</T>
           </span>
         </Show>
         <Show when={local() === "error"}>
@@ -272,7 +291,7 @@ export const WorkflowApprovalCard: Component<{
                 setOverride(null)
               }}
             >
-              Try again
+              <T>Try again</T>
             </Button>
           </div>
         </Show>

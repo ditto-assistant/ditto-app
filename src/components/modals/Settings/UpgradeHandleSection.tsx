@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useCompanies, useUpgradeHandleToCompany } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { msg, T, useT, Var } from "@/i18n"
 import { useUser } from "@/hooks/useUser"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { COMPANY_TIER, useCompanyTierName } from "@/hooks/usePlanTierName"
@@ -19,6 +20,7 @@ import { useFeature } from "@/hooks/useFeatures"
 // handle; they choose whether the company adopts their existing main KG (keeps
 // all current subscribers) or starts an empty graph.
 export default function UpgradeHandleSection() {
+  const t = useT()
   const user = useUser()
   const companies = useCompanies()
   const upgrade = useUpgradeHandleToCompany()
@@ -83,7 +85,7 @@ export default function UpgradeHandleSection() {
   const convert = async () => {
     const nh = newHandle().trim().replace(/^@/, "")
     if (!nh) {
-      toast.error("Pick your new personal handle")
+      toast.error(t(msg("Pick your new personal handle")))
       return
     }
     try {
@@ -92,7 +94,12 @@ export default function UpgradeHandleSection() {
         kgOption: kgOption(),
       })
       setOpen(false)
-      toast.success(`@${res?.company.slug} is now a company — you're @${nh}`)
+      toast.success(
+        t(msg(`@{{slug}} is now a company — you're @{{handle}}`), {
+          slug: res?.company.slug ?? "",
+          handle: nh,
+        })
+      )
     } catch (err) {
       toast.error(getErrorMessage(err))
     }
@@ -112,11 +119,15 @@ export default function UpgradeHandleSection() {
           <Building2 class="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
           <div class="flex-1 space-y-1">
             <p class="text-sm font-medium">
-              Turn @{oldHandle()} into a company
+              <T>
+                Turn @<Var>{oldHandle()}</Var> into a company
+              </T>
             </p>
             <p class="text-xs text-muted-foreground">
-              Your handle becomes the company handle; you pick a new personal
-              handle and invite your team to co-own the workspace.
+              <T>
+                Your handle becomes the company handle; you pick a new personal
+                handle and invite your team to co-own the workspace.
+              </T>
             </p>
 
             <Show
@@ -130,8 +141,10 @@ export default function UpgradeHandleSection() {
                   }}
                   class="flex items-center gap-1 pt-1 text-xs text-amber-600 hover:underline dark:text-amber-500"
                 >
-                  <Lock size={12} /> Available on the {tierName()} plan —
-                  upgrade
+                  <Lock size={12} />{" "}
+                  <T>
+                    Available on the <Var>{tierName()}</Var> plan — upgrade
+                  </T>
                 </button>
               }
             >
@@ -139,14 +152,14 @@ export default function UpgradeHandleSection() {
                 when={open()}
                 fallback={
                   <Button size="sm" class="mt-2" onClick={begin}>
-                    Convert to company
+                    <T>Convert to company</T>
                   </Button>
                 }
               >
                 <div class="mt-2 space-y-3">
                   <div class="space-y-1">
                     <Label for="new-personal-handle">
-                      Your new personal handle
+                      <T>Your new personal handle</T>
                     </Label>
                     <div class="flex items-center gap-1">
                       <span class="text-sm text-muted-foreground">@</span>
@@ -158,13 +171,13 @@ export default function UpgradeHandleSection() {
                       />
                     </div>
                     <p class="text-xs text-muted-foreground">
-                      3–20 letters, digits, or underscores. Editable.
+                      <T>3–20 letters, digits, or underscores. Editable.</T>
                     </p>
                   </div>
 
                   <fieldset class="space-y-2">
                     <legend class="text-sm font-medium">
-                      Company workspace
+                      <T>Company workspace</T>
                     </legend>
                     <label class="flex cursor-pointer items-start gap-2 text-sm">
                       <input
@@ -176,12 +189,14 @@ export default function UpgradeHandleSection() {
                       />
                       <span>
                         <span class="font-medium">
-                          Adopt my current workspace
+                          <T>Adopt my current workspace</T>
                         </span>
                         <span class="block text-xs text-muted-foreground">
-                          @{oldHandle()}'s workspace becomes the official
-                          company workspace. Everyone already subscribed stays
-                          subscribed.
+                          <T>
+                            @<Var>{oldHandle()}</Var>'s workspace becomes the
+                            official company workspace. Everyone already
+                            subscribed stays subscribed.
+                          </T>
                         </span>
                       </span>
                     </label>
@@ -195,11 +210,13 @@ export default function UpgradeHandleSection() {
                       />
                       <span>
                         <span class="font-medium">
-                          Start an empty company workspace
+                          <T>Start an empty company workspace</T>
                         </span>
                         <span class="block text-xs text-muted-foreground">
-                          Keep your personal workspace private; the company gets
-                          a fresh workspace.
+                          <T>
+                            Keep your personal workspace private; the company
+                            gets a fresh workspace.
+                          </T>
                         </span>
                       </span>
                     </label>
@@ -211,14 +228,14 @@ export default function UpgradeHandleSection() {
                       disabled={upgrade.isPending}
                       onClick={convert}
                     >
-                      {upgrade.isPending ? "Converting…" : "Convert"}
+                      {upgrade.isPending ? <T>Converting…</T> : <T>Convert</T>}
                     </Button>
                     <Button
                       size="sm"
                       variant="ghost"
                       onClick={() => setOpen(false)}
                     >
-                      Cancel
+                      <T>Cancel</T>
                     </Button>
                   </div>
                 </div>

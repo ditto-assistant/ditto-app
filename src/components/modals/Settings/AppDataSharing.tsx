@@ -27,6 +27,7 @@ import {
   useRevokeAppGrants,
 } from "@/hooks/useAppGrants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 function groupByApp(grants: AppGrant[]): Map<string, AppGrant[]> {
@@ -44,6 +45,7 @@ function groupByApp(grants: AppGrant[]): Map<string, AppGrant[]> {
 const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
   props
 ) => {
+  const t = useT()
   const approve = useApproveAppGrants()
   const decline = useDeclineAppGrants()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -70,10 +72,15 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
     )
     if (grantsMain) {
       showConfirmationDialog({
-        title: "Grant access to your main workspace?",
-        content: `${appName()} will be able to read your MAIN workspace (your personal memories), not just its own app data. You can revoke this anytime in this panel.`,
-        confirmLabel: "Grant main access",
-        cancelLabel: "Cancel",
+        title: t(msg("Grant access to your main workspace?")),
+        content: t(
+          msg(
+            "{{name}} will be able to read your MAIN workspace (your personal memories), not just its own app data. You can revoke this anytime in this panel."
+          ),
+          { name: appName() }
+        ),
+        confirmLabel: t(msg("Grant main access")),
+        cancelLabel: t(msg("Cancel")),
         variant: "destructive",
         onConfirm: () => approve.mutate({ appID: props.appID, scopes }),
       })
@@ -93,13 +100,15 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
     <div class="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
       <div class="flex items-center justify-between gap-2">
         <span class="font-medium">
-          <span class="font-mono">{appName()}</span> wants access
+          <span class="font-mono">{appName()}</span> <T>wants access</T>
         </span>
-        <Badge variant="secondary">request</Badge>
+        <Badge variant="secondary">
+          <T>request</T>
+        </Badge>
       </div>
       <Show when={adminEmail()}>
         <p class="-mt-1 text-xs text-muted-foreground">
-          Requested by <span class="font-medium">{adminEmail()}</span>
+          <T>Requested by</T> <span class="font-medium">{adminEmail()}</span>
           <span class="ml-1 font-mono opacity-70">({props.appID})</span>
         </p>
       </Show>
@@ -136,8 +145,10 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
                 <Show when={g.isMain}>
                   <span class="mt-0.5 flex items-center gap-1 text-xs text-amber-500">
                     <AlertTriangle class="h-3.5 w-3.5" />
-                    High trust — your main memory. Only approve if you trust
-                    this app.
+                    <T>
+                      High trust — your main memory. Only approve if you trust
+                      this app.
+                    </T>
                   </span>
                 </Show>
               </span>
@@ -152,7 +163,7 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
           onClick={approveSelected}
         >
           <Check class="mr-1.5 h-4 w-4" />
-          Approve selected
+          <T>Approve selected</T>
         </Button>
         <Button
           size="sm"
@@ -166,7 +177,7 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
           }
         >
           <X class="mr-1.5 h-4 w-4" />
-          Decline
+          <T>Decline</T>
         </Button>
       </div>
     </div>
@@ -182,21 +193,23 @@ const ConnectedAppCard: Component<{
   name?: string
   launchURL?: string
 }> = (props) => {
+  const t = useT()
   const revoke = useRevokeAppGrants()
   const { showConfirmationDialog } = useConfirmationDialog()
   const displayName = () => props.name || props.appID
 
   const confirmRevokeAll = () => {
     showConfirmationDialog({
-      title: `Disconnect ${displayName()}?`,
+      title: t(msg("Disconnect {{name}}?"), { name: displayName() }),
       content: (
         <span>
-          This revokes all of <span class="font-mono">{displayName()}</span>'s
-          access to your memories immediately.
+          <T>This revokes all of</T>{" "}
+          <span class="font-mono">{displayName()}</span>
+          <T>'s access to your memories immediately.</T>
         </span>
       ),
-      confirmLabel: "Disconnect",
-      cancelLabel: "Cancel",
+      confirmLabel: t(msg("Disconnect")),
+      cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm: () => revoke.mutate({ appID: props.appID, scopes: [] }),
     })
@@ -217,10 +230,12 @@ const ConnectedAppCard: Component<{
               onClick={() =>
                 window.open(props.launchURL, "_blank", "noopener,noreferrer")
               }
-              title={`Open ${displayName()} — signs you in with Ditto`}
+              title={t(msg("Open {{name}} — signs you in with Ditto"), {
+                name: displayName(),
+              })}
             >
               <ExternalLink class="mr-1.5 h-4 w-4" />
-              Open
+              <T>Open</T>
             </Button>
           </Show>
           <Button
@@ -230,7 +245,7 @@ const ConnectedAppCard: Component<{
             disabled={revoke.isPending}
             onClick={confirmRevokeAll}
           >
-            Disconnect
+            <T>Disconnect</T>
           </Button>
         </div>
       </div>
@@ -242,7 +257,7 @@ const ConnectedAppCard: Component<{
                 {scopeLabel(g.scope)}
                 <Show when={g.isMain}>
                   <Badge variant="outline" class="text-amber-500">
-                    main
+                    <T>main</T>
                   </Badge>
                 </Show>
               </span>
@@ -254,7 +269,9 @@ const ConnectedAppCard: Component<{
                 onClick={() =>
                   revoke.mutate({ appID: props.appID, scopes: [g.scope] })
                 }
-                aria-label={`Revoke ${scopeLabel(g.scope)}`}
+                aria-label={t(msg("Revoke {{scope}}"), {
+                  scope: scopeLabel(g.scope),
+                })}
               >
                 <Trash2 class="h-4 w-4" />
               </Button>
@@ -267,6 +284,7 @@ const ConnectedAppCard: Component<{
 }
 
 const AppDataSharing: Component = () => {
+  const t = useT()
   const grantsQuery = useAppGrants()
 
   const pendingByApp = createMemo(() =>
@@ -294,10 +312,14 @@ const AppDataSharing: Component = () => {
   return (
     <div class="space-y-4">
       <div>
-        <h3 class="text-sm font-medium">App data sharing</h3>
+        <h3 class="text-sm font-medium">
+          <T>App data sharing</T>
+        </h3>
         <p class="mt-1 text-sm text-muted-foreground">
-          External apps can ask to read or write your Ditto memories. Apps get
-          nothing until you approve, and you can revoke access anytime.
+          <T>
+            External apps can ask to read or write your Ditto memories. Apps get
+            nothing until you approve, and you can revoke access anytime.
+          </T>
         </p>
       </div>
 
@@ -307,21 +329,27 @@ const AppDataSharing: Component = () => {
             pending, so the .data read here cannot suspend. */}
         <Match when={grantsQuery.isError && !grantsQuery.data}>
           <ErrorState
-            title="Couldn't load app access"
-            message="Your connected apps and pending requests couldn't be loaded."
+            title={t(msg("Couldn't load app access"))}
+            message={t(
+              msg(
+                "Your connected apps and pending requests couldn't be loaded."
+              )
+            )}
             onRetry={() => void grantsQuery.refetch()}
             class="p-4"
           />
         </Match>
         <Match when={grantsQuery.isPending}>
-          <p class="text-sm text-muted-foreground">Loading…</p>
+          <p class="text-sm text-muted-foreground">
+            <T>Loading…</T>
+          </p>
         </Match>
         <Match when={true}>
           {/* Pending requests */}
           <Show when={pendingByApp().length > 0}>
             <div class="space-y-3">
               <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Requests
+                <T>Requests</T>
               </h4>
               <For each={pendingByApp()}>
                 {([appID, scopes]) => (
@@ -334,13 +362,13 @@ const AppDataSharing: Component = () => {
           {/* Connected apps */}
           <div class="space-y-3">
             <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Connected apps
+              <T>Connected apps</T>
             </h4>
             <Show
               when={activeByApp().length > 0}
               fallback={
                 <p class="text-sm text-muted-foreground">
-                  No apps have access to your memories.
+                  <T>No apps have access to your memories.</T>
                 </p>
               }
             >
