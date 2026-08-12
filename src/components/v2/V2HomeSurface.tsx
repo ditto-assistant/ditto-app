@@ -29,7 +29,11 @@ export default function V2HomeSurface() {
           </div>
         }
       >
-        <Show when={runningJobCount() > 0} fallback={<V2ThreadEmptyState />}>
+        {/* Background work and starting a conversation are not alternatives.
+            Showing only the task card left desktop with no way to begin
+            anything — the card replaced the entire surface whenever a job
+            happened to be running. */}
+        <Show when={runningJobCount() > 0}>
           <button
             type="button"
             class="v2-whats-next"
@@ -45,6 +49,7 @@ export default function V2HomeSurface() {
             </small>
           </button>
         </Show>
+        <V2ThreadEmptyState />
       </Show>
     </section>
   )

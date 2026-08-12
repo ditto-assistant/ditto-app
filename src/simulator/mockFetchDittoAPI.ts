@@ -1580,7 +1580,8 @@ const handleSimulatorRequest = (
   // Order matters: list/events patterns are checked before the bare-id detail
   // pattern so `/agent/jobs` and `/agent/jobs/{id}/events` aren't swallowed.
   if (method === "GET" && /\/agent\/jobs(?:\?|$)/.test(path)) {
-    return { handled: true, status: 200, body: simulatorAgentJobList() }
+    const status = new URLSearchParams(path.split("?")[1] ?? "").get("status")
+    return { handled: true, status: 200, body: simulatorAgentJobList(status) }
   }
   const agentJobEventsMatch = path.match(
     /\/agent\/jobs\/([^/?]+)\/events(?:\?|$)/

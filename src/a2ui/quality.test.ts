@@ -16,6 +16,7 @@
 
 import { describe, expect, it } from "vitest"
 import { agentJobToA2UI } from "./bridge/agentJobToA2UI"
+import { jobDetailCard, type JobDetailView } from "./providers/jobDetail"
 import {
   attentionCard,
   tasksCard,
@@ -230,6 +231,49 @@ const CORPUS: { name: string; tree: Tree }[] = [
         },
         { id: "j2", title: "Done thing", status: "completed", age: "1h ago" },
       ] as TaskView[])!
+    ),
+  },
+  {
+    name: "provider · job detail (awaiting approval)",
+    tree: genUIToA2UI(
+      jobDetailCard({
+        id: "j1",
+        title: "Delete stale drafts",
+        status: "awaiting_approval",
+        pipelineLabel: "Ditto Code",
+        paused: false,
+        attempt: 1,
+        maxAttempts: 3,
+        files: [],
+        events: [],
+      } as JobDetailView)
+    ),
+  },
+  {
+    name: "provider · job detail (failed, with manifest)",
+    tree: genUIToA2UI(
+      jobDetailCard({
+        id: "j2",
+        title: "Migrate webhook",
+        status: "failed",
+        pipelineLabel: "Ditto Code",
+        paused: false,
+        attempt: 2,
+        maxAttempts: 3,
+        errorMessage: "Sandbox exited 1",
+        errorCode: "Couldn't start",
+        files: [
+          { fileId: "a1", path: "report.md", saved: true },
+          { path: "dump.bin", saved: false, reason: "Unsupported binary" },
+        ],
+        events: [{ id: "e1", label: "Cloned repo", status: "complete" }],
+        usage: {
+          modelCalls: 3,
+          totalTokens: 100,
+          runtimeSeconds: 41,
+          costMillicents: 12,
+        },
+      } as JobDetailView)
     ),
   },
   {

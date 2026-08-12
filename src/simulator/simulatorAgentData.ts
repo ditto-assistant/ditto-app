@@ -114,10 +114,21 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
   ],
 }
 
-export const simulatorAgentJobList = (): AgentJobListResponse => ({
-  jobs: SIMULATOR_AGENT_JOBS.map((j) => ({ ...j })),
-  total: SIMULATOR_AGENT_JOBS.length,
-})
+/**
+ * The job list, honouring the `status` filter the real endpoint supports.
+ *
+ * Ignoring it made every filtered query return the whole list, so callers that
+ * sum two filtered totals — `useRunningJobCount` asks for `running` AND
+ * `pending` — double-counted and the UI reported 8 jobs when there were 4.
+ */
+export const simulatorAgentJobList = (
+  status?: string | null
+): AgentJobListResponse => {
+  const jobs = status
+    ? SIMULATOR_AGENT_JOBS.filter((j) => j.status === status)
+    : SIMULATOR_AGENT_JOBS
+  return { jobs: jobs.map((j) => ({ ...j })), total: jobs.length }
+}
 
 export const simulatorAgentJobById = (id: string): AgentJob | undefined => {
   const job = SIMULATOR_AGENT_JOBS.find((j) => j.id === id)

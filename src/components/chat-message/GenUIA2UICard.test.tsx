@@ -273,3 +273,33 @@ describe("a card's changes can be taken back", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
   })
 })
+
+describe("cards can be collapsed", () => {
+  it("collapses and expands, and shows its title only once", () => {
+    render(() => <GenUIA2UICard card={GenUICardSchema.parse(card)} />)
+    // Expanded: the card renders the title; the toggle must not repeat it.
+    expect(screen.getAllByText(card.title)).toHaveLength(1)
+
+    const toggle = screen.getByRole("button", { name: /Collapse/ })
+    toggle.click()
+    expect(document.querySelector(".ditto-a2ui")).toBeNull()
+    // Collapsed, the toggle carries the title so the row still identifies it.
+    expect(screen.getByText(card.title)).toBeTruthy()
+
+    screen.getByRole("button", { name: /Expand/ }).click()
+    expect(document.querySelector(".ditto-a2ui")).toBeTruthy()
+  })
+
+  it("says so when a collapsed card still wants something", () => {
+    // Hiding an unanswered request behind a chevron is how approvals get
+    // missed, so a collapsed asking card keeps a visible marker.
+    render(() => <GenUIA2UICard card={GenUICardSchema.parse(card)} />)
+    screen.getByRole("button", { name: /Collapse/ }).click()
+    expect(screen.getByText("Needs you")).toBeTruthy()
+  })
+
+  it("starts expanded", () => {
+    render(() => <GenUIA2UICard card={GenUICardSchema.parse(card)} />)
+    expect(document.querySelector(".ditto-a2ui")).toBeTruthy()
+  })
+})

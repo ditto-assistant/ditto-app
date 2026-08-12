@@ -61,6 +61,12 @@ export default function GenUIA2UICard(props: GenUIA2UICardProps) {
   // silently rewrites your interface is the fastest way to make generated UI
   // feel unsafe.
   const [lastChange, setLastChange] = createSignal<SettingChange | null>(null)
+  // Cards can be long, and a transcript is a place you scroll past things.
+  // Collapsing is per-card and never the default for a card that is asking:
+  // hiding an unanswered request behind a chevron is how approvals get missed.
+  const [collapsed, setCollapsed] = createSignal(false)
+  const isAsking = () =>
+    props.card.placement === "attention" || props.card.actions.length > 0
 
   const surface = createSurface({
     onEvent: async (event) => {
@@ -167,16 +173,45 @@ export default function GenUIA2UICard(props: GenUIA2UICardProps) {
 
   return (
     <>
+      <div class="flex items-center gap-2 px-4 pt-3">
+        <button
+          type="button"
+          class="flex min-h-11 flex-1 items-center gap-2 rounded-md text-left text-xs font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-expanded={!collapsed()}
+          aria-label={
+            collapsed()
+              ? `Expand ${props.card.title}`
+              : `Collapse ${props.card.title}`
+          }
+          onClick={() => setCollapsed((v) => !v)}
+        >
+          <span aria-hidden="true">{collapsed() ? "▸" : "▾"}</span>
+          {/* The card renders its own title, so repeating it here while
+              expanded showed it twice. Collapsed, this IS the only title. */}
+          <span class="truncate">
+            {collapsed() ? props.card.title : "Collapse"}
+          </span>
+        </button>
+        {/* A collapsed card that still wants something says so, rather than
+            looking like a tidied-away receipt. */}
+        <Show when={collapsed() && isAsking()}>
+          <span class="shrink-0 text-xs font-medium text-foreground">
+            Needs you
+          </span>
+        </Show>
+      </div>
       {/* `conversation` gives it V2's light chat-card material in both shell
           themes, matching every other rich object in the transcript. */}
-      <A2UISurface
-        surface={surface}
-        files={files}
-        conversation
-        placement={props.card.placement}
-        presentation={props.card.presentation}
-        class="dt-pad-md"
-      />
+      <Show when={!collapsed()}>
+        <A2UISurface
+          surface={surface}
+          files={files}
+          conversation
+          placement={props.card.placement}
+          presentation={props.card.presentation}
+          class="dt-pad-md"
+        />
+      </Show>
       <Show when={pending()}>
         {(request) => (
           <div class="flex flex-wrap items-center gap-2 px-4 pb-3 text-xs">
