@@ -835,7 +835,7 @@ const RecipeRow: Component<{
           ) : (
             <>
               <T>Run on demand ·</T>{" "}
-              <Plural n={r().steps.length} one="1 step" other="{n} steps" />
+              <Plural n={r().steps.length} one="{n} step" other="{n} steps" />
             </>
           )}
         </p>

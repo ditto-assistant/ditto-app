@@ -1065,7 +1065,7 @@ export const AutomationForm: Component<{
                         {r.name} (
                         <Plural
                           n={r.steps.length}
-                          one="1 step"
+                          one="{n} step"
                           other="{n} steps"
                         />
                         )

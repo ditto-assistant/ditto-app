@@ -261,7 +261,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     return settingsNavItems().filter((item) => {
       const searchableText = [
         item.label,
+        t(item.label),
         item.pageTitle,
+        item.pageTitle ? t(item.pageTitle) : undefined,
         item.id,
         ...(item.aliases ?? []),
       ]
@@ -828,7 +830,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                                   : "text-foreground"
                               )}
                             >
-                              {setting.pageTitle ?? setting.label}
+                              {t(setting.pageTitle ?? setting.label)}
                             </div>
                             <div class="text-[10px] text-muted-foreground mt-0.5">
                               <T>Settings</T>
@@ -951,7 +953,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             >
                               <Plural
                                 n={subject.pairCount!}
-                                one="1 memory"
+                                one="{n} memory"
                                 other="{n} memories"
                               />
                             </Badge>

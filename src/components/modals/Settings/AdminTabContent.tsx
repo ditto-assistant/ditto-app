@@ -1312,10 +1312,9 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
       title: t(msg("Delete {{name}}?"), { name: app.name || app.appID }),
       content: (
         <span>
-          <T>This permanently deletes</T>{" "}
-          <span class="font-mono">{app.appID}</span>
           <T>
-            , its API keys, store listing, and tester invites. It cannot be
+            This permanently deletes <span class="font-mono">{app.appID}</span>,
+            its API keys, store listing, and tester invites. It cannot be
             undone.
           </T>
           <br />

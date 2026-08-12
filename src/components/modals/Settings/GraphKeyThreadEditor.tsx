@@ -131,7 +131,7 @@ const GraphKeyThreadEditor: Component<{
               {" "}
               <Plural
                 n={current().length}
-                one="Currently scoped to 1 thread."
+                one="Currently scoped to {n} thread."
                 other="Currently scoped to {n} threads."
               />
             </Show>

@@ -4556,11 +4556,13 @@ export default function SendMessage(props: SendMessageProps) {
                   </CardTitle>
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
-                  <T>Keep using</T>{" "}
-                  <Badge variant="outline" class="font-medium ml-1">
-                    {preferences.preferences?.mainModel || ""}
-                  </Badge>{" "}
-                  <T>with one of the options below.</T>
+                  <T>
+                    Keep using{" "}
+                    <Badge variant="outline" class="font-medium ml-1">
+                      {preferences.preferences?.mainModel || ""}
+                    </Badge>{" "}
+                    with one of the options below.
+                  </T>
                 </CardContent>
                 <CardFooter class="flex-col items-stretch gap-2 p-3 pt-0">
                   <Button

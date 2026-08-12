@@ -43,6 +43,7 @@ import {
 } from "@/hooks/useNotifications"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
+import { useT } from "@/i18n"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -325,6 +326,7 @@ function SettingsSidebarNav(props: {
   onCloseControl?: () => void
   onNavigate?: () => void
 }) {
+  const t = useT()
   const navigateToSettingsItem = (item: SettingsNavItem) => {
     setSettingsSurfaceTab(item.id)
     track("settings", {
@@ -416,7 +418,7 @@ function SettingsSidebarNav(props: {
                           <span class="h-4 w-4 shrink-0 text-primary/85">
                             {item.icon}
                           </span>
-                          <span class="truncate">{item.label}</span>
+                          <span class="truncate">{t(item.label)}</span>
                         </button>
                       )}
                     </For>
@@ -648,6 +650,7 @@ function SettingsNavIconButton(props: {
   item: SettingsNavItem
   onSelect: (item: SettingsNavItem) => void
 }) {
+  const t = useT()
   return (
     <Tooltip placement="right">
       <TooltipTrigger asChild>
@@ -660,7 +663,7 @@ function SettingsNavIconButton(props: {
               "bg-muted text-foreground ring-1 ring-border/70",
             props.item.customClass === "danger" && "text-destructive"
           )}
-          aria-label={props.item.label}
+          aria-label={t(props.item.label)}
           aria-current={
             settingsSurfaceTab() === props.item.id ? "page" : undefined
           }
@@ -669,7 +672,7 @@ function SettingsNavIconButton(props: {
         </button>
       </TooltipTrigger>
       <TooltipContent side="right" gapSize={8}>
-        {props.item.label}
+        {t(props.item.label)}
       </TooltipContent>
     </Tooltip>
   )

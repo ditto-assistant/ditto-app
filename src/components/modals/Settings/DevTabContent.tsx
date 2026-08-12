@@ -234,8 +234,10 @@ export default function DevTabContent() {
               </Button>
             </div>
             <p class="text-xs text-muted-foreground">
-              <T>The link uses</T> <span class="font-mono">apiBase</span>{" "}
-              <T>and opens this tab after login.</T>
+              <T>
+                The link uses <span class="font-mono">apiBase</span> and opens
+                this tab after login.
+              </T>
             </p>
           </div>
 

@@ -136,7 +136,7 @@ export const RecipeDetail: Component<{
             <p class="mt-0.5 text-xs text-muted-foreground">
               <Plural
                 n={(recipe().steps ?? []).length}
-                one="1 step"
+                one="{n} step"
                 other="{n} steps"
               />
             </p>

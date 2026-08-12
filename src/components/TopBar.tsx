@@ -162,7 +162,7 @@ const TopBar: Component = () => {
   const showFilesShortcut = () =>
     mainSurface() !== "files" && mainSurface() !== "settings"
   const settingsSurfaceTitle = () =>
-    settingsNavTitleForTab(settingsSurfaceTab())
+    t(settingsNavTitleForTab(settingsSurfaceTab()))
   const FilesSelectionIcon = () => {
     const kind = filesSurfaceSelection().kind.toLowerCase()
     if (kind.includes("image")) return FileImage

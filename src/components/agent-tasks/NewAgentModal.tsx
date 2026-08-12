@@ -572,7 +572,7 @@ function PlannedPreview(props: { workflow: AgentWorkflow }) {
           <T>Planned:</T>{" "}
           <Plural
             n={subtasks().length}
-            one="1 parallel sub-agent"
+            one="{n} parallel sub-agent"
             other="{n} parallel sub-agents"
           />
         </div>

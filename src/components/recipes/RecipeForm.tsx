@@ -1142,6 +1142,7 @@ export const RecipeForm: Component<{
   // Called once with the imperative handle when embedded.
   onReady?: (handle: RecipeFormHandle) => void
 }> = (props) => {
+  const t = useT()
   // An existing live recipe is an "edit" (no autosave — don't mutate a live
   // recipe mid-edit). A draft passed in is being "resumed": autosave stays on
   // and submit promotes it. A blank/proposal form is a brand-new draft. isEdit
@@ -1377,7 +1378,8 @@ export const RecipeForm: Component<{
     const graphErr = validateRecipeGraph(
       spec.steps,
       spec.edges,
-      props.recipe?.id
+      props.recipe?.id,
+      t
     )
     if (graphErr) return graphErr.message
     return null

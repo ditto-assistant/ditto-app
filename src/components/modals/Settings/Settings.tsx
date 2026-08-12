@@ -253,6 +253,7 @@ function useSettingsContent() {
 export function SettingsSurfaceContent(props: {
   showDesktopSidebar?: boolean
 }) {
+  const t = useT()
   const content = useSettingsContent()
   // Feature-flag gating for the rollout: hide a tab whose flag is off for this
   // user (the backend also 403s the create actions). Staff bypass is built into
@@ -397,7 +398,7 @@ export function SettingsSurfaceContent(props: {
                 )}
               >
                 <span class="shrink-0">{item.icon}</span>
-                <span class="truncate">{item.label}</span>
+                <span class="truncate">{t(item.label)}</span>
               </button>
             )}
           </For>

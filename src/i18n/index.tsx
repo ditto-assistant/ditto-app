@@ -13,9 +13,24 @@
  * solid-translate CLI (`bun run i18n:translate`); the Vite plugin runs in
  * serve-only mode (`translate: false`) so app builds stay hermetic.
  */
-import type { JSX } from "solid-js"
+import { createEffect, type JSX } from "solid-js"
 import { TranslationProvider, useTranslation } from "solid-translate"
-import translations from "virtual:solid-translate/lazy"
+import manifest from "virtual:solid-translate/lazy"
+
+// The source-locale dictionary (`en.json`) is a pure identity map — every key
+// translates to itself — so fetching it changes no rendered output. Dropping
+// its loader keeps English users from downloading a ~200 KB no-op chunk at
+// boot: with no loader registered, solid-translate falls through to rendering
+// source text. `locales` is left intact so language pickers still list "en".
+const translations = {
+  sourceLocale: manifest.sourceLocale,
+  locales: manifest.locales,
+  loaders: Object.fromEntries(
+    Object.entries(manifest.loaders).filter(
+      ([locale]) => locale !== manifest.sourceLocale
+    )
+  ),
+}
 
 export { T, Var, Num, Currency, DateTime, Plural, msg } from "solid-translate"
 
@@ -69,6 +84,21 @@ export function useT(): TranslateFn {
   return useAppLocale().t
 }
 
+/**
+ * Mirrors the active locale onto `<html lang>` so screen-reader pronunciation,
+ * hyphenation, and CJK font fallback follow the user's language instead of
+ * staying pinned to the `lang="en"` baked into index.html.
+ */
+function DocumentLangSync() {
+  const { locale } = useAppLocale()
+  createEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = locale()
+    }
+  })
+  return null
+}
+
 export function AppTranslationProvider(props: { children: JSX.Element }) {
   return (
     <TranslationProvider
@@ -76,6 +106,7 @@ export function AppTranslationProvider(props: { children: JSX.Element }) {
       sourceLocale={translations.sourceLocale}
       persistLocale={{ key: LOCALE_STORAGE_KEY }}
     >
+      <DocumentLangSync />
       {props.children}
     </TranslationProvider>
   )

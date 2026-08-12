@@ -43,6 +43,13 @@ export default defineConfig({
           "src/simulator/SimulatorAuthProvider.tsx"
         ),
       },
+      // English-only island: replace the lazy locale manifest so
+      // `inlineDynamicImports: true` below can't fold all 9 locale
+      // dictionaries (~2 MB of JSON) into the landing-page bundle.
+      {
+        find: "virtual:solid-translate/lazy",
+        replacement: resolve(__dirname, "src/simulator/mockTranslations.ts"),
+      },
       // General @ alias
       { find: "@", replacement: resolve(__dirname, "src") },
       // Relative import aliases for the same modules

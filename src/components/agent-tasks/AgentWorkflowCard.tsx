@@ -156,7 +156,7 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
             <span>
               <Plural
                 n={subtaskCount()}
-                one="1 sub-agent"
+                one="{n} sub-agent"
                 other="{n} sub-agents"
               />
             </span>

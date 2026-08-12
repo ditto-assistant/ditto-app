@@ -1086,11 +1086,13 @@ const Login = () => {
                   <T>Email sent</T>
                 </h3>
                 <p class="text-sm text-muted-foreground">
-                  <T>We&apos;ve sent a password reset link to</T>{" "}
-                  <strong>{email()}</strong>
+                  {/* One key, one sentence: the inline element becomes a
+                      movable {0} slot so verb-final locales can reposition
+                      the address. */}
                   <T>
-                    . Check your inbox and follow the instructions to reset your
-                    password.
+                    We&apos;ve sent a password reset link to{" "}
+                    <strong>{email()}</strong>. Check your inbox and follow the
+                    instructions to reset your password.
                   </T>
                 </p>
                 <Button

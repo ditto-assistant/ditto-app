@@ -87,7 +87,7 @@ export const WorkflowTemplateGallery: Component<{
                               <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                                 <Plural
                                   n={t.steps}
-                                  one="1 step"
+                                  one="{n} step"
                                   other="{n} steps"
                                 />
                               </span>

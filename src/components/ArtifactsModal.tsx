@@ -3100,7 +3100,7 @@ const ArtifactAssistantPendingEditCard: Component<{
           <p class="mt-1 text-xs text-muted-foreground">
             <Plural
               n={props.pending.plan.operations.length}
-              one="Ditto prepared 1 structured change."
+              one="Ditto prepared {n} structured change."
               other="Ditto prepared {n} structured changes."
             />
           </p>
