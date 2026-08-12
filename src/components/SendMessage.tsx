@@ -1249,13 +1249,18 @@ export default function SendMessage(props: SendMessageProps) {
         isAnySessionStreaming())
   )
   const composerHasText = () => message().trim().length > 0
-  const v2ComposerLayout = createMemo<"idle" | "context">(() =>
-    composerHasText() ||
-    isTextareaFocused() ||
-    isV2ContextMenuOpen() ||
-    isModelSwitchOpen()
-      ? "context"
-      : "idle"
+  // "blocked" is the out-of-usage state: the composer's controls are swapped
+  // for a card. The other two layouts size a row of one-line controls, so the
+  // card needs its own layout or it inherits a cell it cannot fit in.
+  const v2ComposerLayout = createMemo<"idle" | "context" | "blocked">(() =>
+    showSalesPitch()
+      ? "blocked"
+      : composerHasText() ||
+          isTextareaFocused() ||
+          isV2ContextMenuOpen() ||
+          isModelSwitchOpen()
+        ? "context"
+        : "idle"
   )
 
   // Latches true once we know the active agent has a queue, so the fetch gate

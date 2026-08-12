@@ -7211,6 +7211,39 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   box-shadow: 0 10px 26px rgb(0 0 0 / 0.12);
 }
 
+/* Out of usage swaps the composer's controls for a card. The composer body is
+   a grid whose columns are the round Add/Send controls, so the card was dealt
+   the 48px Add column — 48 wide by 468 tall on a phone — and with overflow
+   visible it spilled its heading, model badge, and three buttons 400px up over
+   the transcript. In this state the card owns the whole body and sizes to its
+   own content.
+
+   The body keeps `display: grid` — that carries `!important` above — so the
+   template is emptied instead: one implicit cell, which the card fills. Both
+   selectors are needed because `.v2-mobile-command-region .composer-form-body`
+   re-declares the template later in this sheet at equal specificity, where
+   source order would otherwise decide. */
+.v2-product-shell .composer-form-body[data-v2-composer-layout="blocked"],
+.v2-product-shell
+  .v2-mobile-command-region
+  .composer-form-body[data-v2-composer-layout="blocked"] {
+  height: auto;
+  min-height: 0 !important;
+  grid-template-rows: none;
+  grid-template-columns: none;
+  padding: 0;
+}
+
+/* The card's actions are `size="sm"` — 32px, under the touch minimum. They are
+   the only way out of this state on a phone, so they get a real target. */
+@media (max-width: 959px) {
+  .v2-product-shell
+    .composer-form-body[data-v2-composer-layout="blocked"]
+    button {
+    min-height: var(--v2-target-min);
+  }
+}
+
 /* Live context is one quiet shelf attached to the composer. It shares the
    composer's full row width instead of floating as a smaller nested card. */
 .v2-composer-context-deck {
