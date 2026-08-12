@@ -186,6 +186,7 @@ import {
 import { getModelIcon } from "@/lib/vendor-utils"
 import { RepoMentionPopover } from "@/components/RepoMentionPopover"
 import { useGitHubRepos } from "@/hooks/useGitHub"
+import { provideCard } from "@/a2ui/providers/live"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
@@ -3501,6 +3502,31 @@ export default function SendMessage(props: SendMessageProps) {
             })
           )
         )
+
+        // A card provider answers here, BEFORE either dispatch path.
+        //
+        // This check first lived in `LLM.prompt()`, which only the simulator
+        // reaches: the real app takes the command/turn path above and returns
+        // before `prompt()` is ever called. So "set it to light mode" went to
+        // the model, which cannot operate a control, and answered with prose
+        // and a 20K-token bill.
+        //
+        // Answering locally costs no tokens and no round-trip. It is ephemeral
+        // by nature — the backend never saw the turn, so the card is not in
+        // history after a reload.
+        const providedCard = provideCard(messageText)
+        if (providedCard) {
+          const localID = newClientMessageID()
+          addOptimisticMessage(optimisticInput, targetThreadId, localID)
+          addToolResult({
+            id: `${providedCard.card.uiId}-call`,
+            output: JSON.stringify(providedCard.card),
+          })
+          updateOptimisticResponse(providedCard.text)
+          finalizeOptimisticMessage(localID)
+          setRollbackData(null)
+          return { status: "completed" as const }
+        }
 
         if (commandDrivenSubmit) {
           const targetTopic = activeThreadChatTopicForGraph(

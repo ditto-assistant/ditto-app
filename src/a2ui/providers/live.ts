@@ -12,6 +12,7 @@
  */
 
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
+import { matchSetting, settingsCard } from "./settings"
 
 export interface LiveCard {
   card: GenUICardValue
@@ -22,6 +23,22 @@ export interface LiveCard {
 export type CardProvider = (prompt: string) => LiveCard | null
 
 const providers = new Set<CardProvider>()
+
+/**
+ * Providers that need no app state, registered once at module load.
+ *
+ * A settings card is built entirely from the registry — the live value is read
+ * at render — so it needs no hook and must not depend on a component being
+ * mounted somewhere.
+ */
+const staticProviders: CardProvider[] = [
+  (prompt) => {
+    const key = matchSetting(prompt)
+    if (!key) return null
+    const card = settingsCard(key)
+    return card ? { card, text: `Here's ${card.title.toLowerCase()}.` } : null
+  },
+]
 
 /** Register while mounted. Returns the disposer — always call it on cleanup. */
 export function registerCardProvider(provider: CardProvider): () => void {
@@ -34,7 +51,9 @@ export function registerCardProvider(provider: CardProvider): () => void {
  * so providers must not overlap on intent — each owns its own vocabulary.
  */
 export function provideCard(prompt: string): LiveCard | null {
-  for (const provider of providers) {
+  // Mounted providers first: they carry live app state and should win over a
+  // static match.
+  for (const provider of [...providers, ...staticProviders]) {
     const result = provider(prompt)
     if (result) return result
   }

@@ -1,4 +1,3 @@
-import { SETTINGS } from "@/a2ui/settings/registry"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
@@ -174,6 +173,25 @@ const workflowProposalParts: ContentV2[] = [
     toolCallResponse: {
       id: "sim-workflow-proposal-call",
       output: JSON.stringify({ output: JSON.stringify(workflowProposal) }),
+    },
+  },
+]
+
+type SimGenUICard = Record<string, unknown>
+
+/** Each entry becomes its own simulator conversation. */
+const genUICardParts = (card: SimGenUICard): ContentV2[] => [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: { id: `${card.uiId}-call`, name: "gen_ui", args: "{}" },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: `${card.uiId}-call`,
+      output: JSON.stringify(card),
     },
   },
 ]
@@ -636,58 +654,6 @@ export const simulatorRawResponse = (body: unknown, init: ResponseInit = {}) =>
 
 export const simulatorUserPathPattern = (suffix: string) =>
   new RegExp(`^/api/v\\d+/users/${SIMULATOR_USER_ID}/${suffix}`)
-
-/**
- * A gen_ui card for a real setting.
- *
- * This is the ONLY card the simulator produces, and it invents nothing: the
- * key, label and options come from the settings registry — the same list the
- * Settings UI uses — and the CURRENT value is read live from the user's own
- * appearance state by `GenUIA2UICard`, not supplied here.
- *
- * Every other card must come from the backend `gen_ui` tool. Fabricated
- * fixtures ("Launch brief.pdf", "6 people in Product", a synthesised standup
- * recording) were removed: they demoed the renderer against invented data and
- * made it impossible to tell real behaviour from staging.
- *
- * Returns `null` for anything else, so the default streaming response (which
- * the scroll harness depends on) is untouched.
- */
-export const simulatorGenUIReply = (
-  prompt: string
-): { card: SimGenUICard; text: string } | null => {
-  const text = prompt.toLowerCase()
-  if (!/change|set|switch|make|turn|adjust|use/.test(text)) return null
-
-  const setting = SETTINGS.find(
-    (s) =>
-      text.includes(s.key.replace(/_/g, " ")) ||
-      text.includes(s.label.toLowerCase())
-  )
-  if (!setting) return null
-
-  return {
-    text: `Here's ${setting.label.toLowerCase()}.`,
-    card: makeGenUICard({
-      uiId: `setting-${setting.key}-${Date.now()}`,
-      presentation: "choice",
-      state: "attention",
-      eyebrow: "Settings",
-      title: setting.label,
-      summary: "Pick one — it applies immediately.",
-      sections: [{ type: "text", title: "", body: "", items: [] }],
-      actions: [],
-      settingControl: {
-        key: setting.key,
-        label: setting.label,
-        // Overwritten with the live value before first paint; see
-        // GenUIA2UICard. Never presented to the user as-is.
-        current: "",
-        options: setting.options,
-      },
-    }),
-  }
-}
 
 /** The chat parts for a live gen_ui reply, in the shape the renderer expects. */
 export const simulatorGenUIParts = (

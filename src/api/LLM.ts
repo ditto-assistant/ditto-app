@@ -14,7 +14,6 @@ import { provideCard } from "@/a2ui/providers/live"
 import {
   addSimulatorConversation,
   simulatorGenUIParts,
-  simulatorGenUIReply,
 } from "@/simulator/mockChatState"
 import type { PromptContentType } from "@/types/content"
 import {
@@ -485,6 +484,42 @@ export async function prompt(opts: {
   // backend validates it and supplies it to the agent as structured context.
   a2uiAction?: A2UIClientAction
 }): Promise<string> {
+  const promptText = opts.input
+    .map((part) => (typeof part.content === "string" ? part.content : ""))
+    .join("\n")
+
+  // Card providers answer BEFORE anything else, on every path — simulator and
+  // real backend alike. This used to live inside the simulator branch, which
+  // meant "set it to light mode" against the real backend produced a prose
+  // answer and a 20K-token bill instead of the control.
+  //
+  // A provider answering short-circuits the model entirely: the card IS the
+  // answer, and asking an LLM to describe a control it cannot operate is worse
+  // than useless. Providers return null unless they both recognise the intent
+  // and have something real to show, so ordinary messages are untouched.
+  const provided = provideCard(promptText)
+  if (provided) {
+    opts.onOpen?.()
+    opts.onToolResult?.({
+      id: `${provided.card.uiId}-call`,
+      output: JSON.stringify(provided.card),
+    })
+    opts.textCallback?.(provided.text)
+    if (import.meta.env.VITE_SIMULATOR) {
+      // The simulator owns its own history; the real backend persists nothing
+      // for a turn it never saw, so a locally-answered card is ephemeral.
+      const memory = addSimulatorConversation(
+        opts.sessionId,
+        opts.input,
+        provided.text,
+        `sim-card-${Date.now()}`
+      )
+      memory.output = simulatorGenUIParts(provided.card, provided.text)
+      opts.onPairID?.(memory.id)
+    }
+    return provided.text
+  }
+
   if (import.meta.env.VITE_SIMULATOR) {
     opts.onOpen?.()
     const inputText = opts.input
@@ -508,33 +543,9 @@ export async function prompt(opts: {
       throw new DittoHTTPError(402, "payment required")
     }
 
-    // A gen_ui card as the ANSWER to what was just typed — the path that
-    // matters, and the one the seeded "Gen UI · …" fixtures cannot exercise.
-    // Only fires on recognised intents, so the default long-paragraph response
-    // the scroll harness depends on is untouched.
-    // Providers answer first: they build from REAL app state (the user's own
-    // jobs), so they take precedence over anything the simulator synthesises.
-    const genUI = provideCard(inputText) ?? simulatorGenUIReply(inputText)
-    if (genUI) {
-      const pairId = `sim-gen-ui-live-${Date.now()}`
-      opts.onToolResult?.({
-        id: `${genUI.card.uiId}-call`,
-        output: JSON.stringify(genUI.card),
-      })
-      opts.textCallback?.(genUI.text)
-      const memory = addSimulatorConversation(
-        opts.sessionId,
-        opts.input,
-        genUI.text,
-        pairId
-      )
-      // Persist the card parts so it survives a reload, exactly as a real
-      // tool result would.
-      memory.output = simulatorGenUIParts(genUI.card, genUI.text)
-      opts.onPairID?.(memory.id)
-      return genUI.text
-    }
-
+    // The generic provideCard()/genUI reply now runs once, above, before this
+    // simulator branch — for both the simulator and the real backend — so it
+    // is not repeated here.
     if (inputText.toLowerCase().includes("usage footer race")) {
       const pairId = `sim-usage-footer-${Date.now()}`
       const text =
