@@ -3525,6 +3525,12 @@ export default function SendMessage(props: SendMessageProps) {
           updateOptimisticResponse(providedCard.text)
           finalizeOptimisticMessage(localID)
           setRollbackData(null)
+          // The waiting state and local stream were started above for the
+          // normal dispatch. Nothing is streaming here — the answer is already
+          // rendered — so tear both down, or the composer sits on "Ditto is
+          // typing…" forever and the stream-status poll stays disabled.
+          setIsWaitingForResponse(false)
+          clearLocalPromptStream()
           return { status: "completed" as const }
         }
 
