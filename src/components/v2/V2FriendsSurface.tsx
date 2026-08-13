@@ -168,9 +168,20 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
       classList={{ "is-sidebar-directory": !!props.sidebar }}
       data-main-surface={props.sidebar ? undefined : "friends"}
     >
+      <Show when={props.sidebar}>
+        <header class="v2-sidebar-section-header">
+          <span>
+            <strong>Friends</strong>
+            <small>People you know</small>
+          </span>
+          <button type="button" onClick={showExplore} aria-label="Find friends">
+            <V2Icon name="plus" />
+          </button>
+        </header>
+      </Show>
       <Show when={!props.sidebar}>
         <header class="v2-depth-header v2-friends-header">
-          <V2ProfileMenu class="v2-friends-avatar" label="Open profile menu" />
+          <V2ProfileMenu />
           <div class="v2-friends-header-title">
             <V2Icon name="people" />
             <h1>Friends</h1>

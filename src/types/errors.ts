@@ -240,6 +240,16 @@ export function isUsageAccessError(error: unknown): boolean {
   )
 }
 
+export function isProviderKeyUndecryptableError(error: unknown): boolean {
+  if (getErrorStatus(error) !== 422) return false
+
+  const message = getErrorMessage(error).toLowerCase()
+  return (
+    message.includes("saved provider key could not be decrypted") ||
+    message.includes("stored provider key could not be decrypted")
+  )
+}
+
 export function isModerationBlockedError(error: unknown): boolean {
   if (error instanceof ModerationBlockedError) return true
 

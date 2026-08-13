@@ -801,6 +801,45 @@ describe("planStreamEvent", () => {
     })
   })
 
+  it("explains Google AI quota failures instead of blaming the saved key", () => {
+    expect(
+      planStreamEvent(
+        event({
+          type: "stream.error",
+          topic: threadTopic(OWNER, "t-1"),
+          error:
+            'stream error: POST "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions": 429 Too Many Requests',
+        }),
+        idle
+      )
+    ).toEqual({
+      kind: "rehydrate",
+      graphId: "",
+      sessionId: "t-1",
+      errorMessage:
+        "**Gemini couldn’t reply because this Google AI project has reached a request or usage limit.** Your message was sent and is still in this chat. Wait for the quota to reset, choose another provider, or review the Google AI Studio key and billing in Settings → Usage.",
+    })
+  })
+
+  it("explains non-Google provider rate limits", () => {
+    expect(
+      planStreamEvent(
+        event({
+          type: "stream.error",
+          topic: threadTopic(OWNER, "t-1"),
+          error: "provider failed: 429 rate limit exceeded",
+        }),
+        idle
+      )
+    ).toEqual({
+      kind: "rehydrate",
+      graphId: "",
+      sessionId: "t-1",
+      errorMessage:
+        "**The selected AI provider is limiting requests right now.** Your message was sent and is still in this chat. Try again later, choose another provider, or review its usage in Settings → Usage.",
+    })
+  })
+
   it("still rehydrates a terminal frame even for the ACTIVE thread (no live stream kind)", () => {
     expect(planStreamEvent(mainStream("stream.done"), viewingMain)).toEqual({
       kind: "rehydrate",

@@ -151,11 +151,12 @@ describe("MemoriesSurface V2 navigation", () => {
 
     const graphButton = screen.getByRole("button", { name: "Open Your Graph" })
     expect(
-      graphButton.querySelector(".v2-storage-folder-portrait")
+      graphButton.querySelector(".v2-memory-file-thumbnail")
     ).toBeInTheDocument()
     expect(
       graphButton.querySelector(".v2-storage-folder-label")
-    ).toBeInTheDocument()
+    ).not.toBeInTheDocument()
+    expect(graphButton).not.toHaveClass("v2-storage-folder")
     await fireEvent.click(graphButton)
 
     expect(mocks.selectWorkspace).toHaveBeenCalledWith(mainGraph)

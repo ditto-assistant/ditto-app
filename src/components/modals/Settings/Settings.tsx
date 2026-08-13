@@ -1,6 +1,7 @@
 import { toast } from "sonner-solid"
 import { useNavigate } from "@solidjs/router"
 import {
+  type Accessor,
   createEffect,
   createMemo,
   For,
@@ -44,6 +45,7 @@ import { ModalButton } from "@/components/ui/buttons/ModalButton"
 import {
   setSettingsSurfaceTab,
   settingsSurfaceTab,
+  type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
@@ -166,22 +168,21 @@ function useSettingsContent() {
 
   // Create the tab content for the danger zone
   const dangerTabContent = (
-    <div class="p-4 space-y-6">
-      <div class="bg-destructive/10 p-4 rounded-md text-sm text-destructive">
-        <p>
-          <T>
-            Warning: Actions in this section can result in irreversible data
-            loss.
-          </T>
-        </p>
-      </div>
-      <div class="flex flex-col gap-4">
+    <div class="v2-danger-settings p-4">
+      <div class="v2-danger-settings-row">
+        <div class="min-w-0">
+          <h2 class="text-sm font-semibold text-foreground">Delete account</h2>
+          <p class="mt-1 max-w-xl text-sm leading-5 text-muted-foreground">
+            Permanently remove your account and its data. This cannot be undone.
+          </p>
+        </div>
         <ModalButton
           variant="destructive"
           onClick={openDeleteDialog}
           fixedWidth
+          class="v2-danger-delete-action"
         >
-          <T>DELETE ACCOUNT</T>
+          Delete account
         </ModalButton>
       </div>
     </div>
@@ -255,10 +256,14 @@ function useSettingsContent() {
 }
 
 export function SettingsSurfaceContent(props: {
+  activeTab?: Accessor<SettingsSurfaceTab>
+  onTabChange?: (tab: SettingsSurfaceTab) => void
   showDesktopSidebar?: boolean
 }) {
   const t = useT()
   const content = useSettingsContent()
+  const activeTab = (): SettingsSurfaceTab =>
+    props.activeTab?.() ?? settingsSurfaceTab()
   // Feature-flag gating for the rollout: hide a tab whose flag is off for this
   // user (the backend also 403s the create actions). Staff bypass is built into
   // useFeature (the backend grants all flags to verified @omniaura.ai).
@@ -303,12 +308,10 @@ export function SettingsSurfaceContent(props: {
       // The guard only reports user-intended positions (it swallows the
       // programmatic resets it reverts), so this feed is safe to persist as-is.
       onRootMemoryChange: (scrollTop) =>
-        settingsScrollPositions.set(untrack(settingsSurfaceTab), scrollTop),
+        settingsScrollPositions.set(untrack(activeTab), scrollTop),
     })
     settingsScrollGuards = guards
-    guards.restoreRootScroll(
-      settingsScrollPositions.get(untrack(settingsSurfaceTab))
-    )
+    guards.restoreRootScroll(settingsScrollPositions.get(untrack(activeTab)))
     onCleanup(() => {
       guards.dispose()
       settingsScrollGuards = undefined
@@ -317,7 +320,7 @@ export function SettingsSurfaceContent(props: {
 
   createEffect(
     on(
-      settingsSurfaceTab,
+      activeTab,
       (tab) => {
         settingsScrollGuards?.restoreRootScroll(
           settingsScrollPositions.get(tab)
@@ -330,7 +333,8 @@ export function SettingsSurfaceContent(props: {
   const selectTab = (
     tabId: ReturnType<typeof settingsNavItems>[number]["id"]
   ) => {
-    setSettingsSurfaceTab(tabId)
+    if (props.onTabChange) props.onTabChange(tabId)
+    else setSettingsSurfaceTab(tabId)
     content.handleTabChange(tabId)
   }
 
@@ -340,9 +344,7 @@ export function SettingsSurfaceContent(props: {
 
   const handleTabListKeyDown = (event: KeyboardEvent) => {
     const items = visibleNavItems()
-    const currentIndex = items.findIndex(
-      (item) => item.id === settingsSurfaceTab()
-    )
+    const currentIndex = items.findIndex((item) => item.id === activeTab())
     if (currentIndex < 0) return
 
     let nextIndex: number | null = null
@@ -372,7 +374,7 @@ export function SettingsSurfaceContent(props: {
   }
 
   return (
-    <div class="settings-surface-content flex h-full min-h-0 bg-background text-foreground">
+    <div class="settings-surface-content v2-settings-panel-system flex h-full min-h-0 bg-background text-foreground">
       <ShowDesktopSettingsSidebar when={props.showDesktopSidebar !== false}>
         <div class="px-3 py-3">
           <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -392,12 +394,12 @@ export function SettingsSurfaceContent(props: {
                 type="button"
                 role="tab"
                 onClick={() => selectTab(item.id)}
-                aria-selected={settingsSurfaceTab() === item.id}
+                aria-selected={activeTab() === item.id}
                 aria-controls={SETTINGS_SURFACE_PANEL_ID}
-                tabIndex={settingsSurfaceTab() === item.id ? 0 : -1}
+                tabIndex={activeTab() === item.id ? 0 : -1}
                 class={cn(
                   "flex h-10 w-full items-center gap-2 rounded-md px-3 text-left text-sm font-medium transition-colors",
-                  settingsSurfaceTab() === item.id
+                  activeTab() === item.id
                     ? "bg-muted text-foreground ring-1 ring-border/70"
                     : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                   item.customClass === "danger" && "text-destructive"
@@ -417,85 +419,78 @@ export function SettingsSurfaceContent(props: {
             settingsScrollRef = element
           }}
           role="tabpanel"
-          aria-labelledby={settingsTabId(settingsSurfaceTab())}
+          aria-labelledby={settingsTabId(activeTab())}
+          data-settings-tab={activeTab()}
           class="settings-surface-scroll native-bottom-reachability-scroll min-h-0 flex-1 overflow-auto"
         >
           <Switch fallback={content.tabContent("general")}>
-            <Match when={settingsSurfaceTab() === "general"}>
+            <Match when={activeTab() === "general"}>
               {content.tabContent("general")}
             </Match>
-            <Match when={settingsSurfaceTab() === "preferences"}>
+            <Match when={activeTab() === "preferences"}>
               {content.tabContent("preferences")}
             </Match>
-            <Match when={settingsSurfaceTab() === "keyboard"}>
-              {content.tabContent("keyboard")}
-            </Match>
-            <Match when={settingsSurfaceTab() === "friends"}>
+            <Match when={activeTab() === "friends"}>
               {content.tabContent("friends")}
             </Match>
-            <Match when={settingsSurfaceTab() === "groups"}>
+            <Match when={activeTab() === "groups"}>
               {content.tabContent("groups")}
             </Match>
-            <Match when={settingsSurfaceTab() === "usage"}>
+            <Match when={activeTab() === "usage"}>
               {content.tabContent("usage")}
             </Match>
-            <Match when={settingsSurfaceTab() === "apps"}>
+            <Match when={activeTab() === "apps"}>
               {content.tabContent("apps")}
             </Match>
-            <Match when={settingsSurfaceTab() === "agents"}>
+            <Match when={activeTab() === "agents"}>
               {content.tabContent("agents")}
             </Match>
-            <Match when={settingsSurfaceTab() === "workflows"}>
+            <Match when={activeTab() === "workflows"}>
               {content.tabContent("workflows")}
             </Match>
-            <Match when={settingsSurfaceTab() === "code-mode"}>
+            <Match when={activeTab() === "code-mode"}>
               {content.tabContent("code-mode")}
             </Match>
-            <Match when={settingsSurfaceTab() === "archived"}>
+            <Match when={activeTab() === "archived"}>
               {content.tabContent("archived")}
             </Match>
-            <Match when={settingsSurfaceTab() === "ditto-code"}>
+            <Match when={activeTab() === "ditto-code"}>
               {content.tabContent("ditto-code")}
             </Match>
-            <Match when={settingsSurfaceTab() === "models"}>
+            <Match when={activeTab() === "models"}>
               {content.tabContent("models")}
             </Match>
-            <Match when={settingsSurfaceTab() === "memory"}>
+            <Match when={activeTab() === "memory"}>
               {content.tabContent("memory")}
             </Match>
-            <Match when={settingsSurfaceTab() === "voice"}>
+            <Match when={activeTab() === "voice"}>
               {content.tabContent("voice")}
             </Match>
-            <Match when={settingsSurfaceTab() === "storage"}>
+            <Match when={activeTab() === "storage"}>
               {content.tabContent("storage")}
             </Match>
-            <Match when={settingsSurfaceTab() === "mcp"}>
+            <Match when={activeTab() === "mcp"}>
               {content.tabContent("mcp")}
             </Match>
-            <Match when={settingsSurfaceTab() === "developer"}>
+            <Match when={activeTab() === "developer"}>
               {content.tabContent("developer")}
             </Match>
-            <Match when={settingsSurfaceTab() === "companies"}>
+            <Match when={activeTab() === "companies"}>
               {content.tabContent("companies")}
             </Match>
-            <Match when={settingsSurfaceTab() === "import"}>
+            <Match when={activeTab() === "import"}>
               {content.tabContent("import")}
             </Match>
-            <Match when={settingsSurfaceTab() === "passport"}>
+            <Match when={activeTab() === "passport"}>
               {content.tabContent("passport")}
             </Match>
-            <Match when={settingsSurfaceTab() === "connections"}>
-              {content.tabContent("connections")}
-            </Match>
-            <Match
-              when={settingsSurfaceTab() === "dev" && isDevSettingsTabVisible()}
-            >
+            <Match when={activeTab() === "dev" && isDevSettingsTabVisible()}>
               {content.tabContent("dev")}
             </Match>
-            <Match when={settingsSurfaceTab() === "about"}>
+            <Match when={activeTab() === "about"}>
               {content.tabContent("about")}
             </Match>
-            <Match when={settingsSurfaceTab() === "danger"}>
+            <Match when={activeTab() === "danger"}>
               {content.tabContent("danger")}
             </Match>
           </Switch>

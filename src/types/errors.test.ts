@@ -3,6 +3,7 @@ import {
   AuthRequiredError,
   DittoBackendError,
   getErrorCode,
+  isProviderKeyUndecryptableError,
   isUsageAccessError,
   ProblemDetailError,
 } from "./errors"
@@ -48,5 +49,27 @@ describe("isUsageAccessError", () => {
 
   it("does not treat an ordinary authentication failure as a usage error", () => {
     expect(isUsageAccessError(new AuthRequiredError())).toBe(false)
+  })
+})
+
+describe("isProviderKeyUndecryptableError", () => {
+  it("recognizes the actionable provider-key recovery response", () => {
+    expect(
+      isProviderKeyUndecryptableError(
+        new DittoBackendError({
+          status: 422,
+          message:
+            "saved provider key could not be decrypted — please re-enter it in Settings → Usage",
+        })
+      )
+    ).toBe(true)
+  })
+
+  it("does not classify unrelated validation errors", () => {
+    expect(
+      isProviderKeyUndecryptableError(
+        new DittoBackendError({ status: 422, message: "invalid model" })
+      )
+    ).toBe(false)
   })
 })

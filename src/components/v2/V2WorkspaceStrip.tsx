@@ -36,7 +36,11 @@ function workspaceDetail(graph: AccessibleKnowledgeGraph): string {
  * presented as a dropdown in the left pane rather than a command palette over
  * the whole app.
  */
-export default function V2WorkspaceStrip() {
+interface V2WorkspaceStripProps {
+  compact?: boolean
+}
+
+export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
   const directory = useWorkspaceDirectory()
 
   const groups = createMemo(() => {
@@ -74,7 +78,11 @@ export default function V2WorkspaceStrip() {
       when={!directory.isPending()}
       fallback={<div class="v2-workspace-skeleton" aria-hidden="true" />}
     >
-      <section class="v2-workspace-context" aria-label="Memory">
+      <section
+        class="v2-workspace-context"
+        classList={{ "is-compact": !!props.compact }}
+        aria-label="Memory"
+      >
         <DropdownMenu>
           <DropdownMenuTrigger
             class="v2-workspace-trigger"

@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest"
 import {
   assignCircularLoopLayers,
+  centeredCircularScrollLeft,
   circularLoopPosition,
-  nearestCircularCenterOffset,
+  nearestCircularSnapOffset,
   nonOvershootingSettleProgress,
   wrapCircularScrollLeft,
 } from "./circular-scroll"
+
+describe("centeredCircularScrollLeft", () => {
+  it("centers the active folder within the canonical cycle", () => {
+    expect(centeredCircularScrollLeft(500, 170, 4)).toBe(1180)
+  })
+
+  it("falls back to the cycle start when the active folder is unavailable", () => {
+    expect(centeredCircularScrollLeft(500, 170, -1)).toBe(500)
+  })
+})
 
 describe("wrapCircularScrollLeft", () => {
   it("keeps positions inside the canonical cycle unchanged", () => {
@@ -31,9 +42,20 @@ describe("wrapCircularScrollLeft", () => {
 })
 
 describe("manual circular settling", () => {
-  it("targets the visible folder nearest the fixed viewport center", () => {
-    expect(nearestCircularCenterOffset(200, [88, 197, 306])).toBe(-3)
-    expect(nearestCircularCenterOffset(200, [])).toBeNull()
+  it("targets the nearest fixed-axis folder center after hard swipes", () => {
+    expect(nearestCircularSnapOffset(200, 30, 170)).toBe(0)
+    expect(nearestCircularSnapOffset(3284, 30, 170)).toBe(-24)
+    expect(nearestCircularSnapOffset(-3024, 30, 170)).toBe(-6)
+  })
+
+  it("keeps the correction inside half a folder stride in both directions", () => {
+    for (let scrollLeft = -5000; scrollLeft <= 5000; scrollLeft += 37) {
+      const offset = nearestCircularSnapOffset(scrollLeft, 30, 170)
+      expect(offset).not.toBeNull()
+      expect(Math.abs(offset ?? 0)).toBeLessThanOrEqual(85)
+    }
+
+    expect(nearestCircularSnapOffset(200, 30, 0)).toBeNull()
   })
 
   it("settles monotonically without overshoot", () => {
@@ -123,6 +145,32 @@ describe("circularLoopPosition", () => {
 })
 
 describe("assignCircularLoopLayers", () => {
+  it("keeps an initially active Docs folder on the opaque front plane", () => {
+    const folderKeys = [
+      "recents",
+      "memories",
+      "images",
+      "audio",
+      "docs",
+      "projects",
+    ]
+    const activeIndex = folderKeys.indexOf("docs")
+    const centeredScroll = centeredCircularScrollLeft(500, 170, activeIndex)
+    const centeredIndex = (centeredScroll - 500) / 170
+    const items = [-1, 0, 1].flatMap((copy) =>
+      folderKeys.map((key, index) => ({
+        key,
+        distance: copy * folderKeys.length + index - centeredIndex,
+      }))
+    )
+    const layers = assignCircularLoopLayers(items, 3, 3)
+    const frontKeys = items
+      .filter((_, index) => layers[index] === "front")
+      .map((item) => item.key)
+
+    expect(frontKeys).toEqual(["audio", "docs", "projects"])
+  })
+
   it("keeps exactly three folders in front and wraps every other folder behind", () => {
     const items = [-1, 0, 1].flatMap((copy) =>
       ["recents", "memories", "images", "audio", "docs", "projects"].map(

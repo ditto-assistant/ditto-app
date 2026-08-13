@@ -391,7 +391,7 @@ function PassportStructureCard() {
           <T>How your passport is built</T>
         </CardTitle>
       </CardHeader>
-      <CardContent class="space-y-4 text-sm text-muted-foreground">
+      <CardContent class="space-y-4 text-sm text-muted-foreground [overflow-wrap:anywhere]">
         <p>
           <T>A passport is a plain</T>{" "}
           <code class="rounded bg-muted px-1 py-0.5 text-xs">.zip</code>
@@ -440,11 +440,9 @@ function PassportStructureCard() {
             class="mt-0.5 h-4 w-4 shrink-0 text-primary"
             aria-hidden="true"
           />
-          <span>
-            <T>
-              Anyone can check it without trusting us. The public verifier reads
-              the manifest, fetches the signing public key at
-            </T>{" "}
+          <span class="min-w-0">
+            Anyone can check it without trusting us. The public verifier reads
+            the manifest, fetches the signing public key at{" "}
             <code class="rounded bg-muted px-1 py-0.5 text-xs">
               /api/v5/passport/verification-key/&#123;kid&#125;
             </code>

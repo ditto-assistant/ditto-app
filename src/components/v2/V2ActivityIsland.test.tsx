@@ -1,14 +1,24 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import V2ActivityIsland from "./V2ActivityIsland"
+import {
+  setV2CardAttentionCount,
+  showV2Chat,
+  v2CardSurfaceView,
+} from "./v2CardSurfaceState"
 
 const mocks = vi.hoisted(() => ({
   count: vi.fn(() => 0),
+  genUIEnabled: vi.fn(() => true),
   requestAgentTasks: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAgentJobs", () => ({
   useRunningJobCount: () => ({ count: mocks.count }),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => mocks.genUIEnabled,
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
@@ -30,6 +40,12 @@ vi.mock("@/lib/activityIslandDevice", () => ({
     hardwareReplica: false,
   }),
 }))
+
+afterEach(() => {
+  showV2Chat()
+  setV2CardAttentionCount(0)
+  mocks.genUIEnabled.mockReturnValue(true)
+})
 
 describe("V2ActivityIsland", () => {
   it("renders a software activity pill without camera or sensor hardware", () => {
@@ -55,5 +71,34 @@ describe("V2ActivityIsland", () => {
       screen.getByRole("button", { name: "Message Ditto" })
     ).toBeInTheDocument()
     expect(mocks.requestAgentTasks).not.toHaveBeenCalled()
+  })
+
+  it("uses @ditto to toggle the card queue without replacing the shell", async () => {
+    setV2CardAttentionCount(3)
+    render(() => <V2ActivityIsland />)
+
+    const toggle = screen.getByRole("button", {
+      name: "Show 3 cards needing attention",
+    })
+    expect(screen.getByText("3")).toBeInTheDocument()
+
+    await fireEvent.click(toggle)
+    expect(v2CardSurfaceView()).toBe("cards")
+    expect(toggle).toHaveAccessibleName("Show chat")
+
+    await fireEvent.click(toggle)
+    expect(v2CardSurfaceView()).toBe("chat")
+  })
+
+  it("ignores card attention state when the Gen UI flag is off", () => {
+    mocks.genUIEnabled.mockReturnValue(false)
+    setV2CardAttentionCount(3)
+
+    render(() => <V2ActivityIsland />)
+
+    expect(
+      screen.getByRole("button", { name: "Open Ditto activity" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("3")).not.toBeInTheDocument()
   })
 })

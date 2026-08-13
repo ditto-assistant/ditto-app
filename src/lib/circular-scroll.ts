@@ -1,3 +1,21 @@
+export function centeredCircularScrollLeft(
+  cycleStart: number,
+  stride: number,
+  activeIndex: number
+): number {
+  const start = Number.isFinite(cycleStart) ? cycleStart : 0
+  if (
+    !Number.isFinite(stride) ||
+    stride <= 0 ||
+    !Number.isInteger(activeIndex) ||
+    activeIndex < 0
+  ) {
+    return start
+  }
+
+  return start + stride * activeIndex
+}
+
 export function wrapCircularScrollLeft(
   scrollLeft: number,
   cycleStart: number,
@@ -11,21 +29,24 @@ export function wrapCircularScrollLeft(
   return cycleStart + (((relative % cycleWidth) + cycleWidth) % cycleWidth)
 }
 
-export function nearestCircularCenterOffset(
-  viewportCenter: number,
-  folderCenters: readonly number[]
+export function nearestCircularSnapOffset(
+  scrollLeft: number,
+  cycleStart: number,
+  stride: number
 ): number | null {
-  if (!Number.isFinite(viewportCenter)) return null
+  if (
+    !Number.isFinite(scrollLeft) ||
+    !Number.isFinite(cycleStart) ||
+    !Number.isFinite(stride) ||
+    stride <= 0
+  ) {
+    return null
+  }
 
-  let nearestOffset: number | null = null
-  folderCenters.forEach((folderCenter) => {
-    if (!Number.isFinite(folderCenter)) return
-    const offset = folderCenter - viewportCenter
-    if (nearestOffset === null || Math.abs(offset) < Math.abs(nearestOffset)) {
-      nearestOffset = offset
-    }
-  })
-  return nearestOffset
+  const relative = scrollLeft - cycleStart
+  const phase = ((relative % stride) + stride) % stride
+  if (phase === 0) return 0
+  return phase <= stride / 2 ? -phase : stride - phase
 }
 
 export function nonOvershootingSettleProgress(progress: number): number {
