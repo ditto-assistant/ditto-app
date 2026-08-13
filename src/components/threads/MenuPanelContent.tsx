@@ -43,7 +43,7 @@ import {
 } from "@/hooks/useNotifications"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
-import { useT } from "@/i18n"
+import { msg, useT } from "@/i18n"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -76,6 +76,7 @@ const { modKey } = getPlatformInfo()
  * the mobile ThreadDrawer and the desktop left sidebar.
  */
 export function MenuPanelContent(props: MenuPanelContentProps) {
+  const t = useT()
   const { setActiveThreadId } = useThreads()
   const { count: runningJobCount } = useRunningJobCount()
   const { fileNotificationsUnreadCount } = useNotifications()
@@ -135,7 +136,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
 
   const primaryActions = (): SidebarAction[] => [
     {
-      label: "New chat",
+      label: msg("New chat"),
       icon: SquarePen,
       onClick: openNewChat,
       selected: mainSurface() === "new-chat",
@@ -144,7 +145,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       // Labeled simply "Files" by product decision. Agent Tasks are still hosted
       // on this surface (alongside artifacts) — surfacing Tasks more prominently
       // is tracked as a separate follow-up; the badge still counts running tasks.
-      label: "Files",
+      label: msg("Files"),
       icon: Briefcase,
       onClick: openArtifacts,
       selected: mainSurface() === "files",
@@ -152,7 +153,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       redBadge: fileNotificationsUnreadCount(),
     },
     {
-      label: "Memories",
+      label: msg("Memories"),
       icon: Brain,
       onClick: openMemories,
       selected: mainSurface() === "memories",
@@ -265,12 +266,12 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                     ? "h-10 w-10 rounded-md"
                     : "h-10 w-full justify-start rounded-md px-3"
                 )}
-                aria-label="Settings"
-                title="Settings"
+                aria-label={t(msg("Settings"))}
+                title={t(msg("Settings"))}
               >
                 <Settings class="h-4 w-4" />
                 <Show when={!props.compact}>
-                  <span>Settings</span>
+                  <span>{t(msg("Settings"))}</span>
                 </Show>
               </Button>
             }
@@ -453,6 +454,7 @@ function DefaultSidebarNav(props: {
   onCloseControl: () => void
   actions: SidebarAction[]
 }) {
+  const t = useT()
   return (
     <>
       <div
@@ -479,10 +481,10 @@ function DefaultSidebarNav(props: {
                 "focus:outline-none focus:text-foreground",
                 "transition-colors"
               )}
-              aria-label="Search"
+              aria-label={t(msg("Search"))}
             >
               <Search class="h-4 w-4 shrink-0" />
-              <span>Search</span>
+              <span>{t(msg("Search"))}</span>
             </button>
           }
         >
@@ -543,7 +545,9 @@ function DefaultSidebarNav(props: {
                   type="button"
                   onClick={action.onClick}
                   disabled={action.disabled}
-                  title={action.disabled ? action.disabledReason : action.label}
+                  title={
+                    action.disabled ? action.disabledReason : t(action.label)
+                  }
                   class={cn(
                     "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm font-medium text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
                     action.selected &&
@@ -560,7 +564,7 @@ function DefaultSidebarNav(props: {
                       action.selected && "text-primary"
                     )}
                   />
-                  <span class="flex-1 truncate">{action.label}</span>
+                  <span class="flex-1 truncate">{t(action.label)}</span>
                   <Show when={action.redBadge && action.redBadge > 0}>
                     <span class="flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
                       {action.redBadge}
@@ -576,7 +580,7 @@ function DefaultSidebarNav(props: {
             >
               <SidebarIconButton
                 icon={action.icon}
-                label={action.label}
+                label={t(action.label)}
                 onClick={action.onClick}
                 selected={action.selected}
                 disabled={action.disabled}

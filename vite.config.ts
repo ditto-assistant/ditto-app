@@ -109,6 +109,17 @@ export default defineConfig({
             },
             workbox: {
               globPatterns: ["**/*.{js,css,html,ico,png,svg,jpg,jpeg,json}"],
+              // Locale dictionaries are lazy by design (one chunk per locale,
+              // fetched on demand). Precaching them would undo that: every user
+              // would download all 9 dictionaries (~1.9 MB) on SW install and
+              // again on every deploy that touches a string. They're picked up
+              // by the runtimeCaching rule below on first actual use instead.
+              globIgnores: [
+                `assets/{${[
+                  i18nConfig.sourceLocale,
+                  ...i18nConfig.targetLocales,
+                ].join(",")}}-*.js`,
+              ],
               cleanupOutdatedCaches: true,
               // skipWaiting + clientsClaim: a freshly-installed worker activates
               // and takes control of open clients immediately, instead of sitting
@@ -120,6 +131,23 @@ export default defineConfig({
               navigateFallback: "/index.html",
               navigateFallbackDenylist: [/^\/api/], // Don't cache API responses
               runtimeCaching: [
+                {
+                  // Cache a locale dictionary only once the user actually
+                  // selects that language. Content-hashed filenames make
+                  // CacheFirst safe; maxEntries keeps a few switches around
+                  // without accumulating every locale from every release.
+                  urlPattern: new RegExp(
+                    `/assets/(${[
+                      i18nConfig.sourceLocale,
+                      ...i18nConfig.targetLocales,
+                    ].join("|")})-[^/]+\\.js$`
+                  ),
+                  handler: "CacheFirst",
+                  options: {
+                    cacheName: "locale-dictionaries",
+                    expiration: { maxEntries: 4 },
+                  },
+                },
                 {
                   urlPattern: /^https:\/\/fonts\.googleapis\.com/,
                   handler: "StaleWhileRevalidate",
