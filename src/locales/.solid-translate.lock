@@ -11526,6 +11526,10 @@
       "hash": "b95db7d428c84e7d",
       "source": "We've sent a password reset link to {0}. Check your inbox and follow the instructions to reset your password."
     },
+    "Customize app shortcuts in Settings → Keyboard. Enter key behavior lives in Settings → Interface.": {
+      "hash": "e0672fcffa09b863",
+      "source": "Customize app shortcuts in Settings → Keyboard. Enter key behavior lives in Settings → Interface."
+    },
     "— needs setup": {
       "hash": "89dd6ba4f6d9403a",
       "source": "— needs setup"
