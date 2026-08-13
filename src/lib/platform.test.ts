@@ -129,7 +129,31 @@ describe("platform detection utilities", () => {
         expect(info.isIOS).toBe(false)
         expect(info.isAndroid).toBe(false)
         expect(info.isMac).toBe(true)
+        expect(info.isSafari).toBe(false)
         expect(info.isPWA).toBe(false)
+      })
+
+      it("should detect Safari without mistaking Chromium for Safari", async () => {
+        mockNavigator({
+          userAgent:
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15",
+          maxTouchPoints: 0,
+          platform: "MacIntel",
+        })
+
+        const { getPlatformInfo } = await import("./platform")
+        expect(getPlatformInfo().isSafari).toBe(true)
+
+        vi.resetModules()
+        mockNavigator({
+          userAgent:
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36",
+          maxTouchPoints: 0,
+          platform: "MacIntel",
+        })
+
+        const chromiumPlatform = await import("./platform")
+        expect(chromiumPlatform.getPlatformInfo().isSafari).toBe(false)
       })
 
       it("should detect Linux desktop browser", async () => {
@@ -859,6 +883,7 @@ describe("platform detection utilities", () => {
       expect(info).toHaveProperty("isIOS")
       expect(info).toHaveProperty("isAndroid")
       expect(info).toHaveProperty("isMac")
+      expect(info).toHaveProperty("isSafari")
       expect(info).toHaveProperty("isPWA")
       expect(info).toHaveProperty("safeAreaBottom")
     })
@@ -874,6 +899,7 @@ describe("platform detection utilities", () => {
       expect(typeof info.isIOS).toBe("boolean")
       expect(typeof info.isAndroid).toBe("boolean")
       expect(typeof info.isMac).toBe("boolean")
+      expect(typeof info.isSafari).toBe("boolean")
       expect(typeof info.isPWA).toBe("boolean")
     })
 

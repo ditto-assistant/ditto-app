@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   openNewChat: vi.fn(),
   openPrimary: vi.fn(),
   openSettings: vi.fn(),
+  openSearch: vi.fn(),
+  openShortcutsModal: vi.fn(),
   startLiveMode: vi.fn(),
   stopLiveMode: vi.fn(),
   liveActive: false,
@@ -149,7 +151,16 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openNewChat: mocks.openNewChat,
     openPrimary: mocks.openPrimary,
     openSettings: mocks.openSettings,
+    openSearch: mocks.openSearch,
   }),
+}))
+
+// V2Shell owns the global shortcuts TopBar used to register, so it now reaches
+// for the modal store. Mocked like every other hook here to keep this a shell
+// layout test rather than dragging in the real modal graph.
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { keyboardShortcuts: 11 },
+  useModal: () => ({ createOpenHandler: () => mocks.openShortcutsModal }),
 }))
 
 describe("V2Shell desktop sidebar", () => {

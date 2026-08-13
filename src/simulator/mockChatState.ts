@@ -122,6 +122,61 @@ const automationProposalParts: ContentV2[] = [
   },
 ]
 
+const workflowProposal = {
+  kind: "recipe_proposal",
+  status: "awaiting_confirmation",
+  spec: {
+    name: "Morning News Digest",
+    description:
+      "Fetches the latest headlines each morning and writes a concise digest with direct links.",
+    steps: [
+      {
+        name: "Build news search plan",
+        kind: "script",
+        script: "return { query: 'morning headlines' }",
+      },
+      {
+        name: "Draft morning digest",
+        kind: "agentic",
+        goal: "Write a concise morning news digest with direct links.",
+      },
+    ],
+    edges: [],
+    inputSchema: [],
+  },
+  schedule: {
+    runMode: "cron",
+    cronExpr: "0 8 * * *",
+    timezone: "America/Chicago",
+    summary: 'Runs on schedule "0 8 * * *" (America/Chicago)',
+  },
+  stepSummary: [
+    "1. Build news search plan (script)",
+    "2. Draft morning digest (agentic)",
+  ],
+  implications: [],
+}
+
+const workflowProposalParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-workflow-proposal-call",
+      name: "create_workflow",
+      args: "{}",
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-workflow-proposal-call",
+      output: JSON.stringify({ output: JSON.stringify(workflowProposal) }),
+    },
+  },
+]
+
 const slowImage = (name: string, variant: string) =>
   `/assets/simulator/${name}.svg?variant=${variant}`
 
@@ -176,6 +231,16 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-30T01:20:00.000Z",
     updatedAt: "2026-04-30T01:20:00.000Z",
   },
+  {
+    id: "sim-workflow-proposal",
+    type: "chat",
+    title: "Workflow Proposal QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:25:00.000Z",
+    updatedAt: "2026-04-30T01:25:00.000Z",
+  },
   ...Array.from(
     { length: 96 },
     (_, index): Session => ({
@@ -192,6 +257,21 @@ export const simulatorSessions: Session[] = [
 ]
 
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
+  [
+    "sim-workflow-proposal",
+    [
+      makeSimulatorPartsMemory(
+        "sim-workflow-proposal-memory",
+        [
+          makeText(
+            "Create a morning news digest workflow that runs every day at 8 AM Central."
+          ),
+        ],
+        workflowProposalParts,
+        "2026-04-30T01:25:00.000Z"
+      ),
+    ],
+  ],
   [
     "sim-automation-proposal",
     [

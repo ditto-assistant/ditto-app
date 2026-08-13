@@ -26,6 +26,7 @@ interface PlatformInfo {
   isIOS: boolean
   isAndroid: boolean
   isMac: boolean
+  isSafari: boolean
   isPWA: boolean
   safeAreaBottom: number
   /** Modifier key label for display: "⌘" on Mac/iOS, "Ctrl+" elsewhere */
@@ -62,6 +63,14 @@ function getSafeAreaBottom(): number {
 function calculatePlatformInfo(): PlatformInfo {
   const userAgent = navigator.userAgent
   const hasTouchScreen = navigator.maxTouchPoints > 0
+
+  // Safari includes both Version/<version> and Safari/<version>. Chromium and
+  // other iOS browsers may include a Safari token, so exclude their markers.
+  const isSafari =
+    /Version\/[\d.]+.*Safari\//i.test(userAgent) &&
+    !/(Chrome|Chromium|CriOS|FxiOS|Edg|EdgiOS|OPR|OPiOS|Android)/i.test(
+      userAgent
+    )
 
   // Mobile detection - simplified and optimized
   const isMobileUserAgent =
@@ -100,6 +109,7 @@ function calculatePlatformInfo(): PlatformInfo {
     isIOS,
     isAndroid,
     isMac,
+    isSafari,
     isPWA,
     safeAreaBottom,
     modKey: isMac ? "⌘" : "Ctrl+",

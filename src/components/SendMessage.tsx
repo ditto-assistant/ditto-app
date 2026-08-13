@@ -165,6 +165,11 @@ import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
+import {
+  keyboardShortcut,
+  registerableKeyboardShortcut,
+  shortcutAriaKeyShortcuts,
+} from "@/lib/keyboardShortcuts"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
 import {
@@ -587,7 +592,7 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
   createHotkey(
-    "Alt+M",
+    () => registerableKeyboardShortcut("switch-model"),
     () => {
       if (isUploading() || isModelSwitchOpen()) return
 
@@ -826,7 +831,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
-  const { isMobile, isTablet, isIOS, isAndroid, isPWA, safeAreaBottom } =
+  const { isMobile, isTablet, isIOS, isAndroid, isMac, isPWA, safeAreaBottom } =
     getPlatformInfo()
   const {
     setRollbackData,
@@ -4545,7 +4550,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   createHotkey(
-    "Alt+C",
+    () => registerableKeyboardShortcut("focus-chat-input"),
     () => {
       const activeElement = document.activeElement
       if (isEditableElement(activeElement)) return
@@ -5153,7 +5158,10 @@ export default function SendMessage(props: SendMessageProps) {
                   // cannot identify the composer.
                   data-testid="chat-composer-textarea"
                   autofocus={shouldUseMobileAutofocus()}
-                  aria-keyshortcuts="Alt+C"
+                  aria-keyshortcuts={shortcutAriaKeyShortcuts(
+                    keyboardShortcut("focus-chat-input"),
+                    isMac
+                  )}
                   onKeyDown={handleKeyDown}
                   value={message()}
                   aria-describedby={
@@ -5506,7 +5514,10 @@ export default function SendMessage(props: SendMessageProps) {
                               }}
                               disabled={isUploading()}
                               aria-label={currentModelAriaLabel()}
-                              aria-keyshortcuts="Alt+M"
+                              aria-keyshortcuts={shortcutAriaKeyShortcuts(
+                                keyboardShortcut("switch-model"),
+                                isMac
+                              )}
                               class={cn(
                                 "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
                                 shouldAdaptPhoneModelButton()

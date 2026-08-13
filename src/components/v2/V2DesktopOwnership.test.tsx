@@ -149,6 +149,14 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
 }))
 
+// V2Shell registers the global shortcuts TopBar used to own, so it reaches for
+// the modal store. In the app it always sits under ModalProvider (FullApp);
+// here it is rendered bare, so mock it like the other hooks in this file.
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { keyboardShortcuts: 11 },
+  useModal: () => ({ createOpenHandler: () => () => undefined }),
+}))
+
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     friendsView: () => "contacts",

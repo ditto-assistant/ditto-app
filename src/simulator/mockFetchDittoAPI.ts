@@ -1437,6 +1437,16 @@ const handleSimulatorRequest = (
     }
   }
   if (
+    method === "GET" &&
+    /\/api\/v2\/users\/[^/?]+\/recipe-by-key\/[^/?]+(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 404,
+      body: { error: "workflow not found" },
+    }
+  }
+  if (
     method === "POST" &&
     /\/api\/v5\/agents\/[^/?]+\/chat\/messages\/claim(?:\?|$)/.test(path)
   ) {

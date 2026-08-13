@@ -193,6 +193,20 @@ const mockDispatchMemoryUpdated = vi.fn()
 const mockStartLiveMode = vi.fn()
 const mockCreateHotkey = vi.hoisted(() => vi.fn())
 
+function matchesMockHotkey(
+  call: unknown[],
+  expected: { key: string; alt?: boolean }
+): boolean {
+  const registration =
+    typeof call[0] === "function" ? call[0]() : (call[0] as unknown)
+  if (typeof registration === "string") {
+    return registration === `${expected.alt ? "Alt+" : ""}${expected.key}`
+  }
+  if (!registration || typeof registration !== "object") return false
+  const shortcut = registration as { key?: string; alt?: boolean }
+  return shortcut.key === expected.key && shortcut.alt === !!expected.alt
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mock needs flexible typing for test assertions on .mock.calls
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
 const mockCancelPrompt = vi.fn(async () => true)
@@ -2331,8 +2345,8 @@ describe("SendMessage", () => {
       const textarea = screen.getByTestId("message-textarea")
       textarea.focus()
 
-      const shortcutCall = mockCreateHotkey.mock.calls.find(
-        (call) => call[0] === "Alt+M"
+      const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
+        matchesMockHotkey(call, { key: "M", alt: true })
       ) as [string, () => void, { ignoreInputs: boolean }] | undefined
 
       expect(shortcutCall).toBeDefined()
@@ -5408,8 +5422,8 @@ describe("SendMessage", () => {
         otherButton.focus()
         expect(document.activeElement).toBe(otherButton)
 
-        const shortcutCall = mockCreateHotkey.mock.calls.find(
-          (call) => call[0] === "Alt+C"
+        const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
+          matchesMockHotkey(call, { key: "C", alt: true })
         ) as [string, () => void, { ignoreInputs: boolean }] | undefined
 
         expect(shortcutCall).toBeDefined()
@@ -5436,8 +5450,8 @@ describe("SendMessage", () => {
       try {
         otherInput.focus()
 
-        const shortcutCall = mockCreateHotkey.mock.calls.find(
-          (call) => call[0] === "Alt+C"
+        const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
+          matchesMockHotkey(call, { key: "C", alt: true })
         ) as [string, () => void] | undefined
         shortcutCall?.[1]()
 
@@ -5456,8 +5470,8 @@ describe("SendMessage", () => {
 
       try {
         modalRoot.focus()
-        const shortcutCall = mockCreateHotkey.mock.calls.find(
-          (call) => call[0] === "Alt+C"
+        const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
+          matchesMockHotkey(call, { key: "C", alt: true })
         ) as [string, () => void] | undefined
         shortcutCall?.[1]()
 

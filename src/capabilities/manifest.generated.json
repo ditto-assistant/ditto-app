@@ -2185,6 +2185,45 @@
       "source": "settingsNav"
     },
     {
+      "id": "settings.keyboard",
+      "title": "Keyboard Shortcuts",
+      "summary": "View and customize Ditto's app-wide keyboard shortcuts with platform- and browser-aware key bindings on Apple, Windows, and Linux.",
+      "category": "account",
+      "kind": "settings-tab",
+      "deepLink": "/settings/keyboard",
+      "exampleQueries": [
+        "change my keyboard shortcuts",
+        "edit the shortcut for quick search",
+        "reset my keybindings",
+        "show my hotkeys"
+      ],
+      "howTo": [
+        "Open Settings → Keyboard",
+        "Select a shortcut, then hold at least one modifier and press a key",
+        "Use the reset control beside a custom shortcut to restore its default"
+      ],
+      "keywords": [
+        "keyboard",
+        "shortcuts",
+        "hotkeys",
+        "keybindings",
+        "bindings",
+        "command key",
+        "control key",
+        "command",
+        "ctrl",
+        "modifier",
+        "key combination"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
       "id": "settings.mcp",
       "title": "MCP",
       "summary": "Connect Ditto to MCP clients like Codex, Cursor, and Claude, and add custom MCP servers with per-key tool permissions.",

@@ -33,6 +33,10 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { mainSurface, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { createHotkey } from "@tanstack/solid-hotkeys"
+import { ModalId, useModal } from "@/hooks/useModal"
+import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
+import { track } from "@/lib/analytics"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { formatDollarBalance } from "@/lib/billingFormat"
@@ -58,6 +62,48 @@ interface V2ShellProps {
 export default function V2Shell(props: V2ShellProps) {
   const isDesktop = useMediaQuery("(min-width: 960px)")
   const [sidebarOpen, setSidebarOpen] = createSignal(isDesktop())
+  const shellSurfaces = useSurfaceCoordinator()
+  const shellModal = useModal()
+
+  // The four global shortcuts that used to live in TopBar, which V2 deleted
+  // when it retired the legacy shell (#2178). #2210 made every shortcut
+  // user-editable from Settings, and it enumerates all seven ids there — so
+  // without these the Keyboard Shortcuts tab would list Quick search, Show
+  // shortcuts, Open settings, and New chat as rebindable while nothing on V2
+  // listened for them. The other three (switch-model, focus-chat-input,
+  // switch-workspace) live on in SendMessage and GraphSwitcher.
+  //
+  // Registered here because V2Shell is what replaced TopBar: it is mounted for
+  // the whole authenticated session, so these stay live on every surface.
+  createHotkey(
+    () => registerableKeyboardShortcut("quick-search"),
+    () => {
+      track("search", { action: "view", entry: "keyboard_shortcut" })
+      shellSurfaces.openSearch({ focus: true })
+    },
+    { ignoreInputs: false }
+  )
+  createHotkey(
+    () => registerableKeyboardShortcut("show-shortcuts"),
+    () => shellModal.createOpenHandler(ModalId.keyboardShortcuts)(),
+    { ignoreInputs: true }
+  )
+  createHotkey(
+    () => registerableKeyboardShortcut("open-settings"),
+    () => {
+      track("settings", { action: "view", entry: "keyboard_shortcut" })
+      shellSurfaces.openSettings()
+    },
+    { ignoreInputs: false }
+  )
+  createHotkey(
+    () => registerableKeyboardShortcut("new-chat"),
+    () => {
+      track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
+      shellSurfaces.openNewChat()
+    },
+    { ignoreInputs: false }
+  )
   const usesMasterSidebar = createMemo(() =>
     shouldShowV2MasterSidebar(mainSurface())
   )
