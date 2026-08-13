@@ -32,12 +32,14 @@ import {
   listConnectors,
   syncConnection,
 } from "@/api/connectors"
+import { FLAG_CHAT_CONNECTORS } from "@/api/features"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useFeatures } from "@/hooks/useFeatures"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { formatRelative } from "./passport/formatters"
@@ -49,7 +51,7 @@ type ConnectStep =
   | { kind: "done" }
   | { kind: "error" }
 
-export default function ConnectionsTabContent() {
+function ConnectionsTabPanel() {
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const [connectorsResource] = createResource(async () => {
@@ -647,3 +649,37 @@ const HelperLink: Component<{ href: string; children: JSX.Element }> = (
     <ExternalLink class="h-3 w-3" aria-hidden="true" />
   </a>
 )
+
+/**
+ * Flag gate for the Connections tab.
+ *
+ * The nav filter in Settings.tsx already hides this tab when the flag is off,
+ * but the id is deep-linkable (?tab=connections), so without this a user
+ * without the flag could still land here and fire requests the backend 403s.
+ * Rendering the panel only when the flag resolves true also keeps every
+ * connector request behind the gate, since the panel fetches on mount.
+ *
+ * Guarded on isSuccess rather than "not loading": a pending read must not flash
+ * the surface to users who are about to lose it.
+ */
+export default function ConnectionsTabContent() {
+  const features = useFeatures()
+  const enabled = (): boolean =>
+    features.isSuccess &&
+    features.data?.features?.[FLAG_CHAT_CONNECTORS] === true
+
+  return (
+    <Show
+      when={enabled()}
+      fallback={
+        <div class="space-y-4 p-4 sm:p-6">
+          <p class="text-sm text-muted-foreground">
+            Connections aren't enabled for your account yet.
+          </p>
+        </div>
+      }
+    >
+      <ConnectionsTabPanel />
+    </Show>
+  )
+}

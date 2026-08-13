@@ -57,6 +57,7 @@ import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/useFeatures"
 import {
   FLAG_APPS,
+  FLAG_CHAT_CONNECTORS,
   FLAG_COMPANIES,
   FLAG_DEDICATED_GRAPHS,
 } from "@/api/features"
@@ -269,7 +270,9 @@ export function SettingsSurfaceContent(props: {
         ? FLAG_DEDICATED_GRAPHS
         : id === "apps" || id === "developer"
           ? FLAG_APPS
-          : undefined
+          : id === "connections"
+            ? FLAG_CHAT_CONNECTORS
+            : undefined
   const featureOn = (flag: string): boolean =>
     features.isLoading || features.isPending
       ? false
