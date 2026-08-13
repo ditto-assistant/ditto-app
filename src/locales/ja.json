@@ -764,6 +764,7 @@
   "Custom": "カスタム",
   "Custom Headers (JSON)": "カスタムヘッダー (JSON)",
   "Custom instructions": "カスタム指示",
+  "Customize app shortcuts in Settings → Keyboard. Enter key behavior lives in Settings → Interface.": "アプリのショートカットは「設定」→「キーボード」でカスタマイズできます。Enterキーの動作は「設定」→「インターフェース」にあります。",
   "Daily insight limit reached ({{limit}} per day). Try again later.": "1日のインサイト制限に達しました (1日あたり{{limit}})。後でもう一度お試しください。",
   "Daily memory digest": "毎日のメモリーダイジェスト",
   "Danger Zone": "危険ゾーン",

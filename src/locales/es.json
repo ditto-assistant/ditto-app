@@ -764,6 +764,7 @@
   "Custom": "Personalizado",
   "Custom Headers (JSON)": "Encabezados personalizados (JSON)",
   "Custom instructions": "Instrucciones personalizadas",
+  "Customize app shortcuts in Settings → Keyboard. Enter key behavior lives in Settings → Interface.": "Personaliza los atajos de la aplicación en Ajustes → Teclado. El comportamiento de la tecla Enter se encuentra en Ajustes → Interfaz.",
   "Daily insight limit reached ({{limit}} per day). Try again later.": "Límite diario de información alcanzado ({{limit}} por día). Inténtalo de nuevo más tarde.",
   "Daily memory digest": "Resumen diario de la memoria",
   "Danger Zone": "Zona de peligro",

@@ -764,6 +764,7 @@
   "Custom": "Benutzerdefiniert",
   "Custom Headers (JSON)": "Benutzerdefinierte Header (JSON)",
   "Custom instructions": "Benutzerdefinierte Anweisungen",
+  "Customize app shortcuts in Settings → Keyboard. Enter key behavior lives in Settings → Interface.": "App-Tastenkombinationen können unter Einstellungen → Tastatur angepasst werden. Das Verhalten der Eingabetaste kann unter Einstellungen → Oberfläche angepasst werden.",
   "Daily insight limit reached ({{limit}} per day). Try again later.": "Tägliches Insight-Limit erreicht ({{limit}} pro Tag). Bitte versuchen Sie es später erneut.",
   "Daily memory digest": "Täglicher Speicher-Digest",
   "Danger Zone": "Gefahrenzone",

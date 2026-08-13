@@ -764,6 +764,7 @@
   "Custom": "自定义",
   "Custom Headers (JSON)": "自定义请求头 (JSON)",
   "Custom instructions": "自定义指令",
+  "Customize app shortcuts in Settings → Keyboard. Enter key behavior lives in Settings → Interface.": "在“设置”→“键盘”中自定义应用快捷方式。“回车键行为”位于“设置”→“界面”中。",
   "Daily insight limit reached ({{limit}} per day). Try again later.": "已达到每日洞察力限制（每天 {{limit}}）。请稍后再试。",
   "Daily memory digest": "每日记忆摘要",
   "Danger Zone": "危险区域",
