@@ -17,10 +17,18 @@ const mocks = vi.hoisted(() => ({
   openNewChat: vi.fn(),
   openPrimary: vi.fn(),
   openSettings: vi.fn(),
+  openSearch: vi.fn(),
+  openShortcutsModal: vi.fn(),
   startLiveMode: vi.fn(),
   stopLiveMode: vi.fn(),
   liveActive: false,
 }))
+
+// V2Shell registers global shortcuts. @tanstack/solid-hotkeys pulls in
+// solid-store, whose dist ships raw .jsx that vitest externalises and Node
+// cannot load — so every test whose subject imports it mocks the module, the
+// same way GraphSwitcher, SendMessage, QuickSearch, and ComposeModal do.
+vi.mock("@tanstack/solid-hotkeys", () => ({ createHotkey: vi.fn() }))
 
 vi.mock("@/components/v2/V2ActivityIsland", () => ({
   default: () => (
@@ -149,7 +157,16 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openNewChat: mocks.openNewChat,
     openPrimary: mocks.openPrimary,
     openSettings: mocks.openSettings,
+    openSearch: mocks.openSearch,
   }),
+}))
+
+// V2Shell owns the global shortcuts TopBar used to register, so it now reaches
+// for the modal store. Mocked like every other hook here to keep this a shell
+// layout test rather than dragging in the real modal graph.
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { keyboardShortcuts: 11 },
+  useModal: () => ({ createOpenHandler: () => mocks.openShortcutsModal }),
 }))
 
 describe("V2Shell desktop sidebar", () => {
