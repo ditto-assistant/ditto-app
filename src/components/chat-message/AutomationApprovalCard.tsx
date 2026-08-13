@@ -399,7 +399,7 @@ export const AutomationApprovalCard: Component<{
                 >
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
                     <Check size={14} />
-                    <T>Workflow scheduled</T>
+                    Workflow scheduled
                   </span>
                   <Button
                     size="sm"

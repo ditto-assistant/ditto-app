@@ -430,6 +430,9 @@ export function SettingsSurfaceContent(props: {
             <Match when={activeTab() === "preferences"}>
               {content.tabContent("preferences")}
             </Match>
+            <Match when={activeTab() === "keyboard"}>
+              {content.tabContent("keyboard")}
+            </Match>
             <Match when={activeTab() === "friends"}>
               {content.tabContent("friends")}
             </Match>
