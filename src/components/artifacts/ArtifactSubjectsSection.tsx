@@ -89,6 +89,15 @@ export const ArtifactSubjectsSection: Component<{
         </Match>
 
         <Match when={subjects().length === 0}>
+          {/* An extraction can legitimately land on zero subjects — a file with
+              nothing durable in it. When the model still returned a summary,
+              that summary is the explanation for the empty list, so show it
+              rather than dropping it and leaving only the bare "none" line. */}
+          <Show when={query.isSuccess && query.data?.summary}>
+            <p class="mb-2 text-sm text-foreground">
+              {query.isSuccess ? query.data?.summary : ""}
+            </p>
+          </Show>
           <p class="text-sm text-muted-foreground">
             No durable subjects were found in this file.
           </p>
