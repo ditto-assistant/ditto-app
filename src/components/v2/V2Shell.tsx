@@ -32,7 +32,12 @@ import { useUser } from "@/hooks/useUser"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
-import { V2_DOCK_DESTINATIONS, V2_SEARCH_DESTINATION } from "@/lib/v2Shell"
+import {
+  shouldShowV2MasterSidebar,
+  V2_DOCK_DESTINATIONS,
+  V2_PRIMARY_DESTINATIONS,
+  V2_SEARCH_DESTINATION,
+} from "@/lib/v2Shell"
 import "./v2.css"
 
 interface V2ShellProps {
@@ -42,6 +47,12 @@ interface V2ShellProps {
 export default function V2Shell(props: V2ShellProps) {
   const isDesktop = useMediaQuery("(min-width: 960px)")
   const [sidebarOpen, setSidebarOpen] = createSignal(isDesktop())
+  const usesMasterSidebar = createMemo(() =>
+    shouldShowV2MasterSidebar(mainSurface())
+  )
+  const showMasterSidebar = createMemo(
+    () => isDesktop() && sidebarOpen() && usesMasterSidebar()
+  )
 
   onMount(() => {
     const modalRoot = document.getElementById("modal-root")
@@ -69,7 +80,7 @@ export default function V2Shell(props: V2ShellProps) {
       <div
         class="v2-product-shell"
         classList={{
-          "is-desktop-sidebar-collapsed": isDesktop() && !sidebarOpen(),
+          "has-desktop-global-rail": isDesktop() && !showMasterSidebar(),
         }}
         data-app-shell="v2"
       >
@@ -77,7 +88,17 @@ export default function V2Shell(props: V2ShellProps) {
           Skip to main content
         </a>
 
-        <Show when={isDesktop() && sidebarOpen()}>
+        <Show
+          when={showMasterSidebar()}
+          fallback={
+            <Show when={isDesktop()}>
+              <V2GlobalRail
+                canExpand={usesMasterSidebar()}
+                onExpand={() => setSidebarOpen(true)}
+              />
+            </Show>
+          }
+        >
           <aside class="v2-desktop-sidebar" aria-label="Ditto navigation">
             <V2Sidebar
               persistent
@@ -88,14 +109,6 @@ export default function V2Shell(props: V2ShellProps) {
         </Show>
 
         <div class="v2-shell-stage">
-          <Show when={isDesktop() && !sidebarOpen()}>
-            <div class="v2-collapsed-sidebar-trigger">
-              <ProfileButton
-                onClick={() => setSidebarOpen(true)}
-                label="Expand sidebar"
-              />
-            </div>
-          </Show>
           <Show
             when={
               !isDesktop() &&
@@ -125,6 +138,57 @@ export default function V2Shell(props: V2ShellProps) {
         </Show>
       </div>
     </V2ShellNavigationContext.Provider>
+  )
+}
+
+/**
+ * The compact desktop rail. It stands in for the master sidebar on surfaces
+ * that already carry their own directory in the main pane, so navigation stays
+ * reachable without a second list competing with the one on screen.
+ */
+function V2GlobalRail(props: { canExpand: boolean; onExpand: () => void }) {
+  const surfaces = useSurfaceCoordinator()
+
+  return (
+    <aside class="v2-desktop-global-rail" aria-label="Ditto navigation">
+      <div class="v2-global-rail-content">
+        <header class="v2-global-rail-header">
+          <ProfileButton
+            onClick={() => surfaces.openSettings("general")}
+            label="Open Account settings"
+          />
+          <V2SettingsButton />
+        </header>
+
+        <div class="v2-global-rail-workspace">
+          <Suspense
+            fallback={<div class="v2-workspace-skeleton" aria-hidden="true" />}
+          >
+            <V2WorkspaceStrip compact />
+          </Suspense>
+        </div>
+
+        <nav class="v2-global-rail-navigation" aria-label="Primary navigation">
+          <For each={V2_PRIMARY_DESTINATIONS}>
+            {(destination) => (
+              <V2DestinationButton destination={destination.id} compact />
+            )}
+          </For>
+        </nav>
+
+        {/* Only offered where a master sidebar exists to expand into. */}
+        <Show when={props.canExpand}>
+          <button
+            type="button"
+            class="v2-global-rail-expand"
+            onClick={props.onExpand}
+            aria-label="Expand sidebar"
+          >
+            <V2Icon name="forward" />
+          </button>
+        </Show>
+      </div>
+    </aside>
   )
 }
 
@@ -211,17 +275,19 @@ function V2Sidebar(props: {
           label="Open Account settings"
           expanded
         />
-        <V2SettingsButton onNavigate={props.onNavigate} />
-        <button
-          type="button"
-          class="v2-sidebar-close"
-          onClick={() =>
-            props.persistent ? props.onCollapse?.() : props.onNavigate()
-          }
-          aria-label={props.persistent ? "Collapse sidebar" : "Close sidebar"}
-        >
-          <V2Icon name="back" />
-        </button>
+        <div class="v2-sidebar-header-actions">
+          <V2SettingsButton onNavigate={props.onNavigate} />
+          <button
+            type="button"
+            class="v2-sidebar-close"
+            onClick={() =>
+              props.persistent ? props.onCollapse?.() : props.onNavigate()
+            }
+            aria-label={props.persistent ? "Collapse sidebar" : "Close sidebar"}
+          >
+            <V2Icon name="back" />
+          </button>
+        </div>
       </header>
 
       <div class="v2-sidebar-body">
@@ -267,7 +333,9 @@ function V2Sidebar(props: {
       </div>
 
       <div class="v2-sidebar-command-area">
-        <V2SidebarBalance />
+        <div class="v2-sidebar-utility-row">
+          <V2SidebarBalance />
+        </div>
         {/* Create belongs to the sidebar's command area in both layouts. It
             used to be gated on `persistent`, so the mobile drawer — the same
             component, same command area — silently lost it, and New agent had
@@ -315,9 +383,6 @@ function V2SidebarBalance() {
     >
       <span>Balance</span>
       <strong>{balance()}</strong>
-      <span class="v2-sidebar-balance-info" aria-hidden="true">
-        i
-      </span>
     </button>
   )
 }

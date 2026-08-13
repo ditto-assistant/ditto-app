@@ -145,7 +145,7 @@ describe("V2Shell desktop sidebar", () => {
     vi.clearAllMocks()
   })
 
-  it("uses the mobile workspace selector and removes its controls when collapsed", async () => {
+  it("collapses the master sidebar into the global rail", async () => {
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
 
     expect(
@@ -164,13 +164,44 @@ describe("V2Shell desktop sidebar", () => {
       screen.getByRole("button", { name: "Collapse sidebar" })
     )
 
+    // Collapsing swaps in the rail rather than emptying the column: workspace
+    // and settings stay reachable, and only the expanded identity is dropped.
+    expect(document.querySelector(".v2-desktop-sidebar")).toBeNull()
+    expect(document.querySelector(".v2-desktop-global-rail")).not.toBeNull()
     expect(
-      screen.queryByText("Life and Work workspace selector")
-    ).not.toBeInTheDocument()
-    expect(screen.queryByText("Settings control")).not.toBeInTheDocument()
+      screen.getByText("Life and Work workspace selector")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Settings control")).toBeInTheDocument()
+    expect(screen.queryByText("@alan")).not.toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Expand sidebar" })
     ).toBeInTheDocument()
+  })
+
+  it("uses the rail on surfaces that own their own directory", () => {
+    // Files carries its directory in the main pane, so a second list in a
+    // master sidebar would just compete with it.
+    mocks.mainSurface = "files"
+
+    render(() => <V2Shell chatFeed={<div>Files canvas</div>} />)
+
+    expect(document.querySelector(".v2-desktop-sidebar")).toBeNull()
+    expect(document.querySelector(".v2-desktop-global-rail")).not.toBeNull()
+    expect(document.querySelector(".v2-product-shell")).toHaveClass(
+      "has-desktop-global-rail"
+    )
+    // Nothing to expand into on this surface, so the affordance stays hidden.
+    expect(screen.queryByRole("button", { name: "Expand sidebar" })).toBeNull()
+  })
+
+  it("keeps the master sidebar on chat, friends, and settings", () => {
+    for (const surface of ["new-chat", "chat", "friends", "settings"]) {
+      mocks.mainSurface = surface
+      const view = render(() => <V2Shell chatFeed={<div>Canvas</div>} />)
+      expect(document.querySelector(".v2-desktop-sidebar")).not.toBeNull()
+      expect(document.querySelector(".v2-desktop-global-rail")).toBeNull()
+      view.unmount()
+    }
   })
 
   it("leaves mobile create actions with their owning surface", () => {

@@ -196,11 +196,8 @@
   transform: translateY(0);
 }
 
-.v2-desktop-sidebar {
-  display: none;
-}
-
-.v2-collapsed-sidebar-trigger {
+.v2-desktop-sidebar,
+.v2-desktop-global-rail {
   display: none;
 }
 
@@ -2355,17 +2352,6 @@ button.v2-search-result {
 .v2-profile-menu-trigger:focus-visible {
   outline: none;
   box-shadow: var(--v2-focus-ring);
-}
-
-.v2-sidebar-balance-info {
-  display: grid;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  border: 1px solid var(--v2-line);
-  border-radius: 50%;
-  color: var(--v2-muted);
-  font: 700 11px/1 var(--v2-font);
 }
 
 .v2-files-surface .v2-workspace-context {
@@ -5157,6 +5143,13 @@ button.v2-search-result {
   gap: 10px;
 }
 
+.v2-sidebar-header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
 .v2-sidebar-body {
   display: flex;
   min-height: 0;
@@ -5254,10 +5247,17 @@ button.v2-search-result {
   margin: 16px -14px -18px;
 }
 
+.v2-sidebar-utility-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 8px;
+}
+
 .v2-sidebar-balance {
   display: grid;
   min-height: 44px;
-  grid-template-columns: auto minmax(0, 1fr) 22px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 9px;
   margin-inline: 10px;
@@ -7598,18 +7598,200 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     padding: 0 var(--v2-command-inset) var(--v2-command-inset);
   }
 
-  .v2-product-shell.is-desktop-sidebar-collapsed {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
+  /* The rail replaces the sidebar column rather than collapsing it away, so
+     the stage never reflows to full width and back as you move between
+     master-detail and browser-style surfaces. */
+  .v2-product-shell.has-desktop-global-rail {
+    grid-template-columns: 82px minmax(0, 1fr);
   }
 
-  .v2-desktop-sidebar {
+  .v2-desktop-sidebar,
+  .v2-desktop-global-rail {
     display: block;
     min-height: 0;
     overflow: hidden;
     border: 1px solid var(--v2-line);
     border-radius: var(--v2-panel-radius);
     background: var(--v2-surface);
+  }
+
+  .v2-global-rail-content {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 10px 8px;
+  }
+
+  .v2-global-rail-header {
+    display: grid;
+    flex: none;
+    justify-items: center;
+    gap: 6px;
+  }
+
+  .v2-global-rail-header .v2-avatar-button,
+  .v2-global-rail-header .v2-settings-trigger,
+  .v2-global-rail-expand {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    place-items: center;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--v2-muted);
+    cursor: pointer;
+  }
+
+  .v2-global-rail-header .v2-avatar-button {
+    border-color: var(--v2-line);
+    color: var(--v2-ink);
+  }
+
+  .v2-global-rail-header .v2-avatar-initials {
+    font-size: 11px;
+  }
+
+  .v2-global-rail-header .v2-avatar-chevron {
+    display: none;
+  }
+
+  .v2-global-rail-header .v2-settings-trigger:hover,
+  .v2-global-rail-header .v2-settings-trigger:focus-visible,
+  .v2-global-rail-expand:hover,
+  .v2-global-rail-expand:focus-visible {
+    border-color: var(--v2-line);
+    background: var(--v2-raised);
+    color: var(--v2-ink);
+    outline: none;
+  }
+
+  .v2-global-rail-workspace {
+    min-height: 0;
+    flex: none;
+    padding-block: 2px;
+  }
+
+  .v2-global-rail-workspace .v2-workspace-context {
+    gap: 6px;
+  }
+
+  .v2-global-rail-workspace .v2-workspace-pill,
+  .v2-global-rail-workspace .v2-workspace-switcher {
+    display: grid;
+    width: 100%;
+    max-height: 132px;
+    grid-template-columns: 1fr;
+    gap: 2px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 3px;
+    border-radius: 15px;
+    background: transparent;
+    scroll-snap-type: none;
+  }
+
+  .v2-global-rail-workspace .v2-workspace-pill button,
+  .v2-global-rail-workspace .v2-workspace-choice {
+    width: 100%;
+    min-width: 0;
+    min-height: 32px;
+    justify-content: center;
+    border-radius: 11px;
+    padding: 0 4px;
+    font-size: 10px;
+  }
+
+  .v2-global-rail-workspace .v2-workspace-choice > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .v2-global-rail-workspace .v2-workspace-skeleton {
+    height: 52px;
+    border-radius: 15px;
+  }
+
+  /* The memory trigger keeps the 44px target but drops to icon-only, so the
+     rail stays one column wide. */
+  .v2-global-rail-workspace .v2-workspace-trigger {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+    gap: 0;
+    border: 1px solid var(--v2-line);
+    border-radius: var(--v2-radius-control);
+    padding: 0;
+    background: transparent;
+  }
+
+  .v2-global-rail-workspace
+    .v2-workspace-context.is-compact
+    :is(.v2-workspace-trigger-label, .v2-workspace-trigger-caret) {
+    display: none;
+  }
+
+  .v2-global-rail-navigation {
+    display: grid;
+    min-height: 0;
+    flex: 1;
+    align-content: end;
+    gap: 5px;
+  }
+
+  .v2-global-rail-navigation .v2-tab-button {
+    position: relative;
+    display: flex;
+    width: 100%;
+    min-height: 52px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    padding: 5px 2px;
+    background: transparent;
+    color: var(--v2-muted);
+    cursor: pointer;
+    font-size: 10px;
+    font-weight: 620;
+  }
+
+  .v2-global-rail-navigation .v2-tab-button::after {
+    display: none;
+  }
+
+  .v2-global-rail-navigation .v2-navigation-icon {
+    width: 19px;
+    height: 19px;
+  }
+
+  .v2-global-rail-navigation .v2-tab-button.is-selected {
+    border-color: var(--v2-line);
+    background: color-mix(in srgb, var(--v2-raised) 70%, transparent);
+    color: var(--v2-ink);
+  }
+
+  .v2-global-rail-navigation .v2-tab-button:hover,
+  .v2-global-rail-navigation .v2-tab-button:focus-visible {
+    background: var(--v2-raised);
+    color: var(--v2-ink);
+    outline: none;
+  }
+
+  .v2-global-rail-expand {
+    margin: 0 auto;
+    flex: none;
+  }
+
+  .v2-global-rail-expand .v2-icon {
+    width: 18px;
+    height: 18px;
   }
 
   .v2-sidebar-content {
@@ -7676,14 +7858,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     box-shadow: none;
   }
 
-  .v2-collapsed-sidebar-trigger {
-    position: absolute;
-    z-index: 38;
-    top: calc(6px + env(safe-area-inset-top));
-    left: var(--v2-message-inset);
-    display: block;
-  }
-
   .v2-tab-bar {
     display: none;
   }
@@ -7692,10 +7866,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   .v2-depth-header {
     min-height: 56px;
     padding: 6px 24px;
-  }
-
-  .v2-product-shell.is-desktop-sidebar-collapsed .v2-depth-header {
-    padding-left: calc(var(--v2-message-inset) + 72px);
   }
 
   .v2-depth-surface,
@@ -8428,12 +8598,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 }
 
-@media (min-width: 960px) and (max-width: 1040px) {
-  .v2-product-shell.is-desktop-sidebar-collapsed .v2-main-content {
-    padding-left: 64px;
-  }
-}
-
 @media (max-height: 640px) {
   .v2-home-surface {
     gap: 10px;
@@ -8513,11 +8677,6 @@ html:has(.v2-product-shell) .solid-grab-badge {
 
 .v2-settings-trigger:hover {
   color: var(--v2-ink);
-}
-
-.v2-collapsed-sidebar-trigger {
-  align-items: center;
-  gap: 8px;
 }
 
 .v2-shell-header > .v2-settings-trigger {
@@ -8647,6 +8806,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
 
 @media (min-width: 960px) {
   html:not(.dark) .v2-product-shell .v2-desktop-sidebar,
+  html:not(.dark) .v2-product-shell .v2-desktop-global-rail,
   html:not(.dark) .v2-product-shell .v2-shell-stage {
     box-shadow: 0 14px 36px oklch(18% 0.006 265 / 5%);
   }
@@ -9845,6 +10005,7 @@ html.dark
   /* Panels get their own hairline and material rather than reusing the glass
      tokens, so the sidebar and stage stay legible against the dark wash. */
   .v2-desktop-sidebar,
+  .v2-desktop-global-rail,
   .v2-shell-stage {
     border-color: var(--v2-panel-line);
     background: var(--v2-panel-surface);

@@ -292,7 +292,10 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.getByRole("heading", { name: "Files and folders" })
     ).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Create" })).toHaveLength(2)
+    // One Create, owned by the Files surface. Files gets the global rail
+    // rather than the master sidebar, so there is no sidebar command area
+    // offering a second one.
+    expect(screen.getAllByRole("button", { name: "Create" })).toHaveLength(1)
     expect(
       screen.getByRole("button", { name: "Open Images folder" })
     ).toBeInTheDocument()
