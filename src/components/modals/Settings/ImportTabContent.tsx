@@ -482,13 +482,13 @@ export default function ImportTabContent() {
         </div>
       </header>
 
-      <Card>
+      <Card class="min-w-0 max-w-full">
         <CardHeader>
           <CardTitle class="text-base">
             <T>Import your memory</T>
           </CardTitle>
         </CardHeader>
-        <CardContent class="space-y-4">
+        <CardContent class="min-w-0 max-w-full space-y-4">
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-xs text-muted-foreground" role="status">
               <T>Importing into</T>
@@ -510,17 +510,17 @@ export default function ImportTabContent() {
               </p>
             )}
           </Show>
-          <div class="grid gap-3 sm:grid-cols-[minmax(220px,260px)_1fr]">
-            <label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              <T>Source</T>
+          <div class="grid min-w-0 max-w-full gap-3 sm:grid-cols-[minmax(220px,260px)_1fr]">
+            <label class="flex min-w-0 max-w-full flex-col gap-1 text-xs font-medium text-muted-foreground">
+              Source
               <select
                 value={selectedVendor()}
                 onChange={(e) =>
                   setSelectedVendor(e.currentTarget.value as PassportVendorID)
                 }
                 disabled={uploading() || !!job() || !!importBlockedReason()}
-                aria-label={t(msg("Passport source vendor"))}
-                class="h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"
+                aria-label="Passport source vendor"
+                class="h-9 w-full min-w-0 max-w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"
               >
                 <Show
                   when={!vendorsResource.loading}
@@ -539,7 +539,7 @@ export default function ImportTabContent() {
                 </Show>
               </select>
             </label>
-            <div class="flex flex-col gap-2 text-xs text-muted-foreground">
+            <div class="flex min-w-0 max-w-full flex-col gap-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
               <p class="text-foreground">{currentVendorDetails().hint}</p>
               <p>{currentVendorDetails().instructions}</p>
             </div>

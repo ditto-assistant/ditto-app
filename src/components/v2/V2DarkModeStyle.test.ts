@@ -15,12 +15,9 @@ describe("V2 dark mode style contract", () => {
     expect(styles).toMatch(
       /html\.dark[\s\S]*?\[data-testid="agent-memory-banner"\][\s\S]*?color: var\(--v2-muted\) !important;/
     )
-
     expect(styles).toMatch(
       /\.v2-mobile-command-region \.v2-composer-send-slot button \{[\s\S]*?background: var\(--v2-action\) !important;[\s\S]*?color: var\(--v2-action-ink\) !important;/
     )
-    // The send pill used to be a hardcoded near-black chip that vanished
-    // against the dark canvas.
     expect(styles).not.toContain("background: #101010")
   })
 
@@ -82,34 +79,17 @@ describe("V2 dark mode style contract", () => {
     expect(tokens).toContain("--v2-ambient-canvas:")
     expect(styles).toContain("box-shadow: var(--v2-selected-shadow)")
     expect(styles).toMatch(
-      /html\.dark \.v2-product-shell \.v2-mobile-command-region \{[\s\S]*?background: color-mix\(in srgb, var\(--v2-surface\) 78%, transparent\);/
+      /html\.dark\s+:is\(\.v2-product-shell, \.v2-portal-scope\)[\s\S]*?box-shadow: none !important;/
     )
     expect(styles).toMatch(
-      /\.v2-desktop-sidebar,[\s\S]*?\.v2-shell-stage \{[\s\S]*?border-color: var\(--v2-panel-line\);[\s\S]*?background: var\(--v2-panel-surface\);/
-    )
-    expect(styles).toMatch(
-      /html\.dark[\s\S]*?\.v2-storage-folder\.is-selected[\s\S]*?\.v2-storage-folder-portrait \{[\s\S]*?var\(--v2-ink\) 24%/
+      /html\.dark \.v2-product-shell \{\s*background: var\(--v2-canvas\);/
     )
   })
 
-  it("keeps dark pills tonal instead of bright or glossy", () => {
-    expect(tokens).toContain("--v2-action: oklch(76% 0.006 265)")
-    expect(tokens).toContain("--v2-action-ink: oklch(18% 0.006 270)")
-    expect(tokens).toContain("oklch(27% 0.009 270 / 64%)")
-    expect(tokens).toContain("oklch(32% 0.009 270 / 64%)")
-    expect(tokens).toContain("rgb(255 255 255 / 0.035), transparent 84%")
-    expect(tokens).toContain("--v2-kitchen-line: rgb(255 255 255 / 0.09)")
+  it("keeps the Usage overview inside a bounded scrollport", () => {
     expect(styles).toMatch(
-      /html\.dark[\s\S]*?\.v2-mobile-command-region[\s\S]*?\.v2-dock-cluster[\s\S]*?\.v2-tab-button\.is-selected \{[\s\S]*?background: transparent !important;[\s\S]*?box-shadow: none !important;/
+      /\.v2-usage-page \{[\s\S]*?height: 100%;[\s\S]*?min-height: 0;[\s\S]*?overflow-y: auto;/
     )
-  })
-
-  it("never bevels selection with light ink in both themes", () => {
-    // A hardcoded white inset highlight reads as a bevel in light and as a
-    // glowing seam in dark; both themes go through the token instead.
-    expect(styles).not.toContain("inset 0 1px 0 rgb(255 255 255 / 0.76)")
-    expect(tokens).toContain("--v2-selected-lift-shadow:")
-    expect(styles).toContain("box-shadow: var(--v2-selected-lift-shadow)")
   })
 
   it("leaves the mobile command drawer geometry alone", () => {

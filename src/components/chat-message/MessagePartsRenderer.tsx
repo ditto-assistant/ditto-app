@@ -364,6 +364,8 @@ function getToolMeta(name: string): {
 interface MessagePartsRendererProps {
   parts: ContentV2[]
   keyPrefix: string
+  /** Backroom-controlled Gen UI capability. Omitted is intentionally off. */
+  genUIEnabled?: boolean
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
   /**
@@ -445,14 +447,10 @@ const isGenerativeToolResult = (part: ContentV2) => {
   return isGenerativeCardOutput(part.toolCallResponse?.output)
 }
 
-const isOnboardingSetupToolResult = (part: ContentV2) => {
+const isGenUIPart = (part: ContentV2): boolean => {
+  if (part.type === "tool_call") return part.toolCall?.name === "gen_ui"
   if (part.type !== "tool_result") return false
-  return (
-    !!getInteractiveToolResultRecord(part.toolCallResponse?.output) ||
-    !!parseBrowserToolResult(part.toolCallResponse?.output) ||
-    matchGenerativeCard(part.toolCallResponse?.output)?.kind ===
-    "onboarding_setup"
-  )
+  return matchGenerativeCard(part.toolCallResponse?.output)?.kind === "gen_ui"
 }
 
 const shouldHideAndroidExplicitContent = (parts: readonly ContentV2[]) =>
@@ -522,10 +520,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     }
 
     nonImageParts().forEach((part, index) => {
-      // Onboarding is already a full interaction deck inside its own immutable
-      // assistant row. Rendering it inside the generic "Worked" disclosure
-      // would create a second card shell and hide the primary controls.
-      if (isOnboardingSetupToolResult(part)) {
+      // A disabled experimental result must not leak raw generated JSON into
+      // the generic tool log when an old conversation is reopened.
+      if (!props.genUIEnabled && isGenUIPart(part)) return
+
+      // Generative cards are primary interaction objects. Rendering one inside
+      // the generic "Worked" disclosure creates a second shell, hides its
+      // controls, and makes the card feel like tool-log chrome instead of part
+      // of the conversation.
+      if (isGenerativeToolResult(part)) {
         flushActivity()
         items.push({ type: "part", part, index })
         return
@@ -1142,6 +1145,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
         const generativeCard = renderGenerativeCard(rawOutput, {
           toolCallId: part.toolCallResponse?.id,
+          placement: "chat",
+          attentionDeckEnabled: props.genUIEnabled === true,
         })
         if (generativeCard) return generativeCard
 

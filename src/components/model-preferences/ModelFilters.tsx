@@ -202,14 +202,14 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
       when={orientation() === "vertical"}
       fallback={
         // Single-row quick filters (Mobile)
-        <div class="px-3 py-2">
+        <div class="min-w-0 max-w-full px-3 py-2">
           <Collapsible
             open={filtersExpanded()}
             onOpenChange={setFiltersExpanded}
           >
             <div class="space-y-2">
               <div
-                class="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5"
+                class="flex min-w-0 max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5"
                 data-model-quick-filters="true"
                 aria-label={t(msg("Quick model filters"))}
                 style={{ "-webkit-overflow-scrolling": "touch" }}

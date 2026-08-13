@@ -150,7 +150,7 @@ const openActivity = () => {
 }
 
 describe("MessagePartsRenderer activity grouping", () => {
-  it("renders validated Ditto UI actions as an open activity card", () => {
+  it("renders validated Ditto UI actions as a compact Cards receipt", () => {
     const parts: ContentV2[] = [
       {
         type: "tool_call",
@@ -182,25 +182,109 @@ describe("MessagePartsRenderer activity grouping", () => {
       },
     ]
 
-    render(() => <MessagePartsRenderer parts={parts} keyPrefix="ui-action" />)
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="ui-action" genUIEnabled />
+    ))
 
     expect(screen.getByRole("button", { name: /Worked/i })).toHaveAttribute(
       "aria-expanded",
-      "true"
+      "false"
     )
     expect(
       screen
         .getByRole("button", { name: /Worked/i })
         .closest('[data-chat-card="activity"]')
     ).toBeInTheDocument()
-    expect(screen.getByTestId("ui-action-card")).toBeInTheDocument()
-    expect(screen.getByTestId("ui-action-card")).toHaveAttribute(
-      "data-chat-inline-card"
-    )
-    expect(screen.getByText("Review theme")).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Open Settings" })
+      screen.getByRole("button", { name: "Open card: Review theme" })
     ).toBeInTheDocument()
+    expect(screen.getByText("Open in Cards")).toBeInTheDocument()
+    expect(screen.queryByTestId("ui-action-card")).not.toBeInTheDocument()
+  })
+
+  it("renders explicitly queued gen_ui as a Cards receipt when the Backroom flag is on", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "call-gen-ui", name: "gen_ui", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-gen-ui",
+          output: JSON.stringify({
+            kind: "gen_ui",
+            version: "1",
+            uiId: "call-gen-ui",
+            placement: "attention",
+            presentation: "review",
+            state: "approval",
+            eyebrow: "BOARD CALL",
+            title: "Review the brief",
+            summary: "Two changes need approval.",
+            sections: [
+              {
+                type: "text",
+                title: "Summary",
+                body: "Review the changes before the call.",
+                items: [],
+              },
+            ],
+            actions: [
+              {
+                id: "approve",
+                label: "Approve",
+                kind: "respond",
+                response: "Approve the brief.",
+                style: "primary",
+              },
+            ],
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="gen-ui" genUIEnabled />
+    ))
+
+    expect(
+      screen.getByRole("button", { name: "Open card: Review the brief" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Open in Cards")).toBeInTheDocument()
+    expect(screen.queryByText('"kind":"gen_ui"')).not.toBeInTheDocument()
+  })
+
+  it("does not render malformed gen_ui output as a trusted card", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-malformed-gen-ui",
+          output: JSON.stringify({
+            kind: "gen_ui",
+            title: "Unvalidated interface",
+            html: "<script>alert('no')</script>",
+          }),
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="malformed-gen-ui"
+        genUIEnabled
+      />
+    ))
+
+    expect(
+      container.querySelector('[data-generative-card-kind="gen_ui"]')
+    ).toBeNull()
+    expect(screen.queryByText("Unvalidated interface")).not.toBeInTheDocument()
   })
 
   it("collapses recalled memories, reasoning, and actions into one activity row", () => {
@@ -299,6 +383,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       name: "automation",
       toolName: "create_automation",
       buttonName: /^apply$/i,
+      cardTitle: "Morning digest",
       proposal: {
         kind: "automation_proposal",
         status: "awaiting_confirmation",
@@ -325,6 +410,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       name: "recipe",
       toolName: "create_recipe",
       buttonName: /create workflow/i,
+      cardTitle: "Email summary",
       proposal: {
         kind: "recipe_proposal",
         status: "awaiting_confirmation",
@@ -349,6 +435,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       name: "recipe run",
       toolName: "apply_recipe",
       buttonName: /run now/i,
+      cardTitle: "Email summary",
       proposal: {
         kind: "recipe_run_proposal",
         status: "awaiting_confirmation",
@@ -361,6 +448,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       name: "feedback",
       toolName: "file_feedback_for_team",
       buttonName: /send to team/i,
+      cardTitle: "Missing proposal card",
       proposal: {
         kind: "feedback_proposal",
         status: "awaiting_confirmation",
@@ -378,7 +466,7 @@ describe("MessagePartsRenderer activity grouping", () => {
         },
       },
     },
-  ])("opens the activity group for a $name proposal", (testCase) => {
+  ])("moves a $name proposal out of generic activity chrome", (testCase) => {
     const toolCallId = `call-${testCase.name}`
     const parts: ContentV2[] = [
       {
@@ -404,19 +492,22 @@ describe("MessagePartsRenderer activity grouping", () => {
       <MessagePartsRenderer
         parts={parts}
         keyPrefix={`${testCase.name}-proposal`}
+        genUIEnabled
       />
     ))
 
     expect(screen.getByRole("button", { name: /Worked/i })).toHaveAttribute(
       "aria-expanded",
-      "true"
+      "false"
     )
-    const actionButtons = screen.getAllByRole("button", {
-      name: testCase.buttonName,
-    })
     expect(
-      actionButtons.some((button) => !button.hasAttribute("aria-expanded"))
-    ).toBe(true)
+      screen.getByRole("button", {
+        name: `Open card: ${testCase.cardTitle}`,
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: testCase.buttonName })
+    ).not.toBeInTheDocument()
   })
 
   it.each([
@@ -440,7 +531,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       output: (proposal: Record<string, unknown>) =>
         proposal as unknown as string,
     },
-  ])("renders an automation card from $name", (testCase) => {
+  ])("renders a compact automation receipt from $name", (testCase) => {
     const proposal = {
       kind: "automation_proposal",
       status: "awaiting_confirmation",
@@ -487,14 +578,17 @@ describe("MessagePartsRenderer activity grouping", () => {
       <MessagePartsRenderer
         parts={parts}
         keyPrefix={`automation-${testCase.name}`}
+        genUIEnabled
       />
     ))
 
     expect(screen.getByRole("button", { name: /Worked/i })).toHaveAttribute(
       "aria-expanded",
-      "true"
+      "false"
     )
-    expect(screen.getByRole("button", { name: /^apply$/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open card: Morning digest" })
+    ).toBeInTheDocument()
   })
 
   it("renders the backend automation proposal when optional controls use zero values", () => {
@@ -557,13 +651,73 @@ describe("MessagePartsRenderer activity grouping", () => {
       <MessagePartsRenderer
         parts={parts}
         keyPrefix="automation-backend-zero-values"
+        genUIEnabled
       />
     ))
 
-    expect(screen.getByRole("button", { name: /^apply$/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: "Open card: Hourly Market Prices Tracker",
+      })
+    ).toBeInTheDocument()
     expect(
       screen.queryByText(/"kind": "automation_proposal"/i)
     ).not.toBeInTheDocument()
+  })
+
+  it("keeps existing cards inline when the Gen UI Backroom flag is off", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-inline-ui-action",
+          output: JSON.stringify({
+            kind: "ui_action",
+            title: "Review theme",
+            description: "Open the interface preferences.",
+            action: { type: "open_setting", target: "preferences.theme" },
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="inline-ui-action" />
+    ))
+
+    expect(screen.getByTestId("ui-action-card")).toBeInTheDocument()
+    expect(screen.queryByText("Open in Cards")).not.toBeInTheDocument()
+  })
+
+  it("hides historical gen_ui tool activity when the flag is off", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "call-hidden-gen-ui", name: "gen_ui", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-hidden-gen-ui",
+          output: JSON.stringify({
+            kind: "gen_ui",
+            title: "Hidden generated interface",
+          }),
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="hidden-gen-ui" />
+    ))
+
+    expect(container).not.toHaveTextContent("Hidden generated interface")
+    expect(
+      container.querySelector('[data-generative-card-kind="gen_ui"]')
+    ).toBeNull()
   })
 
   it("keeps malformed proposal output in the collapsed generic result view", () => {

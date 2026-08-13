@@ -143,6 +143,7 @@ let mockModelDetailsData:
         | "chutes"
         | "engy"
         | "google-ai"
+      catalogLabel?: string
       modelFamilyDisplayName?: string
       modelFlavor?: string
       maxReasoningLevel?: number
@@ -1125,12 +1126,12 @@ vi.mock("lucide-solid", () => ({
 
 import { toast } from "sonner-solid"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
-import { ErrorPaymentRequired, ModerationBlockedError } from "@/types/errors"
-import SendMessage, {
-  documentContentTypeFor,
-  queuedPromptMetadata,
-  routeAttachmentFiles,
-} from "./SendMessage"
+import {
+  DittoBackendError,
+  ErrorPaymentRequired,
+  ModerationBlockedError,
+} from "@/types/errors"
+import SendMessage, { queuedPromptMetadata } from "./SendMessage"
 
 // ============================================================================
 // Test Utilities
@@ -2027,6 +2028,25 @@ describe("SendMessage", () => {
       const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
       expect(modelBtn).toBeInTheDocument()
       expect(modelBtn).toHaveTextContent("Claude Sonnet 4")
+    })
+
+    it("identifies the actual route when a provider catalog model is selected", () => {
+      mockModelDetailsData = {
+        displayName: "Gemini 3.1 Flash Lite",
+        provider: "google",
+        catalogProvider: "openrouter",
+        catalogLabel: "OpenRouter",
+        attachableImageCount: 1,
+        attachableFileCount: 1,
+        attachableAudioFiles: 1,
+      }
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText(
+        "Switch model: OpenRouter · Gemini 3.1 Flash Lite"
+      )
+      expect(modelBtn).toHaveTextContent("OpenRouter · Gemini 3.1 Flash Lite")
     })
 
     it("groups composer actions so send aligns to the right edge", () => {
@@ -3248,6 +3268,35 @@ describe("SendMessage", () => {
       expect(toast.error).not.toHaveBeenCalled()
     })
 
+    it("offers provider-key recovery when this environment cannot decrypt the saved key", async () => {
+      mockMessage[1]("hello")
+      mockModelDetailsData = {
+        displayName: "Gemini 2.5 Pro",
+        provider: "google-ai",
+        catalogProvider: "google-ai",
+      }
+      mockPrompt.mockRejectedValue(
+        new DittoBackendError({
+          status: 422,
+          message:
+            "saved provider key could not be decrypted — please re-enter it in Settings → Usage",
+        })
+      )
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(
+          screen.getByRole("dialog", {
+            name: "Reconnect Google AI Studio",
+          })
+        ).toBeInTheDocument()
+      })
+      expect(screen.getByTestId("message-textarea")).toHaveValue("hello")
+      expect(toast.error).not.toHaveBeenCalled()
+    })
+
     it("treats a missing OpenRouter billing user as a usage error", async () => {
       mockMessage[1]("hello")
       mockPrompt.mockRejectedValue(
@@ -3703,6 +3752,30 @@ describe("SendMessage", () => {
       expect(
         queuedPromptMetadata([{ type: "text", content: "company" }], kgID)
       ).toMatchObject({ kgID })
+    })
+
+    it("preserves an A2UI action in queued turn metadata", () => {
+      const a2uiAction = {
+        version: "v0.9" as const,
+        action: {
+          name: "respond" as const,
+          surfaceId: "call_123",
+          sourceComponentId: "action-0",
+          timestamp: "2026-08-09T18:30:00.000Z",
+          context: {
+            actionId: "approve",
+            response: "Approve the brief.",
+          },
+        },
+      }
+      expect(
+        queuedPromptMetadata(
+          [{ type: "text", content: "Approve the brief." }],
+          "",
+          false,
+          a2uiAction
+        )
+      ).toMatchObject({ a2uiAction })
     })
 
     it("does not enqueue when the thread changes during a same-workspace upload", async () => {

@@ -238,6 +238,24 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.queryByRole("button", { name: "Models" })).toBeNull()
   })
 
+  it("can render an overlay-owned tab without changing the main settings state", () => {
+    render(() => (
+      <SettingsSurfaceContent
+        activeTab={() => "memory"}
+        showDesktopSidebar={false}
+      />
+    ))
+
+    expect(screen.getByText("Memory settings content")).toBeInTheDocument()
+    expect(screen.getByRole("tabpanel")).toHaveAttribute(
+      "data-settings-tab",
+      "memory"
+    )
+    expect(screen.queryByText("Account settings content")).toBeNull()
+    expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
+    expect(mocks.settingsTab).toBe("general")
+  })
+
   it("renders the Archived tab content when the archived tab is active", () => {
     mocks.settingsTab = "archived"
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)

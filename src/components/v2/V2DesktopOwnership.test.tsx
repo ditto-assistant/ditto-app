@@ -127,9 +127,18 @@ vi.mock("@/hooks/useFriends", () => {
   }
 })
 
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeatures: () => ({
+    data: { features: {} },
+    isLoading: false,
+    isPending: false,
+  }),
+}))
+
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => "files",
   memoriesTab: () => "subjects",
+  settingsSurfaceTab: () => "general",
   requestAgentTasks: mocks.requestAgentTasks,
   requestFiles: mocks.requestFiles,
   requestMainAgent: mocks.requestMainAgent,
@@ -168,6 +177,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
+  workspaceLabel: () => "Personal",
   useWorkspaceDirectory: () => ({
     isPending: () => false,
     workspaces: () => [
@@ -193,6 +203,7 @@ vi.mock("./V2FilesDirectory", () => ({
     query: () => "",
     setQuery: vi.fn(),
     artifacts: () => mocks.fileArtifacts,
+    folderArtifacts: () => [],
     projects: () => [],
     categoryLabel: () => "Docs",
     categoryPending: () => false,
@@ -212,6 +223,7 @@ vi.mock("./V2FilesDirectory", () => ({
     selectCategory: vi.fn(),
     selectSourceFilter: vi.fn(),
     selectSort: vi.fn(),
+    recentAccessedAt: () => 0,
     openArtifact: mocks.openFileArtifact,
     openProject: vi.fn(),
     createDocument: vi.fn(),
@@ -292,7 +304,7 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.getByRole("heading", { name: "Files and folders" })
     ).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Create" })).toHaveLength(2)
+    expect(screen.getAllByRole("button", { name: "Create" })).toHaveLength(1)
     expect(
       screen.getByRole("button", { name: "Open Images folder" })
     ).toBeInTheDocument()
@@ -388,18 +400,11 @@ describe("V2 desktop content ownership", () => {
       name: "Account and workspace sidebar",
     })
     const drawerQueries = within(drawer)
-    expect(
-      drawerQueries.getByRole("button", { name: "Open Account settings" })
-    ).toBeInTheDocument()
     expect(drawerQueries.getByText("Workspace switcher")).toBeInTheDocument()
     expect(
-      drawerQueries.getByRole("region", { name: "Chats" })
+      drawerQueries.getByRole("region", { name: "Settings sections" })
     ).toBeInTheDocument()
-    expect(
-      drawerQueries.getByRole("button", {
-        name: "Open usage. Balance $2.50",
-      })
-    ).toBeInTheDocument()
+    expect(drawerQueries.queryByRole("region", { name: "Chats" })).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Profile" })).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Log out" })).toBeNull()
   })
