@@ -545,6 +545,11 @@ function V2MobileUtilitySidebar(props: { onClose: () => void }) {
             <V2WorkspaceStrip />
           </Suspense>
 
+          {/* This drawer replaced the one #2208 fixed, so Create needs its
+              entry point here too — otherwise New agent is unreachable on a
+              phone again, which is the exact regression #2208 closed. */}
+          <V2CreateControl />
+
           <div class="v2-mobile-utility-directory">
             <V2SettingsSidebarContext
               onSelectTab={openSettingsTab}
