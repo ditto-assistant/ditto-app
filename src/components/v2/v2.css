@@ -4077,6 +4077,66 @@ button.v2-search-result {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.v2-memory-files-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.v2-memory-files-stack > h3 {
+  min-height: 34px;
+  margin: 0;
+  border-bottom: 1px solid var(--v2-line);
+  padding: 12px 4px 6px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.v2-memory-files-stack > h3:not(:first-child) {
+  margin-top: 6px;
+}
+
+.v2-memory-files-back {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--v2-line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--v2-ink);
+}
+
+.v2-memory-files-back:hover,
+.v2-memory-files-back:focus-visible {
+  border-color: var(--v2-strong-line);
+  background: var(--v2-raised);
+}
+
+.v2-memory-files-back .v2-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.v2-memory-files-graph {
+  height: clamp(460px, 62vh, 720px);
+  min-height: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-memory-files-graph-loading {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: var(--v2-muted);
+  font-size: 13px;
+}
+
 .v2-memory-file-row {
   display: grid;
   min-width: 0;
@@ -7485,6 +7545,20 @@ button.v2-search-result {
 
 .v2-memory-directory.is-sidebar {
   height: auto;
+}
+
+.v2-memory-directory.is-file-tray {
+  height: auto;
+}
+
+.v2-memory-directory.is-file-tray .v2-memory-directory-controls,
+.v2-memory-directory.is-file-tray .v2-memory-directory-scroll {
+  padding: 0;
+}
+
+.v2-memory-directory.is-file-tray .v2-memory-directory-scroll {
+  flex: none;
+  overflow: visible;
 }
 
 .v2-memory-directory.is-sidebar .v2-memory-directory-controls,
@@ -12470,6 +12544,33 @@ html.dark
     background: var(--v2-kitchen-surface) !important;
     box-shadow: none !important;
   }
+}
+
+html.dark
+  .v2-product-shell
+  .composer-form-body
+  .v2-composer-send-slot:is(
+    [data-composer-mode="ready"],
+    [data-composer-mode="queue"]
+  )
+  button {
+  border: 0 !important;
+  background: var(--v2-action) !important;
+  color: var(--v2-action-ink) !important;
+  opacity: 1 !important;
+  box-shadow: none !important;
+}
+
+html.dark
+  .v2-product-shell
+  .composer-form-body
+  .v2-composer-send-slot[data-composer-mode="idle"]
+  button {
+  border: 0 !important;
+  background: var(--v2-action) !important;
+  color: var(--v2-action-ink) !important;
+  opacity: 0.58 !important;
+  box-shadow: none !important;
 }
 
 html.dark

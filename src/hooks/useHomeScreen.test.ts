@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
+  filesMemoryView,
   mainSurface,
   normalizeSettingsSurfaceTab,
   requestedFilesWorkspaceId,
@@ -12,6 +13,7 @@ import {
   requestSubjectView,
   returnFromFiles,
   returnFromSettings,
+  setFilesMemoryView,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 
@@ -159,5 +161,17 @@ describe("useHomeScreen files navigation", () => {
     returnFromFiles()
     requestFiles()
     expect(requestedFilesWorkspaceId()).toBeUndefined()
+  })
+
+  it("keeps an open graph through a Files remount and resets it on re-entry", () => {
+    requestFiles()
+    setFilesMemoryView("graph")
+
+    requestFiles()
+    expect(filesMemoryView()).toBe("graph")
+
+    requestFriends()
+    requestFiles()
+    expect(filesMemoryView()).toBe("closed")
   })
 })

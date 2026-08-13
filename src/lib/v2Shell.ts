@@ -64,7 +64,6 @@ export function shouldShowV2MasterSidebar(surface: MainSurface): boolean {
     case "files":
     case "memories":
     case "search":
-    case "agent-tasks":
       return false
   }
 }

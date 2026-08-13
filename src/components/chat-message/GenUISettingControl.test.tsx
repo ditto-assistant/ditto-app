@@ -8,11 +8,25 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ isPending: false, isLoading: false, data: undefined }),
   useUserPreferences: () => ({ mutate: mocks.mutate }),
 }))
 
 vi.mock("@/components/appearance-provider", () => ({
-  useAppearance: () => ({ setAppearance: mocks.setAppearance }),
+  useAppearance: () => ({
+    // `liveCurrent` in GenUISettingControl reads this for appearance-backed
+    // keys — kept in step with each test's `control.current` so the initial
+    // selection (and the Apply button's disabled state) matches the fixture.
+    appearance: () => ({
+      theme: "system",
+      fontFamily: "system",
+      fontSize: "medium",
+      textSpacing: "normal",
+      density: "comfortable",
+      radius: "default",
+    }),
+    setAppearance: mocks.setAppearance,
+  }),
 }))
 
 vi.mock("@/hooks/useVoices", () => ({

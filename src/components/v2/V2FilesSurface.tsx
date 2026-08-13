@@ -3,6 +3,7 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
   Match,
   on,
   onCleanup,
@@ -17,6 +18,8 @@ import type {
 import type { ShareVisibility } from "@/api/artifactShares"
 import { friendDisplayName, friendshipCounterpart } from "@/api/friends"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
+import { V2SubjectDirectory } from "@/components/SubjectSurface"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import {
   V2FileFilterMenu,
@@ -24,6 +27,7 @@ import {
 } from "@/components/v2/V2FileDirectoryControls"
 import V2FileDirectoryList from "@/components/v2/V2FileDirectoryList"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
+import V2MemoryGraphFiles from "@/components/v2/V2MemoryGraphFiles"
 import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import {
@@ -37,8 +41,8 @@ import {
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
 import { useFriends } from "@/hooks/useFriends"
+import { filesMemoryView, setFilesMemoryView } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   useWorkspaceDirectory,
   workspaceLabel,
@@ -59,11 +63,24 @@ import {
   type V2FileCategory,
 } from "@/components/v2/v2FilesState"
 
+const MemoryMapView = lazy(() => import("@/components/memories/MemoryMapView"))
+
 export default function V2FilesSurface() {
   const isDesktop = useMediaQuery("(min-width: 960px)")
   const directory = useV2FilesDirectory()
-  const surfaces = useSurfaceCoordinator()
   const workspaces = useWorkspaceDirectory()
+  const memoriesSelected = () => filesMemoryView() !== "closed"
+  const memoryGraphOpen = () => filesMemoryView() === "graph"
+
+  const selectFileCategory = (category: V2FileCategory): void => {
+    setFilesMemoryView("closed")
+    directory.selectCategory(category)
+  }
+
+  const selectMemories = (): void => {
+    directory.showList()
+    setFilesMemoryView("list")
+  }
 
   return (
     <section
@@ -84,13 +101,17 @@ export default function V2FilesSurface() {
                     : directory.artifacts().length
                 }
                 pending={directory.categoryPending()}
+                memoriesSelected={memoriesSelected()}
+                memoryGraphOpen={memoryGraphOpen()}
                 memoriesPending={workspaces.isPending()}
                 memoryGraphCount={workspaces.workspaces().length}
                 storageStatus={directory.storageDetail()}
                 onCreate={directory.showCreate}
                 onUpload={directory.openUploadPicker}
-                onSelectCategory={directory.selectCategory}
-                onOpenMemories={() => surfaces.openMemories("subjects")}
+                onSelectCategory={selectFileCategory}
+                onOpenMemories={selectMemories}
+                onOpenMemoryGraph={() => setFilesMemoryView("graph")}
+                onCloseMemoryGraph={() => setFilesMemoryView("list")}
                 folderArtifacts={directory.folderArtifacts()}
                 recentAccessedAt={directory.recentAccessedAt}
                 memoryPreviewLabel={
@@ -130,6 +151,7 @@ export default function V2FilesSurface() {
                     : directory.artifacts().length
                 }
                 pending={directory.categoryPending()}
+                memoriesSelected={memoriesSelected()}
                 memoriesPending={workspaces.isPending()}
                 memoryGraphCount={workspaces.workspaces().length}
                 folderArtifacts={directory.folderArtifacts()}
@@ -139,11 +161,16 @@ export default function V2FilesSurface() {
                     ? workspaceLabel(workspaces.workspaces()[0])
                     : ""
                 }
-                onSelect={directory.selectCategory}
-                onOpenMemories={() => surfaces.openMemories("subjects")}
+                onSelect={selectFileCategory}
+                onOpenMemories={selectMemories}
               />
 
-              <V2SelectedFilesTray />
+              <V2SelectedFilesTray
+                memoriesSelected={memoriesSelected()}
+                memoryGraphOpen={memoryGraphOpen()}
+                onOpenMemoryGraph={() => setFilesMemoryView("graph")}
+                onCloseMemoryGraph={() => setFilesMemoryView("list")}
+              />
             </div>
           </Show>
         </Match>
@@ -169,8 +196,20 @@ export default function V2FilesSurface() {
   )
 }
 
-function V2SelectedFilesTray() {
+function V2SelectedFilesTray(props: {
+  memoriesSelected: boolean
+  memoryGraphOpen: boolean
+  onOpenMemoryGraph: () => void
+  onCloseMemoryGraph: () => void
+}) {
   const directory = useV2FilesDirectory()
+  const workspaces = useWorkspaceDirectory()
+  const activeGraphTitle = (): string => {
+    const graph = workspaces.activeWorkspace()
+    if (!graph) return "Knowledge graph"
+    if (graph.isMain) return "Your Graph"
+    return workspaceLabel(graph)
+  }
 
   return (
     <section
@@ -179,32 +218,90 @@ function V2SelectedFilesTray() {
     >
       <header class="v2-storage-file-heading">
         <div>
-          <h2 id="v2-storage-file-heading">{directory.categoryLabel()}</h2>
-          <small>
-            {directory.categoryPending()
-              ? "Loading"
-              : `${
-                  directory.category() === "projects"
-                    ? directory.projects().length
-                    : directory.artifacts().length
-                } ${
-                  directory.category() === "projects" &&
-                  directory.projects().length === 1
-                    ? "project"
-                    : directory.category() === "projects"
-                      ? "projects"
-                      : directory.artifacts().length === 1
-                        ? "file"
-                        : "files"
-                }`}
-          </small>
+          <Show when={props.memoriesSelected && props.memoryGraphOpen}>
+            <button
+              type="button"
+              class="v2-memory-files-back"
+              onClick={props.onCloseMemoryGraph}
+              aria-label="Back to memories list"
+              title="Back to memories list"
+            >
+              <V2Icon name="back" />
+            </button>
+          </Show>
+          <h2 id="v2-storage-file-heading">
+            {props.memoriesSelected
+              ? props.memoryGraphOpen
+                ? activeGraphTitle()
+                : "Memories"
+              : directory.categoryLabel()}
+          </h2>
+          <Show when={!props.memoriesSelected}>
+            <small>
+              {directory.categoryPending()
+                ? "Loading"
+                : `${
+                    directory.category() === "projects"
+                      ? directory.projects().length
+                      : directory.artifacts().length
+                  } ${
+                    directory.category() === "projects" &&
+                    directory.projects().length === 1
+                      ? "project"
+                      : directory.category() === "projects"
+                        ? "projects"
+                        : directory.artifacts().length === 1
+                          ? "file"
+                          : "files"
+                  }`}
+            </small>
+          </Show>
         </div>
-        <div class="v2-storage-file-heading-actions">
-          <V2FileFilterMenu />
-          <span>{directory.sourceFilterLabel() || "All files"}</span>
-        </div>
+        <Show when={!props.memoriesSelected}>
+          <div class="v2-storage-file-heading-actions">
+            <V2FileFilterMenu />
+            <span>{directory.sourceFilterLabel() || "All files"}</span>
+          </div>
+        </Show>
       </header>
-      <V2FileDirectoryList variant="main" />
+      <Show
+        when={props.memoriesSelected}
+        fallback={<V2FileDirectoryList variant="main" />}
+      >
+        <Show
+          when={props.memoryGraphOpen}
+          fallback={
+            <div
+              class="v2-memory-files-stack"
+              role="region"
+              aria-label="Knowledge graphs and subjects"
+            >
+              <h3>Knowledge graphs</h3>
+              <V2MemoryGraphFiles onOpenGraph={props.onOpenMemoryGraph} />
+              <h3>Subjects</h3>
+              <V2SubjectDirectory fileTray />
+            </div>
+          }
+        >
+          <div
+            class="v2-memory-files-graph"
+            role="region"
+            aria-label={`${activeGraphTitle()} knowledge graph`}
+          >
+            <Suspense
+              fallback={
+                <div class="v2-memory-files-graph-loading" role="status">
+                  Loading knowledge graph…
+                </div>
+              }
+            >
+              <SidebarErrorBoundary context="files_memory_map">
+                <MemoryMapView v2 />
+              </SidebarErrorBoundary>
+            </Suspense>
+          </div>
+        </Show>
+      </Show>
     </section>
   )
 }
@@ -214,6 +311,8 @@ function V2FilesDesktopLanding(props: {
   category: string
   itemCount: number
   pending: boolean
+  memoriesSelected: boolean
+  memoryGraphOpen: boolean
   memoriesPending: boolean
   memoryGraphCount: number
   storageStatus: string
@@ -221,6 +320,8 @@ function V2FilesDesktopLanding(props: {
   onUpload: () => void
   onSelectCategory: (category: V2FileCategory) => void
   onOpenMemories: () => void
+  onOpenMemoryGraph: () => void
+  onCloseMemoryGraph: () => void
   folderArtifacts: AgentArtifact[]
   recentAccessedAt: (artifact: AgentArtifact) => number
   memoryPreviewLabel: string
@@ -252,6 +353,7 @@ function V2FilesDesktopLanding(props: {
         activeCategory={props.activeCategory}
         itemCount={props.itemCount}
         pending={props.pending}
+        memoriesSelected={props.memoriesSelected}
         memoriesPending={props.memoriesPending}
         memoryGraphCount={props.memoryGraphCount}
         folderArtifacts={props.folderArtifacts}
@@ -261,31 +363,44 @@ function V2FilesDesktopLanding(props: {
         onOpenMemories={props.onOpenMemories}
       />
 
-      <V2SelectedFilesTray />
+      <V2SelectedFilesTray
+        memoriesSelected={props.memoriesSelected}
+        memoryGraphOpen={props.memoryGraphOpen}
+        onOpenMemoryGraph={props.onOpenMemoryGraph}
+        onCloseMemoryGraph={props.onCloseMemoryGraph}
+      />
 
       <footer class="v2-storage-overview-status">
         <div class="v2-storage-overview-selection">
           <span aria-hidden="true">
             <V2Icon
               name={
-                props.activeCategory === "projects"
-                  ? "folder"
-                  : props.activeCategory === "recents"
-                    ? "clock"
-                    : props.activeCategory === "images"
-                      ? "image"
-                      : props.activeCategory === "audio"
-                        ? "mic"
-                        : "doc"
+                props.memoriesSelected
+                  ? "graph"
+                  : props.activeCategory === "projects"
+                    ? "folder"
+                    : props.activeCategory === "recents"
+                      ? "clock"
+                      : props.activeCategory === "images"
+                        ? "image"
+                        : props.activeCategory === "audio"
+                          ? "mic"
+                          : "doc"
               }
             />
           </span>
           <span>
-            <strong>{props.category}</strong>
+            <strong>
+              {props.memoriesSelected ? "Memories" : props.category}
+            </strong>
             <small>
-              {props.pending
-                ? "Loading files"
-                : `${props.itemCount} ${props.itemCount === 1 ? "item" : "items"}`}
+              {props.memoriesSelected
+                ? `${props.memoryGraphCount} ${
+                    props.memoryGraphCount === 1 ? "graph" : "graphs"
+                  }`
+                : props.pending
+                  ? "Loading files"
+                  : `${props.itemCount} ${props.itemCount === 1 ? "item" : "items"}`}
             </small>
           </span>
         </div>
@@ -466,6 +581,7 @@ function V2StorageFolders(props: {
   activeCategory: V2FileCategory
   itemCount: number
   pending: boolean
+  memoriesSelected: boolean
   memoriesPending: boolean
   memoryGraphCount: number
   folderArtifacts: AgentArtifact[]
@@ -758,7 +874,9 @@ function V2StorageFolders(props: {
     folder: (typeof V2_STORAGE_FOLDERS)[number]
   ): string => {
     const active =
-      folder.id !== "memories" && props.activeCategory === folder.id
+      folder.id === "memories"
+        ? props.memoriesSelected
+        : !props.memoriesSelected && props.activeCategory === folder.id
     return folder.id === "memories"
       ? props.memoriesPending
         ? "Loading graphs"
@@ -778,7 +896,9 @@ function V2StorageFolders(props: {
     mobile = false
   ) => {
     const active = () =>
-      folder.id !== "memories" && props.activeCategory === folder.id
+      folder.id === "memories"
+        ? props.memoriesSelected
+        : !props.memoriesSelected && props.activeCategory === folder.id
     const thumbnail = () =>
       selectV2FolderThumbnail(
         folder.id,

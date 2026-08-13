@@ -207,10 +207,13 @@ export const SubjectBrowser: Component<{
 // Subject List — shared between desktop sidebar and mobile view
 // ---------------------------------------------------------------------------
 
-export const V2SubjectDirectory: Component = () => <SubjectList sidebar v2 />
+export const V2SubjectDirectory: Component<{ fileTray?: boolean }> = (
+  props
+) => <SubjectList fileTray={props.fileTray} sidebar={!props.fileTray} v2 />
 
 const SubjectList: Component<{
   chrome?: JSX.Element
+  fileTray?: boolean
   sidebar?: boolean
   v2?: boolean
 }> = (props) => {
@@ -271,6 +274,7 @@ const SubjectList: Component<{
       class={cn(
         "flex h-full flex-col",
         props.v2 && "v2-memory-directory",
+        props.fileTray && "is-file-tray",
         props.sidebar && "is-sidebar"
       )}
     >

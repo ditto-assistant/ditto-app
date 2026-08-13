@@ -17,9 +17,15 @@ const mocks = vi.hoisted(() => ({
   requestSearch: vi.fn(),
   requestSettings: vi.fn(),
   requestThreadView: vi.fn(),
+  openMemories: vi.fn(),
+  selectWorkspace: vi.fn(),
   setActiveThreadId: vi.fn(),
   setFilesSurfaceSelection: vi.fn(),
   openFileArtifact: vi.fn(),
+  filesMemoryView: undefined as unknown as () => "closed" | "list" | "graph",
+  setFilesMemoryView: undefined as unknown as (
+    view: "closed" | "list" | "graph"
+  ) => void,
   fileArtifacts: [] as Array<Record<string, unknown>>,
   searchArtifacts: [] as Array<Record<string, unknown>>,
   searchQuery: "",
@@ -135,19 +141,29 @@ vi.mock("@/hooks/useFeatures", () => ({
   }),
 }))
 
-vi.mock("@/hooks/useHomeScreen", () => ({
-  mainSurface: () => "files",
-  memoriesTab: () => "subjects",
-  settingsSurfaceTab: () => "general",
-  requestAgentTasks: mocks.requestAgentTasks,
-  requestFiles: mocks.requestFiles,
-  requestMainAgent: mocks.requestMainAgent,
-  requestNewChat: mocks.requestNewChat,
-  requestSearch: mocks.requestSearch,
-  requestSettings: mocks.requestSettings,
-  requestThreadView: mocks.requestThreadView,
-  setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
-}))
+vi.mock("@/hooks/useHomeScreen", async () => {
+  const { createSignal } = await import("solid-js")
+  const [filesMemoryView, setFilesMemoryView] = createSignal<
+    "closed" | "list" | "graph"
+  >("closed")
+  mocks.filesMemoryView = filesMemoryView
+  mocks.setFilesMemoryView = setFilesMemoryView
+  return {
+    filesMemoryView,
+    mainSurface: () => "files",
+    memoriesTab: () => "subjects",
+    settingsSurfaceTab: () => "general",
+    requestAgentTasks: mocks.requestAgentTasks,
+    requestFiles: mocks.requestFiles,
+    requestMainAgent: mocks.requestMainAgent,
+    requestNewChat: mocks.requestNewChat,
+    requestSearch: mocks.requestSearch,
+    requestSettings: mocks.requestSettings,
+    requestThreadView: mocks.requestThreadView,
+    setFilesMemoryView,
+    setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
+  }
+})
 
 // V2Shell registers the global shortcuts TopBar used to own, so it reaches for
 // the modal store. In the app it always sits under ModalProvider (FullApp);
@@ -182,7 +198,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openFriend: vi.fn(),
     openFriends: vi.fn(),
     openMainAgent: mocks.requestMainAgent,
-    openMemories: vi.fn(),
+    openMemories: mocks.openMemories,
     openNewChat: mocks.requestNewChat,
     openSearch: mocks.requestSearch,
     openSettings: mocks.requestSettings,
@@ -193,7 +209,19 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   workspaceLabel: () => "Personal",
   useWorkspaceDirectory: () => ({
+    activeWorkspace: () => ({
+      alias: "main",
+      kgID: "",
+      isMain: true,
+      appID: "",
+      canRead: true,
+      canWrite: true,
+      name: "",
+      owned: false,
+    }),
+    error: () => null,
     isPending: () => false,
+    selectWorkspace: mocks.selectWorkspace,
     workspaces: () => [
       {
         alias: "main",
@@ -207,6 +235,18 @@ vi.mock("@/hooks/useWorkspaceDirectory", () => ({
       },
     ],
   }),
+}))
+
+vi.mock("@/components/SubjectSurface", () => ({
+  V2SubjectDirectory: () => (
+    <div aria-label="Subjects">
+      <button type="button">Launch planning</button>
+    </div>
+  ),
+}))
+
+vi.mock("@/components/memories/MemoryMapView", () => ({
+  default: () => <div role="application" aria-label="Knowledge graph viewer" />,
 }))
 
 vi.mock("./V2FilesDirectory", () => ({
@@ -277,6 +317,7 @@ describe("V2 desktop content ownership", () => {
     vi.useRealTimers()
     mocks.searchQuery = ""
     mocks.searchFilter = "all"
+    mocks.setFilesMemoryView("closed")
     mocks.fileArtifacts = []
     mocks.searchArtifacts = []
     mocks.isDesktop.mockReturnValue(true)
@@ -353,6 +394,60 @@ describe("V2 desktop content ownership", () => {
     // DittoStorage is BYOK; an unconfigured provider says nothing at all now,
     // so the connection row is absent rather than reading "Not connected".
     expect(within(main).queryByText("DittoStorage")).not.toBeInTheDocument()
+  })
+
+  it("renders graphs above subjects in the Files tray", async () => {
+    const view = render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
+
+    const folders = screen
+      .getByRole("heading", { name: "Folders" })
+      .closest("section")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Memories folder" })
+    )
+
+    expect(
+      screen.getByRole("heading", { name: "Files and folders" })
+    ).toBeInTheDocument()
+    expect(folders).toBeInTheDocument()
+    expect(
+      screen.getByRole("region", { name: "Knowledge graphs and subjects" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Your Graph" })
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Subjects")).toHaveTextContent(
+      "Launch planning"
+    )
+    expect(mocks.openMemories).not.toHaveBeenCalled()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Your Graph" })
+    )
+    expect(mocks.selectWorkspace).toHaveBeenCalled()
+    expect(mocks.openMemories).not.toHaveBeenCalled()
+    expect(
+      await screen.findByRole("application", {
+        name: "Knowledge graph viewer",
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Files and folders" })
+    ).toBeInTheDocument()
+    expect(folders).toBeInTheDocument()
+
+    view.unmount()
+    render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
+
+    expect(
+      await screen.findByRole("application", {
+        name: "Knowledge graph viewer",
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Files and folders" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Folders" })).toBeInTheDocument()
   })
 
   it("restores the real workspace selector on the mobile Files surface", async () => {

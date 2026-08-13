@@ -18,7 +18,6 @@ import {
   FeedbackApprovalCard,
   FeedbackApprovalProposalSchema,
 } from "./FeedbackApprovalCard"
-import GenUIA2UICard, { GenUICardSchema } from "./GenUIA2UICard"
 import { JobApprovalCard, JobApprovalProposalSchema } from "./JobApprovalCard"
 import {
   RecipeApprovalCard,
@@ -92,24 +91,23 @@ function defineCardAdapter<T>(
  * only transport normalization, kind selection, and stable render context.
  */
 const CARD_ADAPTERS = [
-  // backend#2125's general-purpose generative card. Rendered through the A2UI
-  // catalog so a validated card becomes real product UI (tables, checklists,
-  // progress, choices) instead of a text blob.
-  defineCardAdapter("gen_ui", GenUICardSchema, (card, context) => (
-    <GenUIA2UICard card={card} idempotencyKey={context.toolCallId} />
-  )),
-  defineCardAdapter("onboarding_setup", V2OnboardingSetupSchema, (setup) => (
-    <V2OnboardingDeck setup={setup} />
-  )),
-  defineCardAdapter("ui_action", UIActionSchema, (action) => (
-    <UIActionCard action={action} />
-  )),
+  // backend#2125's general-purpose generative card. `GenUICard` is the single
+  // renderer for it in the transcript (a bespoke, hand-styled component, not
+  // the A2UI catalog). A client-side card-generation layer (see
+  // a2ui/providers/*) also builds this same GenUICardValue shape from local
+  // app state and renders it through this exact adapter.
   defineCardAdapter("gen_ui", GenUICardTransportSchema, (value, context) => (
     <GenUICard
       value={value}
       showHeader={context.placement !== "deck"}
       onSubmitted={context.onResponseSubmitted}
     />
+  )),
+  defineCardAdapter("onboarding_setup", V2OnboardingSetupSchema, (setup) => (
+    <V2OnboardingDeck setup={setup} />
+  )),
+  defineCardAdapter("ui_action", UIActionSchema, (action) => (
+    <UIActionCard action={action} />
   )),
   defineCardAdapter("settings_proposal", SettingsProposalSchema, (proposal) => (
     <SettingsProposalCard proposal={proposal} />
