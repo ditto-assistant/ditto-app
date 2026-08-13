@@ -53,7 +53,6 @@ describe("GenerativeCardRuntime", () => {
       "gen_ui",
       "onboarding_setup",
       "ui_action",
-      "gen_ui",
       "settings_proposal",
       "workflow_approval_proposal",
       "job_approval_proposal",

@@ -14,9 +14,18 @@
  *
  * A `settingControl` is "pick one of these options". That fits appearance,
  * typography, and behaviour toggles. It does NOT fit free text (display name),
- * secrets (API/MCP keys), money (billing), membership (companies, friends), or
- * anything destructive (delete account, revoke a key). Those are excluded by
- * construction: they have no entry here, so a card cannot name them.
+ * secrets (API/MCP keys), money (billing), membership (companies, friends),
+ * anything destructive (delete account, revoke a key), or a dynamic catalog
+ * (main model, read-aloud voice — their options come from a live query, not a
+ * fixed list, and `GenUISettingControl` already special-cases them). Those are
+ * excluded by construction: they have no entry here, so a card cannot name
+ * them.
+ *
+ * Keys and their option lists mirror `GenUISettingControlSchema.key` in
+ * `genUIProtocol.ts` exactly — that is the wire enum `GenUISettingControl`
+ * validates a card against, so a key or option this registry invents but the
+ * wire does not accept would build a card that fails validation the moment it
+ * left the client.
  *
  * The model still supplies only DATA — it names a key and a value. Ditto owns
  * the list, the options, and the setter, exactly as it owns component topology.
@@ -79,7 +88,7 @@ export const SETTINGS: SettingDefinition[] = [
     ],
   },
   {
-    key: "density",
+    key: "layout_density",
     label: "Layout density",
     group: "appearance",
     options: [
@@ -88,7 +97,7 @@ export const SETTINGS: SettingDefinition[] = [
     ],
   },
   {
-    key: "radius",
+    key: "corner_radius",
     label: "Corner radius",
     group: "appearance",
     options: [
@@ -98,7 +107,7 @@ export const SETTINGS: SettingDefinition[] = [
     ],
   },
   {
-    key: "font_family",
+    key: "interface_font",
     label: "Interface font",
     group: "typography",
     options: [
@@ -128,38 +137,6 @@ export const SETTINGS: SettingDefinition[] = [
     ],
   },
   {
-    key: "user_chat_font",
-    label: "Your message font",
-    group: "typography",
-    options: [
-      opt("system", "System"),
-      opt("serif", "Serif"),
-      opt("mono", "Mono"),
-    ],
-  },
-  {
-    key: "user_chat_style",
-    label: "Your message style",
-    group: "typography",
-    options: [opt("normal", "Normal"), opt("italic", "Italic")],
-  },
-  {
-    key: "agent_chat_font",
-    label: "Ditto's message font",
-    group: "typography",
-    options: [
-      opt("system", "System"),
-      opt("serif", "Serif"),
-      opt("mono", "Mono"),
-    ],
-  },
-  {
-    key: "agent_chat_style",
-    label: "Ditto's message style",
-    group: "typography",
-    options: [opt("normal", "Normal"), opt("italic", "Italic")],
-  },
-  {
     key: "enter_key_behavior",
     label: "Enter key",
     group: "behaviour",
@@ -182,24 +159,16 @@ export function readSetting(host: SettingsHost, key: string): string {
   switch (key) {
     case "theme":
       return a.theme
-    case "density":
+    case "layout_density":
       return a.density
-    case "radius":
+    case "corner_radius":
       return a.radius
-    case "font_family":
+    case "interface_font":
       return a.fontFamily
     case "font_size":
       return a.fontSize
     case "text_spacing":
       return a.textSpacing
-    case "user_chat_font":
-      return a.userChat.family
-    case "user_chat_style":
-      return a.userChat.style
-    case "agent_chat_font":
-      return a.agentChat.family
-    case "agent_chat_style":
-      return a.agentChat.style
     case "enter_key_behavior":
       return host.enterKeyBehavior()
     default:
@@ -225,13 +194,13 @@ export function applySetting(
     case "theme":
       host.setAppearance({ theme: value as Appearance["theme"] })
       return true
-    case "density":
+    case "layout_density":
       host.setAppearance({ density: value as Appearance["density"] })
       return true
-    case "radius":
+    case "corner_radius":
       host.setAppearance({ radius: value as Appearance["radius"] })
       return true
-    case "font_family":
+    case "interface_font":
       host.setAppearance({ fontFamily: value as Appearance["fontFamily"] })
       return true
     case "font_size":
@@ -239,26 +208,6 @@ export function applySetting(
       return true
     case "text_spacing":
       host.setAppearance({ textSpacing: value as Appearance["textSpacing"] })
-      return true
-    case "user_chat_font":
-      host.setAppearance({
-        userChat: { family: value as Appearance["userChat"]["family"] },
-      })
-      return true
-    case "user_chat_style":
-      host.setAppearance({
-        userChat: { style: value as Appearance["userChat"]["style"] },
-      })
-      return true
-    case "agent_chat_font":
-      host.setAppearance({
-        agentChat: { family: value as Appearance["agentChat"]["family"] },
-      })
-      return true
-    case "agent_chat_style":
-      host.setAppearance({
-        agentChat: { style: value as Appearance["agentChat"]["style"] },
-      })
       return true
     case "enter_key_behavior":
       host.setEnterKeyBehavior(value as "send" | "newline")

@@ -12475,6 +12475,33 @@ html.dark
 html.dark
   .v2-product-shell
   .composer-form-body
+  .v2-composer-send-slot:is(
+    [data-composer-mode="ready"],
+    [data-composer-mode="queue"]
+  )
+  button {
+  border: 0 !important;
+  background: var(--v2-action) !important;
+  color: var(--v2-action-ink) !important;
+  opacity: 1 !important;
+  box-shadow: none !important;
+}
+
+html.dark
+  .v2-product-shell
+  .composer-form-body
+  .v2-composer-send-slot[data-composer-mode="idle"]
+  button {
+  border: 0 !important;
+  background: var(--v2-action) !important;
+  color: var(--v2-action-ink) !important;
+  opacity: 0.58 !important;
+  box-shadow: none !important;
+}
+
+html.dark
+  .v2-product-shell
+  .composer-form-body
   .v2-composer-send-slot[data-composer-mode="stop"]
   button {
   border: 0 !important;

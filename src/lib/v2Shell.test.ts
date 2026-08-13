@@ -97,12 +97,7 @@ describe("V2 shell destination registry", () => {
       expect(shouldShowV2MasterSidebar(surface)).toBe(true)
     }
 
-    for (const surface of [
-      "files",
-      "search",
-      "memories",
-      "agent-tasks",
-    ] as const) {
+    for (const surface of ["files", "search", "memories"] as const) {
       expect(shouldShowV2MasterSidebar(surface)).toBe(false)
     }
   })

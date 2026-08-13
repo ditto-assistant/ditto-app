@@ -7,8 +7,9 @@
  * so it works everywhere.
  *
  * The card invents nothing: key, label and options come from the settings
- * registry, and the CURRENT value is read live by `GenUIA2UICard` rather than
- * baked in here.
+ * registry, and the CURRENT value is read live by `GenUISettingControl`
+ * (`props.control.current`, seeded from `preferences`/`appearance` at render)
+ * rather than baked in here.
  */
 
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
@@ -29,10 +30,10 @@ const VALUE_HINTS: { phrase: RegExp; key: string }[] = [
   { phrase: /\bmidnight\b/i, key: "theme" },
   { phrase: /\b(bigger|larger|smaller) text\b/i, key: "font_size" },
   { phrase: /\bfont size\b/i, key: "font_size" },
-  { phrase: /\b(serif|monospace|mono) font\b/i, key: "font_family" },
-  { phrase: /\bcompact\b/i, key: "density" },
+  { phrase: /\b(serif|monospace|mono) font\b/i, key: "interface_font" },
+  { phrase: /\bcompact\b/i, key: "layout_density" },
   { phrase: /\bspacing\b/i, key: "text_spacing" },
-  { phrase: /\bcorner(s)?\b/i, key: "radius" },
+  { phrase: /\bcorner(s)?\b/i, key: "corner_radius" },
   { phrase: /\benter key\b/i, key: "enter_key_behavior" },
 ]
 

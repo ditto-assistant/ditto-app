@@ -31,11 +31,26 @@ const wireKeys = (
   GenUISettingControlSchema.shape.key as unknown as { options: string[] }
 ).options
 
+/**
+ * Wire keys this registry deliberately does not model: their options come
+ * from a live query (the model catalog, the voice list), not a fixed list,
+ * so `GenUISettingControl` reads them straight off the card instead of the
+ * registry (see registry.ts's SCOPE comment).
+ */
+const DYNAMIC_CATALOG_KEYS = [
+  "main_model",
+  "read_aloud_voice",
+  "reasoning_effort",
+]
+
 describe("settings registry", () => {
-  it("is exactly the set of keys the wire format accepts", () => {
+  it("covers every wire key except the dynamic-catalog ones", () => {
     // The enum used to be hand-written and had drifted from anything the app
-    // actually stored. Neither side may change alone.
-    expect([...wireKeys].sort()).toEqual(SETTING_KEYS)
+    // actually stored. Neither side may change alone: a new wire key must
+    // either gain an entry here or be added to DYNAMIC_CATALOG_KEYS.
+    expect([...wireKeys].sort()).toEqual(
+      [...SETTING_KEYS, ...DYNAMIC_CATALOG_KEYS].sort()
+    )
   })
 
   it("gives every setting options and a unique key", () => {
@@ -144,7 +159,7 @@ describe("registry matches the appearance model", () => {
   })
 
   it("offers the full font, size, spacing, density and radius axes", () => {
-    expect(findSetting("font_family")!.options.map((o) => o.value)).toEqual([
+    expect(findSetting("interface_font")!.options.map((o) => o.value)).toEqual([
       "system",
       "serif",
       "mono",
@@ -159,11 +174,11 @@ describe("registry matches the appearance model", () => {
       "normal",
       "relaxed",
     ])
-    expect(findSetting("density")!.options.map((o) => o.value)).toEqual([
+    expect(findSetting("layout_density")!.options.map((o) => o.value)).toEqual([
       "comfortable",
       "compact",
     ])
-    expect(findSetting("radius")!.options.map((o) => o.value)).toEqual([
+    expect(findSetting("corner_radius")!.options.map((o) => o.value)).toEqual([
       "sharp",
       "default",
       "rounded",

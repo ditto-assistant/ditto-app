@@ -14,8 +14,11 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { toast } from "sonner-solid"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
+import { findAction, runAction } from "@/a2ui/actions/registry"
+import { useActionHost } from "./useActionHost"
 import {
   buildA2UIClientAction,
   type GenUICardValue,
@@ -90,8 +93,36 @@ export const GenUICard: Component<{
   const isResolved = createMemo(() =>
     ["complete", "failed"].includes(props.value.state)
   )
+  // `invoke` actions (a2ui/actions/registry) run client-side — approve/cancel
+  // a task, open a file, connect GitHub — rather than sending a chat message.
+  // A client-side card-generation layer (a2ui/providers/*) builds cards that
+  // use this verb, so it must be handled here too, not only in the deck.
+  const actionHost = useActionHost()
+
+  const invoke = async (action: GenUICardValue["actions"][number]) => {
+    if (action.kind !== "invoke" || activeAction()) return
+    setActiveAction(action.id)
+    setError("")
+    const outcome = await runAction(actionHost, action.action, action.args)
+    setActiveAction()
+    if (outcome.status === "ran") {
+      setCompletedAction(action.id)
+      return
+    }
+    if (outcome.status === "needs-confirmation") {
+      // A card row is not a confirmation dialog. Deferring here matches the
+      // deck's behaviour: the action stays a deliberate, out-of-band step
+      // rather than something a click alone can commit to.
+      toast.info(
+        `${findAction(action.action)?.label ?? "That"} can't be undone from here — confirm it in Tasks.`
+      )
+      return
+    }
+    setError("Ditto could not do that from here.")
+  }
 
   const respond = async (action: GenUICardValue["actions"][number]) => {
+    if (action.kind !== "respond") return invoke(action)
     if (activeAction()) return
     setActiveAction(action.id)
     setError("")
