@@ -59,7 +59,11 @@ const parseCsvSet = (value: string | undefined): Set<string> | null => {
 }
 
 const ALL_VIEWPORTS = [
-  { id: "mobile", width: 390, height: 844 },
+  {
+    id: "mobile",
+    width: Number(process.env.SCROLL_HARNESS_MOBILE_WIDTH ?? "390"),
+    height: Number(process.env.SCROLL_HARNESS_MOBILE_HEIGHT ?? "844"),
+  },
   { id: "tablet", width: 768, height: 1024 },
   { id: "desktop", width: 1600, height: 900 },
 ] as const
@@ -910,6 +914,225 @@ async function main() {
           }
 
           return surfaceMetrics
+        },
+      },
+      {
+        id: "v2-folder-carousel-rotates-in-place",
+        run: async () => {
+          if (viewport.id !== "mobile") {
+            return { skipped: "mobile fixed-stage carousel regression" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only folder carousel" }
+          }
+
+          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          const rail = page.getByRole("region", { name: "Folders carousel" })
+          await rail.waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(350)
+          // Opening Files can expose an unrelated cold-query remount in the
+          // baseline branch. Start this scenario's invariant at the mounted
+          // carousel so the fixed-stage assertion reports its own failure.
+          remountErrorsByPage.set(page, [])
+
+          const before = await rail.evaluate((element) => ({
+            carouselPosition: Number(element.dataset.v2CarouselPosition),
+            scrollLeft: element.scrollLeft,
+            scrollWidth: element.scrollWidth,
+            clientWidth: element.clientWidth,
+            folderCount: element.querySelectorAll("[data-v2-folder-index]")
+              .length,
+            centeredIndex: element
+              .querySelector('[data-v2-folder-slot="0"]')
+              ?.getAttribute("data-v2-folder-index"),
+          }))
+
+          if (
+            before.scrollLeft !== 0 ||
+            before.scrollWidth !== before.clientWidth ||
+            before.folderCount !== 6
+          ) {
+            throw new Error(
+              `folder carousel is still a moving scroll rail: ${JSON.stringify(before)}`
+            )
+          }
+
+          const railBox = await rail.boundingBox()
+          if (!railBox) throw new Error("folder carousel has no layout box")
+
+          const cdp = await page.context().newCDPSession(page)
+          await cdp.send("Emulation.setTouchEmulationEnabled", {
+            enabled: true,
+            maxTouchPoints: 1,
+          })
+          const readCarouselPosition = () =>
+            rail.evaluate((element) => {
+              const railBox = element.getBoundingClientRect()
+              const viewportCenter = railBox.left + railBox.width / 2
+              const frontFolders = Array.from(
+                element.querySelectorAll<HTMLElement>(
+                  '[data-v2-folder-loop-layer="front"]'
+                )
+              ).map((folder) => {
+                const box = folder.getBoundingClientRect()
+                return {
+                  index: folder.dataset.v2FolderIndex,
+                  left: box.left,
+                  center: box.left + box.width / 2,
+                  right: box.right,
+                }
+              })
+              const frontFoldersByPosition = [...frontFolders].sort(
+                (left, right) => left.left - right.left
+              )
+              const minimumFrontGap = Math.min(
+                ...frontFoldersByPosition
+                  .slice(1)
+                  .map((folder, index) =>
+                    Math.max(
+                      0,
+                      folder.left - frontFoldersByPosition[index].right
+                    )
+                  )
+              )
+              const centerDelta = Math.min(
+                ...frontFolders.map((folder) =>
+                  Math.abs(folder.center - viewportCenter)
+                )
+              )
+              const visibleFrontCount = frontFolders.filter(
+                (folder) =>
+                  folder.center >= railBox.left &&
+                  folder.center <= railBox.right
+              ).length
+
+              return {
+                carouselPosition: Number(element.dataset.v2CarouselPosition),
+                moving: element.dataset.v2CarouselMoving === "true",
+                centeredIndex: element
+                  .querySelector<HTMLElement>('[data-v2-folder-slot="0"]')
+                  ?.getAttribute("data-v2-folder-index"),
+                scrollLeft: element.scrollLeft,
+                maxScrollLeft: element.scrollWidth - element.clientWidth,
+                centerDelta,
+                minimumFrontGap,
+                visibleFrontCount,
+                frontFolders,
+              }
+            })
+
+          const swipes: Array<{
+            direction: "left" | "right"
+            trackedPosition: Awaited<ReturnType<typeof readCarouselPosition>>
+            position: Awaited<ReturnType<typeof readCarouselPosition>>
+          }> = []
+          let previousPosition = before.carouselPosition
+          for (let attempt = 0; attempt < 4; attempt += 1) {
+            const direction = attempt % 2 === 0 ? "left" : "right"
+            const startX = Math.round(
+              direction === "left"
+                ? railBox.x + railBox.width * 0.85
+                : railBox.x + railBox.width * 0.15
+            )
+            const endX = Math.round(
+              direction === "left"
+                ? railBox.x + railBox.width * 0.15
+                : railBox.x + railBox.width * 0.85
+            )
+            const trackedX = Math.round(startX + (endX - startX) * 0.35)
+            const y = Math.round(railBox.y + railBox.height / 2)
+            await cdp.send("Input.dispatchTouchEvent", {
+              type: "touchStart",
+              touchPoints: [{ x: startX, y }],
+            })
+            await cdp.send("Input.dispatchTouchEvent", {
+              type: "touchMove",
+              touchPoints: [{ x: trackedX, y }],
+            })
+            await page.waitForTimeout(50)
+            const trackedPosition = await readCarouselPosition()
+            const trackedInDirection =
+              direction === "left"
+                ? trackedPosition.carouselPosition > previousPosition
+                : trackedPosition.carouselPosition < previousPosition
+            if (
+              !trackedInDirection ||
+              !trackedPosition.moving ||
+              Math.abs(
+                trackedPosition.carouselPosition -
+                  Math.round(trackedPosition.carouselPosition)
+              ) < 0.05
+            ) {
+              throw new Error(
+                `folder carousel did not track the active ${direction} swipe continuously: ${JSON.stringify({ previousPosition, trackedPosition })}`
+              )
+            }
+            if (
+              trackedPosition.scrollLeft !== 0 ||
+              trackedPosition.maxScrollLeft !== 0
+            ) {
+              throw new Error(
+                `folder carousel stage moved under the active ${direction} swipe: ${JSON.stringify(trackedPosition)}`
+              )
+            }
+
+            await cdp.send("Input.dispatchTouchEvent", {
+              type: "touchMove",
+              touchPoints: [{ x: endX, y }],
+            })
+            await cdp.send("Input.dispatchTouchEvent", {
+              type: attempt === 0 ? "touchCancel" : "touchEnd",
+              touchPoints: [],
+            })
+            await page.waitForFunction(
+              () =>
+                document.querySelector<HTMLElement>(
+                  '[aria-label="Folders carousel"]'
+                )?.dataset.v2CarouselMoving === "false",
+              undefined,
+              { timeout: 5_000 }
+            )
+
+            const position = await readCarouselPosition()
+            swipes.push({ direction, trackedPosition, position })
+
+            if (position.scrollLeft !== 0 || position.maxScrollLeft !== 0) {
+              throw new Error(
+                `folder carousel stage moved after ${direction} swipe ${attempt + 1}: ${JSON.stringify(position)}`
+              )
+            }
+            const movedInDirection =
+              direction === "left"
+                ? position.carouselPosition > previousPosition
+                : position.carouselPosition < previousPosition
+            const expectedCenteredIndex =
+              ((Math.round(position.carouselPosition) % 6) + 6) % 6
+            if (
+              !movedInDirection ||
+              position.centeredIndex !== expectedCenteredIndex.toString() ||
+              Math.abs(
+                position.carouselPosition -
+                  Math.round(position.carouselPosition)
+              ) > 0.001
+            ) {
+              throw new Error(
+                `folder carousel did not preserve ${direction} swipe momentum ${attempt + 1}: expected center ${expectedCenteredIndex}, got ${JSON.stringify({ previousPosition, position })}`
+              )
+            }
+            if (position.visibleFrontCount !== 3 || position.centerDelta > 1) {
+              throw new Error(
+                `folder carousel stayed off-center after ${direction} fling ${attempt + 1}: ${JSON.stringify(position)}`
+              )
+            }
+            if (position.minimumFrontGap < 8) {
+              throw new Error(
+                `folder carousel cards are crowded after ${direction} fling ${attempt + 1}: ${JSON.stringify(position)}`
+              )
+            }
+            previousPosition = position.carouselPosition
+          }
+
+          return { before, swipes }
         },
       },
       {
