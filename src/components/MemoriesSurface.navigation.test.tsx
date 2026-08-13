@@ -5,13 +5,11 @@ import MemoriesSurface from "./MemoriesSurface"
 
 const mocks = vi.hoisted(() => ({
   activeTab: "subjects" as "map" | "subjects" | "insights",
-  desktop: false,
   openFiles: vi.fn(),
   openMainAgent: vi.fn(),
   openMemories: vi.fn(),
   openSettings: vi.fn(),
   refetch: vi.fn(),
-  selectWorkspace: vi.fn(),
   setActiveSubject: vi.fn(),
   setMemoriesTab: vi.fn(),
   track: vi.fn(),
@@ -34,13 +32,9 @@ vi.mock("@/components/SidebarErrorBoundary", () => ({
 }))
 
 vi.mock("@/components/SubjectSurface", () => ({
-  SubjectBrowser: (props: {
-    desktopFallback?: () => JSX.Element
-    listChrome?: JSX.Element
-  }) => (
+  SubjectBrowser: (props: { listChrome?: JSX.Element }) => (
     <div>
       {props.listChrome}
-      {mocks.desktop && props.desktopFallback?.()}
       <div>Subject browser</div>
     </div>
   ),
@@ -78,41 +72,6 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   setMemoriesTab: mocks.setMemoriesTab,
 }))
 
-vi.mock("@/hooks/useMediaQuery", () => ({
-  useMediaQuery: () => () => mocks.desktop,
-}))
-
-const mainGraph = {
-  alias: "main",
-  kgID: "",
-  isMain: true,
-  appID: "",
-  canRead: true,
-  canWrite: true,
-  name: "",
-  owned: false,
-}
-
-const teamGraph = {
-  ...mainGraph,
-  alias: "@team",
-  kgID: "app_team_user",
-  isMain: false,
-  appID: "team",
-  name: "Team Graph",
-  owned: true,
-}
-
-vi.mock("@/hooks/useWorkspaceDirectory", () => ({
-  useWorkspaceDirectory: () => ({
-    activeWorkspace: () => mainGraph,
-    error: () => null,
-    isPending: () => false,
-    selectWorkspace: mocks.selectWorkspace,
-    workspaces: () => [mainGraph, teamGraph],
-  }),
-}))
-
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openFiles: mocks.openFiles,
@@ -129,53 +88,26 @@ vi.mock("@/lib/analytics", () => ({
 describe("MemoriesSurface V2 navigation", () => {
   afterEach(() => {
     mocks.activeTab = "subjects"
-    mocks.desktop = false
     vi.clearAllMocks()
   })
 
-  it("renders Memories as a folder of unopened graph files", async () => {
+  it("opens the active graph's memories without a separate graph picker", async () => {
     render(() => <MemoriesSurface />)
 
     expect(
-      screen.getByRole("button", { name: "Back to Files" })
+      screen.getByRole("button", { name: "Back to files" })
     ).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Memories" })).toBeVisible()
+    expect(screen.getByText("Subject browser")).toBeVisible()
     expect(
-      screen.queryByRole("navigation", { name: "Files or Memories" })
+      screen.queryByRole("heading", { name: "Knowledge graphs" })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("searchbox", { name: "Search graphs" })
+      screen.queryByRole("button", { name: "Open Your Graph" })
     ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("heading", { name: "Knowledge graphs" })
-    ).toBeInTheDocument()
 
-    const graphButton = screen.getByRole("button", { name: "Open Your Graph" })
-    expect(
-      graphButton.querySelector(".v2-memory-file-thumbnail")
-    ).toBeInTheDocument()
-    expect(
-      graphButton.querySelector(".v2-storage-folder-label")
-    ).not.toBeInTheDocument()
-    expect(graphButton).not.toHaveClass("v2-storage-folder")
-    await fireEvent.click(graphButton)
-
-    expect(mocks.selectWorkspace).toHaveBeenCalledWith(mainGraph)
-    expect(mocks.openMemories).toHaveBeenCalledWith("map")
-  })
-
-  it("keeps graph sharing attached to the unopened graph file", async () => {
-    mocks.desktop = true
-    render(() => <MemoriesSurface />)
-
-    expect(screen.getByText("Your Graph")).toBeInTheDocument()
-    expect(screen.getByText("Team Graph")).toBeInTheDocument()
-    expect(screen.getByText("1 subject")).toBeInTheDocument()
-
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Share Team Graph" })
-    )
-    expect(mocks.selectWorkspace).toHaveBeenCalledWith(teamGraph)
-    expect(mocks.openSettings).toHaveBeenCalledWith("groups")
+    await fireEvent.click(screen.getByRole("button", { name: "Back to files" }))
+    expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: null })
   })
 
   it("returns from Graph to Memories instead of Files", async () => {
