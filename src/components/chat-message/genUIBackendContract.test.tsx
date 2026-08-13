@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest"
+import { fireEvent, render, waitFor } from "@solidjs/testing-library"
+import { describe, expect, it, vi } from "vitest"
+import { onGenUIResponse } from "@/lib/genUIEvents"
 import backendResult from "./__fixtures__/genUIBackendResult.json"
+import { GenUICard } from "./GenUICard"
 import { GenUICardTransportSchema } from "./genUIProtocol"
 
 /**
@@ -65,5 +68,41 @@ describe("gen_ui backend contract", () => {
     expect(envelope.catalogId).toBe(
       "https://heyditto.ai/a2ui/catalogs/gen-ui/v1"
     )
+  })
+
+  // Schema acceptance is necessary but not sufficient: a payload can validate
+  // and still render an empty shell. This drives the real bytes all the way to
+  // the DOM and back out through the composer seam, which is the path a user
+  // actually exercises.
+  it("renders real backend output into a usable card", async () => {
+    const card = GenUICardTransportSchema.parse(backendResult)
+    const submitted = vi.fn()
+    const stop = onGenUIResponse(async () => ({
+      status: "queued" as const,
+      turnID: "turn_contract",
+    }))
+
+    const view = render(() => (
+      <GenUICard value={card} onSubmitted={submitted} />
+    ))
+
+    expect(view.getByText("Log today's session")).toBeInTheDocument()
+    expect(
+      view.getByText("Pick the split you ran so Ditto can record it.")
+    ).toBeInTheDocument()
+    // Section content, not just the frame — an options section that renders no
+    // options is the failure this is here to catch.
+    expect(view.getByText("Pull")).toBeInTheDocument()
+    expect(view.getByText("Legs")).toBeInTheDocument()
+
+    await fireEvent.click(view.getByRole("button", { name: /log pull day/i }))
+
+    await waitFor(() => expect(submitted).toHaveBeenCalledOnce())
+    expect(submitted).toHaveBeenCalledWith({
+      receipt: { status: "queued", turnID: "turn_contract" },
+      actionId: "log-pull",
+      label: "Log pull day",
+    })
+    stop()
   })
 })
