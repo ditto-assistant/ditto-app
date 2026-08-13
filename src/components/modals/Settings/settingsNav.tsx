@@ -24,6 +24,7 @@ import {
   Volume2,
 } from "@/components/v2/V2AppIcons"
 import { JSX } from "solid-js"
+import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
 
@@ -67,16 +68,16 @@ export interface SettingsNavItem {
 export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "general",
-    label: "Account",
-    pageTitle: "Account Controls",
+    label: msg("Account"),
+    pageTitle: msg("Account Controls"),
     icon: <UserCircle size={16} />,
     section: "Account",
     aliases: ["profile", "user", "email", "password", "name"],
   },
   {
     id: "preferences",
-    label: "Interface",
-    pageTitle: "Interface",
+    label: msg("Interface"),
+    pageTitle: msg("Interface"),
     icon: <Palette size={16} />,
     section: "Personalization",
     aliases: [
@@ -114,21 +115,21 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "friends",
-    label: "Friends",
+    label: msg("Friends"),
     icon: <Users size={16} />,
     section: "Account",
     aliases: ["people", "contacts", "social"],
   },
   {
     id: "groups",
-    label: "Dittos",
+    label: msg("Dittos"),
     icon: <Network size={16} />,
     section: "Memory & Dittos",
     aliases: ["groups", "graphs", "knowledge graphs", "workspace"],
   },
   {
     id: "usage",
-    label: "Usage",
+    label: msg("Usage"),
     icon: <KeyRound size={16} />,
     section: "Account",
     aliases: [
@@ -144,21 +145,21 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "apps",
-    label: "Apps",
+    label: msg("Apps"),
     icon: <LayoutGrid size={16} />,
     section: "Integrations & Developer",
     aliases: ["applications", "extensions", "integrations"],
   },
   {
     id: "agents",
-    label: "Agents",
+    label: msg("Agents"),
     icon: <Bot size={16} />,
     section: "Memory & Dittos",
     aliases: ["bots", "assistants"],
   },
   {
     id: "workflows",
-    label: "Workflows",
+    label: msg("Workflows"),
     icon: <CalendarClock size={16} />,
     section: "Workflows",
     // Merged from the retired Automations + Recipes tabs; keep every old alias so
@@ -181,8 +182,8 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "code-mode",
-    label: "Code Mode",
-    pageTitle: "Code Mode",
+    label: msg("Code Mode"),
+    pageTitle: msg("Code Mode"),
     icon: <Code2 size={16} />,
     section: "Workflows",
     aliases: [
@@ -197,44 +198,44 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "archived",
-    label: "Archived",
+    label: msg("Archived"),
     icon: <Archive size={16} />,
     section: "Memory & Dittos",
     aliases: ["archive", "history", "old", "stored"],
   },
   {
     id: "ditto-code",
-    label: "Ditto Code",
-    pageTitle: "Ditto Code",
+    label: msg("Ditto Code"),
+    pageTitle: msg("Ditto Code"),
     icon: <Terminal size={16} />,
     section: "Integrations & Developer",
     aliases: ["code", "developer"],
   },
   {
     id: "models",
-    label: "Models",
+    label: msg("Models"),
     icon: <SlidersHorizontal size={16} />,
     section: "Personalization",
     aliases: ["ai", "llm", "claude", "openai", "gpt", "gemini"],
   },
   {
     id: "memory",
-    label: "Memory",
+    label: msg("Memory"),
     icon: <MemoryStick size={16} />,
     section: "Memory & Dittos",
     aliases: ["memories", "remember", "recall", "context"],
   },
   {
     id: "voice",
-    label: "Voice",
+    label: msg("Voice"),
     icon: <Volume2 size={16} />,
     section: "Personalization",
     aliases: ["audio", "speech", "microphone", "mic", "tts", "stt"],
   },
   {
     id: "storage",
-    label: "Storage",
-    pageTitle: "Private Storage",
+    label: msg("Storage"),
+    pageTitle: msg("Private Storage"),
     icon: <HardDrive size={16} />,
     section: "Integrations & Developer",
     aliases: [
@@ -250,39 +251,39 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "mcp",
-    label: "MCP",
-    pageTitle: "MCP",
+    label: msg("MCP"),
+    pageTitle: msg("MCP"),
     icon: <KeyRound size={16} />,
     section: "Integrations & Developer",
     aliases: ["mcp", "api keys", "tools", "connections"],
   },
   {
     id: "developer",
-    label: "Developer",
-    pageTitle: "Developer",
+    label: msg("Developer"),
+    pageTitle: msg("Developer"),
     icon: <Handshake size={16} />,
     section: "Integrations & Developer",
     aliases: ["api keys", "apps", "publish", "developer"],
   },
   {
     id: "companies",
-    label: "Companies",
-    pageTitle: "Companies",
+    label: msg("Companies"),
+    pageTitle: msg("Companies"),
     icon: <Building2 size={16} />,
     section: "Memory & Dittos",
     aliases: ["company", "team", "organization", "org", "members", "invite"],
   },
   {
     id: "import",
-    label: "Import",
+    label: msg("Import"),
     icon: <Import size={16} />,
     section: "Integrations & Developer",
     aliases: ["upload"],
   },
   {
     id: "passport",
-    label: "Export & Backup",
-    pageTitle: "Passport",
+    label: msg("Export & Backup"),
+    pageTitle: msg("Passport"),
     icon: <Luggage size={16} />,
     section: "Integrations & Developer",
     aliases: ["passport", "export", "backup"],
@@ -291,7 +292,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ? [
         {
           id: "dev" as const,
-          label: "Dev",
+          label: msg("Dev"),
           icon: <FlaskConical size={16} />,
           section: "Advanced" as const,
           aliases: ["development", "debug", "api base", "staging"],
@@ -300,15 +301,15 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     : []),
   {
     id: "about",
-    label: "About",
-    pageTitle: "About Ditto",
+    label: msg("About"),
+    pageTitle: msg("About Ditto"),
     icon: <Info size={16} />,
     section: "Advanced",
     aliases: ["version", "info", "credits", "build"],
   },
   {
     id: "danger",
-    label: "Danger Zone",
+    label: msg("Danger Zone"),
     icon: <Skull size={16} />,
     section: "Advanced",
     customClass: "danger",
@@ -318,5 +319,5 @@ export const settingsNavItems = (): SettingsNavItem[] => [
 
 export const settingsNavTitleForTab = (tab: SettingsSurfaceTab): string => {
   const item = settingsNavItems().find((navItem) => navItem.id === tab)
-  return item?.pageTitle ?? item?.label ?? "Account Controls"
+  return item?.pageTitle ?? item?.label ?? msg("Account Controls")
 }

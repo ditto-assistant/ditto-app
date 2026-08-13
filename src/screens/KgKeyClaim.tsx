@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import CIInstructions from "@/components/modals/Settings/CIInstructions"
 import { useAuth } from "@/hooks/useAuth"
 import { useClaimKgKey, useKgKeyClaimPreview } from "@/hooks/useKgKeyClaim"
+import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
 
@@ -19,6 +20,7 @@ type ClaimState = "idle" | "claiming" | "success" | "error"
 // the scoped key is minted + shown ONCE, with one-click copy / .env export. The
 // secret is only ever seen here, never in the agent's output.
 export default function KgKeyClaim() {
+  const t = useT()
   const params = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -44,12 +46,14 @@ export default function KgKeyClaim() {
   )
   const mintedToolsLabel = createMemo(() => {
     const tools = minted()?.tools
-    return tools && tools.length ? `${tools.length} tools` : "all tools"
+    return tools && tools.length
+      ? t(msg("{{count}} tools"), { count: tools.length })
+      : t(msg("all tools"))
   })
 
   const onClaim = async () => {
     if (!user()?.uid) {
-      setErrMsg("Please sign in to claim this key.")
+      setErrMsg(t(msg("Please sign in to claim this key.")))
       setState("error")
       return
     }
@@ -63,7 +67,7 @@ export default function KgKeyClaim() {
       setErrMsg(
         err instanceof Error
           ? err.message
-          : "This claim link is invalid, expired, or already used."
+          : t(msg("This claim link is invalid, expired, or already used."))
       )
       setState("error")
     }
@@ -85,7 +89,7 @@ export default function KgKeyClaim() {
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <KeyRound class="h-5 w-5" />
-            Claim your workspace API key
+            <T>Claim your workspace API key</T>
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
@@ -93,10 +97,14 @@ export default function KgKeyClaim() {
             <Match when={state() === "success" && minted()}>
               <div class="space-y-3">
                 <p class="text-sm">
-                  Your CI/agent key is ready. Copy it now because{" "}
-                  <span class="font-medium">you won't see it again.</span> It's
-                  scoped to this workspace only and can never touch your main
-                  memory.
+                  <T>Your CI/agent key is ready. Copy it now because</T>{" "}
+                  <span class="font-medium">
+                    <T>you won't see it again.</T>
+                  </span>{" "}
+                  <T>
+                    It's scoped to this workspace only and can never touch your
+                    main memory.
+                  </T>
                 </p>
                 <div class="flex items-center gap-2">
                   <code class="flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs">
@@ -106,7 +114,7 @@ export default function KgKeyClaim() {
                     variant="ghost"
                     size="sm"
                     onClick={copyKey}
-                    aria-label="Copy key"
+                    aria-label={t(msg("Copy key"))}
                   >
                     <Show
                       when={copiedKey()}
@@ -126,7 +134,9 @@ export default function KgKeyClaim() {
                   <div class="rounded-md border border-border p-2.5">
                     <div class="mb-2 flex items-center justify-between gap-2">
                       <div class="min-w-0">
-                        <p class="text-xs font-medium">Key tools</p>
+                        <p class="text-xs font-medium">
+                          <T>Key tools</T>
+                        </p>
                         <p class="truncate text-[11px] text-muted-foreground">
                           {mintedToolsLabel()}
                         </p>
@@ -136,7 +146,7 @@ export default function KgKeyClaim() {
                         size="sm"
                         onClick={() => setToolsOpen((v) => !v)}
                       >
-                        <Pencil class="h-3 w-3" /> Edit tools
+                        <Pencil class="h-3 w-3" /> <T>Edit tools</T>
                       </Button>
                     </div>
                     <Show when={toolsOpen()}>
@@ -151,7 +161,7 @@ export default function KgKeyClaim() {
                   </div>
                 </Show>
                 <Button class="w-full" onClick={() => navigate("/")}>
-                  Done
+                  <T>Done</T>
                 </Button>
               </div>
             </Match>
@@ -161,27 +171,30 @@ export default function KgKeyClaim() {
                 <XCircle class="h-10 w-10 text-destructive" />
                 <p class="text-sm text-muted-foreground">{errMsg()}</p>
                 <Button variant="outline" onClick={() => navigate("/")}>
-                  Back to Ditto
+                  <T>Back to Ditto</T>
                 </Button>
               </div>
             </Match>
 
             <Match when={state() === "idle" || state() === "claiming"}>
               <p class="text-sm text-muted-foreground">
-                An agent created a dedicated workspace
+                <T>An agent created a dedicated workspace</T>
                 <Show when={graphName()}>
                   {" "}
                   <span class="font-medium">{graphName()}</span>
                 </Show>{" "}
-                and needs a key scoped to it. Claiming mints a CI/agent key
-                bound to{" "}
+                <T>
+                  and needs a key scoped to it. Claiming mints a CI/agent key
+                  bound to
+                </T>{" "}
                 <span class="font-medium">
-                  {user()?.email ?? "your account"}
+                  {user()?.email ?? t(msg("your account"))}
                 </span>
-                . Your email is shown only here and never to the agent.
+                <T>. Your email is shown only here and never to the agent.</T>
                 <Show when={agentId()}>
                   <span class="mt-2 block text-xs">
-                    Requested by <span class="font-mono">{agentId()}</span>.
+                    <T>Requested by</T>{" "}
+                    <span class="font-mono">{agentId()}</span>.
                   </span>
                 </Show>
               </p>
@@ -193,7 +206,7 @@ export default function KgKeyClaim() {
                 <Show when={state() === "claiming"}>
                   <Loader2 class="mr-2 h-4 w-4 animate-spin" />
                 </Show>
-                Claim key
+                <T>Claim key</T>
               </Button>
             </Match>
           </Switch>

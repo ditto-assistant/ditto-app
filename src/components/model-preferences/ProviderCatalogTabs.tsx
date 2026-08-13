@@ -1,4 +1,5 @@
 import { Component, For, Show } from "solid-js"
+import { msg, T, useT } from "@/i18n"
 import type { ProviderCatalogID } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
@@ -21,6 +22,7 @@ interface ProviderCatalogTabsProps {
 export const ProviderCatalogTabs: Component<ProviderCatalogTabsProps> = (
   props
 ) => {
+  const t = useT()
   return (
     <div
       data-provider-catalog-scroll={props.mobileScrollable ? "true" : undefined}
@@ -32,7 +34,7 @@ export const ProviderCatalogTabs: Component<ProviderCatalogTabsProps> = (
         props.class
       )}
       role="group"
-      aria-label="Model catalogs"
+      aria-label={t(msg("Model catalogs"))}
     >
       <For each={props.options}>
         {(catalog) => (
@@ -57,7 +59,7 @@ export const ProviderCatalogTabs: Component<ProviderCatalogTabsProps> = (
             </Show>
             <Show when={catalog.id === props.defaultCatalog}>
               <span class="rounded-full border border-primary/25 bg-background/80 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-primary">
-                Default
+                <T>Default</T>
               </span>
             </Show>
           </button>

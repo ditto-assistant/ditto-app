@@ -1,5 +1,6 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
+import { msg, T, useT } from "@/i18n"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { getPlatformInfo } from "@/lib/platform"
 import {
@@ -12,6 +13,7 @@ import { cn } from "@/lib/utils"
 import { UpdateServiceState } from "@/types/common"
 
 const UpdateNotification = () => {
+  const t = useT()
   const [updateState, setUpdateState] =
     createSignal<UpdateServiceState>(getUpdateState())
   const [visible, setVisible] = createSignal<boolean>(false)
@@ -77,11 +79,17 @@ const UpdateNotification = () => {
   const getMessage = () => {
     switch (updateState().status) {
       case "update-ready":
-        return "A new version is available. Update now for the latest features."
+        return t(
+          msg("A new version is available. Update now for the latest features.")
+        )
       case "outdated":
-        return "Your app is outdated and must be updated to continue working properly."
+        return t(
+          msg(
+            "Your app is outdated and must be updated to continue working properly."
+          )
+        )
       default:
-        return "Please update the app to continue."
+        return t(msg("Please update the app to continue."))
     }
   }
 
@@ -119,10 +127,12 @@ const UpdateNotification = () => {
           </div>
           <div class="flex-1 text-sm">{getMessage()}</div>
           <div class="flex items-center space-x-2">
-            <Button onClick={handleUpdate}>Update Now</Button>
+            <Button onClick={handleUpdate}>
+              <T>Update Now</T>
+            </Button>
             <Show when={updateState().status !== "outdated"}>
               <Button variant="outline" onClick={handleDismiss}>
-                Later
+                <T>Later</T>
               </Button>
             </Show>
           </div>

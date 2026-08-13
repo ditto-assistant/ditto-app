@@ -46,6 +46,7 @@ import {
   updateRecipe,
   VALUELESS_CONDITION_OPS,
 } from "@/api/recipes"
+import { msg, useT } from "@/i18n"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { type AutomationTool, completeCodeModeScript } from "@/api/automations"
 import { Button } from "@/components/ui/button"
@@ -539,6 +540,16 @@ export function restitchEdgesAfterRemoval(
 const MAX_RECIPE_STEPS = 20
 const MAX_FANOUT_ITEMS = 50
 
+// Identity translate fallback so validateRecipeGraph keeps returning English
+// when called without a live translator (unit tests, non-component callers).
+type TranslateFn = ReturnType<typeof useT>
+const identityT: TranslateFn = (key, params) =>
+  params
+    ? key.replace(/\{\{(\w+)\}\}/g, (match, name: string) =>
+        name in params ? String(params[name]) : match
+      )
+    : key
+
 const isValidConditionOp = (op: string): boolean =>
   (CONDITION_OPS as readonly string[]).includes(op)
 
@@ -573,12 +584,17 @@ const edgeKind = (e: GraphEdgeLike): EdgeKind => e.kind ?? "seq"
 export function validateRecipeGraph(
   steps: GraphNodeLike[],
   edges: GraphEdgeLike[] | undefined,
-  ownRecipeId?: string
+  ownRecipeId?: string,
+  t: TranslateFn = identityT
 ): GraphValidationError | null {
   if (steps.length === 0)
-    return { message: "A workflow needs at least one step." }
+    return { message: t(msg("A workflow needs at least one step.")) }
   if (steps.length > MAX_RECIPE_STEPS)
-    return { message: `Too many steps (max ${MAX_RECIPE_STEPS}).` }
+    return {
+      message: t(msg("Too many steps (max {{max}})."), {
+        max: MAX_RECIPE_STEPS,
+      }),
+    }
 
   // Stable internal id per node: the step key, else a positional id for keyless
   // linear steps (whose edges are always empty, so the id stays internal).
@@ -594,16 +610,19 @@ export function validateRecipeGraph(
   // Dangling endpoints + loop_back bounds.
   for (const e of rawEdges) {
     if (!nodeSet.has(e.from))
-      return { message: "A connection starts from an unknown step." }
+      return { message: t(msg("A connection starts from an unknown step.")) }
     if (!nodeSet.has(e.to))
-      return { message: "A connection points to an unknown step." }
+      return { message: t(msg("A connection points to an unknown step.")) }
     if (
       edgeKind(e) === "loop_back" &&
       !(e.maxIterations && e.maxIterations > 0)
     )
       return {
         nodeKey: e.to,
-        message: `${label(e.to)}: a loop-back needs a positive max iterations.`,
+        message: t(
+          msg("{{name}}: a loop-back needs a positive max iterations."),
+          { name: label(e.to) }
+        ),
       }
   }
 
@@ -631,7 +650,12 @@ export function validateRecipeGraph(
   if (cycleNode)
     return {
       nodeKey: cycleNode,
-      message: `${label(cycleNode)}: this forms an unbounded cycle — express a loop with a loop-back edge (which caps iterations).`,
+      message: t(
+        msg(
+          "{{name}}: this forms an unbounded cycle — express a loop with a loop-back edge (which caps iterations)."
+        ),
+        { name: label(cycleNode) }
+      ),
     }
 
   // Reachability from the entry over ALL out-edges (loop_back included).
@@ -650,7 +674,12 @@ export function validateRecipeGraph(
     if (unreached)
       return {
         nodeKey: unreached,
-        message: `${label(unreached)} is unreachable from the start (a disconnected step or a second start point).`,
+        message: t(
+          msg(
+            "{{name}} is unreachable from the start (a disconnected step or a second start point)."
+          ),
+          { name: label(unreached) }
+        ),
       }
   }
 
@@ -663,8 +692,11 @@ export function validateRecipeGraph(
     }
   if (!hasTerminal)
     return {
-      message:
-        "The graph can never complete — no end point is reachable (a loop with no exit).",
+      message: t(
+        msg(
+          "The graph can never complete — no end point is reachable (a loop with no exit)."
+        )
+      ),
     }
 
   // Per-node control checks.
@@ -674,14 +706,15 @@ export function validateRecipeGraph(
       ids[i],
       out.get(ids[i]) ?? [],
       label,
-      ownRecipeId
+      ownRecipeId,
+      t
     )
     if (err) return err
   }
 
   // Concurrent-writer safety: two nodes that can run in parallel (neither reaches
   // the other over forward edges) must not write the same output key.
-  return findConcurrentWriteConflict(steps, ids, forwardOut, label)
+  return findConcurrentWriteConflict(steps, ids, forwardOut, label, t)
 }
 
 // findForwardCycle detects a cycle over the non-loop_back edges (white/gray/black
@@ -720,7 +753,8 @@ function findConcurrentWriteConflict(
   steps: GraphNodeLike[],
   ids: string[],
   forwardOut: (id: string) => GraphEdgeLike[],
-  label: (id: string) => string
+  label: (id: string) => string,
+  t: TranslateFn = identityT
 ): GraphValidationError | null {
   // Forward closure INCLUDING the root, for each node.
   const closureIncl = (root: string): Set<string> => {
@@ -773,7 +807,12 @@ function findConcurrentWriteConflict(
       if (!concurrent.get(a.id)?.has(b.id)) continue
       return {
         nodeKey: b.id,
-        message: `${label(a.id)} and ${label(b.id)} can run in parallel but both write "${a.key}" — give each a distinct output key.`,
+        message: t(
+          msg(
+            '{{a}} and {{b}} can run in parallel but both write "{{key}}" — give each a distinct output key.'
+          ),
+          { a: label(a.id), b: label(b.id), key: a.key }
+        ),
       }
     }
   return null
@@ -786,7 +825,8 @@ function validateGraphNode(
   id: string,
   outEdges: GraphEdgeLike[],
   label: (id: string) => string,
-  ownRecipeId?: string
+  ownRecipeId?: string,
+  t: TranslateFn = identityT
 ): GraphValidationError | null {
   const name = label(id)
   // loop_back guard checks apply to every kind; a loop_back out of a router is
@@ -796,18 +836,27 @@ function validateGraphNode(
     if (node.kind === "router")
       return {
         nodeKey: id,
-        message: `${name}: a router can't have a loop-back edge — route with branch edges instead.`,
+        message: t(
+          msg(
+            "{{name}}: a router can't have a loop-back edge — route with branch edges instead."
+          ),
+          { name }
+        ),
       }
     if (e.guard) {
       if (!e.guard.key?.trim())
         return {
           nodeKey: id,
-          message: `${name}: a loop-back guard needs a context key.`,
+          message: t(msg("{{name}}: a loop-back guard needs a context key."), {
+            name,
+          }),
         }
       if (!isValidConditionOp(e.guard.op))
         return {
           nodeKey: id,
-          message: `${name}: unknown loop-back guard operator.`,
+          message: t(msg("{{name}}: unknown loop-back guard operator."), {
+            name,
+          }),
         }
     }
   }
@@ -823,23 +872,35 @@ function validateGraphNode(
         if (!e.guard.key?.trim())
           return {
             nodeKey: id,
-            message: `${name}: a branch guard needs a context key.`,
+            message: t(msg("{{name}}: a branch guard needs a context key."), {
+              name,
+            }),
           }
         if (!isValidConditionOp(e.guard.op))
           return {
             nodeKey: id,
-            message: `${name}: unknown branch guard operator.`,
+            message: t(msg("{{name}}: unknown branch guard operator."), {
+              name,
+            }),
           }
       }
       if (defaults > 1)
         return {
           nodeKey: id,
-          message: `${name}: a router allows at most one unguarded default branch (got ${defaults}).`,
+          message: t(
+            msg(
+              "{{name}}: a router allows at most one unguarded default branch (got {{defaults}})."
+            ),
+            { name, defaults }
+          ),
         }
       if (outEdges.length === 0)
         return {
           nodeKey: id,
-          message: `${name}: a router needs at least one branch to route to.`,
+          message: t(
+            msg("{{name}}: a router needs at least one branch to route to."),
+            { name }
+          ),
         }
       return null
     }
@@ -848,17 +909,27 @@ function validateGraphNode(
       if (!c || !c.sourceKey?.trim())
         return {
           nodeKey: id,
-          message: `${name}: fan-out needs a source list (context key) to map over.`,
+          message: t(
+            msg(
+              "{{name}}: fan-out needs a source list (context key) to map over."
+            ),
+            { name }
+          ),
         }
       if (!c.subGoal?.trim())
         return {
           nodeKey: id,
-          message: `${name}: fan-out needs a per-item sub-goal.`,
+          message: t(msg("{{name}}: fan-out needs a per-item sub-goal."), {
+            name,
+          }),
         }
       if (!c.maxItems || c.maxItems <= 0 || c.maxItems > MAX_FANOUT_ITEMS)
         return {
           nodeKey: id,
-          message: `${name}: fan-out max items must be between 1 and ${MAX_FANOUT_ITEMS}.`,
+          message: t(
+            msg("{{name}}: fan-out max items must be between 1 and {{max}}."),
+            { name, max: MAX_FANOUT_ITEMS }
+          ),
         }
       return null
     }
@@ -867,12 +938,19 @@ function validateGraphNode(
       if (!c || !c.recipeId?.trim())
         return {
           nodeKey: id,
-          message: `${name}: a sub-workflow needs a workflow to call.`,
+          message: t(
+            msg("{{name}}: a sub-workflow needs a workflow to call."),
+            {
+              name,
+            }
+          ),
         }
       if (ownRecipeId && c.recipeId.trim() === ownRecipeId)
         return {
           nodeKey: id,
-          message: `${name}: a sub-recipe can't call its own recipe.`,
+          message: t(msg("{{name}}: a sub-recipe can't call its own recipe."), {
+            name,
+          }),
         }
       return null
     }
@@ -883,7 +961,12 @@ function validateGraphNode(
         if (edgeKind(e) !== "loop_back" && e.guard)
           return {
             nodeKey: id,
-            message: `${name}: a guarded connection only works out of a router — add a router to branch on a condition.`,
+            message: t(
+              msg(
+                "{{name}}: a guarded connection only works out of a router — add a router to branch on a condition."
+              ),
+              { name }
+            ),
           }
       return null
     }
@@ -1059,6 +1142,7 @@ export const RecipeForm: Component<{
   // Called once with the imperative handle when embedded.
   onReady?: (handle: RecipeFormHandle) => void
 }> = (props) => {
+  const t = useT()
   // An existing live recipe is an "edit" (no autosave — don't mutate a live
   // recipe mid-edit). A draft passed in is being "resumed": autosave stays on
   // and submit promotes it. A blank/proposal form is a brand-new draft. isEdit
@@ -1294,7 +1378,8 @@ export const RecipeForm: Component<{
     const graphErr = validateRecipeGraph(
       spec.steps,
       spec.edges,
-      props.recipe?.id
+      props.recipe?.id,
+      t
     )
     if (graphErr) return graphErr.message
     return null

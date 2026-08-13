@@ -39,6 +39,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { msg, T, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
 import { formatDollarBalance, formatTokenBalance } from "@/lib/billingFormat"
@@ -79,30 +80,51 @@ function shouldRetryCreditPurchaseRefresh(error: unknown) {
 }
 
 function creditPurchaseFailureMessage(
+  t: ReturnType<typeof useT>,
   error: unknown,
   purchaseCompleted: boolean
 ): string {
   if (isRevenueCatOwnershipConflict(error)) {
     return purchaseCompleted
-      ? "Apple completed the purchase, but this receipt is linked to another Ditto account. No Ditto credits were added. Sign in to the original Ditto account or contact support."
+      ? t(
+          msg(
+            "Apple completed the purchase, but this receipt is linked to another Ditto account. No Ditto credits were added. Sign in to the original Ditto account or contact support."
+          )
+        )
       : REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE
   }
 
   const code = getErrorCode(error)
   if (purchaseCompleted && code === REVENUECAT_TRANSACTION_PENDING_CODE) {
-    return "Apple completed the purchase, but RevenueCat is still publishing the transaction. No Ditto credits have been added yet. Open Usage settings again in a moment."
+    return t(
+      msg(
+        "Apple completed the purchase, but RevenueCat is still publishing the transaction. No Ditto credits have been added yet. Open Usage settings again in a moment."
+      )
+    )
   }
   if (purchaseCompleted && code === REVENUECAT_VERIFICATION_UNAVAILABLE_CODE) {
-    return "Apple completed the purchase, but Ditto could not verify receipt ownership. No Ditto credits were added. Try again later or contact support."
+    return t(
+      msg(
+        "Apple completed the purchase, but Ditto could not verify receipt ownership. No Ditto credits were added. Try again later or contact support."
+      )
+    )
   }
 
   const purchaseErrorSummary = revenueCatPurchaseErrorSummary(error)
   if (purchaseCompleted) {
-    return "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."
+    return t(
+      msg(
+        "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."
+      )
+    )
   }
   if (purchaseErrorSummary)
-    return `Unable to buy credits. ${purchaseErrorSummary}`
-  return error instanceof Error ? error.message : "Unable to buy credits"
+    return t(msg("Unable to buy credits. {{summary}}"), {
+      summary: purchaseErrorSummary,
+    })
+  return error instanceof Error
+    ? error.message
+    : t(msg("Unable to buy credits"))
 }
 
 async function refreshRevenueCatCreditPurchaseWithRetry(
@@ -200,6 +222,7 @@ export const NativeCreditTopUpSection: Component<{
   onPurchaseConfirmed?: (snapshot: CreditBalanceSnapshot) => void
   showWebPurchaseLink?: boolean
 }> = (props) => {
+  const t = useT()
   const { user: authUser } = useAuth()
   const userQuery = useUser()
   const [purchasingProductId, setPurchasingProductId] = createSignal<
@@ -275,7 +298,7 @@ export const NativeCreditTopUpSection: Component<{
   const handleNativePurchase = async (pack: CreditPack) => {
     const appUserID = authUser()?.uid
     if (!appUserID) {
-      toast.error("You must be signed in to buy credits")
+      toast.error(t(msg("You must be signed in to buy credits")))
       return
     }
 
@@ -290,7 +313,7 @@ export const NativeCreditTopUpSection: Component<{
         productId
       )
       purchaseCompleted = true
-      toast.info("Purchase received. Confirming credits.")
+      toast.info(t(msg("Purchase received. Confirming credits.")))
       const refresh = await refreshRevenueCatCreditPurchaseWithRetry({
         productIdentifier: purchase.productIdentifier,
         transactionIdentifier: purchase.transactionIdentifier,
@@ -312,19 +335,21 @@ export const NativeCreditTopUpSection: Component<{
         confirmedCreditBalanceSnapshot(refresh, refetchedUser.data)
       )
       toast.success(
-        refresh.alreadyProcessed ? "Credits already added" : "Credits added"
+        refresh.alreadyProcessed
+          ? t(msg("Credits already added"))
+          : t(msg("Credits added"))
       )
     } catch (error) {
       if (isRevenueCatPurchaseCancelled(error)) {
         const summary = revenueCatPurchaseErrorSummary(error)
         toast.info(
           summary
-            ? `Purchase was not completed. ${summary}`
-            : "Purchase was not completed."
+            ? t(msg("Purchase was not completed. {{summary}}"), { summary })
+            : t(msg("Purchase was not completed."))
         )
         return
       }
-      toast.error(creditPurchaseFailureMessage(error, purchaseCompleted))
+      toast.error(creditPurchaseFailureMessage(t, error, purchaseCompleted))
     } finally {
       setPurchasingProductId(null)
     }
@@ -346,7 +371,7 @@ export const NativeCreditTopUpSection: Component<{
           when={!isNativeCreditPackError()}
           fallback={
             <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
-              Credit packs are not available right now.
+              <T>Credit packs are not available right now.</T>
             </div>
           }
         >
@@ -354,7 +379,7 @@ export const NativeCreditTopUpSection: Component<{
             when={visiblePacks().length > 0}
             fallback={
               <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
-                Credit packs are not available right now.
+                <T>Credit packs are not available right now.</T>
               </div>
             }
           >
@@ -390,7 +415,7 @@ export const NativeCreditTopUpSection: Component<{
                         <div class="flex items-start justify-between gap-3">
                           <div>
                             <div class="text-xs font-medium uppercase text-muted-foreground">
-                              Credit pack
+                              <T>Credit pack</T>
                             </div>
                             <div class="mt-2 text-2xl font-semibold tracking-tight">
                               {product()?.priceText ?? ""}
@@ -402,7 +427,7 @@ export const NativeCreditTopUpSection: Component<{
                         </div>
                         <div class="mt-3">
                           <div class="text-xs font-medium uppercase text-muted-foreground">
-                            Tokens
+                            <T>Tokens</T>
                           </div>
                           <div class="mt-0.5 text-sm font-semibold text-foreground">
                             {formatTokenBalance(pack.tokens)}
@@ -416,7 +441,11 @@ export const NativeCreditTopUpSection: Component<{
                             >
                               <Loader2 class="h-3.5 w-3.5 animate-spin" />
                             </Show>
-                            {isPurchasing() ? "Purchasing" : "Selected"}
+                            {isPurchasing() ? (
+                              <T>Purchasing</T>
+                            ) : (
+                              <T>Selected</T>
+                            )}
                           </span>
                         </Show>
                       </button>
@@ -438,12 +467,12 @@ export const NativeCreditTopUpSection: Component<{
                 fallback={
                   <>
                     <CreditCard class="h-4 w-4" />
-                    Purchase with Apple
+                    <T>Purchase with Apple</T>
                   </>
                 }
               >
                 <Loader2 class="h-4 w-4 animate-spin" />
-                Purchasing
+                <T>Purchasing</T>
               </Show>
             </Button>
           </Show>
@@ -460,7 +489,7 @@ export const NativeCreditTopUpSection: Component<{
           variant="outline"
         >
           <ExternalLink class="h-4 w-4" />
-          Buy credits on web
+          <T>Buy credits on web</T>
         </Button>
       </Show>
 
@@ -470,6 +499,7 @@ export const NativeCreditTopUpSection: Component<{
 }
 
 const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
+  const t = useT()
   const userQuery = useUser()
   const [webTopUpUsdInput, setWebTopUpUsdInput] = createSignal(
     String(DEFAULT_TOKEN_TOPUP_USD)
@@ -492,7 +522,9 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
   const webTopUpError = createMemo(() => {
     const amount = webTopUpUsd()
     if (amount === null || amount < MIN_TOKEN_TOPUP_USD) {
-      return `Enter a whole-dollar amount of at least $${MIN_TOKEN_TOPUP_USD}.`
+      return t(msg("Enter a whole-dollar amount of at least ${{min}}."), {
+        min: MIN_TOKEN_TOPUP_USD,
+      })
     }
     return null
   })
@@ -503,7 +535,9 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
   })
   const estimatedWebTopUpLabel = createMemo(() => {
     const tokens = estimatedWebTopUpTokens()
-    return tokens === null ? "Select amount" : formatTokenBalance(tokens)
+    return tokens === null
+      ? t(msg("Select amount"))
+      : formatTokenBalance(tokens)
   })
   const isBusy = () => isStartingWebCheckout()
 
@@ -511,7 +545,7 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
     const amount = webTopUpUsd()
     const error = webTopUpError()
     if (amount === null || error) {
-      toast.error(error ?? "Enter a valid credit top-up amount")
+      toast.error(error ?? t(msg("Enter a valid credit top-up amount")))
       return
     }
 
@@ -522,7 +556,7 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
       toast.error(
         error instanceof Error
           ? error.message
-          : "Unable to start credit checkout"
+          : t(msg("Unable to start credit checkout"))
       )
       setIsStartingWebCheckout(false)
     }
@@ -533,16 +567,16 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
       <CardHeader class="pb-3">
         <CardTitle class="flex items-center gap-2 text-base">
           <Coins class="h-4 w-4 text-muted-foreground" />
-          Top up credits
+          <T>Top up credits</T>
         </CardTitle>
         <CardDescription>
-          Add one-time credits when your Ditto balance runs low.
+          <T>Add one-time credits when your Ditto balance runs low.</T>
         </CardDescription>
       </CardHeader>
       <CardContent class="space-y-4">
         <div class="rounded-md border bg-background/60 p-3">
           <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Current balance
+            <T>Current balance</T>
           </div>
           <div class="mt-1 text-sm font-medium">
             {formatDollarBalance(balance())}
@@ -555,7 +589,9 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
               <div class="space-y-3 rounded-md border bg-background/60 p-3">
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <div class="min-w-0 flex-1">
-                    <Label for="credit-top-up-usd">Amount</Label>
+                    <Label for="credit-top-up-usd">
+                      <T>Amount</T>
+                    </Label>
                     <div class="relative mt-2">
                       <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
                         $
@@ -580,7 +616,7 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
                   </div>
                   <div class="shrink-0 sm:min-w-32 sm:text-right">
                     <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                      Credits
+                      <T>Credits</T>
                     </div>
                     <div class="mt-1 text-sm font-medium">
                       {estimatedWebTopUpLabel()}
@@ -625,12 +661,12 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
                   fallback={
                     <>
                       <CreditCard class="h-4 w-4" />
-                      Buy credits
+                      <T>Buy credits</T>
                     </>
                   }
                 >
                   <Loader2 class="h-4 w-4 animate-spin" />
-                  Opening checkout
+                  <T>Opening checkout</T>
                 </Show>
               </Button>
             </div>
@@ -646,7 +682,7 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
               variant="outline"
             >
               <ExternalLink class="h-4 w-4" />
-              Buy credits on web
+              <T>Buy credits on web</T>
             </Button>
           </Match>
 

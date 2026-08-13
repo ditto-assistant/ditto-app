@@ -39,6 +39,7 @@ import {
 } from "@/api/shareAccess"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { msg, useT } from "@/i18n"
 import { hasErrorStatus } from "@/types/errors"
 import {
   type AgentArtifact,
@@ -702,6 +703,7 @@ export function useAgentArtifactRead(
 }
 
 export function useCreateAgentArtifact() {
+  const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
   const activeKgID = useActiveGraphKgID()
@@ -739,12 +741,14 @@ export function useCreateAgentArtifact() {
       input: CreateAgentArtifactInput & { suppressErrorToast?: boolean }
     ) => {
       console.error("Failed to create artifact:", error)
-      if (!input.suppressErrorToast) toast.error("Failed to create artifact")
+      if (!input.suppressErrorToast)
+        toast.error(t(msg("Failed to create artifact")))
     },
   }))
 }
 
 export function useUpdateAgentArtifactContent() {
+  const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
   const activeKgID = useActiveGraphKgID()
@@ -785,7 +789,7 @@ export function useUpdateAgentArtifactContent() {
         ),
       })
       if (!input.silent) {
-        toast.success("Artifact saved")
+        toast.success(t(msg("Artifact saved")))
       }
     },
     onError: (error, input) => {
@@ -796,7 +800,7 @@ export function useUpdateAgentArtifactContent() {
         // a toast plus a detail refetch so the next save uses the fresh
         // revision. The editor keeps the local draft in both cases.
         if (!input.silent) {
-          toast.error("This file changed after your edit started")
+          toast.error(t(msg("This file changed after your edit started")))
           queryClient.invalidateQueries({
             queryKey: ["agent-artifact"],
             predicate: (query) => query.queryKey[2] === input.artifactId,
@@ -805,13 +809,14 @@ export function useUpdateAgentArtifactContent() {
         return
       }
       if (!input.silent) {
-        toast.error("Failed to save artifact")
+        toast.error(t(msg("Failed to save artifact")))
       }
     },
   }))
 }
 
 export function useRenameAgentArtifact() {
+  const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
   const activeKgID = useActiveGraphKgID()
@@ -840,19 +845,20 @@ export function useRenameAgentArtifact() {
         queryKey: agentArtifactKeys.detail(artifact.agentId, artifact.id),
       })
       if (!input.silent) {
-        toast.success("Artifact renamed")
+        toast.success(t(msg("Artifact renamed")))
       }
     },
     onError: (error, input) => {
       console.error("Failed to rename artifact:", error)
       if (!input.silent) {
-        toast.error("Failed to rename artifact")
+        toast.error(t(msg("Failed to rename artifact")))
       }
     },
   }))
 }
 
 export function useDeleteAgentArtifact() {
+  const t = useT()
   const queryClient = useQueryClient()
   const activeKgID = useActiveGraphKgID()
 
@@ -900,7 +906,7 @@ export function useDeleteAgentArtifact() {
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
       })
-      toast.success("Artifact deleted")
+      toast.success(t(msg("Artifact deleted")))
     },
     onError: (error, _input, context) => {
       for (const [queryKey, data] of context?.previousLists ?? []) {
@@ -910,7 +916,7 @@ export function useDeleteAgentArtifact() {
         queryClient.setQueryData(queryKey, data)
       }
       console.error("Failed to delete artifact:", error)
-      toast.error("Failed to delete artifact")
+      toast.error(t(msg("Failed to delete artifact")))
     },
   }))
 }
@@ -1050,6 +1056,7 @@ export function useShareAccessList(
 }
 
 export function useGrantShareAccess() {
+  const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
 
@@ -1070,12 +1077,13 @@ export function useGrantShareAccess() {
     },
     onError: (error) => {
       console.error("Failed to grant share access:", error)
-      toast.error("Failed to update access")
+      toast.error(t(msg("Failed to update access")))
     },
   }))
 }
 
 export function useRevokeShareAccess() {
+  const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
 
@@ -1089,7 +1097,7 @@ export function useRevokeShareAccess() {
     },
     onError: (error) => {
       console.error("Failed to revoke share access:", error)
-      toast.error("Failed to remove friend access")
+      toast.error(t(msg("Failed to remove friend access")))
     },
   }))
 }

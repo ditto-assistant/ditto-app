@@ -42,6 +42,7 @@ import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { V2Glyph } from "@/components/v2/V2Brand"
 import "@/components/v2/v2-auth.css"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
@@ -55,11 +56,13 @@ import {
 import { getPlatformInfo } from "@/lib/platform"
 
 const VERIFICATION_MESSAGES = {
-  EMAIL_NOT_VERIFIED: "Please verify your email before signing in.",
-  VERIFICATION_SENT:
-    "A verification email has been sent to your email address. Please verify your email and then sign in.",
-  VERIFICATION_RESENT:
-    "A new verification email has been sent. Please check your inbox and verify your email before signing in.",
+  EMAIL_NOT_VERIFIED: msg("Please verify your email before signing in."),
+  VERIFICATION_SENT: msg(
+    "A verification email has been sent to your email address. Please verify your email and then sign in."
+  ),
+  VERIFICATION_RESENT: msg(
+    "A new verification email has been sent. Please check your inbox and verify your email before signing in."
+  ),
 } as const
 
 const HOSTED_LOGIN_URL = "https://assistant.heyditto.ai/login"
@@ -128,41 +131,49 @@ type PasswordInputProps = {
   required?: boolean
 }
 
-const PasswordInput = (props: PasswordInputProps) => (
-  <div class="space-y-2">
-    <label for={props.id} class="text-sm font-medium text-foreground">
-      {props.label}
-    </label>
-    <div class="relative w-full">
-      <Input
-        id={props.id}
-        type={props.showPassword ? "text" : "password"}
-        placeholder={props.placeholder}
-        value={props.value}
-        onInput={props.onInput}
-        autocomplete={props.autoComplete}
-        disabled={props.disabled}
-        class="h-11 rounded-md bg-input px-3 pr-10 shadow-none"
-        required={props.required}
-      />
-      <button
-        type="button"
-        onClick={props.togglePasswordVisibility}
-        disabled={props.disabled}
-        class="absolute right-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-        aria-label={props.showPassword ? "Hide password" : "Show password"}
-        aria-controls={props.id}
-        aria-pressed={props.showPassword}
-      >
-        <Show when={props.showPassword} fallback={<Eye class="h-4 w-4" />}>
-          <EyeOff class="h-4 w-4" />
-        </Show>
-      </button>
+const PasswordInput = (props: PasswordInputProps) => {
+  const t = useT()
+  return (
+    <div class="space-y-2">
+      <label for={props.id} class="text-sm font-medium text-foreground">
+        {props.label}
+      </label>
+      <div class="relative w-full">
+        <Input
+          id={props.id}
+          type={props.showPassword ? "text" : "password"}
+          placeholder={props.placeholder}
+          value={props.value}
+          onInput={props.onInput}
+          autocomplete={props.autoComplete}
+          disabled={props.disabled}
+          class="h-11 rounded-md bg-input px-3 pr-10 shadow-none"
+          required={props.required}
+        />
+        <button
+          type="button"
+          onClick={props.togglePasswordVisibility}
+          disabled={props.disabled}
+          class="absolute right-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+          aria-label={
+            props.showPassword
+              ? t(msg("Hide password"))
+              : t(msg("Show password"))
+          }
+          aria-controls={props.id}
+          aria-pressed={props.showPassword}
+        >
+          <Show when={props.showPassword} fallback={<Eye class="h-4 w-4" />}>
+            <EyeOff class="h-4 w-4" />
+          </Show>
+        </button>
+      </div>
     </div>
-  </div>
-)
+  )
+}
 
 const Login = () => {
+  const t = useT()
   const navigate = useNavigate()
   const { user: authUser, signOut } = useAuth()
   const [email, setEmail] = createSignal("")
@@ -188,7 +199,7 @@ const Login = () => {
   const [verificationResendCoolingDown, setVerificationResendCoolingDown] =
     createSignal(false)
   const [verificationResendCooldownLabel, setVerificationResendCooldownLabel] =
-    createSignal("Try again in a minute")
+    createSignal(t(msg("Try again in a minute")))
   const [pendingCred, setPendingCred] = createSignal<OAuthCredential | null>(
     null
   )
@@ -243,7 +254,7 @@ const Login = () => {
 
   const startVerificationResendCooldown = (
     cooldownMs = EMAIL_VERIFICATION_RESEND_COOLDOWN_MS,
-    label = "Try again in a minute"
+    label = t(msg("Try again in a minute"))
   ) => {
     setVerificationResendCooldownLabel(label)
     setVerificationResendCoolingDown(true)
@@ -279,7 +290,7 @@ const Login = () => {
 
   const verificationResendButtonLabel = (defaultLabel: string) =>
     resendingVerification()
-      ? "Sending..."
+      ? t(msg("Sending..."))
       : verificationResendCoolingDown()
         ? verificationResendCooldownLabel()
         : defaultLabel
@@ -322,7 +333,7 @@ const Login = () => {
       // The navigation will be handled by the createEffect hook
     } catch (error) {
       console.error("Error signing in:", error)
-      toast.error("Invalid email or password. Please try again.")
+      toast.error(t(msg("Invalid email or password. Please try again.")))
     } finally {
       setIsSubmitting(false)
     }
@@ -342,7 +353,7 @@ const Login = () => {
       setLastName("")
     } catch (error) {
       console.error("Error completing signup:", error)
-      toast.error("Error completing signup. Please try again.")
+      toast.error(t(msg("Error completing signup. Please try again.")))
     }
   }
 
@@ -425,17 +436,26 @@ const Login = () => {
   const copyAuthDebugText = async (text: string, label: string) => {
     try {
       await copyToClipboard(text)
-      toast.success(`${label} copied to clipboard.`)
+      toast.success(t(msg("{{label}} copied to clipboard."), { label }))
     } catch (copyError) {
       console.error("Failed to copy auth debug text:", copyError)
-      toast.error(`Couldn't copy ${label.toLowerCase()}. Please try again.`)
+      toast.error(
+        t(msg("Couldn't copy {{label}}. Please try again."), {
+          label: label.toLowerCase(),
+        })
+      )
     }
   }
 
   const getAuthErrorDetails = (
     error: unknown,
     method: string,
-    fallbackMessage = `Error signing in with ${method}. Please try again.`
+    fallbackMessage = t(
+      msg("Error signing in with {{method}}. Please try again."),
+      {
+        method,
+      }
+    )
   ): AuthErrorDetails => {
     if (error instanceof FirebaseError) {
       const customData =
@@ -535,9 +555,9 @@ const Login = () => {
       description,
       duration: 12000,
       action: {
-        label: "Copy details",
+        label: t(msg("Copy details")),
         onClick: () => {
-          void copyAuthDebugText(details.copyText, "Error details")
+          void copyAuthDebugText(details.copyText, t(msg("Error details")))
         },
       },
     })
@@ -558,13 +578,18 @@ const Login = () => {
         const conflictEmail =
           (error.customData?.email as string | undefined) ?? ""
         const title = conflictEmail
-          ? `An account with ${conflictEmail} already exists.`
-          : "An account with this email already exists."
+          ? t(msg("An account with {{email}} already exists."), {
+              email: conflictEmail,
+            })
+          : t(msg("An account with this email already exists."))
 
         showAuthErrorToast(title, {
           code: error.code,
-          message:
-            "Please sign in with your original method to link your accounts.",
+          message: t(
+            msg(
+              "Please sign in with your original method to link your accounts."
+            )
+          ),
           copyText: `provider=${method}\ncode=${error.code}\nmessage=${error.message}`,
         })
         return
@@ -574,7 +599,10 @@ const Login = () => {
     console.error(`Error signing in with ${method}:`, error)
     const details = getAuthErrorDetails(error, method)
     track("login_failed", { method, error_code: details.code ?? "unknown" })
-    showAuthErrorToast(`Error signing in with ${method}.`, details)
+    showAuthErrorToast(
+      t(msg("Error signing in with {{method}}."), { method }),
+      details
+    )
   }
 
   const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
@@ -741,28 +769,28 @@ const Login = () => {
   const appleOption = {
     icon: SiApple,
     label: "Apple",
-    ariaLabel: "Continue with Apple",
+    ariaLabel: t(msg("Continue with Apple")),
     loadingKey: "apple",
     onClick: handleAppleSignIn,
   }
   const googleOption = {
     icon: SiGoogle,
     label: "Google",
-    ariaLabel: "Continue with Google",
+    ariaLabel: t(msg("Continue with Google")),
     loadingKey: "google",
     onClick: handleGoogleSignIn,
   }
   const twitterOption = {
     icon: SiTwitter,
     label: "X.com",
-    ariaLabel: "Continue with X.com",
+    ariaLabel: t(msg("Continue with X.com")),
     loadingKey: "twitter",
     onClick: handleTwitterSignIn,
   }
   const githubOption = {
     icon: SiGithub,
     label: "GitHub",
-    ariaLabel: "Continue with GitHub",
+    ariaLabel: t(msg("Continue with GitHub")),
     loadingKey: "github",
     onClick: handleGithubSignIn,
   }
@@ -773,44 +801,53 @@ const Login = () => {
 
   const handleResendVerification = async () => {
     if (verificationResendCoolingDown()) {
-      toast.info("Please wait before requesting another verification email.")
+      toast.info(
+        t(msg("Please wait before requesting another verification email."))
+      )
       return
     }
 
     if (!auth.currentUser) {
-      toast.error("No user found. Please sign in again.")
+      toast.error(t(msg("No user found. Please sign in again.")))
       return
     }
 
     setResendingVerification(true)
     try {
       await sendVerificationEmail(auth.currentUser)
-      toast.success("Verification email sent! Please check your inbox.")
+      toast.success(t(msg("Verification email sent! Please check your inbox.")))
       setVerificationMessage(VERIFICATION_MESSAGES.VERIFICATION_RESENT)
     } catch (error) {
       console.error("Error resending verification email:", error)
 
       if (!(error instanceof FirebaseError)) {
-        toast.error("Error sending verification email. Please try again.")
+        toast.error(
+          t(msg("Error sending verification email. Please try again."))
+        )
         return
       }
 
       const errorMessages: Record<string, string> = {
-        "auth/too-many-requests":
-          "Firebase is rate-limiting verification emails for this account. Please wait a few minutes before trying again.",
-        "auth/user-token-expired": "Session expired. Please sign in again.",
+        "auth/too-many-requests": msg(
+          "Firebase is rate-limiting verification emails for this account. Please wait a few minutes before trying again."
+        ),
+        "auth/user-token-expired": msg(
+          "Session expired. Please sign in again."
+        ),
       }
 
       if (error.code === "auth/too-many-requests") {
         startVerificationResendCooldown(
           EMAIL_VERIFICATION_RATE_LIMIT_COOLDOWN_MS,
-          "Try again later"
+          t(msg("Try again later"))
         )
       }
 
       toast.error(
-        errorMessages[error.code] ||
-          "Error sending verification email. Please try again."
+        t(
+          errorMessages[error.code] ||
+            msg("Error sending verification email. Please try again.")
+        )
       )
     } finally {
       setResendingVerification(false)
@@ -824,7 +861,7 @@ const Login = () => {
   const handlePasswordReset = async (e?: Event) => {
     if (e) e.preventDefault()
     if (!email()) {
-      toast.error("Please enter your email address.")
+      toast.error(t(msg("Please enter your email address.")))
       return
     }
 
@@ -832,24 +869,30 @@ const Login = () => {
     try {
       await sendPasswordResetEmail(auth, email(), getAuthActionCodeSettings())
       setResetEmailSent(true)
-      toast.success("Password reset email sent! Check your inbox.")
+      toast.success(t(msg("Password reset email sent! Check your inbox.")))
     } catch (error) {
       console.error("Error sending password reset email:", error)
 
       if (!(error instanceof FirebaseError)) {
-        toast.error("Error sending password reset email. Please try again.")
+        toast.error(
+          t(msg("Error sending password reset email. Please try again."))
+        )
         return
       }
 
       const errorMessages: Record<string, string> = {
-        "auth/user-not-found": "No account found with this email address.",
-        "auth/invalid-email": "Please enter a valid email address.",
-        "auth/too-many-requests": "Too many attempts. Please try again later.",
+        "auth/user-not-found": msg("No account found with this email address."),
+        "auth/invalid-email": msg("Please enter a valid email address."),
+        "auth/too-many-requests": msg(
+          "Too many attempts. Please try again later."
+        ),
       }
 
       toast.error(
-        errorMessages[error.code] ||
-          "Error sending password reset email. Please try again."
+        t(
+          errorMessages[error.code] ||
+            msg("Error sending password reset email. Please try again.")
+        )
       )
     } finally {
       setIsSubmitting(false)
@@ -866,12 +909,12 @@ const Login = () => {
       !firstName() ||
       !lastName()
     ) {
-      toast.error("Please fill out all fields before signing up.")
+      toast.error(t(msg("Please fill out all fields before signing up.")))
       return
     }
 
     if (password() !== retypePassword()) {
-      toast.error("Passwords do not match. Please try again.")
+      toast.error(t(msg("Passwords do not match. Please try again.")))
       return
     }
 
@@ -919,19 +962,23 @@ const Login = () => {
 
       // Handle specific Firebase auth errors
       if (!(error instanceof FirebaseError)) {
-        toast.error("Error creating account. Please try again.")
+        toast.error(t(msg("Error creating account. Please try again.")))
         return
       }
 
       const errorMessages: Record<string, string> = {
-        "auth/weak-password": "Password should be at least 6 characters.",
-        "auth/email-already-in-use":
-          "An account with this email already exists.",
-        "auth/invalid-email": "Please enter a valid email address.",
+        "auth/weak-password": msg("Password should be at least 6 characters."),
+        "auth/email-already-in-use": msg(
+          "An account with this email already exists."
+        ),
+        "auth/invalid-email": msg("Please enter a valid email address."),
       }
 
       toast.error(
-        errorMessages[error.code] || "Error creating account. Please try again."
+        t(
+          errorMessages[error.code] ||
+            msg("Error creating account. Please try again.")
+        )
       )
     } finally {
       setIsSubmitting(false)
@@ -949,30 +996,39 @@ const Login = () => {
             <V2Glyph />
           </span>
           <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-            {createdAccountEmail()
-              ? "Verify your email"
-              : isPasswordReset()
-                ? "Reset password"
-                : joinCompanyName()
-                  ? `Join ${joinCompanyName()}`
-                  : isCreatingAccount()
-                    ? "Create account"
-                    : "Sign in to Ditto"}
+            {createdAccountEmail() ? (
+              <T>Verify your email</T>
+            ) : isPasswordReset() ? (
+              <T>Reset password</T>
+            ) : joinCompanyName() ? (
+              <T>
+                Join <Var>{joinCompanyName()}</Var>
+              </T>
+            ) : isCreatingAccount() ? (
+              <T>Create account</T>
+            ) : (
+              <T>Sign in to Ditto</T>
+            )}
           </h1>
           <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
-            {createdAccountEmail()
-              ? "Check your inbox and verify your email before signing in."
-              : isPasswordReset()
-                ? "Enter your email and we will send a reset link."
-                : joinCompanyName()
-                  ? `Create an account or sign in to join ${joinCompanyName()} on Ditto.`
-                  : isCreatingAccount()
-                    ? "Create your account to start building memory with Ditto."
-                    : "Continue to your memories."}
+            {createdAccountEmail() ? (
+              <T>Check your inbox and verify your email before signing in.</T>
+            ) : isPasswordReset() ? (
+              <T>Enter your email and we will send a reset link.</T>
+            ) : joinCompanyName() ? (
+              <T>
+                Create an account or sign in to join{" "}
+                <Var>{joinCompanyName()}</Var> on Ditto.
+              </T>
+            ) : isCreatingAccount() ? (
+              <T>Create your account to start building memory with Ditto.</T>
+            ) : (
+              <T>Continue to your memories.</T>
+            )}
           </p>
           <Show when={!createdAccountEmail() && !isPasswordReset()}>
             <p class="mx-auto mt-2 max-w-xs text-center text-xs leading-5 text-muted-foreground/80">
-              The AI assistant that remembers you across every chat.
+              <T>The AI assistant that remembers you across every chat.</T>
             </p>
           </Show>
         </div>
@@ -987,15 +1043,17 @@ const Login = () => {
                 </div>
                 <div class="space-y-2">
                   <h2 class="text-lg font-semibold text-foreground">
-                    Account created
+                    <T>Account created</T>
                   </h2>
                   <p class="text-sm leading-6 text-muted-foreground">
-                    Check{" "}
+                    <T>Check</T>{" "}
                     <span class="font-medium text-foreground">
                       {createdAccountEmail()}
                     </span>{" "}
-                    for a verification link. It can take a minute to arrive.
-                    Verify your email before signing in to Ditto.
+                    <T>
+                      for a verification link. It can take a minute to arrive.
+                      Verify your email before signing in to Ditto.
+                    </T>
                   </p>
                 </div>
                 <Button
@@ -1005,14 +1063,14 @@ const Login = () => {
                   onClick={handleResendVerification}
                   disabled={verificationResendDisabled()}
                 >
-                  {verificationResendButtonLabel("Resend email")}
+                  {verificationResendButtonLabel(t(msg("Resend email")))}
                 </Button>
                 <Button
                   type="button"
                   class="h-11 w-full rounded-lg text-base font-semibold sm:h-12"
                   onClick={() => void handleBackToLoginAfterSignup()}
                 >
-                  Back to login
+                  <T>Back to login</T>
                 </Button>
               </div>
             </Match>
@@ -1024,12 +1082,17 @@ const Login = () => {
                   <CheckCircle class="size-7" />
                 </div>
                 <h3 class="text-lg font-semibold text-foreground">
-                  Email sent
+                  <T>Email sent</T>
                 </h3>
                 <p class="text-sm text-muted-foreground">
-                  We&apos;ve sent a password reset link to{" "}
-                  <strong>{email()}</strong>. Check your inbox and follow the
-                  instructions to reset your password.
+                  {/* One key, one sentence: the inline element becomes a
+                      movable {0} slot so verb-final locales can reposition
+                      the address. */}
+                  <T>
+                    We&apos;ve sent a password reset link to{" "}
+                    <strong>{email()}</strong>. Check your inbox and follow the
+                    instructions to reset your password.
+                  </T>
                 </p>
                 <Button
                   variant="outline"
@@ -1040,7 +1103,7 @@ const Login = () => {
                   }}
                   class="w-full"
                 >
-                  Back to Sign In
+                  <T>Back to Sign In</T>
                 </Button>
               </div>
             </Match>
@@ -1056,7 +1119,7 @@ const Login = () => {
                     for="login-reset-email"
                     class="text-sm font-medium text-foreground"
                   >
-                    Email
+                    <T>Email</T>
                   </label>
                   <Input
                     id="login-reset-email"
@@ -1076,9 +1139,11 @@ const Login = () => {
                     disabled={isSubmitting()}
                     class="h-11 w-full rounded-md font-semibold"
                   >
-                    {isSubmitting()
-                      ? "Sending reset link..."
-                      : "Send reset link"}
+                    {isSubmitting() ? (
+                      <T>Sending reset link...</T>
+                    ) : (
+                      <T>Send reset link</T>
+                    )}
                   </Button>
                 </div>
               </form>
@@ -1087,7 +1152,7 @@ const Login = () => {
                 onClick={() => setIsPasswordReset(false)}
                 class="w-full"
               >
-                Back to Sign In
+                <T>Back to Sign In</T>
               </Button>
             </Match>
 
@@ -1105,12 +1170,12 @@ const Login = () => {
                         for="login-first-name"
                         class="text-sm font-medium text-foreground"
                       >
-                        First name
+                        <T>First name</T>
                       </label>
                       <Input
                         id="login-first-name"
                         type="text"
-                        placeholder="Jane"
+                        placeholder={t(msg("Jane"))}
                         value={firstName()}
                         onInput={(e) => setFirstName(e.currentTarget.value)}
                         autocomplete="given-name"
@@ -1124,12 +1189,12 @@ const Login = () => {
                         for="login-last-name"
                         class="text-sm font-medium text-foreground"
                       >
-                        Last name
+                        <T>Last name</T>
                       </label>
                       <Input
                         id="login-last-name"
                         type="text"
-                        placeholder="Doe"
+                        placeholder={t(msg("Doe"))}
                         value={lastName()}
                         onInput={(e) => setLastName(e.currentTarget.value)}
                         autocomplete="family-name"
@@ -1147,7 +1212,7 @@ const Login = () => {
                       for="login-email"
                       class="text-sm font-medium text-foreground"
                     >
-                      Email
+                      <T>Email</T>
                     </label>
                     <Input
                       id="login-email"
@@ -1164,8 +1229,8 @@ const Login = () => {
 
                   <PasswordInput
                     id="login-password"
-                    label="Password"
-                    placeholder="Password"
+                    label={t(msg("Password"))}
+                    placeholder={t(msg("Password"))}
                     value={password()}
                     onInput={(e) => setPassword(e.currentTarget.value)}
                     showPassword={showPassword()}
@@ -1180,8 +1245,8 @@ const Login = () => {
                   <Show when={isCreatingAccount()}>
                     <PasswordInput
                       id="login-retype-password"
-                      label="Confirm password"
-                      placeholder="Confirm password"
+                      label={t(msg("Confirm password"))}
+                      placeholder={t(msg("Confirm password"))}
                       value={retypePassword()}
                       onInput={(e) => setRetypePassword(e.currentTarget.value)}
                       showPassword={showRetypePassword()}
@@ -1200,13 +1265,17 @@ const Login = () => {
                       disabled={isSubmitting()}
                       class="h-11 w-full rounded-md font-semibold"
                     >
-                      {isSubmitting()
-                        ? isCreatingAccount()
-                          ? "Creating account..."
-                          : "Signing in..."
-                        : isCreatingAccount()
-                          ? "Create account"
-                          : "Sign in"}
+                      {isSubmitting() ? (
+                        isCreatingAccount() ? (
+                          <T>Creating account...</T>
+                        ) : (
+                          <T>Signing in...</T>
+                        )
+                      ) : isCreatingAccount() ? (
+                        <T>Create account</T>
+                      ) : (
+                        <T>Sign in</T>
+                      )}
                     </Button>
                   </div>
                 </div>
@@ -1219,7 +1288,7 @@ const Login = () => {
                     onClick={() => setIsPasswordReset(true)}
                     class="text-sm font-medium text-link transition-colors hover:text-link/90"
                   >
-                    Forgot your password?
+                    <T>Forgot your password?</T>
                   </button>
                 </div>
               </Show>
@@ -1239,7 +1308,7 @@ const Login = () => {
               </div>
               <div class="relative flex justify-center text-xs uppercase">
                 <span class="bg-card px-3 text-muted-foreground">
-                  or continue with
+                  <T>or continue with</T>
                 </span>
               </div>
             </div>
@@ -1266,7 +1335,7 @@ const Login = () => {
                   >
                     <Dynamic component={option.icon} class="h-4 w-4" />
                     {socialProviderLoading() === option.loadingKey
-                      ? `Opening ${option.label}...`
+                      ? t(msg("Opening {{label}}..."), { label: option.label })
                       : option.label}
                   </Button>
                 )}
@@ -1276,9 +1345,11 @@ const Login = () => {
 
           <Show when={!createdAccountEmail() && !isPasswordReset()}>
             <p class="pt-2 text-center text-sm">
-              {isCreatingAccount()
-                ? "Already have an account?"
-                : "Don't have an account?"}
+              {isCreatingAccount() ? (
+                <T>Already have an account?</T>
+              ) : (
+                <T>Don't have an account?</T>
+              )}
               <button
                 onClick={() => {
                   setIsCreatingAccount(!isCreatingAccount())
@@ -1286,7 +1357,11 @@ const Login = () => {
                 }}
                 class="ml-1 font-medium text-link transition-colors hover:text-link/90"
               >
-                {isCreatingAccount() ? "Sign in here" : "Create one here"}
+                {isCreatingAccount() ? (
+                  <T>Sign in here</T>
+                ) : (
+                  <T>Create one here</T>
+                )}
               </button>
             </p>
           </Show>
@@ -1295,7 +1370,7 @@ const Login = () => {
             <div class="rounded-md border border-primary/25 bg-primary/10 p-4 text-sm text-foreground">
               <div class="mb-3 flex items-start gap-3">
                 <AlertCircle class="h-5 w-5 flex-shrink-0" />
-                <span>{verificationMessage()}</span>
+                <span>{t(verificationMessage())}</span>
               </div>
               <Show
                 when={
@@ -1310,7 +1385,9 @@ const Login = () => {
                   disabled={verificationResendDisabled()}
                   class="w-full bg-card"
                 >
-                  {verificationResendButtonLabel("Resend Verification Email")}
+                  {verificationResendButtonLabel(
+                    t(msg("Resend Verification Email"))
+                  )}
                 </Button>
               </Show>
             </div>
@@ -1318,7 +1395,7 @@ const Login = () => {
 
           <Show when={isCreatingAccount() && !isPasswordReset()}>
             <p class="pt-2 text-center text-xs text-muted-foreground">
-              By signing up, you agree to our{" "}
+              <T>By signing up, you agree to our</T>{" "}
               <button
                 class="font-medium text-link transition-colors hover:text-link/90"
                 onClick={() => {
@@ -1326,7 +1403,7 @@ const Login = () => {
                   setIsViewingTOS(true)
                 }}
               >
-                Terms of Service
+                <T>Terms of Service</T>
               </button>
             </p>
           </Show>

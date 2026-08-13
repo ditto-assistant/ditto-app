@@ -5,6 +5,7 @@ import type { User } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import { msg, useT } from "@/i18n"
 import { mergeUserProfileUpdate } from "@/hooks/useModelPreferences"
 
 type GitHubToolPatch = {
@@ -28,6 +29,7 @@ export function useGitHubToolPreferences(): {
   const { user } = useAuth()
   const userQuery = useUser()
   const queryClient = useQueryClient()
+  const t = useT()
 
   // GitHub tools are ON by default once an account is connected — `undefined`
   // means "never set", which the backend treats as enabled. Only an explicit
@@ -97,7 +99,7 @@ export function useGitHubToolPreferences(): {
         queryClient.setQueryData(["user", context.userId], context.previousUser)
       }
       console.error("GitHub tool preference update error:", error)
-      toast.error("Couldn't save GitHub tool setting")
+      toast.error(t(msg("Couldn't save GitHub tool setting")))
     },
     onSettled: (_user, _error, _patch, context) => {
       if (context?.userId) {

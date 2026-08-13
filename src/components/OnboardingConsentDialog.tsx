@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { msg, T, useT } from "@/i18n"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
@@ -31,6 +32,7 @@ interface OnboardingConsentDialogProps {
 export default function OnboardingConsentDialog(
   props: OnboardingConsentDialogProps
 ) {
+  const t = useT()
   const navigate = useNavigate()
   const { signOut, user } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -82,11 +84,14 @@ export default function OnboardingConsentDialog(
     track("tos_declined", { new_account: "false" })
 
     showConfirmationDialog({
-      title: "Sign Out",
-      content:
-        "You need to accept the Terms of Service to keep using Ditto. You can sign out instead.",
-      confirmLabel: "Sign Out",
-      cancelLabel: "Keep Reviewing",
+      title: t(msg("Sign Out")),
+      content: t(
+        msg(
+          "You need to accept the Terms of Service to keep using Ditto. You can sign out instead."
+        )
+      ),
+      confirmLabel: t(msg("Sign Out")),
+      cancelLabel: t(msg("Keep Reviewing")),
       variant: "destructive",
       onConfirm: async () => {
         await signOut()
@@ -101,11 +106,13 @@ export default function OnboardingConsentDialog(
     const tos = tosService.tos
 
     if (!currentUser?.uid || !tos?.id) {
-      toast.error("Unable to save consent. Please try again.")
+      toast.error(t(msg("Unable to save consent. Please try again.")))
       return
     }
     if (!combinedAcknowledged()) {
-      toast.error("Please agree to the Terms of Service and AI consent first.")
+      toast.error(
+        t(msg("Please agree to the Terms of Service and AI consent first."))
+      )
       return
     }
 
@@ -155,11 +162,15 @@ export default function OnboardingConsentDialog(
             <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-muted/50">
               <ShieldCheck class="h-5 w-5 text-primary" aria-hidden="true" />
             </div>
-            <DialogTitle>Review before continuing</DialogTitle>
+            <DialogTitle>
+              <T>Review before continuing</T>
+            </DialogTitle>
           </div>
           <DialogDescription class="sr-only">
-            Confirm the required account terms and AI processing notice before
-            choosing your Ditto handle.
+            <T>
+              Confirm the required account terms and AI processing notice before
+              choosing your Ditto handle.
+            </T>
           </DialogDescription>
         </DialogHeader>
 
@@ -174,8 +185,8 @@ export default function OnboardingConsentDialog(
                 class="flex min-w-0 flex-1 items-start justify-between gap-3 rounded-md text-left text-sm leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={
                   openSection() === "terms"
-                    ? "Collapse Terms of Service"
-                    : "Expand Terms of Service"
+                    ? t(msg("Collapse Terms of Service"))
+                    : t(msg("Expand Terms of Service"))
                 }
                 aria-expanded={openSection() === "terms"}
                 onClick={() => toggleSection("terms")}
@@ -189,11 +200,13 @@ export default function OnboardingConsentDialog(
                       class="h-4 w-4 shrink-0 text-muted-foreground"
                       aria-hidden="true"
                     />
-                    Terms of Service
+                    <T>Terms of Service</T>
                   </span>
                   <span class="mt-0.5 block text-xs text-muted-foreground">
-                    Review Ditto's account terms, including age and use
-                    requirements.
+                    <T>
+                      Review Ditto's account terms, including age and use
+                      requirements.
+                    </T>
                   </span>
                 </span>
                 <span class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
@@ -216,10 +229,12 @@ export default function OnboardingConsentDialog(
                     <div class="p-4 text-sm text-muted-foreground">
                       <Show
                         when={tosService.error}
-                        fallback="Loading Terms of Service..."
+                        fallback={<T>Loading Terms of Service...</T>}
                       >
-                        There was an error loading the Terms of Service. Please
-                        try again later.
+                        <T>
+                          There was an error loading the Terms of Service.
+                          Please try again later.
+                        </T>
                       </Show>
                     </div>
                   }
@@ -254,8 +269,8 @@ export default function OnboardingConsentDialog(
                 class="flex min-w-0 flex-1 items-start justify-between gap-3 rounded-md text-left text-sm leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                 aria-label={
                   openSection() === "ai"
-                    ? "Collapse AI privacy notice"
-                    : "Expand AI privacy notice"
+                    ? t(msg("Collapse AI privacy notice"))
+                    : t(msg("Expand AI privacy notice"))
                 }
                 aria-expanded={openSection() === "ai"}
                 onClick={() => toggleSection("ai")}
@@ -269,11 +284,13 @@ export default function OnboardingConsentDialog(
                       class="h-4 w-4 shrink-0 text-muted-foreground"
                       aria-hidden="true"
                     />
-                    AI privacy notice
+                    <T>AI privacy notice</T>
                   </span>
                   <span class="mt-0.5 block text-xs text-muted-foreground">
-                    Ditto sends selected data to AI services so it can respond,
-                    transcribe, speak, and use live voice.
+                    <T>
+                      Ditto sends selected data to AI services so it can
+                      respond, transcribe, speak, and use live voice.
+                    </T>
                   </span>
                 </span>
                 <span class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
@@ -321,10 +338,12 @@ export default function OnboardingConsentDialog(
                 class="mt-0.5 h-4 w-4 shrink-0 accent-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
               />
               <span class="italic">
-                I agree to the Terms of Service and consent to Ditto sending my
-                messages, uploads, voice data, and relevant app context to Ditto
-                and selected AI providers to provide the service, as described
-                here.
+                <T>
+                  I agree to the Terms of Service and consent to Ditto sending
+                  my messages, uploads, voice data, and relevant app context to
+                  Ditto and selected AI providers to provide the service, as
+                  described here.
+                </T>
               </span>
             </label>
             <div class="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -338,7 +357,7 @@ export default function OnboardingConsentDialog(
                   "w-full transition-none sm:w-[5.5rem]"
                 )}
               >
-                Decline
+                <T>Decline</T>
               </Button>
               <Button
                 type="button"
@@ -350,7 +369,7 @@ export default function OnboardingConsentDialog(
                   isSaving() && "is-saving"
                 )}
               >
-                {isSaving() ? "Saving..." : "Agree and Continue"}
+                {isSaving() ? <T>Saving...</T> : <T>Agree and Continue</T>}
               </Button>
             </div>
           </div>

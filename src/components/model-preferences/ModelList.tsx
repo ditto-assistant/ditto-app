@@ -15,6 +15,7 @@ import {
 import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
+import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
@@ -45,6 +46,7 @@ interface ModelListProps {
 }
 
 export const ModelList = (props: ModelListProps) => {
+  const t = useT()
   const userQuery = useUser()
   const modelPrefs = useModelPreferences()
   const modelCuration = useModelCuration()
@@ -144,29 +146,36 @@ export const ModelList = (props: ModelListProps) => {
 
   const confirmExpensiveModel = (model: LLMModel, onConfirm: () => void) => {
     showConfirmationDialog({
-      title: "Expensive Model",
+      title: t(msg("Expensive Model")),
       content: (
         <div class="space-y-3">
           <div class="flex items-center gap-2 text-red-500">
             <CircleAlert class="h-5 w-5 shrink-0" />
             <span class="font-semibold">
-              {model.displayName} is extremely expensive
+              <T>
+                <Var>{model.displayName}</Var> is extremely expensive
+              </T>
             </span>
           </div>
           <div class="space-y-1 text-sm text-muted-foreground">
             <div>
-              Input: ${model.costPerMillionInputTokens.toFixed(2)} / million
-              tokens
+              <T>
+                Input: $<Var>{model.costPerMillionInputTokens.toFixed(2)}</Var>{" "}
+                / million tokens
+              </T>
             </div>
             <div>
-              Output: ${model.costPerMillionOutputTokens.toFixed(2)} / million
-              tokens
+              <T>
+                Output: $
+                <Var>{model.costPerMillionOutputTokens.toFixed(2)}</Var> /
+                million tokens
+              </T>
             </div>
           </div>
         </div>
       ),
-      confirmLabel: "Switch Anyway",
-      cancelLabel: "Cancel",
+      confirmLabel: t(msg("Switch Anyway")),
+      cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm,
     })
@@ -183,7 +192,9 @@ export const ModelList = (props: ModelListProps) => {
   const toggleFusionModel = (model: LLMModel) => {
     triggerHaptic(VibrationPatterns.Success)
     if (!props.onToggleFusionModel(model)) {
-      toast.error(`You can fuse up to ${MAX_FUSION_MODELS} models`)
+      toast.error(
+        t(msg("You can fuse up to {{max}} models"), { max: MAX_FUSION_MODELS })
+      )
     }
   }
 
@@ -223,10 +234,10 @@ export const ModelList = (props: ModelListProps) => {
                 </div>
                 <div>
                   <p class="text-sm font-medium text-foreground">
-                    No models found
+                    <T>No models found</T>
                   </p>
                   <p class="text-xs text-muted-foreground mt-1">
-                    Try adjusting your filters or search.
+                    <T>Try adjusting your filters or search.</T>
                   </p>
                 </div>
                 <Button
@@ -236,20 +247,29 @@ export const ModelList = (props: ModelListProps) => {
                     props.onResetFilters || (() => window.location.reload())
                   }
                 >
-                  Reset filters
+                  <T>Reset filters</T>
                 </Button>
               </div>
             }
           >
-            <div class="flex flex-col justify-center items-center h-64 text-center gap-3">
-              <DittoLoader size={48} label="Loading models…" delayedLabel />
+            <div
+              class="flex flex-col justify-center items-center h-64 text-center gap-3"
+              role="status"
+            >
+              <DittoLoader
+                size={48}
+                label={t(msg("Loading models…"))}
+                delayedLabel
+              />
             </div>
           </Show>
         }
       >
         <div class="flex h-full min-h-0 w-full flex-col">
           <div class="sticky top-0 z-10 hidden items-center justify-between bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 md:flex">
-            <h2 class="text-lg font-semibold tracking-tight">Models</h2>
+            <h2 class="text-lg font-semibold tracking-tight">
+              <T>Models</T>
+            </h2>
           </div>
 
           {/* Grid Content */}
@@ -417,7 +437,9 @@ function ModelListFooter(props: { isFetchingMore?: boolean }) {
           aria-live="polite"
         >
           <Loader2 class="h-4 w-4 animate-spin" />
-          <span>Loading more models</span>
+          <span>
+            <T>Loading more models</T>
+          </span>
         </div>
       </Show>
     </div>

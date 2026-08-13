@@ -11,6 +11,7 @@ import {
   splitProps,
 } from "solid-js"
 
+import { T } from "@/i18n"
 import { lockAppRootForModal } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
 
@@ -120,7 +121,9 @@ function DialogContent(
             style={{ top: "calc(1rem + env(safe-area-inset-top, 0px))" }}
           >
             <XIcon />
-            <span class="sr-only">Close</span>
+            <span class="sr-only">
+              <T>Close</T>
+            </span>
           </DialogPrimitive.CloseButton>
         )}
       </DialogPrimitive.Content>

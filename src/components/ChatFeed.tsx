@@ -72,6 +72,7 @@ import {
   type ScrollResetGuard,
 } from "@/lib/scroll-reset-guard"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
@@ -128,6 +129,7 @@ interface ChatFeedProps {
 }
 
 const ChatFeed: Component<ChatFeedProps> = (props) => {
+  const t = useT()
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
@@ -653,11 +655,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         comfortable pace".
       */}
       <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {liveMode.isSummarizing()
-          ? "Summarizing the conversation…"
-          : streamingAssistant()
-            ? "Ditto is responding…"
-            : ""}
+        {liveMode.isSummarizing() ? (
+          <T>Summarizing the conversation…</T>
+        ) : streamingAssistant() ? (
+          <T>Ditto is responding…</T>
+        ) : (
+          ""
+        )}
       </div>
       <div class="chat-feed-surface-stack">
         <Switch>
@@ -753,7 +757,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     transition: UI_CONSTANTS.OPACITY_TRANSITION,
                   }}
                   role="log"
-                  aria-label="Chat messages"
+                  aria-label={t(msg("Chat messages"))}
                 >
                   {/*
                 Inner boundary for the message list so a conversation-history
@@ -781,8 +785,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                       >
                         <ErrorState
                           class="flex-1"
-                          title="Couldn't load this conversation"
-                          message="Something went wrong while loading your messages. Check your connection and try again."
+                          title={t(msg("Couldn't load this conversation"))}
+                          message={t(
+                            msg(
+                              "Something went wrong while loading your messages. Check your connection and try again."
+                            )
+                          )}
                           onRetry={() => void conversationHistory.refetch()}
                         />
                       </Match>
@@ -849,7 +857,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         {/* One stable command-region owner keeps the composer and primary dock
             mounted together. The controls remain independent; the surrounding
             surface is the single monolithic footer shown in the V2 reference. */}
-        <footer class="v2-mobile-command-region" aria-label="Ditto commands">
+        <footer
+          class="v2-mobile-command-region"
+          aria-label={t(msg("Ditto commands"))}
+        >
           <Show when={shouldShowV2Composer(mainSurface())}>
             <div class="v2-primary-compose-shell">
               <Suspense
@@ -875,6 +886,7 @@ export default ChatFeed
 // ============================================================================
 
 const SettingsSurface: Component = () => {
+  const t = useT()
   const modal = useModal()
 
   const closeSettingsSurface = (entry: string) => {
@@ -908,7 +920,7 @@ const SettingsSurface: Component = () => {
   return (
     <section
       class="main-surface-shell"
-      aria-label="Settings"
+      aria-label={t(msg("Settings"))}
       data-main-surface="settings"
     >
       <div class="main-surface-body">
@@ -948,6 +960,7 @@ interface LoadMoreButtonProps {
 }
 
 const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
+  const t = useT()
   // Scroll preservation is handled by the parent (ChatFeed) via fetchNextPageWithScrollPreservation
   const handleLoadMore = () => {
     if (props.hasNextPage && !props.isLoading && !props.isFetchingNextPage) {
@@ -962,19 +975,23 @@ const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
           onClick={handleLoadMore}
           disabled={props.isFetchingNextPage}
           class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          aria-label="Load older messages"
+          aria-label={t(msg("Load older messages"))}
         >
           <Show
             when={props.isFetchingNextPage}
             fallback={
               <>
                 <ChevronUp class="h-4 w-4" />
-                <span>Load older messages</span>
+                <span>
+                  <T>Load older messages</T>
+                </span>
               </>
             }
           >
             <Loader2 class="h-4 w-4 animate-spin" />
-            <span>Loading...</span>
+            <span>
+              <T>Loading...</T>
+            </span>
           </Show>
         </button>
       </div>
@@ -1286,6 +1303,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
 // ----------------------------------------------------------------------------
 
 const SummarizingIndicator: Component = () => {
+  const t = useT()
   return (
     <div class="flex flex-col w-full items-start">
       <div class="max-w-[95%] pt-2 overflow-visible relative">
@@ -1293,13 +1311,19 @@ const SummarizingIndicator: Component = () => {
           <CardContent class="p-3 sm:p-4 relative">
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
-              <span>Generating session summary...</span>
+              <span>
+                <T>Generating session summary...</T>
+              </span>
             </div>
           </CardContent>
         </Card>
       </div>
       <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
-        <div class="shrink-0" role="img" aria-label="Ditto assistant message">
+        <div
+          class="shrink-0"
+          role="img"
+          aria-label={t(msg("Ditto assistant message"))}
+        >
           <span class="v2-message-glyph-avatar" aria-hidden="true">
             <V2Glyph thinking />
           </span>
@@ -1347,6 +1371,7 @@ interface MessageRowProps {
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
+  const t = useT()
   // Reactive check: is this specific message currently streaming?
   // Recalculates only when streamingAssistant changes — not when other messages update.
   const isPending = createMemo(
@@ -1514,9 +1539,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           type="button"
           class="message-pair-expand"
           onClick={() => expandFrozenMessage(props.message.id)}
-          aria-label="Show full message"
+          aria-label={t(msg("Show full message"))}
         >
-          <span>Show more</span>
+          <span>
+            <T>Show more</T>
+          </span>
           <ChevronDown class="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </Show>

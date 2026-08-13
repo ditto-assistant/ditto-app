@@ -18,6 +18,7 @@ import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
 import { Button } from "@/components/ui/button"
 import { useImageViewer } from "@/hooks/useImageViewer"
+import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { formatMediaTime } from "@/lib/time"
 import "./ImageViewer.css"
@@ -61,6 +62,7 @@ export default function ImageViewer() {
 }
 
 function MediaViewer(props: MediaViewerProps) {
+  const t = useT()
   const [controlsVisible, setControlsVisible] = createSignal(true)
   const [scale, setScale] = createSignal(1)
   const [position, setPosition] = createSignal({ x: 0, y: 0 })
@@ -158,7 +160,7 @@ function MediaViewer(props: MediaViewerProps) {
       size="icon"
       onClick={handleDownload}
       class="text-muted-foreground hover:text-foreground"
-      aria-label="Download image"
+      aria-label={t(msg("Download image"))}
     >
       <Download size={18} />
     </Button>
@@ -368,8 +370,8 @@ function MediaViewer(props: MediaViewerProps) {
                   triggerHaptic(HapticPattern.Light)
                   handlePlayPause()
                 }}
-                title={isPlaying() ? "Pause" : "Play"}
-                aria-label={isPlaying() ? "Pause" : "Play"}
+                title={isPlaying() ? t(msg("Pause")) : t(msg("Play"))}
+                aria-label={isPlaying() ? t(msg("Pause")) : t(msg("Play"))}
               >
                 <Show when={isPlaying()} fallback={<Play size={24} />}>
                   <Pause size={24} />
@@ -385,7 +387,7 @@ function MediaViewer(props: MediaViewerProps) {
                   value={duration() ? (currentTime() / duration()) * 100 : 0}
                   onInput={handleSeek}
                   class="audio-progress"
-                  aria-label="Audio progress"
+                  aria-label={t(msg("Audio progress"))}
                 />
                 <span class="audio-time">{formatMediaTime(duration())}</span>
               </div>
@@ -414,7 +416,7 @@ function MediaViewer(props: MediaViewerProps) {
             <img
               ref={imageRef}
               src={props.url}
-              alt="Media preview"
+              alt={t(msg("Media preview"))}
               class="media-viewer-content image-viewer-img"
               style={{
                 transform: `scale(${scale()}) translate(${position().x / scale()}px, ${position().y / scale()}px)`,
@@ -435,8 +437,8 @@ function MediaViewer(props: MediaViewerProps) {
                     triggerHaptic(HapticPattern.Light)
                     handleZoomIn()
                   }}
-                  title="Zoom In"
-                  aria-label="Zoom in"
+                  title={t(msg("Zoom In"))}
+                  aria-label={t(msg("Zoom in"))}
                 >
                   <ZoomIn size={18} />
                 </button>
@@ -447,8 +449,8 @@ function MediaViewer(props: MediaViewerProps) {
                     triggerHaptic(HapticPattern.Light)
                     handleZoomOut()
                   }}
-                  title="Zoom Out"
-                  aria-label="Zoom out"
+                  title={t(msg("Zoom Out"))}
+                  aria-label={t(msg("Zoom out"))}
                 >
                   <ZoomOut size={18} />
                 </button>
@@ -459,8 +461,8 @@ function MediaViewer(props: MediaViewerProps) {
                     triggerHaptic(HapticPattern.Medium)
                     handleReset()
                   }}
-                  title="Reset View"
-                  aria-label="Reset view"
+                  title={t(msg("Reset View"))}
+                  aria-label={t(msg("Reset view"))}
                 >
                   <RotateCcw size={18} />
                 </button>
@@ -477,7 +479,9 @@ function MediaViewer(props: MediaViewerProps) {
   return (
     <Modal
       id={ModalId.imageViewer}
-      title={`${props.type.charAt(0).toUpperCase() + props.type.slice(1)} Preview`}
+      title={t(msg("{{type}} Preview"), {
+        type: props.type.charAt(0).toUpperCase() + props.type.slice(1),
+      })}
       headerRightContent={HeaderDownloadButton}
     >
       <div

@@ -20,6 +20,7 @@ import {
 import { track } from "@/lib/analytics"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const RUNNING_RUN_STATUSES = new Set([
@@ -149,6 +150,7 @@ export function useAutomationByKey(
 export function useCreateAutomation() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation<Automation, Error, AutomationWriteSpec>(() => ({
     mutationFn: async (spec) =>
       unwrap(await createAutomation(user()!.uid, spec)),
@@ -163,15 +165,17 @@ export function useCreateAutomation() {
         )
       }
       track("automations", { action: "create", context: a.id })
-      toast.success("Workflow scheduled")
+      toast.success(t(msg("Workflow scheduled")))
     },
-    onError: (e) => toast.error(e.message || "Failed to schedule workflow"),
+    onError: (e) =>
+      toast.error(e.message || t(msg("Failed to schedule workflow"))),
   }))
 }
 
 export function useUpdateAutomation() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation<
     Automation,
     Error,
@@ -183,30 +187,34 @@ export function useUpdateAutomation() {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
       queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
       track("automations", { action: "update", context: vars.id })
-      toast.success("Schedule updated")
+      toast.success(t(msg("Schedule updated")))
     },
-    onError: (e) => toast.error(e.message || "Failed to update schedule"),
+    onError: (e) =>
+      toast.error(e.message || t(msg("Failed to update schedule"))),
   }))
 }
 
 export function useDeleteAutomation() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation<{ deleted: boolean }, Error, string>(() => ({
     mutationFn: async (id) => unwrap(await deleteAutomation(user()!.uid, id)),
     onSuccess: (_r, id) => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
       queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
       track("automations", { action: "delete", context: id })
-      toast.success("Schedule removed")
+      toast.success(t(msg("Schedule removed")))
     },
-    onError: (e) => toast.error(e.message || "Failed to remove schedule"),
+    onError: (e) =>
+      toast.error(e.message || t(msg("Failed to remove schedule"))),
   }))
 }
 
 export function useSetAutomationEnabled() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation<
     Automation,
     Error,
@@ -233,19 +241,21 @@ export function useSetAutomationEnabled() {
       })
       toast.success(
         vars.enabled
-          ? "Workflow resumed"
+          ? t(msg("Workflow resumed"))
           : vars.idempotencyKey
-            ? "Workflow cancelled"
-            : "Workflow paused"
+            ? t(msg("Workflow cancelled"))
+            : t(msg("Workflow paused"))
       )
     },
-    onError: (e) => toast.error(e.message || "Failed to update schedule"),
+    onError: (e) =>
+      toast.error(e.message || t(msg("Failed to update schedule"))),
   }))
 }
 
 export function useRunAutomationNow() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation<unknown, Error, string>(() => ({
     mutationFn: async (id) => unwrap(await runAutomationNow(user()!.uid, id)),
     onSuccess: (_r, id) => {
@@ -253,15 +263,16 @@ export function useRunAutomationNow() {
       // Also refresh the list so lastRunStatus/nextRunAt/runCount/spent update.
       queryClient.invalidateQueries({ queryKey: ["automations"] })
       track("automations", { action: "run_now", context: id })
-      toast.success("Run started")
+      toast.success(t(msg("Run started")))
     },
-    onError: (e) => toast.error(e.message || "Failed to start run"),
+    onError: (e) => toast.error(e.message || t(msg("Failed to start run"))),
   }))
 }
 
 export function useResolveAutomationAction() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation<
     unknown,
     Error,
@@ -284,8 +295,11 @@ export function useResolveAutomationAction() {
         action: vars.apply ? "apply_action" : "reject_action",
         context: vars.runId ?? "",
       })
-      toast.success(vars.apply ? "Action applied" : "Action rejected")
+      toast.success(
+        vars.apply ? t(msg("Action applied")) : t(msg("Action rejected"))
+      )
     },
-    onError: (e) => toast.error(e.message || "Failed to resolve action"),
+    onError: (e) =>
+      toast.error(e.message || t(msg("Failed to resolve action"))),
   }))
 }

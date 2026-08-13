@@ -10,6 +10,7 @@ import {
   UpdateMCPServerRequest,
 } from "@/api/mcpServers"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export function useMCPServersList() {
@@ -31,6 +32,7 @@ export function useMCPServerTools(id: string) {
 }
 
 export function useCreateMCPServer() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -45,15 +47,16 @@ export function useCreateMCPServer() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
-      toast.success("MCP server created")
+      toast.success(t(msg("MCP server created")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to create MCP server")
+      toast.error(error.message || t(msg("Failed to create MCP server")))
     },
   }))
 }
 
 export function useUpdateMCPServer() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -75,15 +78,16 @@ export function useUpdateMCPServer() {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
       queryClient.invalidateQueries({ queryKey: ["mcpServer", variables.id] })
-      toast.success("MCP server updated")
+      toast.success(t(msg("MCP server updated")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to update MCP server")
+      toast.error(error.message || t(msg("Failed to update MCP server")))
     },
   }))
 }
 
 export function useDeleteMCPServer() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -98,10 +102,10 @@ export function useDeleteMCPServer() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
-      toast.success("MCP server deleted")
+      toast.success(t(msg("MCP server deleted")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to delete MCP server")
+      toast.error(error.message || t(msg("Failed to delete MCP server")))
     },
   }))
 }

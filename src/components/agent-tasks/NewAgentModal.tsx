@@ -23,6 +23,7 @@ import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 import { queryClient } from "@/lib/queryClient"
 import { addRecentRepo, deriveRepoFullName } from "@/lib/recentRepos"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
@@ -32,17 +33,17 @@ import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 // users in choices.
 const JOB_TEMPLATES: { label: string; prompt: string }[] = [
   {
-    label: "Refactor a folder",
+    label: msg("Refactor a folder"),
     prompt:
       "Refactor the components in this folder for clarity: extract helpers, drop dead code, and improve naming. Show me a summary of the changes when done.",
   },
   {
-    label: "Build a TODO app",
+    label: msg("Build a TODO app"),
     prompt:
       "Build a minimal TODO web app with React + TypeScript. Include add/edit/delete, persistence to localStorage, and a clean dark-mode design.",
   },
   {
-    label: "Add tests to a repo",
+    label: msg("Add tests to a repo"),
     prompt:
       "Audit this repo for test coverage gaps in the most critical paths and write Vitest unit tests for the top 3 gaps you find.",
   },
@@ -50,15 +51,15 @@ const JOB_TEMPLATES: { label: string; prompt: string }[] = [
 
 const WORKFLOW_TEMPLATES: { label: string; goal: string }[] = [
   {
-    label: "Security + perf + correctness audit",
+    label: msg("Security + perf + correctness audit"),
     goal: "Audit this codebase across three lenses in parallel: security vulnerabilities, performance hot paths, and correctness bugs. Synthesize the findings into one prioritized report.",
   },
   {
-    label: "Build app: schema + backend + frontend",
+    label: msg("Build app: schema + backend + frontend"),
     goal: "Build a multi-user note-taking app. Split into three parallel workers: database schema design, backend REST API in Go, and React frontend with auth.",
   },
   {
-    label: "Research a question from 3 angles",
+    label: msg("Research a question from 3 angles"),
     goal: "Research this question from three angles in parallel: technical feasibility, market viability, and competitive landscape. Then synthesize a recommendation.",
   },
 ]
@@ -69,6 +70,7 @@ function formatCost(millicents: number): string {
 }
 
 export function NewAgentModal() {
+  const t = useT()
   const modal = useModal()
   const { user, accountScopedStateVersion } = useAuth()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
@@ -81,7 +83,7 @@ export function NewAgentModal() {
   return (
     <Modal
       id={ModalId.newAgent}
-      title="New Task"
+      title={t(msg("New Task"))}
       initialSize={{ width: 640, height: 720 }}
       fixedCentered={isWidescreen()}
       onRequestClose={close}
@@ -89,7 +91,7 @@ export function NewAgentModal() {
       tabs={[
         {
           id: "single",
-          label: "Single task",
+          label: t(msg("Single task")),
           icon: <Terminal class="h-3.5 w-3.5" />,
           content: (
             <SingleAgentTab
@@ -101,7 +103,7 @@ export function NewAgentModal() {
         },
         {
           id: "workflow",
-          label: "Workflow",
+          label: t(msg("Workflow")),
           icon: <Layers class="h-3.5 w-3.5" />,
           content: <WorkflowTab close={close} userId={user()?.uid} />,
         },
@@ -115,6 +117,7 @@ export function SingleAgentTab(props: {
   userId?: string
   accountVersion?: number
 }) {
+  const t = useT()
   const [prompt, setPrompt] = createSignal("")
   const [repoUrl, setRepoUrl] = createSignal("")
   const [billingMode, setBillingMode] = createSignal<
@@ -125,7 +128,8 @@ export function SingleAgentTab(props: {
   // Run the job in the active graph ("" = main). The server gates write access
   // and tags the job + its artifacts so they stay scoped to that workspace.
   const activeGraph = useActiveGraphState()
-  const graphBlockedReason = () => activeGraphWriteBlockedReason(activeGraph())
+  const graphBlockedReason = () =>
+    activeGraphWriteBlockedReason(activeGraph(), t)
 
   const canSubmit = () =>
     prompt().trim().length > 0 && !!props.userId && !graphBlockedReason()
@@ -138,7 +142,9 @@ export function SingleAgentTab(props: {
     const target = writableActiveGraphTarget(activeGraph())
     if (!target) {
       setSubmitting(false)
-      setErrorMsg(graphBlockedReason() ?? "Choose a writable workspace.")
+      setErrorMsg(
+        graphBlockedReason() ?? t(msg("Choose a writable workspace."))
+      )
       return
     }
     try {
@@ -159,13 +165,19 @@ export function SingleAgentTab(props: {
       }
       invalidateAgentJobScope(props.userId!, target.kgID, job.id)
       if (!activeGraphTargetMatches(target, activeGraph())) {
-        toast.success(`Task dispatched to ${target.label}`)
+        toast.success(
+          t(msg("Task dispatched to {{label}}"), { label: target.label })
+        )
         setErrorMsg(
-          `This task belongs to ${target.label}. Switch back to open it.`
+          t(msg("This task belongs to {{label}}. Switch back to open it."), {
+            label: target.label,
+          })
         )
         return
       }
-      toast.success(`Task dispatched to ${target.label}`)
+      toast.success(
+        t(msg("Task dispatched to {{label}}"), { label: target.label })
+      )
       props.close()
       requestAgentTask({
         jobId: job.id,
@@ -174,7 +186,9 @@ export function SingleAgentTab(props: {
       })
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : "Failed to start agent task"
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to start agent task"))
       )
     } finally {
       setSubmitting(false)
@@ -184,27 +198,33 @@ export function SingleAgentTab(props: {
   return (
     <div class="flex h-full flex-col gap-4 overflow-y-auto p-4">
       <p class="text-xs text-muted-foreground">
-        Ditto Code coding harness. Used for tasks that need to{" "}
-        <em>actually run</em> code: build apps, edit repos, run commands. Direct
-        entry skips the chat approval gate, so clicking Run dispatches
-        immediately.
+        <T>Ditto Code coding harness. Used for tasks that need to</T>{" "}
+        <em>
+          <T>actually run</T>
+        </em>{" "}
+        <T>
+          code: build apps, edit repos, run commands. Direct entry skips the
+          chat approval gate, so clicking Run dispatches immediately.
+        </T>
       </p>
 
       <div class="space-y-1.5">
-        <label class="text-sm font-medium">Task</label>
+        <label class="text-sm font-medium">
+          <T>Task</T>
+        </label>
         <textarea
           value={prompt()}
           onInput={(e) => setPrompt(e.currentTarget.value)}
-          placeholder="Describe what you want the agent to do…"
+          placeholder={t(msg("Describe what you want the agent to do…"))}
           rows={6}
           class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
         />
       </div>
 
       <TemplatePicker
-        templates={JOB_TEMPLATES.map((t) => ({
-          label: t.label,
-          value: t.prompt,
+        templates={JOB_TEMPLATES.map((tpl) => ({
+          label: tpl.label,
+          value: tpl.prompt,
         }))}
         onPick={setPrompt}
       />
@@ -212,18 +232,20 @@ export function SingleAgentTab(props: {
       <RepoPicker value={repoUrl()} onChange={setRepoUrl} />
 
       <div class="space-y-1.5">
-        <label class="text-sm font-medium">Billing</label>
+        <label class="text-sm font-medium">
+          <T>Billing</T>
+        </label>
         <div class="flex gap-2">
           <BillingPill
             current={billingMode()}
             value="ditto_tokens"
-            label="Ditto tokens"
+            label={t(msg("Ditto tokens"))}
             onPick={setBillingMode}
           />
           <BillingPill
             current={billingMode()}
             value="byok_openrouter"
-            label="BYOK OpenRouter"
+            label={t(msg("BYOK OpenRouter"))}
             onPick={setBillingMode}
           />
         </div>
@@ -239,11 +261,12 @@ export function SingleAgentTab(props: {
 
       <div class="mt-auto flex items-center justify-end gap-2 pt-2">
         <Button variant="outline" onClick={props.close} disabled={submitting()}>
-          Cancel
+          <T>Cancel</T>
         </Button>
         <Button onClick={onSubmit} disabled={!canSubmit() || submitting()}>
-          <Show when={submitting()} fallback={<>Run task</>}>
-            <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" /> Dispatching…
+          <Show when={submitting()} fallback={<T>Run task</T>}>
+            <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />{" "}
+            <T>Dispatching…</T>
           </Show>
         </Button>
       </div>
@@ -253,6 +276,7 @@ export function SingleAgentTab(props: {
 
 export function WorkflowTab(props: { close: () => void; userId?: string }) {
   type Stage = "compose" | "planning" | "planned" | "approving"
+  const t = useT()
   const [stage, setStage] = createSignal<Stage>("compose")
   const [goal, setGoal] = createSignal("")
   const [maxParallel, setMaxParallel] = createSignal(4)
@@ -264,7 +288,8 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
   // Run the workflow in the active graph ("" = main). The server gates write
   // access and tags the workflow + child jobs so they stay scoped to it.
   const activeGraph = useActiveGraphState()
-  const graphBlockedReason = () => activeGraphWriteBlockedReason(activeGraph())
+  const graphBlockedReason = () =>
+    activeGraphWriteBlockedReason(activeGraph(), t)
   const [plannedTarget, setPlannedTarget] =
     createSignal<ActiveGraphTarget | null>(null)
 
@@ -280,7 +305,9 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
     setErrorMsg("")
     const target = writableActiveGraphTarget(activeGraph())
     if (!target) {
-      setErrorMsg(graphBlockedReason() ?? "Choose a writable workspace.")
+      setErrorMsg(
+        graphBlockedReason() ?? t(msg("Choose a writable workspace."))
+      )
       setStage("compose")
       return
     }
@@ -307,7 +334,12 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
     if (!wf || !props.userId || !target) return
     if (!activeGraphTargetMatches(target, activeGraph())) {
       setErrorMsg(
-        `This plan belongs to ${target.label}. Switch back before approving it.`
+        t(
+          msg(
+            "This plan belongs to {{label}}. Switch back before approving it."
+          ),
+          { label: target.label }
+        )
       )
       return
     }
@@ -319,7 +351,7 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
       setStage("planned")
       return
     }
-    toast.success("Workflow workers dispatched")
+    toast.success(t(msg("Workflow workers dispatched")))
     queryClient.invalidateQueries({ queryKey: ["agent-workflows"] })
     props.close()
   }
@@ -341,33 +373,41 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
       <Switch>
         <Match when={stage() === "compose" || stage() === "planning"}>
           <p class="text-xs text-muted-foreground">
-            Multi-agent fan-out. The planner decomposes your goal into 2–6
-            parallel sub-agents and returns a cost estimate. Workers don't start
-            until you Approve.
+            <T>
+              Multi-agent fan-out. The planner decomposes your goal into 2–6
+              parallel sub-agents and returns a cost estimate. Workers don't
+              start until you Approve.
+            </T>
           </p>
 
           <div class="space-y-1.5">
-            <label class="text-sm font-medium">Goal</label>
+            <label class="text-sm font-medium">
+              <T>Goal</T>
+            </label>
             <textarea
               value={goal()}
               onInput={(e) => setGoal(e.currentTarget.value)}
-              placeholder="Describe the multi-part work you want to fan out…"
+              placeholder={t(
+                msg("Describe the multi-part work you want to fan out…")
+              )}
               rows={6}
               class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
             />
           </div>
 
           <TemplatePicker
-            templates={WORKFLOW_TEMPLATES.map((t) => ({
-              label: t.label,
-              value: t.goal,
+            templates={WORKFLOW_TEMPLATES.map((tpl) => ({
+              label: tpl.label,
+              value: tpl.goal,
             }))}
             onPick={setGoal}
           />
 
           <div class="space-y-1.5">
             <label class="text-sm font-medium">
-              Max parallel sub-agents: {maxParallel()}
+              <T>
+                Max parallel sub-agents: <Var>{maxParallel()}</Var>
+              </T>
             </label>
             <input
               type="range"
@@ -381,24 +421,28 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
               class="w-full"
             />
             <p class="text-[11px] text-muted-foreground">
-              Cap on workers. Higher = more parallel coverage, higher worst-
-              case cost. Default 4.
+              <T>
+                Cap on workers. Higher = more parallel coverage, higher worst-
+                case cost. Default 4.
+              </T>
             </p>
           </div>
 
           <div class="space-y-1.5">
-            <label class="text-sm font-medium">Billing</label>
+            <label class="text-sm font-medium">
+              <T>Billing</T>
+            </label>
             <div class="flex gap-2">
               <BillingPill
                 current={billingMode()}
                 value="ditto_tokens"
-                label="Ditto tokens"
+                label={t(msg("Ditto tokens"))}
                 onPick={setBillingMode}
               />
               <BillingPill
                 current={billingMode()}
                 value="byok_openrouter"
-                label="BYOK OpenRouter"
+                label={t(msg("BYOK OpenRouter"))}
                 onPick={setBillingMode}
               />
             </div>
@@ -418,11 +462,15 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
               onClick={props.close}
               disabled={stage() === "planning"}
             >
-              Cancel
+              <T>Cancel</T>
             </Button>
             <Button onClick={onPlan} disabled={!canPlan()}>
-              <Show when={stage() === "planning"} fallback={<>Plan workflow</>}>
-                <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" /> Planning…
+              <Show
+                when={stage() === "planning"}
+                fallback={<T>Plan workflow</T>}
+              >
+                <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />{" "}
+                <T>Planning…</T>
               </Show>
             </Button>
           </div>
@@ -434,7 +482,9 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
           <Show when={plannedTarget()}>
             {(target) => (
               <p class="text-xs text-muted-foreground" role="status">
-                Planned for {target().label}
+                <T>
+                  Planned for <Var>{target().label}</Var>
+                </T>
               </p>
             )}
           </Show>
@@ -451,7 +501,7 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
               onClick={onDiscard}
               disabled={stage() === "approving"}
             >
-              Discard plan
+              <T>Discard plan</T>
             </Button>
             <Button
               onClick={onApprove}
@@ -463,10 +513,10 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
             >
               <Show
                 when={stage() === "approving"}
-                fallback={<>Approve &amp; run</>}
+                fallback={<T>Approve &amp; run</T>}
               >
-                <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" /> Starting
-                workers…
+                <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />{" "}
+                <T>Starting workers…</T>
               </Show>
             </Button>
           </div>
@@ -476,12 +526,16 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
   )
 }
 
-function activeGraphWriteBlockedReason(graph: ActiveGraphState): string | null {
-  if (graph.status === "loading") return "Loading workspace details…"
+function activeGraphWriteBlockedReason(
+  graph: ActiveGraphState,
+  t: ReturnType<typeof useT>
+): string | null {
+  if (graph.status === "loading") return t(msg("Loading workspace details…"))
   if (graph.status === "missing") {
-    return "This workspace is unavailable. Choose another workspace."
+    return t(msg("This workspace is unavailable. Choose another workspace."))
   }
-  if (!graph.canWrite) return `${graph.label} is read-only.`
+  if (!graph.canWrite)
+    return t(msg("{{label}} is read-only."), { label: graph.label })
   return null
 }
 
@@ -515,23 +569,34 @@ function PlannedPreview(props: { workflow: AgentWorkflow }) {
     <>
       <div class="rounded-md border border-blue-200 bg-blue-50 p-3 dark:border-blue-800 dark:bg-blue-950/20">
         <div class="text-xs font-medium text-blue-700 dark:text-blue-300">
-          Planned: {subtasks().length} parallel sub-agent
-          {subtasks().length === 1 ? "" : "s"}
+          <T>Planned:</T>{" "}
+          <Plural
+            n={subtasks().length}
+            one="{n} parallel sub-agent"
+            other="{n} parallel sub-agents"
+          />
         </div>
         <p class="mt-1 text-sm text-foreground">{props.workflow.goal}</p>
         <div class="mt-2 text-xs text-muted-foreground">
-          Est. cost:{" "}
+          <T>Est. cost:</T>{" "}
           <span class="font-medium text-foreground">
             {formatCost(props.workflow.estimatedMillicents)}
           </span>
           <Show when={showRange()}>
-            <span> (up to {formatCost(highCost())})</span>
+            <span>
+              {" "}
+              <T>
+                (up to <Var>{formatCost(highCost())}</Var>)
+              </T>
+            </span>
           </Show>
         </div>
       </div>
 
       <div class="space-y-1.5">
-        <div class="text-xs font-medium text-muted-foreground">Sub-agents</div>
+        <div class="text-xs font-medium text-muted-foreground">
+          <T>Sub-agents</T>
+        </div>
         <ul class="space-y-1.5">
           <For each={subtasks()}>
             {(st) => (
@@ -542,7 +607,12 @@ function PlannedPreview(props: { workflow: AgentWorkflow }) {
                   </span>
                   <Show when={st.estimate?.costMillicents}>
                     <span class="text-[11px] text-muted-foreground">
-                      est. {formatCost(st.estimate?.costMillicents ?? 0)}
+                      <T>
+                        est.{" "}
+                        <Var>
+                          {formatCost(st.estimate?.costMillicents ?? 0)}
+                        </Var>
+                      </T>
                     </span>
                   </Show>
                 </div>
@@ -562,19 +632,20 @@ function TemplatePicker(props: {
   templates: { label: string; value: string }[]
   onPick: (value: string) => void
 }) {
+  const t = useT()
   return (
     <div class="flex flex-wrap items-center gap-1.5">
       <span class="text-[11px] uppercase tracking-wide text-muted-foreground">
-        Templates:
+        <T>Templates:</T>
       </span>
       <For each={props.templates}>
-        {(t) => (
+        {(tpl) => (
           <button
             type="button"
-            onClick={() => props.onPick(t.value)}
+            onClick={() => props.onPick(tpl.value)}
             class="rounded-md border border-border/60 bg-muted/30 px-2 py-0.5 text-[11px] hover:bg-muted"
           >
-            {t.label}
+            {t(tpl.label)}
           </button>
         )}
       </For>

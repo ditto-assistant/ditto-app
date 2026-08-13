@@ -17,6 +17,7 @@ import {
   useRunAutomationNow,
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
+import { msg, T, useT, Var } from "@/i18n"
 import { AutomationForm } from "./AutomationForm"
 import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
 import { formatCron } from "./cronFormat"
@@ -34,6 +35,7 @@ export const AutomationDetail: Component<{
   onDeleted: () => void
   writable: boolean
 }> = (props) => {
+  const t = useT()
   const a = () => props.automation
   const runs = useAutomationRuns(() => props.automation.id)
   const setEnabled = useSetAutomationEnabled()
@@ -51,9 +53,11 @@ export const AutomationDetail: Component<{
   const modelLabel = () => {
     const x = a()
     if (x.model) return x.model
-    if (tools.isPending) return "default"
+    if (tools.isPending) return t(msg("default"))
     const def = tools.data?.defaultModel
-    return def ? `${def} (default)` : "default"
+    return def
+      ? t(msg("{{model}} (default)"), { model: def })
+      : t(msg("default"))
   }
 
   // A one-time automation fires a single occurrence, so pause/resume is
@@ -63,64 +67,80 @@ export const AutomationDetail: Component<{
 
   const schedule = () =>
     isOnce()
-      ? `Once${a().runAt ? ` at ${fmtDateTime(a().runAt)}` : ""}`
+      ? a().runAt
+        ? t(msg("Once at {{time}}"), { time: fmtDateTime(a().runAt) })
+        : t(msg("Once"))
       : formatCron(a().cronExpr, a().timezone)
 
   // Config rows shown in the definition grid. Conditional rows are filtered out.
   const rows = (): Array<[string, string]> => {
     const x = a()
     const out: Array<[string, string | undefined]> = [
-      ["Schedule", schedule()],
-      ["Mode", x.executionMode],
-      ["Model", modelLabel()],
-      ["Next run", x.enabled ? fmtDateTime(x.nextRunAt) : "paused"],
+      [t(msg("Schedule")), schedule()],
+      [t(msg("Mode")), x.executionMode],
+      [t(msg("Model")), modelLabel()],
       [
-        "Last run",
+        t(msg("Next run")),
+        x.enabled ? fmtDateTime(x.nextRunAt) : t(msg("paused")),
+      ],
+      [
+        t(msg("Last run")),
         x.lastRunAt
           ? `${fmtDateTime(x.lastRunAt)} (${x.lastRunStatus || "—"})`
-          : "never",
+          : t(msg("never")),
       ],
       [
-        "Concurrency",
-        x.concurrencyPolicy === "allow" ? "allow overlap" : "skip while active",
+        t(msg("Concurrency")),
+        x.concurrencyPolicy === "allow"
+          ? t(msg("allow overlap"))
+          : t(msg("skip while active")),
       ],
-      ["Per-run timeout", `${x.timeoutSeconds}s`],
-      ["Max tool calls", String(x.maxToolCalls)],
-      ["Max turns", String(x.maxTurns)],
+      [t(msg("Per-run timeout")), `${x.timeoutSeconds}s`],
+      [t(msg("Max tool calls")), String(x.maxToolCalls)],
+      [t(msg("Max turns")), String(x.maxTurns)],
       [
-        "Per-run cost cap",
-        x.maxCostMillicents ? fmtCost(x.maxCostMillicents) : "none",
+        t(msg("Per-run cost cap")),
+        x.maxCostMillicents ? fmtCost(x.maxCostMillicents) : t(msg("none")),
       ],
       [
-        "Lifetime budget",
+        t(msg("Lifetime budget")),
         x.budgetMillicents
           ? `${fmtCost(x.spentMillicents)} / ${fmtCost(x.budgetMillicents)}`
-          : `${fmtCost(x.spentMillicents)} spent (no cap)`,
+          : t(msg("{{spent}} spent (no cap)"), {
+              spent: fmtCost(x.spentMillicents),
+            }),
       ],
       [
-        "Runs",
-        x.maxRuns ? `${x.runCount} / ${x.maxRuns}` : `${x.runCount} (no cap)`,
+        t(msg("Runs")),
+        x.maxRuns
+          ? `${x.runCount} / ${x.maxRuns}`
+          : t(msg("{{count}} (no cap)"), { count: x.runCount }),
       ],
       [
-        "Avg cost / run",
+        t(msg("Avg cost / run")),
         x.runCount > 0 && x.spentMillicents > 0
           ? fmtCost(x.spentMillicents / x.runCount)
           : undefined,
       ],
       [
-        "Failure auto-pause",
+        t(msg("Failure auto-pause")),
         x.disableOnFailureCount
-          ? `after ${x.disableOnFailureCount} (current streak ${x.consecutiveFailures})`
-          : "off",
+          ? t(msg("after {{count}} (current streak {{streak}})"), {
+              count: x.disableOnFailureCount,
+              streak: x.consecutiveFailures,
+            })
+          : t(msg("off")),
       ],
-      ["Starts", x.startAt ? fmtDateTime(x.startAt) : undefined],
-      ["Expires", x.expiresAt ? fmtDateTime(x.expiresAt) : undefined],
+      [t(msg("Starts")), x.startAt ? fmtDateTime(x.startAt) : undefined],
+      [t(msg("Expires")), x.expiresAt ? fmtDateTime(x.expiresAt) : undefined],
       [
-        "Allowed tools",
-        x.allowedTools.length ? x.allowedTools.join(", ") : "all available",
+        t(msg("Allowed tools")),
+        x.allowedTools.length
+          ? x.allowedTools.join(", ")
+          : t(msg("all available")),
       ],
       [
-        "Auto-approved tools",
+        t(msg("Auto-approved tools")),
         x.autoApproveTools.length ? x.autoApproveTools.join(", ") : undefined,
       ],
     ]
@@ -140,7 +160,7 @@ export const AutomationDetail: Component<{
           class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           onClick={props.onBack}
         >
-          <ArrowLeft size={14} /> Back to workflows
+          <ArrowLeft size={14} /> <T>Back to workflows</T>
         </button>
 
         <div class="flex items-start justify-between gap-3">
@@ -149,7 +169,7 @@ export const AutomationDetail: Component<{
               <h3 class="truncate text-lg font-semibold">{a().name}</h3>
               <Show when={!a().enabled}>
                 <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                  paused
+                  <T>paused</T>
                 </span>
               </Show>
             </div>
@@ -162,8 +182,8 @@ export const AutomationDetail: Component<{
               <Button
                 size="sm"
                 variant="ghost"
-                title="Edit"
-                aria-label="Edit workflow"
+                title={t(msg("Edit"))}
+                aria-label={t(msg("Edit workflow"))}
                 onClick={() => setEditing(true)}
               >
                 <Pencil size={15} />
@@ -171,8 +191,8 @@ export const AutomationDetail: Component<{
               <Button
                 size="sm"
                 variant="ghost"
-                title="Run now"
-                aria-label="Run now"
+                title={t(msg("Run now"))}
+                aria-label={t(msg("Run now"))}
                 onClick={() => runNow.mutate(a().id)}
               >
                 <Run size={15} />
@@ -181,9 +201,11 @@ export const AutomationDetail: Component<{
                 <Button
                   size="sm"
                   variant="ghost"
-                  title={a().enabled ? "Pause" : "Resume"}
+                  title={a().enabled ? t(msg("Pause")) : t(msg("Resume"))}
                   aria-label={
-                    a().enabled ? "Pause workflow" : "Resume workflow"
+                    a().enabled
+                      ? t(msg("Pause workflow"))
+                      : t(msg("Resume workflow"))
                   }
                   onClick={() =>
                     setEnabled.mutate({ id: a().id, enabled: !a().enabled })
@@ -197,10 +219,16 @@ export const AutomationDetail: Component<{
               <Button
                 size="sm"
                 variant="ghost"
-                title="Delete"
-                aria-label="Delete workflow"
+                title={t(msg("Delete"))}
+                aria-label={t(msg("Delete workflow"))}
                 onClick={() => {
-                  if (confirm(`Delete automation "${a().name}"?`)) {
+                  if (
+                    confirm(
+                      t(msg('Delete automation "{{name}}"?'), {
+                        name: a().name,
+                      })
+                    )
+                  ) {
                     del.mutate(a().id)
                     props.onDeleted()
                   }
@@ -221,7 +249,9 @@ export const AutomationDetail: Component<{
 
         {/* Full configuration */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">Configuration</h4>
+          <h4 class="mb-1 text-sm font-medium">
+            <T>Configuration</T>
+          </h4>
           <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
             <For each={rows()}>
               {([k, v]) => (
@@ -236,7 +266,9 @@ export const AutomationDetail: Component<{
 
         {/* Run history */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">Run history</h4>
+          <h4 class="mb-1 text-sm font-medium">
+            <T>Run history</T>
+          </h4>
           {/* isPending must be checked BEFORE reading runs.data: a cold or
               re-keyed query suspends on the .data read and blanks the whole
               Settings surface to its LazyShow skeleton (scroll reset). */}
@@ -249,15 +281,19 @@ export const AutomationDetail: Component<{
                   <Show
                     when={runs.isPending}
                     fallback={
-                      <p class="text-xs text-muted-foreground">No runs yet.</p>
+                      <p class="text-xs text-muted-foreground">
+                        <T>No runs yet.</T>
+                      </p>
                     }
                   >
-                    <p class="text-xs text-muted-foreground">Loading runs…</p>
+                    <p class="text-xs text-muted-foreground">
+                      <T>Loading runs…</T>
+                    </p>
                   </Show>
                 }
               >
                 <p class="text-xs text-destructive">
-                  Couldn't load run history.
+                  <T>Couldn't load run history.</T>
                 </p>
               </Show>
             }
@@ -277,7 +313,10 @@ export const AutomationDetail: Component<{
                         <Show when={r.pendingActionsCount > 0}>
                           {" · "}
                           <span class="text-amber-600 dark:text-amber-400">
-                            {r.pendingActionsCount} awaiting approval
+                            <T>
+                              <Var>{r.pendingActionsCount}</Var> awaiting
+                              approval
+                            </T>
                           </span>
                         </Show>
                       </span>

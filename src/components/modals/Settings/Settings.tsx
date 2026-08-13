@@ -48,6 +48,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
 import { createPersistedScrollPositions } from "@/lib/scroll-position-persistence"
@@ -69,11 +70,12 @@ function ShowDesktopSettingsSidebar(props: {
   when: boolean
   children: JSX.Element
 }) {
+  const t = useT()
   return (
     <Show when={props.when}>
       <aside
         class="hidden w-64 shrink-0 border-r border-border bg-muted/20 p-2 md:flex md:flex-col"
-        aria-label="Settings sections"
+        aria-label={t(msg("Settings sections"))}
       >
         {props.children}
       </aside>
@@ -82,6 +84,7 @@ function ShowDesktopSettingsSidebar(props: {
 }
 
 function useSettingsContent() {
+  const t = useT()
   const navigate = useNavigate()
   const { signOut, user } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -100,7 +103,7 @@ function useSettingsContent() {
     if (!user) {
       console.error("No user currently signed in")
       toast.error(
-        "You are not currently signed in. Please sign in and try again."
+        t(msg("You are not currently signed in. Please sign in and try again."))
       )
       handleLogout()
       return
@@ -114,23 +117,30 @@ function useSettingsContent() {
     const result = await deleteUserAccount()
     if (result instanceof Error) {
       console.error("Error deleting account: ", result)
-      toast.error(`Error deleting account: ${result.message}`)
+      toast.error(
+        t(msg("Error deleting account: {{message}}"), {
+          message: result.message,
+        })
+      )
       return
     }
 
     console.log("Account deletion scheduled:", result.id)
-    toast.success("Account deletion scheduled. Signing you out…")
+    toast.success(t(msg("Account deletion scheduled. Signing you out…")))
     handleLogout()
   }
 
   const openDeleteDialog = () => {
     if (isSimulator) return gate()
     showConfirmationDialog({
-      title: "Confirm Account Deletion",
-      content:
-        "Are you sure you want to delete your account? This action cannot be undone.",
-      confirmLabel: "Delete",
-      cancelLabel: "Cancel",
+      title: t(msg("Confirm Account Deletion")),
+      content: t(
+        msg(
+          "Are you sure you want to delete your account? This action cannot be undone."
+        )
+      ),
+      confirmLabel: t(msg("Delete")),
+      cancelLabel: t(msg("Cancel")),
       onConfirm: handleDeleteAccount,
       variant: "destructive",
     })
@@ -159,9 +169,14 @@ function useSettingsContent() {
     <div class="v2-danger-settings p-4">
       <div class="v2-danger-settings-row">
         <div class="min-w-0">
-          <h2 class="text-sm font-semibold text-foreground">Delete account</h2>
+          <h2 class="text-sm font-semibold text-foreground">
+            <T>Delete account</T>
+          </h2>
           <p class="mt-1 max-w-xl text-sm leading-5 text-muted-foreground">
-            Permanently remove your account and its data. This cannot be undone.
+            <T>
+              Permanently remove your account and its data. This cannot be
+              undone.
+            </T>
           </p>
         </div>
         <ModalButton
@@ -170,7 +185,7 @@ function useSettingsContent() {
           fixedWidth
           class="v2-danger-delete-action"
         >
-          Delete account
+          <T>Delete account</T>
         </ModalButton>
       </div>
     </div>
@@ -246,6 +261,7 @@ export function SettingsSurfaceContent(props: {
   onTabChange?: (tab: SettingsSurfaceTab) => void
   showDesktopSidebar?: boolean
 }) {
+  const t = useT()
   const content = useSettingsContent()
   const activeTab = (): SettingsSurfaceTab =>
     props.activeTab?.() ?? settingsSurfaceTab()
@@ -389,7 +405,7 @@ export function SettingsSurfaceContent(props: {
                 )}
               >
                 <span class="shrink-0">{item.icon}</span>
-                <span class="truncate">{item.label}</span>
+                <span class="truncate">{t(item.label)}</span>
               </button>
             )}
           </For>

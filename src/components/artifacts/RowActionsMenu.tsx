@@ -9,6 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 export type RowActionsMenuProps = {
@@ -38,6 +39,7 @@ export type RowActionsMenuProps = {
  * kobalte dropdown used elsewhere, so tapping opens it (no hover required).
  */
 export const RowActionsMenu: Component<RowActionsMenuProps> = (props) => {
+  const t = useT()
   const hasEntryAboveDelete = () =>
     !!(props.onRename || props.onDetails || props.children)
 
@@ -51,7 +53,7 @@ export const RowActionsMenu: Component<RowActionsMenuProps> = (props) => {
           "h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground",
           props.triggerClass
         )}
-        aria-label={props.ariaLabel ?? "More actions"}
+        aria-label={props.ariaLabel ?? t(msg("More actions"))}
         disabled={props.disabled}
         onClick={(e: MouseEvent) => e.stopPropagation()}
       >
@@ -62,13 +64,13 @@ export const RowActionsMenu: Component<RowActionsMenuProps> = (props) => {
         <Show when={props.onRename}>
           <DropdownMenuItem onSelect={() => props.onRename?.()}>
             <PencilLine class="h-4 w-4" />
-            {props.renameLabel ?? "Rename"}
+            {props.renameLabel ?? t(msg("Rename"))}
           </DropdownMenuItem>
         </Show>
         <Show when={props.onDetails}>
           <DropdownMenuItem onSelect={() => props.onDetails?.()}>
             <Info class="h-4 w-4" />
-            {props.detailsLabel ?? "Details"}
+            {props.detailsLabel ?? t(msg("Details"))}
           </DropdownMenuItem>
         </Show>
         <Show when={props.onDelete}>
@@ -81,7 +83,7 @@ export const RowActionsMenu: Component<RowActionsMenuProps> = (props) => {
             onSelect={() => props.onDelete?.()}
           >
             <Trash2 class="h-4 w-4" />
-            {props.deleteLabel ?? "Delete"}
+            {props.deleteLabel ?? t(msg("Delete"))}
           </DropdownMenuItem>
         </Show>
       </DropdownMenuContent>

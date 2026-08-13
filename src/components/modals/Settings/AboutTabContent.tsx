@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/collapsible"
 import Spinner from "@/components/ui/Spinner"
 import useWhatsNew from "@/hooks/useWhatsNew"
+import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { isNativePlatform } from "@/lib/platform"
 import { version as appVersion } from "../../../../package.json"
@@ -33,6 +34,7 @@ const VersionRow: Component<{
   entry: VersionEntry
   defaultOpen: boolean
 }> = (props) => {
+  const t = useT()
   const [open, setOpen] = createSignal(props.defaultOpen)
   const isCurrent = () => props.entry.version === appVersion
   const LazyComp = props.entry.Component
@@ -53,13 +55,15 @@ const VersionRow: Component<{
     >
       <CollapsibleTrigger
         class="flex w-full items-center justify-between gap-3 rounded-md border border-border bg-background/60 px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-muted/50 data-[expanded]:rounded-b-none data-[expanded]:border-b-0"
-        aria-label={`Release notes for v${props.entry.version}`}
+        aria-label={t(msg("Release notes for v{{version}}"), {
+          version: props.entry.version,
+        })}
       >
         <span class="flex items-center gap-2">
           <span class="font-semibold">v{props.entry.version}</span>
           <Show when={isCurrent()}>
             <span class="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-              Current
+              <T>Current</T>
             </span>
           </Show>
         </span>
@@ -125,7 +129,7 @@ const AboutTabContent: Component = () => {
           <div class="grid min-w-0 max-w-full gap-3 sm:grid-cols-2">
             <div>
               <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Ditto version
+                <T>Ditto version</T>
               </p>
               <p class="mt-1 text-lg font-semibold">v{appVersion}</p>
             </div>
@@ -133,7 +137,7 @@ const AboutTabContent: Component = () => {
               {(version) => (
                 <div>
                   <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    App version
+                    <T>App version</T>
                   </p>
                   <p class="mt-1 text-lg font-semibold">v{version()}</p>
                 </div>
@@ -147,7 +151,7 @@ const AboutTabContent: Component = () => {
             class="h-auto min-h-8 w-full min-w-0 whitespace-normal text-center sm:w-auto sm:self-center sm:whitespace-nowrap"
           >
             <Sparkles class="mr-2 size-4" />
-            What's new in this version
+            <T>What's new in this version</T>
           </Button>
         </CardContent>
       </Card>
@@ -164,7 +168,9 @@ const AboutTabContent: Component = () => {
             <BookOpen class="size-4" />
           </span>
           <span class="flex flex-col">
-            <span class="font-medium text-foreground">Documentation</span>
+            <span class="font-medium text-foreground">
+              <T>Documentation</T>
+            </span>
             <span class="text-xs text-muted-foreground">heyditto.ai/docs</span>
           </span>
         </span>
@@ -173,9 +179,13 @@ const AboutTabContent: Component = () => {
 
       <section>
         <div class="mb-3 flex items-baseline justify-between">
-          <h3 class="text-sm font-semibold text-foreground">Release notes</h3>
+          <h3 class="text-sm font-semibold text-foreground">
+            <T>Release notes</T>
+          </h3>
           <span class="text-xs text-muted-foreground">
-            {ALL_VERSIONS_NEWEST_FIRST.length} versions
+            <T>
+              <Var>{ALL_VERSIONS_NEWEST_FIRST.length}</Var> versions
+            </T>
           </span>
         </div>
         <div class="space-y-2">

@@ -145,6 +145,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { DITTO_AVATAR } from "@/constants"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
   type AgentArtifactListFilters,
   ALL_AGENT_ARTIFACTS_ID,
@@ -456,11 +457,11 @@ type ArtifactTreeNode =
   | { type: "file"; id: string; item: SavedItem }
 
 const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
-  { id: "markdown", label: "Docs" },
-  { id: "projects", label: "Projects" },
-  { id: "image_generation", label: "Images" },
-  { id: "audio", label: "Audio" },
-  { id: "bookmark", label: "Pinned" },
+  { id: "markdown", label: msg("Docs") },
+  { id: "projects", label: msg("Projects") },
+  { id: "image_generation", label: msg("Images") },
+  { id: "audio", label: msg("Audio") },
+  { id: "bookmark", label: msg("Pinned") },
 ]
 
 const sourceFilterOptions: Array<{
@@ -470,18 +471,18 @@ const sourceFilterOptions: Array<{
 }> = [
   {
     id: "all",
-    label: "All files",
-    description: "Show generated and uploaded files.",
+    label: msg("All files"),
+    description: msg("Show generated and uploaded files."),
   },
   {
     id: "generated",
-    label: "Generated",
-    description: "Show files created by Ditto.",
+    label: msg("Generated"),
+    description: msg("Show files created by Ditto."),
   },
   {
     id: "uploaded",
-    label: "Uploaded",
-    description: "Show files you added.",
+    label: msg("Uploaded"),
+    description: msg("Show files you added."),
   },
 ]
 
@@ -508,9 +509,9 @@ const artifactAutosaveIdleTimeoutMs = 500
 const shortcutLabels = () => {
   const { isMac } = getPlatformInfo()
   return {
-    newDoc: isMac ? "New doc ⌘N" : "New doc Ctrl+N",
-    undo: isMac ? "Undo ⌘Z" : "Undo Ctrl+Z",
-    redo: isMac ? "Redo ⇧⌘Z" : "Redo Ctrl+Y",
+    newDoc: isMac ? msg("New doc ⌘N") : msg("New doc Ctrl+N"),
+    undo: isMac ? msg("Undo ⌘Z") : msg("Undo Ctrl+Z"),
+    redo: isMac ? msg("Redo ⇧⌘Z") : msg("Redo Ctrl+Y"),
   }
 }
 
@@ -1963,6 +1964,7 @@ const MarkdownWysiwygEditor: Component<{
   resolveArtifactImageURL?: ArtifactImageURLResolver
   loadArtifactImageURL?: ArtifactImageURLLoader
 }> = (props) => {
+  const t = useT()
   const [renderedMarkdown, setRenderedMarkdown] = createSignal("")
   let appliedRestoreToken = props.restoreToken
   let appliedImageHydrationToken = props.imageHydrationToken
@@ -2191,7 +2193,7 @@ const MarkdownWysiwygEditor: Component<{
 
   const showArtifactImageFallback = (
     image: HTMLImageElement,
-    message = "Image artifact preview is unavailable"
+    message = t(msg("Image artifact preview is unavailable"))
   ) => {
     const figure = image.closest<HTMLElement>("figure[data-markdown-image]")
     const fallback = figure?.querySelector<HTMLElement>(
@@ -2227,7 +2229,10 @@ const MarkdownWysiwygEditor: Component<{
         parsed.kind !== "artifact" ||
         !isValidArtifactID(parsed.id)
       ) {
-        showArtifactImageFallback(image, "Image artifact link is invalid")
+        showArtifactImageFallback(
+          image,
+          t(msg("Image artifact link is invalid"))
+        )
         continue
       }
       void props
@@ -2242,7 +2247,7 @@ const MarkdownWysiwygEditor: Component<{
           if (!loadedURL) {
             showArtifactImageFallback(
               image,
-              "Image artifact preview is unavailable"
+              t(msg("Image artifact preview is unavailable"))
             )
             return
           }
@@ -2251,7 +2256,7 @@ const MarkdownWysiwygEditor: Component<{
         .catch(() => {
           showArtifactImageFallback(
             image,
-            "Image artifact preview is unavailable"
+            t(msg("Image artifact preview is unavailable"))
           )
         })
     }
@@ -2345,7 +2350,7 @@ const MarkdownWysiwygEditor: Component<{
         ref={editorRef}
         contentEditable={props.canEdit}
         role="textbox"
-        aria-label="Markdown artifact content"
+        aria-label={t(msg("Markdown artifact content"))}
         aria-multiline="true"
         spellcheck={true}
         onPaste={handleMarkdownPaste}
@@ -2490,6 +2495,7 @@ const ArtifactChatBox: Component<{
     context: ArtifactAssistantSubmissionContext
   ) => Promise<void>
 }> = (props) => {
+  const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const [instruction, setInstruction] = createSignal("")
   const [images, setImages] = createSignal<File[]>([])
@@ -2566,7 +2572,11 @@ const ArtifactChatBox: Component<{
         if (isDocxFile(file)) {
           if (!docxEnabled()) {
             toast.error(
-              "Word document support is not enabled for this account yet."
+              t(
+                msg(
+                  "Word document support is not enabled for this account yet."
+                )
+              )
             )
             continue
           }
@@ -2591,8 +2601,18 @@ const ArtifactChatBox: Component<{
     if (unsupported.length > 0) {
       toast.error(
         docxEnabled()
-          ? `${unsupported.length} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio.`
-          : `${unsupported.length} file(s) not supported. Supported types: images, PDF, Markdown, and audio.`
+          ? t(
+              msg(
+                "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio."
+              ),
+              { count: unsupported.length }
+            )
+          : t(
+              msg(
+                "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, and audio."
+              ),
+              { count: unsupported.length }
+            )
       )
     }
   }
@@ -2612,14 +2632,14 @@ const ArtifactChatBox: Component<{
     setIsUploading(true)
     try {
       for (const [index, file] of files.images.entries()) {
-        setUploadLabel(file.name || `Image ${index + 1}`)
+        setUploadLabel(file.name || t(msg("Image {{n}}"), { n: index + 1 }))
         const url = await uploadImage(file, { user: context.user, signal })
         if (url instanceof Error) throw url
         attachmentInputs.push({ type: "image", content: url })
       }
 
       for (const [index, file] of files.documents.entries()) {
-        setUploadLabel(file.name || `Document ${index + 1}`)
+        setUploadLabel(file.name || t(msg("Document {{n}}"), { n: index + 1 }))
         const result = await uploadFile(file, "gallery", {
           user: context.user,
           signal,
@@ -2636,7 +2656,7 @@ const ArtifactChatBox: Component<{
       }
 
       for (const [index, file] of files.audios.entries()) {
-        setUploadLabel(file.name || `Audio ${index + 1}`)
+        setUploadLabel(file.name || t(msg("Audio {{n}}"), { n: index + 1 }))
         const result = await uploadFile(file, "audio", {
           user: context.user,
           signal,
@@ -2726,7 +2746,7 @@ const ArtifactChatBox: Component<{
         }
       ),
     ])
-    toast.success("Attached pasted text as Markdown")
+    toast.success(t(msg("Attached pasted text as Markdown")))
   }
 
   const handleDrop = (event: DragEvent) => {
@@ -2780,14 +2800,15 @@ const ArtifactChatBox: Component<{
                   class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-primary transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={onToggleComposer()}
                   aria-label={
-                    props.toggleComposerLabel ?? "Collapse Ditto file assistant"
+                    props.toggleComposerLabel ??
+                    t(msg("Collapse Ditto file assistant"))
                   }
                 >
                   {props.toggleComposerIcon ?? <PencilLine class="h-4 w-4" />}
                 </button>
               </TooltipTrigger>
               <TooltipContent side="top">
-                {props.toggleComposerTooltip ?? "Hide editor prompt"}
+                {props.toggleComposerTooltip ?? <T>Hide editor prompt</T>}
               </TooltipContent>
             </Tooltip>
           )}
@@ -2798,7 +2819,7 @@ const ArtifactChatBox: Component<{
               <DropdownMenuTrigger
                 class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 disabled={props.disabled || props.isBusy || isUploading()}
-                aria-label="Attach files"
+                aria-label={t(msg("Attach files"))}
               >
                 <Paperclip class="h-4 w-4" />
                 <Show when={attachmentCount() > 0}>
@@ -2808,7 +2829,9 @@ const ArtifactChatBox: Component<{
                 </Show>
               </DropdownMenuTrigger>
             </TooltipTrigger>
-            <TooltipContent side="top">Attach files</TooltipContent>
+            <TooltipContent side="top">
+              <T>Attach files</T>
+            </TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="start">
             <DropdownMenuItem
@@ -2817,7 +2840,7 @@ const ArtifactChatBox: Component<{
               }}
             >
               <FileImage class="mr-2 h-4 w-4" />
-              Image
+              <T>Image</T>
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => {
@@ -2825,7 +2848,11 @@ const ArtifactChatBox: Component<{
               }}
             >
               <FileText class="mr-2 h-4 w-4" />
-              {docxEnabled() ? "PDF, Markdown, or Word" : "PDF or Markdown"}
+              {docxEnabled() ? (
+                <T>PDF, Markdown, or Word</T>
+              ) : (
+                <T>PDF or Markdown</T>
+              )}
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => {
@@ -2833,7 +2860,7 @@ const ArtifactChatBox: Component<{
               }}
             >
               <AudioLines class="mr-2 h-4 w-4" />
-              Audio
+              <T>Audio</T>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -2849,10 +2876,10 @@ const ArtifactChatBox: Component<{
           rows={1}
           placeholder={
             props.isBusy
-              ? "Ditto is thinking..."
-              : "Message Ditto about this file"
+              ? t(msg("Ditto is thinking..."))
+              : t(msg("Message Ditto about this file"))
           }
-          aria-label="Message Ditto about this file"
+          aria-label={t(msg("Message Ditto about this file"))}
           class={cn(
             "max-h-28 min-h-9 resize-none border-0 bg-transparent px-3 py-2 text-sm leading-5 shadow-none focus-visible:ring-0",
             props.compact && "min-h-9"
@@ -2866,7 +2893,7 @@ const ArtifactChatBox: Component<{
               variant="ghost"
               class="h-8 w-8 shrink-0 rounded-full text-primary hover:bg-primary/10 hover:text-primary disabled:text-primary disabled:opacity-70"
               disabled={!canSubmit()}
-              aria-label="Send file chat message"
+              aria-label={t(msg("Send file chat message"))}
             >
               <Show
                 when={props.isBusy}
@@ -2876,7 +2903,9 @@ const ArtifactChatBox: Component<{
               </Show>
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="top">Send message</TooltipContent>
+          <TooltipContent side="top">
+            <T>Send message</T>
+          </TooltipContent>
         </Tooltip>
         <Show when={props.onOpenHistory}>
           {(onOpenHistory) => (
@@ -2886,7 +2915,7 @@ const ArtifactChatBox: Component<{
                   type="button"
                   class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={onOpenHistory()}
-                  aria-label="Open Ditto file chat history"
+                  aria-label={t(msg("Open Ditto file chat history"))}
                 >
                   <SplitSquareHorizontal class="h-4 w-4" />
                   <Show when={props.hasUnread}>
@@ -2897,7 +2926,9 @@ const ArtifactChatBox: Component<{
                   </Show>
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="top">Open history</TooltipContent>
+              <TooltipContent side="top">
+                <T>Open history</T>
+              </TooltipContent>
             </Tooltip>
           )}
         </Show>
@@ -2957,7 +2988,9 @@ const ArtifactChatBox: Component<{
                     current.filter((_, fileIndex) => fileIndex !== index())
                   )
                 }
-                aria-label={`Remove ${file.name || "image"}`}
+                aria-label={t(msg("Remove {{name}}"), {
+                  name: file.name || t(msg("image")),
+                })}
               >
                 <img
                   src={imagePreviewUrls()[index()]}
@@ -2980,10 +3013,12 @@ const ArtifactChatBox: Component<{
                     current.filter((_, fileIndex) => fileIndex !== index())
                   )
                 }
-                aria-label={`Remove ${file.name || "document"}`}
+                aria-label={t(msg("Remove {{name}}"), {
+                  name: file.name || t(msg("document")),
+                })}
               >
                 <FileText class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <span class="truncate">{file.name || "Document"}</span>
+                <span class="truncate">{file.name || t(msg("Document"))}</span>
                 <X class="h-3 w-3 shrink-0 text-muted-foreground" />
               </button>
             )}
@@ -2998,10 +3033,12 @@ const ArtifactChatBox: Component<{
                     current.filter((_, fileIndex) => fileIndex !== index())
                   )
                 }
-                aria-label={`Remove ${file.name || "audio"}`}
+                aria-label={t(msg("Remove {{name}}"), {
+                  name: file.name || t(msg("audio")),
+                })}
               >
                 <AudioLines class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <span class="truncate">{file.name || "Audio"}</span>
+                <span class="truncate">{file.name || t(msg("Audio"))}</span>
                 <X class="h-3 w-3 shrink-0 text-muted-foreground" />
               </button>
             )}
@@ -3010,7 +3047,8 @@ const ArtifactChatBox: Component<{
             <div class="flex h-10 items-center gap-2 rounded-md border border-border bg-card px-3 text-xs text-muted-foreground">
               <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
               <span class="truncate">
-                Uploading{uploadLabel() ? ` ${uploadLabel()}` : ""}
+                <T>Uploading</T>
+                {uploadLabel() ? ` ${uploadLabel()}` : ""}
               </span>
             </div>
           </Show>
@@ -3026,70 +3064,78 @@ const ArtifactAssistantPendingEditCard: Component<{
   compact?: boolean
   onApply: () => Promise<void>
   onDiscard: () => void
-}> = (props) => (
-  <div
-    class={cn(
-      "rounded-md border border-border/70 bg-background p-3",
-      props.compact && "shadow-surface"
-    )}
-  >
-    <div class="mb-2 flex items-start justify-between gap-3">
-      <div class="min-w-0">
-        <div class="flex items-center gap-2 text-sm font-medium text-foreground">
-          <PencilLine class="h-4 w-4 text-primary" />
-          <span>{props.pending.plan.summary || "Review Ditto's edit"}</span>
-        </div>
-        <p class="mt-1 text-xs text-muted-foreground">
-          Ditto prepared {props.pending.plan.operations.length} structured
-          change{props.pending.plan.operations.length === 1 ? "" : "s"}.
-        </p>
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        class="h-8 w-8 shrink-0"
-        disabled={props.isApplying}
-        onClick={props.onDiscard}
-        aria-label="Discard Ditto edit"
-      >
-        <X class="h-4 w-4" />
-      </Button>
-    </div>
-    <div class="max-h-32 space-y-1 overflow-auto rounded-md border border-border/70 bg-card/70 p-2">
-      <For each={props.pending.changes}>
-        {(change) => (
-          <div class="flex gap-2 text-xs text-foreground">
-            <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-            <span class="min-w-0 break-words">{change}</span>
+}> = (props) => {
+  const t = useT()
+  return (
+    <div
+      class={cn(
+        "rounded-md border border-border/70 bg-background p-3",
+        props.compact && "shadow-surface"
+      )}
+    >
+      <div class="mb-2 flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+            <PencilLine class="h-4 w-4 text-primary" />
+            <span>
+              {props.pending.plan.summary || t(msg("Review Ditto's edit"))}
+            </span>
           </div>
-        )}
-      </For>
+          <p class="mt-1 text-xs text-muted-foreground">
+            <Plural
+              n={props.pending.plan.operations.length}
+              one="Ditto prepared {n} structured change."
+              other="Ditto prepared {n} structured changes."
+            />
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          class="h-8 w-8 shrink-0"
+          disabled={props.isApplying}
+          onClick={props.onDiscard}
+          aria-label={t(msg("Discard Ditto edit"))}
+        >
+          <X class="h-4 w-4" />
+        </Button>
+      </div>
+      <div class="max-h-32 space-y-1 overflow-auto rounded-md border border-border/70 bg-card/70 p-2">
+        <For each={props.pending.changes}>
+          {(change) => (
+            <div class="flex gap-2 text-xs text-foreground">
+              <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+              <span class="min-w-0 break-words">{change}</span>
+            </div>
+          )}
+        </For>
+      </div>
+      <div class="mt-3 flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={props.isApplying}
+          onClick={props.onDiscard}
+        >
+          <T>Discard</T>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          disabled={props.isApplying}
+          onClick={() => void props.onApply()}
+        >
+          <Show when={props.isApplying}>
+            <Loader2 class="mr-2 h-3.5 w-3.5 animate-spin" />
+          </Show>
+          <T>Apply</T>
+        </Button>
+      </div>
     </div>
-    <div class="mt-3 flex justify-end gap-2">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={props.isApplying}
-        onClick={props.onDiscard}
-      >
-        Discard
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        disabled={props.isApplying}
-        onClick={() => void props.onApply()}
-      >
-        <Show when={props.isApplying}>
-          <Loader2 class="mr-2 h-3.5 w-3.5 animate-spin" />
-        </Show>
-        Apply
-      </Button>
-    </div>
-  </div>
-)
+  )
+}
 
 const ArtifactAssistantPanel: Component<{
   messages: ArtifactAssistantMessage[]
@@ -3183,107 +3229,116 @@ const ArtifactFloatingAssistant: Component<{
     attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
   ) => Promise<void>
-}> = (props) => (
-  <div class="pointer-events-none absolute inset-x-0 bottom-4 z-[70] flex justify-center px-4">
-    <Show
-      when={props.open || props.hasUnread}
-      fallback={
-        <button
-          type="button"
-          class="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground shadow-xl backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={() => props.onOpenChange(true)}
-          aria-label="Edit this file"
-        >
-          <PencilLine class="h-4 w-4 text-primary" />
-          <span>Edit</span>
-        </button>
-      }
-    >
-      <div class="pointer-events-auto w-full max-w-2xl">
-        <Show
-          when={props.hasUnread && props.lastAssistantMessage && !props.pending}
-        >
-          <div class="mx-auto mb-2 w-full max-w-md rounded-xl border border-border bg-card shadow-xl">
-            <div class="flex items-start gap-3 px-4 pt-3 pb-2">
-              <img
-                src={DITTO_AVATAR}
-                alt="Ditto"
-                class="h-6 w-6 shrink-0 rounded-full mt-0.5"
+}> = (props) => {
+  const t = useT()
+  return (
+    <div class="pointer-events-none absolute inset-x-0 bottom-4 z-[70] flex justify-center px-4">
+      <Show
+        when={props.open || props.hasUnread}
+        fallback={
+          <button
+            type="button"
+            class="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground shadow-xl backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => props.onOpenChange(true)}
+            aria-label={t(msg("Edit this file"))}
+          >
+            <PencilLine class="h-4 w-4 text-primary" />
+            <span>
+              <T>Edit</T>
+            </span>
+          </button>
+        }
+      >
+        <div class="pointer-events-auto w-full max-w-2xl">
+          <Show
+            when={
+              props.hasUnread && props.lastAssistantMessage && !props.pending
+            }
+          >
+            <div class="mx-auto mb-2 w-full max-w-md rounded-xl border border-border bg-card shadow-xl">
+              <div class="flex items-start gap-3 px-4 pt-3 pb-2">
+                <img
+                  src={DITTO_AVATAR}
+                  alt="Ditto"
+                  class="h-6 w-6 shrink-0 rounded-full mt-0.5"
+                />
+                <p class="min-w-0 flex-1 text-sm leading-relaxed text-foreground line-clamp-3">
+                  {props.lastAssistantMessage}
+                </p>
+              </div>
+              <div class="flex items-center justify-end gap-2 border-t border-border/50 px-3 py-2">
+                <button
+                  type="button"
+                  class="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                  onClick={() => props.onDismissUnread()}
+                >
+                  <T>Dismiss</T>
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                  onClick={() => {
+                    props.onDismissUnread()
+                    props.onOpenHistory()
+                  }}
+                >
+                  <T>Show more</T>
+                </button>
+              </div>
+            </div>
+          </Show>
+          <Show when={props.pending}>
+            {(pending) => (
+              <div class="mb-2">
+                <ArtifactAssistantPendingEditCard
+                  pending={pending()}
+                  isApplying={props.isApplying}
+                  compact
+                  onApply={props.onApply}
+                  onDiscard={props.onDiscard}
+                />
+              </div>
+            )}
+          </Show>
+          <Show when={props.jobProposal}>
+            {(proposal) => (
+              <div class="mb-2">
+                <JobApprovalCard proposal={proposal()} />
+              </div>
+            )}
+          </Show>
+          <Show when={props.isBusy && !props.pending}>
+            <div class="mx-auto mb-2 w-full max-w-md">
+              <MessagePartsRenderer
+                parts={props.streamingParts}
+                keyPrefix="artifact-assistant-working"
+                streamingArgs={props.streamingArgs}
               />
-              <p class="min-w-0 flex-1 text-sm leading-relaxed text-foreground line-clamp-3">
-                {props.lastAssistantMessage}
-              </p>
             </div>
-            <div class="flex items-center justify-end gap-2 border-t border-border/50 px-3 py-2">
-              <button
-                type="button"
-                class="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-                onClick={() => props.onDismissUnread()}
-              >
-                Dismiss
-              </button>
-              <button
-                type="button"
-                class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                onClick={() => {
-                  props.onDismissUnread()
-                  props.onOpenHistory()
-                }}
-              >
-                Show more
-              </button>
-            </div>
-          </div>
-        </Show>
-        <Show when={props.pending}>
-          {(pending) => (
-            <div class="mb-2">
-              <ArtifactAssistantPendingEditCard
-                pending={pending()}
-                isApplying={props.isApplying}
+          </Show>
+          <div class="flex items-center gap-2">
+            <div class="min-w-0 flex-1">
+              <ArtifactChatBox
                 compact
-                onApply={props.onApply}
-                onDiscard={props.onDiscard}
+                disabled={props.disabled}
+                isBusy={props.isBusy}
+                writeScopeKey={props.writeScopeKey}
+                hasUnread={props.hasUnread}
+                onOpenHistory={props.onOpenHistory}
+                onToggleComposer={() => props.onOpenChange(false)}
+                captureSubmissionContext={props.captureSubmissionContext}
+                submissionContextStillActive={
+                  props.submissionContextStillActive
+                }
+                onSubmit={props.onSubmit}
               />
             </div>
-          )}
-        </Show>
-        <Show when={props.jobProposal}>
-          {(proposal) => (
-            <div class="mb-2">
-              <JobApprovalCard proposal={proposal()} />
-            </div>
-          )}
-        </Show>
-        <Show when={props.isBusy && !props.pending}>
-          <div class="mx-auto mb-2 w-full max-w-md">
-            <MessagePartsRenderer
-              parts={props.streamingParts}
-              keyPrefix="artifact-assistant-working"
-              streamingArgs={props.streamingArgs}
-            />
-          </div>
-        </Show>
-        <div class="flex items-center gap-2">
-          <div class="min-w-0 flex-1">
-            <ArtifactChatBox
-              compact
-              disabled={props.disabled}
-              isBusy={props.isBusy}
-              writeScopeKey={props.writeScopeKey}
-              hasUnread={props.hasUnread}
-              onOpenHistory={props.onOpenHistory}
-              onToggleComposer={() => props.onOpenChange(false)}
-              captureSubmissionContext={props.captureSubmissionContext}
-              submissionContextStillActive={props.submissionContextStillActive}
-              onSubmit={props.onSubmit}
-            />
           </div>
         </div>
-      </div>
-    </Show>
-  </div>
-)
+      </Show>
+    </div>
+  )
+}
 
 type HippiusBucketPreviewKind =
   | "folder"
@@ -3852,7 +3907,7 @@ const HippiusBucketFolderChildren: Component<
           style={{ "padding-left": `${1.5 + depth() * 0.75}rem` }}
         >
           <Loader2 class="h-3.5 w-3.5 animate-spin" />
-          Loading folder
+          <T>Loading folder</T>
         </div>
       </Match>
       <Match when={!childItems() && childObjectsQuery.isError}>
@@ -3863,7 +3918,7 @@ const HippiusBucketFolderChildren: Component<
           onClick={() => childObjectsQuery.refetch()}
         >
           <AlertCircle class="h-3.5 w-3.5" />
-          Folder did not load
+          <T>Folder did not load</T>
         </button>
       </Match>
       <Match when={!!childItems() && visibleChildItems().length === 0}>
@@ -3871,7 +3926,7 @@ const HippiusBucketFolderChildren: Component<
           class="py-2 text-xs text-muted-foreground"
           style={{ "padding-left": `${1.5 + depth() * 0.75}rem` }}
         >
-          Empty folder
+          <T>Empty folder</T>
         </div>
       </Match>
       <Match when={true}>
@@ -4004,6 +4059,7 @@ const HippiusBucketArtifactViewer: Component<{
   onEnsureArtifact: () => Promise<AgentArtifact | null>
   onSaved: (artifact: AgentArtifact, content: string) => void
 }> = (props) => {
+  const t = useT()
   const updateContent = useUpdateAgentArtifactContent()
   const publishShare = usePublishAgentArtifactShare()
   const unpublishShare = useUnpublishAgentArtifactShare()
@@ -4102,7 +4158,7 @@ const HippiusBucketArtifactViewer: Component<{
     const artifact = actionArtifact() ?? (await props.onEnsureArtifact())
     if (!artifact || !artifact.editable || !isDirty() || isSaving()) return
     if (props.read?.truncated) {
-      toast.error("Cannot save a truncated file")
+      toast.error(t(msg("Cannot save a truncated file")))
       return
     }
     try {
@@ -4131,7 +4187,7 @@ const HippiusBucketArtifactViewer: Component<{
     const artifact = await props.onEnsureArtifact()
     if (!artifact) return
     if (!artifact.editable) {
-      toast.error("This file type is not editable")
+      toast.error(t(msg("This file type is not editable")))
       return
     }
     setViewMode("edit")
@@ -4231,16 +4287,16 @@ const HippiusBucketArtifactViewer: Component<{
       })
     } catch (error) {
       console.error("Failed to download Hippius artifact PDF:", error)
-      toast.error("Failed to download PDF")
+      toast.error(t(msg("Failed to download PDF")))
     }
   }
 
   const copyLink = async (url: string) => {
     if (!url) return
     if (await copyTextToClipboard(url)) {
-      toast.success("Link copied")
+      toast.success(t(msg("Link copied")))
     } else {
-      toast.error("Failed to copy link")
+      toast.error(t(msg("Failed to copy link")))
     }
   }
 
@@ -4266,9 +4322,9 @@ const HippiusBucketArtifactViewer: Component<{
       if (visibility === "public" && state.publicUrl) {
         await copyLink(state.publicUrl)
       } else if (visibility === "friends") {
-        toast.success("Shared with all friends")
+        toast.success(t(msg("Shared with all friends")))
       } else {
-        toast.success("Published")
+        toast.success(t(msg("Published")))
       }
       return state
     } catch (error) {
@@ -4286,7 +4342,7 @@ const HippiusBucketArtifactViewer: Component<{
         agentId: artifact.agentId,
         artifactId: artifact.id,
       })
-      toast.success("Public link turned off")
+      toast.success(t(msg("Public link turned off")))
     } catch (error) {
       console.error("Failed to unpublish Hippius artifact:", error)
       toast.error(getErrorMessage(error))
@@ -4305,16 +4361,21 @@ const HippiusBucketArtifactViewer: Component<{
                 <div class="flex h-14 w-14 items-center justify-center rounded-lg border border-border bg-muted/20 text-muted-foreground">
                   <SplitSquareHorizontal class="h-7 w-7" />
                 </div>
-                <p class="text-sm font-semibold">Pick a file to preview</p>
+                <p class="text-sm font-semibold">
+                  <T>Pick a file to preview</T>
+                </p>
                 <p class="max-w-xs text-xs leading-5 text-muted-foreground">
-                  Select a file from {hippiusBucketLabel(props.bucket)}.
+                  <T>
+                    Select a file from{" "}
+                    <Var>{hippiusBucketLabel(props.bucket)}</Var>.
+                  </T>
                 </p>
               </div>
             }
           >
             <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
               <Loader2 class="h-5 w-5 animate-spin" />
-              Loading artifact content
+              <T>Loading artifact content</T>
             </div>
           </Show>
         }
@@ -4355,7 +4416,7 @@ const HippiusBucketArtifactViewer: Component<{
                       <Check class="h-4 w-4" />
                     </Show>
                     <span class="hidden md:inline">
-                      {isDirty() ? "Save" : "Saved"}
+                      {isDirty() ? <T>Save</T> : <T>Saved</T>}
                     </span>
                   </Button>
                 </Show>
@@ -4367,7 +4428,9 @@ const HippiusBucketArtifactViewer: Component<{
                   }
                 >
                   <ArtifactHeaderAction
-                    label={viewMode() === "edit" ? "Preview" : "Edit"}
+                    label={
+                      viewMode() === "edit" ? t(msg("Preview")) : t(msg("Edit"))
+                    }
                     onClick={() => void toggleEditMode()}
                     disabled={
                       (props.loading && !draftContent()) ||
@@ -4386,13 +4449,13 @@ const HippiusBucketArtifactViewer: Component<{
                   when={canDownloadMarkdownArtifact(artifact(), draftContent())}
                 >
                   <ArtifactHeaderAction
-                    label="Download markdown"
+                    label={t(msg("Download markdown"))}
                     onClick={() => downloadMarkdown(artifact())}
                   >
                     <Download class="h-4 w-4" />
                   </ArtifactHeaderAction>
                   <ArtifactHeaderAction
-                    label="Download PDF"
+                    label={t(msg("Download PDF"))}
                     onClick={() => void downloadPdf(artifact())}
                   >
                     <FileText class="h-4 w-4" />
@@ -4400,7 +4463,7 @@ const HippiusBucketArtifactViewer: Component<{
                 </Show>
                 <Show when={canDownloadCsvArtifact(artifact(), draftContent())}>
                   <ArtifactHeaderAction
-                    label="Download CSV"
+                    label={t(msg("Download CSV"))}
                     onClick={() => downloadCsv(artifact())}
                   >
                     <Download class="h-4 w-4" />
@@ -4444,14 +4507,20 @@ const HippiusBucketArtifactViewer: Component<{
                     variant="ghost"
                     class="hidden h-8 min-w-0 px-1 text-xs md:inline-flex md:h-7 md:shrink-0 md:px-2"
                     onClick={props.onOpen}
-                    aria-label="Open"
+                    aria-label={t(msg("Open"))}
                   >
                     <ExternalLink class="h-4 w-4 text-primary" />
-                    <span class="hidden md:inline">Open</span>
+                    <span class="hidden md:inline">
+                      <T>Open</T>
+                    </span>
                   </Button>
                 </Show>
                 <ArtifactHeaderAction
-                  label={props.confirmDelete ? "Confirm delete" : "Delete file"}
+                  label={
+                    props.confirmDelete
+                      ? t(msg("Confirm delete"))
+                      : t(msg("Delete file"))
+                  }
                   variant={props.confirmDelete ? "destructive" : "ghost"}
                   onClick={props.onDelete}
                   disabled={props.deleting}
@@ -4472,7 +4541,7 @@ const HippiusBucketArtifactViewer: Component<{
                 </ArtifactHeaderAction>
                 <Show when={props.confirmDelete && !props.deleting}>
                   <ArtifactHeaderAction
-                    label="Cancel delete"
+                    label={t(msg("Cancel delete"))}
                     onClick={props.onCancelDelete}
                   >
                     <X class="h-4 w-4" />
@@ -4490,9 +4559,11 @@ const HippiusBucketArtifactViewer: Component<{
                     <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
                       <AlertCircle class="h-8 w-8 text-destructive" />
                       <div>
-                        <p class="text-sm font-medium">Content did not load</p>
+                        <p class="text-sm font-medium">
+                          <T>Content did not load</T>
+                        </p>
                         <p class="mt-1 max-w-sm text-xs text-muted-foreground">
-                          Ditto could not read this Hippius bucket file.
+                          <T>Ditto could not read this Hippius bucket file.</T>
                         </p>
                       </div>
                       <Button
@@ -4501,7 +4572,7 @@ const HippiusBucketArtifactViewer: Component<{
                         onClick={props.onRetry}
                       >
                         <RefreshCw class="h-4 w-4" />
-                        Try again
+                        <T>Try again</T>
                       </Button>
                     </div>
                   </Match>
@@ -4516,7 +4587,7 @@ const HippiusBucketArtifactViewer: Component<{
                   >
                     <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
                       <Loader2 class="h-5 w-5 animate-spin" />
-                      Loading artifact content
+                      <T>Loading artifact content</T>
                     </div>
                   </Match>
                   <Match when={true}>
@@ -4556,6 +4627,7 @@ const HippiusBucketWorkspace: Component<{
   hideSearchInput?: boolean
   browserPaneWidth?: string
 }> = (props) => {
+  const t = useT()
   const [bucketPrefix, setBucketPrefix] = createSignal("")
   const [selectedObjectKey, setSelectedObjectKey] = createSignal("")
   const [selectedObjectItem, setSelectedObjectItem] =
@@ -4933,12 +5005,12 @@ const HippiusBucketWorkspace: Component<{
       selectedObjectURL() ||
       (await loadSelectedObject(item))
     if (!downloadURL) {
-      toast.error("Failed to open Hippius file")
+      toast.error(t(msg("Failed to open Hippius file")))
       return
     }
     const safeURL = safeExternalOpenURL(downloadURL)
     if (!safeURL) {
-      toast.error("Blocked unsafe Hippius file URL")
+      toast.error(t(msg("Blocked unsafe Hippius file URL")))
       return
     }
     window.open(safeURL, "_blank", "noopener,noreferrer")
@@ -4970,7 +5042,7 @@ const HippiusBucketWorkspace: Component<{
           bucketID: props.bucket.id,
         })
       }
-      toast.success("Deleted file from Hippius bucket")
+      toast.success(t(msg("Deleted file from Hippius bucket")))
       track("artifacts", { action: "delete_hippius_file" })
       setObjectArtifactOptions((current) => {
         const { [item.key]: _deleted, ...rest } = current
@@ -5064,8 +5136,8 @@ const HippiusBucketWorkspace: Component<{
                   onInput={(event) =>
                     props.onSearchQueryChange(event.currentTarget.value)
                   }
-                  aria-label="Search Hippius files"
-                  placeholder="Search bucket files..."
+                  aria-label={t(msg("Search Hippius files"))}
+                  placeholder={t(msg("Search bucket files..."))}
                   class={cn(
                     "h-9 w-full rounded-lg pl-10 pr-3 text-sm font-medium text-foreground",
                     "border border-border bg-muted shadow-inner",
@@ -5094,7 +5166,7 @@ const HippiusBucketWorkspace: Component<{
               >
                 <RefreshCw class="h-4 w-4" />
               </Show>
-              Refresh
+              <T>Refresh</T>
             </Button>
           </div>
           <div class="flex min-w-0 flex-wrap items-center gap-1 text-sm">
@@ -5129,9 +5201,13 @@ const HippiusBucketWorkspace: Component<{
             <Match when={!props.bucket.enabled}>
               <div class="flex h-full flex-col items-center justify-center px-6 text-center">
                 <Folder class="h-10 w-10 text-muted-foreground/50" />
-                <p class="mt-3 text-sm font-medium">Bucket disabled</p>
+                <p class="mt-3 text-sm font-medium">
+                  <T>Bucket disabled</T>
+                </p>
                 <p class="mt-1 text-xs text-muted-foreground">
-                  Enable this Hippius bucket in Settings to browse its files.
+                  <T>
+                    Enable this Hippius bucket in Settings to browse its files.
+                  </T>
                 </p>
               </div>
             </Match>
@@ -5147,7 +5223,7 @@ const HippiusBucketWorkspace: Component<{
               <div class="flex h-full flex-col items-center justify-center px-6 text-center">
                 <AlertCircle class="h-10 w-10 text-destructive" />
                 <p class="mt-3 text-sm font-medium">
-                  Bucket files did not load
+                  <T>Bucket files did not load</T>
                 </p>
                 <Button
                   type="button"
@@ -5156,7 +5232,7 @@ const HippiusBucketWorkspace: Component<{
                   class="mt-4"
                   onClick={() => bucketObjectsQuery.refetch()}
                 >
-                  Try again
+                  <T>Try again</T>
                 </Button>
               </div>
             </Match>
@@ -5166,14 +5242,18 @@ const HippiusBucketWorkspace: Component<{
               <div class="flex h-full flex-col items-center justify-center px-6 text-center">
                 <FolderOpen class="h-10 w-10 text-muted-foreground/50" />
                 <p class="mt-3 text-sm font-medium">
-                  {props.searchQuery.trim()
-                    ? "No bucket files found"
-                    : "This folder is empty"}
+                  {props.searchQuery.trim() ? (
+                    <T>No bucket files found</T>
+                  ) : (
+                    <T>This folder is empty</T>
+                  )}
                 </p>
                 <p class="mt-1 text-xs text-muted-foreground">
-                  {props.searchQuery.trim()
-                    ? "Try another name or path."
-                    : "Files uploaded to this bucket will appear here."}
+                  {props.searchQuery.trim() ? (
+                    <T>Try another name or path.</T>
+                  ) : (
+                    <T>Files uploaded to this bucket will appear here.</T>
+                  )}
                 </p>
               </div>
             </Match>
@@ -5194,8 +5274,11 @@ const HippiusBucketWorkspace: Component<{
               />
               <Show when={bucketObjectList()?.isTruncated}>
                 <div class="border-t border-border px-2 py-3 text-xs text-muted-foreground">
-                  Showing the first {bucketObjectItems()?.length ?? 0} items in
-                  this folder.
+                  <T>
+                    Showing the first{" "}
+                    <Var>{bucketObjectItems()?.length ?? 0}</Var> items in this
+                    folder.
+                  </T>
                 </div>
               </Show>
             </Match>
@@ -5247,6 +5330,7 @@ export const ArtifactsWorkspace: Component<{
   hideBrowserTitle?: boolean
   hippiusBucket?: HippiusStorageBucket | null
 }> = (props) => {
+  const t = useT()
   const { activeThreadId, sessions } = useThreads()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   // The active knowledge graph ("" = main). Scopes artifact reads + the artifact
@@ -5261,10 +5345,14 @@ export const ArtifactsWorkspace: Component<{
       const graph = activeGraph()
       toast.error(
         graph.status === "loading"
-          ? "Wait for the active workspace to load before changing files."
+          ? t(
+              msg(
+                "Wait for the active workspace to load before changing files."
+              )
+            )
           : graph.status === "missing"
-            ? "This workspace is unavailable. Choose another workspace."
-            : "This workspace is read-only."
+            ? t(msg("This workspace is unavailable. Choose another workspace."))
+            : t(msg("This workspace is read-only."))
       )
     }
     return target
@@ -5272,7 +5360,9 @@ export const ArtifactsWorkspace: Component<{
   const artifactWriteTargetStillActive = (target: ActiveGraphTarget) => {
     if (activeGraphTargetMatches(target, activeGraph())) return true
     toast.error(
-      `Workspace changed. Switch back to ${target.label} and try again.`
+      t(msg("Workspace changed. Switch back to {{label}} and try again."), {
+        label: target.label,
+      })
     )
     return false
   }
@@ -5743,14 +5833,14 @@ export const ArtifactsWorkspace: Component<{
       artifact.id !== context.artifact.id ||
       artifact.agentId !== context.artifact.agentId
     ) {
-      toast.error("The selected file changed. Open it again and retry.")
+      toast.error(t(msg("The selected file changed. Open it again and retry.")))
       return false
     }
     if (
       authUser()?.uid !== context.user.uid ||
       accountScopedStateVersion() !== context.accountVersion
     ) {
-      toast.error("Account changed. Switch back and try again.")
+      toast.error(t(msg("Account changed. Switch back and try again.")))
       return false
     }
     return artifactWriteTargetStillActive(context.target)
@@ -5975,7 +6065,7 @@ export const ArtifactsWorkspace: Component<{
     if (bucket) {
       setFilesSurfaceSelection({
         title: hippiusBucketLabel(bucket),
-        kind: "Hippius bucket",
+        kind: t(msg("Hippius bucket")),
       })
       return
     }
@@ -6093,9 +6183,10 @@ export const ArtifactsWorkspace: Component<{
   const displayArtifactPath = () => {
     const artifact = selectedArtifact()
     if (artifact && isAppProjectArtifact(artifact)) {
-      return appProjectName(artifact) || artifact?.title || "App"
+      return appProjectName(artifact) || artifact?.title || t(msg("App"))
     }
-    const raw = draftPath() || artifact?.path || artifact?.title || "Untitled"
+    const raw =
+      draftPath() || artifact?.path || artifact?.title || t(msg("Untitled"))
     // Strip trailing .md wrapper from double extensions like .html.md
     if (/\.\w+\.md$/i.test(raw)) return raw.replace(/\.md$/i, "")
     return raw
@@ -6212,11 +6303,11 @@ export const ArtifactsWorkspace: Component<{
     if (!isGraphWritable() || createArtifact.isPending) return
     const path = artifactPathFromPromptPath(newDocumentPath())
     if (!path) {
-      toast.error("Add a document path first")
+      toast.error(t(msg("Add a document path first")))
       return
     }
     if (pathExists(path)) {
-      toast.error("A document already exists at that path")
+      toast.error(t(msg("A document already exists at that path")))
       return
     }
 
@@ -6273,7 +6364,7 @@ export const ArtifactsWorkspace: Component<{
     setConfirmDeleteId(null)
     setViewMode("preview")
     setWorkspaceScreen("viewer")
-    toast.success("Word document imported")
+    toast.success(t(msg("Word document imported")))
   }
 
   const currentEditSnapshot = (): ArtifactEditSnapshot | null => {
@@ -6474,51 +6565,67 @@ export const ArtifactsWorkspace: Component<{
   const listIsFetchingMore = () => artifactsQuery.isFetchingNextPage
   const listHasNextPage = () => !!artifactsQuery.hasNextPage
   const activeFilterLabel = () =>
-    filterOptions.find((option) => option.id === filter())?.label ?? "Docs"
+    filterOptions.find((option) => option.id === filter())?.label ?? msg("Docs")
   const searchPlaceholder = () =>
-    `Search ${activeFilterLabel().toLowerCase()}...`
+    t(msg("Search {{filter}}..."), {
+      filter: t(activeFilterLabel()).toLowerCase(),
+    })
   const emptyListState = () => {
     const hasSearch = !!searchQuery().trim()
     switch (filter()) {
       case "markdown":
         return {
           icon: FileText,
-          title: hasSearch ? "No docs found" : "No docs yet",
+          title: hasSearch ? t(msg("No docs found")) : t(msg("No docs yet")),
           description: hasSearch
-            ? "Try another title, path, or file type."
-            : "Create a doc or ask Ditto to save Markdown here.",
+            ? t(msg("Try another title, path, or file type."))
+            : t(msg("Create a doc or ask Ditto to save Markdown here.")),
         }
       case "projects":
         return {
           icon: Briefcase,
-          title: hasSearch ? "No projects found" : "No projects yet",
+          title: hasSearch
+            ? t(msg("No projects found"))
+            : t(msg("No projects yet")),
           description: hasSearch
-            ? "Try another project name or file path."
-            : "Generated app projects will appear here when Ditto saves them.",
+            ? t(msg("Try another project name or file path."))
+            : t(
+                msg(
+                  "Generated app projects will appear here when Ditto saves them."
+                )
+              ),
         }
       case "image_generation":
         return {
           icon: FileImage,
-          title: hasSearch ? "No images found" : "No images yet",
+          title: hasSearch
+            ? t(msg("No images found"))
+            : t(msg("No images yet")),
           description: hasSearch
-            ? "Try another image title or path."
-            : "Generated and uploaded images will collect here.",
+            ? t(msg("Try another image title or path."))
+            : t(msg("Generated and uploaded images will collect here.")),
         }
       case "audio":
         return {
           icon: AudioLines,
-          title: hasSearch ? "No audio found" : "No audio yet",
+          title: hasSearch ? t(msg("No audio found")) : t(msg("No audio yet")),
           description: hasSearch
-            ? "Try another audio title or path."
-            : "Audio artifacts will appear here when a task creates them.",
+            ? t(msg("Try another audio title or path."))
+            : t(
+                msg(
+                  "Audio artifacts will appear here when a task creates them."
+                )
+              ),
         }
       case "bookmark":
         return {
           icon: BookmarkCheck,
-          title: hasSearch ? "No bookmarks found" : "No bookmarks yet",
+          title: hasSearch
+            ? t(msg("No bookmarks found"))
+            : t(msg("No bookmarks yet")),
           description: hasSearch
-            ? "Try another phrase from a saved exchange."
-            : "Bookmark useful exchanges to keep them in Files.",
+            ? t(msg("Try another phrase from a saved exchange."))
+            : t(msg("Bookmark useful exchanges to keep them in Files.")),
         }
     }
   }
@@ -6902,10 +7009,10 @@ export const ArtifactsWorkspace: Component<{
     currentDraftSignature() !== lastSavedDraftSignature()
   const isSaving = () => updateContent.isPending || renameArtifact.isPending
   const artifactSyncLabel = () => {
-    if (isSaving()) return "Saving changes"
-    if (saveConflict()) return "Save conflict"
-    if (isDirty()) return "Autosaving soon"
-    return "Saved"
+    if (isSaving()) return t(msg("Saving changes"))
+    if (saveConflict()) return t(msg("Save conflict"))
+    if (isDirty()) return t(msg("Autosaving soon"))
+    return t(msg("Saved"))
   }
   const selectedIsTruncated = () => selectedRead()?.truncated ?? false
 
@@ -6917,10 +7024,13 @@ export const ArtifactsWorkspace: Component<{
     if (!value) return
     try {
       await navigator.clipboard.writeText(value)
-      toast.success(messages.success ?? `${label} copied`)
+      toast.success(messages.success ?? t(msg("{{label}} copied"), { label }))
     } catch (error) {
       console.error("Failed to copy artifact value:", error)
-      toast.error(messages.failure ?? `Failed to copy ${label.toLowerCase()}`)
+      toast.error(
+        messages.failure ??
+          t(msg("Failed to copy {{label}}"), { label: label.toLowerCase() })
+      )
     }
   }
 
@@ -6968,7 +7078,7 @@ export const ArtifactsWorkspace: Component<{
       })
     } catch (error) {
       console.error("Failed to download artifact PDF:", error)
-      toast.error("Failed to download PDF")
+      toast.error(t(msg("Failed to download PDF")))
     }
   }
 
@@ -6995,7 +7105,7 @@ export const ArtifactsWorkspace: Component<{
     if (options?.auto && saveConflict())
       return { status: "skipped", reason: "existing-conflict" }
     if (contentIsDirty() && read?.truncated) {
-      toast.error("Cannot save a truncated artifact window")
+      toast.error(t(msg("Cannot save a truncated artifact window")))
       return { status: "skipped", reason: "truncated" }
     }
 
@@ -7117,11 +7227,13 @@ export const ArtifactsWorkspace: Component<{
           : createArtifactEditHistory(authoritative)
       )
       if (recoverableDraft) {
-        toast.success("Saved version loaded. Redo restores your local edits.")
+        toast.success(
+          t(msg("Saved version loaded. Redo restores your local edits."))
+        )
       }
     } catch (error) {
       console.error("Failed to reload latest artifact version:", error)
-      toast.error("Failed to load their version")
+      toast.error(t(msg("Failed to load their version")))
     }
   }
 
@@ -7140,7 +7252,7 @@ export const ArtifactsWorkspace: Component<{
       await handleSave({ baseRevision: read.revision })
     } catch (error) {
       console.error("Failed to overwrite with local version:", error)
-      toast.error("Failed to save your version")
+      toast.error(t(msg("Failed to save your version")))
     }
   }
 
@@ -7220,7 +7332,7 @@ export const ArtifactsWorkspace: Component<{
       .replace(/^#{1,6}\s+/, "")
       .replace(/^[-*]\s+/, "")
       .trim()
-    if (!firstLine) return "empty block"
+    if (!firstLine) return t(msg("empty block"))
     return firstLine.length > 56 ? `${firstLine.slice(0, 53)}...` : firstLine
   }
 
@@ -7237,20 +7349,21 @@ export const ArtifactsWorkspace: Component<{
       return document.blocks[position - 1] ?? document.blocks[position] ?? null
     }
     return plan.operations.map((operation) => {
-      if (operation.type === "append") return "Append new markdown at the end"
+      if (operation.type === "append")
+        return t(msg("Append new markdown at the end"))
       const block = blockForId(operation.blockId)
       const target = block
         ? shortBlockLabel(block.markdown)
-        : `block ${operation.blockId}`
+        : t(msg("block {{id}}"), { id: operation.blockId })
       switch (operation.type) {
         case "replace_block":
-          return `Replace "${target}"`
+          return t(msg('Replace "{{target}}"'), { target })
         case "insert_before":
-          return `Insert before "${target}"`
+          return t(msg('Insert before "{{target}}"'), { target })
         case "insert_after":
-          return `Insert after "${target}"`
+          return t(msg('Insert after "{{target}}"'), { target })
         case "delete_block":
-          return `Delete "${target}"`
+          return t(msg('Delete "{{target}}"'), { target })
       }
     })
   }
@@ -7449,24 +7562,26 @@ ${instruction}`
   ): Promise<ArtifactAssistantApplyOutcome> => {
     const artifact = selectedArtifact()
     if (!artifact || artifact.id !== submittedArtifactId) {
-      toast.error("That file changed before Ditto finished. Try again.")
+      toast.error(t(msg("That file changed before Ditto finished. Try again.")))
       return { status: "skipped", reason: "artifact-changed" }
     }
     if (plan.artifactId !== submittedArtifactId) {
-      toast.error("Ditto returned an edit for a different file.")
+      toast.error(t(msg("Ditto returned an edit for a different file.")))
       return { status: "skipped", reason: "wrong-artifact" }
     }
     if (plan.baseRevision !== submittedRevision) {
-      toast.error("Ditto edited an older file revision. Try again.")
+      toast.error(t(msg("Ditto edited an older file revision. Try again.")))
       return { status: "skipped", reason: "stale-plan" }
     }
     if (draftContent() !== submittedContent) {
-      toast.error("The file changed while Ditto was editing. Try again.")
+      toast.error(
+        t(msg("The file changed while Ditto was editing. Try again."))
+      )
       return { status: "skipped", reason: "dirty-draft" }
     }
     if (saveConflict()) {
       toast.error(
-        "Resolve the current file conflict before applying this edit."
+        t(msg("Resolve the current file conflict before applying this edit."))
       )
       return { status: "skipped", reason: "existing-conflict" }
     }
@@ -7500,19 +7615,21 @@ ${instruction}`
       artifact.id !== submittedArtifactId ||
       !isGeneratedPdfArtifact(artifact)
     ) {
-      toast.error("That PDF changed before Ditto finished. Try again.")
+      toast.error(t(msg("That PDF changed before Ditto finished. Try again.")))
       return
     }
     if (rewrite.artifactId !== submittedArtifactId) {
-      toast.error("Ditto returned an edit for a different PDF.")
+      toast.error(t(msg("Ditto returned an edit for a different PDF.")))
       return
     }
     if (rewrite.baseRevision !== submittedRevision) {
-      toast.error("Ditto edited an older PDF revision. Try again.")
+      toast.error(t(msg("Ditto edited an older PDF revision. Try again.")))
       return
     }
     if (draftContent() !== submittedContent) {
-      toast.error("The PDF source changed while Ditto was editing. Try again.")
+      toast.error(
+        t(msg("The PDF source changed while Ditto was editing. Try again."))
+      )
       return
     }
 
@@ -7566,7 +7683,11 @@ ${instruction}`
 
   const discardPendingArtifactAssistantEdit = () => {
     setPendingArtifactAssistantEdit(null)
-    appendArtifactAssistantMessage("assistant", "Discarded that draft.", false)
+    appendArtifactAssistantMessage(
+      "assistant",
+      t(msg("Discarded that draft.")),
+      false
+    )
     track("artifacts", { action: "assistant_edit_discard" })
   }
 
@@ -7768,7 +7889,7 @@ ${instruction}`
       const reply = (responseText || responseChunks.join("")).trim()
       appendArtifactAssistantMessage(
         "assistant",
-        reply || "I sent that image edit request."
+        reply || t(msg("I sent that image edit request."))
       )
       track("artifacts", { action: "assistant_image_edit" })
     } catch (error) {
@@ -7790,7 +7911,9 @@ ${instruction}`
     const { artifact, target, user } = context
     const session = getDocxSession(artifact.id)
     if (!session || artifactAssistantBusy()) {
-      toast.error("The Word document is still opening. Try again in a moment.")
+      toast.error(
+        t(msg("The Word document is still opening. Try again in a moment."))
+      )
       return
     }
     if (!artifactAssistantSubmissionContextStillActive(context)) return
@@ -7811,7 +7934,7 @@ ${instruction}`
       setArtifactAssistantJobProposal(proposal)
       appendArtifactAssistantMessage(
         "assistant",
-        "Review and approve the DOCX Studio task to apply this edit."
+        t(msg("Review and approve the DOCX Studio task to apply this edit."))
       )
       track("artifacts", { action: "assistant_docx_edit_proposed" })
     } catch (error) {
@@ -7917,7 +8040,11 @@ ${instruction}`
           appendArtifactAssistantMessage(
             "assistant",
             reply ||
-              "I can edit this PDF source, but I need a specific change to apply."
+              t(
+                msg(
+                  "I can edit this PDF source, but I need a specific change to apply."
+                )
+              )
           )
           return
         }
@@ -7929,7 +8056,8 @@ ${instruction}`
         )
         appendArtifactAssistantMessage(
           "assistant",
-          rewrite.summary || "Updated the PDF source and regenerated the PDF.",
+          rewrite.summary ||
+            t(msg("Updated the PDF source and regenerated the PDF.")),
           false
         )
         return
@@ -7943,7 +8071,8 @@ ${instruction}`
         const reply = (responseText || responseChunks.join("")).trim()
         appendArtifactAssistantMessage(
           "assistant",
-          reply || "I can help with that. Tell me what direction you want."
+          reply ||
+            t(msg("I can help with that. Tell me what direction you want."))
         )
         return
       }
@@ -7956,10 +8085,16 @@ ${instruction}`
       if (recovery === "unsafe-stale") {
         appendArtifactAssistantMessage(
           "assistant",
-          "The file changed while Ditto was preparing the edit. Nothing was applied; refresh and review a new proposal.",
+          t(
+            msg(
+              "The file changed while Ditto was preparing the edit. Nothing was applied; refresh and review a new proposal."
+            )
+          ),
           false
         )
-        toast.error("The proposed edit is based on a different file revision.")
+        toast.error(
+          t(msg("The proposed edit is based on a different file revision."))
+        )
         return
       }
       const nextContent = serializeArtifactMarkdown(
@@ -7986,8 +8121,12 @@ ${instruction}`
         "assistant",
         rewrittenPlan.summary ||
           (recovery === "recovered"
-            ? "I refreshed the file revision and prepared a structured edit for review."
-            : "I prepared a structured edit for review.")
+            ? t(
+                msg(
+                  "I refreshed the file revision and prepared a structured edit for review."
+                )
+              )
+            : t(msg("I prepared a structured edit for review.")))
       )
     } catch (error) {
       console.error("Failed to apply artifact assistant edit:", error)
@@ -8137,7 +8276,7 @@ ${instruction}`
       if (match && uid) {
         try {
           await deleteAgentApp(uid, match[1])
-          toast.success("App service deleted")
+          toast.success(t(msg("App service deleted")))
         } catch {
           // non-fatal
         }
@@ -8166,7 +8305,12 @@ ${instruction}`
     track("artifacts", { action: "delete_folder", folder: folderPath })
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
-    toast.success(`Deleted ${deleted} artifacts from ${folderPath}`)
+    toast.success(
+      t(msg("Deleted {{count}} artifacts from {{folder}}"), {
+        count: deleted,
+        folder: folderPath,
+      })
+    )
   }
 
   // Deletes an ENTIRE project by its durable projectDir, not a path prefix. The
@@ -8220,15 +8364,19 @@ ${instruction}`
       })
       toast.success(
         res.deleted > 0
-          ? `Deleted project (${res.deleted} file${res.deleted === 1 ? "" : "s"})`
-          : "Project deleted"
+          ? res.deleted === 1
+            ? t(msg("Deleted project (1 file)"))
+            : t(msg("Deleted project ({{count}} files)"), {
+                count: res.deleted,
+              })
+          : t(msg("Project deleted"))
       )
       // Keep the "Deleting…" state on the card until the refetched list
       // actually drops it, so it doesn't flash back to normal first.
       await queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
     } catch (error) {
       console.error("Failed to delete project:", error)
-      toast.error("Failed to delete project")
+      toast.error(t(msg("Failed to delete project")))
     } finally {
       setDeletingProjectKeys((prev) => {
         const next = new Set(prev)
@@ -8291,7 +8439,7 @@ ${instruction}`
     }
     invalidateAllArtifactQueries()
     track("artifacts", { action: "rename_folder", folder: oldPath })
-    toast.success(`Renamed folder to ${segment}`)
+    toast.success(t(msg("Renamed folder to {{name}}"), { name: segment }))
     return renamed
   }
 
@@ -8337,7 +8485,7 @@ ${instruction}`
     currentName: string
   ) => {
     if (folderIsProject(target)) {
-      toast.error("Rename a project from the Projects tab")
+      toast.error(t(msg("Rename a project from the Projects tab")))
       return
     }
     setRenameState({ kind: "folder", target, currentName })
@@ -8353,19 +8501,25 @@ ${instruction}`
 
   const openFileDetails = (artifact: AgentArtifact) => {
     const fields: ArtifactDetailsData["fields"] = [
-      { label: "Type", value: getArtifactKindLabel(artifact) || "File" },
-      { label: "Path", value: artifact.path, mono: true },
+      {
+        label: t(msg("Type")),
+        value: getArtifactKindLabel(artifact) || t(msg("File")),
+      },
+      { label: t(msg("Path")), value: artifact.path, mono: true },
     ]
     if (artifact.totalLines)
-      fields.push({ label: "Lines", value: String(artifact.totalLines) })
+      fields.push({
+        label: t(msg("Lines")),
+        value: String(artifact.totalLines),
+      })
     if (artifact.updatedAt)
       fields.push({
-        label: "Updated",
+        label: t(msg("Updated")),
         value: formatTimestamp(artifact.updatedAt),
       })
     if (artifact.createdAt)
       fields.push({
-        label: "Created",
+        label: t(msg("Created")),
         value: formatTimestamp(artifact.createdAt),
       })
     setDetailsData({
@@ -8386,13 +8540,13 @@ ${instruction}`
       ""
     )
     const fields: ArtifactDetailsData["fields"] = [
-      { label: "Path", value: target.path, mono: true },
-      { label: "Files", value: String(artifacts.length) },
+      { label: t(msg("Path")), value: target.path, mono: true },
+      { label: t(msg("Files")), value: String(artifacts.length) },
     ]
     if (agentCount > 1)
-      fields.push({ label: "Agents", value: String(agentCount) })
+      fields.push({ label: t(msg("Agents")), value: String(agentCount) })
     if (latest)
-      fields.push({ label: "Updated", value: formatTimestamp(latest) })
+      fields.push({ label: t(msg("Updated")), value: formatTimestamp(latest) })
     setDetailsData({ kind: "folder", title: name, fields })
   }
 
@@ -8409,12 +8563,14 @@ ${instruction}`
     try {
       const result = await redeployAgentApp(uid, projectDir, target.kgID)
       if (!artifactWriteTargetStillActive(target)) return
-      toast.success(`Published! ${result.serviceUrl}`)
+      toast.success(t(msg("Published! {{url}}"), { url: result.serviceUrl }))
       invalidateAllArtifactQueries()
     } catch (err) {
       console.error("Redeploy failed:", err)
       toast.error(
-        `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+        t(msg("Publish failed: {{error}}"), {
+          error: err instanceof Error ? err.message : t(msg("Unknown error")),
+        })
       )
     }
   }
@@ -8429,13 +8585,13 @@ ${instruction}`
     if (!target) return
     const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
     if (!match) {
-      toast.error("Could not determine service name")
+      toast.error(t(msg("Could not determine service name")))
       return
     }
     try {
       await deleteAgentApp(uid, match[1])
       if (!artifactWriteTargetStillActive(target)) return
-      toast.success("App taken offline")
+      toast.success(t(msg("App taken offline")))
       // Clear serviceUrl from cached artifact metadata so Live badge disappears
       queryClient.setQueriesData<
         AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
@@ -8460,7 +8616,9 @@ ${instruction}`
     } catch (err) {
       console.error("Unpublish failed:", err)
       toast.error(
-        `Unpublish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+        t(msg("Unpublish failed: {{error}}"), {
+          error: err instanceof Error ? err.message : t(msg("Unknown error")),
+        })
       )
     }
   }
@@ -8496,7 +8654,9 @@ ${instruction}`
     const target = captureArtifactWriteTarget()
     if (!target) return null
     if (!canPublishHere(artifact)) {
-      toast.error("Public publishing for this file type is not ready yet")
+      toast.error(
+        t(msg("Public publishing for this file type is not ready yet"))
+      )
       return null
     }
     const visibility = options.visibility
@@ -8520,16 +8680,16 @@ ${instruction}`
       setHandlePromptArtifactId(null)
       setPendingPublishVisibility(undefined)
       if (visibility === "friends") {
-        toast.success("Shared with all friends")
+        toast.success(t(msg("Shared with all friends")))
       } else if (visibility === "shared") {
-        toast.success("Published — choose friends to share with")
+        toast.success(t(msg("Published — choose friends to share with")))
       } else if (share.publicUrl) {
-        await handleCopy(share.publicUrl, "Public link", {
-          success: "File published and link copied",
-          failure: "File published, but link could not be copied",
+        await handleCopy(share.publicUrl, t(msg("Public link")), {
+          success: t(msg("File published and link copied")),
+          failure: t(msg("File published, but link could not be copied")),
         })
       } else {
-        toast.success("File published")
+        toast.success(t(msg("File published")))
       }
       track("artifacts", {
         action: "publish",
@@ -8558,7 +8718,7 @@ ${instruction}`
       })
       if (!artifactWriteTargetStillActive(target)) return
       setHandlePromptArtifactId(null)
-      toast.success("Public link turned off")
+      toast.success(t(msg("Public link turned off")))
       track("artifacts", {
         action: "unpublish",
         type: artifact.artifactType,
@@ -8578,9 +8738,9 @@ ${instruction}`
     const meta = artifact.metadata as Record<string, unknown> | undefined
     if (meta?.serviceUrl) {
       if (await copyTextToClipboard(meta.serviceUrl as string)) {
-        toast.success("App link copied to clipboard")
+        toast.success(t(msg("App link copied to clipboard")))
       } else {
-        toast.error("Failed to copy app link")
+        toast.error(t(msg("Failed to copy app link")))
       }
       return null
     }
@@ -8591,14 +8751,16 @@ ${instruction}`
     <Show when={handlePromptArtifactId() === artifact.id}>
       <div class="absolute right-0 top-full z-[90] mt-2 w-80 rounded-md border border-border bg-popover p-3 text-popover-foreground shadow-md">
         <div class="mb-3">
-          <p class="text-sm font-semibold">Claim your Ditto handle</p>
+          <p class="text-sm font-semibold">
+            <T>Claim your Ditto handle</T>
+          </p>
           <p class="mt-1 text-xs text-muted-foreground">
-            Your public files live under this handle.
+            <T>Your public files live under this handle.</T>
           </p>
         </div>
         <DittoHandleForm
           initialHandle={currentHandle()}
-          submitLabel="Claim and publish"
+          submitLabel={t(msg("Claim and publish"))}
           onSaved={async () => {
             await publishArtifact(artifact, {
               skipHandleCheck: true,
@@ -8662,11 +8824,13 @@ ${instruction}`
                   type="button"
                   onClick={() => openNewDocumentPrompt()}
                   class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-highlight/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label="New doc"
-                  title={shortcuts.newDoc}
+                  aria-label={t(msg("New doc"))}
+                  title={t(shortcuts.newDoc)}
                 >
                   <FilePlus2 class="h-4 w-4" />
-                  <span>New doc</span>
+                  <span>
+                    <T>New doc</T>
+                  </span>
                 </button>
               </Show>
               <Show when={docxEnabled() && !isHippiusWorkspace()}>
@@ -8684,7 +8848,7 @@ ${instruction}`
                     onInput={(event) =>
                       setSearchQuery(event.currentTarget.value)
                     }
-                    aria-label="Search files"
+                    aria-label={t(msg("Search files"))}
                     placeholder={searchPlaceholder()}
                     class={cn(
                       "h-9 w-full pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
@@ -8701,7 +8865,7 @@ ${instruction}`
             <div class="mt-2 flex min-w-0 items-start">
               <div
                 class="artifact-filter-controls grid w-full min-w-0 grid-cols-5 gap-1.5"
-                aria-label="File filters"
+                aria-label={t(msg("File filters"))}
               >
                 <For each={filterOptions}>
                   {(option) => (
@@ -8716,7 +8880,7 @@ ${instruction}`
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                       )}
                     >
-                      <span class="min-w-0 truncate">{option.label}</span>
+                      <span class="min-w-0 truncate">{t(option.label)}</span>
                     </button>
                   )}
                 </For>
@@ -8738,7 +8902,9 @@ ${instruction}`
             <Show when={listHasError()}>
               <div class="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
                 <div class="flex items-center justify-between gap-2">
-                  <span>Some saved items did not load.</span>
+                  <span>
+                    <T>Some saved items did not load.</T>
+                  </span>
                   <button
                     type="button"
                     class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
@@ -8747,7 +8913,7 @@ ${instruction}`
                     }}
                   >
                     <RefreshCw class="h-3 w-3" />
-                    Retry
+                    <T>Retry</T>
                   </button>
                 </div>
               </div>
@@ -8862,7 +9028,7 @@ ${instruction}`
                 <Show when={listIsFetchingMore()}>
                   <div class="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
                     <Loader2 class="h-4 w-4 animate-spin" />
-                    Loading more artifacts
+                    <T>Loading more artifacts</T>
                   </div>
                 </Show>
               </Match>
@@ -8926,12 +9092,12 @@ ${instruction}`
                 </span>
                 <div class="min-w-0">
                   <h3 class="text-sm font-semibold leading-tight text-foreground">
-                    New document
+                    <T>New document</T>
                   </h3>
                 </div>
               </div>
               <label class="block text-xs font-medium text-muted-foreground">
-                Path
+                <T>Path</T>
               </label>
               <Input
                 ref={newDocumentPathInputRef}
@@ -8942,12 +9108,12 @@ ${instruction}`
                 }}
                 placeholder="new-document.md"
                 class="mt-1 h-11 font-mono text-sm"
-                aria-label="New document path"
+                aria-label={t(msg("New document path"))}
               />
             </div>
             <div class="flex items-center gap-3 border-b border-border px-4 py-3">
               <p class="min-w-0 flex-1 text-xs text-muted-foreground">
-                Name new doc or keep browsing.
+                <T>Name new doc or keep browsing.</T>
               </p>
               <Button
                 type="button"
@@ -8957,7 +9123,7 @@ ${instruction}`
                 disabled={createArtifact.isPending}
                 onClick={cancelNewDocumentPrompt}
               >
-                Cancel
+                <T>Cancel</T>
               </Button>
               <Button
                 type="button"
@@ -8968,7 +9134,11 @@ ${instruction}`
               >
                 <Show
                   when={createArtifact.isPending}
-                  fallback={<span>Create</span>}
+                  fallback={
+                    <span>
+                      <T>Create</T>
+                    </span>
+                  }
                 >
                   <Loader2 class="h-4 w-4 animate-spin" />
                 </Show>
@@ -8977,7 +9147,7 @@ ${instruction}`
             <Show when={pathSuggestions().length > 0}>
               <div class="max-h-80 overflow-auto p-2">
                 <p class="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Folders
+                  <T>Folders</T>
                 </p>
                 <For each={pathSuggestions()}>
                   {(suggestion, index) => (
@@ -9051,16 +9221,20 @@ ${instruction}`
                     }}
                   >
                     <ArrowLeft class="h-4 w-4" />
-                    Files
+                    <T>Files</T>
                   </Button>
                 </Show>
                 <div class="flex h-14 w-14 items-center justify-center rounded-lg border border-border bg-muted/20 text-muted-foreground">
                   <SplitSquareHorizontal class="h-7 w-7" />
                 </div>
-                <p class="text-sm font-semibold">Pick a file to preview</p>
+                <p class="text-sm font-semibold">
+                  <T>Pick a file to preview</T>
+                </p>
                 <p class="max-w-xs text-xs leading-5 text-muted-foreground">
-                  Select an image, document, attachment, or bookmark from the
-                  list. Details and edit tools will open here.
+                  <T>
+                    Select an image, document, attachment, or bookmark from the
+                    list. Details and edit tools will open here.
+                  </T>
                 </p>
               </div>
             }
@@ -9071,18 +9245,22 @@ ${instruction}`
                 fallback={
                   <>
                     <Loader2 class="h-5 w-5 animate-spin" />
-                    <p class="text-sm font-medium">Loading artifact</p>
+                    <p class="text-sm font-medium">
+                      <T>Loading artifact</T>
+                    </p>
                   </>
                 }
               >
                 <AlertCircle class="h-8 w-8 text-destructive" />
                 <div>
                   <p class="text-sm font-medium text-foreground">
-                    Artifact did not load
+                    <T>Artifact did not load</T>
                   </p>
                   <p class="mt-1 max-w-sm text-xs">
-                    Ditto opened the artifact viewer, but the artifact detail
-                    request failed.
+                    <T>
+                      Ditto opened the artifact viewer, but the artifact detail
+                      request failed.
+                    </T>
                   </p>
                 </div>
               </Show>
@@ -9124,8 +9302,8 @@ ${instruction}`
             readQuery.isLoading || (readQuery.isFetching && !selectedRead())
           const artifactAssistantEmptyText = () =>
             isImageArtifact(artifact)
-              ? "Ask Ditto to edit this image"
-              : "Ask Ditto to edit this file"
+              ? t(msg("Ask Ditto to edit this image"))
+              : t(msg("Ask Ditto to edit this file"))
           return (
             <>
               <div
@@ -9157,7 +9335,9 @@ ${instruction}`
                           onClick={() => navigateBackToBrowser()}
                         >
                           <ArrowLeft class="h-4 w-4" />
-                          <span>Back</span>
+                          <span>
+                            <T>Back</T>
+                          </span>
                         </Button>
                       </Show>
                       <Show
@@ -9207,7 +9387,10 @@ ${instruction}`
                                 </Show>
                                 <Show when={artifact.createdByName}>
                                   <p class="truncate text-[11px] leading-4 text-muted-foreground">
-                                    Created by {artifact.createdByName}
+                                    <T>
+                                      Created by{" "}
+                                      <Var>{artifact.createdByName}</Var>
+                                    </T>
                                   </p>
                                 </Show>
                               </div>
@@ -9240,7 +9423,7 @@ ${instruction}`
                                       onClick={() =>
                                         setEditingArtifactPath(true)
                                       }
-                                      aria-label="Rename file"
+                                      aria-label={t(msg("Rename file"))}
                                     >
                                       <span class="block truncate">
                                         {displayArtifactPath()}
@@ -9271,12 +9454,15 @@ ${instruction}`
                                     }
                                   }}
                                   class="h-9 font-mono text-sm"
-                                  aria-label="Artifact path"
+                                  aria-label={t(msg("Artifact path"))}
                                 />
                               </Show>
                               <Show when={artifact.createdByName}>
                                 <p class="truncate px-2 text-[11px] leading-4 text-muted-foreground">
-                                  Created by {artifact.createdByName}
+                                  <T>
+                                    Created by{" "}
+                                    <Var>{artifact.createdByName}</Var>
+                                  </T>
                                 </p>
                               </Show>
                             </div>
@@ -9344,7 +9530,9 @@ ${instruction}`
                             onClick={() => navigateBackToBrowser()}
                           >
                             <ArrowLeft class="h-4 w-4" />
-                            <span>Back</span>
+                            <span>
+                              <T>Back</T>
+                            </span>
                           </Button>
                         </Show>
                         <Show when={getArtifactOpenURL(artifact)}>
@@ -9353,10 +9541,12 @@ ${instruction}`
                             variant="ghost"
                             class="hidden h-8 min-w-0 px-1 text-xs md:inline-flex md:h-7 md:shrink-0 md:px-2"
                             onClick={() => openDownload(artifact)}
-                            aria-label="Open"
+                            aria-label={t(msg("Open"))}
                           >
                             <ExternalLink class="h-4 w-4 text-primary" />
-                            <span class="hidden md:inline">Open</span>
+                            <span class="hidden md:inline">
+                              <T>Open</T>
+                            </span>
                           </Button>
                         </Show>
                         <Show when={canOpenSourceMemory(artifact)}>
@@ -9368,7 +9558,7 @@ ${instruction}`
                             disabled={isSourcePairLoading(
                               artifact.sourcePairID
                             )}
-                            aria-label="Source"
+                            aria-label={t(msg("Source"))}
                           >
                             <Show
                               when={isSourcePairLoading(artifact.sourcePairID)}
@@ -9378,7 +9568,9 @@ ${instruction}`
                             >
                               <Loader2 class="h-4 w-4 animate-spin" />
                             </Show>
-                            <span class="hidden md:inline">Source</span>
+                            <span class="hidden md:inline">
+                              <T>Source</T>
+                            </span>
                           </Button>
                         </Show>
                         {(() => {
@@ -9424,7 +9616,10 @@ ${instruction}`
                                       unpublishArtifact(artifact)
                                     }
                                     onCopyLink={(url) =>
-                                      void handleCopy(url, "Public link")
+                                      void handleCopy(
+                                        url,
+                                        t(msg("Public link"))
+                                      )
                                     }
                                   />
                                 </Show>
@@ -9450,7 +9645,7 @@ ${instruction}`
                                       >
                                         <Globe class="h-4 w-4 text-muted-foreground" />
                                         <span class="hidden md:inline">
-                                          Publish
+                                          <T>Publish</T>
                                         </span>
                                       </Button>
                                     }
@@ -9460,7 +9655,7 @@ ${instruction}`
                                         <span class="flex items-center gap-1 rounded-md border border-green-500/40 bg-green-500/10 px-2 py-1 text-xs text-green-400">
                                           <Globe class="h-3.5 w-3.5 text-green-400" />
                                           <span class="hidden md:inline">
-                                            Live
+                                            <T>Live</T>
                                           </span>
                                         </span>
                                         <Button
@@ -9468,15 +9663,23 @@ ${instruction}`
                                           variant="ghost"
                                           class="h-8 min-w-0 px-2 text-xs md:h-7"
                                           onClick={() =>
-                                            void handleCopy(url(), "App URL", {
-                                              success: "App URL copied",
-                                              failure: "Could not copy app URL",
-                                            })
+                                            void handleCopy(
+                                              url(),
+                                              t(msg("App URL")),
+                                              {
+                                                success: t(
+                                                  msg("App URL copied")
+                                                ),
+                                                failure: t(
+                                                  msg("Could not copy app URL")
+                                                ),
+                                              }
+                                            )
                                           }
                                         >
                                           <Link2 class="h-4 w-4" />
                                           <span class="hidden md:inline">
-                                            Copy link
+                                            <T>Copy link</T>
                                           </span>
                                         </Button>
                                         <DropdownMenu>
@@ -9499,7 +9702,7 @@ ${instruction}`
                                               }
                                             >
                                               <RefreshCw class="h-4 w-4" />
-                                              Publish changes
+                                              <T>Publish changes</T>
                                             </DropdownMenuItem>
                                             <DropdownMenuSeparator />
                                             <DropdownMenuItem
@@ -9516,7 +9719,7 @@ ${instruction}`
                                               }
                                             >
                                               <X class="h-4 w-4" />
-                                              Take offline
+                                              <T>Take offline</T>
                                             </DropdownMenuItem>
                                           </DropdownMenuContent>
                                         </DropdownMenu>
@@ -9535,12 +9738,14 @@ ${instruction}`
                               variant="ghost"
                               class="hidden h-8 min-w-0 px-1 text-xs transition-all md:inline-flex md:h-7 md:shrink-0 md:px-2"
                               onClick={() =>
-                                void handleCopy(url(), "Public link")
+                                void handleCopy(url(), t(msg("Public link")))
                               }
-                              aria-label="Copy link"
+                              aria-label={t(msg("Copy link"))}
                             >
                               <Link2 class="h-4 w-4" />
-                              <span class="hidden md:inline">Copy link</span>
+                              <span class="hidden md:inline">
+                                <T>Copy link</T>
+                              </span>
                             </Button>
                           )}
                         </Show>
@@ -9592,8 +9797,8 @@ ${instruction}`
                             />
                             <span class="hidden md:inline">
                               {confirmDeleteId() === artifact.id
-                                ? "Confirm"
-                                : "Delete"}
+                                ? t(msg("Confirm"))
+                                : t(msg("Delete"))}
                             </span>
                           </Button>
                           <Show when={confirmDeleteId() === artifact.id}>
@@ -9602,7 +9807,7 @@ ${instruction}`
                               variant="ghost"
                               class="hidden h-8 w-8 md:inline-flex"
                               onClick={() => setConfirmDeleteId(null)}
-                              aria-label="Cancel delete"
+                              aria-label={t(msg("Cancel delete"))}
                             >
                               <X class="h-4 w-4" />
                             </Button>
@@ -9614,7 +9819,7 @@ ${instruction}`
                             size="sm"
                             variant="ghost"
                             class="h-8 min-w-0 px-1 text-xs md:hidden"
-                            aria-label="More file actions"
+                            aria-label={t(msg("More file actions"))}
                           >
                             <MoreHorizontal class="h-4 w-4 text-primary" />
                           </DropdownMenuTrigger>
@@ -9626,7 +9831,7 @@ ${instruction}`
                                 }
                               >
                                 <Globe class="h-4 w-4 text-emerald-500" />
-                                Unpublish
+                                <T>Unpublish</T>
                               </DropdownMenuItem>
                             </Show>
                             <Show when={canDeleteArtifactFile(artifact)}>
@@ -9638,7 +9843,7 @@ ${instruction}`
                                 }
                               >
                                 <Trash2 class="h-4 w-4" />
-                                Delete
+                                <T>Delete</T>
                               </DropdownMenuItem>
                             </Show>
                           </DropdownMenuContent>
@@ -9652,7 +9857,7 @@ ${instruction}`
                             onClick={props.onOpenWorkspace}
                           >
                             <FolderOpen class="h-4 w-4" />
-                            Workspace
+                            <T>Workspace</T>
                           </Button>
                         </Show>
                       </div>
@@ -9667,7 +9872,9 @@ ${instruction}`
                           onClick={() => navigateBackToBrowser()}
                         >
                           <ArrowLeft class="h-4 w-4" />
-                          <span>Back</span>
+                          <span>
+                            <T>Back</T>
+                          </span>
                         </Button>
                       </Show>
                       <div
@@ -9684,14 +9891,14 @@ ${instruction}`
                           }
                         >
                           <ArtifactHeaderAction
-                            label={shortcuts.undo}
+                            label={t(shortcuts.undo)}
                             onClick={undoDraft}
                             disabled={!canUndoDraft()}
                           >
                             <Undo2 class="h-4 w-4" />
                           </ArtifactHeaderAction>
                           <ArtifactHeaderAction
-                            label={shortcuts.redo}
+                            label={t(shortcuts.redo)}
                             onClick={redoDraft}
                             disabled={!canRedoDraft()}
                           >
@@ -9702,9 +9909,9 @@ ${instruction}`
                           when={canCopyArtifactValue(artifact, draftContent())}
                         >
                           <ArtifactHeaderAction
-                            label="Copy markdown"
+                            label={t(msg("Copy markdown"))}
                             onClick={() =>
-                              handleCopy(draftContent(), "Markdown")
+                              handleCopy(draftContent(), t(msg("Markdown")))
                             }
                             disabled={readQuery.isLoading && !draftContent()}
                             class="hidden md:inline-flex"
@@ -9731,7 +9938,7 @@ ${instruction}`
                                   disabled={
                                     readQuery.isLoading || selectedIsTruncated()
                                   }
-                                  aria-label="Download file"
+                                  aria-label={t(msg("Download file"))}
                                   aria-expanded={
                                     downloadMenuArtifactId() === artifact.id
                                   }
@@ -9747,7 +9954,7 @@ ${instruction}`
                                 </Button>
                               </TooltipTrigger>
                               <TooltipContent side="bottom">
-                                Download file
+                                <T>Download file</T>
                               </TooltipContent>
                             </Tooltip>
                             <Show
@@ -9769,7 +9976,9 @@ ${instruction}`
                                     }}
                                   >
                                     <FileText class="h-4 w-4 text-muted-foreground" />
-                                    <span>Markdown</span>
+                                    <span>
+                                      <T>Markdown</T>
+                                    </span>
                                   </button>
                                   <button
                                     type="button"
@@ -9823,15 +10032,15 @@ ${instruction}`
                             label={
                               viewMode() === "edit"
                                 ? isGeneratedPdfArtifact(artifact)
-                                  ? "Show PDF preview"
+                                  ? t(msg("Show PDF preview"))
                                   : isCsvArtifact(artifact)
-                                    ? "Show table preview"
-                                    : "Show HTML preview"
+                                    ? t(msg("Show table preview"))
+                                    : t(msg("Show HTML preview"))
                                 : isGeneratedPdfArtifact(artifact)
-                                  ? "Edit PDF source"
+                                  ? t(msg("Edit PDF source"))
                                   : isCsvArtifact(artifact)
-                                    ? "Edit CSV source"
-                                    : "Edit HTML source"
+                                    ? t(msg("Edit CSV source"))
+                                    : t(msg("Edit HTML source"))
                             }
                             onClick={() => {
                               const next =
@@ -9891,7 +10100,7 @@ ${instruction}`
                                     unpublishArtifact(artifact)
                                   }
                                   onCopyLink={(url) =>
-                                    void handleCopy(url, "Public link")
+                                    void handleCopy(url, t(msg("Public link")))
                                   }
                                 />
                                 <Show when={selectedPublicUrl()}>
@@ -9901,11 +10110,16 @@ ${instruction}`
                                       variant="ghost"
                                       class="hidden h-8 min-w-0 px-1 text-xs transition-all md:inline-flex md:h-7 md:shrink-0 md:px-2"
                                       onClick={() =>
-                                        void handleCopy(url(), "Public link")
+                                        void handleCopy(
+                                          url(),
+                                          t(msg("Public link"))
+                                        )
                                       }
                                     >
                                       <Link2 class="h-4 w-4" />
-                                      <span>Copy link</span>
+                                      <span>
+                                        <T>Copy link</T>
+                                      </span>
                                     </Button>
                                   )}
                                 </Show>
@@ -9932,7 +10146,7 @@ ${instruction}`
                                     >
                                       <Globe class="h-4 w-4 text-muted-foreground" />
                                       <span class="hidden md:inline">
-                                        Publish
+                                        <T>Publish</T>
                                       </span>
                                     </Button>
                                   }
@@ -9942,7 +10156,7 @@ ${instruction}`
                                       <span class="flex items-center gap-1 rounded-md border border-green-500/40 bg-green-500/10 px-2 py-1 text-xs text-green-400">
                                         <Globe class="h-3.5 w-3.5 text-green-400" />
                                         <span class="hidden md:inline">
-                                          Live
+                                          <T>Live</T>
                                         </span>
                                       </span>
                                       <Button
@@ -9950,15 +10164,21 @@ ${instruction}`
                                         variant="ghost"
                                         class="h-8 min-w-0 px-2 text-xs md:h-7"
                                         onClick={() =>
-                                          void handleCopy(url(), "App URL", {
-                                            success: "App URL copied",
-                                            failure: "Could not copy app URL",
-                                          })
+                                          void handleCopy(
+                                            url(),
+                                            t(msg("App URL")),
+                                            {
+                                              success: t(msg("App URL copied")),
+                                              failure: t(
+                                                msg("Could not copy app URL")
+                                              ),
+                                            }
+                                          )
                                         }
                                       >
                                         <Link2 class="h-4 w-4" />
                                         <span class="hidden md:inline">
-                                          Copy link
+                                          <T>Copy link</T>
                                         </span>
                                       </Button>
                                       <DropdownMenu>
@@ -9981,7 +10201,7 @@ ${instruction}`
                                             }
                                           >
                                             <RefreshCw class="h-4 w-4" />
-                                            Publish changes
+                                            <T>Publish changes</T>
                                           </DropdownMenuItem>
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem
@@ -9998,7 +10218,7 @@ ${instruction}`
                                             }
                                           >
                                             <X class="h-4 w-4" />
-                                            Take offline
+                                            <T>Take offline</T>
                                           </DropdownMenuItem>
                                         </DropdownMenuContent>
                                       </DropdownMenu>
@@ -10028,7 +10248,7 @@ ${instruction}`
                                 disabled={
                                   readQuery.isLoading || selectedIsTruncated()
                                 }
-                                aria-label="Download file"
+                                aria-label={t(msg("Download file"))}
                                 aria-expanded={
                                   downloadMenuArtifactId() === artifact.id
                                 }
@@ -10042,7 +10262,7 @@ ${instruction}`
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent side="bottom">
-                              Download file
+                              <T>Download file</T>
                             </TooltipContent>
                           </Tooltip>
                           <Show when={downloadMenuArtifactId() === artifact.id}>
@@ -10062,7 +10282,9 @@ ${instruction}`
                                   }}
                                 >
                                   <FileText class="h-4 w-4 text-muted-foreground" />
-                                  <span>Markdown</span>
+                                  <span>
+                                    <T>Markdown</T>
+                                  </span>
                                 </button>
                                 <button
                                   type="button"
@@ -10125,8 +10347,8 @@ ${instruction}`
                         <ArtifactHeaderAction
                           label={
                             confirmDeleteId() === artifact.id
-                              ? "Confirm delete"
-                              : "Delete file"
+                              ? t(msg("Confirm delete"))
+                              : t(msg("Delete file"))
                           }
                           variant={
                             confirmDeleteId() === artifact.id
@@ -10147,7 +10369,7 @@ ${instruction}`
                         </ArtifactHeaderAction>
                         <Show when={confirmDeleteId() === artifact.id}>
                           <ArtifactHeaderAction
-                            label="Cancel delete"
+                            label={t(msg("Cancel delete"))}
                             onClick={() => setConfirmDeleteId(null)}
                             class="hidden md:inline-flex"
                           >
@@ -10160,7 +10382,7 @@ ${instruction}`
                             size="sm"
                             variant="ghost"
                             class="h-8 min-w-0 shrink-0 px-1.5 text-xs md:hidden"
-                            aria-label="More file actions"
+                            aria-label={t(msg("More file actions"))}
                           >
                             <MoreHorizontal class="h-4 w-4 text-primary" />
                           </DropdownMenuTrigger>
@@ -10176,11 +10398,11 @@ ${instruction}`
                                   readQuery.isLoading && !draftContent()
                                 }
                                 onSelect={() =>
-                                  handleCopy(draftContent(), "Markdown")
+                                  handleCopy(draftContent(), t(msg("Markdown")))
                                 }
                               >
                                 <Copy class="h-4 w-4" />
-                                Copy markdown
+                                <T>Copy markdown</T>
                               </DropdownMenuItem>
                             </Show>
                             <Show when={selectedShare()?.published}>
@@ -10190,7 +10412,7 @@ ${instruction}`
                                 }
                               >
                                 <Globe class="h-4 w-4 text-emerald-500" />
-                                Unpublish
+                                <T>Unpublish</T>
                               </DropdownMenuItem>
                             </Show>
                             <Show when={canDeleteArtifactFile(artifact)}>
@@ -10202,7 +10424,7 @@ ${instruction}`
                                 }
                               >
                                 <Trash2 class="h-4 w-4" />
-                                Delete
+                                <T>Delete</T>
                               </DropdownMenuItem>
                             </Show>
                           </DropdownMenuContent>
@@ -10210,7 +10432,7 @@ ${instruction}`
                       </Show>
                       <Show when={props.onOpenWorkspace && isReaderMode()}>
                         <ArtifactHeaderAction
-                          label="Open workspace"
+                          label={t(msg("Open workspace"))}
                           onClick={props.onOpenWorkspace}
                         >
                           <FolderOpen class="h-4 w-4" />
@@ -10220,8 +10442,8 @@ ${instruction}`
                         <ArtifactHeaderAction
                           label={
                             browserPaneCollapsed()
-                              ? "Show file browser"
-                              : "Hide file browser"
+                              ? t(msg("Show file browser"))
+                              : t(msg("Hide file browser"))
                           }
                           onClick={() => setBrowserPaneCollapsed((v) => !v)}
                         >
@@ -10241,8 +10463,10 @@ ${instruction}`
               <Show when={saveConflict()}>
                 <div class="flex flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
                   <span class="min-w-0 flex-1">
-                    This file changed after your edit started. Your local edits
-                    are kept here but not saved yet.
+                    <T>
+                      This file changed after your edit started. Your local
+                      edits are kept here but not saved yet.
+                    </T>
                   </span>
                   <Button
                     size="sm"
@@ -10251,7 +10475,7 @@ ${instruction}`
                     disabled={isSaving() || readQuery.isFetching}
                     onClick={() => void resolveConflictReloadTheirs()}
                   >
-                    Load saved version
+                    <T>Load saved version</T>
                   </Button>
                   <Button
                     size="sm"
@@ -10260,15 +10484,17 @@ ${instruction}`
                     disabled={isSaving() || readQuery.isFetching}
                     onClick={() => void resolveConflictKeepMine()}
                   >
-                    Keep my edits
+                    <T>Keep my edits</T>
                   </Button>
                 </div>
               </Show>
 
               <Show when={selectedIsTruncated()}>
                 <div class="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
-                  Showing the first 400 lines. Editing and markdown downloads
-                  are disabled for partial previews.
+                  <T>
+                    Showing the first 400 lines. Editing and markdown downloads
+                    are disabled for partial previews.
+                  </T>
                 </div>
               </Show>
 
@@ -10398,7 +10624,7 @@ ${instruction}`
                           type="button"
                           class="fixed right-3 top-3 z-[120] inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-surface backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           onClick={() => setArtifactAssistantOpen(false)}
-                          aria-label="Close Ditto chat"
+                          aria-label={t(msg("Close Ditto chat"))}
                         >
                           <X class="h-5 w-5" />
                         </button>
@@ -10416,7 +10642,7 @@ ${instruction}`
                           type="button"
                           class="ml-auto inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
                           onClick={() => setArtifactAssistantOpen(false)}
-                          aria-label="Close chat"
+                          aria-label={t(msg("Close chat"))}
                         >
                           <X class="h-3.5 w-3.5" />
                         </button>
@@ -10474,8 +10700,8 @@ ${instruction}`
                               : undefined
                           }
                           toggleComposerIcon={<X class="h-4 w-4" />}
-                          toggleComposerLabel="Close Ditto chat"
-                          toggleComposerTooltip="Close chat"
+                          toggleComposerLabel={t(msg("Close Ditto chat"))}
+                          toggleComposerTooltip={t(msg("Close chat"))}
                           captureSubmissionContext={
                             captureArtifactAssistantSubmissionContext
                           }
@@ -10575,17 +10801,23 @@ ${instruction}`
           >
             <DialogContent class="max-w-sm">
               <DialogHeader>
-                <DialogTitle>Delete file</DialogTitle>
+                <DialogTitle>
+                  <T>Delete file</T>
+                </DialogTitle>
                 <DialogDescription>
-                  Are you sure you want to delete{" "}
-                  <strong>
-                    {deleteDialogArtifact()?.title ||
-                      titleFromPath(
-                        deleteDialogArtifact()?.path ?? "",
-                        "this file"
-                      )}
-                  </strong>
-                  ? This cannot be undone.
+                  <T>
+                    Are you sure you want to delete{" "}
+                    <strong>
+                      <Var>
+                        {deleteDialogArtifact()?.title ||
+                          titleFromPath(
+                            deleteDialogArtifact()?.path ?? "",
+                            t(msg("this file"))
+                          )}
+                      </Var>
+                    </strong>
+                    ? This cannot be undone.
+                  </T>
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter class="flex gap-2">
@@ -10593,7 +10825,7 @@ ${instruction}`
                   variant="outline"
                   onClick={() => setDeleteDialogArtifact(null)}
                 >
-                  Cancel
+                  <T>Cancel</T>
                 </Button>
                 <Button
                   variant="destructive"
@@ -10610,7 +10842,7 @@ ${instruction}`
                     }
                   }}
                 >
-                  Delete
+                  <T>Delete</T>
                 </Button>
               </DialogFooter>
             </DialogContent>
@@ -10623,11 +10855,17 @@ ${instruction}`
           >
             <DialogContent class="max-w-sm">
               <DialogHeader>
-                <DialogTitle>Delete folder</DialogTitle>
+                <DialogTitle>
+                  <T>Delete folder</T>
+                </DialogTitle>
                 <DialogDescription>
-                  Are you sure you want to delete{" "}
-                  <strong>{folderDeleteTarget()?.name}</strong> and all its
-                  files? This cannot be undone.
+                  <T>
+                    Are you sure you want to delete{" "}
+                    <strong>
+                      <Var>{folderDeleteTarget()?.name}</Var>
+                    </strong>{" "}
+                    and all its files? This cannot be undone.
+                  </T>
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter class="flex gap-2">
@@ -10635,7 +10873,7 @@ ${instruction}`
                   variant="outline"
                   onClick={() => setFolderDeleteTarget(null)}
                 >
-                  Cancel
+                  <T>Cancel</T>
                 </Button>
                 <Button
                   variant="destructive"
@@ -10646,7 +10884,7 @@ ${instruction}`
                     await handleDeleteFolder(pending.target)
                   }}
                 >
-                  Delete folder
+                  <T>Delete folder</T>
                 </Button>
               </DialogFooter>
             </DialogContent>
@@ -10674,6 +10912,7 @@ ${instruction}`
   )
 }
 const ArtifactsModal: Component = () => {
+  const t = useT()
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
   const hippiusStatusQuery = useHippiusStorage()
   const [sourceFilter, setSourceFilter] =
@@ -10695,14 +10934,15 @@ const ArtifactsModal: Component = () => {
   })
   const sourceFilterLabel = () =>
     sourceFilterOptions.find((option) => option.id === sourceFilter())?.label ??
-    "All files"
+    msg("All files")
   const threadTitle = () => {
     const selectedBucket = selectedHippiusBucket()
     if (selectedBucket) return hippiusBucketLabel(selectedBucket)
     const activeId = activeThreadId()
-    if (!activeId) return "All conversations"
+    if (!activeId) return t(msg("All conversations"))
     return (
-      sessions().find((session) => session.id === activeId)?.title || "Agent"
+      sessions().find((session) => session.id === activeId)?.title ||
+      t(msg("Agent"))
     )
   }
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = createSignal(false)
@@ -10735,9 +10975,11 @@ const ArtifactsModal: Component = () => {
           "hidden h-8 items-center justify-center rounded-md border border-border bg-muted/10 px-2 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex",
           sourceFilter() !== "all" && "border-primary/50 text-foreground"
         )}
-        aria-label={`Filter files by source: ${sourceFilterLabel()}`}
+        aria-label={t(msg("Filter files by source: {{label}}"), {
+          label: t(sourceFilterLabel()),
+        })}
         aria-pressed={sourceFilter() !== "all"}
-        title="Filter files"
+        title={t(msg("Filter files"))}
         onClick={() => setSourceFilterDialogOpen(true)}
       >
         <ListFilter class="h-4 w-4" />
@@ -10750,7 +10992,7 @@ const ArtifactsModal: Component = () => {
       <button
         type="button"
         class="flex max-w-[260px] items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label="Switch artifact workspace"
+        aria-label={t(msg("Switch artifact workspace"))}
         aria-expanded={workspaceMenuOpen()}
         onClick={() => setWorkspaceMenuOpen((open) => !open)}
       >
@@ -10773,7 +11015,9 @@ const ArtifactsModal: Component = () => {
                   : "opacity-0"
               )}
             />
-            <span class="min-w-0 truncate text-sm">All conversations</span>
+            <span class="min-w-0 truncate text-sm">
+              <T>All conversations</T>
+            </span>
           </button>
           <For each={sessions()}>
             {(session) => (
@@ -10791,7 +11035,7 @@ const ArtifactsModal: Component = () => {
                   )}
                 />
                 <span class="min-w-0 truncate text-sm">
-                  {session.title || "Agent"}
+                  {session.title || t(msg("Agent"))}
                 </span>
               </button>
             )}
@@ -10799,7 +11043,7 @@ const ArtifactsModal: Component = () => {
           <Show when={hippiusBuckets().length > 0}>
             <div class="my-1 border-t border-border" />
             <div class="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
-              Hippius buckets
+              <T>Hippius buckets</T>
             </div>
             <For each={hippiusBuckets()}>
               {(bucket) => (
@@ -10822,12 +11066,12 @@ const ArtifactsModal: Component = () => {
                   </span>
                   <Show when={bucket.default}>
                     <span class="shrink-0 rounded border border-primary/30 px-1.5 py-0.5 text-[10px] text-primary">
-                      Default
+                      <T>Default</T>
                     </span>
                   </Show>
                   <Show when={!bucket.enabled}>
                     <span class="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                      Off
+                      <T>Off</T>
                     </span>
                   </Show>
                 </button>
@@ -10843,7 +11087,7 @@ const ArtifactsModal: Component = () => {
     <>
       <Modal
         id={ModalId.artifacts}
-        title="Files"
+        title={t(msg("Files"))}
         icon={<Briefcase class="h-5 w-5 text-primary" />}
         headerAfterTitleContent={headerAfterTitle}
         headerRightContent={headerRight}
@@ -10869,9 +11113,11 @@ const ArtifactsModal: Component = () => {
       >
         <DialogContent class="max-w-xs">
           <DialogHeader>
-            <DialogTitle>Filter files</DialogTitle>
+            <DialogTitle>
+              <T>Filter files</T>
+            </DialogTitle>
             <DialogDescription>
-              Choose whether Files shows generated or uploaded items.
+              <T>Choose whether Files shows generated or uploaded items.</T>
             </DialogDescription>
           </DialogHeader>
           <div class="space-y-1">
@@ -10898,10 +11144,10 @@ const ArtifactsModal: Component = () => {
                   />
                   <span class="min-w-0">
                     <span class="block text-sm font-medium">
-                      {option.label}
+                      {t(option.label)}
                     </span>
                     <span class="mt-0.5 block text-xs text-muted-foreground">
-                      {option.description}
+                      {t(option.description)}
                     </span>
                   </span>
                 </button>
@@ -10918,14 +11164,15 @@ const ArtifactsModal: Component = () => {
 // merged "All conversations" (Main Agent) view, where artifacts from every agent
 // are combined and provenance would otherwise be ambiguous.
 const AgentBadge: Component<{ agentId?: string; class?: string }> = (props) => {
+  const t = useT()
   const { sessions } = useThreads()
   const label = () => {
     const normalized = normalizeArtifactAgentId(props.agentId)
-    if (normalized === "main") return "Main Agent"
+    if (normalized === "main") return t(msg("Main Agent"))
     return (
       sessions()
         .find((session) => session.id === normalized)
-        ?.title?.trim() || "Agent"
+        ?.title?.trim() || t(msg("Agent"))
     )
   }
   return (
@@ -10934,7 +11181,7 @@ const AgentBadge: Component<{ agentId?: string; class?: string }> = (props) => {
         "inline-flex max-w-[9rem] shrink-0 items-center gap-1 rounded-full border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground",
         props.class
       )}
-      title={`From ${label()}`}
+      title={t(msg("From {{name}}"), { name: label() })}
     >
       <Bot class="h-2.5 w-2.5 shrink-0" />
       <span class="truncate">{label()}</span>
@@ -10947,14 +11194,15 @@ const AgentBadge: Component<{ agentId?: string; class?: string }> = (props) => {
 // from several same-named folders shows how many agents contributed (expanding
 // it reveals each file's own AgentBadge).
 const FolderAgentBadge: Component<{ agentIds: string[] }> = (props) => {
+  const t = useT()
   const { sessions } = useThreads()
   const agentLabel = (agentId: string) => {
     const normalized = normalizeArtifactAgentId(agentId)
-    if (normalized === "main") return "Main Agent"
+    if (normalized === "main") return t(msg("Main Agent"))
     return (
       sessions()
         .find((session) => session.id === normalized)
-        ?.title?.trim() || "Agent"
+        ?.title?.trim() || t(msg("Agent"))
     )
   }
   return (
@@ -10964,10 +11212,16 @@ const FolderAgentBadge: Component<{ agentIds: string[] }> = (props) => {
     >
       <span
         class="inline-flex max-w-[9rem] shrink-0 items-center gap-1 rounded-full border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground"
-        title={`From ${props.agentIds.map(agentLabel).join(", ")}`}
+        title={t(msg("From {{name}}"), {
+          name: props.agentIds.map(agentLabel).join(", "),
+        })}
       >
         <Bot class="h-2.5 w-2.5 shrink-0" />
-        <span class="truncate">{props.agentIds.length} agents</span>
+        <span class="truncate">
+          <T>
+            <Var>{props.agentIds.length}</Var> agents
+          </T>
+        </span>
       </span>
     </Show>
   )
@@ -11016,6 +11270,7 @@ const ArtifactTreeList: Component<{
   onFileDetails?: (artifact: AgentArtifact) => void
   showAgentBadge?: boolean
 }> = (props) => {
+  const t = useT()
   const depth = () => props.depth ?? 0
   const folderTargetFor = (
     folder: Extract<ArtifactTreeNode, { type: "folder" }>
@@ -11110,7 +11365,9 @@ const ArtifactTreeList: Component<{
                     >
                       <div class="shrink-0 opacity-100 transition-opacity focus-within:opacity-100 md:opacity-0 md:group-hover/folder:opacity-100">
                         <RowActionsMenu
-                          ariaLabel={`Actions for ${folder.name}`}
+                          ariaLabel={t(msg("Actions for {{name}}"), {
+                            name: folder.name,
+                          })}
                           onRename={
                             props.onRenameFolder
                               ? () =>
@@ -11140,8 +11397,8 @@ const ArtifactTreeList: Component<{
                                   )
                               : undefined
                           }
-                          renameLabel="Rename folder"
-                          deleteLabel="Delete folder"
+                          renameLabel={t(msg("Rename folder"))}
+                          deleteLabel={t(msg("Delete folder"))}
                         />
                       </div>
                     </Show>
@@ -11183,6 +11440,7 @@ const SavedItemListItem: Component<{
   onDetails?: (artifact: AgentArtifact) => void
   onDelete?: (artifact: AgentArtifact) => void
 }> = (props) => {
+  const t = useT()
   const artifact = () => props.item.artifact
   const isRepoPlaceholder = () =>
     (artifact().metadata as Record<string, unknown> | undefined)
@@ -11264,7 +11522,11 @@ const SavedItemListItem: Component<{
                     <Show
                       when={shouldShowLineCount(artifact(), artifact().content)}
                     >
-                      <span>{artifact().totalLines} lines</span>
+                      <span>
+                        <T>
+                          <Var>{artifact().totalLines}</Var> lines
+                        </T>
+                      </span>
                     </Show>
                     <span>{formatTimestamp(artifact().updatedAt)}</span>
                   </>
@@ -11272,7 +11534,7 @@ const SavedItemListItem: Component<{
               >
                 <span class="flex items-center gap-1 text-primary">
                   <ExternalLink class="h-3 w-3" />
-                  Open on GitHub
+                  <T>Open on GitHub</T>
                 </span>
               </Show>
               <Show when={props.showAgentBadge}>
@@ -11285,7 +11547,9 @@ const SavedItemListItem: Component<{
       <Show when={hasActions()}>
         <div class="absolute right-1.5 top-1/2 -translate-y-1/2 opacity-100 transition-opacity focus-within:opacity-100 md:opacity-0 md:group-hover/file:opacity-100">
           <RowActionsMenu
-            ariaLabel={`Actions for ${stripMdWrapper(artifact().title)}`}
+            ariaLabel={t(msg("Actions for {{name}}"), {
+              name: stripMdWrapper(artifact().title),
+            })}
             onRename={
               props.onRename ? () => props.onRename?.(artifact()) : undefined
             }
@@ -11319,7 +11583,7 @@ const BookmarkArtifactBody: Component<{
           <section class="rounded-md border border-border bg-card p-5">
             <div class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--construction-blue-text)]">
               <div class="h-px w-8 bg-[var(--construction-blue)]/40" />
-              You
+              <T>You</T>
             </div>
             <MarkdownRenderer class="artifact-markdown-preview">
               {userMessage()!}
@@ -11342,10 +11606,14 @@ const BookmarkArtifactBody: Component<{
         <Show when={!userMessage() && !assistantMessage()}>
           <div class="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-md border border-border bg-card p-8 text-center">
             <BookmarkCheck class="h-10 w-10 text-muted-foreground/50" />
-            <p class="text-sm font-medium">Bookmark metadata unavailable</p>
+            <p class="text-sm font-medium">
+              <T>Bookmark metadata unavailable</T>
+            </p>
             <p class="max-w-sm text-xs text-muted-foreground">
-              Ditto saved this exchange as a bookmark artifact, but the
-              conversation preview was not included in the artifact metadata.
+              <T>
+                Ditto saved this exchange as a bookmark artifact, but the
+                conversation preview was not included in the artifact metadata.
+              </T>
             </p>
           </div>
         </Show>
@@ -11373,6 +11641,7 @@ const ArtifactAudioPreview: Component<{
   openURL: string
   filename: string
 }> = (props) => {
+  const t = useT()
   const [isPlaying, setIsPlaying] = createSignal(false)
   const [currentTime, setCurrentTime] = createSignal(0)
   const [duration, setDuration] = createSignal(0)
@@ -11475,7 +11744,9 @@ const ArtifactAudioPreview: Component<{
             </div>
             <div class="min-w-0 flex-1">
               <p class="truncate text-base font-semibold">{props.filename}</p>
-              <p class="mt-1 text-xs text-muted-foreground">Audio attachment</p>
+              <p class="mt-1 text-xs text-muted-foreground">
+                <T>Audio attachment</T>
+              </p>
             </div>
           </div>
 
@@ -11489,7 +11760,9 @@ const ArtifactAudioPreview: Component<{
               onClick={() => {
                 void handlePlayPause()
               }}
-              aria-label={isPlaying() ? "Pause audio" : "Play audio"}
+              aria-label={
+                isPlaying() ? t(msg("Pause audio")) : t(msg("Play audio"))
+              }
             >
               <Show when={isPlaying()} fallback={<Play class="h-5 w-5" />}>
                 <Pause class="h-5 w-5" />
@@ -11512,7 +11785,7 @@ const ArtifactAudioPreview: Component<{
                   style={{
                     background: `linear-gradient(to right, var(--primary) 0%, var(--primary) ${progressPercent()}%, var(--muted) ${progressPercent()}%, var(--muted) 100%)`,
                   }}
-                  aria-label="Audio progress"
+                  aria-label={t(msg("Audio progress"))}
                 />
                 <span class="w-10 text-xs tabular-nums text-muted-foreground">
                   {formatMediaTime(duration())}
@@ -11523,8 +11796,10 @@ const ArtifactAudioPreview: Component<{
 
           <Show when={hasPlaybackError()}>
             <p class="mt-3 text-xs text-destructive">
-              This audio file could not be played inline. Open it in a browser
-              tab to try the original file.
+              <T>
+                This audio file could not be played inline. Open it in a browser
+                tab to try the original file.
+              </T>
             </p>
           </Show>
 
@@ -11536,7 +11811,7 @@ const ArtifactAudioPreview: Component<{
               }
             >
               <ExternalLink class="h-4 w-4" />
-              Open file
+              <T>Open file</T>
             </Button>
           </div>
         </section>
@@ -11669,6 +11944,7 @@ const CsvTablePreview: Component<{
   onSave: () => void | Promise<void>
   class?: string
 }> = (props) => {
+  const t = useT()
   const savedRows = createMemo(() => parseCsv(extractCsvBody(props.content)))
   // null = no local edits; the table tracks its own draft so Save/Revert are
   // explicit and a background refetch can't silently clobber typed cells.
@@ -11733,7 +12009,10 @@ const CsvTablePreview: Component<{
       type="text"
       value={value}
       class="w-full min-w-24 bg-transparent px-3 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      aria-label={`Row ${rowIndex}, column ${colIndex + 1}`}
+      aria-label={t(msg("Row {{row}}, column {{column}}"), {
+        row: rowIndex,
+        column: colIndex + 1,
+      })}
       onChange={(event) =>
         commitCell(rowIndex, colIndex, event.currentTarget.value)
       }
@@ -11757,7 +12036,7 @@ const CsvTablePreview: Component<{
             onClick={addRow}
           >
             <Plus class="h-3.5 w-3.5" />
-            Row
+            <T>Row</T>
           </Button>
           <Button
             size="sm"
@@ -11766,11 +12045,11 @@ const CsvTablePreview: Component<{
             onClick={addColumn}
           >
             <Plus class="h-3.5 w-3.5" />
-            Column
+            <T>Column</T>
           </Button>
           <Show when={isDirty()}>
             <span class="ml-auto text-[11px] text-muted-foreground">
-              Unsaved changes
+              <T>Unsaved changes</T>
             </span>
             <Button
               size="sm"
@@ -11779,7 +12058,7 @@ const CsvTablePreview: Component<{
               onClick={revert}
               disabled={saving()}
             >
-              Revert
+              <T>Revert</T>
             </Button>
             <Button
               size="sm"
@@ -11793,7 +12072,7 @@ const CsvTablePreview: Component<{
               >
                 <Check class="h-3.5 w-3.5" />
               </Show>
-              Save
+              <T>Save</T>
             </Button>
           </Show>
         </div>
@@ -11816,20 +12095,20 @@ const CsvTablePreview: Component<{
           when={rows().length > 0}
           fallback={
             <div class="flex h-full min-h-[200px] items-center justify-center text-sm text-muted-foreground">
-              This CSV file is empty
+              <T>This CSV file is empty</T>
             </div>
           }
         >
           <table
             class="w-max min-w-full border-collapse text-sm"
-            aria-label="CSV table"
+            aria-label={t(msg("CSV table"))}
           >
             <thead class="sticky top-0 z-10">
               <tr>
                 <th
                   scope="col"
                   class="w-10 border-b border-r border-border bg-muted px-2 py-1.5 text-right text-[11px] font-medium text-muted-foreground"
-                  aria-label="Row number"
+                  aria-label={t(msg("Row number"))}
                 />
                 <For each={columnIndices()}>
                   {(col) => (
@@ -11869,7 +12148,9 @@ const CsvTablePreview: Component<{
                         <button
                           type="button"
                           class="absolute inset-0 flex items-center justify-center text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none group-hover/csvrow:opacity-100"
-                          aria-label={`Delete row ${rowIndex() + 1}`}
+                          aria-label={t(msg("Delete row {{row}}"), {
+                            row: rowIndex() + 1,
+                          })}
                           onClick={() => deleteRow(rowIndex() + 1)}
                         >
                           <X class="h-3.5 w-3.5" />
@@ -11899,9 +12180,11 @@ const CsvTablePreview: Component<{
           </table>
           <Show when={omittedRows() > 0}>
             <p class="px-3 py-2 text-xs text-muted-foreground">
-              Showing the first {CSV_PREVIEW_MAX_ROWS} rows; {omittedRows()}{" "}
-              more rows are in the file. Use Edit CSV source or Download CSV for
-              the full data.
+              <T>
+                Showing the first <Var>{CSV_PREVIEW_MAX_ROWS}</Var> rows;{" "}
+                <Var>{omittedRows()}</Var> more rows are in the file. Use Edit
+                CSV source or Download CSV for the full data.
+              </T>
             </p>
           </Show>
           <div class="h-40 sm:h-44" aria-hidden="true" />
@@ -11936,6 +12219,7 @@ const ArtifactBody: Component<{
   readerMode?: boolean
   nativeBottomReachability?: boolean
 }> = (props) => {
+  const t = useT()
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const displayKind = createMemo(() => {
@@ -11988,9 +12272,13 @@ const ArtifactBody: Component<{
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
           <FileText class="h-8 w-8 text-muted-foreground" />
           <div>
-            <p class="text-sm font-medium">Word preview is in early access</p>
+            <p class="text-sm font-medium">
+              <T>Word preview is in early access</T>
+            </p>
             <p class="mt-1 max-w-sm text-xs text-muted-foreground">
-              DOCX preview and editing are not enabled for this account yet.
+              <T>
+                DOCX preview and editing are not enabled for this account yet.
+              </T>
             </p>
           </div>
         </div>
@@ -11998,17 +12286,21 @@ const ArtifactBody: Component<{
       <Match when={displayKind() === "markdown" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
-          Loading artifact content
+          <T>Loading artifact content</T>
         </div>
       </Match>
       <Match when={displayKind() === "markdown" && props.readError}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
           <AlertCircle class="h-8 w-8 text-destructive" />
           <div>
-            <p class="text-sm font-medium">Content did not load</p>
+            <p class="text-sm font-medium">
+              <T>Content did not load</T>
+            </p>
             <p class="mt-1 text-xs text-muted-foreground">
-              The artifact metadata is available, but the markdown body could
-              not be read.
+              <T>
+                The artifact metadata is available, but the markdown body could
+                not be read.
+              </T>
             </p>
           </div>
         </div>
@@ -12022,7 +12314,7 @@ const ArtifactBody: Component<{
       >
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
-          Loading HTML source
+          <T>Loading HTML source</T>
         </div>
       </Match>
       <Match
@@ -12035,7 +12327,7 @@ const ArtifactBody: Component<{
         }
       >
         <SourceCodeEditor
-          label="HTML Source"
+          label={t(msg("HTML Source"))}
           value={props.content}
           setValue={props.setContent}
           onSave={props.onSave}
@@ -12056,11 +12348,11 @@ const ArtifactBody: Component<{
             <div class="flex h-full flex-col">
               <div class="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
                 <span class="text-[11px] font-medium text-muted-foreground">
-                  {serviceUrl() ? "Live App" : "HTML Preview"}
+                  {serviceUrl() ? <T>Live App</T> : <T>HTML Preview</T>}
                 </span>
                 <Show when={!serviceUrl() && meta()?.projectType === "app"}>
                   <span class="flex items-center gap-1.5 rounded bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-400">
-                    Frontend only — publish to deploy the backend
+                    <T>Frontend only — publish to deploy the backend</T>
                   </span>
                 </Show>
                 <Show when={serviceUrl()}>
@@ -12076,11 +12368,11 @@ const ArtifactBody: Component<{
                         <DropdownMenuItem
                           onClick={() => {
                             navigator.clipboard.writeText(serviceUrl()!)
-                            toast.success("App link copied")
+                            toast.success(t(msg("App link copied")))
                           }}
                         >
                           <ExternalLink class="h-4 w-4" />
-                          Copy app URL
+                          <T>Copy app URL</T>
                         </DropdownMenuItem>
                         <Show when={props.onRedeployProject}>
                           <DropdownMenuItem
@@ -12094,7 +12386,7 @@ const ArtifactBody: Component<{
                             }}
                           >
                             <RefreshCw class="h-4 w-4" />
-                            Publish changes
+                            <T>Publish changes</T>
                           </DropdownMenuItem>
                         </Show>
                         <DropdownMenuSeparator />
@@ -12114,7 +12406,7 @@ const ArtifactBody: Component<{
                             }}
                           >
                             <X class="h-4 w-4" />
-                            Take offline
+                            <T>Take offline</T>
                           </DropdownMenuItem>
                         </Show>
                       </DropdownMenuContent>
@@ -12131,7 +12423,9 @@ const ArtifactBody: Component<{
                     ? undefined
                     : extractHtmlFromCodeBlock(props.content)
                 }
-                title={serviceUrl() ? "Live App" : "HTML Preview"}
+                title={
+                  serviceUrl() ? t(msg("Live App")) : t(msg("HTML Preview"))
+                }
               />
             </div>
           )
@@ -12140,17 +12434,21 @@ const ArtifactBody: Component<{
       <Match when={displayKind() === "csv" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
-          Loading CSV content
+          <T>Loading CSV content</T>
         </div>
       </Match>
       <Match when={displayKind() === "csv" && props.readError}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
           <AlertCircle class="h-8 w-8 text-destructive" />
           <div>
-            <p class="text-sm font-medium">Content did not load</p>
+            <p class="text-sm font-medium">
+              <T>Content did not load</T>
+            </p>
             <p class="mt-1 text-xs text-muted-foreground">
-              The artifact metadata is available, but the CSV body could not be
-              read.
+              <T>
+                The artifact metadata is available, but the CSV body could not
+                be read.
+              </T>
             </p>
           </div>
         </div>
@@ -12161,7 +12459,7 @@ const ArtifactBody: Component<{
         }
       >
         <SourceCodeEditor
-          label="CSV Source"
+          label={t(msg("CSV Source"))}
           value={props.content}
           setValue={props.setContent}
           onSave={props.onSave}
@@ -12235,7 +12533,7 @@ const ArtifactBody: Component<{
             <div class="shrink-0 border-b border-border/60 bg-background px-3 py-2">
               <div class="flex items-center gap-2 overflow-x-auto">
                 <span class="shrink-0 text-xs font-medium text-muted-foreground">
-                  Versions
+                  <T>Versions</T>
                 </span>
                 <For each={props.imageVersions ?? []}>
                   {(version, index) => {
@@ -12254,7 +12552,9 @@ const ArtifactBody: Component<{
                             : "border-border bg-card text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                         )}
                         onClick={() => props.onSelectImageVersion?.(version)}
-                        aria-label={`Select image version ${index() + 1}`}
+                        aria-label={t(msg("Select image version {{n}}"), {
+                          n: index() + 1,
+                        })}
                         aria-pressed={selected()}
                       >
                         <Show when={versionURL}>
@@ -12287,7 +12587,7 @@ const ArtifactBody: Component<{
               type="button"
               class="mx-auto flex min-h-full w-full items-center justify-center bg-background p-0"
               onClick={() => handleImageClick(openURL() || previewURL())}
-              aria-label="Open image viewer"
+              aria-label={t(msg("Open image viewer"))}
             >
               <img
                 src={previewURL()}
@@ -12309,7 +12609,7 @@ const ArtifactBody: Component<{
       >
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
-          Loading PDF source
+          <T>Loading PDF source</T>
         </div>
       </Match>
       <Match
@@ -12321,7 +12621,7 @@ const ArtifactBody: Component<{
         }
       >
         <SourceCodeEditor
-          label="PDF HTML Source"
+          label={t(msg("PDF HTML Source"))}
           value={props.content}
           setValue={props.setContent}
           onSave={props.onSave}
@@ -12344,17 +12644,21 @@ const ArtifactBody: Component<{
       <Match when={displayKind() === "audio" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
-          Loading audio attachment
+          <T>Loading audio attachment</T>
         </div>
       </Match>
       <Match when={displayKind() === "audio" && props.readError}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
           <AlertCircle class="h-8 w-8 text-destructive" />
           <div>
-            <p class="text-sm font-medium">Audio did not load</p>
+            <p class="text-sm font-medium">
+              <T>Audio did not load</T>
+            </p>
             <p class="mt-1 text-xs text-muted-foreground">
-              The artifact metadata is available, but Ditto could not fetch a
-              playable audio URL.
+              <T>
+                The artifact metadata is available, but Ditto could not fetch a
+                playable audio URL.
+              </T>
             </p>
           </div>
         </div>
@@ -12370,9 +12674,11 @@ const ArtifactBody: Component<{
             <p class="mt-1 text-xs text-muted-foreground">
               <Show
                 when={props.artifact.metadata?.source === "hippius"}
-                fallback={`${getArtifactKindLabel(props.artifact)} stored from this agent.`}
+                fallback={t(msg("{{kind}} stored from this agent."), {
+                  kind: getArtifactKindLabel(props.artifact),
+                })}
               >
-                Stored in your Hippius bucket.
+                <T>Stored in your Hippius bucket.</T>
               </Show>
             </p>
           </div>
@@ -12383,17 +12689,21 @@ const ArtifactBody: Component<{
             }
           >
             <ExternalLink class="h-4 w-4" />
-            Open file
+            <T>Open file</T>
           </Button>
         </div>
       </Match>
       <Match when={true}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
           <File class="h-10 w-10 text-muted-foreground/50" />
-          <p class="text-sm font-medium">No preview available</p>
+          <p class="text-sm font-medium">
+            <T>No preview available</T>
+          </p>
           <p class="max-w-sm text-xs text-muted-foreground">
-            Ditto saved this artifact, but the current response does not include
-            inline content or a downloadable file URL.
+            <T>
+              Ditto saved this artifact, but the current response does not
+              include inline content or a downloadable file URL.
+            </T>
           </p>
         </div>
       </Match>
@@ -12419,6 +12729,7 @@ function ProjectCardList(props: {
   // state survives list re-renders); their cards show a "Deleting…" status.
   deletingProjects?: ReadonlySet<string>
 }) {
+  const t = useT()
   const activeKgID = useActiveGraphKgID()
   const projects = createMemo(() => props.projects)
   const isDeleting = (project: ProjectGroup) =>
@@ -12438,23 +12749,27 @@ function ProjectCardList(props: {
     if (!p) return null
     const fields: ArtifactDetailsData["fields"] = [
       {
-        label: "Type",
-        value: p.projectType === "code" ? "Code project" : "App",
+        label: t(msg("Type")),
+        value:
+          p.projectType === "code" ? t(msg("Code project")) : t(msg("App")),
       },
-      { label: "Folder", value: p.projectDir, mono: true },
-      { label: "Files", value: String(p.fileCount) },
+      { label: t(msg("Folder")), value: p.projectDir, mono: true },
+      { label: t(msg("Files")), value: String(p.fileCount) },
     ]
     if (p.repos?.length)
-      fields.push({ label: "Repos", value: p.repos.join(", ") })
+      fields.push({ label: t(msg("Repos")), value: p.repos.join(", ") })
     if (p.serviceUrl)
       fields.push({
-        label: "URL",
+        label: t(msg("URL")),
         value: p.serviceUrl,
         mono: true,
         href: p.serviceUrl,
       })
     if (p.created)
-      fields.push({ label: "Created", value: formatTimestamp(p.created) })
+      fields.push({
+        label: t(msg("Created")),
+        value: formatTimestamp(p.created),
+      })
     return { kind: "project", title: p.name || p.projectDir, fields }
   }
 
@@ -12483,7 +12798,9 @@ function ProjectCardList(props: {
       }
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to open project"
+        error instanceof Error
+          ? error.message
+          : t(msg("Failed to open project"))
       )
     } finally {
       setOpening(null)
@@ -12496,7 +12813,7 @@ function ProjectCardList(props: {
       const kgID = resolvedArtifactReadKG(activeKgID())
       const files = await props.loadProjectFiles(project)
       if (files.length === 0) {
-        toast.error("No files found for this project")
+        toast.error(t(msg("No files found for this project")))
         return
       }
       const result = await downloadProjectAsZip({
@@ -12507,14 +12824,23 @@ function ProjectCardList(props: {
       })
       if (result.skipped > 0) {
         toast.warning(
-          `Downloaded ${result.fileCount} files (${result.skipped} could not be read)`
+          t(msg("Downloaded {{count}} files ({{skipped}} could not be read)"), {
+            count: result.fileCount,
+            skipped: result.skipped,
+          })
         )
       } else {
-        toast.success(`Downloaded ${result.fileCount} files as ZIP`)
+        toast.success(
+          t(msg("Downloaded {{count}} files as ZIP"), {
+            count: result.fileCount,
+          })
+        )
       }
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to download project"
+        error instanceof Error
+          ? error.message
+          : t(msg("Failed to download project"))
       )
     } finally {
       setDownloading(null)
@@ -12527,9 +12853,11 @@ function ProjectCardList(props: {
       fallback={
         <div class="flex flex-col items-center justify-center gap-2 py-12 text-center">
           <FolderOpen class="h-8 w-8 text-muted-foreground/50" />
-          <p class="text-sm text-muted-foreground">No projects yet</p>
+          <p class="text-sm text-muted-foreground">
+            <T>No projects yet</T>
+          </p>
           <p class="max-w-xs text-[12px] text-muted-foreground/70">
-            Projects created by the coding agent will appear here.
+            <T>Projects created by the coding agent will appear here.</T>
           </p>
         </div>
       }
@@ -12566,10 +12894,14 @@ function ProjectCardList(props: {
                       role="status"
                     >
                       <Loader2 class="h-2.5 w-2.5 animate-spin" />
-                      Deleting…
+                      <T>Deleting…</T>
                     </span>
                   </Show>
-                  <span>{project.fileCount} files</span>
+                  <span>
+                    <T>
+                      <Var>{project.fileCount}</Var> files
+                    </T>
+                  </span>
                   <Show when={project.created}>
                     <span>{project.created}</span>
                   </Show>
@@ -12578,14 +12910,14 @@ function ProjectCardList(props: {
                     fallback={
                       <Show when={project.projectType === "app"}>
                         <span class="flex items-center gap-1 rounded bg-orange-500/10 px-1.5 py-0.5 text-orange-400">
-                          Not deployed
+                          <T>Not deployed</T>
                         </span>
                       </Show>
                     }
                   >
                     <span class="flex items-center gap-1 rounded bg-green-500/10 px-1.5 py-0.5 text-green-400">
                       <Globe class="h-2.5 w-2.5" />
-                      Live
+                      <T>Live</T>
                     </span>
                   </Show>
                   <Show
@@ -12658,13 +12990,13 @@ function ProjectCardList(props: {
                           }}
                         >
                           <FolderOpen class="h-4 w-4" />
-                          View files
+                          <T>View files</T>
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onSelect={() => setDetailsProject(project)}
                         >
                           <Info class="h-4 w-4" />
-                          Details
+                          <T>Details</T>
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           disabled={downloading() !== null}
@@ -12673,7 +13005,7 @@ function ProjectCardList(props: {
                           }}
                         >
                           <Download class="h-4 w-4" />
-                          Download ZIP
+                          <T>Download ZIP</T>
                         </DropdownMenuItem>
                         <Show when={props.onDeleteProject}>
                           <DropdownMenuSeparator />
@@ -12685,7 +13017,7 @@ function ProjectCardList(props: {
                             }}
                           >
                             <Trash2 class="h-4 w-4" />
-                            Delete project
+                            <T>Delete project</T>
                           </DropdownMenuItem>
                         </Show>
                       </>
@@ -12704,13 +13036,13 @@ function ProjectCardList(props: {
                       }}
                     >
                       <FolderOpen class="h-4 w-4" />
-                      View project files
+                      <T>View project files</T>
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onSelect={() => setDetailsProject(project)}
                     >
                       <Info class="h-4 w-4" />
-                      Details
+                      <T>Details</T>
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       disabled={downloading() !== null}
@@ -12719,17 +13051,17 @@ function ProjectCardList(props: {
                       }}
                     >
                       <Download class="h-4 w-4" />
-                      Download ZIP
+                      <T>Download ZIP</T>
                     </DropdownMenuItem>
                     <Show when={project.serviceUrl}>
                       <DropdownMenuItem
                         onSelect={() => {
                           navigator.clipboard.writeText(project.serviceUrl)
-                          toast.success("App URL copied")
+                          toast.success(t(msg("App URL copied")))
                         }}
                       >
                         <ExternalLink class="h-4 w-4" />
-                        Copy app URL
+                        <T>Copy app URL</T>
                       </DropdownMenuItem>
                     </Show>
                     <Show when={props.onRedeployProject}>
@@ -12749,7 +13081,11 @@ function ProjectCardList(props: {
                         }}
                       >
                         <Globe class="h-4 w-4" />
-                        {project.serviceUrl ? "Publish changes" : "Publish"}
+                        {project.serviceUrl ? (
+                          <T>Publish changes</T>
+                        ) : (
+                          <T>Publish</T>
+                        )}
                       </DropdownMenuItem>
                     </Show>
                     <Show when={props.onUnpublishProject && project.serviceUrl}>
@@ -12773,7 +13109,7 @@ function ProjectCardList(props: {
                         }}
                       >
                         <X class="h-4 w-4" />
-                        Take offline
+                        <T>Take offline</T>
                       </DropdownMenuItem>
                     </Show>
                     <Show when={props.onDeleteProject}>
@@ -12786,7 +13122,7 @@ function ProjectCardList(props: {
                         }}
                       >
                         <Trash2 class="h-4 w-4" />
-                        Delete project
+                        <T>Delete project</T>
                       </DropdownMenuItem>
                     </Show>
                   </Show>
@@ -12804,16 +13140,22 @@ function ProjectCardList(props: {
       >
         <DialogContent class="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Delete project</DialogTitle>
+            <DialogTitle>
+              <T>Delete project</T>
+            </DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete{" "}
-              <strong>{confirmDeleteProject()?.projectDir}</strong> and all its
-              files? This cannot be undone.
+              <T>
+                Are you sure you want to delete{" "}
+                <strong>
+                  <Var>{confirmDeleteProject()?.projectDir}</Var>
+                </strong>{" "}
+                and all its files? This cannot be undone.
+              </T>
             </DialogDescription>
           </DialogHeader>
           <DialogFooter class="flex gap-2">
             <Button variant="outline" onClick={() => setConfirmDelete(null)}>
-              Cancel
+              <T>Cancel</T>
             </Button>
             <Button
               variant="destructive"
@@ -12829,7 +13171,7 @@ function ProjectCardList(props: {
                 setConfirmDelete(null)
               }}
             >
-              Delete
+              <T>Delete</T>
             </Button>
           </DialogFooter>
         </DialogContent>

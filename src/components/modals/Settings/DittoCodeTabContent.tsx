@@ -23,6 +23,7 @@ import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { msg, T, useT } from "@/i18n"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
@@ -164,6 +165,7 @@ function ModelRow(props: {
   selected: boolean
   onSelect: () => void
 }) {
+  const t = useT()
   return (
     <button
       type="button"
@@ -183,7 +185,7 @@ function ModelRow(props: {
           <Show when={isRecommendedPick(props.model)}>
             <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
               <Star class="h-2.5 w-2.5" />
-              Recommended
+              <T>Recommended</T>
             </span>
           </Show>
           <Show when={props.selected}>
@@ -191,8 +193,10 @@ function ModelRow(props: {
           </Show>
         </div>
         <div class="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-          {props.model.catalogLabel || props.model.catalogProvider || "Model"}:{" "}
-          {props.model.name}
+          {props.model.catalogLabel ||
+            props.model.catalogProvider ||
+            t(msg("Model"))}
+          : {props.model.name}
         </div>
       </div>
       <span class="shrink-0 text-xs text-muted-foreground">
@@ -203,6 +207,7 @@ function ModelRow(props: {
 }
 
 const DittoCodeTabContent: Component = () => {
+  const t = useT()
   const dittoCode = useDittoCodeSettings()
   const services = useAllServices()
   const keyStorageQuery = useUserKeyStorage()
@@ -314,12 +319,13 @@ const DittoCodeTabContent: Component = () => {
   const selectedModel = createMemo(() => dittoCode.model)
   const selectedModelLabel = createMemo(() => {
     const selected = selectedModel()
-    if (!selected) return `${DEFAULT_DITTO_CODE_MODEL} (default)`
+    if (!selected)
+      return t(msg("{{model}} (default)"), { model: DEFAULT_DITTO_CODE_MODEL })
     const match = rankedAllModels().find((model) =>
       isSelectedModel(model, selected)
     )
     if (!match) return selected
-    return `${match.catalogLabel || match.catalogProvider || "Model"}: ${
+    return `${match.catalogLabel || match.catalogProvider || t(msg("Model"))}: ${
       match.displayName
     }`
   })
@@ -338,11 +344,15 @@ const DittoCodeTabContent: Component = () => {
   return (
     <div class="mx-auto w-full max-w-3xl p-4 md:p-6">
       <div class="flex flex-col gap-5">
-        <SettingsGroup title="Ditto Code">
+        <SettingsGroup title={t(msg("Ditto Code"))}>
           <Show when={multiHarness()}>
             <SettingsSection
-              title="Default harness"
-              description="Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in API Keys). You can still change the harness on each task's approval card."
+              title={t(msg("Default harness"))}
+              description={t(
+                msg(
+                  "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in API Keys). You can still change the harness on each task's approval card."
+                )
+              )}
               icon={Terminal}
             >
               <div class="flex flex-col gap-2">
@@ -383,7 +393,7 @@ const DittoCodeTabContent: Component = () => {
                               {h.label}
                               <Show when={h.id === HARNESS_DITTO_CODE}>
                                 <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                                  Free
+                                  <T>Free</T>
                                 </span>
                               </Show>
                             </div>
@@ -403,8 +413,13 @@ const DittoCodeTabContent: Component = () => {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 class="rounded p-1 text-muted-foreground hover:text-foreground"
-                                title={`Get a ${h.label} API key`}
-                                aria-label={`Get a ${h.label} API key (opens docs)`}
+                                title={t(msg("Get a {{label}} API key"), {
+                                  label: h.label,
+                                })}
+                                aria-label={t(
+                                  msg("Get a {{label}} API key (opens docs)"),
+                                  { label: h.label }
+                                )}
                               >
                                 <ExternalLink class="h-3.5 w-3.5" />
                               </a>
@@ -419,7 +434,7 @@ const DittoCodeTabContent: Component = () => {
                               }}
                             >
                               <KeyRound class="mr-1.5 h-3.5 w-3.5" />
-                              Configure
+                              <T>Configure</T>
                             </Button>
                           </div>
                         </Show>
@@ -431,14 +446,20 @@ const DittoCodeTabContent: Component = () => {
             </SettingsSection>
           </Show>
           <SettingsSection
-            title="Model"
-            description="The model used for your Ditto Code (agent) executions. Only models that support tool calling are shown, since Ditto Code drives a coding agent."
+            title={t(msg("Model"))}
+            description={t(
+              msg(
+                "The model used for your Ditto Code (agent) executions. Only models that support tool calling are shown, since Ditto Code drives a coding agent."
+              )
+            )}
             icon={Terminal}
           >
             <div class="flex flex-col gap-3">
               <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
                 <div class="min-w-0">
-                  <div class="text-xs text-muted-foreground">Current model</div>
+                  <div class="text-xs text-muted-foreground">
+                    <T>Current model</T>
+                  </div>
                   <div class="truncate font-mono text-sm text-foreground">
                     {selectedModelLabel()}
                   </div>
@@ -451,7 +472,7 @@ const DittoCodeTabContent: Component = () => {
                     onClick={() => dittoCode.save({ model: "" })}
                   >
                     <RotateCcw class="mr-1.5 h-3.5 w-3.5" />
-                    Use default
+                    <T>Use default</T>
                   </Button>
                 </Show>
               </div>
@@ -461,7 +482,7 @@ const DittoCodeTabContent: Component = () => {
                 <Input
                   value={search()}
                   onInput={(e) => setSearch(e.currentTarget.value)}
-                  placeholder="Search tool-capable models…"
+                  placeholder={t(msg("Search tool-capable models…"))}
                   class="pl-9"
                 />
               </div>
@@ -480,7 +501,7 @@ const DittoCodeTabContent: Component = () => {
                 fallback={
                   <div class="flex items-center gap-2 px-1 py-4 text-sm text-muted-foreground">
                     <Loader2 class="h-4 w-4 animate-spin" />
-                    Loading models…
+                    <T>Loading models…</T>
                   </div>
                 }
               >
@@ -488,7 +509,7 @@ const DittoCodeTabContent: Component = () => {
                   when={visibleModels().length > 0}
                   fallback={
                     <div class="px-1 py-4 text-sm text-muted-foreground">
-                      No tool-capable models match your search.
+                      <T>No tool-capable models match your search.</T>
                     </div>
                   }
                 >
@@ -520,7 +541,7 @@ const DittoCodeTabContent: Component = () => {
                             <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />
                           }
                         >
-                          Load more models
+                          <T>Load more models</T>
                         </Show>
                       </Button>
                     </Show>
@@ -531,8 +552,12 @@ const DittoCodeTabContent: Component = () => {
           </SettingsSection>
 
           <SettingsSection
-            title="Custom instructions"
-            description="Appended to the Ditto Code agent's system prompt for every execution. Use it to set conventions, preferred tools, or guardrails."
+            title={t(msg("Custom instructions"))}
+            description={t(
+              msg(
+                "Appended to the Ditto Code agent's system prompt for every execution. Use it to set conventions, preferred tools, or guardrails."
+              )
+            )}
             icon={Terminal}
           >
             <div class="flex flex-col gap-2">
@@ -541,7 +566,11 @@ const DittoCodeTabContent: Component = () => {
                 onInput={(e) => setDraftInstructions(e.currentTarget.value)}
                 maxLength={MAX_CUSTOM_INSTRUCTIONS}
                 rows={6}
-                placeholder="e.g. Always write tests. Prefer pnpm over npm. Keep commits small and descriptive."
+                placeholder={t(
+                  msg(
+                    "e.g. Always write tests. Prefer pnpm over npm. Keep commits small and descriptive."
+                  )
+                )}
               />
               <div class="flex items-center justify-between">
                 <span class="text-xs text-muted-foreground">
@@ -554,7 +583,7 @@ const DittoCodeTabContent: Component = () => {
                       size="sm"
                       onClick={() => setDraftInstructions(null)}
                     >
-                      Cancel
+                      <T>Cancel</T>
                     </Button>
                   </Show>
                   <Button
@@ -575,7 +604,7 @@ const DittoCodeTabContent: Component = () => {
                     >
                       <Check class="mr-1.5 h-3.5 w-3.5" />
                     </Show>
-                    Save
+                    <T>Save</T>
                   </Button>
                 </div>
               </div>

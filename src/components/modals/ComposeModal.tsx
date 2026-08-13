@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { msg, T, useT } from "@/i18n"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
@@ -27,6 +28,7 @@ export default function ComposeModal() {
     closeComposeModal,
     focusMainInput,
   } = useComposeContext()
+  const t = useT()
   const { isMobile, isMac } = getPlatformInfo()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef: HTMLTextAreaElement | undefined
@@ -156,7 +158,9 @@ export default function ComposeModal() {
               class="h-10 px-4 flex items-center gap-2"
             >
               <X class="h-5 w-5" />
-              <span>Close</span>
+              <span>
+                <T>Close</T>
+              </span>
             </DialogClose>
             <Button
               type="submit"
@@ -167,14 +171,18 @@ export default function ComposeModal() {
               disabled={isWaitingForResponse() || !message().trim()}
             >
               <PlaneTakeoff class="h-5 w-5" />
-              <span>Send</span>
+              <span>
+                <T>Send</T>
+              </span>
               {!isMobile && (
                 <span class="text-xs opacity-75">{isMac ? "⌘" : "Ctrl+"}↵</span>
               )}
             </Button>
-            <DialogTitle class="sr-only">Compose Message</DialogTitle>
+            <DialogTitle class="sr-only">
+              <T>Compose Message</T>
+            </DialogTitle>
             <DialogDescription class="sr-only">
-              Type your message in the text area below and press Send.
+              <T>Type your message in the text area below and press Send.</T>
             </DialogDescription>
           </DialogHeader>
 
@@ -189,7 +197,7 @@ export default function ComposeModal() {
                 ref={textAreaRef}
                 value={message()}
                 onInput={handleChange}
-                placeholder="Message Ditto"
+                placeholder={t(msg("Message Ditto"))}
                 spellcheck={true}
                 class="text-foreground placeholder:text-muted-foreground/70 resize-none border-none focus-visible:ring-0 p-4 overflow-y-auto overscroll-contain flex-1 min-h-0 w-full"
               />

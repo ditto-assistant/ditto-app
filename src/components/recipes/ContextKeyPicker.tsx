@@ -7,6 +7,7 @@ import {
   onMount,
   Show,
 } from "solid-js"
+import { T } from "@/i18n"
 
 /**
  * ContextKeyPicker is a combobox for referencing recipe context. It suggests the
@@ -93,7 +94,7 @@ export const ContextKeyPicker: Component<{
                 <span class="truncate font-mono">{k}</span>
                 <Show when={k.startsWith("inputs.")}>
                   <span class="ml-auto shrink-0 rounded bg-primary/10 px-1 text-[9px] font-medium uppercase text-primary">
-                    input
+                    <T>input</T>
                   </span>
                 </Show>
               </button>

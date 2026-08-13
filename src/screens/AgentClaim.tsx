@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useClaimAgentAccount } from "@/hooks/useAgentAccounts"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, T, useT } from "@/i18n"
 
 type ClaimState = "idle" | "claiming" | "success" | "error"
 
@@ -53,6 +54,7 @@ function tokenFromInput(input: string) {
 }
 
 export default function AgentClaim() {
+  const t = useT()
   const navigate = useNavigate()
   const { user, isLoading } = useAuth()
   const claimMutation = useClaimAgentAccount()
@@ -83,7 +85,9 @@ export default function AgentClaim() {
     if (!token) return
     if (token.startsWith("ditto_mcp_")) {
       setClaimState("error")
-      setErrorMessage("Use the claim link from the agent, not the MCP API key.")
+      setErrorMessage(
+        t(msg("Use the claim link from the agent, not the MCP API key."))
+      )
       return
     }
 
@@ -96,7 +100,9 @@ export default function AgentClaim() {
     } catch (err) {
       setClaimState("error")
       setErrorMessage(
-        err instanceof Error ? err.message : "Failed to claim agent account"
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to claim agent account"))
       )
     }
   }
@@ -134,9 +140,11 @@ export default function AgentClaim() {
               <Bot class="h-8 w-8 text-primary" />
             </div>
           </div>
-          <CardTitle class="text-2xl">Claim Agent Account</CardTitle>
+          <CardTitle class="text-2xl">
+            <T>Claim Agent Account</T>
+          </CardTitle>
           <p class="text-sm text-muted-foreground mt-2">
-            Open the agent's claim link to attach it to your Ditto login.
+            <T>Open the agent's claim link to attach it to your Ditto login.</T>
           </p>
         </CardHeader>
         <CardContent>
@@ -147,13 +155,15 @@ export default function AgentClaim() {
                   <CheckCircle class="h-16 w-16 text-green-500" />
                 </div>
                 <div>
-                  <h3 class="text-lg font-semibold">Agent Account Claimed</h3>
+                  <h3 class="text-lg font-semibold">
+                    <T>Agent Account Claimed</T>
+                  </h3>
                   <p class="text-sm text-muted-foreground mt-1 break-all">
                     {claimedAgentUserID()}
                   </p>
                 </div>
                 <Button onClick={() => navigate("/")} class="w-full">
-                  Go to Ditto
+                  <T>Go to Ditto</T>
                 </Button>
               </div>
             </Match>
@@ -163,10 +173,16 @@ export default function AgentClaim() {
                   <XCircle class="h-16 w-16 text-destructive" />
                 </div>
                 <div>
-                  <h3 class="text-lg font-semibold">Claim Failed</h3>
+                  <h3 class="text-lg font-semibold">
+                    <T>Claim Failed</T>
+                  </h3>
                   <p class="text-sm text-muted-foreground mt-1">
                     {errorMessage() ||
-                      "Check the claim link and make sure it has not been claimed."}
+                      t(
+                        msg(
+                          "Check the claim link and make sure it has not been claimed."
+                        )
+                      )}
                   </p>
                 </div>
                 <Button
@@ -176,7 +192,7 @@ export default function AgentClaim() {
                   }}
                   class="w-full"
                 >
-                  Try Again
+                  <T>Try Again</T>
                 </Button>
               </div>
             </Match>
@@ -186,7 +202,7 @@ export default function AgentClaim() {
               <form onSubmit={handleSubmit} class="space-y-6">
                 <div class="space-y-2">
                   <label for="agent-claim-link" class="text-sm font-medium">
-                    Claim Link
+                    <T>Claim Link</T>
                   </label>
                   <div class="relative">
                     <KeyRound class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -198,7 +214,7 @@ export default function AgentClaim() {
                       onInput={(e) => setClaimInput(e.currentTarget.value)}
                       class="pl-9 font-mono"
                       autocomplete="off"
-                      aria-label="Agent claim link"
+                      aria-label={t(msg("Agent claim link"))}
                     />
                   </div>
                 </div>
@@ -209,10 +225,10 @@ export default function AgentClaim() {
                 >
                   <Show
                     when={claimState() === "claiming"}
-                    fallback="Claim Account"
+                    fallback={<T>Claim Account</T>}
                   >
                     <Loader2 class="h-4 w-4 mr-2 animate-spin" />
-                    Claiming...
+                    <T>Claiming...</T>
                   </Show>
                 </Button>
               </form>

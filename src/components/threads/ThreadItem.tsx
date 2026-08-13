@@ -7,6 +7,7 @@ import {
 } from "@/components/v2/V2AppIcons"
 import { type JSX, Show } from "solid-js"
 import type { Session } from "@/api/sessions"
+import { msg, T, useT } from "@/i18n"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -83,18 +84,19 @@ export function AgentIconBadge(props: {
 }
 
 export function ThreadItem(props: ThreadItemProps) {
+  const t = useT()
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
     const now = new Date()
     const diffMs = now.getTime() - date.getTime()
     const diffMins = Math.floor(diffMs / (1000 * 60))
-    if (diffMins < 1) return "Just now"
-    if (diffMins < 60) return `${diffMins}m ago`
+    if (diffMins < 1) return t(msg("Just now"))
+    if (diffMins < 60) return t(msg("{{n}}m ago"), { n: diffMins })
     const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
-    if (diffHours < 24) return `${diffHours}h ago`
+    if (diffHours < 24) return t(msg("{{n}}h ago"), { n: diffHours })
     const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
-    if (diffDays === 1) return "Yesterday"
-    if (diffDays < 7) return `${diffDays}d ago`
+    if (diffDays === 1) return t(msg("Yesterday"))
+    if (diffDays < 7) return t(msg("{{n}}d ago"), { n: diffDays })
     return date.toLocaleDateString()
   }
 
@@ -125,7 +127,7 @@ export function ThreadItem(props: ThreadItemProps) {
       }}
       aria-current={props.isActive ? "true" : undefined}
       aria-disabled={props.disabled ? "true" : undefined}
-      aria-label={props.session.title || "Untitled Agent"}
+      aria-label={props.session.title || t(msg("Untitled Agent"))}
     >
       <AgentIconBadge
         streaming={props.streaming}
@@ -162,7 +164,7 @@ export function ThreadItem(props: ThreadItemProps) {
                 props.isActive && "font-medium text-foreground"
               )}
             >
-              {props.session.title || "Untitled Agent"}
+              {props.session.title || <T>Untitled Agent</T>}
             </span>
             <Show when={(props.queuedCount ?? 0) > 0}>
               <span class="shrink-0 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold leading-4 text-primary">
@@ -202,8 +204,12 @@ export function ThreadItem(props: ThreadItemProps) {
               if (props.disabled) return
               props.onTogglePinned()
             }}
-            aria-label={props.session.pinned ? "Unpin agent" : "Pin agent"}
-            title={props.session.pinned ? "Unpin agent" : "Pin agent"}
+            aria-label={
+              props.session.pinned ? t(msg("Unpin agent")) : t(msg("Pin agent"))
+            }
+            title={
+              props.session.pinned ? t(msg("Unpin agent")) : t(msg("Pin agent"))
+            }
           >
             <Pin
               class={cn("h-3 w-3", props.session.pinned && "fill-current")}
@@ -219,8 +225,8 @@ export function ThreadItem(props: ThreadItemProps) {
               if (props.disabled) return
               props.onArchive()
             }}
-            aria-label="Archive agent"
-            title="Archive agent"
+            aria-label={t(msg("Archive agent"))}
+            title={t(msg("Archive agent"))}
           >
             <Archive class="h-3 w-3" />
           </Button>
@@ -234,7 +240,7 @@ export function ThreadItem(props: ThreadItemProps) {
       <Tooltip placement="right">
         <TooltipTrigger asChild>{renderItem()}</TooltipTrigger>
         <TooltipContent side="right" gapSize={8}>
-          {props.session.title || "Untitled Agent"}
+          {props.session.title || <T>Untitled Agent</T>}
         </TooltipContent>
       </Tooltip>
     </Show>

@@ -19,6 +19,7 @@ import {
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
+import { msg, useT } from "@/i18n"
 
 interface UseReadAloud {
   isSupported: Accessor<boolean>
@@ -82,6 +83,7 @@ function getDisplayDuration(audio: HTMLAudioElement): number {
 }
 
 export function ReadAloudProvider(props: ReadAloudProviderProps) {
+  const t = useT()
   const { user } = useAuth()
   const aiDataConsent = useAIDataConsent()
   const { voice } = useVoicePreference()
@@ -144,7 +146,7 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
       }
       const onError = () => {
         stopTimingSampler()
-        setError("Audio playback error")
+        setError(t(msg("Audio playback error")))
         setIsPlaying(false)
       }
 
@@ -255,15 +257,19 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
   const play = async (pairID: string, target: ReadTarget = "response") => {
     const currentUser = user()
     if (!currentUser?.uid) {
-      setError("Not authenticated")
+      setError(t(msg("Not authenticated")))
       return
     }
     setError(null)
 
     const consentGranted = await aiDataConsent.ensureAIDataConsent("read_aloud")
     if (!consentGranted) {
-      setError("AI processing permission is required before read aloud.")
-      toast.info("AI processing permission is required before read aloud.")
+      setError(
+        t(msg("AI processing permission is required before read aloud."))
+      )
+      toast.info(
+        t(msg("AI processing permission is required before read aloud."))
+      )
       return
     }
 

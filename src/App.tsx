@@ -7,6 +7,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import { AuthProvider } from "@/hooks/useAuth"
+import { AppTranslationProvider } from "@/i18n"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
@@ -291,21 +292,23 @@ function App() {
       client={queryClient}
       persistOptions={persistOptions}
     >
-      <AuthProvider>
-        <ThemeProvider>
-          <FontSizeProvider>
-            <ConfirmationDialogProvider>
-              <AppErrorBoundary>
-                <Suspense fallback={<PageLoader />}>
-                  {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
-                </Suspense>
-              </AppErrorBoundary>
-              <UpdateNotificationWrapper />
-              <ToasterWrapper />
-            </ConfirmationDialogProvider>
-          </FontSizeProvider>
-        </ThemeProvider>
-      </AuthProvider>
+      <AppTranslationProvider>
+        <AuthProvider>
+          <ThemeProvider>
+            <FontSizeProvider>
+              <ConfirmationDialogProvider>
+                <AppErrorBoundary>
+                  <Suspense fallback={<PageLoader />}>
+                    {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
+                  </Suspense>
+                </AppErrorBoundary>
+                <UpdateNotificationWrapper />
+                <ToasterWrapper />
+              </ConfirmationDialogProvider>
+            </FontSizeProvider>
+          </ThemeProvider>
+        </AuthProvider>
+      </AppTranslationProvider>
       <ShowDevtools />
     </PersistQueryClientProvider>
   )

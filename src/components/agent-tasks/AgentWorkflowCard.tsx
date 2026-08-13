@@ -2,6 +2,7 @@ import { createSignal, Show } from "solid-js"
 import { Layers, StopCircle } from "lucide-solid"
 import type { AgentWorkflow, AgentWorkflowStatus } from "@/api/agentWorkflows"
 import { isWorkflowRunning } from "@/hooks/useAgentWorkflows"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 interface AgentWorkflowCardProps {
@@ -20,53 +21,54 @@ const WORKFLOW_STATUS_STYLES: Record<
     dot: "bg-muted-foreground animate-pulse",
     text: "text-muted-foreground",
     bg: "bg-muted/50",
-    label: "Planning",
+    label: msg("Planning"),
   },
   awaiting_approval: {
     dot: "bg-blue-400",
     text: "text-blue-400",
     bg: "bg-blue-400/10",
-    label: "Awaiting approval",
+    label: msg("Awaiting approval"),
   },
   fanning_out: {
     dot: "bg-amber-400 animate-pulse",
     text: "text-amber-400",
     bg: "bg-amber-400/10",
-    label: "Starting workers",
+    label: msg("Starting workers"),
   },
   running: {
     dot: "bg-amber-400 animate-pulse",
     text: "text-amber-400",
     bg: "bg-amber-400/10",
-    label: "Running",
+    label: msg("Running"),
   },
   synthesizing: {
     dot: "bg-purple-400 animate-pulse",
     text: "text-purple-400",
     bg: "bg-purple-400/10",
-    label: "Synthesizing",
+    label: msg("Synthesizing"),
   },
   completed: {
     dot: "bg-emerald-400",
     text: "text-emerald-400",
     bg: "bg-emerald-400/10",
-    label: "Completed",
+    label: msg("Completed"),
   },
   failed: {
     dot: "bg-red-400",
     text: "text-red-400",
     bg: "bg-red-400/10",
-    label: "Failed",
+    label: msg("Failed"),
   },
   cancelled: {
     dot: "bg-muted-foreground",
     text: "text-muted-foreground",
     bg: "bg-muted/50",
-    label: "Cancelled",
+    label: msg("Cancelled"),
   },
 }
 
 export function WorkflowStatusBadge(props: { status: AgentWorkflowStatus }) {
+  const t = useT()
   const style = () => WORKFLOW_STATUS_STYLES[props.status]
   return (
     <span
@@ -77,21 +79,21 @@ export function WorkflowStatusBadge(props: { status: AgentWorkflowStatus }) {
       )}
     >
       <span class={cn("h-1.5 w-1.5 rounded-full", style().dot)} />
-      {style().label}
+      {t(style().label)}
     </span>
   )
 }
 
-function relativeTime(dateStr: string): string {
+function relativeTime(dateStr: string, t: ReturnType<typeof useT>): string {
   const diff = Date.now() - new Date(dateStr).getTime()
   const seconds = Math.floor(diff / 1000)
-  if (seconds < 60) return "just now"
+  if (seconds < 60) return t(msg("just now"))
   const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
+  if (minutes < 60) return t(msg("{{minutes}}m ago"), { minutes })
   const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
+  if (hours < 24) return t(msg("{{hours}}h ago"), { hours })
   const days = Math.floor(hours / 24)
-  return `${days}d ago`
+  return t(msg("{{days}}d ago"), { days })
 }
 
 function truncate(s: string, max = 140): string {
@@ -105,6 +107,7 @@ function formatCost(millicents: number): string {
 }
 
 export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
+  const t = useT()
   const [acting, setActing] = createSignal(false)
   const subtaskCount = () => props.workflow.plan?.subTasks?.length ?? 0
   const isRunning = () => isWorkflowRunning(props.workflow.status)
@@ -139,7 +142,7 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
             <WorkflowStatusBadge status={props.workflow.status} />
           </div>
           <span class="text-[11px] text-muted-foreground">
-            {relativeTime(props.workflow.createdAt)}
+            {relativeTime(props.workflow.createdAt, t)}
           </span>
         </div>
         <p class="mt-2 text-[13px] leading-snug text-foreground/85">
@@ -147,19 +150,27 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
         </p>
         <div class="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <span class="rounded-md bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
-            Workflow
+            <T>Workflow</T>
           </span>
           <Show when={subtaskCount() > 0}>
             <span>
-              {subtaskCount()} sub-agent{subtaskCount() === 1 ? "" : "s"}
+              <Plural
+                n={subtaskCount()}
+                one="{n} sub-agent"
+                other="{n} sub-agents"
+              />
             </span>
           </Show>
           <span>
             <Show
               when={props.workflow.actualMillicents > 0}
-              fallback={`est. ${formatCost(props.workflow.estimatedMillicents)}`}
+              fallback={t(msg("est. {{cost}}"), {
+                cost: formatCost(props.workflow.estimatedMillicents),
+              })}
             >
-              {formatCost(props.workflow.actualMillicents)} spent
+              <T>
+                <Var>{formatCost(props.workflow.actualMillicents)}</Var> spent
+              </T>
             </Show>
           </span>
         </div>
@@ -170,7 +181,7 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
           onClick={handleCancel}
           disabled={acting()}
           class="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-lg text-amber-500 opacity-70 transition-colors hover:bg-amber-500/15 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
-          aria-label="Cancel workflow"
+          aria-label={t(msg("Cancel workflow"))}
         >
           <StopCircle class="h-4 w-4" />
         </button>

@@ -22,6 +22,7 @@ import {
   type RecipeWriteSpec,
 } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
   useAutomationsList,
   useAutomationTools,
@@ -65,6 +66,7 @@ import { WorkflowEditor } from "./WorkflowEditor"
  * WorkflowEditor page; there is no separate editor route.
  */
 const WorkflowsSurface: Component = () => {
+  const t = useT()
   const automationsQ = useAutomationsList()
   const recipesQ = useRecipesList()
   const tools = useAutomationTools()
@@ -394,28 +396,48 @@ const WorkflowsSurface: Component = () => {
   // --- facet chips ---
   const scheduleLabel = (a: Automation) =>
     a.triggerType === "once"
-      ? `Once${a.runAt ? ` at ${new Date(a.runAt).toLocaleString()}` : ""}`
+      ? a.runAt
+        ? t(msg("Once at {{time}}"), {
+            time: new Date(a.runAt).toLocaleString(),
+          })
+        : t(msg("Once"))
       : formatCron(a.cronExpr, a.timezone)
 
   const automationUsage = (a: Automation): string => {
     const parts: string[] = []
     if (a.budgetMillicents > 0)
       parts.push(
-        `${fmtCost(a.spentMillicents)} / ${fmtCost(a.budgetMillicents)} budget`
+        t(msg("{{spent}} / {{budget}} budget"), {
+          spent: fmtCost(a.spentMillicents),
+          budget: fmtCost(a.budgetMillicents),
+        })
       )
     else if (a.spentMillicents > 0)
-      parts.push(`${fmtCost(a.spentMillicents)} spent`)
-    if (a.maxRuns > 0) parts.push(`${a.runCount} / ${a.maxRuns} runs`)
-    else if (a.runCount > 0) parts.push(`${a.runCount} runs`)
+      parts.push(
+        t(msg("{{spent}} spent"), { spent: fmtCost(a.spentMillicents) })
+      )
+    if (a.maxRuns > 0)
+      parts.push(
+        t(msg("{{count}} / {{max}} runs"), {
+          count: a.runCount,
+          max: a.maxRuns,
+        })
+      )
+    else if (a.runCount > 0)
+      parts.push(t(msg("{{count}} runs"), { count: a.runCount }))
     if (a.expiresAt)
-      parts.push(`expires ${new Date(a.expiresAt).toLocaleDateString()}`)
+      parts.push(
+        t(msg("expires {{date}}"), {
+          date: new Date(a.expiresAt).toLocaleDateString(),
+        })
+      )
     return parts.join(" · ")
   }
 
   return (
     <section
       class="main-surface-shell"
-      aria-label="Workflows"
+      aria-label={t(msg("Workflows"))}
       data-main-surface="workflows"
     >
       <div class="main-surface-body">
@@ -474,18 +496,22 @@ const WorkflowsSurface: Component = () => {
                         <div class="flex items-start justify-between gap-3">
                           <div class="min-w-0">
                             <p class="text-sm text-muted-foreground">
-                              Workflows are units of work Ditto runs for you — a
-                              quick goal, a deterministic script, or a
-                              multi-step flow — one time or on a schedule. Build
-                              one here, or ask in chat: "every morning,
-                              summarize what I saved yesterday." Destructive
-                              actions wait for your approval unless
-                              pre-authorized.
+                              <T>
+                                Workflows are units of work Ditto runs for you —
+                                a quick goal, a deterministic script, or a
+                                multi-step flow — one time or on a schedule.
+                                Build one here, or ask in chat: "every morning,
+                                summarize what I saved yesterday." Destructive
+                                actions wait for your approval unless
+                                pre-authorized.
+                              </T>
                             </p>
                             <Show when={cap() > 0 && activeAutomations() > 0}>
                               <p class="mt-1 text-xs text-muted-foreground/70">
-                                {activeAutomations()} of {cap()} scheduled
-                                workflows used
+                                <T>
+                                  <Var>{activeAutomations()}</Var> of{" "}
+                                  <Var>{cap()}</Var> scheduled workflows used
+                                </T>
                               </p>
                             </Show>
                           </div>
@@ -495,7 +521,7 @@ const WorkflowsSurface: Component = () => {
                               class="shrink-0"
                               onClick={openNew}
                             >
-                              <Plus size={15} /> New
+                              <Plus size={15} /> <T>New</T>
                             </Button>
                           </Show>
                         </div>
@@ -504,7 +530,9 @@ const WorkflowsSurface: Component = () => {
                           when={!listError()}
                           fallback={
                             <div class="flex flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-                              <span>Couldn't load workflows.</span>
+                              <span>
+                                <T>Couldn't load workflows.</T>
+                              </span>
                               <Button
                                 size="sm"
                                 variant="outline"
@@ -513,7 +541,7 @@ const WorkflowsSurface: Component = () => {
                                   recipesQ.refetch()
                                 }}
                               >
-                                Retry
+                                <T>Retry</T>
                               </Button>
                             </div>
                           }
@@ -522,7 +550,7 @@ const WorkflowsSurface: Component = () => {
                             when={!listPending()}
                             fallback={
                               <p class="text-sm text-muted-foreground">
-                                Loading…
+                                <T>Loading…</T>
                               </p>
                             }
                           >
@@ -532,12 +560,15 @@ const WorkflowsSurface: Component = () => {
                                 <div class="flex flex-col items-center gap-3 rounded-md border border-dashed border-border p-8 text-center">
                                   <CalendarClock class="h-7 w-7 text-muted-foreground" />
                                   <p class="text-sm text-muted-foreground">
-                                    No workflows yet. Create one here, or ask
-                                    Ditto in chat — e.g. "Every morning at 9am,
-                                    summarize the memories I saved yesterday."
+                                    <T>
+                                      No workflows yet. Create one here, or ask
+                                      Ditto in chat — e.g. "Every morning at
+                                      9am, summarize the memories I saved
+                                      yesterday."
+                                    </T>
                                   </p>
                                   <Button onClick={openNew}>
-                                    <Plus size={15} /> New workflow
+                                    <Plus size={15} /> <T>New workflow</T>
                                   </Button>
                                 </div>
                               }
@@ -633,7 +664,7 @@ const StructureChip: Component<{ label: string }> = (props) => (
 
 const DraftChip: Component = () => (
   <span class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
-    Draft
+    <T>Draft</T>
   </span>
 )
 
@@ -646,6 +677,7 @@ const AutomationRow: Component<{
   onToggle: (id: string, enabled: boolean) => void
   onDelete: (id: string) => void
 }> = (props) => {
+  const t = useT()
   const a = () => props.automation
   return (
     <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3 transition-colors hover:border-primary/40 hover:bg-muted/30">
@@ -657,17 +689,21 @@ const AutomationRow: Component<{
         <div class="flex items-center gap-2">
           <CalendarClock size={15} class="text-muted-foreground" />
           <span class="truncate font-medium">
-            {a().name || "Untitled draft"}
+            {a().name || <T>Untitled draft</T>}
           </span>
           <Show when={a().status === "draft"}>
             <DraftChip />
           </Show>
           <StructureChip
-            label={a().executionMode === "recipe" ? "multi-step" : "simple"}
+            label={
+              a().executionMode === "recipe"
+                ? t(msg("multi-step"))
+                : t(msg("simple"))
+            }
           />
           <Show when={a().status !== "draft" && !a().enabled}>
             <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-              paused
+              <T>paused</T>
             </span>
           </Show>
           <ChevronRight size={14} class="text-muted-foreground" />
@@ -682,8 +718,13 @@ const AutomationRow: Component<{
               <p class="mt-0.5 text-xs text-muted-foreground">
                 {props.scheduleLabel(a())}
                 <Show when={a().nextRunAt && a().enabled}>
-                  {" · next "}
-                  {new Date(a().nextRunAt as string).toLocaleString()}
+                  <T>
+                    {" "}
+                    · next{" "}
+                    <Var>
+                      {new Date(a().nextRunAt as string).toLocaleString()}
+                    </Var>
+                  </T>
                 </Show>
               </p>
               <Show when={a().lastRunStatus}>
@@ -699,7 +740,9 @@ const AutomationRow: Component<{
             </>
           }
         >
-          <p class="mt-0.5 text-xs text-muted-foreground">Continue editing</p>
+          <p class="mt-0.5 text-xs text-muted-foreground">
+            <T>Continue editing</T>
+          </p>
         </Show>
       </button>
       <div class="flex shrink-0 gap-1">
@@ -707,8 +750,8 @@ const AutomationRow: Component<{
           <Button
             size="sm"
             variant="ghost"
-            title="Run now"
-            aria-label="Run now"
+            title={t(msg("Run now"))}
+            aria-label={t(msg("Run now"))}
             onClick={() => props.onRun(a().id)}
           >
             <Play size={15} />
@@ -718,8 +761,12 @@ const AutomationRow: Component<{
             <Button
               size="sm"
               variant="ghost"
-              title={a().enabled ? "Pause" : "Resume"}
-              aria-label={a().enabled ? "Pause workflow" : "Resume workflow"}
+              title={a().enabled ? t(msg("Pause")) : t(msg("Resume"))}
+              aria-label={
+                a().enabled
+                  ? t(msg("Pause workflow"))
+                  : t(msg("Resume workflow"))
+              }
               onClick={() => props.onToggle(a().id, !a().enabled)}
             >
               <Show when={a().enabled} fallback={<Play size={15} />}>
@@ -731,14 +778,19 @@ const AutomationRow: Component<{
         <Button
           size="sm"
           variant="ghost"
-          title="Delete"
+          title={t(msg("Delete"))}
           aria-label={
-            a().status === "draft" ? "Delete draft" : "Delete workflow"
+            a().status === "draft"
+              ? t(msg("Delete draft"))
+              : t(msg("Delete workflow"))
           }
           onClick={() => {
             const label =
-              a().status === "draft" ? "this draft" : `workflow "${a().name}"`
-            if (confirm(`Delete ${label}?`)) props.onDelete(a().id)
+              a().status === "draft"
+                ? t(msg("this draft"))
+                : t(msg('workflow "{{name}}"'), { name: a().name })
+            if (confirm(t(msg("Delete {{label}}?"), { label })))
+              props.onDelete(a().id)
           }}
         >
           <Trash2 size={15} class="text-destructive" />
@@ -754,6 +806,7 @@ const RecipeRow: Component<{
   onRun: (id: string) => void
   onDelete: (id: string) => void
 }> = (props) => {
+  const t = useT()
   const r = () => props.recipe
   return (
     <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3 transition-colors hover:border-primary/40 hover:bg-muted/30">
@@ -765,23 +818,26 @@ const RecipeRow: Component<{
         <div class="flex items-center gap-2">
           <CalendarClock size={15} class="text-muted-foreground" />
           <span class="truncate font-medium">
-            {r().name || "Untitled draft"}
+            {r().name || <T>Untitled draft</T>}
           </span>
           <Show when={r().status === "draft"}>
             <DraftChip />
           </Show>
-          <StructureChip label="multi-step" />
+          <StructureChip label={t(msg("multi-step"))} />
           <ChevronRight size={14} class="text-muted-foreground" />
         </div>
         <Show when={r().description}>
           <p class="text-sm text-muted-foreground">{r().description}</p>
         </Show>
         <p class="mt-0.5 text-xs text-muted-foreground">
-          {r().status === "draft"
-            ? "Continue editing"
-            : `Run on demand · ${r().steps.length} step${
-                r().steps.length === 1 ? "" : "s"
-              }`}
+          {r().status === "draft" ? (
+            <T>Continue editing</T>
+          ) : (
+            <>
+              <T>Run on demand ·</T>{" "}
+              <Plural n={r().steps.length} one="{n} step" other="{n} steps" />
+            </>
+          )}
         </p>
       </button>
       <div class="flex shrink-0 gap-1">
@@ -789,8 +845,8 @@ const RecipeRow: Component<{
           <Button
             size="sm"
             variant="ghost"
-            title="Run now"
-            aria-label="Run now"
+            title={t(msg("Run now"))}
+            aria-label={t(msg("Run now"))}
             onClick={() => props.onRun(r().id)}
           >
             <Play size={15} />
@@ -799,13 +855,16 @@ const RecipeRow: Component<{
         <Button
           size="sm"
           variant="ghost"
-          title="Delete"
+          title={t(msg("Delete"))}
           aria-label={
-            r().status === "draft" ? "Delete draft" : "Delete workflow"
+            r().status === "draft"
+              ? t(msg("Delete draft"))
+              : t(msg("Delete workflow"))
           }
           onClick={() => {
-            const label = r().name || "this draft"
-            if (confirm(`Delete ${label}?`)) props.onDelete(r().id)
+            const label = r().name || t(msg("this draft"))
+            if (confirm(t(msg("Delete {{label}}?"), { label })))
+              props.onDelete(r().id)
           }}
         >
           <Trash2 size={15} class="text-destructive" />

@@ -22,6 +22,7 @@ import {
 import { createHotkeys } from "@tanstack/solid-hotkeys"
 import { Badge } from "@/components/ui/badge"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import {
@@ -151,6 +152,7 @@ const CHIP_BASE =
   "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border [&_svg]:h-4 [&_svg]:w-4"
 
 const QuickSearch: Component<QuickSearchProps> = (props) => {
+  const t = useT()
   const isSurface = () => props.presentation === "surface"
   const unifiedSearch = useUnifiedMemorySearch()
   const { focusMainInput, message, setMessage } = useComposeContext()
@@ -178,10 +180,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
     const mainThread: QuickSearchThreadResult = {
       id: null,
-      title: "Main Agent",
+      title: t(msg("Main Agent")),
       type: "chat",
       updatedAt: "",
-      description: "All conversations",
+      description: t(msg("All conversations")),
     }
 
     // Order: Main Agent first, then the user's pinned agents, then the rest by
@@ -225,7 +227,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     return settingsNavItems().filter((item) => {
       const searchableText = [
         item.label,
+        t(item.label),
         item.pageTitle,
+        item.pageTitle ? t(item.pageTitle) : undefined,
         item.id,
         ...(item.aliases ?? []),
       ]
@@ -553,7 +557,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         class={isSurface() ? "h-full min-h-0" : "fixed inset-0"}
         style={isSurface() ? undefined : { "z-index": 130 }}
         role={isSurface() ? "search" : "dialog"}
-        aria-label={isSurface() ? "Search Ditto" : "Quick search"}
+        aria-label={
+          isSurface() ? t(msg("Search Ditto")) : t(msg("Quick search"))
+        }
         aria-modal={isSurface() ? undefined : "true"}
       >
         {/* Backdrop */}
@@ -600,7 +606,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               type="text"
               placeholder={
                 props.placeholder ??
-                "Search agents, settings, features, and memories…"
+                t(msg("Search agents, settings, features, and memories…"))
               }
               value={inputValue()}
               onInput={(e) => handleInput(e.currentTarget.value)}
@@ -611,7 +617,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               )}
               aria-label={
                 props.placeholder ??
-                "Search agents, settings, features, and memories"
+                t(msg("Search agents, settings, features, and memories"))
               }
               aria-activedescendant={
                 navigationResults()[selectedResultIndex()]?.key
@@ -624,7 +630,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               <button
                 onClick={props.onClose}
                 class="rounded-md p-1 transition-colors hover:bg-muted"
-                aria-label="Close search"
+                aria-label={t(msg("Close search"))}
               >
                 <X class="h-4 w-4 text-muted-foreground" />
               </button>
@@ -642,7 +648,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <Show when={!inputValue().trim() && !props.showAgentsWhenEmpty}>
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
                 {props.placeholder ??
-                  "Search your agents, settings, features, and memories"}
+                  t(
+                    msg("Search your agents, settings, features, and memories")
+                  )}
               </div>
             </Show>
 
@@ -654,7 +662,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               }
             >
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                No results found
+                <T>No results found</T>
               </div>
             </Show>
 
@@ -662,7 +670,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <Show when={visibleThreadResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
                 <div class={cn(SECTION_HEADER_BASE, ACCENTS.blue.header)}>
-                  Agents ({threadResults().length})
+                  <T>
+                    Agents (<Var>{threadResults().length}</Var>)
+                  </T>
                 </div>
                 <div class="space-y-0.5">
                   <For each={visibleThreadResults()}>
@@ -688,7 +698,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           return null
                         const prev = visibleThreadResults()[i() - 1]
                         if (i() !== 0 && groupOf(prev) === group) return null
-                        return group === "pinned" ? "Pinned" : "Recent"
+                        return group === "pinned"
+                          ? t(msg("Pinned"))
+                          : t(msg("Recent"))
                       }
 
                       return (
@@ -737,7 +749,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                                     : "text-foreground"
                                 )}
                               >
-                                {thread.title || "Untitled Agent"}
+                                {thread.title || t(msg("Untitled Agent"))}
                               </div>
                               <Show
                                 when={thread.updatedAt}
@@ -755,7 +767,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             <Show when={thread.pinned}>
                               <Pin
                                 class="ml-auto size-3 shrink-0 fill-current text-muted-foreground/70"
-                                aria-label="Pinned"
+                                aria-label={t(msg("Pinned"))}
                               />
                             </Show>
                             <Show when={thread.type === "external"}>
@@ -766,7 +778,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                                   thread.pinned ? "ml-1.5" : "ml-auto"
                                 )}
                               >
-                                External
+                                <T>External</T>
                               </Badge>
                             </Show>
                           </button>
@@ -782,7 +794,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <Show when={visibleSettingsResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
                 <div class={cn(SECTION_HEADER_BASE, ACCENTS.gold.header)}>
-                  Settings ({settingsResults().length})
+                  <T>
+                    Settings (<Var>{settingsResults().length}</Var>)
+                  </T>
                 </div>
                 <div class="space-y-0.5">
                   <For each={visibleSettingsResults()}>
@@ -819,10 +833,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                                   : "text-foreground"
                               )}
                             >
-                              {setting.pageTitle ?? setting.label}
+                              {t(setting.pageTitle ?? setting.label)}
                             </div>
                             <div class="text-[10px] text-muted-foreground mt-0.5">
-                              Settings
+                              <T>Settings</T>
                             </div>
                           </div>
                         </button>
@@ -837,7 +851,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <Show when={featureResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
                 <div class={cn(SECTION_HEADER_BASE, ACCENTS.purple.header)}>
-                  Features
+                  <T>Features</T>
                 </div>
                 <div class="space-y-0.5">
                   <For each={featureResults()}>
@@ -893,7 +907,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <Show when={visibleSubjectResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
                 <div class={cn(SECTION_HEADER_BASE, ACCENTS.green.header)}>
-                  Subjects ({unifiedSearch.subjects.length})
+                  <T>
+                    Subjects (<Var>{unifiedSearch.subjects.length}</Var>)
+                  </T>
                 </div>
                 <div class="space-y-0.5">
                   <For each={visibleSubjectResults()}>
@@ -938,8 +954,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                               variant="secondary"
                               class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
                             >
-                              {subject.pairCount}{" "}
-                              {subject.pairCount === 1 ? "memory" : "memories"}
+                              <Plural
+                                n={subject.pairCount!}
+                                one="{n} memory"
+                                other="{n} memories"
+                              />
                             </Badge>
                           </Show>
                         </button>
@@ -954,7 +973,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <Show when={visibleMemoryResults().length > 0}>
               <div class="px-3 pt-3 pb-3">
                 <div class={cn(SECTION_HEADER_BASE, ACCENTS.red.header)}>
-                  Memories ({unifiedSearch.memories.length})
+                  <T>
+                    Memories (<Var>{unifiedSearch.memories.length}</Var>)
+                  </T>
                 </div>
                 <div class="space-y-0.5">
                   <For each={visibleMemoryResults()}>
@@ -962,7 +983,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                       const resultKey = getMemoryResultKey(memory)
                       const selected = () => isSelectedResult(resultKey)
                       const { prompt: promptText } = getMemoryText(memory)
-                      const prompt = promptText?.substring(0, 100) || "Memory"
+                      const prompt =
+                        promptText?.substring(0, 100) || t(msg("Memory"))
                       return (
                         <button
                           id={resultKey}
@@ -1016,13 +1038,23 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                                   class="text-[9px] font-medium px-1 py-px rounded bg-cyan-100/70 dark:bg-cyan-900/30 text-cyan-700 dark:text-cyan-300"
                                   title={
                                     memory.retrievedBy === "hybrid"
-                                      ? "Both searches found this — meaning and an exact keyword match"
-                                      : "Keyword search found this — it matches your exact words"
+                                      ? t(
+                                          msg(
+                                            "Both searches found this — meaning and an exact keyword match"
+                                          )
+                                        )
+                                      : t(
+                                          msg(
+                                            "Keyword search found this — it matches your exact words"
+                                          )
+                                        )
                                   }
                                 >
-                                  {memory.retrievedBy === "hybrid"
-                                    ? "both"
-                                    : "keyword"}
+                                  {memory.retrievedBy === "hybrid" ? (
+                                    <T>both</T>
+                                  ) : (
+                                    <T>keyword</T>
+                                  )}
                                 </span>
                               </Show>
                             </div>
@@ -1040,7 +1072,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           <Show when={hasResults()}>
             <div class="px-4 py-2 border-t border-border/50 bg-muted/30">
               <span class="text-[10px] text-muted-foreground">
-                Click a result to explore
+                <T>Click a result to explore</T>
               </span>
             </div>
           </Show>

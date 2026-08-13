@@ -17,6 +17,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { msg, T, useT } from "@/i18n"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -45,6 +46,7 @@ interface ThreadSidebarContentProps {
 }
 
 export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
+  const t = useT()
   const {
     activeThreadId,
     setActiveThreadId,
@@ -126,10 +128,14 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         action: session.pinned ? "unpin" : "pin",
         entry: "sidebar",
       })
-      toast.success(session.pinned ? "Agent unpinned" : "Agent pinned")
+      toast.success(
+        session.pinned ? t(msg("Agent unpinned")) : t(msg("Agent pinned"))
+      )
     } catch {
       toast.error(
-        session.pinned ? "Failed to unpin agent" : "Failed to pin agent"
+        session.pinned
+          ? t(msg("Failed to unpin agent"))
+          : t(msg("Failed to pin agent"))
       )
     }
   }
@@ -141,17 +147,17 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
       await updateThread(session.id, { status: "archived", pinned: false })
       if (activeThreadId() === session.id) setActiveThreadId(null)
       track("threads", { action: "archive", entry: "sidebar" })
-      toast.success("Agent archived", {
+      toast.success(t(msg("Agent archived")), {
         duration: 8_000,
         action: {
-          label: "Undo",
+          label: t(msg("Undo")),
           onClick: () => {
             void handleUnarchive(session, wasPinned)
           },
         },
       })
     } catch {
-      toast.error("Failed to archive agent")
+      toast.error(t(msg("Failed to archive agent")))
     }
   }
 
@@ -162,9 +168,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         pinned: restorePinned,
       })
       track("threads", { action: "archive_undo", entry: "sidebar" })
-      toast.success("Agent restored")
+      toast.success(t(msg("Agent restored")))
     } catch {
-      toast.error("Failed to restore agent")
+      toast.error(t(msg("Failed to restore agent")))
     }
   }
 
@@ -174,7 +180,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
       <Show when={!props.compact}>
         <div class="flex items-center justify-between px-3 py-2 border-b border-border">
           <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-            Agents
+            <T>Agents</T>
           </span>
           <Show when={isGraphWritable()}>
             <Button
@@ -182,8 +188,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               size="icon"
               class="h-6 w-6"
               onClick={handleNewThread}
-              aria-label="New agent"
-              title="New agent"
+              aria-label={t(msg("New agent"))}
+              title={t(msg("New agent"))}
             >
               <Plus class="h-4 w-4" />
             </Button>
@@ -193,7 +199,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
       <Show when={props.compact && isGraphWritable()}>
         <div class="w-full shrink-0 border-b border-border py-1">
           <CompactNewAgentButton
-            title="New agent"
+            title={t(msg("New agent"))}
             onNewThread={handleNewThread}
           />
         </div>
@@ -233,7 +239,11 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         <Show when={isPending()}>
           <SidebarLoadingState
             compact={props.compact}
-            label={isLoading() ? "Loading agents" : "Preparing agents"}
+            label={
+              isLoading()
+                ? t(msg("Loading agents"))
+                : t(msg("Preparing agents"))
+            }
           />
         </Show>
 
@@ -242,9 +252,11 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           <div class="flex items-center gap-1.5 px-3 py-1 text-xs text-muted-foreground">
             <LoaderCircle class="h-3 w-3 animate-spin" />
             <span>
-              {isFetchingNextPage()
-                ? "Loading more agents..."
-                : "Refreshing agents..."}
+              {isFetchingNextPage() ? (
+                <T>Loading more agents...</T>
+              ) : (
+                <T>Refreshing agents...</T>
+              )}
             </span>
           </div>
         </Show>
@@ -253,8 +265,12 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             show. A failed background refetch keeps rendering the last list. */}
         <Show when={isError() && namedSessions().length === 0}>
           <ErrorState
-            title="Couldn't load agents"
-            message="Something went wrong fetching your agents. Check your connection and try again."
+            title={t(msg("Couldn't load agents"))}
+            message={t(
+              msg(
+                "Something went wrong fetching your agents. Check your connection and try again."
+              )
+            )}
             onRetry={() => void refetchThreads()}
           />
         </Show>
@@ -284,7 +300,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           }
         >
           <div class="px-4 py-4 text-center">
-            <p class="text-sm text-muted-foreground">No matching agents</p>
+            <p class="text-sm text-muted-foreground">
+              <T>No matching agents</T>
+            </p>
           </div>
         </Show>
 
@@ -315,7 +333,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             <Show when={!props.compact}>
               <div class="flex items-center gap-2.5">
                 <span class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  External
+                  <T>External</T>
                 </span>
                 <div class="h-px flex-1 bg-border/45" />
               </div>
@@ -517,14 +535,17 @@ function EmptyAgentsState(props: {
   writable: boolean
   onNewThread: () => void
 }) {
+  const t = useT()
   return (
     <Show when={!props.compact}>
       <div class="flex flex-col items-center gap-2 px-4 py-6 text-center">
         <Bot class="h-8 w-8 text-muted-foreground/50" />
         <div class="space-y-1">
-          <p class="text-sm text-muted-foreground">No agents yet</p>
+          <p class="text-sm text-muted-foreground">
+            <T>No agents yet</T>
+          </p>
           <p class="text-xs text-muted-foreground/70">
-            Create an agent to organize conversations by topic
+            <T>Create an agent to organize conversations by topic</T>
           </p>
         </div>
         <Show when={props.writable}>
@@ -533,10 +554,10 @@ function EmptyAgentsState(props: {
             size="sm"
             class="mt-1 text-construction-green border-construction-green/30 hover:bg-construction-green/10"
             onClick={props.onNewThread}
-            title="New Agent"
+            title={t(msg("New Agent"))}
           >
             <Plus class="h-3.5 w-3.5 mr-1.5" />
-            New Agent
+            <T>New Agent</T>
           </Button>
         </Show>
       </div>
@@ -548,6 +569,7 @@ function CompactNewAgentButton(props: {
   title: string
   onNewThread: () => void
 }) {
+  const t = useT()
   return (
     <Tooltip placement="right">
       <TooltipTrigger
@@ -557,7 +579,7 @@ function CompactNewAgentButton(props: {
           "mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
           "hover:bg-muted hover:text-foreground"
         )}
-        aria-label="New agent"
+        aria-label={t(msg("New agent"))}
         title={props.title}
       >
         <Plus class="h-[18px] w-[18px] text-primary/85" />
@@ -576,6 +598,7 @@ function MainAgentItem(props: {
   queuedCount?: number
   onSwitch: () => void
 }) {
+  const t = useT()
   const streamSubtitle = () =>
     agentStreamSubtitle(!!props.streaming, props.queuedCount ?? 0)
   const renderItem = () => (
@@ -597,7 +620,7 @@ function MainAgentItem(props: {
         if (e.key === "Enter") props.onSwitch()
       }}
       aria-current={props.selected ? "true" : undefined}
-      aria-label="Main Agent"
+      aria-label={t(msg("Main Agent"))}
     >
       <AgentIconBadge
         streaming={props.streaming}
@@ -621,7 +644,7 @@ function MainAgentItem(props: {
                 props.selected && "font-medium text-foreground"
               )}
             >
-              Main Agent
+              <T>Main Agent</T>
             </span>
             <Show when={(props.queuedCount ?? 0) > 0}>
               <span class="shrink-0 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold leading-4 text-primary">
@@ -635,7 +658,7 @@ function MainAgentItem(props: {
               streamSubtitle() ? "text-primary" : "text-muted-foreground"
             )}
           >
-            {streamSubtitle() ?? "All conversations"}
+            {streamSubtitle() ?? <T>All conversations</T>}
           </div>
         </div>
       </Show>
@@ -649,7 +672,7 @@ function MainAgentItem(props: {
           {renderItem()}
         </TooltipTrigger>
         <TooltipContent side="right" gapSize={8}>
-          Main Agent
+          <T>Main Agent</T>
         </TooltipContent>
       </Tooltip>
     </Show>

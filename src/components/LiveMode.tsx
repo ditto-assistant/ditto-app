@@ -24,13 +24,17 @@ import {
   type PendingApproval,
   useLiveMode,
 } from "@/contexts/LiveModeContext"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
-function approvalHeading(approval: PendingApproval): string {
+function approvalHeading(
+  approval: PendingApproval,
+  t: ReturnType<typeof useT>
+): string {
   if (approval.name === "file_feedback_for_team") {
-    return "Send feedback to the Ditto team?"
+    return t(msg("Send feedback to the Ditto team?"))
   }
-  return `Allow ${approval.name}?`
+  return t(msg("Allow {{name}}?"), { name: approval.name })
 }
 
 function approvalArgString(
@@ -49,40 +53,47 @@ function approvalSummary(approval: PendingApproval): string | null {
   return approvalArgString(approval, "summary")
 }
 
-function resolutionHeading(resolution: ApprovalResolution): string {
+function resolutionHeading(
+  resolution: ApprovalResolution,
+  t: ReturnType<typeof useT>
+): string {
   switch (resolution.status) {
     case "sending":
-      return "Sending feedback…"
+      return t(msg("Sending feedback…"))
     case "declining":
-      return "Declining feedback…"
+      return t(msg("Declining feedback…"))
     case "sent":
-      return "Feedback sent to the Ditto team"
+      return t(msg("Feedback sent to the Ditto team"))
     case "declined":
-      return "Feedback wasn’t sent"
+      return t(msg("Feedback wasn’t sent"))
     case "expired":
-      return "Approval expired — feedback wasn’t sent"
+      return t(msg("Approval expired — feedback wasn’t sent"))
     case "failed":
-      return "Feedback couldn’t be sent"
+      return t(msg("Feedback couldn’t be sent"))
   }
 }
 
-function resolutionDescription(resolution: ApprovalResolution): string {
+function resolutionDescription(
+  resolution: ApprovalResolution,
+  t: ReturnType<typeof useT>
+): string {
   switch (resolution.status) {
     case "sending":
     case "declining":
-      return "Waiting for the server to confirm the result."
+      return t(msg("Waiting for the server to confirm the result."))
     case "sent":
-      return "Your report was filed successfully."
+      return t(msg("Your report was filed successfully."))
     case "declined":
-      return "You declined the request."
+      return t(msg("You declined the request."))
     case "expired":
-      return "No approval was received before the request timed out."
+      return t(msg("No approval was received before the request timed out."))
     case "failed":
-      return "The server confirmed that filing the report failed."
+      return t(msg("The server confirmed that filing the report failed."))
   }
 }
 
 export default function LiveMode() {
+  const t = useT()
   const liveMode = useLiveMode()
 
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -100,17 +111,17 @@ export default function LiveMode() {
   const stateLabel = createMemo(() => {
     switch (liveMode.state()) {
       case "connecting":
-        return "Connecting..."
+        return t(msg("Connecting..."))
       case "reconnecting":
-        return "Reconnecting..."
+        return t(msg("Reconnecting..."))
       case "listening":
-        return "Listening..."
+        return t(msg("Listening..."))
       case "speaking":
-        return "Speaking..."
+        return t(msg("Speaking..."))
       case "tool_calling":
-        return "Thinking..."
+        return t(msg("Thinking..."))
       case "resume_unavailable":
-        return "Connection lost"
+        return t(msg("Connection lost"))
       default:
         return ""
     }
@@ -164,19 +175,19 @@ export default function LiveMode() {
           class="max-h-[30vh] overflow-y-auto px-4 pb-2"
         >
           <For each={liveMode.transcripts()}>
-            {(t) => (
+            {(line) => (
               <div
                 class={cn(
                   "text-sm py-1",
-                  t.role === "user"
+                  line.role === "user"
                     ? "text-muted-foreground"
                     : "text-foreground"
                 )}
               >
                 <span class="font-medium">
-                  {t.role === "user" ? "You" : "Ditto"}:
+                  {line.role === "user" ? <T>You</T> : "Ditto"}:
                 </span>{" "}
-                {t.text}
+                {line.text}
               </div>
             )}
           </For>
@@ -189,13 +200,15 @@ export default function LiveMode() {
             <div class="flex justify-center px-4 pb-2">
               <div
                 role="alertdialog"
-                aria-label={approvalHeading(approval())}
+                aria-label={approvalHeading(approval(), t)}
                 class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg"
               >
                 <div class="flex items-start gap-3">
                   <Megaphone size={18} class="mt-0.5 text-muted-foreground" />
                   <div class="min-w-0 flex-1">
-                    <h3 class="font-medium">{approvalHeading(approval())}</h3>
+                    <h3 class="font-medium">
+                      {approvalHeading(approval(), t)}
+                    </h3>
                     <Show when={approvalTitle(approval())}>
                       <p class="mt-1 text-sm font-medium">
                         {approvalTitle(approval())}
@@ -207,8 +220,10 @@ export default function LiveMode() {
                       </p>
                     </Show>
                     <p class="mt-2 text-xs text-muted-foreground">
-                      Only tapping Approve sends this. Voice commands cannot
-                      approve it.
+                      <T>
+                        Only tapping Approve sends this. Voice commands cannot
+                        approve it.
+                      </T>
                     </p>
                     <div class="mt-3 flex gap-2">
                       <Button
@@ -216,7 +231,7 @@ export default function LiveMode() {
                         class="min-h-11 flex-1"
                         onClick={() => liveMode.respondToApproval(true)}
                       >
-                        <Check size={16} /> Approve
+                        <Check size={16} /> <T>Approve</T>
                       </Button>
                       <Button
                         size="sm"
@@ -224,7 +239,7 @@ export default function LiveMode() {
                         class="min-h-11 flex-1"
                         onClick={() => liveMode.respondToApproval(false)}
                       >
-                        <X size={16} /> Decline
+                        <X size={16} /> <T>Decline</T>
                       </Button>
                     </div>
                   </div>
@@ -243,17 +258,21 @@ export default function LiveMode() {
               <div class="flex items-start gap-3">
                 <WifiOff size={18} class="mt-0.5 text-destructive" />
                 <div class="min-w-0 flex-1">
-                  <h3 class="font-medium">This call couldn’t be resumed</h3>
+                  <h3 class="font-medium">
+                    <T>This call couldn’t be resumed</T>
+                  </h3>
                   <p class="mt-1 text-sm text-muted-foreground">
-                    Your transcript is still here. Start a new call when you’re
-                    ready, or end Live Mode.
+                    <T>
+                      Your transcript is still here. Start a new call when
+                      you’re ready, or end Live Mode.
+                    </T>
                   </p>
                   <Button
                     size="sm"
                     class="mt-3 min-h-11 w-full"
                     onClick={() => void liveMode.restartLiveMode()}
                   >
-                    <RotateCcw size={16} /> Start new call
+                    <RotateCcw size={16} /> <T>Start new call</T>
                   </Button>
                 </div>
               </div>
@@ -315,10 +334,10 @@ export default function LiveMode() {
                   </Show>
                   <div class="min-w-0 flex-1">
                     <h3 class="font-medium">
-                      {resolutionHeading(resolution())}
+                      {resolutionHeading(resolution(), t)}
                     </h3>
                     <p class="mt-1 text-sm text-muted-foreground">
-                      {resolutionDescription(resolution())}
+                      {resolutionDescription(resolution(), t)}
                     </p>
                   </div>
                 </div>
@@ -337,7 +356,9 @@ export default function LiveMode() {
         >
           <div class="flex justify-center px-4 pb-2">
             <Badge variant="secondary">
-              Using {liveMode.activeToolCall()?.name}...
+              <T>
+                Using <Var>{liveMode.activeToolCall()?.name}</Var>...
+              </T>
             </Badge>
           </div>
         </Show>
@@ -356,7 +377,9 @@ export default function LiveMode() {
             onClick={liveMode.toggleMute}
             disabled={liveMode.state() === "resume_unavailable"}
             aria-label={
-              liveMode.isMuted() ? "Unmute microphone" : "Mute microphone"
+              liveMode.isMuted()
+                ? t(msg("Unmute microphone"))
+                : t(msg("Mute microphone"))
             }
             class="h-12 w-12 rounded-full ring-1 ring-border hover:ring-foreground/50 transition-all"
           >
@@ -369,7 +392,7 @@ export default function LiveMode() {
             variant="destructive"
             size="lg"
             onClick={liveMode.stopLiveMode}
-            aria-label="End live mode"
+            aria-label={t(msg("End live mode"))}
             class="rounded-full h-16 w-16 shadow-lg"
           >
             <Phone class="h-6 w-6 rotate-[135deg]" />
@@ -381,7 +404,9 @@ export default function LiveMode() {
             onClick={liveMode.toggleCamera}
             disabled={liveMode.state() === "resume_unavailable"}
             aria-label={
-              liveMode.cameraOn() ? "Turn off camera" : "Turn on camera"
+              liveMode.cameraOn()
+                ? t(msg("Turn off camera"))
+                : t(msg("Turn on camera"))
             }
             class={cn(
               "h-12 w-12 rounded-full ring-1 transition-all",

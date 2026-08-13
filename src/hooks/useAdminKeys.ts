@@ -9,6 +9,7 @@ import {
   updateAdminKey,
 } from "@/api/adminKeys"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export function adminKeyDisplayName(name?: string): string {
@@ -45,6 +46,7 @@ export function useAdminKeysList(appId: Accessor<string>) {
 }
 
 export function useCreateAdminKey() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -71,7 +73,7 @@ export function useCreateAdminKey() {
       })
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to create admin key")
+      toast.error(error.message || t(msg("Failed to create admin key")))
     },
   }))
 }
@@ -84,6 +86,7 @@ export interface UpdateAdminKeyInput {
 }
 
 export function useUpdateAdminKey() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -100,10 +103,10 @@ export function useUpdateAdminKey() {
       queryClient.invalidateQueries({
         queryKey: ["adminKeys", variables.appId],
       })
-      toast.success("Key updated")
+      toast.success(t(msg("Key updated")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to update admin key")
+      toast.error(error.message || t(msg("Failed to update admin key")))
     },
   }))
 }
@@ -115,6 +118,7 @@ export interface RevokeAdminKeyInput {
 }
 
 export function useRevokeAdminKey() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -131,12 +135,18 @@ export function useRevokeAdminKey() {
       queryClient.invalidateQueries({
         queryKey: ["adminKeys", variables.appId],
       })
-      toast.success(`${adminKeyDisplayName(variables.name)} revoked`)
+      toast.success(
+        t(msg("{{name}} revoked"), {
+          name: adminKeyDisplayName(variables.name),
+        })
+      )
     },
     onError: (error: Error, variables) => {
       toast.error(
         error.message ||
-          `Failed to revoke ${adminKeyDisplayName(variables.name)}`
+          t(msg("Failed to revoke {{name}}"), {
+            name: adminKeyDisplayName(variables.name),
+          })
       )
     },
   }))

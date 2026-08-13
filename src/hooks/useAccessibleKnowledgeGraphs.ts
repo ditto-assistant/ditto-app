@@ -8,6 +8,7 @@ import {
   deleteAccessibleKnowledgeGraph,
 } from "@/api/accessibleKnowledgeGraphs"
 import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage } from "@/types/errors"
 
@@ -106,6 +107,7 @@ export function useSelectedKgWritable() {
 // the app and other users' graphs are untouched). On success the graph drops out
 // of the accessible-graphs list, so the Memories selector stops offering it.
 export function useDeleteAccessibleKnowledgeGraph() {
+  const t = useT()
   const queryClient = useQueryClient()
   return createMutation(() => ({
     mutationFn: async (appID: string) => {
@@ -116,7 +118,7 @@ export function useDeleteAccessibleKnowledgeGraph() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["memory-count"] })
-      toast.success("Workspace deleted")
+      toast.success(t(msg("Workspace deleted")))
     },
     onError: (error) => {
       console.error("Failed to delete knowledge graph:", error)

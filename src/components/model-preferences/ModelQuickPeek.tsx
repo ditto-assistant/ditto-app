@@ -8,6 +8,7 @@ import {
   PopoverPortal,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { msg, T, useT } from "@/i18n"
 import { getPlatformInfo } from "@/lib/platform"
 import { VENDOR_COLORS } from "@/lib/vendor-utils"
 import { cn } from "@/lib/utils"
@@ -20,6 +21,7 @@ interface ModelQuickPeekProps {
 }
 
 export const ModelQuickPeek: Component<ModelQuickPeekProps> = (props) => {
+  const t = useT()
   const { isMobile } = getPlatformInfo()
 
   // On mobile, just render children without popover
@@ -59,7 +61,9 @@ export const ModelQuickPeek: Component<ModelQuickPeekProps> = (props) => {
             <Show when={imageCount() > 0}>
               <div
                 class="flex items-center gap-1 text-xs text-muted-foreground"
-                title={`Supports up to ${imageCount()} image attachments`}
+                title={t(msg("Supports up to {{count}} image attachments"), {
+                  count: imageCount(),
+                })}
               >
                 <ImageIcon class="w-3.5 h-3.5" />
                 <span class="font-mono">x{imageCount()}</span>
@@ -88,7 +92,9 @@ export const ModelQuickPeek: Component<ModelQuickPeekProps> = (props) => {
               "pt-2 border-t border-border transition-colors"
             )}
           >
-            <span>View Full Details</span>
+            <span>
+              <T>View Full Details</T>
+            </span>
             <ChevronRight class="w-4 h-4" />
           </button>
         </PopoverContent>

@@ -11,6 +11,7 @@ import {
 import "./ChatFeed.css"
 import { ChevronDown } from "@/components/v2/V2AppIcons"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
+import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
   clearChatStreamReaderSnapshot,
@@ -68,6 +69,7 @@ interface CustomScrollToBottomProps {
  * 4. Text-selection fix during touch scroll (#549)
  */
 const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
+  const t = useT()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let scrollContainerRef!: HTMLDivElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -466,7 +468,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
           }}
           aria-label={
             props.isStreaming
-              ? "Assistant is responding — jump to latest"
+              ? t(msg("Assistant is responding — jump to latest"))
               : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_LABEL
           }
           aria-describedby="scroll-to-bottom-description"
@@ -494,9 +496,14 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
           </Show>
           <ChevronDown size={18} class="shrink-0" />
           <span id="scroll-to-bottom-description" class="sr-only">
-            {props.isStreaming
-              ? "A response is still streaming below. Activates to jump to the latest message and resume following."
-              : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_DESCRIPTION}
+            {props.isStreaming ? (
+              <T>
+                A response is still streaming below. Activates to jump to the
+                latest message and resume following.
+              </T>
+            ) : (
+              A11Y_CONSTANTS.SCROLL_TO_BOTTOM_DESCRIPTION
+            )}
           </span>
         </button>
       </Show>

@@ -5,6 +5,7 @@ import { createOAuthAuthorize } from "@/api/oauth"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, T, useT } from "@/i18n"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { getErrorMessage } from "@/types/errors"
 
@@ -20,6 +21,7 @@ function isAppRedirect(redirectUri: string): boolean {
 }
 
 export default function OAuthConsent() {
+  const t = useT()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams<{
     client_id?: string
@@ -116,7 +118,7 @@ export default function OAuthConsent() {
     // a spinner: surface it as an error instead of an indefinite "Authorizing…".
     setConsentState("error")
     setErrorMessage(
-      "Authorization did not return a redirect. Please try again."
+      t(msg("Authorization did not return a redirect. Please try again."))
     )
   }
 
@@ -136,29 +138,34 @@ export default function OAuthConsent() {
               <ShieldCheck class="h-8 w-8 text-primary" />
             </div>
           </div>
-          <CardTitle class="text-2xl">Authorize Application</CardTitle>
+          <CardTitle class="text-2xl">
+            <T>Authorize Application</T>
+          </CardTitle>
           <p class="text-sm text-muted-foreground mt-2">
             <Show
               when={hasValidParams()}
-              fallback="Invalid or missing OAuth parameters."
+              fallback={<T>Invalid or missing OAuth parameters.</T>}
             >
-              Allow <strong>{clientDisplayName(clientId())}</strong> to access
-              your Ditto memories?
+              <T>Allow</T> <strong>{clientDisplayName(clientId())}</strong>{" "}
+              <T>to access your Ditto memories?</T>
             </Show>
           </p>
         </CardHeader>
         <CardContent class="space-y-4">
           <Show when={!hasValidParams()}>
             <p class="text-sm text-destructive">
-              This authorization request is missing required parameters. Please
-              try again from the application that initiated the request.
+              <T>
+                This authorization request is missing required parameters.
+                Please try again from the application that initiated the
+                request.
+              </T>
             </p>
             <Button
               variant="outline"
               class="w-full"
               onClick={() => navigate("/")}
             >
-              Return to Ditto
+              <T>Return to Ditto</T>
             </Button>
           </Show>
           <Show when={hasValidParams()}>
@@ -175,9 +182,11 @@ export default function OAuthConsent() {
                       onClick={handleAllow}
                       disabled={consentState() === "authorizing"}
                     >
-                      {consentState() === "authorizing"
-                        ? "Authorizing..."
-                        : "Allow"}
+                      {consentState() === "authorizing" ? (
+                        <T>Authorizing...</T>
+                      ) : (
+                        <T>Allow</T>
+                      )}
                     </Button>
                     <Button
                       variant="outline"
@@ -185,7 +194,7 @@ export default function OAuthConsent() {
                       onClick={handleDeny}
                       disabled={consentState() === "authorizing"}
                     >
-                      Deny
+                      <T>Deny</T>
                     </Button>
                   </div>
                 </>
@@ -193,15 +202,19 @@ export default function OAuthConsent() {
             >
               <div class="flex flex-col items-center gap-3 py-2 text-center">
                 <CheckCircle class="h-16 w-16 text-green-500" />
-                <h3 class="text-lg font-semibold">Authorization complete</h3>
+                <h3 class="text-lg font-semibold">
+                  <T>Authorization complete</T>
+                </h3>
                 <p class="text-sm text-muted-foreground">
-                  You've authorized{" "}
+                  <T>You've authorized</T>{" "}
                   <strong>{clientDisplayName(clientId())}</strong>.{" "}
                   <Show
                     when={isAppRedirect(redirectUri())}
-                    fallback="Redirecting you back…"
+                    fallback={<T>Redirecting you back…</T>}
                   >
-                    You can close this window and return to the application.
+                    <T>
+                      You can close this window and return to the application.
+                    </T>
                   </Show>
                 </p>
               </div>

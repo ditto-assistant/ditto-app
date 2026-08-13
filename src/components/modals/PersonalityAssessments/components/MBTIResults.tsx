@@ -3,6 +3,7 @@ import { For } from "solid-js"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { msg, T, useT } from "@/i18n"
 import { AssessmentAnswer } from "../types/assessmentTypes"
 import AnswerCardViewer from "./AnswerCardViewer"
 
@@ -24,16 +25,17 @@ interface MBTIResultsProps {
 }
 
 const MBTIResults = (props: MBTIResultsProps) => {
+  const t = useT()
   const getDimensionName = (dimId: string) => {
     switch (dimId) {
       case "ei":
-        return "Extraversion (E) vs. Introversion (I)"
+        return t(msg("Extraversion (E) vs. Introversion (I)"))
       case "sn":
-        return "Sensing (S) vs. Intuition (N)"
+        return t(msg("Sensing (S) vs. Intuition (N)"))
       case "tf":
-        return "Thinking (T) vs. Feeling (F)"
+        return t(msg("Thinking (T) vs. Feeling (F)"))
       case "jp":
-        return "Judging (J) vs. Perceiving (P)"
+        return t(msg("Judging (J) vs. Perceiving (P)"))
       default:
         return dimId.toUpperCase()
     }
@@ -86,11 +88,13 @@ const MBTIResults = (props: MBTIResultsProps) => {
           class="flex items-center gap-2"
         >
           <ArrowLeft class="h-4 w-4" />
-          Back
+          <T>Back</T>
         </Button>
         <div class="flex items-center gap-2">
           <User class="h-5 w-5 text-[var(--construction-purple-text)]" />
-          <h2 class="text-xl font-semibold">MBTI Personality Results</h2>
+          <h2 class="text-xl font-semibold">
+            <T>MBTI Personality Results</T>
+          </h2>
         </div>
       </div>
 
@@ -98,7 +102,9 @@ const MBTIResults = (props: MBTIResultsProps) => {
         {/* Personality Type */}
         <Card>
           <CardHeader>
-            <CardTitle class="text-lg">Your Personality Type</CardTitle>
+            <CardTitle class="text-lg">
+              <T>Your Personality Type</T>
+            </CardTitle>
           </CardHeader>
           <CardContent class="text-center space-y-4">
             <div class="flex justify-center">
@@ -118,7 +124,9 @@ const MBTIResults = (props: MBTIResultsProps) => {
         {/* Dimension Details */}
         <Card>
           <CardHeader>
-            <CardTitle class="text-lg">Personality Dimensions</CardTitle>
+            <CardTitle class="text-lg">
+              <T>Personality Dimensions</T>
+            </CardTitle>
           </CardHeader>
           <CardContent class="space-y-6">
             <For each={Object.entries(props.results.dimension_details)}>

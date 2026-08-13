@@ -8,6 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { T } from "@/i18n"
 import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 
 const NativeBillingLink: Component = () => (
@@ -15,10 +16,12 @@ const NativeBillingLink: Component = () => (
     <CardHeader class="pb-3">
       <CardTitle class="flex items-center gap-2 text-base">
         <Globe class="h-4 w-4 text-muted-foreground" />
-        Billing Through Ditto
+        <T>Billing Through Ditto</T>
       </CardTitle>
       <CardDescription>
-        Go to heyditto.ai in your browser to manage your Ditto subscription.
+        <T>
+          Go to heyditto.ai in your browser to manage your Ditto subscription.
+        </T>
       </CardDescription>
     </CardHeader>
     <CardContent>
@@ -30,7 +33,7 @@ const NativeBillingLink: Component = () => (
         class="w-full"
       >
         <ExternalLink class="h-4 w-4" />
-        Open heyditto.ai
+        <T>Open heyditto.ai</T>
       </Button>
     </CardContent>
   </Card>

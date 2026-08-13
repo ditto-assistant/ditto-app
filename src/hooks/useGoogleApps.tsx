@@ -9,6 +9,7 @@ import {
   updateGoogleSettings,
 } from "@/api/apps"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 /**
@@ -39,6 +40,7 @@ export function useGoogleStatus() {
 export function useUpdateGoogleSettings() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
 
   return createMutation(() => ({
     mutationFn: async (settings: GoogleSettingsUpdate) => {
@@ -51,7 +53,7 @@ export function useUpdateGoogleSettings() {
       queryClient.setQueryData(["google-status", uid], status)
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to update settings")
+      toast.error(error.message || t(msg("Failed to update settings")))
     },
   }))
 }
@@ -62,6 +64,7 @@ export function useUpdateGoogleSettings() {
 export function useDisconnectGoogleAccount() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
 
   return createMutation(() => ({
     mutationFn: (accountId: string) => {
@@ -74,10 +77,10 @@ export function useDisconnectGoogleAccount() {
       if (uid) {
         queryClient.invalidateQueries({ queryKey: ["google-status", uid] })
       }
-      toast.success("Google account disconnected")
+      toast.success(t(msg("Google account disconnected")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to disconnect account")
+      toast.error(error.message || t(msg("Failed to disconnect account")))
     },
   }))
 }
@@ -88,6 +91,7 @@ export function useDisconnectGoogleAccount() {
 export function useUpdateGoogleAccount() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
 
   return createMutation(() => ({
     mutationFn: ({
@@ -106,10 +110,10 @@ export function useUpdateGoogleAccount() {
       if (uid) {
         queryClient.invalidateQueries({ queryKey: ["google-status", uid] })
       }
-      toast.success("Google account updated")
+      toast.success(t(msg("Google account updated")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to update Google account")
+      toast.error(error.message || t(msg("Failed to update Google account")))
     },
   }))
 }

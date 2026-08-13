@@ -3,6 +3,7 @@ import type { MicVAD } from "@ricky0123/vad-web"
 import ortWasmModuleUrl from "onnxruntime-web/ort-wasm-simd-threaded.mjs?url"
 import ortWasmBinaryUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url"
 import { toast } from "sonner-solid"
+import { msg, useT } from "@/i18n"
 import { LiveModeVadGate, type LiveModeVadGateEvent } from "./liveModeVadGate"
 
 type LiveModeCaptureMode = "client_vad" | "continuous"
@@ -78,6 +79,7 @@ function liveModeAudioConstraints(): MediaStreamConstraints {
 }
 
 export function useLiveModeAudio(): LiveModeAudio {
+  const t = useT()
   const [amplitude, setAmplitude] = createSignal(0)
   const [isMuted, setIsMuted] = createSignal(false)
 
@@ -255,8 +257,8 @@ export function useLiveModeAudio(): LiveModeAudio {
       return "client_vad"
     } catch (error) {
       console.warn("[LiveMode] Client VAD unavailable; falling back", error)
-      toast.info("Voice activity detection unavailable", {
-        description: "Using continuous audio capture for this session.",
+      toast.info(t(msg("Voice activity detection unavailable")), {
+        description: t(msg("Using continuous audio capture for this session.")),
       })
       stopVadCapture()
       await startContinuousCapture(handlers)

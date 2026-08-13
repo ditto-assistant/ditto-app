@@ -8,6 +8,7 @@ import {
   Show,
 } from "solid-js"
 import type { AgentJobEvent } from "@/api/agentJobs"
+import { msg, T, useT, Var } from "@/i18n"
 
 interface AgentEventLogProps {
   events: AgentJobEvent[]
@@ -41,43 +42,43 @@ const STEP_STYLES: Record<
     color: "text-amber-400",
     bg: "bg-amber-400/10",
     border: "border-amber-400/20",
-    label: "Tool",
+    label: msg("Tool"),
   },
   code: {
     color: "text-cyan-400",
     bg: "bg-cyan-400/10",
     border: "border-cyan-400/20",
-    label: "Code",
+    label: msg("Code"),
   },
   output: {
     color: "text-green-400",
     bg: "bg-green-400/10",
     border: "border-green-400/20",
-    label: "Output",
+    label: msg("Output"),
   },
   status: {
     color: "text-yellow-400",
     bg: "bg-yellow-400/10",
     border: "border-yellow-400/20",
-    label: "Status",
+    label: msg("Status"),
   },
   thinking: {
     color: "text-violet-400",
     bg: "bg-violet-400/10",
     border: "border-violet-400/20",
-    label: "Thinking",
+    label: msg("Thinking"),
   },
   iteration: {
     color: "text-blue-400",
     bg: "bg-blue-400/10",
     border: "border-blue-400/20",
-    label: "Step",
+    label: msg("Step"),
   },
   user: {
     color: "text-primary",
     bg: "bg-primary/10",
     border: "border-primary/25",
-    label: "You",
+    label: msg("You"),
   },
 }
 
@@ -93,20 +94,24 @@ const NOISE_PATTERNS = [
 // reconcile.go); keep them in sync. Anything unmapped falls back to a plain
 // "from → to" summary so new reasons still render legibly.
 const STATUS_CHANGE_REASONS: Record<string, string> = {
-  relaunch_no_heartbeat:
-    "Runner didn't report progress in time — automatically relaunching the job.",
-  reaped_no_heartbeat: "Runner stopped responding and was marked failed.",
-  reaped_timeout: "Reached its time limit and was stopped.",
-  reaped_pending: "Job was never dispatched to a runner.",
-  cloud_run_completed: "Confirmed completed via Cloud Run.",
-  cloud_run_failed: "Cloud Run reported the run failed.",
-  cloud_run_cancelled: "Cloud Run reported the run was cancelled.",
+  relaunch_no_heartbeat: msg(
+    "Runner didn't report progress in time — automatically relaunching the job."
+  ),
+  reaped_no_heartbeat: msg("Runner stopped responding and was marked failed."),
+  reaped_timeout: msg("Reached its time limit and was stopped."),
+  reaped_pending: msg("Job was never dispatched to a runner."),
+  cloud_run_completed: msg("Confirmed completed via Cloud Run."),
+  cloud_run_failed: msg("Cloud Run reported the run failed."),
+  cloud_run_cancelled: msg("Cloud Run reported the run was cancelled."),
 }
 
 // statusChangeDisplay turns a status_change payload into a label + message.
 // Handles both reconciler events ({from,to,reason,source}) and runner lifecycle
 // events ({status,message}).
-function statusChangeDisplay(p: Record<string, unknown>): {
+function statusChangeDisplay(
+  p: Record<string, unknown>,
+  t: ReturnType<typeof useT>
+): {
   label: string
   text: string
 } {
@@ -118,15 +123,19 @@ function statusChangeDisplay(p: Record<string, unknown>): {
   const status = typeof p.status === "string" ? p.status : ""
 
   const isSystem = source === "reconciler"
-  const label = isSystem ? "System" : "Status"
+  const label = isSystem ? t(msg("System")) : t(msg("Status"))
 
   if (reason && STATUS_CHANGE_REASONS[reason]) {
-    return { label, text: STATUS_CHANGE_REASONS[reason] }
+    return { label, text: t(STATUS_CHANGE_REASONS[reason]) }
   }
-  if (from && to) return { label, text: `Status changed: ${from} → ${to}` }
+  if (from && to)
+    return {
+      label,
+      text: t(msg("Status changed: {{from}} → {{to}}"), { from, to }),
+    }
   if (message) return { label, text: message }
-  if (status) return { label, text: `Status: ${status}` }
-  return { label, text: "Status updated" }
+  if (status) return { label, text: t(msg("Status: {{status}}"), { status }) }
+  return { label, text: t(msg("Status updated")) }
 }
 
 function isStatusChange(event: AgentJobEvent): boolean {
@@ -200,9 +209,12 @@ function classifyEvent(event: AgentJobEvent): StepKind {
   return "thinking"
 }
 
-function getEventContent(event: AgentJobEvent): string {
+function getEventContent(
+  event: AgentJobEvent,
+  t: ReturnType<typeof useT>
+): string {
   const p = event.payload as Record<string, unknown>
-  if (isStatusChange(event)) return statusChangeDisplay(p).text
+  if (isStatusChange(event)) return statusChangeDisplay(p, t).text
   if (p.content && typeof p.content === "string") return p.content
   if (p.message && typeof p.message === "string") return p.message
   if (p.action && typeof p.action === "string") return p.action
@@ -214,16 +226,19 @@ function getEventContent(event: AgentJobEvent): string {
   return JSON.stringify(p)
 }
 
-function getEventLabel(event: AgentJobEvent): string {
+function getEventLabel(
+  event: AgentJobEvent,
+  t: ReturnType<typeof useT>
+): string {
   const p = event.payload as Record<string, unknown>
-  if (isStatusChange(event)) return statusChangeDisplay(p).label
-  if (event.eventType === "docx_completed") return "Document ready"
-  if (event.eventType === "docx_failed") return "Document failed"
-  if (event.eventType === "docx_progress") return "DOCX Studio"
+  if (isStatusChange(event)) return statusChangeDisplay(p, t).label
+  if (event.eventType === "docx_completed") return t(msg("Document ready"))
+  if (event.eventType === "docx_failed") return t(msg("Document failed"))
+  if (event.eventType === "docx_progress") return t(msg("DOCX Studio"))
   if (p.label && typeof p.label === "string" && p.label.length > 0)
     return p.label
   const kind = classifyEvent(event)
-  return STEP_STYLES[kind].label
+  return t(STEP_STYLES[kind].label)
 }
 
 function formatTime(iso: string): string {
@@ -354,10 +369,11 @@ function EventCard(props: {
   index: number
   total: number
 }) {
+  const t = useT()
   const kind = () => classifyEvent(props.event)
   const style = () => STEP_STYLES[kind()]
-  const content = () => getEventContent(props.event)
-  const label = () => getEventLabel(props.event)
+  const content = () => getEventContent(props.event, t)
+  const label = () => getEventLabel(props.event, t)
   const isLast = () => props.index === props.total - 1
   const isLong = () => content().length > COLLAPSE_THRESHOLD
   const [expanded, setExpanded] = createSignal(false)
@@ -418,9 +434,14 @@ function EventCard(props: {
                   d="M19 9l-7 7-7-7"
                 />
               </svg>
-              {expanded()
-                ? "Collapse"
-                : `Show all (${content().length.toLocaleString()} chars)`}
+              {expanded() ? (
+                <T>Collapse</T>
+              ) : (
+                <T>
+                  Show all (<Var>{content().length.toLocaleString()}</Var>{" "}
+                  chars)
+                </T>
+              )}
             </button>
           </Show>
         </div>
@@ -449,16 +470,18 @@ type StartupStepId =
   | "ready"
 
 const STARTUP_STEPS: { id: StartupStepId; label: string; hint?: string }[] = [
-  { id: "queued", label: "Queued" },
+  { id: "queued", label: msg("Queued") },
   {
     id: "provisioning",
-    label: "Provisioning compute",
-    hint: "First start spins up a fresh container — this is the longest step.",
+    label: msg("Provisioning compute"),
+    hint: msg(
+      "First start spins up a fresh container — this is the longest step."
+    ),
   },
-  { id: "container", label: "Starting container" },
-  { id: "workspace", label: "Preparing workspace" },
-  { id: "runtime", label: "Initializing AI runtime" },
-  { id: "ready", label: "Agent ready" },
+  { id: "container", label: msg("Starting container") },
+  { id: "workspace", label: msg("Preparing workspace") },
+  { id: "runtime", label: msg("Initializing AI runtime") },
+  { id: "ready", label: msg("Agent ready") },
 ]
 
 // Runner `startup_phase` payload.phase → step id. Kept in sync with the
@@ -493,6 +516,7 @@ interface StartupProgressProps {
 }
 
 function StartupProgress(props: StartupProgressProps) {
+  const t = useT()
   const createdTime = new Date(props.createdAt).getTime()
   if (isNaN(createdTime)) {
     console.error("Invalid createdAt date:", props.createdAt)
@@ -539,7 +563,7 @@ function StartupProgress(props: StartupProgressProps) {
   })
 
   const headline = createMemo(
-    () => STARTUP_STEPS[reached()]?.label ?? "Loading"
+    () => STARTUP_STEPS[reached()]?.label ?? msg("Loading")
   )
   const hint = createMemo(() => STARTUP_STEPS[reached()]?.hint)
 
@@ -555,14 +579,16 @@ function StartupProgress(props: StartupProgressProps) {
       <div class="relative z-10 flex flex-col gap-5 px-5 py-7">
         <div class="flex flex-col items-center gap-1.5 text-center">
           <span class="text-[13px] font-medium text-foreground/90">
-            {headline()}…
+            {t(headline())}…
           </span>
           <span class="text-[10px] tabular-nums text-muted-foreground/60">
-            {Math.floor(elapsed())}s elapsed
+            <T>
+              <Var>{Math.floor(elapsed())}</Var>s elapsed
+            </T>
           </span>
           <Show when={hint()}>
             <span class="mt-0.5 max-w-[18rem] text-[10px] leading-relaxed text-muted-foreground/50">
-              {hint()}
+              {t(hint() ?? "")}
             </span>
           </Show>
         </div>
@@ -615,7 +641,7 @@ function StartupProgress(props: StartupProgressProps) {
                           : "text-muted-foreground/70"
                     }`}
                   >
-                    {step.label}
+                    {t(step.label)}
                   </span>
                 </li>
               )
@@ -755,18 +781,22 @@ export function AgentEventLog(props: AgentEventLogProps) {
           class={`h-2 w-2 rounded-full ${props.isRunning ? "bg-green-500 animate-pulse" : "bg-muted-foreground/40"}`}
         />
         <span class="text-[12px] font-medium text-muted-foreground">
-          {props.executionKind === "docx"
-            ? "Document Activity"
-            : "Agent Activity"}
+          {props.executionKind === "docx" ? (
+            <T>Document Activity</T>
+          ) : (
+            <T>Agent Activity</T>
+          )}
         </span>
         <Show when={props.isRunning}>
           <span class="ml-auto text-[10px] text-green-400/70 font-medium animate-pulse">
-            LIVE
+            <T>LIVE</T>
           </span>
         </Show>
         <Show when={!props.isRunning && filteredEvents().length > 0}>
           <span class="ml-auto text-[10px] text-muted-foreground/50">
-            {filteredEvents().length} events
+            <T>
+              <Var>{filteredEvents().length}</Var> events
+            </T>
           </span>
         </Show>
         <svg
@@ -796,14 +826,20 @@ export function AgentEventLog(props: AgentEventLogProps) {
               <div class="flex flex-col items-center justify-center py-8 text-muted-foreground gap-2">
                 <Show
                   when={props.isRunning}
-                  fallback={<span class="text-sm">No events yet</span>}
+                  fallback={
+                    <span class="text-sm">
+                      <T>No events yet</T>
+                    </span>
+                  }
                 >
                   <Show
                     when={props.jobCreatedAt}
                     fallback={
                       <div class="flex items-center gap-2">
                         <div class="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
-                        <span class="text-sm">Waiting for agent output...</span>
+                        <span class="text-sm">
+                          <T>Waiting for agent output...</T>
+                        </span>
                       </div>
                     }
                   >
@@ -822,7 +858,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
                         <div class="flex items-center gap-2">
                           <div class="h-1.5 w-1.5 animate-pulse rounded-full bg-green-500" />
                           <span class="text-sm">
-                            Preparing the document pipeline…
+                            <T>Preparing the document pipeline…</T>
                           </span>
                         </div>
                       </Show>

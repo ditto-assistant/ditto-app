@@ -28,6 +28,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import {
@@ -114,6 +115,7 @@ export const WorkflowEditor: Component<{
   onDone: () => void
   onSaved?: () => void
 }> = (props) => {
+  const t = useT()
   const seeded = (): WFStep[] => {
     if (props.seedSteps && props.seedSteps.length)
       return props.seedSteps.map((s) => ({
@@ -197,13 +199,13 @@ export const WorkflowEditor: Component<{
     try {
       const res = await synthesizeRecipe(uid, desc)
       if (res.err || !res.ok) {
-        setGenError("Couldn't draft a workflow — try rephrasing.")
+        setGenError(t(msg("Couldn't draft a workflow — try rephrasing.")))
         return
       }
       const d = res.ok
       if (!d.steps.length) {
         setGenError(
-          "The draft came back empty — try describing it differently."
+          t(msg("The draft came back empty — try describing it differently."))
         )
         return
       }
@@ -263,7 +265,7 @@ export const WorkflowEditor: Component<{
         }))
       )
     } catch {
-      setGenError("Couldn't draft a workflow — try again.")
+      setGenError(t(msg("Couldn't draft a workflow — try again.")))
     } finally {
       setGenerating(false)
     }
@@ -334,11 +336,11 @@ export const WorkflowEditor: Component<{
   })
 
   const validationError = (): string | null => {
-    if (!f.name.trim()) return "Give your workflow a name."
-    if (f.runMode === "once" && !f.runAt) return "Pick a time to run."
+    if (!f.name.trim()) return t(msg("Give your workflow a name."))
+    if (f.runMode === "once" && !f.runAt) return t(msg("Pick a time to run."))
     if (advanced()) return advHandle()?.validationError() ?? null
     if (!f.steps.every(stepFilled))
-      return "Every step needs a goal or some code."
+      return t(msg("Every step needs a goal or some code."))
     return null
   }
 
@@ -406,22 +408,24 @@ export const WorkflowEditor: Component<{
   }
 
   const runSummary = createMemo(() => {
-    if (f.runMode === "manual") return "Runs only when you start it."
-    if (f.runMode === "once") return "Runs once at the time you pick."
-    return "Runs on a repeating schedule."
+    if (f.runMode === "manual") return t(msg("Runs only when you start it."))
+    if (f.runMode === "once") return t(msg("Runs once at the time you pick."))
+    return t(msg("Runs on a repeating schedule."))
   })
 
   // The "When it runs" controls, shared by the simple and advanced views.
   const scheduleFieldset = () => (
     <fieldset class="flex flex-col gap-2">
-      <legend class="text-sm font-medium">When it runs</legend>
+      <legend class="text-sm font-medium">
+        <T>When it runs</T>
+      </legend>
       <div class="flex flex-wrap gap-3 text-sm">
         <For
           each={
             [
-              ["manual", "Only when I start it"],
-              ["once", "Once, at a time"],
-              ["cron", "On a schedule"],
+              ["manual", msg("Only when I start it")],
+              ["once", msg("Once, at a time")],
+              ["cron", msg("On a schedule")],
             ] as [RunMode, string][]
           }
         >
@@ -433,7 +437,7 @@ export const WorkflowEditor: Component<{
                 checked={f.runMode === mode}
                 onChange={() => set("runMode", mode)}
               />
-              {label}
+              {t(label)}
             </label>
           )}
         </For>
@@ -460,17 +464,19 @@ export const WorkflowEditor: Component<{
         class="flex items-center gap-1.5 self-start text-sm text-muted-foreground hover:text-foreground"
         onClick={props.onDone}
       >
-        <ArrowLeft size={14} /> Cancel
+        <ArrowLeft size={14} /> <T>Cancel</T>
       </button>
 
       <div class="flex items-start justify-between gap-3">
         <div>
           <h3 class="text-lg font-semibold">
-            {isEdit() ? "Edit workflow" : "New workflow"}
+            {isEdit() ? <T>Edit workflow</T> : <T>New workflow</T>}
           </h3>
           <p class="mt-0.5 text-sm text-muted-foreground">
-            One or more steps Ditto runs for you. Each step is an AI goal or a
-            bit of code; results flow from one step to the next.
+            <T>
+              One or more steps Ditto runs for you. Each step is an AI goal or a
+              bit of code; results flow from one step to the next.
+            </T>
           </p>
         </div>
         <Show when={isEdit() && props.onViewRuns}>
@@ -479,7 +485,7 @@ export const WorkflowEditor: Component<{
             class="shrink-0 text-sm text-primary hover:underline"
             onClick={() => props.onViewRuns?.()}
           >
-            View runs
+            <T>View runs</T>
           </button>
         </Show>
       </div>
@@ -487,8 +493,10 @@ export const WorkflowEditor: Component<{
       {/* Draft autosave notice + failure warning (create only). */}
       <Show when={!isEdit()}>
         <p class="text-xs text-muted-foreground">
-          Your progress autosaves as a draft. Leave anytime and pick it back up
-          from the list.
+          <T>
+            Your progress autosaves as a draft. Leave anytime and pick it back
+            up from the list.
+          </T>
         </p>
       </Show>
       <Show when={!isEdit() && draft.lastError()}>
@@ -496,8 +504,10 @@ export const WorkflowEditor: Component<{
           role="alert"
           class="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
-          Couldn't save your draft. Your recent changes aren't stored yet. Check
-          your connection; they'll save on the next successful change.
+          <T>
+            Couldn't save your draft. Your recent changes aren't stored yet.
+            Check your connection; they'll save on the next successful change.
+          </T>
         </div>
       </Show>
 
@@ -508,9 +518,11 @@ export const WorkflowEditor: Component<{
       <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
         <div class="flex items-center gap-1.5 text-sm font-medium">
           <Sparkles size={14} class="text-primary" />
-          {isEdit()
-            ? "Describe changes, and Ditto redrafts the steps"
-            : "Describe it, and Ditto drafts the steps"}
+          {isEdit() ? (
+            <T>Describe changes, and Ditto redrafts the steps</T>
+          ) : (
+            <T>Describe it, and Ditto drafts the steps</T>
+          )}
         </div>
         <div class="mt-2 flex flex-col gap-2 sm:flex-row">
           <Textarea
@@ -519,8 +531,16 @@ export const WorkflowEditor: Component<{
             rows={2}
             placeholder={
               isEdit()
-                ? "e.g. also post the summary to Slack, and keep revising the draft until it's approved"
-                : "e.g. Every Monday, gather my open PRs and email me a summary"
+                ? t(
+                    msg(
+                      "e.g. also post the summary to Slack, and keep revising the draft until it's approved"
+                    )
+                  )
+                : t(
+                    msg(
+                      "e.g. Every Monday, gather my open PRs and email me a summary"
+                    )
+                  )
             }
             class="flex-1"
           />
@@ -534,11 +554,12 @@ export const WorkflowEditor: Component<{
               when={generating()}
               fallback={
                 <>
-                  <Sparkles size={14} /> {isEdit() ? "Redraft" : "Generate"}
+                  <Sparkles size={14} />{" "}
+                  {isEdit() ? <T>Redraft</T> : <T>Generate</T>}
                 </>
               }
             >
-              <Loader2 size={14} class="animate-spin" /> Drafting…
+              <Loader2 size={14} class="animate-spin" /> <T>Drafting…</T>
             </Show>
           </Button>
         </div>
@@ -548,24 +569,30 @@ export const WorkflowEditor: Component<{
       </div>
 
       <label class="flex flex-col gap-1.5">
-        <span class="text-sm font-medium">Name</span>
+        <span class="text-sm font-medium">
+          <T>Name</T>
+        </span>
         <Input
           value={f.name}
           onInput={(e) => set("name", e.currentTarget.value)}
-          placeholder="e.g. Weekly research digest"
+          placeholder={t(msg("e.g. Weekly research digest"))}
         />
       </label>
 
       {/* Simple step list. Stays mounted (hidden) under the graph editor so
           switching back never loses the linear steps. */}
       <div class="flex flex-col gap-3" classList={{ hidden: advanced() }}>
-        <span class="text-sm font-medium">Steps</span>
+        <span class="text-sm font-medium">
+          <T>Steps</T>
+        </span>
         <For each={f.steps}>
           {(step, i) => (
             <div class="rounded-lg border border-border p-3">
               <div class="mb-2 flex items-center justify-between gap-2">
                 <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Step {i() + 1}
+                  <T>
+                    Step <Var>{i() + 1}</Var>
+                  </T>
                 </span>
                 <div class="flex items-center gap-2">
                   {/* AI goal vs code — a two-way toggle, the only choice a step
@@ -582,7 +609,7 @@ export const WorkflowEditor: Component<{
                       }}
                       onClick={() => setStep(step.id, { type: "agentic" })}
                     >
-                      <Sparkles size={12} /> AI goal
+                      <Sparkles size={12} /> <T>AI goal</T>
                     </button>
                     <button
                       type="button"
@@ -595,14 +622,14 @@ export const WorkflowEditor: Component<{
                       }}
                       onClick={() => setStep(step.id, { type: "script" })}
                     >
-                      <Code2 size={12} /> Code
+                      <Code2 size={12} /> <T>Code</T>
                     </button>
                   </div>
                   <Show when={f.steps.length > 1}>
                     <button
                       type="button"
                       class="text-muted-foreground hover:text-destructive"
-                      aria-label={`Remove step ${i() + 1}`}
+                      aria-label={t(msg("Remove step {{n}}"), { n: i() + 1 })}
                       onClick={() => removeStep(step.id)}
                     >
                       <Trash2 size={15} />
@@ -620,9 +647,11 @@ export const WorkflowEditor: Component<{
                     }
                     rows={4}
                     class="font-mono text-xs"
-                    placeholder={
-                      'Code that calls tools, e.g.\nconst r = tools.search_web({ queries: ["..."] })\nreturn r'
-                    }
+                    placeholder={t(
+                      msg(
+                        'Code that calls tools, e.g.\nconst r = tools.search_web({ queries: ["..."] })\nreturn r'
+                      )
+                    )}
                   />
                 }
               >
@@ -632,7 +661,11 @@ export const WorkflowEditor: Component<{
                     setStep(step.id, { goal: e.currentTarget.value })
                   }
                   rows={2}
-                  placeholder="What should this step do? e.g. Search my memories from the past week and summarize the themes."
+                  placeholder={t(
+                    msg(
+                      "What should this step do? e.g. Search my memories from the past week and summarize the themes."
+                    )
+                  )}
                 />
               </Show>
             </div>
@@ -644,7 +677,7 @@ export const WorkflowEditor: Component<{
             class="flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
             onClick={addStep}
           >
-            <Plus size={15} /> Add step
+            <Plus size={15} /> <T>Add step</T>
           </button>
           {/* Branches/loops/parallel — the same page, inline, no navigation. */}
           <button
@@ -652,7 +685,8 @@ export const WorkflowEditor: Component<{
             class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground hover:underline"
             onClick={() => goAdvanced()}
           >
-            <Network size={13} /> Need branches or loops? Open the graph editor
+            <Network size={13} />{" "}
+            <T>Need branches or loops? Open the graph editor</T>
           </button>
         </div>
       </div>
@@ -667,10 +701,10 @@ export const WorkflowEditor: Component<{
               class="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
               onClick={() => setAdvanced(false)}
             >
-              <ArrowLeft size={14} /> Back to simple steps
+              <ArrowLeft size={14} /> <T>Back to simple steps</T>
             </button>
             <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Network size={13} /> Graph editor
+              <Network size={13} /> <T>Graph editor</T>
             </span>
           </div>
           <div class="rounded-lg border border-border bg-muted/10 p-3">
@@ -692,14 +726,16 @@ export const WorkflowEditor: Component<{
 
       <div class="flex items-center gap-2">
         <Button type="submit" disabled={saving() || !!validationError()}>
-          {saving()
-            ? "Saving…"
-            : isEdit()
-              ? "Save workflow"
-              : "Create workflow"}
+          {saving() ? (
+            <T>Saving…</T>
+          ) : isEdit() ? (
+            <T>Save workflow</T>
+          ) : (
+            <T>Create workflow</T>
+          )}
         </Button>
         <Button type="button" variant="outline" onClick={props.onDone}>
-          Cancel
+          <T>Cancel</T>
         </Button>
       </div>
     </form>

@@ -19,6 +19,7 @@ import {
   usageLabel,
 } from "@/api/entitlements"
 import { useCreateDedicatedGraph, useGraphs } from "@/hooks/useAppStore"
+import { msg, T, useT, Var } from "@/i18n"
 import GraphManagementCard from "./GraphManagementCard"
 import IncomingGraphTransfers from "./IncomingGraphTransfers"
 
@@ -29,6 +30,7 @@ import IncomingGraphTransfers from "./IncomingGraphTransfers"
 // The per-graph management card is shared with the Companies tab
 // (GraphManagementCard).
 const DedicatedGraphsSection: Component = () => {
+  const t = useT()
   const graphsQuery = useGraphs()
   const createGraph = useCreateDedicatedGraph()
 
@@ -94,12 +96,14 @@ const DedicatedGraphsSection: Component = () => {
     <section class="space-y-3">
       <div class="space-y-1">
         <h3 class="flex items-center gap-2 text-sm font-semibold">
-          <Database class="h-4 w-4" /> Your groups
+          <Database class="h-4 w-4" /> <T>Your groups</T>
         </h3>
         <p class="text-xs text-muted-foreground">
-          Private knowledge spaces for a team, project, or agent. Each group
-          controls its own people and group access, and can contain nested
-          groups with separate keys.
+          <T>
+            Private knowledge spaces for a team, project, or agent. Each group
+            controls its own people and group access, and can contain nested
+            groups with separate keys.
+          </T>
         </p>
       </div>
 
@@ -108,7 +112,7 @@ const DedicatedGraphsSection: Component = () => {
 
       <form class="flex gap-2" onSubmit={onCreate}>
         <Input
-          placeholder="Ditto name (e.g. engineering)"
+          placeholder={t(msg("Ditto name (e.g. engineering)"))}
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           disabled={createGraph.isPending || graphsAtLimit()}
@@ -118,19 +122,21 @@ const DedicatedGraphsSection: Component = () => {
           disabled={createGraph.isPending || !name().trim() || graphsAtLimit()}
           title={
             graphsAtLimit()
-              ? "You've reached your workspace limit for this plan"
+              ? t(msg("You've reached your workspace limit for this plan"))
               : undefined
           }
         >
           <Plus class="h-4 w-4" />
-          Create
+          <T>Create</T>
         </Button>
       </form>
       <Show when={graphUsageLabel()}>
         <p class="text-xs text-muted-foreground">
-          {graphUsageLabel()} groups used
+          <T>
+            <Var>{graphUsageLabel()}</Var> groups used
+          </T>
           <Show when={graphsAtLimit()}>
-            . Upgrade your plan to create more.
+            <T>. Upgrade your plan to create more.</T>
           </Show>
         </p>
       </Show>
@@ -145,7 +151,7 @@ const DedicatedGraphsSection: Component = () => {
             when={graphs().length > 0}
             fallback={
               <p class="text-xs text-muted-foreground">
-                No groups yet. Create one above.
+                <T>No groups yet. Create one above.</T>
               </p>
             }
           >
@@ -175,8 +181,12 @@ const DedicatedGraphsSection: Component = () => {
       >
         <Match when={graphsQuery.isError && graphs().length === 0}>
           <ErrorState
-            title="Couldn't load your groups"
-            message="Something went wrong fetching your groups. Check your connection and try again."
+            title={t(msg("Couldn't load your groups"))}
+            message={t(
+              msg(
+                "Something went wrong fetching your groups. Check your connection and try again."
+              )
+            )}
             onRetry={() => void graphsQuery.refetch()}
           />
         </Match>

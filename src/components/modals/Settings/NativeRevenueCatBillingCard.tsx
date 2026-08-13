@@ -34,6 +34,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useAppStorefront } from "@/hooks/useAppStorefront"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import { msg, T, useT, Var } from "@/i18n"
 import {
   formatDollarBalance,
   formatSubscriptionStatus,
@@ -86,8 +87,8 @@ const BILLING_PERIOD_TABS: Array<{
   label: string
   value: Extract<NativeBillingPeriod, "monthly" | "yearly">
 }> = [
-  { label: "Monthly", value: "monthly" },
-  { label: "Yearly", value: "yearly" },
+  { label: msg("Monthly"), value: "monthly" },
+  { label: msg("Yearly"), value: "yearly" },
 ]
 
 const disambiguatedCurrencySymbolPattern =
@@ -244,44 +245,46 @@ function formatPlanPriceText(priceText: string, currencyCode?: string) {
 }
 
 function tokenGrantHeading(billingPeriod: NativeBillingPeriod) {
-  if (billingPeriod === "monthly") return "Tokens/month"
-  if (billingPeriod === "yearly") return "Tokens/year"
-  return "Tokens"
+  if (billingPeriod === "monthly") return msg("Tokens/month")
+  if (billingPeriod === "yearly") return msg("Tokens/year")
+  return msg("Tokens")
 }
 
 const ApplePurchaseLegalCopy: Component<{ includePlanManagement?: boolean }> = (
   props
 ) => (
   <p class="text-xs leading-5 text-muted-foreground">
-    {props.includePlanManagement
-      ? "Apple handles payment, plan changes, and cancellation."
-      : "Apple handles payment."}{" "}
-    By purchasing, you agree to Apple's standard{" "}
+    {props.includePlanManagement ? (
+      <T>Apple handles payment, plan changes, and cancellation.</T>
+    ) : (
+      <T>Apple handles payment.</T>
+    )}{" "}
+    <T>By purchasing, you agree to Apple's standard</T>{" "}
     <a
       href={APPLE_STANDARD_EULA_URL}
       target="_blank"
       rel="noopener noreferrer"
       class="font-medium text-primary underline-offset-4 hover:underline"
     >
-      EULA
+      <T>EULA</T>
     </a>{" "}
-    for iOS apps as well as Ditto's{" "}
+    <T>for iOS apps as well as Ditto's</T>{" "}
     <a
       href={TERMS_URL}
       target="_blank"
       rel="noopener noreferrer"
       class="font-medium text-primary underline-offset-4 hover:underline"
     >
-      Terms
+      <T>Terms</T>
     </a>{" "}
-    and{" "}
+    <T>and</T>{" "}
     <a
       href={PRIVACY_URL}
       target="_blank"
       rel="noopener noreferrer"
       class="font-medium text-primary underline-offset-4 hover:underline"
     >
-      Privacy Policy
+      <T>Privacy Policy</T>
     </a>
     .
   </p>
@@ -323,6 +326,7 @@ function accountMatchesReconciliation(
 const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   props
 ) => {
+  const t = useT()
   const { user: authUser } = useAuth()
   const userQuery = useUser()
   const appStorefront = useAppStorefront()
@@ -344,9 +348,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const isTestEnvironment = () => isTestBillingEnvironment(billingEnvironment())
   const canShowExternalWebBilling = () => appStorefront.isUSAppStorefront()
   const shouldShowTokenBalances = () => !hasActiveWebBilling()
-  const balanceLabel = () => (shouldShowTokenBalances() ? "Tokens" : "Balance")
+  const balanceLabel = () =>
+    shouldShowTokenBalances() ? t(msg("Tokens")) : t(msg("Balance"))
   const testBalanceLabel = () =>
-    shouldShowTokenBalances() ? "Test Tokens" : "Test Balance"
+    shouldShowTokenBalances() ? t(msg("Test Tokens")) : t(msg("Test Balance"))
   const formatVisibleBalance = (balance?: number) =>
     shouldShowTokenBalances()
       ? formatTokenBalance(balance)
@@ -598,13 +603,13 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       .join("|")
   })
   const planStatusLabel = (plan: NativePurchasePlan) => {
-    if (isScheduledPlan(plan)) return "Scheduled"
+    if (isScheduledPlan(plan)) return msg("Scheduled")
     if (!isCurrentPlan(plan)) return null
-    if (isPlanEnding(plan)) return "Ending"
+    if (isPlanEnding(plan)) return msg("Ending")
     return hasActiveTestFlightSubscription(account(), billingEnvironment()) &&
       !hasSubscription()
-      ? "Test"
-      : "Current"
+      ? msg("Test")
+      : msg("Current")
   }
   const selectedPlan = createMemo(
     () =>
@@ -627,32 +632,34 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const hasPlanForPeriod = (period: NativeBillingPeriod) =>
     plans().some((plan) => plan.billingPeriod === period)
   const planActionLabel = (plan: NativePurchasePlan | null) => {
-    if (!plan) return "Select a plan"
-    if (isScheduledPlan(plan)) return "Scheduled"
+    if (!plan) return t(msg("Select a plan"))
+    if (isScheduledPlan(plan)) return t(msg("Scheduled"))
     if (isCurrentPlan(plan)) {
-      if (isPlanEnding(plan)) return "Resume subscription"
+      if (isPlanEnding(plan)) return t(msg("Resume subscription"))
       if (
         hasActiveTestFlightSubscription(account(), billingEnvironment()) &&
         !hasSubscription()
       ) {
-        return "TestFlight active"
+        return t(msg("TestFlight active"))
       }
-      return "Current plan"
+      return t(msg("Current plan"))
     }
     if (
       !hasSubscription() &&
       !hasTestFlightOnlySubscription() &&
       !hasRevenueCatOnlySubscription()
     ) {
-      return "Subscribe with Apple"
+      return t(msg("Subscribe with Apple"))
     }
 
     const current = currentPlan()
-    if (!current) return "Switch plan"
-    if (isSameTierBillingPeriodChange(plan)) return "Schedule change"
-    if (plan.tierNumber > current.tierNumber) return "Upgrade plan"
-    if (plan.tierNumber < current.tierNumber) return "Schedule downgrade"
-    return "Switch plan"
+    if (!current) return t(msg("Switch plan"))
+    if (isSameTierBillingPeriodChange(plan)) return t(msg("Schedule change"))
+    if (plan.tierNumber > current.tierNumber) return t(msg("Upgrade plan"))
+    if (plan.tierNumber < current.tierNumber) {
+      return t(msg("Schedule downgrade"))
+    }
+    return t(msg("Switch plan"))
   }
   const primaryActionDisabled = () => {
     const plan = selectedPlan()
@@ -870,7 +877,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         ) {
           clearRevenueCatOwnershipConflict(appUserID)
           await Promise.all([customerInfoQuery.refetch(), userQuery.refetch()])
-          toast.success("Existing Apple subscription restored")
+          toast.success(t(msg("Existing Apple subscription restored")))
           return
         }
       }
@@ -903,19 +910,19 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       if (confirmed === "production") {
         toast.success(
           scheduledPlanChange
-            ? "Subscription change submitted"
+            ? t(msg("Subscription change submitted"))
             : wasSubscribed
-              ? "Subscription updated"
-              : "Subscription activated"
+              ? t(msg("Subscription updated"))
+              : t(msg("Subscription activated"))
         )
         return
       }
       if (confirmed === "testflight") {
-        toast.success("TestFlight purchase verified")
+        toast.success(t(msg("TestFlight purchase verified")))
         return
       }
       if (scheduledPlanChange) {
-        toast.success("Subscription change submitted")
+        toast.success(t(msg("Subscription change submitted")))
         return
       }
 
@@ -925,12 +932,14 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         )
       }
 
-      toast.info("Purchase received. We are still confirming your account.")
+      toast.info(
+        t(msg("Purchase received. We are still confirming your account."))
+      )
     } catch (error) {
       if (isRevenueCatPurchaseCancelled(error)) return
       showRevenueCatBillingError(
         error,
-        "Unable to complete subscription",
+        t(msg("Unable to complete subscription")),
         appUserID
       )
     } finally {
@@ -950,16 +959,16 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         requireRefreshSuccess: hasSubscription(),
       })
       if (confirmed === "production") {
-        toast.success("Purchases restored")
+        toast.success(t(msg("Purchases restored")))
       } else if (confirmed === "testflight") {
-        toast.success("TestFlight purchase verified")
+        toast.success(t(msg("TestFlight purchase verified")))
       } else {
-        toast.info("No active subscription was found for this account.")
+        toast.info(t(msg("No active subscription was found for this account.")))
       }
     } catch (error) {
       showRevenueCatBillingError(
         error,
-        "Unable to restore purchases",
+        t(msg("Unable to restore purchases")),
         appUserID
       )
     } finally {
@@ -986,17 +995,21 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         await reconcileAccountAfterManagement(expectCancellation)
       if (expectCancellation) {
         if (hasSyncedCancellation(latestAccount, billingEnvironment())) {
-          toast.success("Subscription cancellation synced")
+          toast.success(t(msg("Subscription cancellation synced")))
         } else {
           toast.info(
-            "Apple confirmed cancellation. Ditto is still syncing your subscription status."
+            t(
+              msg(
+                "Apple confirmed cancellation. Ditto is still syncing your subscription status."
+              )
+            )
           )
         }
       }
     } catch (error) {
       showRevenueCatBillingError(
         error,
-        "Unable to show subscription management",
+        t(msg("Unable to show subscription management")),
         appUserID
       )
     } finally {
@@ -1016,19 +1029,19 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         <CardHeader class="pb-3">
           <CardTitle class="flex items-center gap-2 text-base">
             <CreditCard class="h-4 w-4 text-muted-foreground" />
-            Ditto billing
+            <T>Ditto billing</T>
           </CardTitle>
           <CardDescription>
             <Show
               when={hasActiveWebBilling()}
               fallback={
-                <>
+                <T>
                   Subscribe with your Apple account, change plans, or manage
                   cancellation through Apple.
-                </>
+                </T>
               }
             >
-              Your current balance is shown below.
+              <T>Your current balance is shown below.</T>
             </Show>
           </CardDescription>
         </CardHeader>
@@ -1044,7 +1057,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             <Show when={!hasActiveWebBilling()}>
               <div class="rounded-md border bg-background/60 p-3">
                 <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Status
+                  <T>Status</T>
                 </div>
                 <div class="mt-1 text-sm font-medium">
                   {formatSubscriptionStatus(account()?.subscriptionStatus)}
@@ -1067,7 +1080,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             >
               <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
                 <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                  Status - TestFlight
+                  <T>Status - TestFlight</T>
                 </div>
                 <div class="mt-1 text-sm font-medium">
                   {testFlightStatusLabel()}
@@ -1100,7 +1113,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                 id="native-subscription-heading"
                 class="text-sm font-semibold"
               >
-                Subscription
+                <T>Subscription</T>
               </h3>
               <Show
                 when={hasActiveWebBilling()}
@@ -1111,14 +1124,21 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                         <Check class="mt-0.5 h-4 w-4 text-primary" />
                         <div>
                           <div class="font-medium">
-                            {currentSubscriptionIsEnding()
-                              ? "Subscription ending"
-                              : "Subscription active"}
+                            {currentSubscriptionIsEnding() ? (
+                              <T>Subscription ending</T>
+                            ) : (
+                              <T>Subscription active</T>
+                            )}
                           </div>
                           <div class="mt-0.5 text-muted-foreground">
                             <Show
                               when={currentPlan()}
-                              fallback={`Plan tier: ${account()?.planTier ?? 0}`}
+                              fallback={
+                                <T>
+                                  Plan tier:{" "}
+                                  <Var>{account()?.planTier ?? 0}</Var>
+                                </T>
+                              }
                             >
                               {(plan) => (
                                 <>
@@ -1144,16 +1164,23 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                         <Sparkles class="mt-0.5 h-4 w-4 text-amber-700 dark:text-amber-300" />
                         <div>
                           <div class="font-medium">
-                            {currentSubscriptionIsEnding()
-                              ? "Subscription ending"
-                              : isTestEnvironment()
-                                ? "TestFlight purchase active"
-                                : "Subscription active"}
+                            {currentSubscriptionIsEnding() ? (
+                              <T>Subscription ending</T>
+                            ) : isTestEnvironment() ? (
+                              <T>TestFlight purchase active</T>
+                            ) : (
+                              <T>Subscription active</T>
+                            )}
                           </div>
                           <div class="mt-0.5 text-muted-foreground">
                             <Show
                               when={currentPlan()}
-                              fallback={`Plan tier: ${account()?.testPlanTier ?? 0}`}
+                              fallback={
+                                <T>
+                                  Plan tier:{" "}
+                                  <Var>{account()?.testPlanTier ?? 0}</Var>
+                                </T>
+                              }
                             >
                               {(plan) => (
                                 <>
@@ -1171,12 +1198,14 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                           <Check class="mt-0.5 h-4 w-4 text-primary" />
                           <div>
                             <div class="font-medium">
-                              Subscription scheduled
+                              <T>Subscription scheduled</T>
                             </div>
                             <div class="mt-0.5 text-muted-foreground">
-                              You'll switch to {plan().title} -{" "}
-                              {plan().periodText} when your current Apple
-                              subscription period ends.
+                              <T>
+                                You'll switch to <Var>{plan().title}</Var> -{" "}
+                                <Var>{plan().periodText}</Var> when your current
+                                Apple subscription period ends.
+                              </T>
                             </div>
                           </div>
                         </div>
@@ -1200,10 +1229,13 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                             <AlertCircle class="mt-0.5 h-4 w-4 text-destructive" />
                             <div>
                               <div class="font-medium">
-                                Subscriptions unavailable
+                                <T>Subscriptions unavailable</T>
                               </div>
                               <div class="mt-0.5 text-muted-foreground">
-                                RevenueCat could not load the current offering.
+                                <T>
+                                  RevenueCat could not load the current
+                                  offering.
+                                </T>
                               </div>
                             </div>
                           </div>
@@ -1213,7 +1245,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                           when={plans().length > 0}
                           fallback={
                             <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
-                              Subscription plans are not available right now.
+                              <T>
+                                Subscription plans are not available right now.
+                              </T>
                             </div>
                           }
                         >
@@ -1240,7 +1274,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                         selectBillingPeriod(tab.value)
                                       }
                                     >
-                                      {tab.label}
+                                      {t(tab.label)}
                                     </button>
                                   )
                                 }}
@@ -1281,7 +1315,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                         <div class="flex items-start justify-between gap-3">
                                           <div>
                                             <div class="text-xs font-medium uppercase text-muted-foreground">
-                                              Tier {plan.tierNumber}
+                                              <T>
+                                                Tier{" "}
+                                                <Var>{plan.tierNumber}</Var>
+                                              </T>
                                             </div>
                                             <div class="mt-1 text-sm font-semibold">
                                               {plan.title}
@@ -1298,10 +1335,15 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                             <Show when={plan.pricePerMonthText}>
                                               {(pricePerMonthText) => (
                                                 <div class="mt-1 text-xs text-muted-foreground">
-                                                  {`${formatPlanPriceText(
-                                                    pricePerMonthText(),
-                                                    plan.currencyCode
-                                                  )} / month`}
+                                                  <T>
+                                                    <Var>
+                                                      {formatPlanPriceText(
+                                                        pricePerMonthText(),
+                                                        plan.currencyCode
+                                                      )}
+                                                    </Var>{" "}
+                                                    / month
+                                                  </T>
                                                 </div>
                                               )}
                                             </Show>
@@ -1309,8 +1351,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                               {(tokenGrant) => (
                                                 <div class="mt-3">
                                                   <div class="text-xs font-medium uppercase text-muted-foreground">
-                                                    {tokenGrantHeading(
-                                                      plan.billingPeriod
+                                                    {t(
+                                                      tokenGrantHeading(
+                                                        plan.billingPeriod
+                                                      )
                                                     )}
                                                   </div>
                                                   <div class="mt-0.5 text-sm font-semibold text-foreground">
@@ -1332,7 +1376,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                                       : "bg-primary text-primary-foreground"
                                                   )}
                                                 >
-                                                  {label()}
+                                                  {t(label())}
                                                 </span>
                                               )}
                                             </Show>
@@ -1366,20 +1410,24 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                             </Show>
                                             {isPurchasing()
                                               ? hasAppleManagedSubscription()
-                                                ? "Updating"
-                                                : "Purchasing"
+                                                ? t(msg("Updating"))
+                                                : t(msg("Purchasing"))
                                               : isCurrent()
                                                 ? isPlanEnding(plan)
-                                                  ? "Subscription ending"
+                                                  ? t(
+                                                      msg("Subscription ending")
+                                                    )
                                                   : hasActiveTestFlightSubscription(
                                                         account(),
                                                         billingEnvironment()
                                                       ) && !hasSubscription()
-                                                    ? "TestFlight active"
-                                                    : "Current plan"
+                                                    ? t(
+                                                        msg("TestFlight active")
+                                                      )
+                                                    : t(msg("Current plan"))
                                                 : isScheduledPlan(plan)
-                                                  ? "Scheduled"
-                                                  : "Selected"}
+                                                  ? t(msg("Scheduled"))
+                                                  : t(msg("Selected"))}
                                           </span>
                                         </Show>
                                       </button>
@@ -1409,9 +1457,11 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                           }
                         >
                           <Loader2 class="h-4 w-4 animate-spin" />
-                          {isReconciling()
-                            ? "Finishing setup"
-                            : "Opening Apple"}
+                          {isReconciling() ? (
+                            <T>Finishing setup</T>
+                          ) : (
+                            <T>Opening Apple</T>
+                          )}
                         </Show>
                       </Button>
                       <Show
@@ -1430,16 +1480,20 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                               onClick={() => setIsConfirmingCancellation(true)}
                             >
                               <AlertCircle class="h-4 w-4" />
-                              Cancel subscription
+                              <T>Cancel subscription</T>
                             </Button>
                           }
                         >
                           <div class="w-full rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm sm:flex-1">
-                            <div class="font-medium">Cancel subscription?</div>
+                            <div class="font-medium">
+                              <T>Cancel subscription?</T>
+                            </div>
                             <div class="mt-1 text-muted-foreground">
-                              Apple will open a subscription sheet next. Your
-                              plan remains active until Apple confirms
-                              cancellation.
+                              <T>
+                                Apple will open a subscription sheet next. Your
+                                plan remains active until Apple confirms
+                                cancellation.
+                              </T>
                             </div>
                             <div class="mt-3 flex flex-col gap-2 sm:flex-row">
                               <Button
@@ -1450,7 +1504,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                   setIsConfirmingCancellation(false)
                                 }
                               >
-                                Keep subscription
+                                <T>Keep subscription</T>
                               </Button>
                               <Button
                                 class="w-full sm:w-auto"
@@ -1459,10 +1513,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                               >
                                 <Show
                                   when={isManaging()}
-                                  fallback="Continue to Apple"
+                                  fallback={<T>Continue to Apple</T>}
                                 >
                                   <Loader2 class="h-4 w-4 animate-spin" />
-                                  Opening
+                                  <T>Opening</T>
                                 </Show>
                               </Button>
                             </div>
@@ -1480,12 +1534,12 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                           fallback={
                             <>
                               <RotateCcw class="h-4 w-4" />
-                              Restore
+                              <T>Restore</T>
                             </>
                           }
                         >
                           <Loader2 class="h-4 w-4 animate-spin" />
-                          Restoring
+                          <T>Restoring</T>
                         </Show>
                       </Button>
                     </div>
@@ -1500,7 +1554,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                         variant="outline"
                       >
                         <ExternalLink class="h-4 w-4" />
-                        Subscribe on web
+                        <T>Subscribe on web</T>
                       </Button>
                     </Show>
 
@@ -1511,10 +1565,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                 <div class="flex flex-col gap-3 rounded-md border bg-background/60 p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <div class="font-medium text-foreground">
-                      Billing managed on the web
+                      <T>Billing managed on the web</T>
                     </div>
                     <div class="mt-1 text-muted-foreground">
-                      Manage your existing subscription on the web.
+                      <T>Manage your existing subscription on the web.</T>
                     </div>
                   </div>
                   <Button
@@ -1526,7 +1580,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                     variant="outline"
                   >
                     <ExternalLink class="h-4 w-4" />
-                    Open web billing
+                    <T>Open web billing</T>
                   </Button>
                 </div>
               </Show>
@@ -1535,7 +1589,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
 
           <section class="space-y-3" aria-labelledby="native-top-up-heading">
             <h3 id="native-top-up-heading" class="text-sm font-semibold">
-              Top up credits
+              <T>Top up credits</T>
             </h3>
             <NativeCreditTopUpSection
               onPurchaseConfirmed={handleCreditTopUpConfirmed}

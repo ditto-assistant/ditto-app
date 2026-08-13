@@ -34,6 +34,7 @@ import {
   useAgentWorkflowsList,
 } from "@/hooks/useAgentWorkflows"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { msg, T, useT } from "@/i18n"
 import ErrorState from "@/components/ui/ErrorState"
 import { AgentJobCard } from "./AgentJobCard"
 import { AgentJobDetail } from "./AgentJobDetail"
@@ -41,6 +42,7 @@ import { AgentWorkflowCard } from "./AgentWorkflowCard"
 import { AgentWorkflowDetail } from "./AgentWorkflowDetail"
 
 export function AgentJobsList() {
+  const t = useT()
   const { user } = useAuth()
   const activeGraph = useActiveGraphState()
   const query = useAgentJobsList()
@@ -296,12 +298,14 @@ export function AgentJobsList() {
       )?.find((j) => j.id === jobId)?.prompt ??
       (selectedJobId() === jobId ? selectedJob()?.prompt : "")
     showConfirmationDialog({
-      title: "Delete task?",
+      title: t(msg("Delete task?")),
       content: (
         <div>
           <div>
-            This permanently removes the task and its run history. This action
-            cannot be undone.
+            <T>
+              This permanently removes the task and its run history. This action
+              cannot be undone.
+            </T>
           </div>
           <Show when={prompt}>
             {/* Padding lives on the wrapper: line-clamp's overflow:hidden clips
@@ -315,7 +319,7 @@ export function AgentJobsList() {
           </Show>
         </div>
       ),
-      confirmLabel: "Delete",
+      confirmLabel: t(msg("Delete")),
       variant: "destructive",
       onConfirm: () => {
         void (async () => {
@@ -328,7 +332,9 @@ export function AgentJobsList() {
             if (selectedJobId() === jobId) deselectJob()
           } catch (err) {
             toast.error(
-              err instanceof Error ? err.message : "Failed to delete task"
+              err instanceof Error
+                ? err.message
+                : t(msg("Failed to delete task"))
             )
           }
         })()
@@ -409,6 +415,7 @@ function CombinedListView(props: {
   selectedJobId?: string
   selectedWorkflowId?: string
 }) {
+  const t = useT()
   const modal = useModal()
   const openNewAgent = modal.createOpenHandler(ModalId.newAgent)
   // Hide the "New Agent Task" write control on a read-only/subscribed graph —
@@ -461,7 +468,7 @@ function CombinedListView(props: {
           class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
         >
           <Plus class="h-4 w-4" />
-          New Task
+          <T>New Task</T>
         </button>
       </Show>
 
@@ -475,7 +482,7 @@ function CombinedListView(props: {
             <Show when={workflows().length > 0}>
               <div class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 <Layers class="h-3 w-3" />
-                Multi-step tasks
+                <T>Multi-step tasks</T>
               </div>
               <For each={workflowIds()}>
                 {(workflowId) => (
@@ -496,7 +503,7 @@ function CombinedListView(props: {
             <Show when={props.standaloneJobs.length > 0}>
               <div class="mt-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 <Terminal class="h-3 w-3" />
-                Tasks
+                <T>Tasks</T>
               </div>
               <For each={jobIds()}>
                 {(jobId) => (
@@ -516,8 +523,12 @@ function CombinedListView(props: {
       >
         <Match when={listError()}>
           <ErrorState
-            title="Couldn't load tasks"
-            message="Something went wrong fetching your tasks. Check your connection and try again."
+            title={t(msg("Couldn't load tasks"))}
+            message={t(
+              msg(
+                "Something went wrong fetching your tasks. Check your connection and try again."
+              )
+            )}
             onRetry={retry}
           />
         </Match>
@@ -537,20 +548,26 @@ function CombinedListView(props: {
         <Match when={bothEmpty()}>
           <div class="flex flex-col items-center justify-center gap-3 py-12 text-center">
             <Terminal class="h-8 w-8 text-muted-foreground/50" />
-            <p class="text-sm text-muted-foreground">No tasks yet</p>
+            <p class="text-sm text-muted-foreground">
+              <T>No tasks yet</T>
+            </p>
             <Show
               when={isWritable()}
               fallback={
                 <p class="max-w-xs text-[12px] text-muted-foreground/70">
-                  This workspace has no tasks to show.
+                  <T>This workspace has no tasks to show.</T>
                 </p>
               }
             >
               <p class="max-w-xs text-[12px] text-muted-foreground/70">
-                Click{" "}
-                <span class="font-medium text-foreground">+ New Task</span>{" "}
-                above, or ask Ditto in chat to run a coding, research, or
-                multi-agent task.
+                <T>Click</T>{" "}
+                <span class="font-medium text-foreground">
+                  <T>+ New Task</T>
+                </span>{" "}
+                <T>
+                  above, or ask Ditto in chat to run a coding, research, or
+                  multi-agent task.
+                </T>
               </p>
             </Show>
           </div>
