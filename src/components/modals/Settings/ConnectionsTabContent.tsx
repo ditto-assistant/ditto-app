@@ -110,9 +110,18 @@ export default function ConnectionsTabContent() {
     if (result.ok.challenge) {
       return { kind: "challenge", challenge: result.ok.challenge }
     }
+    // Both fields are optional on ConnectOutcome: no challenge AND no connection
+    // means the flow neither advanced nor completed. Treating that as success
+    // would close the form and toast "Connected undefined" while nothing was
+    // actually persisted, leaving the user with no way to tell it had failed.
     const conn = result.ok.connection
+    if (!conn) {
+      track("connectors", { action: "connect_failed", provider })
+      toast.error(`Couldn't connect ${provider}: no connection was returned.`)
+      return { kind: "error" }
+    }
     track("connectors", { action: "connect_succeeded", provider })
-    toast.success(`Connected ${conn?.displayName || conn?.name || provider}.`)
+    toast.success(`Connected ${conn.displayName || conn.name || provider}.`)
     setOpenForm(null)
     void refetchConnections()
     return { kind: "done" }
