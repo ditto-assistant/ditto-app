@@ -164,9 +164,10 @@ export function ThreadItem(props: ThreadItemProps) {
               <ConnectorLogo
                 logoKey={key()}
                 size={props.compact ? 18 : 14}
-                aria-label={t(msg("{{service}} logo"), {
-                  service: props.session.metadata?.connector ?? key(),
-                })}
+                // No aria-label: ConnectorLogo derives "<provider> logo" itself,
+                // which avoids a translatable string whose only variable part is
+                // an untranslatable brand name.
+                provider={props.session.metadata?.connector ?? key()}
               />
             )}
           </Show>
