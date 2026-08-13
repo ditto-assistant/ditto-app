@@ -4,10 +4,12 @@ import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { msg, T, useT, Var } from "@/i18n"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { Model, Vendor } from "@/types/llm"
 
 export const SelectedModel: Component = () => {
+  const t = useT()
   // Don't destructure - maintain SolidJS getter reactivity
   const modelPrefs = useModelPreferences()
   const fusion = useFusionModels()
@@ -50,10 +52,10 @@ export const SelectedModel: Component = () => {
         <div class="h-10 w-10 rounded bg-muted shrink-0" />
         <div class="min-w-0 overflow-hidden">
           <h4 class="text-sm font-semibold truncate">
-            {modelPrefs.preferences?.mainModel ?? "Model"}
+            {modelPrefs.preferences?.mainModel ?? t(msg("Model"))}
           </h4>
           <p class="text-xs text-muted-foreground">
-            Couldn't load model details
+            <T>Couldn't load model details</T>
           </p>
         </div>
       </div>
@@ -96,14 +98,19 @@ export const SelectedModel: Component = () => {
                   <div class="flex items-center gap-2 text-muted-foreground">
                     <Loader2 class="h-4 w-4 animate-spin" />
                     <span class="text-xs font-medium uppercase tracking-widest opacity-70">
-                      Switching...
+                      <T>Switching...</T>
                     </span>
                   </div>
                 </Show>
                 <Show when={model().attachableImageCount > 0}>
                   <div
                     class="flex flex-col items-end gap-0.5"
-                    title={`Supports up to ${model().attachableImageCount} image attachments`}
+                    title={t(
+                      msg("Supports up to {{count}} image attachments"),
+                      {
+                        count: model().attachableImageCount,
+                      }
+                    )}
                   >
                     <ImageIcon class="w-4 h-4 text-muted-foreground" />
                     <span class="text-[10px] text-muted-foreground font-mono">
@@ -123,9 +130,14 @@ export const SelectedModel: Component = () => {
             <Layers class="h-5 w-5" />
           </div>
           <div class="min-w-0">
-            <h4 class="truncate text-sm font-semibold">Fusion</h4>
+            <h4 class="truncate text-sm font-semibold">
+              <T>Fusion</T>
+            </h4>
             <p class="text-xs text-muted-foreground">
-              {fusion.count()} of {MAX_FUSION_MODELS} models selected
+              <T>
+                <Var>{fusion.count()}</Var> of <Var>{MAX_FUSION_MODELS}</Var>{" "}
+                models selected
+              </T>
             </p>
           </div>
         </div>

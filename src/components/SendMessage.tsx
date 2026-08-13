@@ -94,6 +94,7 @@ import {
 } from "@/components/ui/tooltip"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { msg, T, useT, Var } from "@/i18n"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
@@ -437,9 +438,10 @@ function isInvalidAgentChatRequestError(error: unknown): boolean {
 const ENQUEUE_ACK_TIMEOUT_MS = 10_000
 
 const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
-const MEMORY_RECALL_ON_MESSAGE = "Automatic memory recall is on"
-const MEMORY_RECALL_OFF_MESSAGE =
+const MEMORY_RECALL_ON_MESSAGE = msg("Automatic memory recall is on")
+const MEMORY_RECALL_OFF_MESSAGE = msg(
   "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
+)
 
 function readMemoryRecallPreference(): boolean {
   try {
@@ -518,18 +520,21 @@ interface SendMessageProps {
 }
 
 export default function SendMessage(props: SendMessageProps) {
+  const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
   const activeKgID = () => activeGraph().kgID
   const composerWorkspaceLabel = () =>
     activeGraph().label ||
-    (activeGraph().status === "main" ? "Main memory" : activeGraph().alias)
+    (activeGraph().status === "main"
+      ? t(msg("Main memory"))
+      : activeGraph().alias)
   const composerWriteBlockedReason = () => {
     const graph = activeGraph()
-    if (graph.status === "loading") return "Workspace is still loading"
-    if (graph.status === "missing") return "Workspace is unavailable"
-    if (!graph.canWrite) return "Read-only workspace"
+    if (graph.status === "loading") return t(msg("Workspace is still loading"))
+    if (graph.status === "missing") return t(msg("Workspace is unavailable"))
+    if (!graph.canWrite) return t(msg("Read-only workspace"))
     return null
   }
   // images/documents/audios are provided by ComposeContext (not local signals)
@@ -549,7 +554,7 @@ export default function SendMessage(props: SendMessageProps) {
     const next = !memoryRecallEnabled()
     setMemoryRecallEnabled(next)
     writeMemoryRecallPreference(next)
-    toast.info(next ? MEMORY_RECALL_ON_MESSAGE : MEMORY_RECALL_OFF_MESSAGE)
+    toast.info(t(next ? MEMORY_RECALL_ON_MESSAGE : MEMORY_RECALL_OFF_MESSAGE))
   }
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
@@ -658,27 +663,30 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const currentModelLabel = createMemo(() => {
     const state = currentModelButtonState()
-    if (state === "loading") return "Loading model"
-    if (state === "error") return "Model failed to load"
-    return currentModelDetails()?.displayName ?? "Model"
+    if (state === "loading") return t(msg("Loading model"))
+    if (state === "error") return t(msg("Model failed to load"))
+    return currentModelDetails()?.displayName ?? t(msg("Model"))
   })
   const currentModelAriaLabel = createMemo(() => {
     if (fusion.enabled() && fusion.count() > 0) {
-      return `Fusion mode: ${fusion.count()} models. Switch model`
+      return t(msg("Fusion mode: {{count}} models. Switch model"), {
+        count: fusion.count(),
+      })
     }
     const state = currentModelButtonState()
-    if (state === "loading") return "Loading selected model"
-    if (state === "error") return "Selected model failed to load"
-    return `Switch model: ${currentModelLabel()}`
+    if (state === "loading") return t(msg("Loading selected model"))
+    if (state === "error") return t(msg("Selected model failed to load"))
+    return t(msg("Switch model: {{model}}"), { model: currentModelLabel() })
   })
   const currentModelTooltip = createMemo(() => {
     if (fusion.enabled() && fusion.count() > 0) {
-      return `Fusing ${fusion.count()} models`
+      return t(msg("Fusing {{count}} models"), { count: fusion.count() })
     }
     const state = currentModelButtonState()
-    if (state === "loading") return "Loading selected model"
-    if (state === "error") return "Model failed to load. Click to choose one"
-    return "Switch model"
+    if (state === "loading") return t(msg("Loading selected model"))
+    if (state === "error")
+      return t(msg("Model failed to load. Click to choose one"))
+    return t(msg("Switch model"))
   })
   // Fusion mode takes over the model button label when active with a selection.
   const fusionActive = createMemo(() => fusion.enabled() && fusion.count() > 0)
@@ -721,46 +729,56 @@ export default function SendMessage(props: SendMessageProps) {
   )
   const teeAttachmentDisabledReason = createMemo(() =>
     selectedModelIsTEE()
-      ? `${currentModelLabel()} runs in a TEE and only supports text input`
+      ? t(msg("{{model}} runs in a TEE and only supports text input"), {
+          model: currentModelLabel(),
+        })
       : ""
   )
   const imageInputDisabledReason = createMemo(() => {
-    if (isUploading()) return "Uploading files..."
-    if (isCurrentModelLoading()) return "Loading selected model"
+    if (isUploading()) return t(msg("Uploading files..."))
+    if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
     if (!supportsImageInput()) {
-      return `${currentModelLabel()} does not support image input`
+      return t(msg("{{model}} does not support image input"), {
+        model: currentModelLabel(),
+      })
     }
     return ""
   })
   const fileInputDisabledReason = createMemo(() => {
-    if (isUploading()) return "Uploading files..."
-    if (isCurrentModelLoading()) return "Loading selected model"
+    if (isUploading()) return t(msg("Uploading files..."))
+    if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
     if (!supportsFileInput()) {
-      return `${currentModelLabel()} does not support file input`
+      return t(msg("{{model}} does not support file input"), {
+        model: currentModelLabel(),
+      })
     }
     return ""
   })
   const audioInputDisabledReason = createMemo(() => {
-    if (isUploading()) return "Uploading files..."
-    if (isCurrentModelLoading()) return "Loading selected model"
+    if (isUploading()) return t(msg("Uploading files..."))
+    if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
     if (!supportsAudioInput()) {
-      return `${currentModelLabel()} does not support audio input`
+      return t(msg("{{model}} does not support audio input"), {
+        model: currentModelLabel(),
+      })
     }
     return ""
   })
   const mediaInputDisabledReason = createMemo(() => {
-    if (isUploading()) return "Uploading files..."
-    if (isCurrentModelLoading()) return "Loading selected model"
+    if (isUploading()) return t(msg("Uploading files..."))
+    if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
     if (
       !supportsImageInput() &&
       !supportsFileInput() &&
       !supportsAudioInput()
     ) {
-      return `${currentModelLabel()} does not support attachments`
+      return t(msg("{{model}} does not support attachments"), {
+        model: currentModelLabel(),
+      })
     }
     return ""
   })
@@ -854,11 +872,11 @@ export default function SendMessage(props: SendMessageProps) {
     if (!uid || !graph.ready || graph.canWrite) {
       return null
     }
-    return "Queue controls require edit access to this workspace"
+    return t(msg("Queue controls require edit access to this workspace"))
   }
   const requireQueueWriteTarget = () => {
     if (canUseThreadQueue()) return true
-    toast.error("Queue controls require edit access to this workspace.")
+    toast.error(t(msg("Queue controls require edit access to this workspace.")))
     return false
   }
   const user = useUser()
@@ -1700,7 +1718,7 @@ export default function SendMessage(props: SendMessageProps) {
           toast.error(
             error instanceof Error && error.message
               ? error.message
-              : "Couldn't pause the queue for reordering."
+              : t(msg("Couldn't pause the queue for reordering."))
           )
         }
         return false
@@ -1750,7 +1768,9 @@ export default function SendMessage(props: SendMessageProps) {
       void requestQueueReorderPause(messageID, false).then((paused) => {
         if (paused || queueDragMessageID() !== messageID) return
         resetQueueDragInteraction()
-        toast.error("Queue reordering stopped because chat disconnected.")
+        toast.error(
+          t(msg("Queue reordering stopped because chat disconnected."))
+        )
       })
     }, QUEUE_REORDER_HEARTBEAT_MS)
   }
@@ -1854,7 +1874,9 @@ export default function SendMessage(props: SendMessageProps) {
       await settlePromise
       applyQueueCommandMessages(result)
       announceQueueReorder(
-        `Moved queued message to position ${queuePosition + 1}.`
+        t(msg("Moved queued message to position {{position}}."), {
+          position: queuePosition + 1,
+        })
       )
     } catch (error) {
       await settlePromise
@@ -1862,7 +1884,7 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error(
         error instanceof Error && error.message
           ? error.message
-          : "Couldn't reorder the queued message."
+          : t(msg("Couldn't reorder the queued message."))
       )
     } finally {
       setQueueReorderPendingMessageID("")
@@ -2140,7 +2162,7 @@ export default function SendMessage(props: SendMessageProps) {
           toast.error(
             error instanceof Error && error.message
               ? error.message
-              : "Failed to stop response"
+              : t(msg("Failed to stop response"))
           )
         })
       clearRemoteStream(activeAgentID, activeGraphID, { turnID })
@@ -2152,9 +2174,9 @@ export default function SendMessage(props: SendMessageProps) {
         commandRollback.graphID === activeGraphID &&
         restoreComposerData(commandRollback.data)
       ) {
-        toast.info("Response stopped. Your message has been restored.")
+        toast.info(t(msg("Response stopped. Your message has been restored.")))
       } else {
-        toast.info("Response generation stopped")
+        toast.info(t(msg("Response generation stopped")))
       }
       return
     }
@@ -2163,9 +2185,9 @@ export default function SendMessage(props: SendMessageProps) {
       cancelPrompt()
       const restoredData = rollbackOptimisticMessage()
       if (restoreComposerData(restoredData)) {
-        toast.info("Response stopped. Your message has been restored.")
+        toast.info(t(msg("Response stopped. Your message has been restored.")))
       } else {
-        toast.info("Response generation stopped")
+        toast.info(t(msg("Response generation stopped")))
       }
       clearLocalPromptStream()
       setIsWaitingForResponse(false)
@@ -2263,33 +2285,41 @@ export default function SendMessage(props: SendMessageProps) {
 
       // Create all upload promises for concurrent execution
       const imagePromises = fileArrays.images.map((img, index) =>
-        runTrackedUpload(img, `Image ${index + 1}`, () =>
+        runTrackedUpload(img, t(msg("Image {{n}}"), { n: index + 1 }), () =>
           uploadImage(img, { sessionId: fileArrays.sessionId })
         )
       )
 
       const docPromises = fileArrays.documents.map((doc, index) =>
-        runTrackedUpload(doc, `Document ${index + 1}`, async () => {
-          const res = await uploadFile(doc, "gallery")
-          if (res instanceof Error) return res
-          return {
-            url: res.downloadURL,
-            originalFilename: res.filename,
-            contentType: documentContentTypeFor(doc, res.contentType),
+        runTrackedUpload(
+          doc,
+          t(msg("Document {{n}}"), { n: index + 1 }),
+          async () => {
+            const res = await uploadFile(doc, "gallery")
+            if (res instanceof Error) return res
+            return {
+              url: res.downloadURL,
+              originalFilename: res.filename,
+              contentType: documentContentTypeFor(doc, res.contentType),
+            }
           }
-        })
+        )
       )
 
       const audioPromises = fileArrays.audios.map((audio, index) =>
-        runTrackedUpload(audio, `Audio ${index + 1}`, async () => {
-          const res = await uploadFile(audio, "audio")
-          if (res instanceof Error) return res
-          return {
-            url: res.downloadURL,
-            originalFilename: res.filename,
-            contentType: res.contentType,
+        runTrackedUpload(
+          audio,
+          t(msg("Audio {{n}}"), { n: index + 1 }),
+          async () => {
+            const res = await uploadFile(audio, "audio")
+            if (res instanceof Error) return res
+            return {
+              url: res.downloadURL,
+              originalFilename: res.filename,
+              contentType: res.contentType,
+            }
           }
-        })
+        )
       )
 
       // Use Promise.allSettled so partial failures don't discard
@@ -2357,7 +2387,7 @@ export default function SendMessage(props: SendMessageProps) {
   const queueFollowupMessage = async (messageText: string) => {
     const userID = authUser()?.uid
     if (!userID) {
-      toast.error("Please log in to send a message")
+      toast.error(t(msg("Please log in to send a message")))
       return
     }
     if (
@@ -2370,7 +2400,11 @@ export default function SendMessage(props: SendMessageProps) {
     const target = writableActiveGraphTarget(activeGraph())
     if (!target) {
       toast.error(
-        "This workspace isn't writable yet. Switch workspaces or wait for it to finish loading."
+        t(
+          msg(
+            "This workspace isn't writable yet. Switch workspaces or wait for it to finish loading."
+          )
+        )
       )
       return
     }
@@ -2378,13 +2412,15 @@ export default function SendMessage(props: SendMessageProps) {
     const targetThreadID = activeThreadId()
     const targetTopic = activeThreadTopic()
     if (!targetTopic) {
-      toast.info("Loading your workspace — try again in a moment.")
+      toast.info(t(msg("Loading your workspace — try again in a moment.")))
       return
     }
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
       if (!consentGranted) {
-        toast.info("AI processing permission is required before sending.")
+        toast.info(
+          t(msg("AI processing permission is required before sending."))
+        )
         return
       }
       const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
@@ -2457,13 +2493,13 @@ export default function SendMessage(props: SendMessageProps) {
       setDocuments([])
       setAudios([])
       applyQueueCommandEvent(result.event)
-      toast.success("Queued for this agent")
+      toast.success(t(msg("Queued for this agent")))
     } catch (error) {
       console.error("Failed to queue follow-up message:", error)
       toast.error(
         error instanceof Error && error.message
           ? error.message
-          : "Failed to queue message"
+          : t(msg("Failed to queue message"))
       )
     }
   }
@@ -2558,7 +2594,7 @@ export default function SendMessage(props: SendMessageProps) {
           toast.error(
             error instanceof Error && error.message
               ? error.message
-              : "This queued message can no longer be edited"
+              : t(msg("This queued message can no longer be edited"))
           )
         })
     }, 10_000)
@@ -2606,7 +2642,7 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error(
         error instanceof Error && error.message
           ? error.message
-          : "This queued message can no longer be edited"
+          : t(msg("This queued message can no longer be edited"))
       )
     }
   }
@@ -2626,7 +2662,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (!requireQueueWriteTarget()) return
     const content = editingQueueMessageText().trim()
     if (!content) {
-      toast.error("Queued message can't be empty")
+      toast.error(t(msg("Queued message can't be empty")))
       return
     }
     const topic = activeThreadTopic()
@@ -2657,7 +2693,7 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error(
         error instanceof Error && error.message
           ? error.message
-          : "Failed to update queued message"
+          : t(msg("Failed to update queued message"))
       )
     }
   }
@@ -2685,7 +2721,7 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error(
         error instanceof Error && error.message
           ? error.message
-          : "Failed to cancel queued message"
+          : t(msg("Failed to cancel queued message"))
       )
     }
   }
@@ -2712,7 +2748,7 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error(
         error instanceof Error && error.message
           ? error.message
-          : "Failed to run queued message"
+          : t(msg("Failed to run queued message"))
       )
     }
   }
@@ -2755,7 +2791,7 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error(
         error instanceof Error && error.message
           ? error.message
-          : "Failed to run queued message"
+          : t(msg("Failed to run queued message"))
       )
     }
   }
@@ -2922,7 +2958,7 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error(
         error instanceof Error && error.message
           ? error.message
-          : "Failed to send queued message"
+          : t(msg("Failed to send queued message"))
       )
     } finally {
       clearLocalPromptStream()
@@ -3040,7 +3076,11 @@ export default function SendMessage(props: SendMessageProps) {
     if (!usesBackendQueueScheduler() && shouldQueueSubmit()) {
       if (messageEdit) {
         toast.info(
-          "Wait for the current response to finish before saving the edit."
+          t(
+            msg(
+              "Wait for the current response to finish before saving the edit."
+            )
+          )
         )
         return
       }
@@ -3057,7 +3097,7 @@ export default function SendMessage(props: SendMessageProps) {
       audios().length === 0
     ) {
       toast.error(
-        "Edited message cannot be empty. Enter text or cancel the edit."
+        t(msg("Edited message cannot be empty. Enter text or cancel the edit."))
       )
       return
     }
@@ -3070,16 +3110,16 @@ export default function SendMessage(props: SendMessageProps) {
       return
     const userID = authUser()?.uid
     if (!userID) {
-      toast.error("Please log in to send a message")
+      toast.error(t(msg("Please log in to send a message")))
       return
     }
     if (!preferences.preferences) {
-      toast.error("Please set your model preferences")
+      toast.error(t(msg("Please set your model preferences")))
       return
     }
     if (messageEdit && messageEdit.agentID !== activeAgentId()) {
       toast.error(
-        "This edit belongs to another thread. Reopen it and try again."
+        t(msg("This edit belongs to another thread. Reopen it and try again."))
       )
       return
     }
@@ -3092,19 +3132,29 @@ export default function SendMessage(props: SendMessageProps) {
     const target = writableActiveGraphTarget(graph)
     if (!target) {
       if (graph.status === "loading") {
-        toast.info("Loading your workspace — try again in a moment.")
+        toast.info(t(msg("Loading your workspace — try again in a moment.")))
       } else if (graph.ready && !graph.canWrite) {
-        toast.error("This workspace is read-only. Switch workspaces to send.")
+        toast.error(
+          t(msg("This workspace is read-only. Switch workspaces to send."))
+        )
       } else {
         toast.error(
-          "That workspace isn't available right now. Switch workspaces and try again."
+          t(
+            msg(
+              "That workspace isn't available right now. Switch workspaces and try again."
+            )
+          )
         )
       }
       return
     }
     if (messageEdit?.kgID !== undefined && messageEdit.kgID !== graph.kgID) {
       toast.error(
-        "This edit belongs to another workspace. Switch back before saving it."
+        t(
+          msg(
+            "This edit belongs to another workspace. Switch back before saving it."
+          )
+        )
       )
       return
     }
@@ -3114,7 +3164,9 @@ export default function SendMessage(props: SendMessageProps) {
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
       if (!consentGranted) {
-        toast.info("AI processing permission is required before sending.")
+        toast.info(
+          t(msg("AI processing permission is required before sending."))
+        )
         return
       }
 
@@ -3356,7 +3408,7 @@ export default function SendMessage(props: SendMessageProps) {
               optimisticInput
             )
           } else {
-            toast.success("Queued for this agent")
+            toast.success(t(msg("Queued for this agent")))
           }
           setRollbackData(null)
           dispatchMemoryUpdated({ action: "created" })
@@ -3503,9 +3555,9 @@ export default function SendMessage(props: SendMessageProps) {
           }
         } else if (isPaymentRequiredError(error)) {
           track("payment_required", { context: "send_message" })
-          toast.error("Buy credits or add an API key to continue", {
+          toast.error(t(msg("Buy credits or add an API key to continue")), {
             action: {
-              label: "Usage",
+              label: t(msg("Usage")),
               onClick: openUsageTab,
             },
             duration: 10_000,
@@ -3528,11 +3580,16 @@ export default function SendMessage(props: SendMessageProps) {
           console.error("❌ [SendMessage] Error in prompt:", error)
 
           // Provide a more specific error message to the user
-          let errorMessage = "An error occurred while sending your message."
+          let errorMessage = t(
+            msg("An error occurred while sending your message.")
+          )
 
           if (messageEditDeleted) {
-            errorMessage =
-              "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
+            errorMessage = t(
+              msg(
+                "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
+              )
+            )
           } else if (error instanceof Error) {
             const status = getErrorStatus(error)
 
@@ -3548,22 +3605,31 @@ export default function SendMessage(props: SendMessageProps) {
               (status === 400 &&
                 error.message.toLowerCase().includes("file size exceeds"))
             ) {
-              errorMessage = "Files are too large to upload."
+              errorMessage = t(msg("Files are too large to upload."))
             } else if (status === 402) {
-              errorMessage = "Buy credits or add an API key to continue."
+              errorMessage = t(
+                msg("Buy credits or add an API key to continue.")
+              )
             } else if (status === 429) {
-              errorMessage = "Too many requests. Please try again later."
+              errorMessage = t(
+                msg("Too many requests. Please try again later.")
+              )
             } else if (status === 208) {
-              errorMessage = "Ditto is already processing a request."
+              errorMessage = t(msg("Ditto is already processing a request."))
             } else if (status !== undefined || hasErrorStatus(error, 451)) {
               // For generic HTTP errors, try to give some context
-              errorMessage = `Network error: ${error.message}`
+              errorMessage = t(msg("Network error: {{message}}"), {
+                message: error.message,
+              })
             } else if (error.message.includes("Failed to fetch")) {
-              errorMessage =
-                "Network connection lost. Please check your internet."
+              errorMessage = t(
+                msg("Network connection lost. Please check your internet.")
+              )
             } else {
               // Fallback for other errors, but include the message
-              errorMessage = `Error: ${error.message}`
+              errorMessage = t(msg("Error: {{message}}"), {
+                message: error.message,
+              })
             }
           }
 
@@ -3694,7 +3760,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (isDocxFile(file)) {
         if (!docxEnabled()) {
           toast.error(
-            "Word document support is not enabled for this account yet."
+            t(msg("Word document support is not enabled for this account yet."))
           )
           continue
         }
@@ -3903,7 +3969,7 @@ export default function SendMessage(props: SendMessageProps) {
 
     track("compose", { action: "attach", context: "markdown_paste" })
     setDocuments((prev) => [...prev, file])
-    toast.success(`Attached ${file.name} as Markdown`)
+    toast.success(t(msg("Attached {{name}} as Markdown"), { name: file.name }))
   }
 
   const isFileDragEvent = (event: DragEvent) =>
@@ -3970,7 +4036,7 @@ export default function SendMessage(props: SendMessageProps) {
     resetInternalDragState()
 
     if (isUploading() || isWaitingForResponse()) {
-      toast.error("Please wait for the current operation to complete")
+      toast.error(t(msg("Please wait for the current operation to complete")))
       return
     }
 
@@ -4048,19 +4114,36 @@ export default function SendMessage(props: SendMessageProps) {
     }
 
     if (unsupportedImageCount > 0) {
-      toast.error(`${currentModelLabel()} does not support image input`)
+      toast.error(
+        t(msg("{{model}} does not support image input"), {
+          model: currentModelLabel(),
+        })
+      )
     }
     if (unsupportedAudioCount > 0) {
-      toast.error(`${currentModelLabel()} does not support audio input`)
+      toast.error(
+        t(msg("{{model}} does not support audio input"), {
+          model: currentModelLabel(),
+        })
+      )
     }
     if (unsupportedDocumentCount > 0) {
-      toast.error(`${currentModelLabel()} does not support file input`)
+      toast.error(
+        t(msg("{{model}} does not support file input"), {
+          model: currentModelLabel(),
+        })
+      )
     }
 
     // Show toast for unsupported files
     if (unsupportedFiles.length > 0) {
       toast.error(
-        `${unsupportedFiles.length} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.`
+        t(
+          msg(
+            "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files."
+          ),
+          { count: unsupportedFiles.length }
+        )
       )
     }
   }
@@ -4103,7 +4186,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (!validateFileSizeCallback(audioFile)) return
     track("compose", { action: "attach", context: "voice_recording" })
     setAudios((prev) => [...prev, audioFile])
-    toast.success("Voice recording added")
+    toast.success(t(msg("Voice recording added")))
   }
 
   const handleVoiceTranscribe = (text: string) => {
@@ -4457,7 +4540,9 @@ export default function SendMessage(props: SendMessageProps) {
             <div class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10">
               <div class="flex flex-col items-center gap-2 text-primary">
                 <Paperclip class="h-8 w-8" />
-                <span class="text-sm font-medium">Drop files to upload</span>
+                <span class="text-sm font-medium">
+                  <T>Drop files to upload</T>
+                </span>
               </div>
             </div>
           </Show>
@@ -4467,15 +4552,17 @@ export default function SendMessage(props: SendMessageProps) {
               <Card class="w-full border-none shadow-none bg-transparent">
                 <CardHeader class="p-3 pb-1">
                   <CardTitle class="text-base font-semibold">
-                    You're out of tokens
+                    <T>You're out of tokens</T>
                   </CardTitle>
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
-                  Keep using{" "}
-                  <Badge variant="outline" class="font-medium ml-1">
-                    {preferences.preferences?.mainModel || ""}
-                  </Badge>{" "}
-                  with one of the options below.
+                  <T>
+                    Keep using{" "}
+                    <Badge variant="outline" class="font-medium ml-1">
+                      {preferences.preferences?.mainModel || ""}
+                    </Badge>{" "}
+                    with one of the options below.
+                  </T>
                 </CardContent>
                 <CardFooter class="flex-col items-stretch gap-2 p-3 pt-0">
                   <Button
@@ -4486,7 +4573,7 @@ export default function SendMessage(props: SendMessageProps) {
                     onClick={handleBuyTokens}
                   >
                     <Coins class="mr-2 h-4 w-4" />
-                    Buy credits
+                    <T>Buy credits</T>
                   </Button>
                   <Button
                     type="button"
@@ -4496,7 +4583,7 @@ export default function SendMessage(props: SendMessageProps) {
                     onClick={handleAddApiKey}
                   >
                     <KeyRound class="mr-2 h-4 w-4" />
-                    Add your own API key
+                    <T>Add your own API key</T>
                   </Button>
                   <Show when={showUpgradeCta()}>
                     <Button
@@ -4507,7 +4594,7 @@ export default function SendMessage(props: SendMessageProps) {
                       onClick={handleChangeSubscription}
                     >
                       <Sparkles class="mr-2 h-4 w-4" />
-                      Change subscription
+                      <T>Change subscription</T>
                     </Button>
                   </Show>
                 </CardFooter>
@@ -4526,9 +4613,11 @@ export default function SendMessage(props: SendMessageProps) {
                           aria-hidden="true"
                         />
                         <span class="truncate">
-                          Uploading {progress().current} of {progress().total}{" "}
-                          file
-                          {progress().total > 1 ? "s" : ""}
+                          <T>
+                            Uploading <Var>{progress().current}</Var> of{" "}
+                            <Var>{progress().total}</Var> file
+                            <Var>{progress().total > 1 ? "s" : ""}</Var>
+                          </T>
                           {progress().currentFile &&
                             ` — ${progress().currentFile}`}
                         </span>
@@ -4566,7 +4655,9 @@ export default function SendMessage(props: SendMessageProps) {
                     <div class="mb-2 flex items-center justify-between gap-2">
                       <div class="flex min-w-0 items-center gap-2">
                         <span class="text-xs font-medium text-muted-foreground">
-                          {activeQueuedCount()} queued
+                          <T>
+                            <Var>{activeQueuedCount()}</Var> queued
+                          </T>
                         </span>
                         <Show when={queueIngestionPaused()}>
                           <span
@@ -4574,9 +4665,11 @@ export default function SendMessage(props: SendMessageProps) {
                             role="status"
                             aria-live="polite"
                           >
-                            {queueReorderInteractionActive()
-                              ? "Paused while arranging"
-                              : "Resuming shortly"}
+                            {queueReorderInteractionActive() ? (
+                              <T>Paused while arranging</T>
+                            ) : (
+                              <T>Resuming shortly</T>
+                            )}
                           </span>
                         </Show>
                       </div>
@@ -4586,14 +4679,17 @@ export default function SendMessage(props: SendMessageProps) {
                         size="sm"
                         class="h-7 px-2 text-xs"
                         onClick={refreshQueue}
-                        aria-label="Refresh queue"
+                        aria-label={t(msg("Refresh queue"))}
                       >
-                        Refresh
+                        <T>Refresh</T>
                       </Button>
                     </div>
                     <p id="queue-reorder-instructions" class="sr-only">
-                      Hold and drag to change this message's position. With the
-                      handle focused, use the up and down arrow keys to move it.
+                      <T>
+                        Hold and drag to change this message's position. With
+                        the handle focused, use the up and down arrow keys to
+                        move it.
+                      </T>
                     </p>
                     <span class="sr-only" role="status" aria-live="polite">
                       {queueReorderAnnouncement()}
@@ -4651,12 +4747,15 @@ export default function SendMessage(props: SendMessageProps) {
                                           queueDragPendingMessageID() !==
                                             queueRowID(row))
                                       }
-                                      aria-label={`Reorder queued message ${index() + 1}`}
+                                      aria-label={t(
+                                        msg("Reorder queued message {{n}}"),
+                                        { n: index() + 1 }
+                                      )}
                                       aria-describedby="queue-reorder-instructions"
                                       aria-grabbed={
                                         queueDragMessageID() === queueRowID(row)
                                       }
-                                      title="Hold and drag to reorder"
+                                      title={t(msg("Hold and drag to reorder"))}
                                       onPointerDown={(event) =>
                                         handleQueueDragPointerDown(row, event)
                                       }
@@ -4720,11 +4819,17 @@ export default function SendMessage(props: SendMessageProps) {
                                         onClick={() =>
                                           runQueuedMessageFromPanel(row)
                                         }
-                                        aria-label="Run this message now"
+                                        aria-label={t(
+                                          msg("Run this message now")
+                                        )}
                                         title={
                                           usesBackendQueueScheduler()
-                                            ? "Move to next"
-                                            : "Run now (interrupt current turn)"
+                                            ? t(msg("Move to next"))
+                                            : t(
+                                                msg(
+                                                  "Run now (interrupt current turn)"
+                                                )
+                                              )
                                         }
                                       >
                                         <CornerDownRight class="h-3.5 w-3.5" />
@@ -4741,7 +4846,9 @@ export default function SendMessage(props: SendMessageProps) {
                                         onClick={() =>
                                           startEditQueuedMessage(row)
                                         }
-                                        aria-label="Edit queued message"
+                                        aria-label={t(
+                                          msg("Edit queued message")
+                                        )}
                                       >
                                         <Pencil class="h-3.5 w-3.5" />
                                       </Button>
@@ -4757,7 +4864,9 @@ export default function SendMessage(props: SendMessageProps) {
                                         onClick={() =>
                                           void cancelQueuedMessage(row)
                                         }
-                                        aria-label="Cancel queued message"
+                                        aria-label={t(
+                                          msg("Cancel queued message")
+                                        )}
                                       >
                                         <Trash2 class="h-3.5 w-3.5" />
                                       </Button>
@@ -4769,7 +4878,7 @@ export default function SendMessage(props: SendMessageProps) {
                               <input
                                 class="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/40"
                                 value={editingQueueMessageText()}
-                                aria-label="Edit queued message text"
+                                aria-label={t(msg("Edit queued message text"))}
                                 // eslint-disable-next-line jsx-a11y/no-autofocus
                                 autofocus
                                 onInput={(event) =>
@@ -4794,7 +4903,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 class="h-7 px-2"
                                 onClick={() => void saveQueuedMessageEdit(row)}
                               >
-                                Save
+                                <T>Save</T>
                               </Button>
                             </Show>
                           </div>
@@ -4813,7 +4922,9 @@ export default function SendMessage(props: SendMessageProps) {
                 >
                   <div class="flex min-w-0 items-center gap-2 text-sm">
                     <Pencil class="h-4 w-4 shrink-0 text-primary" />
-                    <span class="truncate">Editing your latest message</span>
+                    <span class="truncate">
+                      <T>Editing your latest message</T>
+                    </span>
                   </div>
                   <Button
                     type="button"
@@ -4824,9 +4935,9 @@ export default function SendMessage(props: SendMessageProps) {
                       cancelMessageEdit()
                       scheduleTextareaFocusBurst()
                     }}
-                    aria-label="Cancel message edit"
+                    aria-label={t(msg("Cancel message edit"))}
                   >
-                    Cancel
+                    <T>Cancel</T>
                   </Button>
                 </div>
               </Show>
@@ -4843,7 +4954,9 @@ export default function SendMessage(props: SendMessageProps) {
                 id="composer-workspace-status"
               >
                 <Network class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span class="shrink-0">Workspace</span>
+                <span class="shrink-0">
+                  <T>Workspace</T>
+                </span>
                 <span aria-hidden="true">·</span>
                 <span class="min-w-0 max-w-[min(45vw,18rem)] truncate font-medium text-foreground">
                   {composerWorkspaceLabel()}
@@ -4896,15 +5009,17 @@ export default function SendMessage(props: SendMessageProps) {
                   placeholder={
                     shouldQueueSubmit()
                       ? composerHasText()
-                        ? "Queue a follow-up..."
+                        ? t(msg("Queue a follow-up..."))
                         : activeQueuedCount() > 0
-                          ? `${activeQueuedCount()} queued`
+                          ? t(msg("{{count}} queued"), {
+                              count: activeQueuedCount(),
+                            })
                           : isVisibleAgentStreaming()
-                            ? "Ditto is typing..."
-                            : "Message Ditto"
+                            ? t(msg("Ditto is typing..."))
+                            : t(msg("Message Ditto"))
                       : isVisibleAgentStreaming() && !composerHasText()
-                        ? "Ditto is typing..."
-                        : "Message Ditto"
+                        ? t(msg("Ditto is typing..."))
+                        : t(msg("Message Ditto"))
                   }
                   disabled={isUploading()}
                   class={textareaClass()}
@@ -4966,7 +5081,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 props.onCameraOpen()
                               }}
                               disabled={!!imageInputDisabledReason()}
-                              aria-label="Open camera"
+                              aria-label={t(msg("Open camera"))}
                               class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                               onPointerDown={vibrateLight}
                             >
@@ -4974,7 +5089,7 @@ export default function SendMessage(props: SendMessageProps) {
                             </Button>
                           </TooltipTrigger>
                           <TooltipContent>
-                            {imageInputDisabledReason() || "Camera"}
+                            {imageInputDisabledReason() || t(msg("Camera"))}
                           </TooltipContent>
                         </Tooltip>
                       </Show>
@@ -4986,7 +5101,7 @@ export default function SendMessage(props: SendMessageProps) {
                             variant="ghost"
                             size="icon"
                             disabled={!!mediaInputDisabledReason()}
-                            aria-label="Add media"
+                            aria-label={t(msg("Add media"))}
                             class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                             onPointerDown={vibrateLight}
                           >
@@ -5012,7 +5127,9 @@ export default function SendMessage(props: SendMessageProps) {
                               class="h-12"
                             >
                               <Camera class="mr-2 h-4 w-4" />
-                              <span>Camera</span>
+                              <span>
+                                <T>Camera</T>
+                              </span>
                             </DropdownMenuItem>
                           </Show>
                           <DropdownMenuItem
@@ -5022,7 +5139,9 @@ export default function SendMessage(props: SendMessageProps) {
                             class="h-12"
                           >
                             <Image class="mr-2 h-4 w-4" />
-                            <span>Photo</span>
+                            <span>
+                              <T>Photo</T>
+                            </span>
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={handleDocumentClick}
@@ -5031,7 +5150,9 @@ export default function SendMessage(props: SendMessageProps) {
                             class="h-12"
                           >
                             <FileText class="mr-2 h-4 w-4" />
-                            <span>Document</span>
+                            <span>
+                              <T>Document</T>
+                            </span>
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={handleAudioClick}
@@ -5040,7 +5161,9 @@ export default function SendMessage(props: SendMessageProps) {
                             class="h-12"
                           >
                             <AudioLines class="mr-2 h-4 w-4" />
-                            <span>Audio</span>
+                            <span>
+                              <T>Audio</T>
+                            </span>
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -5142,14 +5265,16 @@ export default function SendMessage(props: SendMessageProps) {
                                   aria-hidden="true"
                                 />
                                 <span class="min-w-0 truncate font-medium">
-                                  Fusion · {fusion.count()}
+                                  <T>
+                                    Fusion · <Var>{fusion.count()}</Var>
+                                  </T>
                                 </span>
                               </Show>
                             </Button>
                           </TooltipTrigger>
                           <TooltipContent>
                             {isUploading()
-                              ? "Uploading files..."
+                              ? t(msg("Uploading files..."))
                               : currentModelTooltip()}
                           </TooltipContent>
                         </Tooltip>
@@ -5168,8 +5293,8 @@ export default function SendMessage(props: SendMessageProps) {
                             onClick={toggleMemoryRecall}
                             aria-label={
                               memoryRecallEnabled()
-                                ? "Memory recall on"
-                                : "Memory recall off"
+                                ? t(msg("Memory recall on"))
+                                : t(msg("Memory recall off"))
                             }
                             aria-pressed={memoryRecallEnabled()}
                             class={cn(
@@ -5190,8 +5315,8 @@ export default function SendMessage(props: SendMessageProps) {
                         </TooltipTrigger>
                         <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
                           {memoryRecallEnabled()
-                            ? MEMORY_RECALL_ON_MESSAGE
-                            : MEMORY_RECALL_OFF_MESSAGE}
+                            ? t(MEMORY_RECALL_ON_MESSAGE)
+                            : t(MEMORY_RECALL_OFF_MESSAGE)}
                         </TooltipContent>
                       </Tooltip>
 
@@ -5209,7 +5334,7 @@ export default function SendMessage(props: SendMessageProps) {
                                     disabled={
                                       isUploading() || isWaitingForResponse()
                                     }
-                                    aria-label="Live mode"
+                                    aria-label={t(msg("Live mode"))}
                                     class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                     onPointerDown={vibrateLight}
                                   >
@@ -5218,10 +5343,10 @@ export default function SendMessage(props: SendMessageProps) {
                                 </TooltipTrigger>
                                 <TooltipContent>
                                   {isUploading()
-                                    ? "Uploading files..."
+                                    ? t(msg("Uploading files..."))
                                     : isWaitingForResponse()
-                                      ? "Waiting for response..."
-                                      : "Live mode"}
+                                      ? t(msg("Waiting for response..."))
+                                      : t(msg("Live mode"))}
                                 </TooltipContent>
                               </Tooltip>
                               <Tooltip>
@@ -5231,7 +5356,7 @@ export default function SendMessage(props: SendMessageProps) {
                                     size="icon"
                                     onClick={startVoiceRecording}
                                     disabled={isUploading()}
-                                    aria-label="Audio message"
+                                    aria-label={t(msg("Audio message"))}
                                     class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                     onPointerDown={vibrateLight}
                                   >
@@ -5240,8 +5365,8 @@ export default function SendMessage(props: SendMessageProps) {
                                 </TooltipTrigger>
                                 <TooltipContent>
                                   {isUploading()
-                                    ? "Uploading files..."
-                                    : "Audio message"}
+                                    ? t(msg("Uploading files..."))
+                                    : t(msg("Audio message"))}
                                 </TooltipContent>
                               </Tooltip>
                             </>
@@ -5252,7 +5377,7 @@ export default function SendMessage(props: SendMessageProps) {
                               <TooltipTrigger asChild>
                                 <DropdownMenuTrigger
                                   disabled={isUploading()}
-                                  aria-label="Voice options"
+                                  aria-label={t(msg("Voice options"))}
                                   class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                   onPointerDown={vibrateLight}
                                 >
@@ -5261,8 +5386,8 @@ export default function SendMessage(props: SendMessageProps) {
                               </TooltipTrigger>
                               <TooltipContent>
                                 {isUploading()
-                                  ? "Uploading files..."
-                                  : "Voice options"}
+                                  ? t(msg("Uploading files..."))
+                                  : t(msg("Voice options"))}
                               </TooltipContent>
                             </Tooltip>
                             <DropdownMenuContent align="end">
@@ -5275,7 +5400,9 @@ export default function SendMessage(props: SendMessageProps) {
                                 class="h-12"
                               >
                                 <PhoneCall class="mr-2 h-4 w-4" />
-                                <span>Live Mode</span>
+                                <span>
+                                  <T>Live Mode</T>
+                                </span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={startVoiceRecording}
@@ -5284,7 +5411,9 @@ export default function SendMessage(props: SendMessageProps) {
                                 class="h-12"
                               >
                                 <Mic class="mr-2 h-4 w-4" />
-                                <span>Audio message</span>
+                                <span>
+                                  <T>Audio message</T>
+                                </span>
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -5314,16 +5443,24 @@ export default function SendMessage(props: SendMessageProps) {
                                 }
                                 aria-label={
                                   isAuthLoading()
-                                    ? "Signing in..."
+                                    ? t(msg("Signing in..."))
                                     : isUploading()
-                                      ? "Uploading files..."
+                                      ? t(msg("Uploading files..."))
                                       : composerWriteBlockedReason()
-                                        ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
+                                        ? t(
+                                            msg(
+                                              "{{reason}}. Switch workspaces to send."
+                                            ),
+                                            {
+                                              reason:
+                                                composerWriteBlockedReason()!,
+                                            }
+                                          )
                                         : shouldQueueSubmit()
-                                          ? "Queue message"
+                                          ? t(msg("Queue message"))
                                           : editingMessage()
-                                            ? "Save message edit"
-                                            : "Send message"
+                                            ? t(msg("Save message edit"))
+                                            : t(msg("Send message"))
                                 }
                                 class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                 onPointerDown={handleSendPointerDown}
@@ -5336,7 +5473,7 @@ export default function SendMessage(props: SendMessageProps) {
                               variant="destructive"
                               size="icon"
                               onClick={handleStopGeneration}
-                              aria-label="Stop generation"
+                              aria-label={t(msg("Stop generation"))}
                               class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
                               onPointerDown={vibrateLight}
                             >
@@ -5345,30 +5482,34 @@ export default function SendMessage(props: SendMessageProps) {
                           </Show>
                         </TooltipTrigger>
                         <TooltipContent>
-                          <Switch fallback={<>Send message</>}>
+                          <Switch fallback={<T>Send message</T>}>
                             <Match when={showSalesPitch()}>
-                              Buy credits or add an API key
+                              <T>Buy credits or add an API key</T>
                             </Match>
-                            <Match when={isAuthLoading()}>Signing in...</Match>
+                            <Match when={isAuthLoading()}>
+                              <T>Signing in...</T>
+                            </Match>
                             <Match when={isUploading()}>
-                              Uploading files...
+                              <T>Uploading files...</T>
                             </Match>
                             <Match when={composerWriteBlockedReason()}>
-                              {composerWriteBlockedReason()}. Switch workspaces
-                              to send.
+                              <T>
+                                <Var>{composerWriteBlockedReason()}</Var>.
+                                Switch workspaces to send.
+                              </T>
                             </Match>
                             <Match
                               when={
                                 isVisibleAgentStreaming() && !composerHasText()
                               }
                             >
-                              Stop generation
+                              <T>Stop generation</T>
                             </Match>
                             <Match when={shouldQueueSubmit()}>
-                              Queue message
+                              <T>Queue message</T>
                             </Match>
                             <Match when={editingMessage()}>
-                              Save message edit
+                              <T>Save message edit</T>
                             </Match>
                           </Switch>
                         </TooltipContent>
@@ -5385,7 +5526,7 @@ export default function SendMessage(props: SendMessageProps) {
                   style={{ display: "none" }}
                   disabled={!!imageInputDisabledReason()}
                   onInput={handleImageUpload}
-                  aria-label="Upload image"
+                  aria-label={t(msg("Upload image"))}
                 />
                 <input
                   id="pdf-upload"
@@ -5399,7 +5540,7 @@ export default function SendMessage(props: SendMessageProps) {
                   style={{ display: "none" }}
                   disabled={!!fileInputDisabledReason()}
                   onInput={(event) => void handleDocumentUpload(event)}
-                  aria-label="Upload document"
+                  aria-label={t(msg("Upload document"))}
                 />
                 <input
                   id="audio-upload"
@@ -5409,7 +5550,7 @@ export default function SendMessage(props: SendMessageProps) {
                   style={{ display: "none" }}
                   disabled={!!audioInputDisabledReason()}
                   onInput={handleAudioUpload}
-                  aria-label="Upload audio"
+                  aria-label={t(msg("Upload audio"))}
                 />
               </Suspense>
             </>
@@ -5435,14 +5576,14 @@ export default function SendMessage(props: SendMessageProps) {
                     >
                       <img
                         src={imageUrl()}
-                        alt="Preview"
+                        alt={t(msg("Preview"))}
                         class="w-24 h-24 object-cover"
                       />
                       <Button
                         variant="ghost"
                         size="icon"
                         type="button"
-                        aria-label="Remove image"
+                        aria-label={t(msg("Remove image"))}
                         class="absolute right-0 top-0 h-7 w-7 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
                         onClick={createImageClearHandler(idx())}
                       >
@@ -5462,7 +5603,7 @@ export default function SendMessage(props: SendMessageProps) {
                       variant="ghost"
                       size="icon"
                       type="button"
-                      aria-label="Remove document"
+                      aria-label={t(msg("Remove document"))}
                       class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
                       onClick={(e) => {
                         e.preventDefault()
@@ -5489,7 +5630,7 @@ export default function SendMessage(props: SendMessageProps) {
                       variant="ghost"
                       size="icon"
                       type="button"
-                      aria-label="Remove audio"
+                      aria-label={t(msg("Remove audio"))}
                       class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
                       onClick={(e) => {
                         e.preventDefault()

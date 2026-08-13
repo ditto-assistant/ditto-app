@@ -1,5 +1,6 @@
 import { createEffect, onCleanup, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
+import { msg, useT } from "@/i18n"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
 import { MenuPanelContent } from "./MenuPanelContent"
@@ -10,6 +11,7 @@ interface ThreadDrawerProps {
 }
 
 export function ThreadDrawer(props: ThreadDrawerProps) {
+  const t = useT()
   let drawerRef: HTMLDivElement | undefined
 
   const getDefaultReturnFocusTarget = () =>
@@ -81,7 +83,7 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
         }}
         role={props.open ? "dialog" : undefined}
         aria-modal={props.open ? "true" : undefined}
-        aria-label={props.open ? "Agents and settings" : undefined}
+        aria-label={props.open ? t(msg("Agents and settings")) : undefined}
         aria-hidden={!props.open}
         inert={!props.open}
       >
@@ -100,8 +102,9 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
 }
 
 function DrawerSidebarFallback() {
+  const t = useT()
   return (
-    <div class="h-full p-3" aria-label="Loading navigation">
+    <div class="h-full p-3" aria-label={t(msg("Loading navigation"))}>
       <div class="flex h-full flex-col gap-3">
         <div class="h-8 w-8 rounded-md bg-muted/70" />
         <div class="space-y-2">

@@ -5,6 +5,7 @@ import type { User } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import { msg, useT } from "@/i18n"
 import { mergeUserProfileUpdate } from "@/hooks/useModelPreferences"
 
 type CodeModePatch = {
@@ -29,6 +30,7 @@ export function useCodeModePreference(): {
   const { user } = useAuth()
   const userQuery = useUser()
   const queryClient = useQueryClient()
+  const t = useT()
 
   const safeTools = () => {
     if (userQuery.isPending) return undefined
@@ -93,7 +95,7 @@ export function useCodeModePreference(): {
         queryClient.setQueryData(["user", context.userId], context.previousUser)
       }
       console.error("Code Mode preference update error:", error)
-      toast.error("Couldn't save Code Mode setting")
+      toast.error(t(msg("Couldn't save Code Mode setting")))
     },
     onSettled: (_user, _error, _patch, context) => {
       if (context?.userId) {

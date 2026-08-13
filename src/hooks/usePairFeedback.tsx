@@ -8,6 +8,7 @@ import {
   submitPairFeedback,
 } from "@/api/pairFeedback"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 
 export type FeedbackFlagReason =
@@ -53,11 +54,12 @@ interface UsePairFeedbackResult {
 export function usePairFeedback(
   options: UsePairFeedbackOptions
 ): UsePairFeedbackResult {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const sourceKG = (): string | null => {
     if (options.kgID === undefined) {
-      toast.error("This message's workspace could not be verified")
+      toast.error(t(msg("This message's workspace could not be verified")))
       return null
     }
     return options.kgID
@@ -120,7 +122,7 @@ export function usePairFeedback(
     comment?: string
   ): Promise<boolean> => {
     if (!user()?.uid) {
-      toast.error("Please sign in to submit feedback")
+      toast.error(t(msg("Please sign in to submit feedback")))
       return false
     }
 
@@ -161,7 +163,7 @@ export function usePairFeedback(
         setIsPending(false)
       })
       console.error("Failed to submit feedback:", error)
-      toast.error("Failed to submit feedback")
+      toast.error(t(msg("Failed to submit feedback")))
       return false
     }
   }
@@ -183,7 +185,7 @@ export function usePairFeedback(
       return true
     } catch (error) {
       console.error("Failed to add comment:", error)
-      toast.error("Failed to add comment")
+      toast.error(t(msg("Failed to add comment")))
       return false
     }
   }
@@ -193,7 +195,7 @@ export function usePairFeedback(
     details?: string
   ): Promise<boolean> => {
     if (!user()?.uid) {
-      toast.error("Please sign in to submit feedback")
+      toast.error(t(msg("Please sign in to submit feedback")))
       return false
     }
     const kgID = sourceKG()
@@ -229,7 +231,7 @@ export function usePairFeedback(
         setIsPending(false)
       })
       console.error("Failed to submit report:", error)
-      toast.error("Failed to submit report")
+      toast.error(t(msg("Failed to submit report")))
       return false
     }
   }
@@ -263,13 +265,13 @@ export function usePairFeedback(
         setIsPending(false)
       })
       console.error("Failed to remove feedback:", error)
-      toast.error("Failed to remove feedback")
+      toast.error(t(msg("Failed to remove feedback")))
     }
   }
 
   const toggleFeedback = async (type: FeedbackType): Promise<void> => {
     if (!user()?.uid) {
-      toast.error("Please sign in to submit feedback")
+      toast.error(t(msg("Please sign in to submit feedback")))
       return
     }
 

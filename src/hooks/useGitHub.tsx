@@ -18,6 +18,7 @@ import {
   listGitHubRepos,
 } from "@/api/github"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import {
   createGitHubCallbackTargetMessage,
   getGitHubRedirectUri,
@@ -89,6 +90,7 @@ export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
 export function useGitHubOAuth() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   const [isConnecting, setIsConnecting] = createSignal(false)
   const [isDisconnecting, setIsDisconnecting] = createSignal(false)
   const [isInstalling, setIsInstalling] = createSignal(false)
@@ -187,19 +189,21 @@ export function useGitHubOAuth() {
       await closeNativeBrowser()
 
       if (callback.error) {
-        toast.error(`GitHub sign-in failed: ${callback.error}`)
+        toast.error(
+          t(msg("GitHub sign-in failed: {{error}}"), { error: callback.error })
+        )
         await finish()
         return
       }
 
       if (!callback.code) {
-        toast.error("GitHub sign-in failed: missing authorization code")
+        toast.error(t(msg("GitHub sign-in failed: missing authorization code")))
         await finish()
         return
       }
 
       if (callback.state !== state) {
-        toast.error("GitHub sign-in failed: invalid OAuth state")
+        toast.error(t(msg("GitHub sign-in failed: invalid OAuth state")))
         await finish()
         return
       }
@@ -207,10 +211,12 @@ export function useGitHubOAuth() {
       try {
         await exchangeGitHubCode(uid, callback.code, state, redirectUri)
         invalidateGitHubQueries(uid)
-        toast.success("GitHub connected!")
+        toast.success(t(msg("GitHub connected!")))
       } catch (err) {
         toast.error(
-          err instanceof Error ? err.message : "Failed to connect GitHub"
+          err instanceof Error
+            ? err.message
+            : t(msg("Failed to connect GitHub"))
         )
       }
 
@@ -242,7 +248,7 @@ export function useGitHubOAuth() {
         ...DefaultWebViewOptions,
         clearCache: false,
         clearSessionCache: false,
-        closeButtonText: "Cancel",
+        closeButtonText: t(msg("Cancel")),
         showNavigationButtons: false,
         android: {
           ...DefaultWebViewOptions.android,
@@ -272,7 +278,7 @@ export function useGitHubOAuth() {
     )
 
     if (!popup) {
-      toast.error("Popup blocked. Please allow popups for this site.")
+      toast.error(t(msg("Popup blocked. Please allow popups for this site.")))
       setIsConnecting(false)
       return
     }
@@ -302,19 +308,21 @@ export function useGitHubOAuth() {
       popup.close()
 
       if (callback.error) {
-        toast.error(`GitHub sign-in failed: ${callback.error}`)
+        toast.error(
+          t(msg("GitHub sign-in failed: {{error}}"), { error: callback.error })
+        )
         finish()
         return
       }
 
       if (callback.state !== state) {
-        toast.error("GitHub sign-in failed: invalid OAuth state")
+        toast.error(t(msg("GitHub sign-in failed: invalid OAuth state")))
         finish()
         return
       }
 
       if (!callback.code) {
-        toast.error("GitHub sign-in failed: missing authorization code")
+        toast.error(t(msg("GitHub sign-in failed: missing authorization code")))
         finish()
         return
       }
@@ -322,10 +330,12 @@ export function useGitHubOAuth() {
       try {
         await exchangeGitHubCode(uid, callback.code, state, redirectUri)
         invalidateGitHubQueries(uid)
-        toast.success("GitHub connected!")
+        toast.success(t(msg("GitHub connected!")))
       } catch (err) {
         toast.error(
-          err instanceof Error ? err.message : "Failed to connect GitHub"
+          err instanceof Error
+            ? err.message
+            : t(msg("Failed to connect GitHub"))
         )
       }
       finish()
@@ -348,7 +358,7 @@ export function useGitHubOAuth() {
     pollTimer = setInterval(() => {
       if (!popup.closed || isSettled) return
       isSettled = true
-      toast.error("GitHub sign-in was canceled.")
+      toast.error(t(msg("GitHub sign-in was canceled.")))
       finish()
     }, 500)
     cleanupWebFlow = cleanup
@@ -359,7 +369,7 @@ export function useGitHubOAuth() {
 
     const uid = user()?.uid
     if (!uid) {
-      toast.error("Please sign in first")
+      toast.error(t(msg("Please sign in first")))
       return
     }
 
@@ -387,7 +397,7 @@ export function useGitHubOAuth() {
       if (isSettled) return
       isSettled = true
       invalidateGitHubQueries(uid)
-      toast.success("GitHub App installed!")
+      toast.success(t(msg("GitHub App installed!")))
       finish()
     }
 
@@ -402,7 +412,7 @@ export function useGitHubOAuth() {
           confirmInstallation()
         } else {
           isSettled = true
-          toast.error("GitHub App installation was not completed.")
+          toast.error(t(msg("GitHub App installation was not completed.")))
           finish()
         }
       } catch (err) {
@@ -410,7 +420,7 @@ export function useGitHubOAuth() {
         toast.error(
           err instanceof Error
             ? err.message
-            : "Failed to check GitHub App installation"
+            : t(msg("Failed to check GitHub App installation"))
         )
         finish()
       } finally {
@@ -423,7 +433,11 @@ export function useGitHubOAuth() {
 
       if (callback.error) {
         isSettled = true
-        toast.error(`GitHub App installation failed: ${callback.error}`)
+        toast.error(
+          t(msg("GitHub App installation failed: {{error}}"), {
+            error: callback.error,
+          })
+        )
         finish()
         return
       }
@@ -453,7 +467,7 @@ export function useGitHubOAuth() {
 
     const uid = user()?.uid
     if (!uid) {
-      toast.error("Please sign in first")
+      toast.error(t(msg("Please sign in first")))
       return
     }
 
@@ -470,7 +484,9 @@ export function useGitHubOAuth() {
       }
       cleanupWebFlow?.()
       toast.error(
-        err instanceof Error ? err.message : "Failed to start GitHub sign-in"
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to start GitHub sign-in"))
       )
       setIsConnecting(false)
     }
@@ -484,10 +500,12 @@ export function useGitHubOAuth() {
     try {
       await disconnectGitHub(uid)
       invalidateGitHubQueries(uid)
-      toast.success("GitHub disconnected")
+      toast.success(t(msg("GitHub disconnected")))
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to disconnect GitHub"
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to disconnect GitHub"))
       )
     } finally {
       setIsDisconnecting(false)

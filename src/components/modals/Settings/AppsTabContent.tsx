@@ -31,6 +31,7 @@ import {
   GOOGLE_APPS,
 } from "@/components/apps/GoogleIcons"
 import AppIcon from "@/components/apps/AppIcon"
+import { useT } from "@/i18n"
 import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { Badge } from "@/components/ui/badge"
@@ -86,6 +87,7 @@ const AppCard: Component<{
   isConnected: boolean
   onToggle: (enabled: boolean) => void
 }> = (props) => {
+  const t = useT()
   const IconComponent = GOOGLE_APP_ICONS[props.app.id]
 
   return (
@@ -109,7 +111,7 @@ const AppCard: Component<{
             </span>
           </div>
           <p class="text-xs text-muted-foreground mt-0.5 truncate">
-            {props.app.description}
+            {t(props.app.description)}
           </p>
         </div>
       </div>

@@ -15,6 +15,7 @@ import {
   getDiscordStatus,
 } from "@/api/discord"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import {
   DISCORD_OAUTH_CALLBACK_MESSAGE_TYPE,
   getDiscordRedirectUri,
@@ -34,6 +35,7 @@ export function useDiscordStatus() {
 export function useDiscordOAuth() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   const [isConnecting, setIsConnecting] = createSignal(false)
   // Teardown for the in-flight connect flow (native listeners or the web
   // popup's message listener + poll timer). Both paths register here so an
@@ -103,19 +105,25 @@ export function useDiscordOAuth() {
       await closeNativeBrowser()
 
       if (callback.error) {
-        toast.error(`Discord sign-in failed: ${callback.error}`)
+        toast.error(
+          t(msg("Discord sign-in failed: {{error}}"), {
+            error: callback.error,
+          })
+        )
         await finish()
         return
       }
 
       if (!callback.code) {
-        toast.error("Discord sign-in failed: missing authorization code")
+        toast.error(
+          t(msg("Discord sign-in failed: missing authorization code"))
+        )
         await finish()
         return
       }
 
       if (callback.state !== state) {
-        toast.error("Discord sign-in failed: invalid OAuth state")
+        toast.error(t(msg("Discord sign-in failed: invalid OAuth state")))
         await finish()
         return
       }
@@ -123,10 +131,12 @@ export function useDiscordOAuth() {
       try {
         await exchangeDiscordCode(uid, callback.code, state, redirectUri)
         invalidateDiscordQueries(uid)
-        toast.success("Discord connected!")
+        toast.success(t(msg("Discord connected!")))
       } catch (err) {
         toast.error(
-          err instanceof Error ? err.message : "Failed to connect Discord"
+          err instanceof Error
+            ? err.message
+            : t(msg("Failed to connect Discord"))
         )
       }
 
@@ -158,7 +168,7 @@ export function useDiscordOAuth() {
         ...DefaultWebViewOptions,
         clearCache: false,
         clearSessionCache: false,
-        closeButtonText: "Cancel",
+        closeButtonText: t(msg("Cancel")),
         showNavigationButtons: false,
         android: {
           ...DefaultWebViewOptions.android,
@@ -187,7 +197,7 @@ export function useDiscordOAuth() {
     )
 
     if (!popup) {
-      toast.error("Popup blocked. Please allow popups for this site.")
+      toast.error(t(msg("Popup blocked. Please allow popups for this site.")))
       setIsConnecting(false)
       return
     }
@@ -203,13 +213,13 @@ export function useDiscordOAuth() {
 
       const { code, error, state: callbackState } = event.data
       if (error) {
-        toast.error(`Discord sign-in failed: ${error}`)
+        toast.error(t(msg("Discord sign-in failed: {{error}}"), { error }))
         setIsConnecting(false)
         return
       }
 
       if (callbackState !== state) {
-        toast.error("Discord sign-in failed: invalid OAuth state")
+        toast.error(t(msg("Discord sign-in failed: invalid OAuth state")))
         setIsConnecting(false)
         return
       }
@@ -228,7 +238,9 @@ export function useDiscordOAuth() {
         // Neither a code nor an error came back (malformed callback). Say so
         // rather than dropping the user back to an idle button with no feedback
         // — the native path already reports this case.
-        toast.error("Discord sign-in failed: missing authorization code")
+        toast.error(
+          t(msg("Discord sign-in failed: missing authorization code"))
+        )
       }
       setIsConnecting(false)
     }
@@ -265,7 +277,7 @@ export function useDiscordOAuth() {
 
     const uid = user()?.uid
     if (!uid) {
-      toast.error("Please sign in first")
+      toast.error(t(msg("Please sign in first")))
       return
     }
 
@@ -281,7 +293,9 @@ export function useDiscordOAuth() {
         await cleanupFlow()
       }
       toast.error(
-        err instanceof Error ? err.message : "Failed to start Discord sign-in"
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to start Discord sign-in"))
       )
       setIsConnecting(false)
     }
@@ -293,10 +307,12 @@ export function useDiscordOAuth() {
     try {
       await deleteDiscordInstall(uid, installId)
       invalidateDiscordQueries(uid)
-      toast.success("Discord server removed")
+      toast.success(t(msg("Discord server removed")))
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to remove Discord server"
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to remove Discord server"))
       )
     }
   }

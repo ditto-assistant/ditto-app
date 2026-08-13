@@ -55,6 +55,7 @@ import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
@@ -62,6 +63,7 @@ import { cn } from "@/lib/utils"
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
+  const t = useT()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const { setMobileDrawerOpen } = useSettingsSidebar()
   const modal = useModal()
@@ -77,11 +79,12 @@ const TopBar: Component = () => {
     if (!id) return null
     return sessions().find((s) => s.id === id) ?? null
   })
-  const activeThreadName = () => activeSession()?.title || "Agent"
+  const activeThreadName = () => activeSession()?.title || t(msg("Agent"))
   const filesWorkspaceName = (threadId: string | null) => {
-    if (!threadId) return "All conversations"
+    if (!threadId) return t(msg("All conversations"))
     return (
-      sessions().find((session) => session.id === threadId)?.title || "Agent"
+      sessions().find((session) => session.id === threadId)?.title ||
+      t(msg("Agent"))
     )
   }
   const handleBackToMain = () => {
@@ -159,7 +162,7 @@ const TopBar: Component = () => {
   const showFilesShortcut = () =>
     mainSurface() !== "files" && mainSurface() !== "settings"
   const settingsSurfaceTitle = () =>
-    settingsNavTitleForTab(settingsSurfaceTab())
+    t(settingsNavTitleForTab(settingsSurfaceTab()))
   const FilesSelectionIcon = () => {
     const kind = filesSurfaceSelection().kind.toLowerCase()
     if (kind.includes("image")) return FileImage
@@ -201,7 +204,7 @@ const TopBar: Component = () => {
           }}
         >
           <nav
-            aria-label="Main navigation"
+            aria-label={t(msg("Main navigation"))}
             class="flex items-center justify-between w-full"
           >
             {/* Left side - Menu + New Chat (New Chat hidden on narrow screens) */}
@@ -212,9 +215,9 @@ const TopBar: Component = () => {
                   fallback={
                     <TopBarIconButton
                       icon={Menu}
-                      tooltip="Open menu"
+                      tooltip={t(msg("Open menu"))}
                       onClick={handleSettingsClick}
-                      ariaLabel="Open menu"
+                      ariaLabel={t(msg("Open menu"))}
                       data-modal-return-focus-default="true"
                       iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
                     />
@@ -222,9 +225,9 @@ const TopBar: Component = () => {
                 >
                   <TopBarIconButton
                     icon={ArrowLeft}
-                    tooltip="Back"
+                    tooltip={t(msg("Back"))}
                     onClick={handleFilesBack}
-                    ariaLabel="Back"
+                    ariaLabel={t(msg("Back"))}
                     iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
                   />
                 </Show>
@@ -244,7 +247,7 @@ const TopBar: Component = () => {
                 <div class="flex min-w-0 items-center gap-2 pl-1">
                   <Briefcase class="h-4 w-4 shrink-0 text-primary" />
                   <span class="shrink-0 truncate font-serif text-lg font-bold leading-tight text-foreground">
-                    Files
+                    <T>Files</T>
                   </span>
                   <Show when={filesSurfaceSelectionTitle()}>
                     {(title) => (
@@ -277,7 +280,7 @@ const TopBar: Component = () => {
                       "text-xs font-semibold text-foreground transition-colors hover:bg-muted/45",
                       "focus:outline-none focus:ring-2 focus:ring-primary/35"
                     )}
-                    aria-label="Select file workspace"
+                    aria-label={t(msg("Select file workspace"))}
                   >
                     <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
                     <span class="min-w-0 truncate">
@@ -290,7 +293,9 @@ const TopBar: Component = () => {
                       onClick={() => setFilesSurfaceWorkspaceId(null)}
                       class="flex cursor-pointer items-center justify-between gap-2"
                     >
-                      <span class="min-w-0 truncate">All conversations</span>
+                      <span class="min-w-0 truncate">
+                        <T>All conversations</T>
+                      </span>
                       <Check
                         class={cn(
                           "h-4 w-4 shrink-0 text-primary",
@@ -347,13 +352,13 @@ const TopBar: Component = () => {
                               "absolute right-[calc(100%+0.5rem)] p-1.5 rounded-full transition-colors",
                               "hover:bg-muted"
                             )}
-                            aria-label="Back to new chat"
-                            title="Back to new chat"
+                            aria-label={t(msg("Back to new chat"))}
+                            title={t(msg("Back to new chat"))}
                           >
                             <ArrowLeft class="h-3.5 w-3.5 text-primary" />
                           </button>
                           <span class="text-sm font-medium text-foreground">
-                            Main Agent
+                            <T>Main Agent</T>
                           </span>
                         </div>
                       </Show>
@@ -373,14 +378,14 @@ const TopBar: Component = () => {
                         size="icon"
                         class="h-7 w-7 rounded-full"
                         onClick={handleBackToMain}
-                        aria-label="Back to new chat"
-                        title="Back to new chat"
+                        aria-label={t(msg("Back to new chat"))}
+                        title={t(msg("Back to new chat"))}
                       >
                         <ArrowLeft class="h-3.5 w-3.5 text-primary" />
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent side="bottom">
-                      Back to new chat
+                      <T>Back to new chat</T>
                     </TooltipContent>
                   </Tooltip>
                   {/* Agent badge */}
@@ -397,12 +402,14 @@ const TopBar: Component = () => {
                         size="icon"
                         class="h-7 w-7 rounded-full"
                         onClick={handleEditThread}
-                        aria-label="Edit agent"
+                        aria-label={t(msg("Edit agent"))}
                       >
                         <Pencil class="h-3 w-3 text-primary" />
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent side="bottom">Edit agent</TooltipContent>
+                    <TooltipContent side="bottom">
+                      <T>Edit agent</T>
+                    </TooltipContent>
                   </Tooltip>
                 </div>
               </Show>
@@ -416,8 +423,8 @@ const TopBar: Component = () => {
               >
                 <TopBarIconButton
                   icon={Briefcase}
-                  tooltip="Open files"
-                  ariaLabel="Open files"
+                  tooltip={t(msg("Open files"))}
+                  ariaLabel={t(msg("Open files"))}
                   onClick={() => {
                     track("artifacts", {
                       action: "view",

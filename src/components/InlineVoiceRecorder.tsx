@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/tooltip"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder"
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
@@ -34,6 +35,7 @@ interface InlineVoiceRecorderProps {
 }
 
 export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
+  const t = useT()
   const recorder = useVoiceRecorder()
   const { ensureAIDataConsent } = useAIDataConsent()
 
@@ -122,7 +124,9 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
   const handleTranscribe = async () => {
     const consentGranted = await ensureAIDataConsent("voice_transcription")
     if (!consentGranted) {
-      toast.info("AI processing permission is required before transcription.")
+      toast.info(
+        t(msg("AI processing permission is required before transcription."))
+      )
       return
     }
 
@@ -143,7 +147,9 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
         fallback={
           <div class="flex items-center gap-2 w-full justify-center text-sm text-foreground">
             <Loader2 class="h-5 w-5 animate-spin shrink-0 text-primary" />
-            <span>Requesting microphone access...</span>
+            <span>
+              <T>Requesting microphone access...</T>
+            </span>
           </div>
         }
       >
@@ -159,25 +165,25 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                   variant="outline"
                   class="min-h-11"
                   onClick={() => void openNativeAppSettings()}
-                  aria-label="Open Settings"
+                  aria-label={t(msg("Open Settings"))}
                 >
-                  Open Settings
+                  <T>Open Settings</T>
                 </Button>
               </Show>
               <Button
                 variant="outline"
                 class="min-h-11"
                 onClick={handleRetry}
-                aria-label="Try microphone again"
+                aria-label={t(msg("Try microphone again"))}
               >
-                Try Again
+                <T>Try Again</T>
               </Button>
               <Button
                 variant="ghost"
                 size="icon"
                 class="h-11 w-11 shrink-0 rounded-full"
                 onClick={handleCancel}
-                aria-label="Dismiss error"
+                aria-label={t(msg("Dismiss error"))}
               >
                 <X class="h-5 w-5" />
               </Button>
@@ -196,18 +202,20 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                   size="icon"
                   class="h-10 w-10 shrink-0 rounded-full"
                   onClick={handleCancel}
-                  aria-label="Cancel recording"
+                  aria-label={t(msg("Cancel recording"))}
                 >
                   <X class="h-5 w-5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Cancel</TooltipContent>
+              <TooltipContent>
+                <T>Cancel</T>
+              </TooltipContent>
             </Tooltip>
 
             {/* Soundwave visualization */}
             <div
               role="img"
-              aria-label="Audio level visualization"
+              aria-label={t(msg("Audio level visualization"))}
               class="flex items-end gap-[2px] h-8 flex-1 px-1"
             >
               <For each={bars()}>
@@ -233,13 +241,15 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                   size="icon"
                   class="h-10 w-10 shrink-0 rounded-full"
                   onClick={handleStop}
-                  aria-label="Stop recording"
+                  aria-label={t(msg("Stop recording"))}
                   onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                 >
                   <Square class="h-5 w-5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Stop recording</TooltipContent>
+              <TooltipContent>
+                <T>Stop recording</T>
+              </TooltipContent>
             </Tooltip>
           </div>
         </Match>
@@ -262,15 +272,17 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                     class="h-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
                     onClick={handleAttach}
                     disabled={!!props.audioAttachmentDisabledReason}
-                    aria-label="Attach audio recording"
+                    aria-label={t(msg("Attach audio recording"))}
                     onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                   >
                     <AudioWaveform class="h-4 w-4" />
-                    <span class="text-sm font-medium">Audio</span>
+                    <span class="text-sm font-medium">
+                      <T>Audio</T>
+                    </span>
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>
-                  {props.audioAttachmentDisabledReason || "Attach audio"}
+                  {props.audioAttachmentDisabledReason || <T>Attach audio</T>}
                 </TooltipContent>
               </Tooltip>
 
@@ -281,14 +293,18 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                     variant="ghost"
                     class="h-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
                     onClick={handleTranscribe}
-                    aria-label="Transcribe to text"
+                    aria-label={t(msg("Transcribe to text"))}
                     onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                   >
                     <PenLine class="h-4 w-4" />
-                    <span class="text-sm font-medium">Text</span>
+                    <span class="text-sm font-medium">
+                      <T>Text</T>
+                    </span>
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Transcribe to text</TooltipContent>
+                <TooltipContent>
+                  <T>Transcribe to text</T>
+                </TooltipContent>
               </Tooltip>
 
               {/* Cancel */}
@@ -299,13 +315,15 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                     size="icon"
                     class="h-10 w-10 shrink-0 rounded-full"
                     onClick={handleCancel}
-                    aria-label="Discard recording"
+                    aria-label={t(msg("Discard recording"))}
                     onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                   >
                     <X class="h-5 w-5" />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Discard</TooltipContent>
+                <TooltipContent>
+                  <T>Discard</T>
+                </TooltipContent>
               </Tooltip>
             </div>
           </div>
@@ -315,7 +333,9 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
         <Match when={recorder.phase().state === "transcribing"}>
           <div class="flex items-center gap-2 w-full justify-center">
             <Loader2 class="h-5 w-5 animate-spin text-primary" />
-            <span class="text-sm text-muted-foreground">Transcribing...</span>
+            <span class="text-sm text-muted-foreground">
+              <T>Transcribing...</T>
+            </span>
           </div>
         </Match>
       </Switch>

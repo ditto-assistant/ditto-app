@@ -7,6 +7,7 @@ import {
   verifyDeviceCode,
 } from "@/api/mcpKeys"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export interface RevokeMCPKeyInput {
@@ -15,7 +16,7 @@ export interface RevokeMCPKeyInput {
 }
 
 export function getMCPKeyDisplayName(name?: string): string {
-  return name?.trim() || "Unnamed key"
+  return name?.trim() || msg("Unnamed key")
 }
 
 export function useMCPKeysList() {
@@ -28,6 +29,7 @@ export function useMCPKeysList() {
 }
 
 export function useCreateMCPKey() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -44,12 +46,13 @@ export function useCreateMCPKey() {
       queryClient.invalidateQueries({ queryKey: ["mcpKeys"] })
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to create API key")
+      toast.error(error.message || t(msg("Failed to create API key")))
     },
   }))
 }
 
 export function useRevokeMCPKey() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -64,16 +67,23 @@ export function useRevokeMCPKey() {
     },
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ["mcpKeys"] })
-      toast.success(`${getMCPKeyDisplayName(variables.name)} revoked`)
+      toast.success(
+        t(msg("{{name}} revoked"), {
+          name: t(getMCPKeyDisplayName(variables.name)),
+        })
+      )
     },
     onError: (error: Error, variables) => {
-      const keyName = getMCPKeyDisplayName(variables.name)
-      toast.error(error.message || `Failed to revoke ${keyName}`)
+      const keyName = t(getMCPKeyDisplayName(variables.name))
+      toast.error(
+        error.message || t(msg("Failed to revoke {{name}}"), { name: keyName })
+      )
     },
   }))
 }
 
 export function useVerifyDeviceCode() {
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (userCode: string) => {
       const result = await verifyDeviceCode(userCode)
@@ -83,7 +93,7 @@ export function useVerifyDeviceCode() {
       return result.ok
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to verify device code")
+      toast.error(error.message || t(msg("Failed to verify device code")))
     },
   }))
 }

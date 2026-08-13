@@ -15,6 +15,7 @@ import {
   updateUserPreferences,
   UserPreferencesUpdate,
 } from "@/api/userPreferences"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { isPaymentRequiredError } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
@@ -44,13 +45,14 @@ export function useUser() {
  * @returns Mutation object for updating user preferences
  */
 export function useUserPreferences() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
   return useMutation<User, Error, UserPreferencesUpdate>(() => ({
     mutationFn: updateUserPreferences,
     onSuccess: (updatedUser) => {
-      toast.success("Preferences updated successfully")
+      toast.success(t(msg("Preferences updated successfully")))
       // Directly update user data in cache instead of invalidating
       queryClient.setQueryData(
         ["user", user()?.uid],
@@ -59,12 +61,12 @@ export function useUserPreferences() {
     },
     onError: (error) => {
       if (isPaymentRequiredError(error)) {
-        toast.error("Please add funds to your account balance")
+        toast.error(t(msg("Please add funds to your account balance")))
         return
       }
 
       // Generic error handling
-      toast.error(error.message || "An unknown error occurred")
+      toast.error(error.message || t(msg("An unknown error occurred")))
     },
   }))
 }

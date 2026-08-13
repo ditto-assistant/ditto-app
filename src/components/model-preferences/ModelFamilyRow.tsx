@@ -1,6 +1,7 @@
 import { Check, Info, Loader2, Lock, Star } from "lucide-solid"
 import { Component, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
+import { msg, T, useT } from "@/i18n"
 import {
   Tooltip,
   TooltipContent,
@@ -70,6 +71,7 @@ export function getBestAccessibleFlavor(
 }
 
 export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
+  const t = useT()
   const provider = () => props.family.provider as Vendor
   const { isMobile } = getPlatformInfo()
 
@@ -181,7 +183,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
     <div
       id={props.id}
       role="group"
-      aria-label={`${props.family.name} model options`}
+      aria-label={t(msg("{{name}} model options"), { name: props.family.name })}
       data-keyboard-highlighted={props.keyboardHighlighted ? "true" : undefined}
       class={cn(
         "rounded-lg border border-transparent transition-all",
@@ -207,10 +209,12 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
           aria-checked={props.fusionEnabled ? isFusedFamily() : undefined}
           aria-label={
             props.fusionEnabled
-              ? `${isFusedFamily() ? "Remove" : "Add"} ${props.family.name} ${
-                  isFusedFamily() ? "from" : "to"
-                } fusion`
-              : `Select ${props.family.name}`
+              ? isFusedFamily()
+                ? t(msg("Remove {{name}} from fusion"), {
+                    name: props.family.name,
+                  })
+                : t(msg("Add {{name}} to fusion"), { name: props.family.name })
+              : t(msg("Select {{name}}"), { name: props.family.name })
           }
         >
           <div
@@ -232,12 +236,12 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
               <span class="truncate font-medium">{props.family.name}</span>
               <Show when={isRecommendedFamily()}>
                 <span class="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                  Recommended
+                  <T>Recommended</T>
                 </span>
               </Show>
               <Show when={isExpensiveModel(displayModel())}>
                 <span class="shrink-0 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive">
-                  High cost
+                  <T>High cost</T>
                 </span>
               </Show>
             </div>
@@ -245,11 +249,11 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
               <For each={modelBadges(displayModel())}>
                 {(badge) => (
                   <span class="rounded bg-muted px-1.5 py-0.5 leading-none">
-                    {badge}
+                    {t(badge)}
                   </span>
                 )}
               </For>
-              <Show when={modelCostLabel(displayModel())}>
+              <Show when={modelCostLabel(displayModel(), t)}>
                 {(costLabel) => <span class="tabular-nums">{costLabel()}</span>}
               </Show>
             </div>
@@ -259,7 +263,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
             >
               <div class="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
                 <Lock class="h-3 w-3" />
-                Add credits to unlock
+                <T>Add credits to unlock</T>
               </div>
             </Show>
           </div>
@@ -297,7 +301,9 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
           <button
             type="button"
             class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            aria-label={`View details for ${displayModel().displayName}`}
+            aria-label={t(msg("View details for {{name}}"), {
+              name: displayModel().displayName,
+            })}
             onClick={(event) => {
               event.stopPropagation()
               props.onShowDetails?.(displayModel())
@@ -312,8 +318,12 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
           aria-pressed={props.isStarred(displayModel())}
           aria-label={
             props.isStarred(displayModel())
-              ? `Remove ${displayModel().displayName} from favorites`
-              : `Add ${displayModel().displayName} to favorites`
+              ? t(msg("Remove {{name}} from favorites"), {
+                  name: displayModel().displayName,
+                })
+              : t(msg("Add {{name}} to favorites"), {
+                  name: displayModel().displayName,
+                })
           }
           onClick={(event) => {
             event.stopPropagation()
@@ -333,12 +343,14 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
         <div
           class="-mt-0.5 flex flex-wrap items-center gap-1.5 px-3 pb-2.5"
           role="group"
-          aria-label={`${props.family.name} variants`}
+          aria-label={t(msg("{{name}} variants"), { name: props.family.name })}
         >
           <div
             class="flex flex-wrap items-center gap-1.5"
             role={props.fusionEnabled ? "group" : "radiogroup"}
-            aria-label={`${props.family.name} primary variants`}
+            aria-label={t(msg("{{name}} primary variants"), {
+              name: props.family.name,
+            })}
           >
             <For each={visibleFlavors()}>
               {(flavor) => {
@@ -421,7 +433,9 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
               type="button"
               role="switch"
               aria-checked={isProSelected()}
-              aria-label={`Use ${props.family.name} Pro variants`}
+              aria-label={t(msg("Use {{name}} Pro variants"), {
+                name: props.family.name,
+              })}
               onClick={(event) => {
                 event.stopPropagation()
                 toggleProMode()
@@ -434,7 +448,9 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                   : "bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
               )}
             >
-              <span>Pro</span>
+              <span>
+                <T>Pro</T>
+              </span>
               <span
                 aria-hidden="true"
                 class={cn(
@@ -463,12 +479,12 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
       >
         <div class="-mt-0.5 flex items-center gap-2 px-3 pb-2.5">
           <span class="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
-            Reasoning
+            <T>Reasoning</T>
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  aria-label="What is reasoning effort?"
+                  aria-label={t(msg("What is reasoning effort?"))}
                   class="flex items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   onClick={(event) => event.stopPropagation()}
                 >
@@ -476,8 +492,10 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                 </button>
               </TooltipTrigger>
               <TooltipContent class="max-w-[220px]">
-                Available levels match this model's routing provider. More
-                effort is slower, more thorough, and costs more.
+                <T>
+                  Available levels match this model's routing provider. More
+                  effort is slower, more thorough, and costs more.
+                </T>
               </TooltipContent>
             </Tooltip>
           </span>
@@ -502,7 +520,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                   )}
                   aria-pressed={props.reasoningEffort === level.value}
                 >
-                  {level.label}
+                  {t(level.label)}
                 </button>
               )}
             </For>
@@ -520,19 +538,19 @@ function catalogSourceForModel(model: LLMModel): ProviderCatalogID {
 function modelBadges(model: LLMModel) {
   const badges = [providerCatalogLabel(catalogSourceForModel(model))]
   if (model.catalogProvider && model.catalogProvider !== "openrouter") {
-    badges.push("Direct")
+    badges.push(msg("Direct"))
   }
   if (model.catalogProvider === "chutes") {
     badges.push("TEE")
   } else if (model.zeroDataRetentionSupported === true) {
     badges.push("ZDR")
   }
-  if (reasoningLevelsForModel(model).length > 0) badges.push("Reasoning")
+  if (reasoningLevelsForModel(model).length > 0) badges.push(msg("Reasoning"))
   return badges
 }
 
-function modelCostLabel(model: LLMModel) {
-  if (model.modelFlavor === "Free") return "Free"
+function modelCostLabel(model: LLMModel, t: ReturnType<typeof useT>) {
+  if (model.modelFlavor === "Free") return t(msg("Free"))
   if (
     model.hasCatalogPricing !== true &&
     model.costPerMillionInputTokens <= 0 &&
@@ -540,7 +558,10 @@ function modelCostLabel(model: LLMModel) {
   ) {
     return ""
   }
-  return `${pricePerMillionLabel(model.costPerMillionInputTokens)}/M in · ${pricePerMillionLabel(model.costPerMillionOutputTokens)}/M out`
+  return t(msg("{{input}}/M in · {{output}}/M out"), {
+    input: pricePerMillionLabel(model.costPerMillionInputTokens),
+    output: pricePerMillionLabel(model.costPerMillionOutputTokens),
+  })
 }
 
 function pricePerMillionLabel(value: number) {

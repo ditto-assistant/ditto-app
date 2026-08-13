@@ -1,4 +1,5 @@
 import { createSignal, onMount } from "solid-js"
+import { msg, useT } from "@/i18n"
 import {
   createDiscordNativeCallbackURL,
   DISCORD_OAUTH_CALLBACK_MESSAGE_TYPE,
@@ -10,7 +11,8 @@ import {
  * back to the opener window (the popup parent), then closes.
  */
 export default function DiscordOAuthCallback() {
-  const [message, setMessage] = createSignal("Connecting Discord...")
+  const t = useT()
+  const [message, setMessage] = createSignal(t(msg("Connecting Discord...")))
 
   onMount(() => {
     const params = new URLSearchParams(window.location.search)
@@ -23,18 +25,18 @@ export default function DiscordOAuthCallback() {
         { type: DISCORD_OAUTH_CALLBACK_MESSAGE_TYPE, code, state, error },
         window.location.origin
       )
-      setMessage("Returning to Ditto...")
+      setMessage(t(msg("Returning to Ditto...")))
       window.close()
       return
     }
 
-    setMessage("Returning to Ditto...")
+    setMessage(t(msg("Returning to Ditto...")))
     window.location.href = createDiscordNativeCallbackURL(
       window.location.search
     )
 
     window.setTimeout(() => {
-      setMessage("Return to Ditto to finish connecting Discord.")
+      setMessage(t(msg("Return to Ditto to finish connecting Discord.")))
     }, 1000)
   })
 

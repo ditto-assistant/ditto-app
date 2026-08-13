@@ -27,6 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { msg, T, useT } from "@/i18n"
 import {
   useCreateMCPServer,
   useDeleteMCPServer,
@@ -55,6 +56,7 @@ const ServerRow: Component<{
   onToggleExpand: (id: string) => void
   isExpanded: boolean
 }> = (props) => {
+  const t = useT()
   const toolsQuery = createMemo(() => {
     if (props.isExpanded && props.server.enabled) {
       return useMCPServerTools(props.server.id)
@@ -63,7 +65,7 @@ const ServerRow: Component<{
   })
 
   const configSummary = () => {
-    return props.server.config.url || "No URL configured"
+    return props.server.config.url || t(msg("No URL configured"))
   }
 
   return (
@@ -95,7 +97,7 @@ const ServerRow: Component<{
               </span>
               <Show when={!props.server.enabled}>
                 <span class="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                  Disabled
+                  <T>Disabled</T>
                 </span>
               </Show>
             </div>
@@ -127,7 +129,9 @@ const ServerRow: Component<{
             )}
             onClick={() => props.onToggleEnabled(props.server)}
             aria-label={
-              props.server.enabled ? "Disable server" : "Enable server"
+              props.server.enabled
+                ? t(msg("Disable server"))
+                : t(msg("Enable server"))
             }
           >
             <Show when={props.server.enabled} fallback={<X class="h-4 w-4" />}>
@@ -139,7 +143,7 @@ const ServerRow: Component<{
             size="sm"
             class="h-8 w-8 p-0"
             onClick={() => props.onEdit(props.server)}
-            aria-label="Edit server"
+            aria-label={t(msg("Edit server"))}
           >
             <ExternalLink class="h-4 w-4" />
           </Button>
@@ -148,7 +152,7 @@ const ServerRow: Component<{
             size="sm"
             class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
             onClick={() => props.onDelete(props.server.id)}
-            aria-label="Delete server"
+            aria-label={t(msg("Delete server"))}
           >
             <Trash2 class="h-4 w-4" />
           </Button>
@@ -159,13 +163,17 @@ const ServerRow: Component<{
         <div class="border-t px-4 py-3 space-y-2 bg-muted/30">
           <div class="text-xs space-y-1">
             <div class="flex justify-between">
-              <span class="text-muted-foreground">Created:</span>
+              <span class="text-muted-foreground">
+                <T>Created:</T>
+              </span>
               <span>{formatDate(props.server.created_at)}</span>
             </div>
             <Show when={props.server.last_used_at}>
               {(lastUsed) => (
                 <div class="flex justify-between">
-                  <span class="text-muted-foreground">Last Used:</span>
+                  <span class="text-muted-foreground">
+                    <T>Last Used:</T>
+                  </span>
                   <span>{formatDate(lastUsed())}</span>
                 </div>
               )}
@@ -175,14 +183,16 @@ const ServerRow: Component<{
           <Show when={props.server.enabled && toolsQuery()}>
             {(query) => (
               <div class="mt-3">
-                <div class="text-xs font-medium mb-1">Available Tools:</div>
+                <div class="text-xs font-medium mb-1">
+                  <T>Available Tools:</T>
+                </div>
                 <Switch>
                   <Match when={query().isLoading || query().isPending}>
                     <Skeleton class="h-8 w-full" />
                   </Match>
                   <Match when={query().error}>
                     <div class="text-xs text-destructive">
-                      Failed to load tools
+                      <T>Failed to load tools</T>
                     </div>
                   </Match>
                   <Match
@@ -197,7 +207,7 @@ const ServerRow: Component<{
                         when={tools().length > 0}
                         fallback={
                           <div class="text-xs text-muted-foreground">
-                            No tools available
+                            <T>No tools available</T>
                           </div>
                         }
                       >
@@ -273,6 +283,7 @@ const ServerForm: Component<{
   onCancel: () => void
   isLoading: boolean
 }> = (props) => {
+  const t = useT()
   const existingHeaders = props.server?.config.headers
   const detectedAuth = detectAuthType(existingHeaders)
 
@@ -312,12 +323,12 @@ const ServerForm: Component<{
     e.preventDefault()
 
     if (!name().trim()) {
-      toast.error("Server name is required")
+      toast.error(t(msg("Server name is required")))
       return
     }
 
     if (!url().trim()) {
-      toast.error("Server URL is required")
+      toast.error(t(msg("Server URL is required")))
       return
     }
 
@@ -325,7 +336,7 @@ const ServerForm: Component<{
     try {
       headers = buildHeaders()
     } catch {
-      toast.error("Invalid JSON in custom headers")
+      toast.error(t(msg("Invalid JSON in custom headers")))
       return
     }
 
@@ -347,11 +358,11 @@ const ServerForm: Component<{
     <form onSubmit={handleSubmit} class="space-y-4">
       <div class="space-y-2">
         <label for="server-name" class="text-sm font-medium">
-          Name *
+          <T>Name *</T>
         </label>
         <Input
           id="server-name"
-          placeholder="My MCP Server"
+          placeholder={t(msg("My MCP Server"))}
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           required
@@ -360,11 +371,11 @@ const ServerForm: Component<{
 
       <div class="space-y-2">
         <label for="server-description" class="text-sm font-medium">
-          Description
+          <T>Description</T>
         </label>
         <Input
           id="server-description"
-          placeholder="Optional description"
+          placeholder={t(msg("Optional description"))}
           value={description()}
           onInput={(e) => setDescription(e.currentTarget.value)}
         />
@@ -372,7 +383,7 @@ const ServerForm: Component<{
 
       <div class="space-y-2">
         <label for="server-url" class="text-sm font-medium">
-          URL *
+          <T>URL *</T>
         </label>
         <Input
           id="server-url"
@@ -384,7 +395,9 @@ const ServerForm: Component<{
       </div>
 
       <div class="space-y-2">
-        <label class="text-sm font-medium">Authentication</label>
+        <label class="text-sm font-medium">
+          <T>Authentication</T>
+        </label>
         <div class="flex gap-2">
           <Button
             type="button"
@@ -413,7 +426,7 @@ const ServerForm: Component<{
             onClick={() => setAuthType("custom")}
             class="flex-1"
           >
-            Custom
+            <T>Custom</T>
           </Button>
         </div>
       </div>
@@ -422,41 +435,41 @@ const ServerForm: Component<{
         <Match when={authType() === "bearer"}>
           <div class="space-y-2">
             <label for="auth-bearer" class="text-sm font-medium">
-              Bearer Token
+              <T>Bearer Token</T>
             </label>
             <Input
               id="auth-bearer"
               type="password"
-              placeholder="your-token-here"
+              placeholder={t(msg("your-token-here"))}
               value={authValue()}
               onInput={(e) => setAuthValue(e.currentTarget.value)}
             />
             <p class="text-xs text-muted-foreground">
-              Sent as: Authorization: Bearer &lt;token&gt;
+              <T>Sent as:</T> Authorization: Bearer &lt;token&gt;
             </p>
           </div>
         </Match>
         <Match when={authType() === "x-api-key"}>
           <div class="space-y-2">
             <label for="auth-apikey" class="text-sm font-medium">
-              API Key
+              <T>API Key</T>
             </label>
             <Input
               id="auth-apikey"
               type="password"
-              placeholder="your-api-key-here"
+              placeholder={t(msg("your-api-key-here"))}
               value={authValue()}
               onInput={(e) => setAuthValue(e.currentTarget.value)}
             />
             <p class="text-xs text-muted-foreground">
-              Sent as: X-API-Key: &lt;key&gt;
+              <T>Sent as:</T> X-API-Key: &lt;key&gt;
             </p>
           </div>
         </Match>
         <Match when={authType() === "custom"}>
           <div class="space-y-2">
             <label for="auth-custom" class="text-sm font-medium">
-              Custom Headers (JSON)
+              <T>Custom Headers (JSON)</T>
             </label>
             <Textarea
               id="auth-custom"
@@ -479,20 +492,20 @@ const ServerForm: Component<{
           class="h-4 w-4"
         />
         <label for="server-enabled" class="text-sm cursor-pointer">
-          Enable server
+          <T>Enable server</T>
         </label>
       </div>
 
       <div class="flex gap-2 justify-end pt-2">
         <Button type="button" variant="ghost" onClick={props.onCancel}>
-          Cancel
+          <T>Cancel</T>
         </Button>
         <Button type="submit" disabled={props.isLoading}>
           <Show
             when={props.isLoading}
-            fallback={props.server ? "Update" : "Create"}
+            fallback={props.server ? <T>Update</T> : <T>Create</T>}
           >
-            {props.server ? "Updating..." : "Creating..."}
+            {props.server ? <T>Updating...</T> : <T>Creating...</T>}
           </Show>
         </Button>
       </div>
@@ -501,6 +514,7 @@ const ServerForm: Component<{
 }
 
 const MCPServersTabContent: Component = () => {
+  const t = useT()
   const auth = useAuth()
   const serversQuery = useMCPServersList()
   const createServerMutation = useCreateMCPServer()
@@ -547,11 +561,14 @@ const MCPServersTabContent: Component = () => {
 
   const handleDeleteServer = (id: string) => {
     showConfirmationDialog({
-      title: "Delete MCP Server",
-      content:
-        "Are you sure you want to delete this server? This action cannot be undone.",
-      confirmLabel: "Delete",
-      cancelLabel: "Cancel",
+      title: t(msg("Delete MCP Server")),
+      content: t(
+        msg(
+          "Are you sure you want to delete this server? This action cannot be undone."
+        )
+      ),
+      confirmLabel: t(msg("Delete")),
+      cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
         track("mcp_servers", { action: "delete" })
         deleteServerMutation.mutate(id)
@@ -590,20 +607,26 @@ const MCPServersTabContent: Component = () => {
         </div>
       </Match>
       <Match when={!auth.user()}>
-        <div class="p-4">Please log in to manage your MCP servers.</div>
+        <div class="p-4">
+          <T>Please log in to manage your MCP servers.</T>
+        </div>
       </Match>
       <Match when={auth.user()}>
         <div class="p-4 space-y-6">
           {/* Info Section */}
           <Card>
             <CardHeader>
-              <CardTitle>MCP Servers</CardTitle>
+              <CardTitle>
+                <T>MCP Servers</T>
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <p class="text-sm text-muted-foreground">
-                Connect to 3rd party MCP servers to extend Ditto's capabilities.
-                MCP servers provide additional tools and resources that Ditto
-                can use in conversations.
+                <T>
+                  Connect to 3rd party MCP servers to extend Ditto's
+                  capabilities. MCP servers provide additional tools and
+                  resources that Ditto can use in conversations.
+                </T>
               </p>
             </CardContent>
           </Card>
@@ -613,8 +636,8 @@ const MCPServersTabContent: Component = () => {
             <Card>
               <CardHeader>
                 <CardTitle class="text-base">
-                  <Show when={editingServer()} fallback="Create Server">
-                    Edit Server
+                  <Show when={editingServer()} fallback={<T>Create Server</T>}>
+                    <T>Edit Server</T>
                   </Show>
                 </CardTitle>
               </CardHeader>
@@ -641,7 +664,9 @@ const MCPServersTabContent: Component = () => {
           <Card>
             <CardHeader>
               <div class="flex items-center justify-between">
-                <CardTitle class="text-base">Connected Servers</CardTitle>
+                <CardTitle class="text-base">
+                  <T>Connected Servers</T>
+                </CardTitle>
                 <Show when={!showCreateForm() && !editingServer()}>
                   <Button
                     variant="outline"
@@ -649,7 +674,7 @@ const MCPServersTabContent: Component = () => {
                     onClick={() => setShowCreateForm(true)}
                   >
                     <Plus class="h-4 w-4 mr-1" />
-                    Add Server
+                    <T>Add Server</T>
                   </Button>
                 </Show>
               </div>
@@ -658,10 +683,10 @@ const MCPServersTabContent: Component = () => {
               <Switch>
                 <Match when={serversQuery.isError && servers().length === 0}>
                   <ErrorState
-                    title="Couldn't load MCP servers"
+                    title={t(msg("Couldn't load MCP servers"))}
                     message={
                       serversQuery.error?.message ||
-                      "Something went wrong while loading your servers."
+                      t(msg("Something went wrong while loading your servers."))
                     }
                     onRetry={() => serversQuery.refetch()}
                   />
@@ -673,9 +698,11 @@ const MCPServersTabContent: Component = () => {
                       <Show when={!showCreateForm() && !editingServer()}>
                         <div class="text-center py-8 text-sm text-muted-foreground">
                           <Server class="h-8 w-8 mx-auto mb-2 opacity-40" />
-                          <p>No MCP servers configured</p>
+                          <p>
+                            <T>No MCP servers configured</T>
+                          </p>
                           <p class="text-xs mt-1">
-                            Add a server to extend Ditto's capabilities
+                            <T>Add a server to extend Ditto's capabilities</T>
                           </p>
                         </div>
                       </Show>

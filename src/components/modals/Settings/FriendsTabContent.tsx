@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { msg, T, useT, Var } from "@/i18n"
 import {
   useAcceptFriendRequest,
   useFriendRequests,
@@ -35,10 +36,11 @@ type SearchOption =
   | { kind: "email"; email: string }
 
 function FriendName(props: { user: FriendUser | null; email?: string | null }) {
+  const t = useT()
   return (
     <div class="min-w-0 flex-1">
       <p class="truncate text-sm font-medium">
-        {friendDisplayName(props.user) || props.email || "Unknown user"}
+        {friendDisplayName(props.user) || props.email || t(msg("Unknown user"))}
       </p>
       <Show when={props.user?.username}>
         <p class="truncate text-xs text-muted-foreground">
@@ -50,6 +52,7 @@ function FriendName(props: { user: FriendUser | null; email?: string | null }) {
 }
 
 function AddFriendCombobox() {
+  const t = useT()
   const [inputValue, setInputValue] = createSignal("")
   const [debouncedTerm, setDebouncedTerm] = createSignal("")
   const [isOpen, setIsOpen] = createSignal(false)
@@ -136,7 +139,7 @@ function AddFriendCombobox() {
   return (
     <div class="relative w-full max-w-md">
       <label for="friend-search-input" class="mb-1.5 block text-sm font-medium">
-        Add a friend
+        <T>Add a friend</T>
       </label>
       <Input
         id="friend-search-input"
@@ -148,7 +151,7 @@ function AddFriendCombobox() {
           showListbox() ? optionId(activeIndex()) : undefined
         }
         autocomplete="off"
-        placeholder="Search by username, name, or email"
+        placeholder={t(msg("Search by username, name, or email"))}
         value={inputValue()}
         onInput={(event) => handleInput(event.currentTarget.value)}
         onKeyDown={handleKeyDown}
@@ -159,7 +162,7 @@ function AddFriendCombobox() {
         <ul
           id={LISTBOX_ID}
           role="listbox"
-          aria-label="User search results"
+          aria-label={t(msg("User search results"))}
           class="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md"
         >
           <For each={options()}>
@@ -179,7 +182,12 @@ function AddFriendCombobox() {
                     <>
                       <Mail class="h-4 w-4 shrink-0 text-muted-foreground" />
                       <span class="truncate">
-                        Invite {option.kind === "email" ? option.email : ""}
+                        <T>
+                          Invite{" "}
+                          <Var>
+                            {option.kind === "email" ? option.email : ""}
+                          </Var>
+                        </T>
                       </span>
                     </>
                   }
@@ -205,13 +213,14 @@ function AddFriendCombobox() {
         </ul>
       </Show>
       <p class="mt-1.5 text-xs text-muted-foreground">
-        Friends can see memories you share with them.
+        <T>Friends can see memories you share with them.</T>
       </p>
     </div>
   )
 }
 
 function RequestRow(props: { request: Friendship }) {
+  const t = useT()
   const accept = useAcceptFriendRequest()
   const remove = useRemoveFriend()
   const counterpart = () => friendshipCounterpart(props.request)
@@ -231,12 +240,12 @@ function RequestRow(props: { request: Friendship }) {
             onClick={() =>
               remove.mutate({
                 friendshipId: props.request.id,
-                successMessage: "Friend request canceled",
+                successMessage: t(msg("Friend request canceled")),
               })
             }
           >
             <X class="h-4 w-4" />
-            Cancel
+            <T>Cancel</T>
           </Button>
         }
       >
@@ -246,7 +255,7 @@ function RequestRow(props: { request: Friendship }) {
           onClick={() => accept.mutate(props.request.id)}
         >
           <Check class="h-4 w-4" />
-          Accept
+          <T>Accept</T>
         </Button>
         <Button
           size="sm"
@@ -255,12 +264,12 @@ function RequestRow(props: { request: Friendship }) {
           onClick={() =>
             remove.mutate({
               friendshipId: props.request.id,
-              successMessage: "Friend request declined",
+              successMessage: t(msg("Friend request declined")),
             })
           }
         >
           <X class="h-4 w-4" />
-          Decline
+          <T>Decline</T>
         </Button>
       </Show>
     </li>
@@ -268,6 +277,7 @@ function RequestRow(props: { request: Friendship }) {
 }
 
 export default function FriendsTabContent() {
+  const t = useT()
   const friendsQuery = useFriends()
   const requestsQuery = useFriendRequests()
   const remove = useRemoveFriend()
@@ -294,12 +304,17 @@ export default function FriendsTabContent() {
     const name =
       friendDisplayName(friendshipCounterpart(friendship)) ||
       friendship.friendEmail ||
-      "this friend"
+      t(msg("this friend"))
     showConfirmationDialog({
-      title: "Remove friend",
-      content: `Remove ${name} from your friends? They will lose access to memories you shared with friends.`,
-      confirmLabel: "Remove",
-      cancelLabel: "Cancel",
+      title: t(msg("Remove friend")),
+      content: t(
+        msg(
+          "Remove {{name}} from your friends? They will lose access to memories you shared with friends."
+        ),
+        { name }
+      ),
+      confirmLabel: t(msg("Remove")),
+      cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm: () => remove.mutate({ friendshipId: friendship.id }),
     })
@@ -309,31 +324,37 @@ export default function FriendsTabContent() {
     <div class="space-y-8 p-4">
       <section aria-labelledby="friends-add-heading">
         <h3 id="friends-add-heading" class="sr-only">
-          Add a friend
+          <T>Add a friend</T>
         </h3>
         <AddFriendCombobox />
       </section>
 
       <Show when={requestsQuery.isError && requests().length === 0}>
         <p class="text-sm text-destructive">
-          Could not load friend requests. Please try again.
+          <T>Could not load friend requests. Please try again.</T>
         </p>
       </Show>
 
       <Show when={requests().length > 0}>
         <section aria-labelledby="friends-requests-heading" class="space-y-3">
           <h3 id="friends-requests-heading" class="text-sm font-semibold">
-            Requests
+            <T>Requests</T>
           </h3>
           <Show when={incomingRequests().length > 0}>
-            <ul class="space-y-2" aria-label="Incoming friend requests">
+            <ul
+              class="space-y-2"
+              aria-label={t(msg("Incoming friend requests"))}
+            >
               <For each={incomingRequests()}>
                 {(request) => <RequestRow request={request} />}
               </For>
             </ul>
           </Show>
           <Show when={outgoingRequests().length > 0}>
-            <ul class="space-y-2" aria-label="Outgoing friend requests">
+            <ul
+              class="space-y-2"
+              aria-label={t(msg("Outgoing friend requests"))}
+            >
               <For each={outgoingRequests()}>
                 {(request) => <RequestRow request={request} />}
               </For>
@@ -344,12 +365,12 @@ export default function FriendsTabContent() {
 
       <section aria-labelledby="friends-list-heading" class="space-y-3">
         <h3 id="friends-list-heading" class="text-sm font-semibold">
-          Friends
+          <T>Friends</T>
         </h3>
         <Switch>
           <Match when={friendsQuery.isError && friends().length === 0}>
             <p class="text-sm text-destructive">
-              Could not load your friends. Please try again.
+              <T>Could not load your friends. Please try again.</T>
             </p>
           </Match>
           <Match when={friendsQuery.isLoading || friendsQuery.isPending}>
@@ -358,19 +379,21 @@ export default function FriendsTabContent() {
               role="status"
             >
               <Loader2 class="h-4 w-4 animate-spin" />
-              Loading friends…
+              <T>Loading friends…</T>
             </div>
           </Match>
           <Match when={friends().length === 0}>
             <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center">
               <Users class="h-6 w-6 text-muted-foreground" />
               <p class="text-sm text-muted-foreground">
-                No friends yet. Search for someone above to send a request.
+                <T>
+                  No friends yet. Search for someone above to send a request.
+                </T>
               </p>
             </div>
           </Match>
           <Match when={friends().length > 0}>
-            <ul class="space-y-2" aria-label="Friends">
+            <ul class="space-y-2" aria-label={t(msg("Friends"))}>
               <For each={friends()}>
                 {(friendship) => (
                   <li class="flex items-center gap-3 rounded-lg border bg-card p-3">
@@ -384,7 +407,7 @@ export default function FriendsTabContent() {
                       disabled={remove.isPending}
                       onClick={() => confirmRemoveFriend(friendship)}
                     >
-                      Remove
+                      <T>Remove</T>
                     </Button>
                   </li>
                 )}

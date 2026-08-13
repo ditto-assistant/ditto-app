@@ -8,6 +8,7 @@ import {
   useRecipeRunDetail,
   useResolveRecipeAction,
 } from "@/hooks/useRecipes"
+import { msg, T, useT, Var } from "@/i18n"
 import {
   fmtCost,
   fmtDateTime,
@@ -32,6 +33,7 @@ export const RecipeRunDetail: Component<{
   // workflow's trigger run), which supplies its own back affordance.
   onBack?: () => void
 }> = (props) => {
+  const t = useT()
   const detail = useRecipeRunDetail(() => props.runId)
   // Guard the key accessor: reading detail.data while the run is still pending
   // suspends the whole Settings pane. Resolve the recipe id only once the run
@@ -70,7 +72,7 @@ export const RecipeRunDetail: Component<{
   // Guard on isSuccess before reading recipe.data — an unguarded read here
   // suspends to the app-wide boundary while the recipe is still loading.
   const canvasNodes = createMemo(() =>
-    recipe.isSuccess ? recipeToCanvasNodes(recipe.data) : []
+    recipe.isSuccess ? recipeToCanvasNodes(recipe.data, t) : []
   )
   const canvasEdges = createMemo(() =>
     recipe.isSuccess ? recipeToCanvasEdges(recipe.data) : []
@@ -98,7 +100,7 @@ export const RecipeRunDetail: Component<{
           class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           onClick={() => props.onBack?.()}
         >
-          <ArrowLeft size={14} /> Back to workflow
+          <ArrowLeft size={14} /> <T>Back to workflow</T>
         </button>
       </Show>
 
@@ -110,19 +112,21 @@ export const RecipeRunDetail: Component<{
             fallback={
               <Show when={detail.isLoading}>
                 <div class="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Spinner /> Loading run…
+                  <Spinner /> <T>Loading run…</T>
                 </div>
               </Show>
             }
           >
             <div class="flex flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-              <span>Couldn't load this run.</span>
+              <span>
+                <T>Couldn't load this run.</T>
+              </span>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => detail.refetch()}
               >
-                Retry
+                <T>Retry</T>
               </Button>
             </div>
           </Show>
@@ -131,22 +135,30 @@ export const RecipeRunDetail: Component<{
         <div class="flex flex-wrap items-center gap-2">
           <StatusBadge status={run()!.status} />
           <span class="text-xs text-muted-foreground">
-            {run()!.trigger} · started {fmtDateTime(run()!.startedAt)}
+            {run()!.trigger} ·{" "}
+            <T>
+              started <Var>{fmtDateTime(run()!.startedAt)}</Var>
+            </T>
             <Show when={run()!.finishedAt}>
-              {" · finished "}
-              {fmtDateTime(run()!.finishedAt)}
+              {" · "}
+              <T>
+                finished <Var>{fmtDateTime(run()!.finishedAt)}</Var>
+              </T>
             </Show>
           </span>
         </div>
 
         <div class="grid grid-cols-3 gap-2 text-sm">
-          <Metric label="Cost" value={fmtCost(run()!.costMillicents)} />
           <Metric
-            label="Input tokens"
+            label={t(msg("Cost"))}
+            value={fmtCost(run()!.costMillicents)}
+          />
+          <Metric
+            label={t(msg("Input tokens"))}
             value={run()!.inputTokens.toLocaleString()}
           />
           <Metric
-            label="Output tokens"
+            label={t(msg("Output tokens"))}
             value={run()!.outputTokens.toLocaleString()}
           />
         </div>
@@ -161,10 +173,14 @@ export const RecipeRunDetail: Component<{
             suspended run from the next step. */}
         <Show when={pending().length > 0}>
           <section>
-            <h4 class="mb-1 text-sm font-medium">Awaiting your approval</h4>
+            <h4 class="mb-1 text-sm font-medium">
+              <T>Awaiting your approval</T>
+            </h4>
             <p class="mb-1.5 text-xs text-muted-foreground">
-              This recipe is paused. Applying runs the action and resumes the
-              run; rejecting skips it.
+              <T>
+                This recipe is paused. Applying runs the action and resumes the
+                run; rejecting skips it.
+              </T>
             </p>
             <div class="flex flex-col gap-2">
               <For each={pending()}>
@@ -182,7 +198,7 @@ export const RecipeRunDetail: Component<{
                         onClick={() => act(a, true)}
                         disabled={resolvingId() === a.id}
                       >
-                        <Check size={14} /> Apply
+                        <Check size={14} /> <T>Apply</T>
                       </Button>
                       <Button
                         size="sm"
@@ -190,7 +206,7 @@ export const RecipeRunDetail: Component<{
                         onClick={() => act(a, false)}
                         disabled={resolvingId() === a.id}
                       >
-                        <X size={14} /> Reject
+                        <X size={14} /> <T>Reject</T>
                       </Button>
                     </div>
                   </div>
@@ -203,7 +219,9 @@ export const RecipeRunDetail: Component<{
         {/* Flow — the same canvas as the editor, with the executed path lit up */}
         <Show when={canvasNodes().length > 0}>
           <section>
-            <h4 class="mb-1 text-sm font-medium">Flow</h4>
+            <h4 class="mb-1 text-sm font-medium">
+              <T>Flow</T>
+            </h4>
             <RecipeCanvas
               nodes={canvasNodes()}
               edges={canvasEdges()}
@@ -215,12 +233,14 @@ export const RecipeRunDetail: Component<{
 
         {/* Per-step timeline */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">Steps</h4>
+          <h4 class="mb-1 text-sm font-medium">
+            <T>Steps</T>
+          </h4>
           <Show
             when={steps().length > 0}
             fallback={
               <p class="text-xs text-muted-foreground">
-                No steps have run yet.
+                <T>No steps have run yet.</T>
               </p>
             }
           >
@@ -232,7 +252,9 @@ export const RecipeRunDetail: Component<{
 
         <Show when={resolved().length > 0}>
           <section>
-            <h4 class="mb-1 text-sm font-medium">Resolved actions</h4>
+            <h4 class="mb-1 text-sm font-medium">
+              <T>Resolved actions</T>
+            </h4>
             <div class="flex flex-col gap-1">
               <For each={resolved()}>
                 {(a) => (
@@ -278,10 +300,22 @@ const StepRunCard: Component<{ step: RecipeStepRun }> = (props) => {
       </button>
       <div class="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
         <span>{fmtCost(s().costMillicents)}</span>
-        <span>{s().inputTokens.toLocaleString()} in</span>
-        <span>{s().outputTokens.toLocaleString()} out</span>
+        <span>
+          <T>
+            <Var>{s().inputTokens.toLocaleString()}</Var> in
+          </T>
+        </span>
+        <span>
+          <T>
+            <Var>{s().outputTokens.toLocaleString()}</Var> out
+          </T>
+        </span>
         <Show when={s().toolCalls > 0}>
-          <span>{s().toolCalls} tool calls</span>
+          <span>
+            <T>
+              <Var>{s().toolCalls}</Var> tool calls
+            </T>
+          </span>
         </Show>
       </div>
       <Show when={s().errorMessage}>
@@ -302,7 +336,7 @@ const StepRunCard: Component<{ step: RecipeStepRun }> = (props) => {
           class="mt-1 text-[11px] font-medium text-primary hover:underline"
           onClick={() => setOpen((v) => !v)}
         >
-          {open() ? "Hide" : "Show"} output
+          {open() ? <T>Hide output</T> : <T>Show output</T>}
         </button>
         <Show when={open()}>
           <pre class="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded border border-border bg-background/60 p-2 text-xs">

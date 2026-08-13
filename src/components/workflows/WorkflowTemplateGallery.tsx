@@ -1,6 +1,7 @@
 import { ChevronRight, Sparkles } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
 import { createStore } from "solid-js/store"
+import { Plural, T } from "@/i18n"
 import {
   WORKFLOW_TEMPLATE_CATEGORIES,
   WORKFLOW_TEMPLATES,
@@ -37,7 +38,7 @@ export const WorkflowTemplateGallery: Component<{
       >
         <span class="flex items-center gap-2 text-sm font-medium">
           <Sparkles size={14} class="text-primary" />
-          Start from a template
+          <T>Start from a template</T>
         </span>
         <ChevronRight
           size={16}
@@ -84,7 +85,11 @@ export const WorkflowTemplateGallery: Component<{
                                 {t.label}
                               </span>
                               <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                                {t.steps === 1 ? "1 step" : `${t.steps} steps`}
+                                <Plural
+                                  n={t.steps}
+                                  one="{n} step"
+                                  other="{n} steps"
+                                />
                               </span>
                             </div>
                             <Show when={t.description}>

@@ -5,6 +5,7 @@ import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import { Button } from "@/components/ui/button"
 import { DITTO_AVATAR } from "@/constants"
 import { useAuth } from "@/hooks/useAuth"
+import { T } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 
@@ -57,7 +58,7 @@ const MCPSettings: Component<{ autoOpenCreate?: boolean }> = (props) => {
         onClick={handleBackToDitto}
       >
         <ArrowLeft class="h-4 w-4" />
-        Back to Ditto
+        <T>Back to Ditto</T>
       </Button>
       <div class="w-full max-w-2xl space-y-6">
         <header class="flex flex-col items-center text-center space-y-3">
@@ -65,8 +66,10 @@ const MCPSettings: Component<{ autoOpenCreate?: boolean }> = (props) => {
           <div class="space-y-1">
             <h1 class="text-2xl font-bold tracking-tight">Ditto MCP</h1>
             <p class="text-sm text-muted-foreground">
-              Connect Claude, Cursor, Codex, OpenCode, and other MCP clients to
-              your Ditto memories.
+              <T>
+                Connect Claude, Cursor, Codex, OpenCode, and other MCP clients
+                to your Ditto memories.
+              </T>
             </p>
           </div>
         </header>

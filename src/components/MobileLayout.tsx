@@ -1,5 +1,6 @@
 import { JSX } from "solid-js"
 import NativeEdgeGestures from "@/components/NativeEdgeGestures"
+import { T } from "@/i18n"
 import { ThreadDrawer } from "@/components/threads/ThreadDrawer"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 
@@ -23,7 +24,7 @@ export default function MobileLayout(props: MobileLayoutProps) {
         href="#main-content"
         class="absolute left-0 top-0 z-[9999] -translate-y-full bg-primary text-primary-foreground px-4 py-2 rounded-md focus:translate-y-0 focus:m-2 transition-transform"
       >
-        Skip to main content
+        <T>Skip to main content</T>
       </a>
 
       {/* Mobile thread/settings drawer */}

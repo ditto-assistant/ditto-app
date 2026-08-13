@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies, useRedeemCompanyInviteLink } from "@/hooks/useCompanies"
+import { msg, T, useT, Var } from "@/i18n"
 import type { DittoAccountSession } from "@/lib/firebase"
 import { getErrorMessage } from "@/types/errors"
 
@@ -33,7 +34,7 @@ type AccountIdentity = Pick<
 >
 
 const accountLabel = (account: AccountIdentity): string =>
-  account.displayName?.trim() || account.email || "Ditto account"
+  account.displayName?.trim() || account.email || msg("Ditto account")
 
 const accountInitial = (account: AccountIdentity): string =>
   accountLabel(account).charAt(0).toUpperCase() || "D"
@@ -72,6 +73,7 @@ function AccountAvatar(props: {
 // reads this token to show "Create an account to join {company}". On arrival the
 // signed-in caller redeems the token and joins the company.
 export default function CompanyInviteAccept() {
+  const t = useT()
   const params = useParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -100,9 +102,10 @@ export default function CompanyInviteAccept() {
   const inviteInfo = () => (info.loading ? undefined : info())
   const companyLabel = createMemo(() => {
     const i = inviteInfo()
-    if (!i) return "this company"
+    if (!i) return t(msg("this company"))
     return (
-      i.companyName || (i.companySlug ? `@${i.companySlug}` : "this company")
+      i.companyName ||
+      (i.companySlug ? `@${i.companySlug}` : t(msg("this company")))
     )
   })
 
@@ -155,7 +158,7 @@ export default function CompanyInviteAccept() {
       setAccountChooserOpen(false)
     } catch (error) {
       console.error("Unable to switch accounts for company invite:", error)
-      setAccountError("Couldn't switch accounts. Please try again.")
+      setAccountError(t(msg("Couldn't switch accounts. Please try again.")))
     } finally {
       setSwitchingAccountID(null)
     }
@@ -171,7 +174,7 @@ export default function CompanyInviteAccept() {
       navigate(`/login?redirect=${encodeURIComponent(invitePath)}`)
     } catch (error) {
       console.error("Unable to add an account for company invite:", error)
-      setAccountError("Couldn't start sign-in. Please try again.")
+      setAccountError(t(msg("Couldn't start sign-in. Please try again.")))
       setAddingAccount(false)
     }
   }
@@ -205,7 +208,9 @@ export default function CompanyInviteAccept() {
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <Building2 class="h-5 w-5" />
-            Join {companyLabel()}
+            <T>
+              Join <Var>{companyLabel()}</Var>
+            </T>
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
@@ -222,10 +227,10 @@ export default function CompanyInviteAccept() {
                       id="company-invite-account-heading"
                       class="text-xs font-medium text-muted-foreground"
                     >
-                      Joining as
+                      <T>Joining as</T>
                     </p>
                     <p class="truncate text-sm font-medium text-foreground">
-                      {accountLabel(account())}
+                      {t(accountLabel(account()))}
                     </p>
                     <Show when={accountDetail(account())}>
                       {(detail) => (
@@ -245,7 +250,7 @@ export default function CompanyInviteAccept() {
                     disabled={accountControlsDisabled()}
                     onClick={() => setAccountChooserOpen((isOpen) => !isOpen)}
                   >
-                    Change
+                    <T>Change</T>
                     <ChevronDown
                       class="h-4 w-4 transition-transform duration-200"
                       classList={{ "rotate-180": accountChooserOpen() }}
@@ -260,7 +265,7 @@ export default function CompanyInviteAccept() {
                   >
                     <Show when={otherAccounts().length > 0}>
                       <p class="px-2 text-xs font-medium text-muted-foreground">
-                        Signed in accounts
+                        <T>Signed in accounts</T>
                       </p>
                       <div class="space-y-1">
                         <For each={otherAccounts()}>
@@ -272,7 +277,9 @@ export default function CompanyInviteAccept() {
                               onClick={() =>
                                 void changeAccount(savedAccount.id)
                               }
-                              aria-label={`Use ${accountLabel(savedAccount)}`}
+                              aria-label={t(msg("Use {{name}}"), {
+                                name: t(accountLabel(savedAccount)),
+                              })}
                             >
                               <AccountAvatar
                                 account={savedAccount}
@@ -280,7 +287,7 @@ export default function CompanyInviteAccept() {
                               />
                               <span class="min-w-0 flex-1">
                                 <span class="block truncate text-sm font-medium text-foreground">
-                                  {accountLabel(savedAccount)}
+                                  {t(accountLabel(savedAccount))}
                                 </span>
                                 <Show when={accountDetail(savedAccount)}>
                                   {(detail) => (
@@ -317,7 +324,7 @@ export default function CompanyInviteAccept() {
                       >
                         <Loader2 class="h-4 w-4 animate-spin" />
                       </Show>
-                      Use another account
+                      <T>Use another account</T>
                     </Button>
                   </div>
                 </Show>
@@ -339,7 +346,7 @@ export default function CompanyInviteAccept() {
                   {getErrorMessage(redeem.error)}
                 </p>
                 <Button variant="outline" onClick={() => navigate("/")}>
-                  Back to Ditto
+                  <T>Back to Ditto</T>
                 </Button>
               </div>
             </Match>
@@ -348,10 +355,12 @@ export default function CompanyInviteAccept() {
               <div class="flex flex-col items-center gap-3 py-4 text-center">
                 <CheckCircle class="h-10 w-10 text-green-500" />
                 <p class="text-sm">
-                  You're in. Welcome to{" "}
+                  <T>You're in. Welcome to</T>{" "}
                   <span class="font-medium">{companyLabel()}</span>.
                 </p>
-                <Button onClick={() => navigate("/")}>Go to Ditto</Button>
+                <Button onClick={() => navigate("/")}>
+                  <T>Go to Ditto</T>
+                </Button>
               </div>
             </Match>
 
@@ -367,7 +376,7 @@ export default function CompanyInviteAccept() {
                 role="status"
               >
                 <Loader2 class="h-4 w-4 animate-spin" />
-                Checking invitation and account
+                <T>Checking invitation and account</T>
               </div>
             </Match>
 
@@ -383,18 +392,22 @@ export default function CompanyInviteAccept() {
                   when={isOwner()}
                   fallback={
                     <p class="text-sm">
-                      You've already joined{" "}
+                      <T>You've already joined</T>{" "}
                       <span class="font-medium">{companyLabel()}</span>.
                     </p>
                   }
                 >
                   <p class="text-sm">
-                    You're the owner of{" "}
-                    <span class="font-medium">{companyLabel()}</span>. This is
-                    your own invite link.
+                    <T>You're the owner of</T>{" "}
+                    <span class="font-medium">{companyLabel()}</span>
+                    <T>. This is your own invite link.</T>
                   </p>
                 </Show>
-                <Button onClick={openCompany}>Open {companyLabel()}</Button>
+                <Button onClick={openCompany}>
+                  <T>
+                    Open <Var>{companyLabel()}</Var>
+                  </T>
+                </Button>
               </div>
             </Match>
 
@@ -409,19 +422,24 @@ export default function CompanyInviteAccept() {
                   <div class="flex flex-col items-center gap-3 py-4 text-center">
                     <XCircle class="h-10 w-10 text-destructive" />
                     <p class="text-sm text-muted-foreground">
-                      This invite link is no longer active. Ask a company
-                      manager for a new one.
+                      <T>
+                        This invite link is no longer active. Ask a company
+                        manager for a new one.
+                      </T>
                     </p>
                     <Button variant="outline" onClick={() => navigate("/")}>
-                      Back to Ditto
+                      <T>Back to Ditto</T>
                     </Button>
                   </div>
                 }
               >
                 <p class="text-sm text-muted-foreground">
-                  You've been invited to join{" "}
-                  <span class="font-medium">{companyLabel()}</span> on Ditto.
-                  Joining lets you co-manage the company's shared workspaces.
+                  <T>You've been invited to join</T>{" "}
+                  <span class="font-medium">{companyLabel()}</span>{" "}
+                  <T>
+                    on Ditto. Joining lets you co-manage the company's shared
+                    workspaces.
+                  </T>
                 </p>
                 <Button
                   class="min-h-11 w-full"
@@ -431,7 +449,9 @@ export default function CompanyInviteAccept() {
                   <Show when={redeem.isPending}>
                     <Loader2 class="mr-2 h-4 w-4 animate-spin" />
                   </Show>
-                  Join {companyLabel()}
+                  <T>
+                    Join <Var>{companyLabel()}</Var>
+                  </T>
                 </Button>
               </Show>
             </Match>

@@ -5,6 +5,7 @@ import { consumeIdentityLink } from "@/api/slack"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, T, useT } from "@/i18n"
 
 type LinkState = "idle" | "linking" | "success" | "error"
 
@@ -14,6 +15,7 @@ type LinkState = "idle" | "linking" | "success" | "error"
 // route is wrapped in AuthenticatedRoute, so a signed-out visitor is bounced to
 // login (preserving this URL) and returns here to finish linking.
 export default function SlackLinkScreen() {
+  const t = useT()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const { user, isLoading } = useAuth()
@@ -33,7 +35,7 @@ export default function SlackLinkScreen() {
     if (state() !== "idle") return
 
     if (!token()) {
-      setErrMsg("This link is missing its token.")
+      setErrMsg(t(msg("This link is missing its token.")))
       setState("error")
       return
     }
@@ -45,7 +47,7 @@ export default function SlackLinkScreen() {
         setErrMsg(
           err instanceof Error
             ? err.message
-            : "This link is invalid, expired, or already used."
+            : t(msg("This link is invalid, expired, or already used."))
         )
         setState("error")
       })
@@ -57,7 +59,7 @@ export default function SlackLinkScreen() {
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <Slack class="h-5 w-5" />
-            Link your Slack account
+            <T>Link your Slack account</T>
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
@@ -66,11 +68,13 @@ export default function SlackLinkScreen() {
               <div class="flex flex-col items-center gap-3 py-4 text-center">
                 <CheckCircle2 class="h-10 w-10 text-green-500" />
                 <p class="text-sm">
-                  Your Slack account is linked. Head back to Slack and keep
-                  chatting with Ditto there.
+                  <T>
+                    Your Slack account is linked. Head back to Slack and keep
+                    chatting with Ditto there.
+                  </T>
                 </p>
                 <Button class="w-full" onClick={() => navigate("/")}>
-                  Done
+                  <T>Done</T>
                 </Button>
               </div>
             </Match>
@@ -80,7 +84,7 @@ export default function SlackLinkScreen() {
                 <XCircle class="h-10 w-10 text-destructive" />
                 <p class="text-sm text-muted-foreground">{errMsg()}</p>
                 <Button variant="outline" onClick={() => navigate("/")}>
-                  Back to Ditto
+                  <T>Back to Ditto</T>
                 </Button>
               </div>
             </Match>
@@ -89,9 +93,9 @@ export default function SlackLinkScreen() {
               <div class="flex flex-col items-center gap-3 py-4 text-center">
                 <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
                 <p class="text-sm text-muted-foreground">
-                  Linking your Slack account to{" "}
+                  <T>Linking your Slack account to</T>{" "}
                   <span class="font-medium">
-                    {user()?.email ?? "your Ditto account"}
+                    {user()?.email ?? t(msg("your Ditto account"))}
                   </span>
                   …
                 </p>

@@ -1,5 +1,6 @@
 import { ChevronDown } from "lucide-solid"
 import { createSignal, type JSX, Show } from "solid-js"
+import { T, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 const COLLAPSE_THRESHOLD = 300
@@ -72,9 +73,13 @@ export function CollapsibleText(props: CollapsibleTextProps) {
               expanded() && "rotate-180"
             )}
           />
-          {expanded()
-            ? "Collapse"
-            : `Show all (${props.text.length.toLocaleString()} chars)`}
+          {expanded() ? (
+            <T>Collapse</T>
+          ) : (
+            <T>
+              Show all (<Var>{props.text.length.toLocaleString()}</Var> chars)
+            </T>
+          )}
         </button>
       </Show>
     </div>

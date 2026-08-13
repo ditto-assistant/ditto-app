@@ -20,6 +20,7 @@ import {
 } from "@/api/folderSuggestions"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { msg, T, useT } from "@/i18n"
 import { queryClient } from "@/lib/queryClient"
 import { cn } from "@/lib/utils"
 
@@ -36,6 +37,7 @@ export const folderMergeSuggestionKeys = {
 // Approving applies the move server-side and refreshes the tree; dismissing
 // buries that group for good.
 export const FolderMergeSuggestionsBanner: Component = () => {
+  const t = useT()
   const { user: authUser } = useAuth()
   const activeGraph = useActiveGraphState()
   const [busyId, setBusyId] = createSignal<string | null>(null)
@@ -73,14 +75,27 @@ export const FolderMergeSuggestionsBanner: Component = () => {
       )
       toast.success(
         suggestion.kind === "file_group"
-          ? `Filed ${result.renamedFiles} ${result.renamedFiles === 1 ? "doc" : "docs"} into “${suggestion.suggestedName}”`
-          : `Merged into “${suggestion.suggestedName}” (${result.renamedFiles} files moved)`
+          ? result.renamedFiles === 1
+            ? t(msg("Filed {{count}} doc into “{{name}}”"), {
+                count: result.renamedFiles,
+                name: suggestion.suggestedName,
+              })
+            : t(msg("Filed {{count}} docs into “{{name}}”"), {
+                count: result.renamedFiles,
+                name: suggestion.suggestedName,
+              })
+          : t(msg("Merged into “{{name}}” ({{count}} files moved)"), {
+              name: suggestion.suggestedName,
+              count: result.renamedFiles,
+            })
       )
       await settle(suggestion.id)
       queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to apply suggestion"
+        error instanceof Error
+          ? error.message
+          : t(msg("Failed to apply suggestion"))
       )
     } finally {
       setBusyId(null)
@@ -94,7 +109,9 @@ export const FolderMergeSuggestionsBanner: Component = () => {
       await settle(suggestion.id)
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to dismiss suggestion"
+        error instanceof Error
+          ? error.message
+          : t(msg("Failed to dismiss suggestion"))
       )
     } finally {
       setBusyId(null)
@@ -112,7 +129,7 @@ export const FolderMergeSuggestionsBanner: Component = () => {
         >
           <Sparkles class="h-3.5 w-3.5 shrink-0 text-[var(--construction-gold,#b58635)]" />
           <span class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Ditto suggests
+            <T>Ditto suggests</T>
           </span>
           <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--construction-gold,#b58635)]/15 px-1 text-[10px] font-semibold text-[var(--construction-gold,#b58635)]">
             {suggestions().length}
@@ -151,6 +168,7 @@ const SuggestionCard: Component<{
   onApprove: () => void
   onDismiss: () => void
 }> = (props) => {
+  const t = useT()
   const isFileGroup = () => props.suggestion.kind === "file_group"
 
   // One chip per distinct folder/file (members repeat per agent).
@@ -169,8 +187,10 @@ const SuggestionCard: Component<{
 
   const headline = () =>
     isFileGroup()
-      ? `File ${sources().length} loose ${sources().length === 1 ? "doc" : "docs"} away`
-      : "These folders look like the same thing"
+      ? sources().length === 1
+        ? t(msg("File {{count}} loose doc away"), { count: sources().length })
+        : t(msg("File {{count}} loose docs away"), { count: sources().length })
+      : t(msg("These folders look like the same thing"))
 
   return (
     <div
@@ -232,7 +252,7 @@ const SuggestionCard: Component<{
               >
                 <Loader2 class="h-3 w-3 animate-spin" />
               </Show>
-              {isFileGroup() ? "File them" : "Merge"}
+              {isFileGroup() ? <T>File them</T> : <T>Merge</T>}
             </button>
             <button
               type="button"
@@ -241,12 +261,12 @@ const SuggestionCard: Component<{
               onClick={props.onDismiss}
             >
               <X class="h-3 w-3" />
-              {isFileGroup() ? "Leave them" : "Not the same"}
+              {isFileGroup() ? <T>Leave them</T> : <T>Not the same</T>}
             </button>
             <Show when={props.suggestion.confidence > 0}>
               <span
                 class="ml-auto text-[10px] tabular-nums text-muted-foreground/70"
-                title="How confident Ditto is in this suggestion"
+                title={t(msg("How confident Ditto is in this suggestion"))}
               >
                 {Math.round(props.suggestion.confidence * 100)}%
               </span>

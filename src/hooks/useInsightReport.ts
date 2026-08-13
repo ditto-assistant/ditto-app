@@ -11,6 +11,7 @@ import {
 } from "@/api/insights"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { msg, useT } from "@/i18n"
 import { hasErrorStatus } from "@/types/errors"
 
 // While polling for a freshly-imported report (generated asynchronously by the
@@ -62,6 +63,7 @@ function insightQueryKey(uid: string | undefined, kg: string | undefined) {
 export function useInsightReport(options: { poll?: boolean } = {}) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   const [generating, setGenerating] = createSignal(false)
   const startedAt = Date.now()
   // Scope to the RESOLVED kg_id (not the ?graph= alias) so insights read the
@@ -122,18 +124,29 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
       if (res.err) {
         if (hasErrorStatus(res.err, 429)) {
           toast.error(
-            `Daily insight limit reached (${DAILY_ON_DEMAND_INSIGHT_LIMIT} per day). Try again later.`
+            t(
+              msg(
+                "Daily insight limit reached ({{limit}} per day). Try again later."
+              ),
+              { limit: DAILY_ON_DEMAND_INSIGHT_LIMIT }
+            )
           )
           // Refresh the rate-limit accounting so the button reflects the cap.
           queryClient.invalidateQueries({
             queryKey: ["insight-rate-limit", uid],
           })
         } else if (hasErrorStatus(res.err, 422)) {
-          toast.error("Not enough memory yet to generate insights.")
+          toast.error(t(msg("Not enough memory yet to generate insights.")))
         } else if (hasErrorStatus(res.err, 400)) {
-          toast.error("That insight scope isn't valid — adjust it and retry.")
+          toast.error(
+            t(msg("That insight scope isn't valid — adjust it and retry."))
+          )
         } else {
-          toast.error(`Couldn't generate insights: ${res.err.message}`)
+          toast.error(
+            t(msg("Couldn't generate insights: {{error}}"), {
+              error: res.err.message,
+            })
+          )
         }
         return null
       }
@@ -150,15 +163,21 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
       const final = await pollUntilSettled(pending.id)
       if (!final) {
         toast.error(
-          "Insights are taking longer than expected — check back shortly."
+          t(
+            msg(
+              "Insights are taking longer than expected — check back shortly."
+            )
+          )
         )
         return pending
       }
       if (final.status === "failed") {
         toast.error(
           final.error
-            ? `Couldn't generate insights: ${final.error}.`
-            : "Couldn't generate insights. Try again."
+            ? t(msg("Couldn't generate insights: {{error}}."), {
+                error: final.error,
+              })
+            : t(msg("Couldn't generate insights. Try again."))
         )
       }
       queryClient.setQueryData(insightQueryKey(uid, kg), final)

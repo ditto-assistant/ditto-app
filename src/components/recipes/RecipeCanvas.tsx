@@ -31,6 +31,7 @@ import {
   type StepCondition,
   VALUELESS_CONDITION_OPS,
 } from "@/api/recipes"
+import { msg, T, useT, Var } from "@/i18n"
 import {
   canReach,
   CANVAS_DIMS,
@@ -119,11 +120,11 @@ const KIND_ACCENT: Record<NodeKind, string> = {
   subrecipe: "hsl(199 89% 55%)",
 }
 const KIND_LABEL: Record<NodeKind, string> = {
-  agentic: "AI",
-  script: "Code",
-  router: "Route",
-  fanout: "Fan out",
-  subrecipe: "Sub-workflow",
+  agentic: msg("AI"),
+  script: msg("Code"),
+  router: msg("Route"),
+  fanout: msg("Fan out"),
+  subrecipe: msg("Sub-workflow"),
 }
 const KIND_ICON: Record<
   NodeKind,
@@ -137,10 +138,10 @@ const KIND_ICON: Record<
 }
 
 const EDGE_KIND_LABEL: Record<EdgeKind, string> = {
-  seq: "Next step",
-  branch: "Branch if…",
-  loop_back: "Loop back",
-  parallel: "Parallel",
+  seq: msg("Next step"),
+  branch: msg("Branch if…"),
+  loop_back: msg("Loop back"),
+  parallel: msg("Parallel"),
 }
 
 export const RecipeCanvas: Component<{
@@ -175,6 +176,7 @@ export const RecipeCanvas: Component<{
   context?: CanvasContext
   showContext?: boolean
 }> = (props) => {
+  const t = useT()
   const dims = () => {
     const base = props.density === "compact" ? COMPACT_DIMS : CANVAS_DIMS
     return props.showContext
@@ -351,10 +353,10 @@ export const RecipeCanvas: Component<{
     Exclude<RunState, "idle">,
     { label: string; icon: Component<{ size?: number; class?: string }> }
   > = {
-    done: { label: "Completed", icon: CheckCircle2 },
-    failed: { label: "Failed", icon: XCircle },
-    active: { label: "Running", icon: CircleDot },
-    pending: { label: "Pending", icon: Circle },
+    done: { label: msg("Completed"), icon: CheckCircle2 },
+    failed: { label: msg("Failed"), icon: XCircle },
+    active: { label: msg("Running"), icon: CircleDot },
+    pending: { label: msg("Pending"), icon: Circle },
   }
 
   // A spoken description of a node's connections for screen readers, wired via
@@ -366,20 +368,25 @@ export const RecipeCanvas: Component<{
     const ins = props.edges.filter((e) => e.to === key)
     const parts: string[] = []
     for (const e of outs) {
-      const verb =
+      const verbTemplate =
         e.kind === "loop_back"
-          ? "loops back to"
+          ? msg("loops back to {{name}}")
           : e.kind === "branch"
-            ? "branches to"
+            ? msg("branches to {{name}}")
             : e.kind === "parallel"
-              ? "runs in parallel with"
-              : "continues to"
+              ? msg("runs in parallel with {{name}}")
+              : msg("continues to {{name}}")
       parts.push(
-        `${verb} ${nameOf(e.to)}${e.guardLabel ? ` if ${e.guardLabel}` : ""}`
+        `${t(verbTemplate, { name: nameOf(e.to) })}${
+          e.guardLabel
+            ? ` ${t(msg("if {{guard}}"), { guard: e.guardLabel })}`
+            : ""
+        }`
       )
     }
-    for (const e of ins) parts.push(`follows ${nameOf(e.from)}`)
-    return parts.length ? parts.join("; ") : "not yet connected"
+    for (const e of ins)
+      parts.push(t(msg("follows {{name}}"), { name: nameOf(e.from) }))
+    return parts.length ? parts.join("; ") : t(msg("not yet connected"))
   }
 
   // Midpoint of an edge, for the delete affordance and guard labels. `loopLabel`
@@ -742,14 +749,16 @@ export const RecipeCanvas: Component<{
       <Show
         when={props.nodes.length > 0}
         fallback={
-          <p class="p-6 text-xs text-muted-foreground">No steps yet.</p>
+          <p class="p-6 text-xs text-muted-foreground">
+            <T>No steps yet.</T>
+          </p>
         }
       >
         <div
           ref={(el) => (canvasRef = el)}
           class="relative mx-auto"
           role="list"
-          aria-label="Workflow steps"
+          aria-label={t(msg("Workflow steps"))}
           style={{
             width: `${model().width}px`,
             height: `${model().height}px`,
@@ -905,10 +914,17 @@ export const RecipeCanvas: Component<{
                       type="button"
                       onClick={() => props.onSelectEdge?.(e.from, e.to)}
                     >
-                      {`Edit ${EDGE_KIND_LABEL[e.kind]} connection from ${
-                        vmByKey().get(e.from)?.name ?? e.from
-                      } to ${vmByKey().get(e.to)?.name ?? e.to}${
-                        e.guardLabel ? ` when ${e.guardLabel}` : ""
+                      {`${t(
+                        msg("Edit {{kind}} connection from {{from}} to {{to}}"),
+                        {
+                          kind: t(EDGE_KIND_LABEL[e.kind]),
+                          from: vmByKey().get(e.from)?.name ?? e.from,
+                          to: vmByKey().get(e.to)?.name ?? e.to,
+                        }
+                      )}${
+                        e.guardLabel
+                          ? ` ${t(msg("when {{guard}}"), { guard: e.guardLabel })}`
+                          : ""
                       }`}
                     </button>
                   </li>
@@ -930,9 +946,13 @@ export const RecipeCanvas: Component<{
                       left: `${m().x - 10}px`,
                       top: `${m().y - 10}px`,
                     }}
-                    aria-label={`Remove connection from ${
-                      vmByKey().get(e().from)?.name ?? e().from
-                    } to ${vmByKey().get(e().to)?.name ?? e().to}`}
+                    aria-label={t(
+                      msg("Remove connection from {{from}} to {{to}}"),
+                      {
+                        from: vmByKey().get(e().from)?.name ?? e().from,
+                        to: vmByKey().get(e().to)?.name ?? e().to,
+                      }
+                    )}
                     onClick={() => props.onRemoveEdge?.(e().from, e().to)}
                   >
                     <X size={12} />
@@ -970,7 +990,7 @@ export const RecipeCanvas: Component<{
                     }}
                   >
                     <span class="rounded bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary">
-                      Parallel step
+                      <T>Parallel step</T>
                     </span>
                   </div>
                 )}
@@ -1042,9 +1062,18 @@ export const RecipeCanvas: Component<{
                     >
                       {/* SR-only wiring description (aria-describedby target). */}
                       <span id={`rc-desc-${key}`} class="sr-only">
-                        {`${KIND_LABEL[node().kind]} step. ${connectionsText(key)}.${
+                        {`${t(msg("{{kind}} step. {{connections}}."), {
+                          kind: t(KIND_LABEL[node().kind]),
+                          connections: connectionsText(key),
+                        })}${
                           st() !== "idle"
-                            ? ` Status: ${RUN_STATE_META[st() as Exclude<RunState, "idle">].label}.`
+                            ? ` ${t(msg("Status: {{status}}."), {
+                                status: t(
+                                  RUN_STATE_META[
+                                    st() as Exclude<RunState, "idle">
+                                  ].label
+                                ),
+                              })}`
                             : ""
                         }`}
                       </span>
@@ -1072,7 +1101,7 @@ export const RecipeCanvas: Component<{
                               const Icon = KIND_ICON[node().kind]
                               return <Icon size={12} />
                             })()}
-                            {KIND_LABEL[node().kind]}
+                            {t(KIND_LABEL[node().kind])}
                           </span>
                           {/* Run-state icon (not color alone) with an SR label. */}
                           <Show when={st() !== "idle"}>
@@ -1092,8 +1121,8 @@ export const RecipeCanvas: Component<{
                                     "text-muted-foreground": st() === "pending",
                                   }}
                                   role="img"
-                                  aria-label={meta().label}
-                                  title={meta().label}
+                                  aria-label={t(meta().label)}
+                                  title={t(meta().label)}
                                 >
                                   <Icon size={13} />
                                 </span>
@@ -1132,12 +1161,14 @@ export const RecipeCanvas: Component<{
                             </Show>
                             <Show when={node().ifLabel}>
                               <span class="rounded bg-amber-500/15 px-1.5 font-mono text-[10px] text-amber-700 dark:text-amber-400">
-                                if {node().ifLabel}
+                                <T>
+                                  if <Var>{node().ifLabel}</Var>
+                                </T>
                               </span>
                             </Show>
                             <Show when={node().perItem}>
                               <span class="rounded bg-muted px-1.5 font-mono text-[10px] text-muted-foreground">
-                                per item
+                                <T>per item</T>
                               </span>
                             </Show>
                           </div>
@@ -1158,7 +1189,7 @@ export const RecipeCanvas: Component<{
                                   when={avail().length > 0}
                                   fallback={
                                     <span class="text-[9.5px] italic text-muted-foreground">
-                                      no inputs
+                                      <T>no inputs</T>
                                     </span>
                                   }
                                 >
@@ -1174,8 +1205,12 @@ export const RecipeCanvas: Component<{
                                         }}
                                         title={
                                           reads().has(k)
-                                            ? `reads ${k}`
-                                            : `available: ${k}`
+                                            ? t(msg("reads {{key}}"), {
+                                                key: k,
+                                              })
+                                            : t(msg("available: {{key}}"), {
+                                                key: k,
+                                              })
                                         }
                                       >
                                         {k}
@@ -1227,7 +1262,11 @@ export const RecipeCanvas: Component<{
                       left: `${p().x + p().w / 2 - 16}px`,
                       top: `${p().y + p().h}px`,
                     }}
-                    title="Drag to another step to connect (branch, loop, or run in parallel)"
+                    title={t(
+                      msg(
+                        "Drag to another step to connect (branch, loop, or run in parallel)"
+                      )
+                    )}
                     onPointerDown={(ev) => startConnect(ev, key)}
                   />
                 )
@@ -1255,7 +1294,7 @@ export const RecipeCanvas: Component<{
                           width: "22px",
                           height: "22px",
                         }}
-                        aria-label="Add a step here"
+                        aria-label={t(msg("Add a step here"))}
                         onClick={() => props.onAddAfter?.(aKey)}
                       >
                         <Plus size={14} />
@@ -1341,7 +1380,7 @@ export const RecipeCanvas: Component<{
                     class="font-mono text-[9.5px] font-bold uppercase tracking-wide"
                     style={{ color: KIND_ACCENT[node().kind] }}
                   >
-                    {KIND_LABEL[node().kind]}
+                    {t(KIND_LABEL[node().kind])}
                   </span>
                   <span class="truncate text-[13.5px] font-semibold leading-tight">
                     {node().name}
@@ -1364,21 +1403,23 @@ function stepConditionLabel(c: StepCondition | null | undefined): string {
     : `${c.key} ${c.op} ${c.value}`.trim()
 }
 
+type TranslateFn = ReturnType<typeof useT>
+
 // recipeStepSummary is the one-line description shown on a node card.
-function recipeStepSummary(s: RecipeStep): string {
+function recipeStepSummary(s: RecipeStep, t: TranslateFn): string {
   switch (s.kind) {
     case "agentic":
       return s.goal
     case "script":
       return s.script.split("\n").find((l) => l.trim()) ?? s.script
     case "router":
-      return "Routes to the branches below"
+      return t(msg("Routes to the branches below"))
     case "fanout":
-      return s.control?.subGoal || "Runs a sub-goal over each item"
+      return s.control?.subGoal || t(msg("Runs a sub-goal over each item"))
     case "subrecipe":
       return s.control?.recipeId
-        ? `Calls recipe ${s.control.recipeId}`
-        : "Calls another recipe"
+        ? t(msg("Calls recipe {{id}}"), { id: s.control.recipeId })
+        : t(msg("Calls another recipe"))
     default:
       return ""
   }
@@ -1387,12 +1428,15 @@ function recipeStepSummary(s: RecipeStep): string {
 // recipeToCanvasNodes / recipeToCanvasEdges build the read-only canvas VMs from a
 // persisted recipe, so the detail + run views render the exact same canvas the
 // editor does (edge ids are carried through so a run's taken-path highlights).
-export function recipeToCanvasNodes(recipe: Recipe): CanvasNodeVM[] {
+export function recipeToCanvasNodes(
+  recipe: Recipe,
+  t: TranslateFn
+): CanvasNodeVM[] {
   return (recipe.steps ?? []).map((s) => ({
     key: s.id,
     kind: s.kind,
-    name: s.name || "Untitled step",
-    summary: recipeStepSummary(s),
+    name: s.name || t(msg("Untitled step")),
+    summary: recipeStepSummary(s, t),
     outputKey: s.outputKey || undefined,
     ifLabel: stepConditionLabel(s.condition) || undefined,
     perItem: s.kind === "fanout",
@@ -1438,6 +1482,7 @@ const ConnectPopover: Component<{
     maxIterations: number
   ) => void
 }> = (props) => {
+  const t = useT()
   const initialKind = props.existing?.kind ?? null
   const preGuarded = initialKind === "branch" || initialKind === "loop_back"
   const [kind, setKind] = createSignal<EdgeKind | null>(
@@ -1457,7 +1502,7 @@ const ConnectPopover: Component<{
       : ["seq", "branch", "loop_back", "parallel"]
 
   const title = () =>
-    props.existing ? "Change this connection" : "Connect as…"
+    props.existing ? t(msg("Change this connection")) : t(msg("Connect as…"))
 
   const needsGuard = () => kind() === "branch" || kind() === "loop_back"
   const buildGuard = (): StepCondition | null =>
@@ -1515,15 +1560,17 @@ const ConnectPopover: Component<{
         fallback={
           <div class="flex flex-col gap-2 p-1">
             <p class="text-xs font-medium">
-              {kind() === "loop_back"
-                ? "Loop back while…"
-                : "Take this branch if…"}
+              {kind() === "loop_back" ? (
+                <T>Loop back while…</T>
+              ) : (
+                <T>Take this branch if…</T>
+              )}
             </p>
             <ContextKeyPicker
               value={key()}
               keys={props.contextKeys}
               onChange={setKey}
-              placeholder="context key (e.g. review.score)"
+              placeholder={t(msg("context key (e.g. review.score)"))}
               class={selectClass + " w-full"}
             />
             <div class="flex gap-1">
@@ -1539,7 +1586,7 @@ const ConnectPopover: Component<{
               <Show when={!VALUELESS_CONDITION_OPS.has(op())}>
                 <input
                   class={selectClass + " w-20"}
-                  placeholder="value"
+                  placeholder={t(msg("value"))}
                   value={value()}
                   onInput={(e) => setValue(e.currentTarget.value)}
                 />
@@ -1547,7 +1594,7 @@ const ConnectPopover: Component<{
             </div>
             <Show when={kind() === "loop_back"}>
               <label class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                Max iterations
+                <T>Max iterations</T>
                 <input
                   type="number"
                   class={selectClass + " w-16"}
@@ -1563,14 +1610,14 @@ const ConnectPopover: Component<{
                 disabled={!key().trim()}
                 onClick={() => props.onConfirm(kind()!, buildGuard(), max())}
               >
-                Connect
+                <T>Connect</T>
               </button>
               <button
                 type="button"
                 class="rounded-md border border-border px-2 py-1.5 text-xs hover:bg-muted"
                 onClick={props.onCancel}
               >
-                Cancel
+                <T>Cancel</T>
               </button>
             </div>
           </div>
@@ -1581,8 +1628,14 @@ const ConnectPopover: Component<{
         </p>
         <Show when={props.wouldCycle}>
           <p class="mx-1 mb-1 rounded-md bg-amber-500/15 px-2 py-1 text-[10.5px] leading-snug text-amber-700 dark:text-amber-400">
-            That step already leads here, so a forward connection would create a
-            loop. Add a <span class="font-semibold">loop back</span> instead.
+            <T>
+              That step already leads here, so a forward connection would create
+              a loop. Add a
+            </T>{" "}
+            <span class="font-semibold">
+              <T>loop back</T>
+            </span>{" "}
+            <T>instead.</T>
           </p>
         </Show>
         <For each={availableKinds()}>
@@ -1611,7 +1664,7 @@ const ConnectPopover: Component<{
                       ? "↺"
                       : "⇉"}
               </span>
-              {EDGE_KIND_LABEL[k]}
+              {t(EDGE_KIND_LABEL[k])}
             </button>
           )}
         </For>
@@ -1620,7 +1673,7 @@ const ConnectPopover: Component<{
           class="mt-0.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted"
           onClick={props.onCancel}
         >
-          Cancel
+          <T>Cancel</T>
         </button>
       </Show>
     </div>

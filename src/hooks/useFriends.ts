@@ -10,6 +10,7 @@ import {
   UserSearchResultsSchema,
 } from "@/api/friends"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const friendsQueryKey = ["friends"] as const
@@ -61,17 +62,18 @@ const useInvalidateFriendQueries = () => {
 /** Send a friend request by username or email (exactly one). */
 export function useSendFriendRequest() {
   const invalidate = useInvalidateFriendQueries()
+  const t = useT()
 
   return createMutation(() => ({
     mutationFn: (input: SendFriendRequestInput) => sendFriendRequest(input),
     onSuccess: () => {
       invalidate()
-      toast.success("Friend request sent")
+      toast.success(t(msg("Friend request sent")))
     },
     onError: (error) => {
       console.error("Failed to send friend request:", error)
       if (hasErrorStatus(error, 409)) {
-        toast.error("You already have a friendship or pending request")
+        toast.error(t(msg("You already have a friendship or pending request")))
         return
       }
       toast.error(getErrorMessage(error))
@@ -82,13 +84,14 @@ export function useSendFriendRequest() {
 /** Accept an incoming friend request (recipient only). */
 export function useAcceptFriendRequest() {
   const invalidate = useInvalidateFriendQueries()
+  const t = useT()
 
   return createMutation(() => ({
     mutationFn: (friendshipId: number) =>
       updateFriendship(friendshipId, "accepted"),
     onSuccess: () => {
       invalidate()
-      toast.success("Friend request accepted")
+      toast.success(t(msg("Friend request accepted")))
     },
     onError: (error) => {
       console.error("Failed to accept friend request:", error)
@@ -103,13 +106,14 @@ export function useAcceptFriendRequest() {
  */
 export function useRemoveFriend() {
   const invalidate = useInvalidateFriendQueries()
+  const t = useT()
 
   return createMutation(() => ({
     mutationFn: (input: { friendshipId: number; successMessage?: string }) =>
       removeFriendship(input.friendshipId),
     onSuccess: (_, input) => {
       invalidate()
-      toast.success(input.successMessage ?? "Friend removed")
+      toast.success(input.successMessage ?? t(msg("Friend removed")))
     },
     onError: (error) => {
       console.error("Failed to remove friendship:", error)

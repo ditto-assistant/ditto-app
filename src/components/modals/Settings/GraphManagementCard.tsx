@@ -36,6 +36,7 @@ import {
   usePromoteGraph,
   useUpdateApp,
 } from "@/hooks/useAppStore"
+import { msg, T, useT, Var } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
 import CIInstructions from "./CIInstructions"
@@ -68,6 +69,7 @@ export interface GraphManagementCardProps {
 // subsection (company owner/admin view). Each card owns its panel state, so it
 // is self-contained; the caller only decides WHICH controls apply via can*.
 const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
+  const t = useT()
   const mintKey = useMintGraphKey()
   const mcpTools = useMCPTools()
   const createTransfer = useCreateGraphTransfer()
@@ -98,17 +100,20 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
 
   const confirmDelete = () => {
     showConfirmationDialog({
-      title: `Delete ${props.name || props.appID}?`,
+      title: t(msg("Delete {{name}}?"), { name: props.name || props.appID }),
       content: (
         <span>
-          This permanently deletes the workspace{" "}
-          <span class="font-mono">{props.appID}</span>, including all of its
-          memories and content plus its CI/agent keys. This can't be undone.
-          Your other workspaces (including your main Memories) are unaffected.
+          <T>This permanently deletes the workspace</T>{" "}
+          <span class="font-mono">{props.appID}</span>
+          <T>
+            , including all of its memories and content plus its CI/agent keys.
+            This can't be undone. Your other workspaces (including your main
+            Memories) are unaffected.
+          </T>
         </span>
       ),
-      confirmLabel: "Delete workspace",
-      cancelLabel: "Cancel",
+      confirmLabel: t(msg("Delete workspace")),
+      cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm: () => deleteApp.mutate(props.appID),
     })
@@ -270,22 +275,24 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             {props.name || props.appID}
             <Show when={props.kind === "app"}>
               <span class="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                App
+                <T>App</T>
               </span>
             </Show>
             <Show when={props.isMain}>
               <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
-                main
+                <T>main</T>
               </span>
             </Show>
             <Show when={props.parentName}>
               <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
-                in {props.parentName}
+                <T>
+                  in <Var>{props.parentName}</Var>
+                </T>
               </span>
             </Show>
             <Show when={props.archived}>
               <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
-                Archived
+                <T>Archived</T>
               </span>
             </Show>
           </p>
@@ -299,20 +306,20 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             size="sm"
             aria-pressed={pickerOpen()}
             onClick={togglePicker}
-            title="Choose which MCP tools this key can use"
+            title={t(msg("Choose which MCP tools this key can use"))}
           >
             <Wrench class="h-3.5 w-3.5" />
-            Tools
+            <T>Tools</T>
           </Button>
           <Button
             variant="ghost"
             size="sm"
             disabled={mintKey.isPending}
             onClick={onMint}
-            title="Generate a CI/agent key scoped to this workspace"
+            title={t(msg("Generate a CI/agent key scoped to this workspace"))}
           >
             <KeyRound class="h-3.5 w-3.5" />
-            Generate key
+            <T>Generate key</T>
           </Button>
           <Button
             variant="ghost"
@@ -320,7 +327,11 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             aria-expanded={keysOpen()}
             aria-controls={keysRegionId()}
             onClick={() => setKeysOpen((open) => !open)}
-            title={`${keysOpen() ? "Hide" : "Show"} this group's existing keys`}
+            title={
+              keysOpen()
+                ? t(msg("Hide this group's existing keys"))
+                : t(msg("Show this group's existing keys"))
+            }
           >
             <ChevronDown
               class={cn(
@@ -328,7 +339,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
                 keysOpen() && "rotate-180"
               )}
             />
-            Keys
+            <T>Keys</T>
           </Button>
           <Show when={props.canTransfer}>
             <Button
@@ -336,10 +347,10 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               size="sm"
               aria-pressed={transferOpen()}
               onClick={toggleTransfer}
-              title="Transfer this workspace to another Ditto account"
+              title={t(msg("Transfer this workspace to another Ditto account"))}
             >
               <ArrowLeftRight class="h-3.5 w-3.5" />
-              Transfer
+              <T>Transfer</T>
             </Button>
           </Show>
           {/* Groups can contain nested groups. */}
@@ -349,10 +360,10 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               size="sm"
               aria-pressed={newGraphOpen()}
               onClick={toggleNewGraph}
-              title="Create a nested group"
+              title={t(msg("Create a nested group"))}
             >
               <Plus class="h-3.5 w-3.5" />
-              New group
+              <T>New group</T>
             </Button>
           </Show>
           {/* Only a standalone graph can be turned into an app (additive —
@@ -363,10 +374,14 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               size="sm"
               aria-pressed={promoteOpen()}
               onClick={togglePromote}
-              title="Give this workspace app powers while it stays a workspace, owns more workspaces, and can be published"
+              title={t(
+                msg(
+                  "Give this workspace app powers while it stays a workspace, owns more workspaces, and can be published"
+                )
+              )}
             >
               <Rocket class="h-3.5 w-3.5" />
-              Make it an app
+              <T>Make it an app</T>
             </Button>
           </Show>
           <Show when={props.canArchive}>
@@ -381,11 +396,13 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
                 })
               }
               title={
-                props.archived ? "Unarchive workspace" : "Archive workspace"
+                props.archived
+                  ? t(msg("Unarchive workspace"))
+                  : t(msg("Archive workspace"))
               }
             >
               <Archive class="h-3.5 w-3.5" />
-              {props.archived ? "Unarchive" : "Archive"}
+              {props.archived ? <T>Unarchive</T> : <T>Archive</T>}
             </Button>
           </Show>
           <Show when={props.canDelete}>
@@ -395,8 +412,8 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               class="text-muted-foreground hover:text-destructive"
               disabled={deleteApp.isPending}
               onClick={confirmDelete}
-              aria-label="Delete workspace"
-              title="Permanently delete this workspace"
+              aria-label={t(msg("Delete workspace"))}
+              title={t(msg("Permanently delete this workspace"))}
             >
               <Trash2 class="h-3.5 w-3.5" />
             </Button>
@@ -409,7 +426,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       <Show when={pickerOpen()}>
         <div class="mt-2 rounded-md border border-border p-2.5">
           <p class="mb-1.5 text-xs text-muted-foreground">
-            Tools this key can use (all enabled by default):
+            <T>Tools this key can use (all enabled by default):</T>
           </p>
           <ToolPicker
             tools={allTools()}
@@ -422,7 +439,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       <Show when={mintedKey()?.apiKey}>
         <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
           <p class="mb-1.5 text-xs font-medium">
-            Copy this key now. You won't see it again.
+            <T>Copy this key now. You won't see it again.</T>
           </p>
           <div class="flex items-center gap-2">
             <code class="flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs">
@@ -432,7 +449,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               variant="ghost"
               size="sm"
               onClick={copyKey}
-              aria-label="Copy key"
+              aria-label={t(msg("Copy key"))}
             >
               <Show when={copied()} fallback={<Copy class="h-3.5 w-3.5" />}>
                 <Check class={cn("h-3.5 w-3.5 text-primary")} />
@@ -440,7 +457,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             </Button>
           </div>
           <p class="mt-1.5 text-[11px] text-muted-foreground">
-            The agent's memories write only to this workspace.
+            <T>The agent's memories write only to this workspace.</T>
           </p>
           <div class="mt-3 border-t border-border/60 pt-3">
             <CIInstructions
@@ -456,7 +473,9 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
           Nothing moves until they accept. */}
       <Show when={transferOpen()}>
         <div class="mt-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5">
-          <p class="mb-1.5 text-xs font-medium">Transfer ownership</p>
+          <p class="mb-1.5 text-xs font-medium">
+            <T>Transfer ownership</T>
+          </p>
           {/* Recipient kind: a Ditto account, or ANY company (by its
               @handle — not limited to companies you manage). */}
           <select
@@ -465,10 +484,10 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             onChange={(e) =>
               setTransferMode(e.currentTarget.value as "account" | "company")
             }
-            aria-label="Recipient type"
+            aria-label={t(msg("Recipient type"))}
           >
-            <option value="account">A Ditto account</option>
-            <option value="company">A company (by @handle)</option>
+            <option value="account">{t(msg("A Ditto account"))}</option>
+            <option value="company">{t(msg("A company (by @handle)"))}</option>
           </select>
           <form
             class="flex gap-2"
@@ -481,7 +500,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               when={transferMode() === "company"}
               fallback={
                 <UsernameAutocomplete
-                  placeholder="@username or email"
+                  placeholder={t(msg("@username or email"))}
                   value={transferTarget()}
                   onInput={setTransferTarget}
                   onSelect={(u) => setTransferTarget(u)}
@@ -494,7 +513,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
                   companies (not just ones you manage), so you can
                   address a company on another account. */}
               <UsernameAutocomplete
-                placeholder="@company-handle"
+                placeholder={t(msg("@company-handle"))}
                 value={transferCompanySlug()}
                 onInput={setTransferCompanySlug}
                 onSelect={(slug) => setTransferCompanySlug(slug)}
@@ -513,23 +532,25 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
                   : !transferTarget().trim())
               }
             >
-              Send
+              <T>Send</T>
             </Button>
           </form>
           <p class="mt-1.5 text-[11px] text-muted-foreground">
             <Show
               when={transferMode() === "company"}
               fallback={
-                <>
+                <T>
                   They'll get an approve/deny request in their Ditto (and an
                   email). On approval, this workspace's memories + ownership
                   move to them and your keys for it stop working.
-                </>
+                </T>
               }
             >
-              A company manager approves it in Settings → Companies. On approval
-              the company co-owns this workspace (no data moves; your keys keep
-              working).
+              <T>
+                A company manager approves it in Settings → Companies. On
+                approval the company co-owns this workspace (no data moves; your
+                keys keep working).
+              </T>
             </Show>
           </p>
           <button
@@ -537,7 +558,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             class="mt-1 text-[11px] text-muted-foreground hover:text-destructive hover:underline"
             onClick={cancelTransfer}
           >
-            Cancel any pending transfer for this workspace
+            <T>Cancel any pending transfer for this workspace</T>
           </button>
         </div>
       </Show>

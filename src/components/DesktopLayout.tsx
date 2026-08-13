@@ -40,6 +40,7 @@ import { mainSurface } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
@@ -56,6 +57,7 @@ interface DesktopLayoutProps {
  * Only rendered on screens >= 1280px width.
  */
 export default function DesktopLayout(props: DesktopLayoutProps) {
+  const t = useT()
   const { effectiveTheme } = useTheme()
   const modal = useModal()
 
@@ -245,7 +247,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         href="#main-content"
         class="absolute left-0 top-0 z-[9999] -translate-y-full bg-primary text-primary-foreground px-4 py-2 rounded-md focus:translate-y-0 focus:m-2 transition-transform"
       >
-        Skip to main content
+        <T>Skip to main content</T>
       </a>
 
       {/* Background gradient */}
@@ -259,7 +261,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
               "widescreen-left-sidebar",
               leftSidebarCompact() && "widescreen-left-sidebar-compact"
             )}
-            aria-label="Ditto navigation"
+            aria-label={t(msg("Ditto navigation"))}
           >
             <Suspense fallback={<LeftSidebarFallback />}>
               <MenuPanelContent
@@ -321,7 +323,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                     triggerHaptic(HapticPattern.Light)
                     toggleCollapse()
                   }}
-                  aria-label="Collapse sidebar"
+                  aria-label={t(msg("Collapse sidebar"))}
                 >
                   <ChevronRight class="h-4 w-4" />
                 </button>
@@ -331,7 +333,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             {/* Right Sidebar */}
             <aside
               ref={sidebarRef}
-              aria-label="Files"
+              aria-label={t(msg("Files"))}
               class={cn(
                 "widescreen-sidebar",
                 !showRightSidebar() && "widescreen-sidebar-collapsed",
@@ -378,7 +380,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         }}
                       >
                         <Briefcase class="h-3.5 w-3.5" />
-                        Files
+                        <T>Files</T>
                         <Show when={fileNotificationsUnreadCount() > 0}>
                           <span class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
                             {fileNotificationsUnreadCount()}
@@ -406,7 +408,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         }}
                       >
                         <Terminal class="h-3.5 w-3.5" />
-                        Tasks
+                        <T>Tasks</T>
                         <Show when={runningJobCount() > 0}>
                           <span class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
                             {runningJobCount()}
@@ -421,8 +423,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         onClick={toggleFullscreen}
                         aria-label={
                           rightSidebarFullscreen()
-                            ? "Exit fullscreen"
-                            : "Fullscreen"
+                            ? t(msg("Exit fullscreen"))
+                            : t(msg("Fullscreen"))
                         }
                       >
                         <Show
@@ -436,7 +438,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         type="button"
                         class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                         onClick={closeSidebar}
-                        aria-label="Close sidebar"
+                        aria-label={t(msg("Close sidebar"))}
                       >
                         <ChevronRight class="h-4 w-4" />
                       </button>
@@ -487,10 +489,11 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 }
 
 function LeftSidebarFallback() {
+  const t = useT()
   return (
     <div
       class="widescreen-left-sidebar-content p-3"
-      aria-label="Loading navigation"
+      aria-label={t(msg("Loading navigation"))}
     >
       <div class="flex h-full flex-col gap-3">
         <div class="h-8 w-8 rounded-md bg-muted/70" />

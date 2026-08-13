@@ -39,6 +39,7 @@ import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
 import { NewThreadModal } from "@/components/threads/NewThreadModal"
 import { NewAgentModal } from "@/components/agent-tasks/NewAgentModal"
+import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
@@ -78,36 +79,42 @@ const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
 
-const PersonalitySkeletonModal = () => (
-  <Modal
-    id={ModalId.personalityAssessments}
-    title="Ditto's Personality"
-    icon={<UserCheck class="h-5 w-5 text-purple-500" />}
-  >
-    <PersonalitySkeleton />
-  </Modal>
-)
+const PersonalitySkeletonModal = () => {
+  const t = useT()
+  return (
+    <Modal
+      id={ModalId.personalityAssessments}
+      title={t(msg("Ditto's Personality"))}
+      icon={<UserCheck class="h-5 w-5 text-purple-500" />}
+    >
+      <PersonalitySkeleton />
+    </Modal>
+  )
+}
 
-const ImageViewerSkeletonModal = () => (
-  <Modal
-    id={ModalId.imageViewer}
-    title="Image Preview"
-    headerRightContent={
-      <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
-    }
-  >
-    <div class="flex flex-col h-full items-center justify-center p-4 min-h-[400px]">
-      <div class="relative w-full max-w-md aspect-square bg-muted/60 rounded-lg animate-skeleton-pulse flex items-center justify-center">
-        <Image class="h-16 w-16 text-muted-foreground/40" />
+const ImageViewerSkeletonModal = () => {
+  const t = useT()
+  return (
+    <Modal
+      id={ModalId.imageViewer}
+      title={t(msg("Image Preview"))}
+      headerRightContent={
+        <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
+      }
+    >
+      <div class="flex flex-col h-full items-center justify-center p-4 min-h-[400px]">
+        <div class="relative w-full max-w-md aspect-square bg-muted/60 rounded-lg animate-skeleton-pulse flex items-center justify-center">
+          <Image class="h-16 w-16 text-muted-foreground/40" />
+        </div>
+        <div class="flex gap-2 mt-4">
+          <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
+          <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
+          <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
+        </div>
       </div>
-      <div class="flex gap-2 mt-4">
-        <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
-        <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
-        <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
-      </div>
-    </div>
-  </Modal>
-)
+    </Modal>
+  )
+}
 
 const modalRegistry: ModalRegistry = {
   [ModalId.imageViewer]: {
@@ -142,45 +149,48 @@ const modalRegistry: ModalRegistry = {
     component: () => <WhatsNew />,
   },
   [ModalId.artifacts]: {
-    component: () => (
-      <LazyShow
-        load={() => import("@/components/ArtifactsModal")}
-        cacheKey="artifacts-modal"
-        fallback={
-          <Modal
-            id={ModalId.artifacts}
-            title="Files"
-            icon={<Briefcase class="h-5 w-5 text-primary" />}
-            initialSize={{ width: 1120, height: 760 }}
-            fullScreen={true}
-            mobileDock="top"
-            mobileDockSize="50dvh"
-            mobileDockBreakpoint="(max-width: 900px)"
-            dockBackgroundInteractive={true}
-            useGradientTitle={false}
-          >
-            <div class="flex flex-col gap-4 p-4 min-h-[400px]">
-              <div class="h-10 w-48 bg-muted/60 rounded animate-skeleton-pulse" />
-              <div class="flex gap-4 flex-1">
-                <div class="w-48 space-y-2">
-                  <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-                  <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-                  <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-                </div>
-                <div class="flex-1 grid grid-cols-2 gap-3">
-                  <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                  <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                  <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                  <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
+    component: () => {
+      const t = useT()
+      return (
+        <LazyShow
+          load={() => import("@/components/ArtifactsModal")}
+          cacheKey="artifacts-modal"
+          fallback={
+            <Modal
+              id={ModalId.artifacts}
+              title={t(msg("Files"))}
+              icon={<Briefcase class="h-5 w-5 text-primary" />}
+              initialSize={{ width: 1120, height: 760 }}
+              fullScreen={true}
+              mobileDock="top"
+              mobileDockSize="50dvh"
+              mobileDockBreakpoint="(max-width: 900px)"
+              dockBackgroundInteractive={true}
+              useGradientTitle={false}
+            >
+              <div class="flex flex-col gap-4 p-4 min-h-[400px]">
+                <div class="h-10 w-48 bg-muted/60 rounded animate-skeleton-pulse" />
+                <div class="flex gap-4 flex-1">
+                  <div class="w-48 space-y-2">
+                    <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
+                    <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
+                    <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
+                  </div>
+                  <div class="flex-1 grid grid-cols-2 gap-3">
+                    <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
+                    <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
+                    <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
+                    <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
+                  </div>
                 </div>
               </div>
-            </div>
-          </Modal>
-        }
-      >
-        {(ArtifactsModalComponent) => <ArtifactsModalComponent />}
-      </LazyShow>
-    ),
+            </Modal>
+          }
+        >
+          {(ArtifactsModalComponent) => <ArtifactsModalComponent />}
+        </LazyShow>
+      )
+    },
   },
   [ModalId.newThread]: {
     component: () => <NewThreadModal />,

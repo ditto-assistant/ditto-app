@@ -29,6 +29,7 @@ import {
 } from "@/hooks/useAgentArtifacts"
 import { useFriends } from "@/hooks/useFriends"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 export interface ShareVisibilityControlProps {
@@ -59,10 +60,10 @@ export interface ShareVisibilityControlProps {
 }
 
 const modeLabel = (props: ShareVisibilityControlProps) => {
-  if (!props.published) return "Publish"
-  if (props.visibility === "friends") return "Friends"
-  if (props.visibility === "shared") return "Specific"
-  return "Public"
+  if (!props.published) return msg("Publish")
+  if (props.visibility === "friends") return msg("Friends")
+  if (props.visibility === "shared") return msg("Specific")
+  return msg("Public")
 }
 
 function ModeIcon(props: ShareVisibilityControlProps) {
@@ -87,6 +88,7 @@ function ShareAccessDialog(props: {
   publicUrl: string
   onCopyLink: (url: string) => void
 }) {
+  const t = useT()
   const friendsQuery = useFriends()
   const groupsQuery = useAccessibleKnowledgeGraphs()
   const grantsQuery = useShareAccessList(
@@ -144,9 +146,13 @@ function ShareAccessDialog(props: {
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent class="min-w-0 overflow-hidden sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Share with people and Dittos</DialogTitle>
+          <DialogTitle>
+            <T>Share with people and Dittos</T>
+          </DialogTitle>
           <DialogDescription>
-            Only the people and Dittos you check below can open this link.
+            <T>
+              Only the people and Dittos you check below can open this link.
+            </T>
           </DialogDescription>
         </DialogHeader>
         <Switch>
@@ -156,19 +162,21 @@ function ShareAccessDialog(props: {
               role="status"
             >
               <Loader2 class="h-4 w-4 animate-spin" />
-              Loading friends…
+              <T>Loading friends…</T>
             </div>
           </Match>
           <Match when={friends().length === 0}>
             <p class="text-sm text-muted-foreground">
-              You have no friends yet. Add friends in Settings → Friends to
-              share with them.
+              <T>
+                You have no friends yet. Add friends in Settings → Friends to
+                share with them.
+              </T>
             </p>
           </Match>
           <Match when={friends().length > 0}>
             <ul
               class="min-w-0 max-h-56 space-y-1 overflow-y-auto"
-              aria-label="Friends"
+              aria-label={t(msg("Friends"))}
             >
               <For each={friends()}>
                 {(friendship) => {
@@ -209,11 +217,11 @@ function ShareAccessDialog(props: {
         <Show when={groups().length > 0}>
           <div class="space-y-1 border-t border-border/60 pt-3">
             <p class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              <Network class="h-3.5 w-3.5" /> Dittos
+              <Network class="h-3.5 w-3.5" /> <T>Dittos</T>
             </p>
             <ul
               class="min-w-0 max-h-40 space-y-1 overflow-y-auto"
-              aria-label="Dittos"
+              aria-label={t(msg("Dittos"))}
             >
               <For each={groups()}>
                 {(group) => (
@@ -247,7 +255,7 @@ function ShareAccessDialog(props: {
             <input
               readOnly
               value={props.publicUrl}
-              aria-label="Share link"
+              aria-label={t(msg("Share link"))}
               class="h-9 min-w-0 flex-1 rounded-md border border-border bg-muted px-3 text-xs text-muted-foreground"
               onFocus={(event) => event.currentTarget.select()}
             />
@@ -257,7 +265,7 @@ function ShareAccessDialog(props: {
               onClick={() => props.onCopyLink(props.publicUrl)}
             >
               <Link2 class="h-4 w-4" />
-              Copy
+              <T>Copy</T>
             </Button>
           </div>
         </Show>
@@ -272,6 +280,7 @@ function ShareAccessDialog(props: {
  * unpublish. Replaces the old publish/unpublish toggle button.
  */
 export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
+  const t = useT()
   const [accessDialogOpen, setAccessDialogOpen] = createSignal(false)
   const [dialogShareId, setDialogShareId] = createSignal("")
   const [identityDialogOpen, setIdentityDialogOpen] = createSignal(false)
@@ -331,7 +340,7 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
       >
         <ModeIcon {...props} />
       </Show>
-      <span class="hidden md:inline">{modeLabel(props)}</span>
+      <span class="hidden md:inline">{t(modeLabel(props))}</span>
     </>
   )
 
@@ -352,7 +361,7 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
             class={triggerClass()}
             disabled={!props.canPublish || props.busy}
             onClick={() => props.onCopyLink(props.publicUrl)}
-            aria-label="Copy public link"
+            aria-label={t(msg("Copy public link"))}
           >
             {triggerContent()}
           </Button>
@@ -367,8 +376,10 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
             disabled={!props.canPublish || props.busy}
             aria-label={
               props.published
-                ? `Sharing: ${modeLabel(props)}. Change visibility`
-                : "Publish"
+                ? t(msg("Sharing: {{mode}}. Change visibility"), {
+                    mode: t(modeLabel(props)),
+                  })
+                : t(msg("Publish"))
             }
           >
             {triggerContent()}
@@ -376,15 +387,15 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
           <DropdownMenuContent>
             <DropdownMenuItem onSelect={() => void publishAs("public")}>
               <Globe class="h-4 w-4" />
-              Public
+              <T>Public</T>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void publishAs("friends")}>
               <Users class="h-4 w-4" />
-              All friends
+              <T>All friends</T>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void publishAs("shared")}>
               <UserPlus class="h-4 w-4" />
-              Specific friends…
+              <T>Specific friends…</T>
             </DropdownMenuItem>
             <Show when={props.published}>
               <DropdownMenuSeparator />
@@ -400,14 +411,14 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
                   }
                 >
                   <Network class="h-4 w-4" />
-                  Public identity…
+                  <T>Public identity…</T>
                 </DropdownMenuItem>
               </Show>
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={() => void props.onUnpublish()}
               >
-                Unpublish
+                <T>Unpublish</T>
               </DropdownMenuItem>
             </Show>
           </DropdownMenuContent>
@@ -416,19 +427,28 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
       <Dialog open={identityDialogOpen()} onOpenChange={setIdentityDialogOpen}>
         <DialogContent class="w-[calc(100vw-2rem)] sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Publish as this Ditto</DialogTitle>
+            <DialogTitle>
+              <T>Publish as this Ditto</T>
+            </DialogTitle>
             <DialogDescription>
-              This link belongs to {props.ownerName || "this Ditto"}, not your
-              personal profile.
+              <T>
+                This link belongs to{" "}
+                <Var>{props.ownerName || t(msg("this Ditto"))}</Var>, not your
+                personal profile.
+              </T>
             </DialogDescription>
           </DialogHeader>
           <div class="space-y-3">
             <div class="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-sm">
-              <span class="text-muted-foreground">Default identity </span>
+              <span class="text-muted-foreground">
+                <T>Default identity</T>{" "}
+              </span>
               <span class="font-medium">@{props.canonicalHandle}</span>
             </div>
             <label class="block space-y-1.5 text-sm font-medium">
-              <span>Public handle</span>
+              <span>
+                <T>Public handle</T>
+              </span>
               <div class="relative">
                 <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground">
                   @
@@ -450,10 +470,18 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
             >
               <Show
                 when={props.canManagePublicHandle}
-                fallback="A Ditto owner or company manager can choose a shorter public handle."
+                fallback={
+                  <T>
+                    A Ditto owner or company manager can choose a shorter public
+                    handle.
+                  </T>
+                }
               >
-                Keep @{props.canonicalHandle}, or claim a shorter unique handle
-                such as @ditto. This changes only the public identity.
+                <T>
+                  Keep @<Var>{props.canonicalHandle}</Var>, or claim a shorter
+                  unique handle such as @ditto. This changes only the public
+                  identity.
+                </T>
               </Show>
             </p>
           </div>
@@ -464,7 +492,7 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
               disabled={identitySaving()}
               onClick={() => setIdentityDialogOpen(false)}
             >
-              Cancel
+              <T>Cancel</T>
             </Button>
             <Button
               class="min-h-11"
@@ -475,7 +503,7 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
                 when={!identitySaving()}
                 fallback={<Loader2 class="h-4 w-4 animate-spin" />}
               >
-                {props.published ? "Save identity" : "Publish"}
+                {props.published ? <T>Save identity</T> : <T>Publish</T>}
               </Show>
             </Button>
           </DialogFooter>

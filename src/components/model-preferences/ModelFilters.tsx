@@ -24,6 +24,7 @@ import {
   ModelFilterOption,
   ModelFilterOptions,
 } from "@/hooks/useAllServices"
+import { msg, T, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
@@ -39,6 +40,7 @@ interface ModelFiltersProps {
 }
 
 export const ModelFilters: Component<ModelFiltersProps> = (props) => {
+  const t = useT()
   // Toggle filter values
   const toggleFilter = (
     filterKey: keyof FilterValues,
@@ -127,15 +129,15 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
   const compactModalityLabel = (id: string, label: string) => {
     switch (id) {
       case "image":
-        return "Img"
+        return t(msg("Img"))
       case "video":
-        return "Vid"
+        return t(msg("Vid"))
       case "audio":
-        return "Aud"
+        return t(msg("Aud"))
       case "file":
-        return "File"
+        return t(msg("File"))
       case "text":
-        return "Text"
+        return t(msg("Text"))
       default:
         return label
     }
@@ -209,27 +211,27 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
               <div
                 class="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5"
                 data-model-quick-filters="true"
-                aria-label="Quick model filters"
+                aria-label={t(msg("Quick model filters"))}
                 style={{ "-webkit-overflow-scrolling": "touch" }}
               >
-                <CompactFilterGroup label="Pricing">
+                <CompactFilterGroup label={t(msg("Pricing"))}>
                   <CompactSegment
                     selected={props.activeFilters.pricing === "free"}
                     onClick={() => toggleFilter("pricing", "free")}
-                    ariaLabel="Show free models"
+                    ariaLabel={t(msg("Show free models"))}
                   >
-                    Free
+                    <T>Free</T>
                   </CompactSegment>
                   <CompactSegment
                     selected={props.activeFilters.pricing === "paid"}
                     onClick={() => toggleFilter("pricing", "paid")}
-                    ariaLabel="Show paid models"
+                    ariaLabel={t(msg("Show paid models"))}
                   >
-                    Paid
+                    <T>Paid</T>
                   </CompactSegment>
                 </CompactFilterGroup>
 
-                <CompactFilterGroup label="Release order">
+                <CompactFilterGroup label={t(msg("Release order"))}>
                   <CompactSegment
                     selected={
                       props.activeFilters.releaseSort === "release_desc"
@@ -240,10 +242,10 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                         releaseSort: "release_desc",
                       })
                     }
-                    ariaLabel="Sort by newest models"
+                    ariaLabel={t(msg("Sort by newest models"))}
                   >
                     <ArrowDownWideNarrow class="h-3.5 w-3.5" />
-                    New
+                    <T>New</T>
                   </CompactSegment>
                   <CompactSegment
                     selected={props.activeFilters.releaseSort === "release_asc"}
@@ -253,14 +255,14 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                         releaseSort: "release_asc",
                       })
                     }
-                    ariaLabel="Sort by oldest models"
+                    ariaLabel={t(msg("Sort by oldest models"))}
                   >
                     <ArrowUpWideNarrow class="h-3.5 w-3.5" />
-                    Old
+                    <T>Old</T>
                   </CompactSegment>
                 </CompactFilterGroup>
 
-                <CompactFilterGroup label="Privacy">
+                <CompactFilterGroup label={t(msg("Privacy"))}>
                   <CompactSegment
                     selected={!props.activeFilters.zdrOnly}
                     onClick={() =>
@@ -269,9 +271,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                         zdrOnly: false,
                       })
                     }
-                    ariaLabel="Show all data retention policies"
+                    ariaLabel={t(msg("Show all data retention policies"))}
                   >
-                    All
+                    <T>All</T>
                   </CompactSegment>
                   <CompactSegment
                     selected={props.activeFilters.zdrOnly}
@@ -281,7 +283,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                         zdrOnly: true,
                       })
                     }
-                    ariaLabel="Show zero data retention models"
+                    ariaLabel={t(msg("Show zero data retention models"))}
                   >
                     <ShieldCheck class="h-3.5 w-3.5" />
                     ZDR
@@ -289,7 +291,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                 </CompactFilterGroup>
 
                 <Show when={inputModalityOptions().length > 0}>
-                  <CompactFilterGroup label="Input type">
+                  <CompactFilterGroup label={t(msg("Input type"))}>
                     <For each={inputModalityOptions()}>
                       {(item) => (
                         <CompactSegment
@@ -297,7 +299,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                             props.activeFilters.inputModality === item.id
                           }
                           onClick={() => toggleFilter("inputModality", item.id)}
-                          ariaLabel={`Show ${item.label} input models`}
+                          ariaLabel={t(msg("Show {{label}} input models"), {
+                            label: item.label,
+                          })}
                         >
                           {compactModalityLabel(item.id, item.label)}
                         </CompactSegment>
@@ -315,8 +319,8 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                     )}
                     aria-label={
                       filtersExpanded()
-                        ? "Hide model filters"
-                        : "Show more model filters"
+                        ? t(msg("Hide model filters"))
+                        : t(msg("Show more model filters"))
                     }
                   >
                     <ChevronDown
@@ -325,7 +329,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                         filtersExpanded() && "rotate-180"
                       )}
                     />
-                    <span>{filtersExpanded() ? "Less" : "More"}</span>
+                    <span>{filtersExpanded() ? <T>Less</T> : <T>More</T>}</span>
                     <Show when={activeSecondaryFilterCount() > 0}>
                       <span class="rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground">
                         {activeSecondaryFilterCount()}
@@ -422,7 +426,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
       <div class="flex h-full min-h-0 flex-col gap-6 overflow-y-auto overscroll-contain py-4 pr-2 pb-8">
         <div class="space-y-2 px-4">
           <h3 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-            Pricing
+            <T>Pricing</T>
           </h3>
           <div class="grid grid-cols-2 gap-2">
             <button
@@ -438,7 +442,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
               )}
             >
               <BadgeDollarSign class="h-4 w-4" />
-              Free
+              <T>Free</T>
             </button>
             <button
               type="button"
@@ -453,14 +457,14 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
               )}
             >
               <BadgeDollarSign class="h-4 w-4" />
-              Paid
+              <T>Paid</T>
             </button>
           </div>
         </div>
 
         <div class="space-y-2 px-4">
           <h3 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-            Release
+            <T>Release</T>
           </h3>
           <div class="grid grid-cols-2 gap-2">
             <button
@@ -483,7 +487,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
               )}
             >
               <ArrowDownWideNarrow class="h-4 w-4" />
-              Newest
+              <T>Newest</T>
             </button>
             <button
               type="button"
@@ -505,7 +509,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
               )}
             >
               <ArrowUpWideNarrow class="h-4 w-4" />
-              Oldest
+              <T>Oldest</T>
             </button>
           </div>
         </div>
@@ -513,7 +517,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
         <Show when={inputModalityOptions().length > 0}>
           <div class="space-y-1">
             <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-              Input
+              <T>Input</T>
             </h3>
             <For each={inputModalityOptions()}>
               {(option) => (
@@ -544,7 +548,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
 
         <div class="space-y-1">
           <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-            Context
+            <T>Context</T>
           </h3>
           <For each={contextOptions}>
             {(option) => (
@@ -571,7 +575,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
 
         <div class="space-y-1">
           <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-            Privacy
+            <T>Privacy</T>
           </h3>
           <button
             type="button"
@@ -584,14 +588,16 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
             )}
           >
             <ShieldCheck class="h-4 w-4" />
-            <span class="min-w-0 flex-1 text-left">ZDR only</span>
+            <span class="min-w-0 flex-1 text-left">
+              <T>ZDR only</T>
+            </span>
           </button>
         </div>
 
         {/* Providers */}
         <div class="space-y-1">
           <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-            Providers
+            <T>Providers</T>
           </h3>
           <For each={providerOptions()}>
             {(provider) => (
@@ -619,7 +625,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
         <Show when={capabilityOptions().length > 0}>
           <div class="space-y-1">
             <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-              Capabilities
+              <T>Capabilities</T>
             </h3>
             <For each={capabilityOptions()}>
               {(option) => (

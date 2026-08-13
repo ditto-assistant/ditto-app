@@ -38,6 +38,7 @@ import {
   subjectsFilter,
 } from "@/hooks/useHomeScreen"
 import { Subject } from "@/types/common"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
@@ -103,7 +104,7 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
             when={hasSelectedSubject()}
             fallback={
               <div class="flex h-full items-center justify-center text-sm text-muted-foreground">
-                Select a subject to view its memories
+                <T>Select a subject to view its memories</T>
               </div>
             }
           >
@@ -122,7 +123,7 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
               class="flex items-center gap-1 px-4 pt-3 text-sm text-muted-foreground hover:text-foreground"
             >
               <ArrowLeft class="h-4 w-4" />
-              All subjects
+              <T>All subjects</T>
             </button>
           </Show>
           <SubjectDetail subject={subject()!} />
@@ -137,6 +138,7 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
 // ---------------------------------------------------------------------------
 
 const SubjectList: Component = () => {
+  const t = useT()
   const topSubjects = useTopSubjects()
   const atlas = useAtlasStatus()
   const [filterText, setFilterText] = createSignal("")
@@ -197,19 +199,19 @@ const SubjectList: Component = () => {
           <Search class="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
             type="text"
-            placeholder="Filter subjects..."
+            placeholder={t(msg("Filter subjects..."))}
             value={filterText()}
             onInput={(e) => setFilterText(e.currentTarget.value)}
             class={cn(
               "w-full rounded-lg border border-border bg-background py-1.5 pl-8 pr-3 text-sm",
               "placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
             )}
-            aria-label="Filter subjects"
+            aria-label={t(msg("Filter subjects"))}
           />
         </div>
         <div
           role="group"
-          aria-label="Filter subjects by ingestion state"
+          aria-label={t(msg("Filter subjects by ingestion state"))}
           class="flex items-center gap-1 rounded-lg bg-muted/60 p-1 text-xs"
         >
           <button
@@ -223,7 +225,7 @@ const SubjectList: Component = () => {
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
-            All
+            <T>All</T>
           </button>
           <button
             type="button"
@@ -242,7 +244,7 @@ const SubjectList: Component = () => {
                 aria-hidden="true"
               />
             </Show>
-            Ingesting
+            <T>Ingesting</T>
             <Show when={atlas.pendingCount() > 0}>
               <span class="tabular-nums">({atlas.pendingCount()})</span>
             </Show>
@@ -253,10 +255,10 @@ const SubjectList: Component = () => {
       <div class="native-bottom-reachability-scroll flex-1 min-h-0 overflow-y-auto px-3 pb-3">
         <Switch>
           <Match when={listError()}>
-            {(msg) => (
+            {(errMsg) => (
               <ErrorState
-                title="Couldn't load subjects"
-                message={msg()}
+                title={t(msg("Couldn't load subjects"))}
+                message={errMsg()}
                 onRetry={() => topSubjects.refetch()}
                 class="py-6"
               />
@@ -265,16 +267,23 @@ const SubjectList: Component = () => {
           <Match when={isListLoading()}>
             <div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
-              Loading…
+              <T>Loading…</T>
             </div>
           </Match>
           <Match when={filteredSubjects().length === 0}>
             <div class="py-12 text-center text-sm text-muted-foreground">
-              {filterText().trim()
-                ? "No subjects match your filter"
-                : isIngesting()
-                  ? "Nothing is ingesting right now — new subjects connect into your atlas after your next message."
-                  : "No subjects yet. Start chatting to build your knowledge graph."}
+              {filterText().trim() ? (
+                <T>No subjects match your filter</T>
+              ) : isIngesting() ? (
+                <T>
+                  Nothing is ingesting right now — new subjects connect into
+                  your atlas after your next message.
+                </T>
+              ) : (
+                <T>
+                  No subjects yet. Start chatting to build your knowledge graph.
+                </T>
+              )}
             </div>
           </Match>
           <Match when={true}>
@@ -303,7 +312,9 @@ const SubjectList: Component = () => {
                             : "text-muted-foreground hover:bg-muted hover:text-foreground"
                         )}
                         aria-current={isSelected() ? "page" : undefined}
-                        aria-label={`View subject: ${subject.subjectText}`}
+                        aria-label={t(msg("View subject: {{name}}"), {
+                          name: subject.subjectText,
+                        })}
                       >
                         <Hash class="h-3.5 w-3.5 shrink-0 text-primary/70" />
                         <span class="flex-1 min-w-0 truncate">
@@ -312,13 +323,17 @@ const SubjectList: Component = () => {
                         <Show when={subject.pending}>
                           <span
                             class="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-medium text-amber-600 dark:text-amber-400"
-                            title="Waiting to connect into your atlas — finishes on your next message"
+                            title={t(
+                              msg(
+                                "Waiting to connect into your atlas — finishes on your next message"
+                              )
+                            )}
                           >
                             <span
                               class="h-1 w-1 animate-pulse rounded-full bg-amber-500"
                               aria-hidden="true"
                             />
-                            Ingesting
+                            <T>Ingesting</T>
                           </span>
                         </Show>
                         <Show when={subject.pairCount != null}>
@@ -347,11 +362,11 @@ const SubjectList: Component = () => {
                     fallback={
                       <>
                         <Loader2 class="h-3 w-3 animate-spin mr-1.5" />
-                        Loading…
+                        <T>Loading…</T>
                       </>
                     }
                   >
-                    Load more
+                    <T>Load more</T>
                   </Show>
                 </Button>
               </div>
@@ -368,6 +383,7 @@ const SubjectList: Component = () => {
 // ---------------------------------------------------------------------------
 
 const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
+  const t = useT()
   const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
   const topSubjects = useTopSubjects()
@@ -399,8 +415,8 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
     if (!value) {
       toast.error(
         field === "subjectText"
-          ? "Subject name cannot be empty"
-          : "Description cannot be empty"
+          ? t(msg("Subject name cannot be empty"))
+          : t(msg("Description cannot be empty"))
       )
       return
     }
@@ -413,7 +429,9 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
         kg: activeKgID(),
       })
       if (result.err) {
-        toast.error(`Failed to update: ${result.err.message}`)
+        toast.error(
+          t(msg("Failed to update: {{error}}"), { error: result.err.message })
+        )
         return
       }
       // Update the active subject data so the UI reflects changes
@@ -429,9 +447,9 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
         subjectText: updated.subjectText,
         description: updated.description,
       })
-      toast.success("Subject updated")
+      toast.success(t(msg("Subject updated")))
     } catch (e) {
-      toast.error(`Failed to update: ${e}`)
+      toast.error(t(msg("Failed to update: {{error}}"), { error: String(e) }))
     } finally {
       setIsSaving(false)
       setEditingName(false)
@@ -494,7 +512,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
                   type="button"
                   onClick={startEditName}
                   class="opacity-0 group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
-                  aria-label="Edit subject name"
+                  aria-label={t(msg("Edit subject name"))}
                 >
                   <Pencil class="h-3.5 w-3.5" />
                 </button>
@@ -518,14 +536,14 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
                 "focus:outline-none focus:ring-2 focus:ring-primary/35"
               )}
               ref={(el) => requestAnimationFrame(() => el.focus())}
-              aria-label="Subject name"
+              aria-label={t(msg("Subject name"))}
             />
             <button
               type="button"
               onClick={() => saveField("subjectText")}
               disabled={isSaving()}
               class="p-1 rounded-md text-primary hover:bg-muted transition-colors disabled:opacity-50"
-              aria-label="Save name"
+              aria-label={t(msg("Save name"))}
             >
               <Check class="h-4 w-4" />
             </button>
@@ -534,7 +552,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
               onClick={() => setEditingName(false)}
               disabled={isSaving()}
               class="p-1 rounded-md text-muted-foreground hover:bg-muted transition-colors disabled:opacity-50"
-              aria-label="Cancel editing"
+              aria-label={t(msg("Cancel editing"))}
             >
               <X class="h-4 w-4" />
             </button>
@@ -556,7 +574,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
                     onClick={startEditDesc}
                     class="text-sm italic text-muted-foreground hover:text-foreground transition-colors"
                   >
-                    Add a description…
+                    <T>Add a description…</T>
                   </button>
                 </Show>
               }
@@ -572,7 +590,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
                     type="button"
                     onClick={startEditDesc}
                     class="opacity-0 group-hover:opacity-100 mt-0.5 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all shrink-0"
-                    aria-label="Edit description"
+                    aria-label={t(msg("Edit description"))}
                   >
                     <Pencil class="h-3.5 w-3.5" />
                   </button>
@@ -599,7 +617,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
               "focus:outline-none focus:ring-2 focus:ring-primary/35"
             )}
             ref={(el) => requestAnimationFrame(() => el.focus())}
-            aria-label="Subject description"
+            aria-label={t(msg("Subject description"))}
           />
           <div class="flex items-center gap-1.5 mt-1.5">
             <Button
@@ -609,9 +627,9 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
               disabled={isSaving()}
               class="text-xs h-7"
             >
-              <Show when={isSaving()} fallback="Save">
+              <Show when={isSaving()} fallback={<T>Save</T>}>
                 <Loader2 class="h-3 w-3 animate-spin mr-1" />
-                Saving…
+                <T>Saving…</T>
               </Show>
             </Button>
             <Button
@@ -621,17 +639,20 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
               disabled={isSaving()}
               class="text-xs h-7 text-muted-foreground"
             >
-              Cancel
+              <T>Cancel</T>
             </Button>
             <span class="text-[10px] text-muted-foreground ml-auto">
-              {navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}+Enter to save
+              <T>
+                <Var>{navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}</Var>
+                +Enter to save
+              </T>
             </span>
           </div>
         </div>
       </Show>
 
       <div class="mb-3 mt-4 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-        Memories
+        <T>Memories</T>
         <Show when={!memoriesQuery.isLoading && memories().length > 0}>
           {" "}
           ({memories().length})
@@ -643,7 +664,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
         fallback={
           <div class="flex items-center gap-2 py-8 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
-            Loading memories…
+            <T>Loading memories…</T>
           </div>
         }
       >
@@ -654,12 +675,12 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
               when={!memoriesQuery.error}
               fallback={
                 <p class="py-8 text-sm text-destructive">
-                  Failed to load memories for this subject.
+                  <T>Failed to load memories for this subject.</T>
                 </p>
               }
             >
               <p class="py-8 text-sm italic text-muted-foreground">
-                No memories tagged with this subject yet.
+                <T>No memories tagged with this subject yet.</T>
               </p>
             </Show>
           }
@@ -677,7 +698,9 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
                       "text-left transition-all hover:border-primary/30 hover:bg-muted",
                       "disabled:cursor-wait disabled:opacity-60"
                     )}
-                    aria-label={`View memory: ${memory.headline}`}
+                    aria-label={t(msg("View memory: {{headline}}"), {
+                      headline: memory.headline,
+                    })}
                   >
                     <div class="flex items-start gap-2">
                       <Show

@@ -7,6 +7,7 @@ import {
 import type { MCPTool } from "@/api/mcpTools"
 import { Button } from "@/components/ui/button"
 import { useMCPTools, useUpdateGraphKeyTools } from "@/hooks/useAppStore"
+import { T } from "@/i18n"
 import ToolPicker from "./ToolPicker"
 
 const GraphKeyToolEditor: Component<{
@@ -67,7 +68,7 @@ const GraphKeyToolEditor: Component<{
           disabled={updateTools.isPending || allNames().length === 0}
           onClick={save}
         >
-          Save
+          <T>Save</T>
         </Button>
       </div>
     </div>

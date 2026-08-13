@@ -64,8 +64,11 @@ function parseSettingsNav(): NavItem[] {
     const end = matches[i + 1]?.index ?? src.length
     const block = src.slice(start, end)
 
-    const label = block.match(/label:\s*"([^"]+)"/)?.[1] ?? id
-    const pageTitle = block.match(/pageTitle:\s*"([^"]+)"/)?.[1]
+    // Labels are source-language literals wrapped in msg() for extraction.
+    // Accept the legacy bare literal too so the generator remains compatible
+    // while Settings entries are migrated incrementally.
+    const label = block.match(/label:\s*(?:msg\(\s*)?"([^"]+)"/)?.[1] ?? id
+    const pageTitle = block.match(/pageTitle:\s*(?:msg\(\s*)?"([^"]+)"/)?.[1]
 
     const aliasesBlock = block.match(/aliases:\s*\[([\s\S]*?)\]/)?.[1] ?? ""
     const aliases = [...aliasesBlock.matchAll(/"([^"]+)"/g)].map((m) => m[1])

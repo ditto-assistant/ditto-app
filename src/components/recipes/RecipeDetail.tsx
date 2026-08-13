@@ -13,6 +13,7 @@ import {
   useRecipeRuns,
   useRunRecipeNow,
 } from "@/hooks/useRecipes"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
   fmtCost,
   fmtDateTime,
@@ -31,23 +32,31 @@ import {
  */
 // conditionSummary renders a step's run-only-if gate as a compact one-liner,
 // e.g. `if spec ≠ "SKIP" → skip step` or `if gathered.count > 0 → stop run`.
-function conditionSummary(c: StepCondition): string {
+function conditionSummary(
+  c: StepCondition,
+  t: ReturnType<typeof useT>
+): string {
   const glyphs: Record<string, string> = {
     equals: "=",
     not_equals: "≠",
-    contains: "contains",
-    not_contains: "lacks",
-    exists: "exists",
-    not_exists: "missing",
+    contains: msg("contains"),
+    not_contains: msg("lacks"),
+    exists: msg("exists"),
+    not_exists: msg("missing"),
     gt: ">",
     lt: "<",
-    truthy: "is truthy",
-    falsy: "is falsy",
+    truthy: msg("is truthy"),
+    falsy: msg("is falsy"),
   }
-  const op = glyphs[c.op] ?? c.op
+  const op = t(glyphs[c.op] ?? c.op)
   const value = c.value ? ` "${c.value}"` : ""
-  const otherwise = c.otherwise === "stop" ? "stop run" : "skip step"
-  return `if ${c.key} ${op}${value} · else ${otherwise}`
+  const otherwise =
+    c.otherwise === "stop" ? t(msg("stop run")) : t(msg("skip step"))
+  return t(msg("if {{key}} {{condition}} · else {{otherwise}}"), {
+    key: c.key,
+    condition: `${op}${value}`,
+    otherwise,
+  })
 }
 
 export const RecipeDetail: Component<{
@@ -56,6 +65,7 @@ export const RecipeDetail: Component<{
   onSelectRun: (runId: string) => void
   onDeleted: () => void
 }> = (props) => {
+  const t = useT()
   const [editing, setEditing] = createSignal(false)
   const [showInputs, setShowInputs] = createSignal(false)
   // The full recipe the form edits — snapshotted at Edit-click time so the form
@@ -76,7 +86,7 @@ export const RecipeDetail: Component<{
   const runsList = () => (runs.isSuccess ? (runs.data?.runs ?? []) : [])
 
   const inputParams = () => recipe().inputSchema ?? []
-  const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe()))
+  const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe(), t))
   const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe()))
 
   const startEdit = () => {
@@ -112,7 +122,7 @@ export const RecipeDetail: Component<{
           class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           onClick={props.onBack}
         >
-          <ArrowLeft size={14} /> All workflows
+          <ArrowLeft size={14} /> <T>All workflows</T>
         </button>
 
         <div class="flex items-start justify-between gap-3">
@@ -124,20 +134,23 @@ export const RecipeDetail: Component<{
               </p>
             </Show>
             <p class="mt-0.5 text-xs text-muted-foreground">
-              {(recipe().steps ?? []).length} step
-              {(recipe().steps ?? []).length === 1 ? "" : "s"}
+              <Plural
+                n={(recipe().steps ?? []).length}
+                one="{n} step"
+                other="{n} steps"
+              />
             </p>
           </div>
           <div class="flex shrink-0 gap-1">
             <Button
               size="sm"
-              title="Run in Personal Main"
+              title={t(msg("Run in Personal Main"))}
               onClick={() =>
                 inputParams().length > 0 ? setShowInputs((v) => !v) : startRun()
               }
               disabled={runNow.isPending}
             >
-              <Play size={15} /> Run now
+              <Play size={15} /> <T>Run now</T>
             </Button>
             <Button
               size="sm"
@@ -147,15 +160,21 @@ export const RecipeDetail: Component<{
               disabled={!detail.isSuccess}
               onClick={startEdit}
             >
-              <Pencil size={14} /> Edit
+              <Pencil size={14} /> <T>Edit</T>
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              title="Delete"
-              aria-label="Delete workflow"
+              title={t(msg("Delete"))}
+              aria-label={t(msg("Delete workflow"))}
               onClick={() => {
-                if (confirm(`Delete workflow "${props.recipe.name}"?`))
+                if (
+                  confirm(
+                    t(msg('Delete workflow "{{name}}"?'), {
+                      name: props.recipe.name,
+                    })
+                  )
+                )
                   del.mutate(props.recipe.id, { onSuccess: props.onDeleted })
               }}
             >
@@ -164,8 +183,10 @@ export const RecipeDetail: Component<{
           </div>
         </div>
         <p class="text-xs text-muted-foreground">
-          Scheduled and Settings runs execute in Personal Main. To run this
-          recipe in a company workspace, ask Ditto from that workspace.
+          <T>
+            Scheduled and Settings runs execute in Personal Main. To run this
+            recipe in a company workspace, ask Ditto from that workspace.
+          </T>
         </p>
 
         {/* Run-now inputs form (only when the recipe declares a signature) */}
@@ -181,13 +202,17 @@ export const RecipeDetail: Component<{
         {/* Flow — the same canvas as the editor, read-only (linear draws as a
             simple vertical spine). */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">Flow</h4>
+          <h4 class="mb-1 text-sm font-medium">
+            <T>Flow</T>
+          </h4>
           <RecipeCanvas nodes={canvasNodes()} edges={canvasEdges()} readOnly />
         </section>
 
         {/* Steps overview */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">Steps</h4>
+          <h4 class="mb-1 text-sm font-medium">
+            <T>Steps</T>
+          </h4>
           <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             <For each={recipe().steps ?? []}>
               {(s, i) => (
@@ -210,7 +235,7 @@ export const RecipeDetail: Component<{
                     <Show when={s.condition}>
                       {(c) => (
                         <p class="mt-0.5 font-mono text-[10px] text-amber-600 dark:text-amber-400">
-                          {conditionSummary(c())}
+                          {conditionSummary(c(), t)}
                         </p>
                       )}
                     </Show>
@@ -226,7 +251,9 @@ export const RecipeDetail: Component<{
 
         {/* Run history */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">Run history</h4>
+          <h4 class="mb-1 text-sm font-medium">
+            <T>Run history</T>
+          </h4>
           {/* isPending must be checked BEFORE reading runs.data: a cold or
               re-keyed query suspends on the .data read and blanks the whole
               Settings surface to its LazyShow skeleton (scroll reset). */}
@@ -240,17 +267,21 @@ export const RecipeDetail: Component<{
                     when={runs.isPending}
                     fallback={
                       <p class="text-xs text-muted-foreground">
-                        No runs yet. Click “Run now”, or ask Ditto in chat to
-                        run this recipe.
+                        <T>
+                          No runs yet. Click “Run now”, or ask Ditto in chat to
+                          run this recipe.
+                        </T>
                       </p>
                     }
                   >
-                    <p class="text-xs text-muted-foreground">Loading runs…</p>
+                    <p class="text-xs text-muted-foreground">
+                      <T>Loading runs…</T>
+                    </p>
                   </Show>
                 }
               >
                 <p class="text-xs text-destructive">
-                  Couldn't load run history.
+                  <T>Couldn't load run history.</T>
                 </p>
               </Show>
             }
@@ -273,8 +304,12 @@ export const RecipeDetail: Component<{
                       </div>
                       <p class="mt-0.5 text-xs text-muted-foreground">
                         {fmtCost(r.costMillicents)} ·{" "}
-                        {(r.inputTokens + r.outputTokens).toLocaleString()}{" "}
-                        tokens
+                        <T>
+                          <Var>
+                            {(r.inputTokens + r.outputTokens).toLocaleString()}
+                          </Var>{" "}
+                          tokens
+                        </T>
                       </p>
                     </div>
                     <ChevronRight size={15} class="text-muted-foreground" />
@@ -300,6 +335,7 @@ const RunInputsForm: Component<{
   onRun: (inputs: Record<string, unknown>) => void
   onCancel: () => void
 }> = (props) => {
+  const t = useT()
   const [values, setValues] = createSignal<Record<string, string>>({})
 
   const coerce = (p: InputParam, raw: string): unknown => {
@@ -353,7 +389,9 @@ const RunInputsForm: Component<{
 
   return (
     <section class="rounded-md border border-border bg-muted/20 p-3">
-      <h4 class="mb-2 text-sm font-medium">Inputs</h4>
+      <h4 class="mb-2 text-sm font-medium">
+        <T>Inputs</T>
+      </h4>
       <div class="flex flex-col gap-2">
         <For each={props.params}>
           {(p) => (
@@ -362,7 +400,7 @@ const RunInputsForm: Component<{
                 {p.name}
                 <span class="ml-1 text-muted-foreground">
                   ({p.type}
-                  {p.required ? ", required" : ""})
+                  {p.required ? <T>, required</T> : ""})
                 </span>
               </span>
               <Show when={p.description}>
@@ -375,7 +413,9 @@ const RunInputsForm: Component<{
                     class="rounded border border-border bg-background px-2 py-1"
                     placeholder={
                       p.default !== undefined
-                        ? `default: ${JSON.stringify(p.default)}`
+                        ? t(msg("default: {{value}}"), {
+                            value: JSON.stringify(p.default),
+                          })
                         : p.type === "object" || p.type === "array"
                           ? "JSON"
                           : ""
@@ -410,7 +450,9 @@ const RunInputsForm: Component<{
       </div>
       <Show when={missingRequired().length > 0}>
         <p class="mt-2 text-xs text-muted-foreground" role="status">
-          Fill in {missingRequired().join(", ")} to run.
+          <T>
+            Fill in <Var>{missingRequired().join(", ")}</Var> to run.
+          </T>
         </p>
       </Show>
       <div class="mt-3 flex gap-2">
@@ -419,10 +461,10 @@ const RunInputsForm: Component<{
           onClick={submit}
           disabled={props.pending || missingRequired().length > 0}
         >
-          <Play size={14} /> Run
+          <Play size={14} /> <T>Run</T>
         </Button>
         <Button size="sm" variant="outline" onClick={props.onCancel}>
-          Cancel
+          <T>Cancel</T>
         </Button>
       </div>
     </section>
