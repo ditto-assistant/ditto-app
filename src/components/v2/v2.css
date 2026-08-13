@@ -6471,6 +6471,10 @@ button.v2-search-result {
   z-index: 120;
 }
 
+.v2-sidebar-overlay.is-global-sidebar {
+  inset: 0;
+}
+
 .v2-sidebar-scrim {
   position: absolute;
   inset: 0;
@@ -6488,6 +6492,282 @@ button.v2-search-result {
   background: var(--v2-surface);
   box-shadow: 22px 0 54px rgb(0 0 0 / 0.22);
   animation: v2-sidebar-in var(--v2-motion-surface) var(--v2-ease-out-expo) both;
+}
+
+/* ---------------------------------------------------------------------------
+   Mobile Menu drawer (ported from the gen-UI branch, #2203)
+
+   Two shapes share one drawer: on the Settings surface it is purely the
+   section directory, everywhere else it is the Menu — workspace switcher over
+   the settings directory, with a tab opening inline instead of navigating the
+   shell. The panel widens when it drills in so a settings panel has room.
+   --------------------------------------------------------------------------- */
+.v2-mobile-sidebar.is-utility-sidebar {
+  width: min(72vw, 288px);
+  overflow: hidden;
+  border-radius: 0 22px 22px 0;
+  background: color-mix(in srgb, var(--v2-surface) 96%, transparent);
+  box-shadow: 18px 0 48px rgb(0 0 0 / 0.3);
+  -webkit-backdrop-filter: blur(24px) saturate(1.03);
+  backdrop-filter: blur(24px) saturate(1.03);
+}
+
+.v2-mobile-sidebar.is-utility-sidebar:has(
+    .v2-mobile-utility-sidebar.is-detail
+  ) {
+  width: min(92vw, 560px);
+}
+
+.v2-mobile-utility-sidebar {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: calc(10px + env(safe-area-inset-top)) 12px
+    calc(14px + env(safe-area-inset-bottom));
+}
+
+.v2-mobile-utility-sidebar.is-detail {
+  gap: 0;
+}
+
+.v2-mobile-utility-header {
+  display: grid;
+  min-height: 44px;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+}
+
+.v2-mobile-utility-header.is-root > span {
+  grid-column: 1 / 3;
+  padding-left: 8px;
+}
+
+.v2-mobile-utility-header > span {
+  grid-column: 2;
+  padding-inline: 4px;
+}
+
+.v2-mobile-utility-header > .v2-sidebar-close {
+  grid-column: 3;
+}
+
+.v2-mobile-settings-header {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-left: 8px;
+}
+
+.v2-mobile-utility-header > span,
+.v2-mobile-settings-header > span {
+  font-size: 13px;
+  font-weight: 720;
+}
+
+.v2-mobile-utility-back {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+}
+
+.v2-mobile-utility-back:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--v2-raised) 62%, transparent);
+  outline: none;
+}
+
+.v2-mobile-utility-back:focus-visible {
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-mobile-utility-back > .v2-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.v2-mobile-utility-sidebar > .v2-workspace-context {
+  justify-items: start;
+  gap: 6px;
+  padding: 0 2px 2px;
+}
+
+.v2-mobile-utility-sidebar > .v2-workspace-context .v2-workspace-switcher {
+  width: 100%;
+}
+
+.v2-mobile-utility-sidebar > .v2-workspace-context .v2-workspace-pill {
+  width: fit-content;
+  border-radius: 13px;
+  padding: 2px;
+  background: color-mix(in srgb, var(--v2-raised) 34%, transparent);
+}
+
+.v2-mobile-utility-sidebar > .v2-workspace-context .v2-workspace-pill button {
+  min-height: 44px;
+  border-radius: 11px;
+  padding-inline: 16px;
+  font-size: 12px;
+}
+
+.v2-mobile-utility-sidebar
+  > .v2-workspace-context
+  .v2-workspace-pill
+  button.is-selected {
+  background: color-mix(in srgb, var(--v2-raised) 72%, transparent);
+  box-shadow: none;
+}
+
+.v2-mobile-utility-directory {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--v2-line);
+  padding: 8px 2px 20px;
+  scrollbar-width: none;
+}
+
+.v2-mobile-utility-directory::-webkit-scrollbar {
+  display: none;
+}
+
+.v2-mobile-utility-directory .v2-sidebar-section-header {
+  display: none;
+}
+
+.v2-mobile-utility-directory .v2-sidebar-settings-list {
+  gap: 12px;
+}
+
+.v2-mobile-utility-directory .v2-sidebar-settings-group {
+  gap: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-mobile-utility-directory .v2-sidebar-settings-group:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.v2-mobile-utility-directory .v2-sidebar-settings-label {
+  padding: 5px 8px;
+  font-size: 9px;
+  letter-spacing: 0.07em;
+}
+
+.v2-mobile-utility-directory .v2-sidebar-settings-link {
+  min-height: 44px;
+  border-radius: 10px;
+  padding: 7px 8px;
+  color: var(--v2-ink);
+}
+
+.v2-mobile-utility-directory .v2-sidebar-settings-link:hover,
+.v2-mobile-utility-directory .v2-sidebar-settings-link:focus-visible {
+  background: color-mix(in srgb, var(--v2-raised) 56%, transparent);
+}
+
+.v2-mobile-utility-directory .v2-sidebar-settings-link.is-active {
+  background: transparent;
+  box-shadow: none;
+}
+
+.v2-mobile-utility-command {
+  flex: none;
+  padding-top: 10px;
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-mobile-utility-detail {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  animation: v2-sidebar-detail-in 180ms var(--v2-ease-out-expo) both;
+}
+
+.v2-mobile-utility-detail.is-settings,
+.v2-mobile-settings-inline,
+.v2-mobile-settings-inline > .settings-surface-content,
+.v2-mobile-settings-inline .settings-surface-panel,
+.v2-mobile-settings-inline .settings-surface-scroll {
+  box-sizing: border-box;
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  flex: 1;
+}
+
+.v2-mobile-settings-inline {
+  overflow: hidden;
+}
+
+.v2-mobile-settings-inline > .settings-surface-content {
+  height: 100%;
+  background: transparent;
+  color: var(--v2-ink);
+}
+
+.v2-mobile-settings-inline .settings-surface-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  scrollbar-width: none;
+}
+
+.v2-mobile-settings-inline .settings-surface-scroll > * {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+
+.v2-mobile-settings-inline .settings-surface-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes v2-sidebar-detail-in {
+  from {
+    opacity: 0;
+    transform: translate3d(8px, 0, 0);
+  }
+}
+
+.v2-mobile-settings-directory {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 10px 12px 14px;
+}
+
+.v2-mobile-settings-body {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding-top: 8px;
+  scrollbar-width: none;
+}
+
+.v2-mobile-settings-body::-webkit-scrollbar {
+  display: none;
+}
+
+.v2-mobile-settings-directory .v2-sidebar-section-header {
+  display: none;
 }
 
 @keyframes v2-sidebar-in {

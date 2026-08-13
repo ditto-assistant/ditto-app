@@ -242,6 +242,17 @@ vi.mock("./V2ActivityIsland", () => ({
   default: () => <div aria-hidden="true" />,
 }))
 
+vi.mock("./V2SidebarContext", () => ({
+  default: () => <section aria-label="Settings sections">Settings</section>,
+  V2SettingsSidebarContext: () => (
+    <section aria-label="Settings sections">Settings</section>
+  ),
+}))
+
+vi.mock("@/components/modals/Settings/Settings", () => ({
+  SettingsSurfaceContent: () => <div>Settings surface</div>,
+}))
+
 vi.mock("./V2ThreadList", () => ({
   default: () => <section aria-label="Chats">Chat directory</section>,
 }))
@@ -388,18 +399,14 @@ describe("V2 desktop content ownership", () => {
       name: "Account and workspace sidebar",
     })
     const drawerQueries = within(drawer)
-    expect(
-      drawerQueries.getByRole("button", { name: "Open Account settings" })
-    ).toBeInTheDocument()
+    // The Menu drawer: workspace switcher over the settings directory. The
+    // chat directory and dock live on the surface and the dock now.
+    expect(drawerQueries.getByText("Menu")).toBeInTheDocument()
     expect(drawerQueries.getByText("Workspace switcher")).toBeInTheDocument()
     expect(
-      drawerQueries.getByRole("region", { name: "Chats" })
+      drawerQueries.getByRole("region", { name: "Settings sections" })
     ).toBeInTheDocument()
-    expect(
-      drawerQueries.getByRole("button", {
-        name: "Open usage. Balance $2.50",
-      })
-    ).toBeInTheDocument()
+    expect(drawerQueries.queryByRole("region", { name: "Chats" })).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Profile" })).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Log out" })).toBeNull()
   })

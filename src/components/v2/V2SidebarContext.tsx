@@ -25,6 +25,7 @@ import {
   mainSurface,
   memoriesTab,
   settingsSurfaceTab,
+  type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import {
   useSurfaceCoordinator,
@@ -88,7 +89,18 @@ export default function V2SidebarContext(props: V2SidebarContextProps) {
   )
 }
 
-function V2SettingsSidebarContext(props: V2SidebarContextProps) {
+interface V2SettingsSidebarContextProps extends V2SidebarContextProps {
+  /**
+   * Render the settings directory without navigating the shell. The mobile
+   * Menu drawer drills into a tab in place, so it supplies its own handler and
+   * suppresses the active-row highlight (nothing is "current" from the
+   * directory's point of view until you pick something).
+   */
+  onSelectTab?: (tab: SettingsSurfaceTab) => void
+  showActiveState?: boolean
+}
+
+export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
   const features = useFeatures()
   const surfaces = useSurfaceCoordinator()
   let settingsListRef: HTMLDivElement | undefined
@@ -111,16 +123,19 @@ function V2SettingsSidebarContext(props: V2SidebarContextProps) {
   const selectSettingsTab = (
     tab: ReturnType<typeof settingsNavItems>[number]["id"]
   ): void => {
-    surfaces.openSettings(tab)
+    if (props.onSelectTab) props.onSelectTab(tab)
+    else surfaces.openSettings(tab)
     props.onNavigate?.()
   }
+  const isActiveTab = (tab: SettingsSurfaceTab): boolean =>
+    props.showActiveState !== false && settingsSurfaceTab() === tab
 
   onMount(() => {
     queueMicrotask(() => {
       const activeLink = settingsListRef?.querySelector<HTMLElement>(
         ".v2-sidebar-settings-link[aria-current='page']"
       )
-      activeLink?.scrollIntoView?.({ block: "center" })
+      activeLink?.scrollIntoView?.({ block: "nearest" })
     })
   })
 
@@ -153,12 +168,10 @@ function V2SettingsSidebarContext(props: V2SidebarContextProps) {
                         type="button"
                         class="v2-sidebar-settings-link"
                         classList={{
-                          "is-active": settingsSurfaceTab() === item.id,
+                          "is-active": isActiveTab(item.id),
                           "is-danger": item.customClass === "danger",
                         }}
-                        aria-current={
-                          settingsSurfaceTab() === item.id ? "page" : undefined
-                        }
+                        aria-current={isActiveTab(item.id) ? "page" : undefined}
                         onClick={() => selectSettingsTab(item.id)}
                       >
                         <span aria-hidden="true">{item.icon}</span>

@@ -4,13 +4,17 @@ import {
   createSignal,
   For,
   type JSX,
+  lazy,
+  Match,
   on,
   onCleanup,
   onMount,
   Show,
   Suspense,
+  Switch,
 } from "solid-js"
 import { Portal } from "solid-js/web"
+import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
@@ -18,14 +22,16 @@ import V2ProfileMenu, {
   useV2ProfileIdentity,
 } from "@/components/v2/V2ProfileMenu"
 import V2SettingsButton from "@/components/v2/V2SettingsButton"
-import V2SidebarContext from "@/components/v2/V2SidebarContext"
+import V2SidebarContext, {
+  V2SettingsSidebarContext,
+} from "@/components/v2/V2SidebarContext"
 import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationContext"
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2ThreadList from "@/components/v2/V2ThreadList"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useLiveMode } from "@/contexts/LiveModeContext"
-import { mainSurface } from "@/hooks/useHomeScreen"
+import { mainSurface, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
@@ -34,6 +40,13 @@ import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { V2_DOCK_DESTINATIONS, V2_SEARCH_DESTINATION } from "@/lib/v2Shell"
 import "./v2.css"
+
+// The settings surface is heavy and only reached by drilling into the Menu
+// drawer, so it stays out of the shell's initial chunk.
+const V2MobileSettingsSurface = lazy(async () => {
+  const settings = await import("@/components/modals/Settings/Settings")
+  return { default: settings.SettingsSurfaceContent }
+})
 
 interface V2ShellProps {
   chatFeed: JSX.Element
@@ -362,6 +375,9 @@ function ProfileButton(props: {
 
 function V2MobileSidebar(props: { onClose: () => void }) {
   let panelRef: HTMLDivElement | undefined
+  // On the Settings surface the drawer IS the settings directory; everywhere
+  // else it is the general-purpose Menu.
+  const isSettingsDirectory = () => mainSurface() === "settings"
   const setPanelRef = (element: HTMLDivElement): void => {
     panelRef = element
   }
@@ -379,6 +395,7 @@ function V2MobileSidebar(props: { onClose: () => void }) {
     <Portal mount={getInteractiveOverlayRoot()}>
       <div
         class="v2-sidebar-overlay v2-portal-scope"
+        classList={{ "is-global-sidebar": !isSettingsDirectory() }}
         data-modal-root="true"
         data-modal-z-index="120"
       >
@@ -386,19 +403,168 @@ function V2MobileSidebar(props: { onClose: () => void }) {
           type="button"
           class="v2-sidebar-scrim"
           onClick={props.onClose}
-          aria-label="Close sidebar"
+          aria-label={
+            isSettingsDirectory()
+              ? "Close settings navigation"
+              : "Close sidebar"
+          }
         />
         <div
           ref={setPanelRef}
           class="v2-mobile-sidebar"
+          classList={{
+            "is-settings-directory": isSettingsDirectory(),
+            "is-utility-sidebar": !isSettingsDirectory(),
+          }}
           role="dialog"
           aria-modal="true"
-          aria-label="Account and workspace sidebar"
+          aria-label={
+            isSettingsDirectory()
+              ? "Settings navigation"
+              : "Account and workspace sidebar"
+          }
           tabindex="-1"
         >
-          <V2Sidebar onNavigate={props.onClose} />
+          <Show
+            when={isSettingsDirectory()}
+            fallback={<V2MobileUtilitySidebar onClose={props.onClose} />}
+          >
+            <V2MobileSettingsDirectory onClose={props.onClose} />
+          </Show>
         </div>
       </div>
     </Portal>
+  )
+}
+
+type V2MobileUtilitySection = "menu" | "settings"
+
+/**
+ * The Menu drawer: workspace switcher over the full settings directory, with
+ * a tab opening inline rather than navigating the shell to the Settings
+ * surface. Drilling in keeps the drawer's own back stack, so dismissing it
+ * returns you to whatever surface you were on.
+ */
+function V2MobileUtilitySidebar(props: { onClose: () => void }) {
+  const [section, setSection] = createSignal<V2MobileUtilitySection>("menu")
+  const [selectedSettingsTab, setSelectedSettingsTab] =
+    createSignal<SettingsSurfaceTab>("general")
+  const title = (): string =>
+    section() === "menu"
+      ? "Menu"
+      : settingsNavTitleForTab(selectedSettingsTab())
+  const openSettingsTab = (tab: SettingsSurfaceTab): void => {
+    setSelectedSettingsTab(tab)
+    setSection("settings")
+  }
+
+  return (
+    <div
+      class="v2-mobile-utility-sidebar"
+      classList={{ "is-detail": section() === "settings" }}
+    >
+      <header
+        class="v2-mobile-utility-header"
+        classList={{ "is-root": section() === "menu" }}
+      >
+        <Show when={section() !== "menu"}>
+          <button
+            type="button"
+            class="v2-mobile-utility-back"
+            onClick={() => setSection("menu")}
+            aria-label="Back to menu"
+          >
+            <V2Icon name="back" />
+          </button>
+        </Show>
+        <span>{title()}</span>
+        <button
+          type="button"
+          class="v2-sidebar-close"
+          onClick={props.onClose}
+          aria-label="Close sidebar"
+        >
+          <V2Icon name="close" />
+        </button>
+      </header>
+
+      <Switch>
+        <Match when={section() === "menu"}>
+          <Suspense
+            fallback={<div class="v2-workspace-skeleton" aria-hidden="true" />}
+          >
+            <V2WorkspaceStrip />
+          </Suspense>
+
+          <div class="v2-mobile-utility-directory">
+            <V2SettingsSidebarContext
+              onSelectTab={openSettingsTab}
+              showActiveState={false}
+            />
+          </div>
+
+          {/* The drawer is still the only place a phone can start something
+              new — the composer's plus is Add context, and the dock only
+              navigates. #2203 could drop Create here because its mobile shell
+              re-homed it; ours has not, so it stays. */}
+          <div class="v2-mobile-utility-command">
+            <V2CreateControl />
+          </div>
+        </Match>
+
+        <Match when={section() === "settings"}>
+          <section
+            class="v2-mobile-utility-detail is-settings"
+            aria-label={`${title()} settings`}
+          >
+            <Suspense
+              fallback={
+                <div class="v2-sidebar-state" role="status">
+                  Loading settings…
+                </div>
+              }
+            >
+              <div class="v2-mobile-settings-inline">
+                <V2MobileSettingsSurface
+                  activeTab={selectedSettingsTab}
+                  onTabChange={setSelectedSettingsTab}
+                  showDesktopSidebar={false}
+                />
+              </div>
+            </Suspense>
+          </section>
+        </Match>
+      </Switch>
+    </div>
+  )
+}
+
+/** On the Settings surface the drawer is purely the section directory. */
+function V2MobileSettingsDirectory(props: { onClose: () => void }) {
+  return (
+    <div class="v2-mobile-settings-directory">
+      <header class="v2-mobile-settings-header">
+        <span>Settings</span>
+        <button
+          type="button"
+          class="v2-sidebar-close"
+          onClick={props.onClose}
+          aria-label="Close settings navigation"
+        >
+          <V2Icon name="close" />
+        </button>
+      </header>
+      <div class="v2-mobile-settings-body">
+        <Suspense
+          fallback={
+            <div class="v2-sidebar-state" role="status">
+              Loading settings…
+            </div>
+          }
+        >
+          <V2SidebarContext onNavigate={props.onClose} />
+        </Suspense>
+      </div>
+    </div>
   )
 }
