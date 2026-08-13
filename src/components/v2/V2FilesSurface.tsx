@@ -183,28 +183,9 @@ function V2SelectedFilesTray() {
       <header class="v2-storage-file-heading">
         <div>
           <h2 id="v2-storage-file-heading">{directory.categoryLabel()}</h2>
-          <small>
-            {directory.categoryPending()
-              ? "Loading"
-              : `${
-                  directory.category() === "projects"
-                    ? directory.projects().length
-                    : directory.artifacts().length
-                } ${
-                  directory.category() === "projects" &&
-                  directory.projects().length === 1
-                    ? "project"
-                    : directory.category() === "projects"
-                      ? "projects"
-                      : directory.artifacts().length === 1
-                        ? "file"
-                        : "files"
-                }`}
-          </small>
         </div>
         <div class="v2-storage-file-heading-actions">
           <V2FileFilterMenu />
-          <span>{directory.sourceFilterLabel() || "All files"}</span>
         </div>
       </header>
       <V2FileDirectoryList variant="main" />
@@ -827,7 +808,6 @@ function V2StorageFolders(props: {
       <header>
         <h2 id="v2-storage-folders">Folders</h2>
         <small>
-          <span class="v2-storage-folders-mobile-hint">Swipe to browse</span>
           <span class="v2-storage-folders-desktop-hint">
             Choose a collection
           </span>
