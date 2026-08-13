@@ -703,16 +703,23 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             <div
               class={hasGenUICardSurface() ? "v2-chat-card-stage" : "contents"}
             >
+              {/*
+                One expression owns the whole class string. A dynamic `class`
+                compiles to `el.className = …`, which wipes anything `classList`
+                added; classList then diffs against its own last value and skips
+                re-adding a key that did not change. So `is-active` — true from
+                first paint — was dropped the moment the gen_ui flag resolved
+                and flipped this class from "contents" to the layer, leaving an
+                opacity:0 transcript over an empty stage: a black chat feed.
+              */}
               <div
                 class={
-                  hasGenUICardSurface()
-                    ? "v2-chat-transcript-layer"
-                    : "contents"
+                  !hasGenUICardSurface()
+                    ? "contents"
+                    : v2CardSurfaceView() === "chat"
+                      ? "v2-chat-transcript-layer is-active"
+                      : "v2-chat-transcript-layer"
                 }
-                classList={{
-                  "is-active":
-                    !hasGenUICardSurface() || v2CardSurfaceView() === "chat",
-                }}
                 aria-hidden={
                   hasGenUICardSurface() && v2CardSurfaceView() === "cards"
                 }
