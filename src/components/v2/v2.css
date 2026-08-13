@@ -2851,10 +2851,6 @@ button.v2-search-result {
     padding: 2px 2px 10px;
   }
 
-  .v2-storage-folders-mobile-hint {
-    display: none;
-  }
-
   .v2-storage-folders-desktop-hint {
     display: inline;
   }
@@ -4642,8 +4638,7 @@ button.v2-search-result {
   gap: 8px;
 }
 
-.v2-storage-file-heading h2,
-.v2-storage-file-heading small {
+.v2-storage-file-heading h2 {
   margin: 0;
 }
 
@@ -4653,26 +4648,12 @@ button.v2-search-result {
   letter-spacing: -0.02em;
 }
 
-.v2-storage-file-heading small {
-  color: var(--v2-muted);
-  font-size: 12px;
-}
-
 .v2-storage-file-heading-actions {
   display: flex;
   min-width: 0;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
-}
-
-.v2-storage-file-heading-actions > span {
-  overflow: hidden;
-  color: var(--v2-muted);
-  font-size: 11px;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .v2-file-list,
