@@ -274,6 +274,7 @@ vi.mock("./V2ThreadList", () => ({
 
 describe("V2 desktop content ownership", () => {
   afterEach(() => {
+    vi.useRealTimers()
     mocks.searchQuery = ""
     mocks.searchFilter = "all"
     mocks.fileArtifacts = []
@@ -387,7 +388,7 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.getByRole("region", { name: "Folders carousel" })
     ).toHaveAttribute("aria-roledescription", "carousel")
-    expect(container.querySelectorAll("[data-v2-folder-copy]")).toHaveLength(18)
+    expect(container.querySelectorAll("[data-v2-folder-index]")).toHaveLength(6)
     expect(
       screen
         .getAllByRole("button", { name: /Open .+ folder/ })
@@ -421,6 +422,109 @@ describe("V2 desktop content ownership", () => {
     expect(drawerQueries.queryByRole("region", { name: "Chats" })).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Profile" })).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Log out" })).toBeNull()
+  })
+
+  it("tracks a mobile folder swipe continuously without scrolling its stage", async () => {
+    mocks.isDesktop.mockReturnValue(false)
+
+    const { container } = render(() => (
+      <V2Shell chatFeed={<V2FilesSurface />} />
+    ))
+    const rail = screen.getByRole("region", { name: "Folders carousel" })
+    expect(container.querySelectorAll("[data-v2-folder-index]")).toHaveLength(6)
+    expect(rail.scrollLeft).toBe(0)
+    expect(
+      container.querySelector('[data-v2-folder-index="1"]')
+    ).toHaveAttribute("data-v2-folder-loop-layer", "front")
+    expect(
+      container.querySelector('[data-v2-folder-index="1"]')
+    ).toHaveAttribute("data-v2-folder-slot", "0")
+
+    await fireEvent.pointerDown(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 320,
+      clientY: 100,
+    })
+    await fireEvent.pointerMove(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 260,
+      clientY: 102,
+    })
+
+    const trackedPosition = Number(rail.dataset.v2CarouselPosition)
+    expect(trackedPosition).toBeGreaterThan(1)
+    expect(trackedPosition).toBeLessThan(2)
+    expect(rail.scrollLeft).toBe(0)
+
+    await fireEvent.pointerMove(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 192,
+      clientY: 103,
+    })
+    expect(
+      container.querySelector('[data-v2-folder-index="2"]')
+    ).toHaveAttribute("data-v2-folder-slot", "0")
+
+    await fireEvent.pointerUp(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 192,
+      clientY: 103,
+    })
+
+    await fireEvent.keyDown(rail, { key: "ArrowLeft" })
+    expect(
+      container.querySelector('[data-v2-folder-index="1"]')
+    ).toHaveAttribute("data-v2-folder-slot", "0")
+    expect(rail.scrollLeft).toBe(0)
+  })
+
+  it("keeps swipe momentum when the browser cancels the pointer", async () => {
+    mocks.isDesktop.mockReturnValue(false)
+
+    const { container } = render(() => (
+      <V2Shell chatFeed={<V2FilesSurface />} />
+    ))
+    const rail = screen.getByRole("region", { name: "Folders carousel" })
+
+    expect(
+      container.querySelector('[data-v2-folder-index="1"]')
+    ).toHaveAttribute("data-v2-folder-slot", "0")
+
+    await fireEvent.pointerDown(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 320,
+      clientY: 100,
+    })
+    await fireEvent.pointerMove(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 192,
+      clientY: 104,
+    })
+    await fireEvent.pointerCancel(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 192,
+      clientY: 104,
+    })
+
+    expect(
+      container.querySelector('[data-v2-folder-index="2"]')
+    ).toHaveAttribute("data-v2-folder-slot", "0")
+    expect(rail).toHaveAttribute("data-v2-carousel-moving", "true")
+    expect(rail.scrollLeft).toBe(0)
   })
 
   it("hands the main pane to the shared search palette", () => {

@@ -2497,21 +2497,37 @@ button.v2-search-result {
 
 .v2-storage-folder-rail.is-circular {
   --v2-folder-loop-axis: 50% 50%;
+  --v2-mobile-folder-size: clamp(118px, 30vw, 184px);
 
-  touch-action: pan-x pan-y;
+  position: relative;
+  display: block;
+  height: calc(var(--v2-mobile-folder-size) + 64px);
+  overflow: hidden;
+  overscroll-behavior: none;
+  padding-inline: 0;
+  touch-action: pan-y;
   perspective: 820px;
   perspective-origin: var(--v2-folder-loop-axis);
   overflow-anchor: none;
-  scroll-snap-type: none;
 }
 
 .v2-storage-folder-rail.is-circular .v2-storage-folder {
-  position: relative;
+  --v2-folder-loop-x: 0px;
+  --v2-folder-loop-y: 0px;
+  --v2-folder-loop-z: 0px;
+  --v2-folder-loop-rotation: 0deg;
+  --v2-folder-loop-scale: 1;
+  --v2-folder-loop-opacity: 1;
+  --v2-folder-loop-stack: 3;
+
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline-start: 50%;
   z-index: var(--v2-folder-loop-stack, 1);
+  width: var(--v2-mobile-folder-size);
   opacity: var(--v2-folder-loop-opacity, 1);
-  filter: blur(var(--v2-folder-loop-blur, 0));
   transform: translate3d(
-      var(--v2-folder-loop-x, 0),
+      calc(-50% + var(--v2-folder-loop-x, 0px)),
       var(--v2-folder-loop-y, 0),
       var(--v2-folder-loop-z, 0)
     )
@@ -2520,12 +2536,22 @@ button.v2-search-result {
   transform-origin: var(--v2-folder-loop-axis);
   transition:
     transform var(--v2-motion-state) var(--v2-ease-out-quint),
-    opacity var(--v2-motion-state) var(--v2-ease-out-quint),
-    filter var(--v2-motion-state) var(--v2-ease-out-quint);
-  will-change: transform, opacity, filter;
+    opacity var(--v2-motion-state) var(--v2-ease-out-quint);
+  will-change: transform, opacity;
 }
 
-.v2-storage-folder-rail.is-circular.is-scrolling .v2-storage-folder {
+.v2-storage-folder-rail.is-circular.is-user-controlled .v2-storage-folder {
+  transition: none;
+}
+
+.v2-storage-folder-rail.is-circular.is-user-controlled
+  .v2-storage-folder-label {
+  transition: none;
+}
+
+.v2-storage-folder-rail.is-circular.is-user-controlled
+  .v2-storage-folder-portrait {
+  transform: none;
   transition: none;
 }
 
@@ -2535,10 +2561,11 @@ button.v2-search-result {
 }
 
 .v2-storage-folder-rail.is-circular
-  .v2-storage-folder[data-v2-folder-loop-layer="rear"]
+  .v2-storage-folder
   .v2-storage-folder-label {
-  opacity: 0;
-  transform: translateY(10px) scale(0.88);
+  opacity: var(--v2-folder-loop-label-opacity, 1);
+  transform: translateY(var(--v2-folder-loop-label-shift, 0px))
+    scale(var(--v2-folder-loop-label-scale, 1));
 }
 
 .v2-storage-folder-rail.is-circular
