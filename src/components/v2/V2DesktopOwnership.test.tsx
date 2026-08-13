@@ -387,6 +387,7 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.getByRole("region", { name: "Folders carousel" })
     ).toHaveAttribute("aria-roledescription", "carousel")
+    expect(screen.queryByText("Swipe to browse")).not.toBeInTheDocument()
     expect(container.querySelectorAll("[data-v2-folder-copy]")).toHaveLength(18)
     expect(
       screen
@@ -402,7 +403,12 @@ describe("V2 desktop content ownership", () => {
     ])
     const filesHeading = screen.getByRole("heading", { name: "Docs" })
     expect(filesHeading.closest(".v2-storage-files-tray")).toBeInTheDocument()
-    expect(screen.getByText("All files")).toBeInTheDocument()
+    expect(filesHeading.parentElement?.querySelector("small")).toBeNull()
+    expect(screen.queryByText("All files")).not.toBeInTheDocument()
+    expect(
+      filterButton.querySelector('[data-v2-icon="sliders"]')
+    ).toBeInTheDocument()
+    expect(filterButton).toHaveTextContent("")
 
     const profileTrigger = screen.getByRole("button", {
       name: "Open profile menu",
