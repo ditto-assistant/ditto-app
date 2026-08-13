@@ -24,6 +24,12 @@ const mocks = vi.hoisted(() => ({
   liveActive: false,
 }))
 
+// V2Shell registers global shortcuts. @tanstack/solid-hotkeys pulls in
+// solid-store, whose dist ships raw .jsx that vitest externalises and Node
+// cannot load — so every test whose subject imports it mocks the module, the
+// same way GraphSwitcher, SendMessage, QuickSearch, and ComposeModal do.
+vi.mock("@tanstack/solid-hotkeys", () => ({ createHotkey: vi.fn() }))
+
 vi.mock("@/components/v2/V2ActivityIsland", () => ({
   default: () => (
     <button type="button" aria-label="Open Ditto activity">
