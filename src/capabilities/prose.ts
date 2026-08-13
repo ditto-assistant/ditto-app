@@ -77,6 +77,24 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
+    tab: "keyboard",
+    category: "account",
+    summary:
+      "View and customize Ditto's app-wide keyboard shortcuts with platform- and browser-aware key bindings on Apple, Windows, and Linux.",
+    exampleQueries: [
+      "change my keyboard shortcuts",
+      "edit the shortcut for quick search",
+      "reset my keybindings",
+      "show my hotkeys",
+    ],
+    howTo: [
+      "Open Settings → Keyboard",
+      "Select a shortcut, then hold at least one modifier and press a key",
+      "Use the reset control beside a custom shortcut to restore its default",
+    ],
+    keywords: ["command", "ctrl", "modifier", "key combination"],
+  },
+  {
     tab: "friends",
     category: "account",
     summary:
