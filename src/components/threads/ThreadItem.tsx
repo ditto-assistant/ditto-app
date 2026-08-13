@@ -1,6 +1,7 @@
 import { Archive, Bot, LoaderCircle, Pin, Plug2 } from "lucide-solid"
 import { type JSX, Show } from "solid-js"
 import type { Session } from "@/api/sessions"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { msg, T, useT } from "@/i18n"
 import { Button } from "@/components/ui/button"
 import {
@@ -79,6 +80,11 @@ export function AgentIconBadge(props: {
 
 export function ThreadItem(props: ThreadItemProps) {
   const t = useT()
+
+  /** Brand key for a connector-backed external thread, else undefined. */
+  const brandKey = (): string | undefined =>
+    props.session.metadata?.logoKey || props.session.metadata?.provider
+
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
     const now = new Date()
@@ -140,13 +146,30 @@ export function ThreadItem(props: ThreadItemProps) {
             />
           }
         >
-          <Plug2
-            class={cn(
-              props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
-              "text-primary/80",
-              props.isActive && "text-primary"
+          {/* Connector-backed threads (Telegram, Slack, …) show their brand mark;
+              other external threads keep the generic plug. */}
+          <Show
+            when={brandKey()}
+            fallback={
+              <Plug2
+                class={cn(
+                  props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+                  "text-primary/80",
+                  props.isActive && "text-primary"
+                )}
+              />
+            }
+          >
+            {(key) => (
+              <ConnectorLogo
+                logoKey={key()}
+                size={props.compact ? 18 : 14}
+                aria-label={t(msg("{{service}} logo"), {
+                  service: props.session.metadata?.connector ?? key(),
+                })}
+              />
             )}
-          />
+          </Show>
         </Show>
       </AgentIconBadge>
       <Show when={!props.compact}>
