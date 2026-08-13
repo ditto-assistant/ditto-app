@@ -184,8 +184,8 @@ const CodeBlock: Component<{
   }
 
   return (
-    <div class="relative group">
-      <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
+    <div class="relative min-w-0 max-w-full group">
+      <pre class="max-w-full bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
         <Show when={props.lang} fallback={<span>{props.code}</span>}>
           <code innerHTML={highlightedCode()} />
         </Show>
@@ -786,11 +786,11 @@ opencode mcp list`
   )
 
   return (
-    <Card>
+    <Card class="min-w-0 max-w-full">
       <CardHeader>
         <CardTitle class="text-sm">Setup Instructions</CardTitle>
       </CardHeader>
-      <CardContent class="space-y-4">
+      <CardContent class="min-w-0 max-w-full space-y-4">
         <Show when={props.newlyCreatedKey}>
           {(key) => (
             <NewKeyDisplay
@@ -800,7 +800,7 @@ opencode mcp list`
           )}
         </Show>
 
-        <div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+        <div class="flex w-full min-w-0 max-w-full gap-2 overflow-x-auto pb-1">
           <For each={providers()}>
             {(provider) => (
               <button
@@ -850,7 +850,7 @@ opencode mcp list`
               <div
                 role="group"
                 aria-label={`${activeProvider().label} surface`}
-                class="flex border-b border-border"
+                class="flex min-w-0 max-w-full border-b border-border"
               >
                 <For each={activeProvider().surfaces}>
                   {(surface) => (
@@ -858,7 +858,7 @@ opencode mcp list`
                       type="button"
                       aria-pressed={activeIntegration().id === surface.id}
                       class={cn(
-                        "-mb-px flex min-h-11 flex-1 items-center justify-center border-b-2 px-4 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none",
+                        "-mb-px flex min-h-11 min-w-0 flex-1 items-center justify-center border-b-2 px-2 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none sm:px-4",
                         activeIntegration().id === surface.id
                           ? "border-primary text-foreground"
                           : "border-transparent text-muted-foreground hover:text-foreground"
@@ -1082,7 +1082,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
       <Match
         when={auth.isLoading() || keysQuery.isLoading || keysQuery.isPending}
       >
-        <div class="p-4 space-y-6">
+        <div class="min-w-0 max-w-full p-4 space-y-6">
           <Card>
             <CardHeader>
               <Skeleton class="h-6 w-32" />
@@ -1098,7 +1098,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
         <div class="p-4">Please log in to manage your MCP API keys.</div>
       </Match>
       <Match when={auth.user()}>
-        <div class="p-4 space-y-6">
+        <div class="min-w-0 max-w-full p-4 space-y-6">
           {/* Setup Instructions — expanded by default, primary view */}
           <SetupInstructions
             apiKey={newlyCreatedKey() || undefined}

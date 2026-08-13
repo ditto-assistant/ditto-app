@@ -9,6 +9,7 @@ import {
   LEGACY_APP_SHELL_STORAGE_KEY,
   shouldShowV2Composer,
   shouldShowV2Dock,
+  shouldShowV2MasterSidebar,
   V2_DOCK_DESTINATIONS,
   V2_PRIMARY_DESTINATIONS,
   V2_SEARCH_DESTINATION,
@@ -75,6 +76,26 @@ describe("V2 shell destination registry", () => {
     expect(shouldShowV2Dock("chat")).toBe(true)
     expect(shouldShowV2Dock("settings")).toBe(true)
     expect(shouldShowV2Dock("agent-tasks")).toBe(true)
+  })
+
+  it("reserves the master sidebar for real master-detail surfaces", () => {
+    for (const surface of [
+      "new-chat",
+      "chat",
+      "friends",
+      "settings",
+    ] as const) {
+      expect(shouldShowV2MasterSidebar(surface)).toBe(true)
+    }
+
+    for (const surface of [
+      "files",
+      "search",
+      "memories",
+      "agent-tasks",
+    ] as const) {
+      expect(shouldShowV2MasterSidebar(surface)).toBe(false)
+    }
   })
 
   it("keeps the command composer available throughout every main surface", () => {

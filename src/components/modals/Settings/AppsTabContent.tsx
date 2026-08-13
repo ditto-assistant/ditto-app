@@ -286,12 +286,12 @@ const DiscoverApps: Component = () => {
           <p class="text-sm text-muted-foreground">No apps published yet.</p>
         }
       >
-        <div class="grid gap-2 sm:grid-cols-2">
+        <div class="grid min-w-0 gap-2 sm:grid-cols-2">
           <For each={list()}>
             {(app) => (
-              <div class="flex items-start gap-3 rounded-lg border border-border p-3">
+              <div class="flex min-w-0 max-w-full items-start gap-3 rounded-lg border border-border p-3">
                 <AppIcon url={app.iconUrl} alt={app.name} />
-                <div class="min-w-0">
+                <div class="min-w-0 flex-1">
                   <div class="truncate text-sm font-medium">{app.name}</div>
                   <Show when={app.tagline}>
                     <div class="truncate text-xs text-muted-foreground">

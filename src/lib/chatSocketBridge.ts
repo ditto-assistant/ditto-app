@@ -514,12 +514,24 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
       : undefined
   const rawError = event.error || (typeof fromData === "string" ? fromData : "")
   const normalizedError = rawError.toLowerCase()
-
-  if (
+  const isGoogleAIError =
     normalizedError.includes("generativelanguage.googleapis.com") ||
     normalizedError.includes("google-ai") ||
     normalizedError.includes("gemini")
-  ) {
+  const isProviderLimitError =
+    /\b429\b/.test(normalizedError) ||
+    normalizedError.includes("too many requests") ||
+    normalizedError.includes("resource exhausted") ||
+    normalizedError.includes("quota") ||
+    normalizedError.includes("rate limit")
+
+  if (isGoogleAIError && isProviderLimitError) {
+    return "**Gemini couldn’t reply because this Google AI project has reached a request or usage limit.** Your message was sent and is still in this chat. Wait for the quota to reset, choose another provider, or review the Google AI Studio key and billing in Settings → Usage."
+  }
+  if (isProviderLimitError) {
+    return "**The selected AI provider is limiting requests right now.** Your message was sent and is still in this chat. Try again later, choose another provider, or review its usage in Settings → Usage."
+  }
+  if (isGoogleAIError) {
     return "**Ditto couldn’t get a reply from Gemini.** Your message was sent and is still in this chat. Try another model, or review your Google AI connection in Settings → Usage."
   }
   if (

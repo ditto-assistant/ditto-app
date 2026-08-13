@@ -350,7 +350,7 @@ function PassportStructureCard() {
       <CardHeader>
         <CardTitle class="text-base">How your passport is built</CardTitle>
       </CardHeader>
-      <CardContent class="space-y-4 text-sm text-muted-foreground">
+      <CardContent class="space-y-4 text-sm text-muted-foreground [overflow-wrap:anywhere]">
         <p>
           A passport is a plain{" "}
           <code class="rounded bg-muted px-1 py-0.5 text-xs">.zip</code>. No
@@ -392,7 +392,7 @@ function PassportStructureCard() {
             class="mt-0.5 h-4 w-4 shrink-0 text-primary"
             aria-hidden="true"
           />
-          <span>
+          <span class="min-w-0">
             Anyone can check it without trusting us. The public verifier reads
             the manifest, fetches the signing public key at{" "}
             <code class="rounded bg-muted px-1 py-0.5 text-xs">

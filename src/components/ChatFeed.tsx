@@ -17,7 +17,9 @@ import { createHotkey } from "@tanstack/solid-hotkeys"
 import "./ChatFeed.css"
 import { ChevronDown, ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import type { Memory } from "@/api/memories"
+import type { ContentV2 } from "@/types/memory"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
+import { FLAG_GEN_UI } from "@/api/features"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
@@ -48,6 +50,7 @@ import {
   useSenderTagResolver,
 } from "@/hooks/useSenderTagResolver"
 import { useThreads } from "@/hooks/useThreads"
+import { useFeature } from "@/hooks/useFeatures"
 import {
   expandFrozenMessage,
   messageHeightFreezes,
@@ -91,6 +94,22 @@ import V2SearchSurface from "@/components/v2/V2SearchSurface"
 import V2MobileNavigation from "@/components/v2/V2MobileNavigation"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import {
+  type V2AttentionCard,
+  V2AttentionDeck,
+  V2CardReceipts,
+} from "@/components/v2/V2AttentionDeck"
+import {
+  setV2CardSurfaceScope,
+  showV2Chat,
+  v2CardSurfaceView,
+} from "@/components/v2/v2CardSurfaceState"
+import {
+  canOwnAttentionDeckSlot,
+  generativeCardMetadata,
+  matchGenerativeCard,
+  renderGenerativeCard,
+} from "@/components/chat-message/GenerativeCardRuntime"
+import {
   activateV2Onboarding,
   getV2OnboardingMemories,
   hasUnresolvedV2OnboardingCards,
@@ -113,11 +132,26 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
   const userQuery = useUser()
+  const genUIEnabled = useFeature(FLAG_GEN_UI)
+  const hasGenUICardSurface = () => genUIEnabled()
   const { activeThreadId } = useThreads()
+  const attentionCardCache = new Map<
+    string,
+    { fingerprint: string; card: V2AttentionCard }
+  >()
   // "" for main, else the active graph's kgID. Folded into the scroll-arming
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
   // the top with the previous graph's latch still satisfied.
   const activeKgID = useActiveGraphKgID()
+  // The card surface is module-global, so it outlives this conversation and
+  // this login. Rebind it whenever the owning scope changes, or receipts from
+  // one thread — or one account — resurface in another. An effect, not a memo:
+  // reads here must never suspend the app-wide boundary.
+  createEffect(() => {
+    setV2CardSurfaceScope(
+      `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? ""}`
+    )
+  })
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   // Moderation is an explicit company capability, not a synonym for canWrite.
@@ -461,12 +495,68 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       ? [...onboarding, ...displayMessages()]
       : displayMessages()
   })
+  const attentionCards = createMemo<V2AttentionCard[]>(() => {
+    if (!hasGenUICardSurface()) return []
+    const cards: V2AttentionCard[] = []
+    const collect = (messageID: string, parts: readonly ContentV2[]) => {
+      parts.forEach((part, index) => {
+        if (part.type !== "tool_result") return
+        const output = part.toolCallResponse?.output
+        const match = matchGenerativeCard(output)
+        if (!match || !canOwnAttentionDeckSlot(match)) return
+        const metadata = generativeCardMetadata(match)
+        if (metadata.complete) return
+
+        const toolCallID = part.toolCallResponse?.id
+        const id = `${messageID}:${toolCallID || part.id || index}:${match.kind}`
+        const fingerprint = `${match.kind}:${output ?? ""}`
+        const cached = attentionCardCache.get(id)
+        if (cached?.fingerprint === fingerprint) {
+          cards.push(cached.card)
+          return
+        }
+
+        const card: V2AttentionCard = {
+          id,
+          kind: match.kind,
+          metadata: () => metadata,
+          render: (controls) =>
+            renderGenerativeCard(output, {
+              toolCallId: toolCallID,
+              placement: "deck",
+              onResponseSubmitted: ({ label }) => {
+                controls.resolve({
+                  title: "Sent to Ditto",
+                  detail: `${metadata.title} · ${label}`,
+                })
+              },
+            }),
+        }
+        attentionCardCache.set(id, { fingerprint, card })
+        cards.push(card)
+      })
+    }
+
+    for (const message of chatDisplayMessages()) {
+      collect(message.id, message.output ?? [])
+    }
+    const streaming = streamingAssistant()
+    if (streaming) collect(streaming.pendingMessageId, streaming.output)
+    return cards
+  })
   const showLoadingSkeleton = createMemo(
     () =>
       !isNewChatSurface() &&
       (switchingThread() ||
         ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent()))
   )
+
+  // Backroom can revoke the experiment while the app is open. Return to the
+  // stable chat surface immediately so a stale module-level Cards selection
+  // cannot leave the conversation hidden.
+  createEffect(() => {
+    if (!genUIEnabled()) showV2Chat()
+  })
 
   // Main surfaces are first-class views, not side effects of the chat feed.
   const showHome = createMemo(() => isNewChatSurface() && !isLoading())
@@ -620,91 +710,133 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Match>
 
           <Match when={true}>
-            <CustomScrollToBottom
-              class={cn(
-                "messages-container",
-                showHome() && "home-surface-active"
-              )}
-              scrollViewClassName="messages-scroll-view"
-              scrollOnReady={feedReadyLatch() && !showHome()}
-              resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
-              isStreaming={!!streamingAssistant()}
-              style={{
-                // opacity: messagesVisible() ? 1 : 0,
-                transition: UI_CONSTANTS.OPACITY_TRANSITION,
-              }}
-              role="log"
-              aria-label="Chat messages"
+            <div
+              class={hasGenUICardSurface() ? "v2-chat-card-stage" : "contents"}
             >
               {/*
+                One expression owns the whole class string. A dynamic `class`
+                compiles to `el.className = …`, which wipes anything `classList`
+                added; classList then diffs against its own last value and skips
+                re-adding a key that did not change. So `is-active` — true from
+                first paint — was dropped the moment the gen_ui flag resolved
+                and flipped this class from "contents" to the layer, leaving an
+                opacity:0 transcript over an empty stage: a black chat feed.
+              */}
+              <div
+                class={
+                  !hasGenUICardSurface()
+                    ? "contents"
+                    : v2CardSurfaceView() === "chat"
+                      ? "v2-chat-transcript-layer is-active"
+                      : "v2-chat-transcript-layer"
+                }
+                aria-hidden={
+                  hasGenUICardSurface() && v2CardSurfaceView() === "cards"
+                }
+                inert={
+                  hasGenUICardSurface() && v2CardSurfaceView() === "cards"
+                    ? true
+                    : undefined
+                }
+              >
+                <CustomScrollToBottom
+                  class={cn(
+                    "messages-container",
+                    showHome() && "home-surface-active"
+                  )}
+                  scrollViewClassName="messages-scroll-view"
+                  scrollOnReady={feedReadyLatch() && !showHome()}
+                  resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
+                  isStreaming={!!streamingAssistant()}
+                  style={{
+                    // opacity: messagesVisible() ? 1 : 0,
+                    transition: UI_CONSTANTS.OPACITY_TRANSITION,
+                  }}
+                  role="log"
+                  aria-label="Chat messages"
+                >
+                  {/*
                 Inner boundary for the message list so a conversation-history
                 re-suspend repaints only the messages (ConversationSkeleton) and
                 never the composer below — the composer subtree stays mounted, so
                 the user keeps focus and caret while typing. Also keeps any such
                 suspend off the app-wide AppSkeleton boundary.
               */}
-              <Suspense fallback={<ConversationSkeleton />}>
-                <Switch>
-                  <Match when={showLoadingSkeleton()}>
-                    <ConversationSkeleton />
-                  </Match>
+                  <Suspense fallback={<ConversationSkeleton />}>
+                    <Switch>
+                      <Match when={showLoadingSkeleton()}>
+                        <ConversationSkeleton />
+                      </Match>
 
-                  <Match when={showHome() && !activeThreadId()}>
-                    <V2HomeSurface />
-                  </Match>
+                      <Match when={showHome() && !activeThreadId()}>
+                        <V2HomeSurface />
+                      </Match>
 
-                  {/* Failed cold load: no rendered messages to fall back on, so
+                      {/* Failed cold load: no rendered messages to fall back on, so
                       surface a retryable error instead of an empty state. Gated
                       on !hasContent() so a failed BACKGROUND refetch never
                       clears an already-rendered message list. */}
-                  <Match when={conversationHistory.isError() && !hasContent()}>
-                    <ErrorState
-                      class="flex-1"
-                      title="Couldn't load this conversation"
-                      message="Something went wrong while loading your messages. Check your connection and try again."
-                      onRetry={() => void conversationHistory.refetch()}
-                    />
-                  </Match>
+                      <Match
+                        when={conversationHistory.isError() && !hasContent()}
+                      >
+                        <ErrorState
+                          class="flex-1"
+                          title="Couldn't load this conversation"
+                          message="Something went wrong while loading your messages. Check your connection and try again."
+                          onRetry={() => void conversationHistory.refetch()}
+                        />
+                      </Match>
 
-                  <Match when={!hasContent() && activeThreadId()}>
-                    <V2ThreadEmptyState />
-                  </Match>
+                      <Match when={!hasContent() && activeThreadId()}>
+                        <V2ThreadEmptyState />
+                      </Match>
 
-                  <Match
-                    when={!hasContent() && chatDisplayMessages().length === 0}
-                  >
-                    <V2ThreadEmptyState />
-                  </Match>
+                      <Match
+                        when={
+                          !hasContent() && chatDisplayMessages().length === 0
+                        }
+                      >
+                        <V2ThreadEmptyState />
+                      </Match>
 
-                  <Match
-                    when={hasContent() || chatDisplayMessages().length > 0}
-                  >
-                    {/* With normal column flow: DOM order = visual order (top to bottom) */}
-                    {/* 1. LoadMoreButton - first in DOM = visual TOP */}
-                    <LoadMoreButton
-                      hasNextPage={conversationHistory.hasNextPage()}
-                      isLoading={conversationHistory.isLoading()}
-                      isFetchingNextPage={conversationHistory.isFetchingNextPage()}
-                      fetchNextPage={fetchNextPageWithScrollPreservation}
-                    />
-                    {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
-                    {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
-                    {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
-                    <MessagesList
-                      messages={chatDisplayMessages()}
-                      streamingAssistant={streamingAssistant()}
-                      userAvatarSrc={userAvatarSrc()}
-                      resolveSender={resolveSenderTag()}
-                      actorUID={authUser()?.uid}
-                      kgID={activeKgID()}
-                      canModerate={canModerateActiveGraph()}
-                      isStreaming={!!streamingAssistant()}
-                      isSummarizing={liveMode.isSummarizing()}
-                    />
-                  </Match>
-                </Switch>
-              </Suspense>
-            </CustomScrollToBottom>
+                      <Match
+                        when={hasContent() || chatDisplayMessages().length > 0}
+                      >
+                        {/* With normal column flow: DOM order = visual order (top to bottom) */}
+                        {/* 1. LoadMoreButton - first in DOM = visual TOP */}
+                        <LoadMoreButton
+                          hasNextPage={conversationHistory.hasNextPage()}
+                          isLoading={conversationHistory.isLoading()}
+                          isFetchingNextPage={conversationHistory.isFetchingNextPage()}
+                          fetchNextPage={fetchNextPageWithScrollPreservation}
+                        />
+                        {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
+                        {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
+                        {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
+                        <MessagesList
+                          messages={chatDisplayMessages()}
+                          streamingAssistant={streamingAssistant()}
+                          userAvatarSrc={userAvatarSrc()}
+                          resolveSender={resolveSenderTag()}
+                          actorUID={authUser()?.uid}
+                          kgID={activeKgID()}
+                          canModerate={canModerateActiveGraph()}
+                          genUIEnabled={genUIEnabled()}
+                          isStreaming={!!streamingAssistant()}
+                          isSummarizing={liveMode.isSummarizing()}
+                        />
+                      </Match>
+                    </Switch>
+                    <Show when={hasGenUICardSurface()}>
+                      <V2CardReceipts />
+                    </Show>
+                  </Suspense>
+                </CustomScrollToBottom>
+              </div>
+              <Show when={hasGenUICardSurface()}>
+                <V2AttentionDeck cards={attentionCards()} />
+              </Show>
+            </div>
           </Match>
         </Switch>
       </div>
@@ -862,6 +994,7 @@ interface MessagesListProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
+  genUIEnabled: boolean
   isStreaming: boolean
   isSummarizing: boolean
 }
@@ -1137,6 +1270,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         actorUID={props.actorUID}
         kgID={props.kgID}
         canModerate={props.canModerate}
+        genUIEnabled={props.genUIEnabled}
         latestMessageId={latestMessageId()}
       />
       <Show when={props.isSummarizing}>
@@ -1188,6 +1322,7 @@ interface ServerMessagesProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
+  genUIEnabled: boolean
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
 }
@@ -1206,6 +1341,7 @@ interface MessageRowProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
+  genUIEnabled: boolean
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
 }
@@ -1313,6 +1449,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           actorUID={props.actorUID}
           kgID={props.kgID}
           canModerate={props.canModerate}
+          genUIEnabled={props.genUIEnabled}
           isLatestMessagePair={isLatestEditablePair()}
           menuProps={{
             id: props.message.id,
@@ -1343,6 +1480,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
               actorUID={props.actorUID}
               kgID={props.kgID}
               canModerate={props.canModerate}
+              genUIEnabled={props.genUIEnabled}
               menuProps={{
                 id: props.message.id,
               }}
@@ -1364,6 +1502,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           actorUID={props.actorUID}
           kgID={props.kgID}
           canModerate={props.canModerate}
+          genUIEnabled={props.genUIEnabled}
           menuProps={{
             id: props.message.id,
           }}
@@ -1411,6 +1550,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           actorUID={props.actorUID}
           kgID={props.kgID}
           canModerate={props.canModerate}
+          genUIEnabled={props.genUIEnabled}
           latestMessageId={props.latestMessageId}
         />
       )}
