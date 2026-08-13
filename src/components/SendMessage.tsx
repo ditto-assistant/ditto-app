@@ -3887,12 +3887,30 @@ export default function SendMessage(props: SendMessageProps) {
   onMount(() => {
     const stopListening = onGenUIResponse(async ({ response, a2uiAction }) => {
       pendingGenUIAction = a2uiAction
+      // The composer is shared with the person using it. Pressing a card
+      // button must send only that card's response — not whatever they had
+      // half-typed or attached — and must not consume it either: a successful
+      // submit clears the composer, so without this the draft and any pending
+      // images/documents/audio would be swallowed by a button they pressed for
+      // an unrelated reason, and the attachments would be uploaded and sent
+      // alongside the card response.
+      const draft = message()
+      const pendingImages = images()
+      const pendingDocuments = documents()
+      const pendingAudios = audios()
       try {
+        setImages([])
+        setDocuments([])
+        setAudios([])
         setMessage(response)
         await Promise.resolve()
         return await handleSubmit()
       } finally {
         pendingGenUIAction = undefined
+        setMessage(draft)
+        setImages(pendingImages)
+        setDocuments(pendingDocuments)
+        setAudios(pendingAudios)
       }
     })
     onCleanup(stopListening)

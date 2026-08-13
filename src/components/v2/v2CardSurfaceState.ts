@@ -43,3 +43,23 @@ export function addV2CardReceipt(receipt: V2CardReceipt): void {
     ...current.filter((item) => item.id !== receipt.id),
   ])
 }
+
+// Receipts live in module scope, which outlives any one conversation and any
+// one session — the SPA keeps this module across thread switches, graph
+// switches, and even logout followed by a different login. Without an explicit
+// scope they would surface one conversation's action titles inside an
+// unrelated chat, and in the worst case a previous account's.
+let cardSurfaceScope = ""
+
+/**
+ * Bind the card surface to a conversation scope, clearing it whenever that
+ * scope changes. Pass a key derived from user + graph + thread; the first call
+ * for a given key is a no-op, so a re-render never drops live receipts.
+ */
+export function setV2CardSurfaceScope(scope: string): void {
+  if (scope === cardSurfaceScope) return
+  cardSurfaceScope = scope
+  setCardReceipts([])
+  setCardAttentionCountSignal(0)
+  setCardSurfaceView("chat")
+}

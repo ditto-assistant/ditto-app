@@ -99,14 +99,15 @@ import {
   V2CardReceipts,
 } from "@/components/v2/V2AttentionDeck"
 import {
+  setV2CardSurfaceScope,
   showV2Chat,
   v2CardSurfaceView,
 } from "@/components/v2/v2CardSurfaceState"
 import {
+  canOwnAttentionDeckSlot,
   generativeCardMetadata,
   matchGenerativeCard,
   renderGenerativeCard,
-  shouldQueueGenerativeCard,
 } from "@/components/chat-message/GenerativeCardRuntime"
 import {
   activateV2Onboarding,
@@ -142,6 +143,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
   // the top with the previous graph's latch still satisfied.
   const activeKgID = useActiveGraphKgID()
+  // The card surface is module-global, so it outlives this conversation and
+  // this login. Rebind it whenever the owning scope changes, or receipts from
+  // one thread — or one account — resurface in another. An effect, not a memo:
+  // reads here must never suspend the app-wide boundary.
+  createEffect(() => {
+    setV2CardSurfaceScope(
+      `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? ""}`
+    )
+  })
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   // Moderation is an explicit company capability, not a synonym for canWrite.
@@ -493,7 +503,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (part.type !== "tool_result") return
         const output = part.toolCallResponse?.output
         const match = matchGenerativeCard(output)
-        if (!match || !shouldQueueGenerativeCard(match)) return
+        if (!match || !canOwnAttentionDeckSlot(match)) return
         const metadata = generativeCardMetadata(match)
         if (metadata.complete) return
 

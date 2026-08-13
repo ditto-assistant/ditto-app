@@ -1,6 +1,7 @@
 import { render } from "@solidjs/testing-library"
 import { describe, expect, it } from "vitest"
 import {
+  canOwnAttentionDeckSlot,
   GENERATIVE_CARD_KINDS,
   generativeCardMetadata,
   matchGenerativeCard,
@@ -139,6 +140,36 @@ describe("GenerativeCardRuntime", () => {
     expect(inline).not.toBeNull()
     expect(shouldQueueGenerativeCard(legacy!)).toBe(false)
     expect(shouldQueueGenerativeCard(inline!)).toBe(false)
+  })
+
+  // The deck is stricter than the in-chat receipt. Only gen_ui forwards
+  // onResponseSubmitted, so only gen_ui can tell the deck it is finished; a
+  // legacy approval card resolves itself internally and would hold a live
+  // badge forever. And the payload has to satisfy its adapter, because
+  // renderGenerativeCard returns null for anything it cannot parse — leaving
+  // an empty card behind a count the user cannot clear.
+  it("keeps unresolvable and unparseable cards out of the attention deck", () => {
+    const legacyApproval = matchGenerativeCard({
+      kind: "automation_proposal",
+      title: "Nightly digest",
+    })
+    expect(legacyApproval).not.toBeNull()
+    // Still gets its compact in-chat receipt...
+    expect(shouldQueueGenerativeCard(legacyApproval!)).toBe(true)
+    // ...but never a deck slot it could not resolve.
+    expect(canOwnAttentionDeckSlot(legacyApproval!)).toBe(false)
+
+    const malformed = matchGenerativeCard({
+      kind: "gen_ui",
+      placement: "attention",
+      state: "approval",
+      title: "Truncated",
+    })
+    expect(malformed).not.toBeNull()
+    expect(canOwnAttentionDeckSlot(malformed!)).toBe(false)
+
+    const valid = matchGenerativeCard(genUICard("attention"))
+    expect(canOwnAttentionDeckSlot(valid!)).toBe(true)
   })
 
   it("queues only explicitly attention-owned, actionable gen_ui results", () => {

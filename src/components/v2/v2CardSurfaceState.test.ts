@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest"
 import {
+  addV2CardReceipt,
   setV2CardAttentionCount,
+  setV2CardSurfaceScope,
   showV2Cards,
   showV2Chat,
   toggleV2CardSurface,
   v2CardAttentionCount,
+  v2CardReceiptList,
   v2CardSurfaceView,
 } from "./v2CardSurfaceState"
 
@@ -28,5 +31,35 @@ describe("v2CardSurfaceState", () => {
 
     expect(v2CardAttentionCount()).toBe(0)
     expect(v2CardSurfaceView()).toBe("chat")
+  })
+
+  // This state is module-global, so it outlives a thread, a graph, and a
+  // login. Without a scope, one conversation's receipts show up in an
+  // unrelated chat — and after a logout/login in the same SPA session, in a
+  // different account's.
+  it("drops receipts and attention when the owning scope changes", () => {
+    setV2CardSurfaceScope("user-a::thread-1")
+    addV2CardReceipt({ id: "r1", title: "Sent to Ditto", detail: "Approve" })
+    setV2CardAttentionCount(2)
+    showV2Cards()
+    expect(v2CardReceiptList()).toHaveLength(1)
+
+    setV2CardSurfaceScope("user-b::thread-1")
+
+    expect(v2CardReceiptList()).toEqual([])
+    expect(v2CardAttentionCount()).toBe(0)
+    expect(v2CardSurfaceView()).toBe("chat")
+  })
+
+  it("keeps receipts when the scope is re-set to the same value", () => {
+    // Effects re-run on unrelated dependency changes; a repeat bind must not
+    // wipe live receipts out from under the user.
+    setV2CardSurfaceScope("user-a::thread-9")
+    addV2CardReceipt({ id: "r2", title: "Sent to Ditto", detail: "Log it" })
+
+    setV2CardSurfaceScope("user-a::thread-9")
+
+    expect(v2CardReceiptList()).toHaveLength(1)
+    setV2CardSurfaceScope("reset::")
   })
 })

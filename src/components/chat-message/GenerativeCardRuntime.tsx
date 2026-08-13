@@ -372,10 +372,13 @@ export function isGenerativeCardOutput(value: unknown): boolean {
 }
 
 /**
- * The attention deck is a durable queue, not a second renderer for every card
- * ever seen in chat. Generic proposals already represent explicit approval
+ * Whether a card is represented in chat by a compact Cards receipt rather than
+ * its full inline body. Generic proposals already represent explicit approval
  * objects. `gen_ui` is broader, so it must opt into queue ownership and still
  * require an unresolved decision plus at least one real response action.
+ *
+ * This is the *chat presentation* question. Owning a slot in the attention
+ * deck is stricter — see `canOwnAttentionDeckSlot`.
  */
 export function shouldQueueGenerativeCard(match: GenerativeCardMatch): boolean {
   if (match.kind !== "gen_ui") return match.kind !== "onboarding_setup"
@@ -388,6 +391,27 @@ export function shouldQueueGenerativeCard(match: GenerativeCardMatch): boolean {
     (card.state === "attention" || card.state === "approval") &&
     card.actions.length > 0
   )
+}
+
+/**
+ * Whether a card may occupy a slot in the attention deck — a durable queue with
+ * a badge, not a second renderer for everything seen in chat.
+ *
+ * Stricter than `shouldQueueGenerativeCard` on two counts, each of which
+ * produced a badge the user could not clear:
+ *
+ * - Only `gen_ui` forwards `onResponseSubmitted`. The legacy approval cards
+ *   (workflow, job, settings, automation, recipe, feedback, delete) handle
+ *   completion internally, so a queued one never calls `controls.resolve()`
+ *   and sits in the deck with a live count until dismissed by hand.
+ * - The payload must satisfy its adapter, not merely carry a known `kind`.
+ *   `renderGenerativeCard` returns null for anything the adapter rejects, so
+ *   an older or malformed result would hold an empty card behind that badge.
+ */
+export function canOwnAttentionDeckSlot(match: GenerativeCardMatch): boolean {
+  if (match.kind !== "gen_ui") return false
+  if (!ADAPTER_BY_KIND.get(match.kind)?.isValid(match.record)) return false
+  return shouldQueueGenerativeCard(match)
 }
 
 export function renderGenerativeCard(
