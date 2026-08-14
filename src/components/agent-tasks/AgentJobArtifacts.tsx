@@ -548,8 +548,8 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
                 >
                   <T>
                     This document revision is saved in{" "}
-                    <span class="font-medium text-foreground/80">Ditto</span> and
-                    opens in Files.
+                    <span class="font-medium text-foreground/80">Ditto</span>{" "}
+                    and opens in Files.
                   </T>
                 </Show>
               </span>

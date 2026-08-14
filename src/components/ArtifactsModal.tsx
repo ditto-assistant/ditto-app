@@ -3384,13 +3384,6 @@ const ArtifactFloatingAssistant: Component<{
               </div>
             )}
           </Show>
-          <Show when={props.jobProposal}>
-            {(proposal) => (
-              <div class="mb-2">
-                <JobApprovalCard proposal={proposal()} />
-              </div>
-            )}
-          </Show>
           <Show when={props.isBusy && !props.pending}>
             <div class="mx-auto mb-2 w-full max-w-md">
               <MessagePartsRenderer
