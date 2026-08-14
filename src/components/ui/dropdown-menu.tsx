@@ -5,9 +5,17 @@ import { ComponentProps, JSX, splitProps } from "solid-js"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { cn } from "@/lib/utils"
 
-function DropdownMenu(props: { children: JSX.Element; modal?: boolean }) {
+function DropdownMenu(props: {
+  children: JSX.Element
+  modal?: boolean
+  /**
+   * Popper placement, e.g. "top-end" for a trigger anchored to the bottom of
+   * the viewport. Lives on the root (not the content) in Kobalte.
+   */
+  placement?: ComponentProps<typeof DropdownMenuPrimitive>["placement"]
+}) {
   return (
-    <DropdownMenuPrimitive modal={props.modal}>
+    <DropdownMenuPrimitive modal={props.modal} placement={props.placement}>
       {props.children}
     </DropdownMenuPrimitive>
   )

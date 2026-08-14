@@ -15,6 +15,7 @@ import { createSignal, For, Match, Show, Switch } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
 import GraphSwitcher from "@/components/GraphSwitcher"
+import { LanguageMenu } from "@/components/LanguageMenu"
 import {
   type SettingsNavItem,
   settingsNavItems,
@@ -235,11 +236,16 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
         </Switch>
       </div>
 
-      {/* Footer: single navigation action, no user identity details. */}
+      {/* Footer: navigation + language, no user identity details. */}
       <div
         class={cn(
           "border-t border-border shrink-0",
-          props.persistent && "flex h-16 items-center",
+          // The compact rail stacks its two icon buttons, so it grows past the
+          // fixed 16-unit footer height the expanded panel uses.
+          props.persistent &&
+            (props.compact
+              ? "flex min-h-16 items-center"
+              : "flex h-16 items-center"),
           props.compact
             ? "w-full justify-center py-1"
             : props.persistent
@@ -261,10 +267,12 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                 size={props.compact ? "icon" : "default"}
                 onClick={handleSettings}
                 class={cn(
-                  "shrink-0 text-muted-foreground hover:text-foreground",
+                  "text-muted-foreground hover:text-foreground",
                   props.compact
-                    ? "h-10 w-10 rounded-md"
-                    : "h-10 w-full justify-start rounded-md px-3"
+                    ? "h-10 w-10 shrink-0 rounded-md"
+                    : // Flex-grow rather than w-full: the language trigger sits
+                      // beside this one and w-full would push it out of the panel.
+                      "h-10 min-w-0 flex-1 justify-start rounded-md px-3"
                 )}
                 aria-label={t(msg("Settings"))}
                 title={t(msg("Settings"))}
@@ -281,10 +289,10 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
               size={props.compact ? "icon" : "default"}
               onClick={handleBackFromSettings}
               class={cn(
-                "shrink-0 text-muted-foreground hover:text-foreground",
+                "text-muted-foreground hover:text-foreground",
                 props.compact
-                  ? "h-10 w-10 rounded-md"
-                  : "h-10 w-full justify-start rounded-md px-3"
+                  ? "h-10 w-10 shrink-0 rounded-md"
+                  : "h-10 min-w-0 flex-1 justify-start rounded-md px-3"
               )}
               aria-label={t(msg("Back to previous screen"))}
               title={t(msg("Back to previous screen"))}
@@ -297,6 +305,9 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
               </Show>
             </Button>
           </Show>
+
+          {/* Anchored above the trigger — the footer sits at the panel bottom. */}
+          <LanguageMenu placement="top-end" context="sidebar_footer" />
         </div>
       </div>
 
