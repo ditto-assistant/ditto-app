@@ -4035,70 +4035,6 @@ button.v2-search-result {
   color: currentColor;
 }
 
-.v2-storage-overview-status {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  align-items: center;
-  gap: 22px;
-  border: 1px solid var(--v2-line);
-  border-radius: 19px;
-  padding: 15px 17px;
-  background: var(--v2-surface);
-}
-
-.v2-storage-overview-selection,
-.v2-storage-overview-connection {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.v2-storage-overview-selection > span:first-child {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--v2-selection);
-  color: var(--v2-ink);
-}
-
-.v2-storage-overview-selection .v2-icon {
-  width: 18px;
-  height: 18px;
-}
-
-.v2-storage-overview-selection > span:last-child,
-.v2-storage-overview-connection > span:last-child {
-  display: grid;
-  gap: 2px;
-}
-
-.v2-storage-overview-connection > span:first-child {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--v2-muted);
-}
-
-.v2-storage-overview-status strong {
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.v2-storage-overview-status small,
-.v2-storage-overview-status p {
-  margin: 0;
-  color: var(--v2-muted);
-  font-size: 11px;
-  line-height: 1.35;
-}
-
-.v2-storage-overview-status p {
-  justify-self: end;
-  text-align: right;
-}
-
 @media (min-width: 1024px) {
   .v2-files-surface:has(.v2-storage-overview) {
     width: 100%;
@@ -15256,11 +15192,7 @@ html.dark
 /* Files content keeps its circular preview and list geometry while neutral
    shells use the same solid surface as the rest of the explorer. */
 :is(.v2-product-shell, .v2-portal-scope)
-  :is(
-    .v2-storage-folder-portrait,
-    .v2-storage-folder-label,
-    .v2-storage-overview-status
-  ) {
+  :is(.v2-storage-folder-portrait, .v2-storage-folder-label) {
   border-color: var(--v2-line);
   background: var(--v2-surface);
   box-shadow: none;
@@ -15709,8 +15641,7 @@ html.dark
   }
 
   .v2-storage-folder-portrait,
-  .v2-storage-folder-label,
-  .v2-storage-overview-status {
+  .v2-storage-folder-label {
     border-color: var(--v2-line) !important;
     background: var(--v2-surface) !important;
     background-image: none !important;
