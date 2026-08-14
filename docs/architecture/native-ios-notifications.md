@@ -29,9 +29,11 @@ has a physical Dynamic Island. The v2 shell then selects exactly one anchor:
   existing native job Live Activity in Apple's island and grow the shared alert
   immediately below the cutout.
 - Notched iPhone: attach Ditto's compact software capsule to the real top
-  cutout using the live iOS safe-area inset, then grow the same alert beneath
-  it. iOS does not expose the notch rectangle, so the native bridge classifies
-  the hardware shape while CSS owns the safe-area-relative geometry.
+  cutout using the current UIKit safe-area insets, then grow the same alert
+  beneath it. The native bridge detects an edge-to-edge iPhone from its live
+  bottom inset rather than a notch-model list. CSS starts the black surface at
+  the physical top edge and reserves the live top inset for the hardware, so
+  the two surfaces stay connected across safe-area changes.
 - iPhone without a top cutout, Android, PWA, or web: keep the detached software
   capsule. It continues to show job and generative card attention state while
   the alert is visible.
@@ -47,6 +49,12 @@ instead of attempting to attach to the side-mounted notch. Physical-island
 alerts omit their liquid neck in landscape. These custom animations are
 foreground-only; background delivery continues through ordinary system
 notifications and native job Live Activities.
+
+iOS does not expose the notch's horizontal bounds or width through a public
+API. The attached surface therefore uses a viewport-relative width with bounded
+minimum and maximum values. Only Dynamic Island capability retains a device
+compatibility table because iOS does not expose a public capability flag for
+that hardware either.
 
 ## Authenticated device endpoints
 

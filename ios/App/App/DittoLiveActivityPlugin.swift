@@ -1,6 +1,7 @@
 import Capacitor
 import Darwin
 import Foundation
+import UIKit
 
 #if canImport(ActivityKit)
 import ActivityKit
@@ -25,29 +26,38 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func getCapabilities(_ call: CAPPluginCall) {
-        let cutoutCapability = displayCutoutCapability
-        #if canImport(ActivityKit)
-        if #available(iOS 16.1, *) {
-            call.resolve([
-                "supported": true,
-                "enabled": ActivityAuthorizationInfo().areActivitiesEnabled,
-                "dynamicIslandCapable": cutoutCapability.kind == "dynamic-island",
-                "dynamicIslandDetection": cutoutCapability.source,
+        Task { @MainActor in
+            let islandCapability = self.dynamicIslandCapability
+            let safeAreaInsets = self.currentSafeAreaInsets
+            let cutoutCapability = self.displayCutoutCapability(
+                dynamicIslandCapability: islandCapability,
+                safeAreaInsets: safeAreaInsets
+            )
+            var result: [String: Any] = [
+                "supported": false,
+                "enabled": false,
+                "dynamicIslandCapable": islandCapability.capable,
+                "dynamicIslandDetection": islandCapability.source,
                 "displayCutout": cutoutCapability.kind,
-                "pushToStartToken": pushToStartToken as Any,
-                "environment": pushEnvironment,
-            ])
-            return
+                "displayCutoutDetection": cutoutCapability.source,
+                "safeAreaInsets": [
+                    "top": safeAreaInsets.top,
+                    "right": safeAreaInsets.right,
+                    "bottom": safeAreaInsets.bottom,
+                    "left": safeAreaInsets.left,
+                ],
+                "environment": self.pushEnvironment,
+            ]
+
+            #if canImport(ActivityKit)
+            if #available(iOS 16.1, *) {
+                result["supported"] = true
+                result["enabled"] = ActivityAuthorizationInfo().areActivitiesEnabled
+                result["pushToStartToken"] = self.pushToStartToken as Any
+            }
+            #endif
+            call.resolve(result)
         }
-        #endif
-        call.resolve([
-            "supported": false,
-            "enabled": false,
-            "dynamicIslandCapable": cutoutCapability.kind == "dynamic-island",
-            "dynamicIslandDetection": cutoutCapability.source,
-            "displayCutout": cutoutCapability.kind,
-            "environment": pushEnvironment,
-        ])
     }
 
     @objc func upsertJob(_ call: CAPPluginCall) {
@@ -175,19 +185,19 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
         #endif
     }
 
-    private var displayCutoutCapability: (kind: String, source: String) {
+    private var dynamicIslandCapability: (capable: Bool, source: String) {
         let environment = ProcessInfo.processInfo.environment
         if let simulatorModel = environment["SIMULATOR_MODEL_IDENTIFIER"],
            !simulatorModel.isEmpty {
             return (
-                Self.displayCutout(for: simulatorModel),
+                Self.dynamicIslandModels.contains(simulatorModel),
                 "simulator-model"
             )
         }
 
         var systemInfo = utsname()
         guard uname(&systemInfo) == 0 else {
-            return ("unknown", "unknown")
+            return (false, "unknown")
         }
         let machine = withUnsafePointer(to: &systemInfo.machine) {
             $0.withMemoryRebound(to: CChar.self, capacity: 1) {
@@ -195,16 +205,49 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
             }
         }
         guard machine.hasPrefix("iPhone") else {
-            return ("none", "device-model")
+            return (false, "unknown")
         }
-        let cutout = Self.displayCutout(for: machine)
-        return (cutout, cutout == "unknown" ? "unknown" : "device-model")
+        if Self.dynamicIslandModels.contains(machine) {
+            return (true, "device-model")
+        }
+        if Self.isPreDynamicIslandIPhone(machine) {
+            return (false, "device-model")
+        }
+        return (false, "unknown")
     }
 
-    // Apple exposes safe-area insets, but not a public API that identifies the
-    // shape of the hardware cutout. Keep the hardware classification explicit
-    // so a new iPhone fails closed to a detached software island until its
-    // display is verified. Simulator identifiers use the same values.
+    @MainActor
+    private var currentSafeAreaInsets: UIEdgeInsets {
+        guard let view = bridge?.viewController?.view else { return .zero }
+        view.layoutIfNeeded()
+        return view.window?.safeAreaInsets ?? view.safeAreaInsets
+    }
+
+    @MainActor
+    private func displayCutoutCapability(
+        dynamicIslandCapability: (capable: Bool, source: String),
+        safeAreaInsets: UIEdgeInsets
+    ) -> (kind: String, source: String) {
+        if dynamicIslandCapability.capable {
+            return ("dynamic-island", dynamicIslandCapability.source)
+        }
+        guard UIDevice.current.userInterfaceIdiom == .phone else {
+            return ("none", "safe-area")
+        }
+
+        // An edge-to-edge iPhone reserves a bottom safe area for the home
+        // indicator. Combined with the Dynamic Island check above, this is a
+        // public, runtime signal for the notched presentation. UIKit does not
+        // expose the cutout's horizontal bounds.
+        if safeAreaInsets.bottom > 0 {
+            return ("notch", "safe-area")
+        }
+        return ("none", "safe-area")
+    }
+
+    // Apple does not expose a public Dynamic Island capability flag. Keep this
+    // compatibility table limited to that distinction; notch detection and
+    // placement use the current view's public safe-area geometry at runtime.
     private static let dynamicIslandModels: Set<String> = [
         "iPhone15,2", "iPhone15,3", "iPhone15,4", "iPhone15,5",
         "iPhone16,1", "iPhone16,2",
@@ -212,29 +255,7 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
         "iPhone18,1", "iPhone18,2", "iPhone18,3", "iPhone18,4",
     ]
 
-    private static let knownNotchModels: Set<String> = [
-        "iPhone10,3", "iPhone10,6", // iPhone X
-        "iPhone17,5", // iPhone 16e
-        "iPhone18,5", // iPhone 17e
-    ]
-
-    private static let knownHomeButtonModels: Set<String> = [
-        "iPhone10,1", "iPhone10,2", "iPhone10,4", "iPhone10,5", // iPhone 8
-        "iPhone12,8", // iPhone SE (2nd generation)
-        "iPhone14,6", // iPhone SE (3rd generation)
-    ]
-
-    private static func displayCutout(for identifier: String) -> String {
-        if dynamicIslandModels.contains(identifier) {
-            return "dynamic-island"
-        }
-        if knownNotchModels.contains(identifier) {
-            return "notch"
-        }
-        if knownHomeButtonModels.contains(identifier) {
-            return "none"
-        }
-
+    private static func isPreDynamicIslandIPhone(_ identifier: String) -> Bool {
         guard
             let generationText = identifier
                 .dropFirst("iPhone".count)
@@ -242,16 +263,9 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
                 .first,
             let generation = Int(generationText)
         else {
-            return "unknown"
+            return false
         }
-
-        if generation <= 9 {
-            return "none"
-        }
-        if generation >= 11 && generation <= 14 {
-            return "notch"
-        }
-        return "unknown"
+        return generation <= 14
     }
 
     private func tokenString(_ data: Data) -> String {

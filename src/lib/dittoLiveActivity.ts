@@ -4,12 +4,25 @@ import { isNativeIOSPlatform } from "@/lib/platform"
 
 export type DittoDisplayCutout = "dynamic-island" | "notch" | "none" | "unknown"
 
+export interface DittoSafeAreaInsets {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
 export interface DittoLiveActivityCapabilities {
   supported: boolean
   enabled: boolean
   dynamicIslandCapable: boolean
   dynamicIslandDetection: "device-model" | "simulator-model" | "unknown"
   displayCutout: DittoDisplayCutout
+  displayCutoutDetection:
+    | "safe-area"
+    | "device-model"
+    | "simulator-model"
+    | "unknown"
+  safeAreaInsets?: DittoSafeAreaInsets
   pushToStartToken?: string
   environment: "development" | "production"
 }
@@ -52,6 +65,7 @@ export const UNAVAILABLE_LIVE_ACTIVITY_CAPABILITIES: DittoLiveActivityCapabiliti
     dynamicIslandCapable: false,
     dynamicIslandDetection: "unknown",
     displayCutout: "unknown",
+    displayCutoutDetection: "unknown",
     environment: import.meta.env.DEV ? "development" : "production",
   }
 
@@ -70,6 +84,7 @@ export async function getDittoLiveActivityCapabilities(): Promise<DittoLiveActiv
   try {
     const capabilities = await NativeLiveActivity.getCapabilities()
     const detection = capabilities.dynamicIslandDetection
+    const cutoutDetection = capabilities.displayCutoutDetection
     const dynamicIslandCapable = capabilities.dynamicIslandCapable === true
     return {
       ...capabilities,
@@ -82,6 +97,12 @@ export async function getDittoLiveActivityCapabilities(): Promise<DittoLiveActiv
         capabilities.displayCutout,
         dynamicIslandCapable
       ),
+      displayCutoutDetection:
+        cutoutDetection === "safe-area" ||
+        cutoutDetection === "device-model" ||
+        cutoutDetection === "simulator-model"
+          ? cutoutDetection
+          : "unknown",
     }
   } catch (error) {
     console.warn(

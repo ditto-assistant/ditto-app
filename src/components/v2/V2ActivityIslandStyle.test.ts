@@ -5,12 +5,12 @@ import { describe, expect, it } from "vitest"
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
 
 describe("V2 notched iPhone activity island styles", () => {
-  it("overlaps the portrait safe-area boundary", () => {
+  it("starts at the physical top edge and spans the portrait safe area", () => {
     expect(styles).toMatch(
-      /\.v2-persistent-island\.is-notch-attached \{[\s\S]*?top: max\(0px, calc\(env\(safe-area-inset-top, 0px\) - 10px\)\);/
+      /\.v2-persistent-island\.is-notch-attached \{[\s\S]*?top: 0;[\s\S]*?width: clamp\(158px, 41vw, 184px\);[\s\S]*?height: calc\(env\(safe-area-inset-top, 0px\) \+ 42px\);/
     )
     expect(styles).toMatch(
-      /\.v2-island-anchor\.is-notch \.v2-island-toggle \{[\s\S]*?border-radius: 14px 14px 23px 23px;/
+      /\.v2-island-anchor\.is-notch \.v2-island-toggle \{[\s\S]*?height: 100%;[\s\S]*?border-radius: 0 0 23px 23px;[\s\S]*?padding-top: env\(safe-area-inset-top, 0px\);/
     )
   })
 
