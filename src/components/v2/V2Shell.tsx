@@ -189,7 +189,13 @@ export default function V2Shell(props: V2ShellProps) {
             </div>
           </Show>
           <Show when={!isDesktop()}>
-            <div class="v2-persistent-island">
+            <div
+              class="v2-persistent-island"
+              classList={{
+                "is-notch-attached":
+                  activityIslandPresentationMode() === "notch",
+              }}
+            >
               <V2ActivityIslandBoundary />
             </div>
           </Show>

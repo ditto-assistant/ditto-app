@@ -30,19 +30,36 @@ describe("resolveActivityIslandPresentationMode", () => {
   })
 
   it("uses the physical island when native reports compatible hardware", () => {
-    expect(resolveActivityIslandPresentationMode("ios", true)).toBe("physical")
+    expect(resolveActivityIslandPresentationMode("ios", "dynamic-island")).toBe(
+      "physical"
+    )
   })
 
-  it("uses Ditto's software island on iPhones without the hardware", () => {
-    expect(resolveActivityIslandPresentationMode("ios", false)).toBe("software")
+  it("attaches Ditto's island to the notch on compatible iPhones", () => {
+    expect(resolveActivityIslandPresentationMode("ios", "notch")).toBe("notch")
+  })
+
+  it.each(["none", "unknown"] as const)(
+    "uses the detached software island for the %s cutout state",
+    (cutout) => {
+      expect(resolveActivityIslandPresentationMode("ios", cutout)).toBe(
+        "software"
+      )
+    }
+  )
+
+  it("uses Ditto's detached island on iPhones without a cutout", () => {
+    expect(resolveActivityIslandPresentationMode("ios", "none")).toBe(
+      "software"
+    )
   })
 
   it.each(["android", "pwa", "web"] as const)(
     "keeps the software island on %s",
     (platform) => {
-      expect(resolveActivityIslandPresentationMode(platform, true)).toBe(
-        "software"
-      )
+      expect(
+        resolveActivityIslandPresentationMode(platform, "dynamic-island")
+      ).toBe("software")
     }
   )
 })

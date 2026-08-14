@@ -45,6 +45,8 @@ export default function V2ActivityIsland() {
   const surfaces = useSurfaceCoordinator()
   const deviceContext = getActivityIslandDeviceContext()
   const presentationMode = activityIslandPresentationMode
+  const showsSoftwareIsland = () =>
+    presentationMode() === "software" || presentationMode() === "notch"
   const hasCardAttention = () => genUIEnabled() && v2CardAttentionCount() > 0
   const cardsActive = () =>
     hasCardAttention() && v2CardSurfaceView() === "cards"
@@ -87,7 +89,7 @@ export default function V2ActivityIsland() {
 
   createEffect(() => {
     if (
-      presentationMode() === "software" &&
+      showsSoftwareIsland() &&
       deviceContext.runtime === "native-ios" &&
       liquidActivityIslandAlertsEnabled() &&
       activityIslandNotifications().length > 0
@@ -120,6 +122,7 @@ export default function V2ActivityIsland() {
       classList={{
         "is-expanded": expanded(),
         "is-physical": presentationMode() === "physical",
+        "is-notch": presentationMode() === "notch",
         "is-software": presentationMode() === "software",
         "is-resolving": presentationMode() === "resolving",
       }}
@@ -128,7 +131,7 @@ export default function V2ActivityIsland() {
       data-safe-area-aware={deviceContext.safeAreaAware ? "true" : "false"}
       data-island-presentation={presentationMode()}
     >
-      <Show when={presentationMode() === "software"}>
+      <Show when={showsSoftwareIsland()}>
         <button
           type="button"
           class="v2-island-toggle"

@@ -2,11 +2,14 @@ import { type PluginListenerHandle, registerPlugin } from "@capacitor/core"
 import type { AgentJobStatus } from "@/api/agentJobs"
 import { isNativeIOSPlatform } from "@/lib/platform"
 
+export type DittoDisplayCutout = "dynamic-island" | "notch" | "none" | "unknown"
+
 export interface DittoLiveActivityCapabilities {
   supported: boolean
   enabled: boolean
   dynamicIslandCapable: boolean
   dynamicIslandDetection: "device-model" | "simulator-model" | "unknown"
+  displayCutout: DittoDisplayCutout
   pushToStartToken?: string
   environment: "development" | "production"
 }
@@ -48,21 +51,37 @@ export const UNAVAILABLE_LIVE_ACTIVITY_CAPABILITIES: DittoLiveActivityCapabiliti
     enabled: false,
     dynamicIslandCapable: false,
     dynamicIslandDetection: "unknown",
+    displayCutout: "unknown",
     environment: import.meta.env.DEV ? "development" : "production",
   }
+
+function normalizeDisplayCutout(
+  value: unknown,
+  dynamicIslandCapable: boolean
+): DittoDisplayCutout {
+  if (value === "dynamic-island" || value === "notch" || value === "none") {
+    return value
+  }
+  return dynamicIslandCapable ? "dynamic-island" : "unknown"
+}
 
 export async function getDittoLiveActivityCapabilities(): Promise<DittoLiveActivityCapabilities> {
   if (!isNativeIOSPlatform()) return UNAVAILABLE_LIVE_ACTIVITY_CAPABILITIES
   try {
     const capabilities = await NativeLiveActivity.getCapabilities()
     const detection = capabilities.dynamicIslandDetection
+    const dynamicIslandCapable = capabilities.dynamicIslandCapable === true
     return {
       ...capabilities,
-      dynamicIslandCapable: capabilities.dynamicIslandCapable === true,
+      dynamicIslandCapable,
       dynamicIslandDetection:
         detection === "device-model" || detection === "simulator-model"
           ? detection
           : "unknown",
+      displayCutout: normalizeDisplayCutout(
+        capabilities.displayCutout,
+        dynamicIslandCapable
+      ),
     }
   } catch (error) {
     console.warn(

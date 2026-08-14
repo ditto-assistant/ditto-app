@@ -213,11 +213,18 @@
 .v2-persistent-island {
   position: absolute;
   z-index: 40;
-  top: calc(10px + env(safe-area-inset-top));
+  top: calc(10px + env(safe-area-inset-top, 0px));
   left: 50%;
   width: 126px;
   height: 44px;
   transform: translateX(-50%);
+}
+
+/* iOS exposes the safe content boundary, not the notch rectangle itself. Pull
+   the software capsule into that boundary so the real hardware occludes its
+   upper edge and the visible portion reads as one continuous island. */
+.v2-persistent-island.is-notch-attached {
+  top: max(0px, calc(env(safe-area-inset-top, 0px) - 10px));
 }
 
 .v2-shell-header {
@@ -580,6 +587,19 @@
   pointer-events: none;
 }
 
+.v2-island-anchor.is-notch {
+  padding-top: 0;
+}
+
+.v2-island-anchor.is-notch .v2-island-toggle {
+  height: 42px;
+  border-radius: 14px 14px 23px 23px;
+  border-top-color: transparent;
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.035) inset,
+    0 7px 16px rgb(0 0 0 / 0.16);
+}
+
 .v2-shell-header > .v2-island-anchor {
   grid-column: 2;
 }
@@ -746,6 +766,23 @@
 }
 
 @media (orientation: landscape) {
+  .v2-persistent-island.is-notch-attached {
+    top: calc(10px + env(safe-area-inset-top, 0px));
+  }
+
+  .v2-island-anchor.is-notch {
+    padding-top: 3px;
+  }
+
+  .v2-island-anchor.is-notch .v2-island-toggle {
+    height: 38px;
+    border-radius: 22px;
+    border-top-color: rgb(255 255 255 / 0.04);
+    box-shadow:
+      0 1px 0 rgb(255 255 255 / 0.04) inset,
+      0 5px 14px rgb(0 0 0 / 0.12);
+  }
+
   .v2-island-notification[data-island-presentation="physical"] {
     top: 0;
   }

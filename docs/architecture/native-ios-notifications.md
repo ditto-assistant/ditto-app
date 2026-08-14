@@ -28,9 +28,13 @@ has a physical Dynamic Island. The v2 shell then selects exactly one anchor:
 - Physical Dynamic Island: do not render Ditto's software capsule. Keep the
   existing native job Live Activity in Apple's island and grow the shared alert
   immediately below the cutout.
-- No physical Dynamic Island: keep Ditto's compact software capsule and grow
-  the same alert beneath it. The capsule continues to show job and generative
-  card attention state while the alert is visible.
+- Notched iPhone: attach Ditto's compact software capsule to the real top
+  cutout using the live iOS safe-area inset, then grow the same alert beneath
+  it. iOS does not expose the notch rectangle, so the native bridge classifies
+  the hardware shape while CSS owns the safe-area-relative geometry.
+- iPhone without a top cutout, Android, PWA, or web: keep the detached software
+  capsule. It continues to show job and generative card attention state while
+  the alert is visible.
 
 Capability resolution happens before the software capsule is shown so a
 Dynamic Island phone never flashes a second pill during startup. ActivityKit
@@ -38,10 +42,11 @@ authorization does not affect this choice: disabling Live Activities stops job
 content in Apple's island, but it does not create a fake island around the
 physical cutout.
 
-In iPhone landscape, the shared alert remains top-centred and omits its liquid
-neck instead of attempting to attach to the side-mounted cutout. These custom
-animations are foreground-only; background delivery continues through ordinary
-system notifications and native job Live Activities.
+In iPhone landscape, the software capsule and shared alert remain top-centred
+instead of attempting to attach to the side-mounted notch. Physical-island
+alerts omit their liquid neck in landscape. These custom animations are
+foreground-only; background delivery continues through ordinary system
+notifications and native job Live Activities.
 
 ## Authenticated device endpoints
 
