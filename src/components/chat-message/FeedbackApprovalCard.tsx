@@ -3,6 +3,7 @@ import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import type { FeedbackReportSpec } from "@/api/feedbackReports"
 import { Button } from "@/components/ui/button"
+import { msg, T, useT, Var } from "@/i18n"
 import {
   useCreateFeedbackReport,
   useFeedbackReportByToolCall,
@@ -59,10 +60,10 @@ export function parseFeedbackApprovalProposal(
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
-  bug: "Bug report",
-  feature: "Feature request",
-  improvement: "Improvement",
-  other: "Feedback",
+  bug: msg("Bug report"),
+  feature: msg("Feature request"),
+  improvement: msg("Improvement"),
+  other: msg("Feedback"),
 }
 
 export const FeedbackApprovalCard: Component<{
@@ -71,6 +72,7 @@ export const FeedbackApprovalCard: Component<{
   // no-op, and used to self-heal the card to its terminal state on reload.
   idempotencyKey?: string
 }> = (props) => {
+  const t = useT()
   const mutation = useCreateFeedbackReport()
   // Optimistic override for the in-flight click / dismiss; null = derive from
   // the self-heal query.
@@ -107,10 +109,10 @@ export const FeedbackApprovalCard: Component<{
     const s = spec()
     const lines: { label: string; value: string }[] = []
     if (s.expectedBehavior)
-      lines.push({ label: "Expected", value: s.expectedBehavior })
+      lines.push({ label: msg("Expected"), value: s.expectedBehavior })
     if (s.actualBehavior)
-      lines.push({ label: "Actual", value: s.actualBehavior })
-    if (s.impact) lines.push({ label: "Impact", value: s.impact })
+      lines.push({ label: msg("Actual"), value: s.actualBehavior })
+    if (s.impact) lines.push({ label: msg("Impact"), value: s.impact })
     return lines
   })
 
@@ -121,7 +123,9 @@ export const FeedbackApprovalCard: Component<{
       setOverride("sent")
     } catch (e) {
       setOverride("error")
-      setErrorMsg(e instanceof Error ? e.message : "Failed to send feedback")
+      setErrorMsg(
+        e instanceof Error ? e.message : t(msg("Failed to send feedback"))
+      )
     }
   }
 
@@ -131,7 +135,9 @@ export const FeedbackApprovalCard: Component<{
         <Megaphone size={18} class="mt-0.5 text-muted-foreground" />
         <div class="min-w-0 flex-1">
           <p class="text-xs text-muted-foreground">
-            {categoryLabel()} for the Ditto team
+            <T>
+              <Var>{t(categoryLabel())}</Var> for the Ditto team
+            </T>
           </p>
           <h3 class="font-medium">{spec().title}</h3>
           <p class="mt-1 whitespace-pre-wrap text-sm">{spec().summary}</p>
@@ -148,7 +154,7 @@ export const FeedbackApprovalCard: Component<{
                 {(line) => (
                   <div class="flex gap-1.5">
                     <dt class="shrink-0 text-muted-foreground">
-                      {line.label}:
+                      {t(line.label)}:
                     </dt>
                     <dd class="min-w-0 whitespace-pre-wrap">{line.value}</dd>
                   </div>
@@ -166,7 +172,7 @@ export const FeedbackApprovalCard: Component<{
           </Show>
 
           <p class="mt-2 text-xs text-muted-foreground">
-            Only tapping Approve sends this.
+            <T>Only tapping Approve sends this.</T>
           </p>
 
           <Show when={state() === "error"}>
@@ -181,9 +187,11 @@ export const FeedbackApprovalCard: Component<{
               fallback={
                 <span class="flex items-center gap-1 text-sm text-muted-foreground">
                   <Check size={14} />
-                  {state() === "sent"
-                    ? "Sent to the Ditto team"
-                    : "Dismissed — nothing was sent"}
+                  {state() === "sent" ? (
+                    <T>Sent to the Ditto team</T>
+                  ) : (
+                    <T>Dismissed — nothing was sent</T>
+                  )}
                 </span>
               }
             >
@@ -196,11 +204,11 @@ export const FeedbackApprovalCard: Component<{
                   when={state() === "sending"}
                   fallback={
                     <>
-                      <Send size={14} /> Send to team
+                      <Send size={14} /> <T>Send to team</T>
                     </>
                   }
                 >
-                  <Loader2 size={14} class="animate-spin" /> Sending…
+                  <Loader2 size={14} class="animate-spin" /> <T>Sending…</T>
                 </Show>
               </Button>
               <Button
@@ -209,7 +217,7 @@ export const FeedbackApprovalCard: Component<{
                 onClick={() => setOverride("cancelled")}
                 disabled={state() === "sending"}
               >
-                <X size={14} /> Dismiss
+                <X size={14} /> <T>Dismiss</T>
               </Button>
             </Show>
           </div>

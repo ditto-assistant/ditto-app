@@ -3,6 +3,7 @@ import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
 import { useRunRecipeNow } from "@/hooks/useRecipes"
+import { msg, T, useT } from "@/i18n"
 
 /**
  * RecipeRunProposalSchema mirrors the backend recipeRunProposal emitted by the
@@ -45,6 +46,7 @@ const STARTED_PROPOSAL_STATUSES = new Set([
 export const RecipeRunProposalCard: Component<{
   proposal: RecipeRunProposal
 }> = (props) => {
+  const t = useT()
   const runNow = useRunRecipeNow()
   const [state, setState] = createSignal<
     "pending" | "running" | "started" | "cancelled" | "error"
@@ -57,7 +59,7 @@ export const RecipeRunProposalCard: Component<{
   const onRun = async () => {
     if (props.proposal.kgId === undefined) {
       setState("error")
-      setErrorMsg("This legacy proposal has no verified workspace.")
+      setErrorMsg(t(msg("This legacy proposal has no verified workspace.")))
       return
     }
     setState("running")
@@ -70,7 +72,9 @@ export const RecipeRunProposalCard: Component<{
       setState("started")
     } catch (e) {
       setState("error")
-      setErrorMsg(e instanceof Error ? e.message : "Failed to start run")
+      setErrorMsg(
+        e instanceof Error ? e.message : t(msg("Failed to start run"))
+      )
     }
   }
 
@@ -80,7 +84,7 @@ export const RecipeRunProposalCard: Component<{
         <Workflow size={18} class="mt-0.5 text-muted-foreground" />
         <div class="min-w-0 flex-1">
           <p class="text-xs uppercase tracking-wide text-muted-foreground">
-            Run recipe
+            <T>Run recipe</T>
           </p>
           <h3 class="font-medium">{props.proposal.recipeName}</h3>
 
@@ -106,9 +110,11 @@ export const RecipeRunProposalCard: Component<{
               fallback={
                 <span class="flex items-center gap-1 text-sm text-muted-foreground">
                   <Check size={14} />
-                  {state() === "started"
-                    ? "Run started — see it in Settings → Workflows"
-                    : "Dismissed"}
+                  {state() === "started" ? (
+                    <T>Run started — see it in Settings → Workflows</T>
+                  ) : (
+                    <T>Dismissed</T>
+                  )}
                 </span>
               }
             >
@@ -121,11 +127,11 @@ export const RecipeRunProposalCard: Component<{
                   when={state() === "running"}
                   fallback={
                     <>
-                      <Play size={14} /> Run now
+                      <Play size={14} /> <T>Run now</T>
                     </>
                   }
                 >
-                  <Loader2 size={14} class="animate-spin" /> Starting…
+                  <Loader2 size={14} class="animate-spin" /> <T>Starting…</T>
                 </Show>
               </Button>
               <Button
@@ -134,7 +140,7 @@ export const RecipeRunProposalCard: Component<{
                 onClick={() => setState("cancelled")}
                 disabled={state() === "running"}
               >
-                <X size={14} /> Dismiss
+                <X size={14} /> <T>Dismiss</T>
               </Button>
             </Show>
           </div>

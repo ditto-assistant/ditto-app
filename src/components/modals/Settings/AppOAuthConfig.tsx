@@ -2,9 +2,11 @@ import { ChevronDown, ChevronRight, Copy } from "lucide-solid"
 import { type Component, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import type { AppResponse } from "@/api/appStore"
+import { msg, T, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
 
 function CopyRow(props: { label: string; value: string }) {
+  const t = useT()
   return (
     <div class="space-y-0.5">
       <div class="text-xs text-muted-foreground">{props.label}</div>
@@ -15,12 +17,16 @@ function CopyRow(props: { label: string; value: string }) {
         <button
           type="button"
           class="shrink-0 text-muted-foreground hover:text-foreground"
-          aria-label={`Copy ${props.label}`}
+          aria-label={t(msg("Copy {{label}}"), { label: props.label })}
           onClick={() => {
             navigator.clipboard
               .writeText(props.value)
-              .then(() => toast.success(`Copied ${props.label}`))
-              .catch(() => toast.error("Copy failed"))
+              .then(() =>
+                toast.success(
+                  t(msg("Copied {{label}}"), { label: props.label })
+                )
+              )
+              .catch(() => toast.error(t(msg("Copy failed"))))
           }}
         >
           <Copy size={14} />
@@ -36,15 +42,19 @@ function CopyRow(props: { label: string; value: string }) {
 // (both managed elsewhere in this panel). It also surfaces the OIDC endpoints +
 // the launch URL the Ditto Apps-tab "Open" button uses.
 export const AppOAuthConfig: Component<{ app: AppResponse }> = (props) => {
+  const t = useT()
   const [open, setOpen] = createSignal(false)
   const base = getAPIBaseURL()
   const endpoints = [
-    { label: "Issuer", value: base },
-    { label: "Discovery", value: `${base}/.well-known/openid-configuration` },
-    { label: "Authorization endpoint", value: `${base}/authorize` },
-    { label: "Token endpoint", value: `${base}/token` },
-    { label: "UserInfo endpoint", value: `${base}/userinfo` },
-    { label: "JWKS", value: `${base}/.well-known/jwks.json` },
+    { label: msg("Issuer"), value: base },
+    {
+      label: msg("Discovery"),
+      value: `${base}/.well-known/openid-configuration`,
+    },
+    { label: msg("Authorization endpoint"), value: `${base}/authorize` },
+    { label: msg("Token endpoint"), value: `${base}/token` },
+    { label: msg("UserInfo endpoint"), value: `${base}/userinfo` },
+    { label: msg("JWKS"), value: `${base}/.well-known/jwks.json` },
   ]
 
   return (
@@ -58,29 +68,35 @@ export const AppOAuthConfig: Component<{ app: AppResponse }> = (props) => {
         <Show when={open()} fallback={<ChevronRight class="h-4 w-4" />}>
           <ChevronDown class="h-4 w-4" />
         </Show>
-        Sign in with Ditto (OAuth)
+        <T>Sign in with Ditto (OAuth)</T>
       </button>
       <Show when={open()}>
         <div class="space-y-3 pl-1">
           <p class="text-xs text-muted-foreground">
-            Let users sign into your app with their Ditto account (OpenID
-            Connect). Use these values in your OAuth client. Your{" "}
-            <span class="font-medium">redirect URIs</span> must be among this
-            app's verified callback origins, and your{" "}
-            <span class="font-medium">client secret</span> is this app's secret
-            (manage both above).
+            <T>
+              Let users sign into your app with their Ditto account (OpenID
+              Connect). Use these values in your OAuth client. Your
+            </T>{" "}
+            <span class="font-medium">
+              <T>redirect URIs</T>
+            </span>{" "}
+            <T>must be among this app's verified callback origins, and your</T>{" "}
+            <span class="font-medium">
+              <T>client secret</T>
+            </span>{" "}
+            <T>is this app's secret (manage both above).</T>
           </p>
-          <CopyRow label="Client ID" value={props.app.appID} />
+          <CopyRow label={t(msg("Client ID"))} value={props.app.appID} />
           <CopyRow
-            label="Launch URL (opened from the user's Apps tab)"
+            label={t(msg("Launch URL (opened from the user's Apps tab)"))}
             value={
               props.app.metadata?.appURL ||
-              "— set an App link under Listing & links —"
+              t(msg("— set an App link under Listing & links —"))
             }
           />
           <div class="space-y-2 rounded-md bg-muted/40 p-2">
             <For each={endpoints}>
-              {(e) => <CopyRow label={e.label} value={e.value} />}
+              {(e) => <CopyRow label={t(e.label)} value={e.value} />}
             </For>
           </div>
         </div>

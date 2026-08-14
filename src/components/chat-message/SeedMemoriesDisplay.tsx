@@ -34,6 +34,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { msg, T, useT, Var } from "@/i18n"
 
 interface SeedMemory {
   pairID: string
@@ -166,13 +167,28 @@ function ScoreBar(props: { value: number; color: string; label: string }) {
 
 /** How far the cross-encoder moved a memory from its composite position. */
 function RankMovementChip(props: { before: number; after: number }) {
+  const t = useT()
   const delta = () => props.before - props.after // positive = promoted
   return (
     <Switch>
       <Match when={delta() > 0}>
         <span
           class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-100/60 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300"
-          title={`Cross-encoder promoted this ${delta()} spot${delta() === 1 ? "" : "s"} (was #${props.before}, now #${props.after})`}
+          title={
+            delta() === 1
+              ? t(
+                  msg(
+                    "Cross-encoder promoted this {{n}} spot (was #{{before}}, now #{{after}})"
+                  ),
+                  { n: delta(), before: props.before, after: props.after }
+                )
+              : t(
+                  msg(
+                    "Cross-encoder promoted this {{n}} spots (was #{{before}}, now #{{after}})"
+                  ),
+                  { n: delta(), before: props.before, after: props.after }
+                )
+          }
         >
           <ArrowUp size={10} />
           {delta()}
@@ -181,7 +197,21 @@ function RankMovementChip(props: { before: number; after: number }) {
       <Match when={delta() < 0}>
         <span
           class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-rose-100/60 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300"
-          title={`Cross-encoder demoted this ${-delta()} spot${-delta() === 1 ? "" : "s"} (was #${props.before}, now #${props.after})`}
+          title={
+            -delta() === 1
+              ? t(
+                  msg(
+                    "Cross-encoder demoted this {{n}} spot (was #{{before}}, now #{{after}})"
+                  ),
+                  { n: -delta(), before: props.before, after: props.after }
+                )
+              : t(
+                  msg(
+                    "Cross-encoder demoted this {{n}} spots (was #{{before}}, now #{{after}})"
+                  ),
+                  { n: -delta(), before: props.before, after: props.after }
+                )
+          }
         >
           <ArrowDown size={10} />
           {-delta()}
@@ -190,10 +220,12 @@ function RankMovementChip(props: { before: number; after: number }) {
       <Match when={true}>
         <span
           class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
-          title={`Cross-encoder kept this at #${props.after}`}
+          title={t(msg("Cross-encoder kept this at #{{after}}"), {
+            after: props.after,
+          })}
         >
           <Minus size={10} />
-          held
+          <T>held</T>
         </span>
       </Match>
     </Switch>
@@ -212,11 +244,13 @@ function RetrievalSourceChip(props: {
   vectorRank?: number
   lexicalRank?: number
 }) {
+  const t = useT()
   const ranks = () => {
     const parts: string[] = []
-    if ((props.vectorRank ?? 0) > 0) parts.push(`semantic #${props.vectorRank}`)
+    if ((props.vectorRank ?? 0) > 0)
+      parts.push(t(msg("semantic #{{rank}}"), { rank: props.vectorRank ?? 0 }))
     if ((props.lexicalRank ?? 0) > 0)
-      parts.push(`keyword #${props.lexicalRank}`)
+      parts.push(t(msg("keyword #{{rank}}"), { rank: props.lexicalRank ?? 0 }))
     return parts.length > 0 ? ` (${parts.join(", ")})` : ""
   }
   return (
@@ -224,29 +258,44 @@ function RetrievalSourceChip(props: {
       <Match when={props.retrievedBy === "hybrid"}>
         <span
           class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-indigo-100/70 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300"
-          title={`Both searches found this — semantic similarity and an exact keyword match${ranks()}`}
+          title={t(
+            msg(
+              "Both searches found this — semantic similarity and an exact keyword match{{ranks}}"
+            ),
+            { ranks: ranks() }
+          )}
         >
           <Sparkles size={10} />
           <Search size={10} />
-          Both
+          <T>Both</T>
         </span>
       </Match>
       <Match when={props.retrievedBy === "lexical"}>
         <span
           class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-cyan-100/70 dark:bg-cyan-900/30 text-cyan-700 dark:text-cyan-300"
-          title={`Keyword search found this — it matches your exact words. The semantic search missed it${ranks()}`}
+          title={t(
+            msg(
+              "Keyword search found this — it matches your exact words. The semantic search missed it{{ranks}}"
+            ),
+            { ranks: ranks() }
+          )}
         >
           <Search size={10} />
-          Keyword
+          <T>Keyword</T>
         </span>
       </Match>
       <Match when={props.retrievedBy === "vector"}>
         <span
           class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-blue-100/60 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300"
-          title={`Semantic search found this — it means something similar, without matching your words${ranks()}`}
+          title={t(
+            msg(
+              "Semantic search found this — it means something similar, without matching your words{{ranks}}"
+            ),
+            { ranks: ranks() }
+          )}
         >
           <Sparkles size={10} />
-          Semantic
+          <T>Semantic</T>
         </span>
       </Match>
     </Switch>
@@ -356,14 +405,14 @@ function memoryReasonTags(
     ) {
       tags.push({
         icon: Target,
-        label: "Topic match",
+        label: msg("Topic match"),
         color: "text-blue-700 dark:text-blue-300",
         bgColor: "bg-blue-100/60 dark:bg-blue-900/30",
       })
     } else {
       tags.push({
         icon: Sparkles,
-        label: "Similar meaning",
+        label: msg("Similar meaning"),
         color: "text-blue-700 dark:text-blue-300",
         bgColor: "bg-blue-100/60 dark:bg-blue-900/30",
       })
@@ -374,14 +423,14 @@ function memoryReasonTags(
     if ((node.sessionContinuity ?? 0) > 0.5) {
       tags.push({
         icon: MessageSquare,
-        label: "Same conversation",
+        label: msg("Same conversation"),
         color: "text-amber-700 dark:text-amber-300",
         bgColor: "bg-amber-100/60 dark:bg-amber-900/30",
       })
     } else {
       tags.push({
         icon: Clock,
-        label: "Recent",
+        label: msg("Recent"),
         color: "text-amber-700 dark:text-amber-300",
         bgColor: "bg-amber-100/60 dark:bg-amber-900/30",
       })
@@ -395,14 +444,14 @@ function memoryReasonTags(
     ) {
       tags.push({
         icon: GitBranch,
-        label: "Topic cluster",
+        label: msg("Topic cluster"),
         color: "text-emerald-700 dark:text-emerald-300",
         bgColor: "bg-emerald-100/60 dark:bg-emerald-900/30",
       })
     } else {
       tags.push({
         icon: Link2,
-        label: "Connected topic",
+        label: msg("Connected topic"),
         color: "text-emerald-700 dark:text-emerald-300",
         bgColor: "bg-emerald-100/60 dark:bg-emerald-900/30",
       })
@@ -414,6 +463,7 @@ function memoryReasonTags(
 
 // Separate component for each memory node to maintain proper SolidJS reactivity
 const MemoryNode: Component<MemoryNodeProps> = (props) => {
+  const t = useT()
   const node = () => props.memoryMap().get(props.pairID)
   const hasChildren = () => (node()?.children.length ?? 0) > 0
   const isNodeExpanded = () => props.expandedNodes[props.pairID] === true
@@ -440,7 +490,9 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                 onClick={() => props.onToggleExpansion(props.pairID)}
                 class="text-muted-foreground hover:text-foreground mt-0.5"
                 aria-label={
-                  isNodeExpanded() ? "Collapse children" : "Expand children"
+                  isNodeExpanded()
+                    ? t(msg("Collapse children"))
+                    : t(msg("Expand children"))
                 }
                 aria-expanded={isNodeExpanded()}
               >
@@ -457,14 +509,16 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                 onClick={() => props.onViewMemory(props.pairID)}
                 disabled={isNodeLoading()}
                 class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 w-full text-left min-w-0"
-                aria-label="View memory details"
+                aria-label={t(msg("View memory details"))}
               >
                 <Eye size={14} class="shrink-0" />
                 <div class="flex-1 min-w-0 flex flex-col gap-0.5">
                   <div class="flex items-center gap-2">
                     <Switch>
                       <Match when={isNodeLoading()}>
-                        <span>Loading...</span>
+                        <span>
+                          <T>Loading...</T>
+                        </span>
                       </Match>
                       <Match when={nodeData().preview}>
                         <span class="truncate text-xs">
@@ -473,7 +527,9 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                       </Match>
                       <Match when={true}>
                         <span class="text-xs">
-                          View Memory {props.pairID.slice(-8)}
+                          <T>
+                            View Memory <Var>{props.pairID.slice(-8)}</Var>
+                          </T>
                         </span>
                       </Match>
                     </Switch>
@@ -518,7 +574,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                     {(tag) => (
                       <ReasonTag
                         icon={tag.icon}
-                        label={tag.label}
+                        label={t(tag.label)}
                         color={tag.color}
                         bgColor={tag.bgColor}
                       />
@@ -532,17 +588,17 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                   <ScoreBar
                     value={nodeData().cosineSim ?? 0}
                     color="bg-blue-500"
-                    label="relevance"
+                    label={t(msg("relevance"))}
                   />
                   <ScoreBar
                     value={nodeData().recencyScore ?? 0}
                     color="bg-amber-500"
-                    label="recent"
+                    label={t(msg("recent"))}
                   />
                   <ScoreBar
                     value={nodeData().frequencyScore ?? 0}
                     color="bg-emerald-500"
-                    label="connections"
+                    label={t(msg("connections"))}
                   />
                 </div>
               </Show>
@@ -556,13 +612,19 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                   <span class="min-w-0">
                     <Show
                       when={nodeData().lexicalSnippet}
-                      fallback={<>Keyword match #{nodeData().lexicalRank}</>}
+                      fallback={
+                        <T>
+                          Keyword match #<Var>{nodeData().lexicalRank}</Var>
+                        </T>
+                      }
                     >
                       {(snippet) => <MatchedSnippet snippet={snippet()} />}
                     </Show>
                     <Show when={(nodeData().lexicalTerms ?? 0) > 1}>
                       <span class="ml-1 opacity-70">
-                        ({nodeData().lexicalTerms} terms)
+                        <T>
+                          (<Var>{nodeData().lexicalTerms}</Var> terms)
+                        </T>
                       </span>
                     </Show>
                   </span>
@@ -578,7 +640,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                   <ScoreBar
                     value={nodeData().crossEncoderScore ?? 0}
                     color="bg-violet-500"
-                    label="rerank"
+                    label={t(msg("rerank"))}
                   />
                 </div>
               </Show>
@@ -611,15 +673,16 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
 }
 
 const intentMeta: Record<string, { label: string; icon: LucideIcon }> = {
-  semantic: { label: "By meaning", icon: Sparkles },
-  topic_match: { label: "By topic", icon: Target },
-  temporal: { label: "By recency", icon: Clock },
-  conversation: { label: "Same thread", icon: MessageSquare },
-  frequency: { label: "By frequency", icon: Repeat },
-  cluster: { label: "By topic cluster", icon: GitBranch },
+  semantic: { label: msg("By meaning"), icon: Sparkles },
+  topic_match: { label: msg("By topic"), icon: Target },
+  temporal: { label: msg("By recency"), icon: Clock },
+  conversation: { label: msg("Same thread"), icon: MessageSquare },
+  frequency: { label: msg("By frequency"), icon: Repeat },
+  cluster: { label: msg("By topic cluster"), icon: GitBranch },
 }
 
 export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
+  const t = useT()
   const { viewMemory, isLoading } = useMemoryViewer()
   const [isExpanded, setIsExpanded] = createSignal(false) // Default to collapsed
   const [expandedNodes, setExpandedNodes] = createStore<
@@ -720,7 +783,9 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
               />
               <div class="flex-1 flex items-center gap-2">
                 <span class="text-sm font-medium text-purple-700 dark:text-purple-300">
-                  Recalled Memories ({props.memories.length})
+                  <T>
+                    Recalled Memories (<Var>{props.memories.length}</Var>)
+                  </T>
                 </span>
                 <Show when={props.retrieval}>
                   {(r) => {
@@ -733,7 +798,7 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                             return <Icon size={10} />
                           }}
                         </Show>
-                        {meta()?.label ?? r().predictedIntent}
+                        {meta()?.label ? t(meta()!.label) : r().predictedIntent}
                       </span>
                     )
                   }}
@@ -741,10 +806,15 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                 <Show when={props.retrieval?.hybrid}>
                   <span
                     class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-cyan-200/70 dark:bg-cyan-800/40 text-cyan-700 dark:text-cyan-300 inline-flex items-center gap-1"
-                    title={`Two searches ran and were fused: semantic (meaning) and keyword (your exact words). ${props.retrieval?.lexicalHits ?? 0} of these came back from the keyword search.`}
+                    title={t(
+                      msg(
+                        "Two searches ran and were fused: semantic (meaning) and keyword (your exact words). {{count}} of these came back from the keyword search."
+                      ),
+                      { count: props.retrieval?.lexicalHits ?? 0 }
+                    )}
                   >
                     <Search size={10} />
-                    Hybrid
+                    <T>Hybrid</T>
                     <Show when={(props.retrieval?.lexicalHits ?? 0) > 0}>
                       <span class="font-mono">
                         {props.retrieval?.lexicalHits}
@@ -755,10 +825,14 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                 <Show when={props.retrieval?.reranked}>
                   <span
                     class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-violet-200/70 dark:bg-violet-800/40 text-violet-700 dark:text-violet-300 inline-flex items-center gap-1"
-                    title="A cross-encoder model re-read your message against each candidate and reordered them by relevance."
+                    title={t(
+                      msg(
+                        "A cross-encoder model re-read your message against each candidate and reordered them by relevance."
+                      )
+                    )}
                   >
                     <ArrowUpDown size={10} />
-                    Reranked
+                    <T>Reranked</T>
                   </span>
                 </Show>
               </div>
@@ -789,25 +863,25 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                       class="text-purple-500 dark:text-purple-400"
                     />
                     <span class="text-[11px] font-medium text-purple-700 dark:text-purple-300">
-                      How these were ranked
+                      <T>How these were ranked</T>
                     </span>
                   </div>
                   <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-mono text-muted-foreground">
                     <span>
                       <span class="text-blue-600 dark:text-blue-400">
-                        relevance
+                        <T>relevance</T>
                       </span>{" "}
                       {(gw().meaning * 100).toFixed(0)}%
                     </span>
                     <span>
                       <span class="text-amber-600 dark:text-amber-400">
-                        recency
+                        <T>recency</T>
                       </span>{" "}
                       {(gw().timing * 100).toFixed(0)}%
                     </span>
                     <span>
                       <span class="text-emerald-600 dark:text-emerald-400">
-                        connections
+                        <T>connections</T>
                       </span>{" "}
                       {(gw().context * 100).toFixed(0)}%
                     </span>
@@ -816,11 +890,15 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                     <div class="mt-1 flex items-center gap-1 text-[10px] text-cyan-600 dark:text-cyan-400">
                       <Search size={10} class="shrink-0" />
                       <span>
-                        Plus a keyword search over your exact words, fused with
-                        the ranking above
+                        <T>
+                          Plus a keyword search over your exact words, fused
+                          with the ranking above
+                        </T>
                         <Show when={(props.retrieval?.lexicalHits ?? 0) > 0}>
                           {" "}
-                          ({props.retrieval?.lexicalHits} matched)
+                          <T>
+                            (<Var>{props.retrieval?.lexicalHits}</Var> matched)
+                          </T>
                         </Show>
                       </span>
                     </div>
@@ -828,7 +906,9 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                   <Show when={props.retrieval?.reranked}>
                     <div class="mt-1 flex items-center gap-1 text-[10px] text-violet-600 dark:text-violet-400">
                       <Sparkles size={10} class="shrink-0" />
-                      <span>Then refined by a cross-encoder for relevance</span>
+                      <span>
+                        <T>Then refined by a cross-encoder for relevance</T>
+                      </span>
                     </div>
                   </Show>
                 </div>

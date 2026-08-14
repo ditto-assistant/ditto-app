@@ -11,6 +11,7 @@ import {
   setSettingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
@@ -29,12 +30,12 @@ const WalkthroughCapabilitySchema = z.object({
 
 /** Human labels for the `requires` gating codes the manifest emits. */
 const REQUIRES_LABELS: Record<string, string> = {
-  "github-connected": "GitHub connected",
-  "gmail-connected": "Gmail connected",
-  "calendar-connected": "Google Calendar connected",
-  "docs-connected": "Google Docs connected",
-  "sheets-connected": "Google Sheets connected",
-  "dev-mode": "Developer mode",
+  "github-connected": msg("GitHub connected"),
+  "gmail-connected": msg("Gmail connected"),
+  "calendar-connected": msg("Google Calendar connected"),
+  "docs-connected": msg("Google Docs connected"),
+  "sheets-connected": msg("Google Sheets connected"),
+  "dev-mode": msg("Developer mode"),
 }
 
 function requiresLabel(code: string): string {
@@ -73,6 +74,7 @@ function settingsTabFor(deepLink: string): SettingsSurfaceTab | null {
 export const WalkthroughCard: Component<{
   walkthrough: CapabilityWalkthrough
 }> = (props) => {
+  const t = useT()
   const compose = useComposeContext()
   const caps = () => props.walkthrough.capabilities
   const [selected, setSelected] = createSignal(0)
@@ -126,8 +128,10 @@ export const WalkthroughCard: Component<{
       when={caps().length > 0}
       fallback={
         <div class="rounded-md border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
-          I couldn't match that to a specific Ditto feature. Tell me what you're
-          trying to do and I'll point you to the right place.
+          <T>
+            I couldn't match that to a specific Ditto feature. Tell me what
+            you're trying to do and I'll point you to the right place.
+          </T>
         </div>
       }
     >
@@ -151,12 +155,14 @@ export const WalkthroughCard: Component<{
           </Show>
           <div class="min-w-0 flex-1 text-left">
             <div class="text-sm font-medium text-[var(--construction-purple-text)]">
-              {isConcept() ? "How Ditto works" : "Walkthrough"}
+              {isConcept() ? <T>How Ditto works</T> : <T>Walkthrough</T>}
             </div>
             <div class="truncate text-xs text-muted-foreground">
-              {isConcept()
-                ? "A look under the hood"
-                : "Step-by-step inside Ditto"}
+              {isConcept() ? (
+                <T>A look under the hood</T>
+              ) : (
+                <T>Step-by-step inside Ditto</T>
+              )}
             </div>
           </div>
         </div>
@@ -166,7 +172,7 @@ export const WalkthroughCard: Component<{
           <div
             class="flex flex-wrap gap-1.5 px-3 pb-1"
             role="tablist"
-            aria-label="Matching features"
+            aria-label={t(msg("Matching features"))}
             onKeyDown={onTabKeyDown}
           >
             <For each={caps()}>
@@ -216,9 +222,9 @@ export const WalkthroughCard: Component<{
           <Show when={(current()?.requires.length ?? 0) > 0}>
             <div class="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
               <Lock size={12} aria-hidden="true" />
-              Requires{" "}
+              <T>Requires</T>{" "}
               {current()
-                ?.requires.map((r) => requiresLabel(r))
+                ?.requires.map((r) => t(requiresLabel(r)))
                 .join(", ")}
             </div>
           </Show>
@@ -261,7 +267,9 @@ export const WalkthroughCard: Component<{
         <Show when={current() && settingsTabFor(current()!.deep_link)}>
           <div class="px-3 pb-3">
             <Button size="sm" onClick={openCurrent}>
-              Open {current()?.title}
+              <T>
+                Open <Var>{current()?.title}</Var>
+              </T>
               <ArrowRight size={14} class="ml-1.5" />
             </Button>
           </div>
@@ -278,15 +286,17 @@ export const WalkthroughCard: Component<{
               class="flex items-center gap-1.5 text-xs text-[var(--construction-purple-text)] hover:underline"
             >
               <ExternalLink size={12} aria-hidden="true" />
-              {current() && current()!.example_queries.length > 0
-                ? "Try it right here in chat"
-                : "Ask me to do it right here in chat"}
+              {current() && current()!.example_queries.length > 0 ? (
+                <T>Try it right here in chat</T>
+              ) : (
+                <T>Ask me to do it right here in chat</T>
+              )}
             </button>
           </div>
         </Show>
         <Show when={isConcept()}>
           <div class="px-3 pb-3 text-xs text-muted-foreground">
-            Ask a follow-up and I'll go deeper.
+            <T>Ask a follow-up and I'll go deeper.</T>
           </div>
         </Show>
       </div>

@@ -11,42 +11,55 @@ import { Voice } from "@/api/voices"
 import { requestVoicePreview } from "@/api/voicePreview"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
 import { useVoices } from "@/hooks/useVoices"
+import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 /** Friendly display names for Chirp 3 HD voices */
 const VOICE_META: Record<string, { label: string; description: string }> = {
-  Aoede: { label: "Aoede", description: "Warm and expressive" },
-  Charon: { label: "Charon", description: "Deep and calm" },
-  Fenrir: { label: "Fenrir", description: "Bold and clear" },
-  Kore: { label: "Kore", description: "Bright and natural" },
-  Leda: { label: "Leda", description: "Soft and smooth" },
-  Orus: { label: "Orus", description: "Rich and steady" },
-  Puck: { label: "Puck", description: "Friendly and upbeat" },
-  Zephyr: { label: "Zephyr", description: "Light and airy" },
-  Achernar: { label: "Achernar", description: "Crisp and articulate" },
-  Achird: { label: "Achird", description: "Gentle and warm" },
-  Algenib: { label: "Algenib", description: "Strong and resonant" },
-  Algieba: { label: "Algieba", description: "Mellow and soothing" },
-  Alnilam: { label: "Alnilam", description: "Clear and confident" },
-  Autonoe: { label: "Autonoe", description: "Elegant and poised" },
-  Callirrhoe: { label: "Callirrhoe", description: "Melodic and flowing" },
-  Despina: { label: "Despina", description: "Lively and cheerful" },
-  Enceladus: { label: "Enceladus", description: "Composed and refined" },
-  Erinome: { label: "Erinome", description: "Delicate and precise" },
-  Gacrux: { label: "Gacrux", description: "Grounded and steady" },
-  Iapetus: { label: "Iapetus", description: "Measured and thoughtful" },
-  Laomedeia: { label: "Laomedeia", description: "Graceful and clear" },
-  Pulcherrima: { label: "Pulcherrima", description: "Polished and radiant" },
-  Rasalgethi: { label: "Rasalgethi", description: "Warm and authoritative" },
-  Sadachbia: { label: "Sadachbia", description: "Friendly and reassuring" },
-  Sadaltager: { label: "Sadaltager", description: "Calm and inviting" },
-  Schedar: { label: "Schedar", description: "Vivid and engaging" },
-  Sulafat: { label: "Sulafat", description: "Smooth and relaxed" },
-  Umbriel: { label: "Umbriel", description: "Quiet and contemplative" },
-  Vindemiatrix: { label: "Vindemiatrix", description: "Bright and spirited" },
+  Aoede: { label: "Aoede", description: msg("Warm and expressive") },
+  Charon: { label: "Charon", description: msg("Deep and calm") },
+  Fenrir: { label: "Fenrir", description: msg("Bold and clear") },
+  Kore: { label: "Kore", description: msg("Bright and natural") },
+  Leda: { label: "Leda", description: msg("Soft and smooth") },
+  Orus: { label: "Orus", description: msg("Rich and steady") },
+  Puck: { label: "Puck", description: msg("Friendly and upbeat") },
+  Zephyr: { label: "Zephyr", description: msg("Light and airy") },
+  Achernar: { label: "Achernar", description: msg("Crisp and articulate") },
+  Achird: { label: "Achird", description: msg("Gentle and warm") },
+  Algenib: { label: "Algenib", description: msg("Strong and resonant") },
+  Algieba: { label: "Algieba", description: msg("Mellow and soothing") },
+  Alnilam: { label: "Alnilam", description: msg("Clear and confident") },
+  Autonoe: { label: "Autonoe", description: msg("Elegant and poised") },
+  Callirrhoe: { label: "Callirrhoe", description: msg("Melodic and flowing") },
+  Despina: { label: "Despina", description: msg("Lively and cheerful") },
+  Enceladus: { label: "Enceladus", description: msg("Composed and refined") },
+  Erinome: { label: "Erinome", description: msg("Delicate and precise") },
+  Gacrux: { label: "Gacrux", description: msg("Grounded and steady") },
+  Iapetus: { label: "Iapetus", description: msg("Measured and thoughtful") },
+  Laomedeia: { label: "Laomedeia", description: msg("Graceful and clear") },
+  Pulcherrima: {
+    label: "Pulcherrima",
+    description: msg("Polished and radiant"),
+  },
+  Rasalgethi: {
+    label: "Rasalgethi",
+    description: msg("Warm and authoritative"),
+  },
+  Sadachbia: {
+    label: "Sadachbia",
+    description: msg("Friendly and reassuring"),
+  },
+  Sadaltager: { label: "Sadaltager", description: msg("Calm and inviting") },
+  Schedar: { label: "Schedar", description: msg("Vivid and engaging") },
+  Sulafat: { label: "Sulafat", description: msg("Smooth and relaxed") },
+  Umbriel: { label: "Umbriel", description: msg("Quiet and contemplative") },
+  Vindemiatrix: {
+    label: "Vindemiatrix",
+    description: msg("Bright and spirited"),
+  },
   Zubenelgenubi: {
     label: "Zubenelgenubi",
-    description: "Balanced and versatile",
+    description: msg("Balanced and versatile"),
   },
 }
 
@@ -57,10 +70,15 @@ function shortName(voiceName: string): string {
 }
 
 function genderLabel(gender: string): string {
-  return gender === "MALE" ? "Male" : gender === "FEMALE" ? "Female" : gender
+  return gender === "MALE"
+    ? msg("Male")
+    : gender === "FEMALE"
+      ? msg("Female")
+      : gender
 }
 
 const VoiceSettingsContent: Component = () => {
+  const t = useT()
   const query = useVoices()
   const { voice: selectedVoice, setVoice } = useVoicePreference()
 
@@ -151,9 +169,11 @@ const VoiceSettingsContent: Component = () => {
   return (
     <div class="p-4 space-y-6">
       <div class="space-y-1">
-        <h3 class="text-sm font-medium text-foreground">Read Aloud Voice</h3>
+        <h3 class="text-sm font-medium text-foreground">
+          <T>Read Aloud Voice</T>
+        </h3>
         <p class="text-xs text-muted-foreground">
-          Pick a voice for Ditto to read messages aloud.
+          <T>Pick a voice for Ditto to read messages aloud.</T>
         </p>
       </div>
 
@@ -163,7 +183,7 @@ const VoiceSettingsContent: Component = () => {
           <div class="flex items-center justify-center py-8">
             <div class="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
             <span class="ml-2 text-sm text-muted-foreground">
-              Loading voices...
+              <T>Loading voices...</T>
             </span>
           </div>
         }
@@ -172,7 +192,7 @@ const VoiceSettingsContent: Component = () => {
           when={!query.isError}
           fallback={
             <p class="text-sm text-destructive">
-              Couldn't load voices. Try again later.
+              <T>Couldn't load voices. Try again later.</T>
             </p>
           }
         >
@@ -182,7 +202,11 @@ const VoiceSettingsContent: Component = () => {
                 <Show when={genderVoices.length > 0}>
                   <div class="space-y-2">
                     <h4 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                      {gender} voices
+                      {gender === "Male" ? (
+                        <T>Male voices</T>
+                      ) : (
+                        <T>Female voices</T>
+                      )}
                     </h4>
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                       <For each={genderVoices}>
@@ -229,8 +253,10 @@ const VoiceSettingsContent: Component = () => {
                                     {meta?.label ?? name}
                                   </div>
                                   <div class="text-[11px] text-muted-foreground truncate">
-                                    {meta?.description ??
-                                      genderLabel(v.ssmlGender)}
+                                    {t(
+                                      meta?.description ??
+                                        genderLabel(v.ssmlGender)
+                                    )}
                                   </div>
                                 </div>
                               </button>
@@ -244,15 +270,20 @@ const VoiceSettingsContent: Component = () => {
                                 onClick={(e) => {
                                   e.stopPropagation()
                                   const label = meta?.label ?? name
-                                  const desc =
+                                  const desc = t(
                                     meta?.description ??
-                                    genderLabel(v.ssmlGender)
+                                      genderLabel(v.ssmlGender)
+                                  )
                                   playPreview(v.name, label, desc)
                                 }}
                                 aria-label={
                                   isPreviewing()
-                                    ? `Stop ${meta?.label ?? name} preview`
-                                    : `Preview ${meta?.label ?? name} voice`
+                                    ? t(msg("Stop {{name}} preview"), {
+                                        name: meta?.label ?? name,
+                                      })
+                                    : t(msg("Preview {{name}} voice"), {
+                                        name: meta?.label ?? name,
+                                      })
                                 }
                                 disabled={isLoadingPreview()}
                               >

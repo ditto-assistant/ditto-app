@@ -2,6 +2,7 @@ import { createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import { FeedbackType, submitPairFeedback } from "@/api/pairFeedback"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import FeedbackCommentDialog from "./FeedbackCommentDialog"
 
@@ -29,6 +30,7 @@ function closeFeedbackCommentDialog() {
 }
 
 const FeedbackCommentModalHost = () => {
+  const t = useT()
   const { user } = useAuth()
 
   const handleSubmit = async (comment: string) => {
@@ -37,12 +39,12 @@ const FeedbackCommentModalHost = () => {
     const currentKgId = kgId()
 
     if (!currentPairId || !currentFeedbackType || currentKgId === null) {
-      toast.error("Failed to add comment")
+      toast.error(t(msg("Failed to add comment")))
       return
     }
 
     if (!user()?.uid) {
-      toast.error("Please sign in to submit feedback")
+      toast.error(t(msg("Please sign in to submit feedback")))
       return
     }
 
@@ -54,13 +56,13 @@ const FeedbackCommentModalHost = () => {
     })
 
     if (result.err || !result.ok) {
-      toast.error("Failed to add comment")
+      toast.error(t(msg("Failed to add comment")))
       return
     }
 
     track("feedback", { action: "update", context: "comment" })
     closeFeedbackCommentDialog()
-    toast.success("Comment added!")
+    toast.success(t(msg("Comment added!")))
   }
 
   return (
