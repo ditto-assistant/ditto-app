@@ -58,9 +58,9 @@ export function V2ThreadEmptyState() {
           <span class="v2-thread-zero-avatar" aria-hidden="true">
             <V2Glyph />
           </span>
-          <h2>What should Ditto work on?</h2>
+          <h2>Start with what you need</h2>
           <p>
-            Your conversation will appear here after you send the first message.
+            Ask Ditto to find something, make something, or take the next step.
           </p>
         </div>
       </div>

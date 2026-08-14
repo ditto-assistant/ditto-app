@@ -16,6 +16,8 @@ export interface RequestFilesOptions {
   workspaceId?: string | null
 }
 
+export type FilesMemoryView = "closed" | "list" | "graph"
+
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
 const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
@@ -24,6 +26,8 @@ const [filesReturnSurface, setFilesReturnSurface] =
 const [requestedFilesWorkspaceId, setRequestedFilesWorkspaceId] = createSignal<
   string | null | undefined
 >(undefined)
+const [filesMemoryView, setFilesMemoryView] =
+  createSignal<FilesMemoryView>("closed")
 const isHomeVisible = () => mainSurface() === "new-chat"
 
 const requestNewChat = () => setMainSurface("new-chat")
@@ -34,6 +38,7 @@ const requestFiles = (options: RequestFilesOptions = {}) => {
   const currentSurface = mainSurface()
   if (currentSurface !== "files") {
     setFilesReturnSurface(currentSurface)
+    setFilesMemoryView("closed")
   }
   setRequestedFilesWorkspaceId(
     "workspaceId" in options ? options.workspaceId : undefined
@@ -252,6 +257,7 @@ const showIngestingSubjects = () => {
 }
 
 export {
+  filesMemoryView,
   isHomeVisible,
   mainSurface,
   memoriesTab,
@@ -273,6 +279,7 @@ export {
   returnFromSettings,
   settingsReturnSurface,
   setActiveSubject,
+  setFilesMemoryView,
   setMemoriesTab,
   settingsSurfaceTab,
   setSettingsSurfaceTab,

@@ -17,6 +17,7 @@ export default function V2SettingsButton(props: V2SettingsButtonProps) {
       type="button"
       class="v2-settings-trigger"
       aria-label="Open Settings"
+      title="Settings"
       onClick={openSettings}
     >
       <V2Icon name="sliders" />

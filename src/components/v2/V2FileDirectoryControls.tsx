@@ -64,7 +64,10 @@ export function formatV2FileSize(sizeBytes: number): string {
   return `${value >= 10 || unitIndex === 0 ? Math.round(value) : value.toFixed(1)} ${units[unitIndex]}`
 }
 
-export function V2FileFilterMenu(props: { class?: string }) {
+export function V2FileFilterMenu(props: {
+  class?: string
+  showLabel?: boolean
+}) {
   const directory = useV2FilesDirectory()
   const isDesktop = useMediaQuery("(min-width: 960px)")
   const sourceLabel = () =>
@@ -88,12 +91,17 @@ export function V2FileFilterMenu(props: { class?: string }) {
   return (
     <Popover gutter={8} placement={isDesktop() ? "right-start" : "bottom-end"}>
       <PopoverTrigger
-        class={`v2-file-filter-trigger ${props.class ?? ""}`}
+        class={`v2-file-filter-trigger ${props.showLabel ? "is-labelled" : ""} ${props.class ?? ""}`}
         aria-label={`Filter and sort files. Source: ${sourceLabel()}. Sort: ${sortLabel()}`}
         aria-pressed={
           directory.sourceFilter() !== "all" || directory.sort() !== "date"
         }
       >
+        <Show when={props.showLabel}>
+          <span>
+            {sourceLabel()} · {sortLabel()}
+          </span>
+        </Show>
         <V2Icon name="sliders" />
       </PopoverTrigger>
       <PopoverPortal>

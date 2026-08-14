@@ -343,11 +343,12 @@ function SettingsSidebarNav(props: {
   // imported) so tests that mock the settingsNav module don't need to provide it.
   const sectionOrder: SettingsSection[] = [
     "Account",
-    "Personalization",
-    "Memory & Dittos",
-    "Workflows",
-    "Integrations & Developer",
-    "Advanced",
+    "Organizations",
+    "Billing",
+    "Tasks",
+    "Connections",
+    "Software Update",
+    "Danger Zone",
   ]
   const groupedSettingsNav = () => {
     const items = settingsNavItems()

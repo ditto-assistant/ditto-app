@@ -23,7 +23,13 @@ import type { ParsedView } from "@/lib/viewRoutes"
 
 export type PrimarySurfaceDestination = "chats" | "friends" | "files" | "search"
 export type V2FriendsView = "contacts" | "explore"
-export type V2SearchFilter = "all" | "chats" | "people" | "files"
+export type V2SearchFilter =
+  | "all"
+  | "chats"
+  | "people"
+  | "files"
+  | "memories"
+  | "settings"
 
 type OpenSearchOptions = {
   filter?: V2SearchFilter
@@ -31,6 +37,7 @@ type OpenSearchOptions = {
 }
 
 const [friendsView, setFriendsView] = createSignal<V2FriendsView>("contacts")
+const [friendsSearchQuery, setFriendsSearchQuery] = createSignal("")
 const [selectedFriendshipId, setSelectedFriendshipId] = createSignal<
   number | null
 >(null)
@@ -44,12 +51,14 @@ export interface SurfaceCoordinator {
   settingsTab: Accessor<SettingsSurfaceTab>
   memoriesTab: Accessor<MemoriesTab>
   friendsView: Accessor<V2FriendsView>
+  friendsSearchQuery: Accessor<string>
   selectedFriendshipId: Accessor<number | null>
   searchQuery: Accessor<string>
   searchFilter: Accessor<V2SearchFilter>
   searchFocusRequest: Accessor<number>
   setSearchQuery: (value: string) => void
   setSearchFilter: (filter: V2SearchFilter) => void
+  setFriendsSearchQuery: (value: string) => void
   openPrimary: (destination: PrimarySurfaceDestination) => void
   openNewChat: () => void
   openMainAgent: () => void
@@ -184,12 +193,14 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     settingsTab: settingsSurfaceTab,
     memoriesTab,
     friendsView,
+    friendsSearchQuery,
     selectedFriendshipId,
     searchQuery,
     searchFilter,
     searchFocusRequest,
     setSearchQuery,
     setSearchFilter,
+    setFriendsSearchQuery,
     openPrimary,
     openNewChat,
     openMainAgent,
