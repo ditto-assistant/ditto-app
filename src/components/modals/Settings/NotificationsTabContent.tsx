@@ -170,7 +170,7 @@ export default function NotificationsTabContent() {
           <SettingsRow
             icon={Info}
             title="Liquid in-app alerts"
-            description="Grow new alerts from the top cutout while Ditto is open."
+            description="Grow alerts below the physical Dynamic Island or Ditto's software island while the app is open."
           >
             <Switch
               checked={liquidActivityIslandAlertsEnabled()}

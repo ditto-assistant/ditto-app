@@ -9,6 +9,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2MobileNavigation from "./V2MobileNavigation"
 import V2ProfileMenu from "./V2ProfileMenu"
 import V2Shell from "./V2Shell"
+import {
+  setV2CardAttentionCount,
+  showV2Chat,
+  v2CardSurfaceView,
+} from "./v2CardSurfaceState"
+import {
+  enqueueActivityIslandNotification,
+  resetActivityIslandNotificationsForTests,
+} from "@/lib/activityIslandNotifications"
 
 const mocks = vi.hoisted(() => ({
   isDesktop: true,
@@ -22,6 +31,8 @@ const mocks = vi.hoisted(() => ({
   startLiveMode: vi.fn(),
   stopLiveMode: vi.fn(),
   liveActive: false,
+  genUIEnabled: true,
+  presentationMode: "software" as "software" | "physical" | "resolving",
 }))
 
 // V2Shell registers global shortcuts. @tanstack/solid-hotkeys pulls in
@@ -36,6 +47,14 @@ vi.mock("@/components/v2/V2ActivityIsland", () => ({
       @ditto
     </button>
   ),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => mocks.genUIEnabled,
+}))
+
+vi.mock("@/lib/activityIslandDevice", () => ({
+  activityIslandPresentationMode: () => mocks.presentationMode,
 }))
 
 vi.mock("@/components/v2/V2CreateSheet", () => ({
@@ -174,6 +193,11 @@ describe("V2Shell desktop sidebar", () => {
     mocks.isDesktop = true
     mocks.mainSurface = "new-chat"
     mocks.liveActive = false
+    mocks.genUIEnabled = true
+    mocks.presentationMode = "software"
+    setV2CardAttentionCount(0)
+    showV2Chat()
+    resetActivityIslandNotificationsForTests()
     vi.clearAllMocks()
   })
 
@@ -310,6 +334,43 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       screen.getAllByRole("button", { name: "Open Ditto activity" })
     ).toHaveLength(1)
+  })
+
+  it("moves GenUI attention into the header on physical-island phones", async () => {
+    mocks.isDesktop = false
+    mocks.mainSurface = "new-chat"
+    mocks.presentationMode = "physical"
+    setV2CardAttentionCount(3)
+
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+
+    const attention = screen.getByRole("button", {
+      name: "Show 3 cards needing attention",
+    })
+    expect(attention).toBeInTheDocument()
+    await fireEvent.click(attention)
+    expect(v2CardSurfaceView()).toBe("cards")
+    expect(attention).toHaveAccessibleName("Show chat")
+  })
+
+  it("temporarily clears the physical header badge for a liquid alert", () => {
+    mocks.isDesktop = false
+    mocks.mainSurface = "new-chat"
+    mocks.presentationMode = "physical"
+    setV2CardAttentionCount(2)
+    enqueueActivityIslandNotification({
+      id: "shell-notification",
+      kind: "file_shared",
+      eyebrow: "Files",
+      title: "Ada shared a file",
+      body: "Project notes",
+    })
+
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+
+    expect(
+      screen.queryByRole("button", { name: "Show 2 cards needing attention" })
+    ).toBeNull()
   })
 
   it("opens a utility drawer without duplicating the current chat surface", async () => {

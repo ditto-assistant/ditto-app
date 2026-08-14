@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   genUIEnabled: vi.fn(() => true),
   requestAgentTasks: vi.fn(),
   runtime: "web" as "web" | "native-ios",
+  presentationMode: "software" as "software" | "physical" | "resolving",
 }))
 
 vi.mock("@/hooks/useAgentJobs", () => ({
@@ -38,17 +39,19 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 
 vi.mock("@/lib/activityIslandDevice", () => ({
+  activityIslandPresentationMode: () => mocks.presentationMode,
   getActivityIslandDeviceContext: () => ({
     runtime: mocks.runtime,
     isNative: mocks.runtime === "native-ios",
     safeAreaAware: mocks.runtime === "native-ios",
-    hardwareReplica: false,
   }),
 }))
 
 describe("V2ActivityIsland", () => {
   beforeEach(() => {
     mocks.runtime = "web"
+    mocks.presentationMode = "software"
+    mocks.count.mockReturnValue(0)
     resetActivityIslandNotificationsForTests()
     showV2Chat()
     setV2CardAttentionCount(0)
@@ -61,7 +64,7 @@ describe("V2ActivityIsland", () => {
 
     const anchor = container.querySelector(".v2-island-anchor")
     expect(anchor).toHaveAttribute("data-device-context", "web")
-    expect(anchor).toHaveAttribute("data-hardware-replica", "false")
+    expect(anchor).toHaveAttribute("data-island-presentation", "software")
     expect(container.querySelector(".v2-island-camera")).toBeNull()
     expect(container.querySelector(".v2-island-sensor")).toBeNull()
     expect(screen.getByText("@ditto")).toBeInTheDocument()
@@ -83,6 +86,7 @@ describe("V2ActivityIsland", () => {
 
   it("reveals a native iOS notification and runs its contextual action", async () => {
     mocks.runtime = "native-ios"
+    mocks.presentationMode = "physical"
     const onAction = vi.fn()
     enqueueActivityIslandNotification({
       id: "notification-1",
@@ -97,13 +101,42 @@ describe("V2ActivityIsland", () => {
     const { container } = render(() => <V2ActivityIsland />)
 
     expect(container.querySelector(".v2-island-anchor")).toHaveClass(
-      "is-notifying"
+      "is-physical"
+    )
+    expect(container.querySelector(".v2-island-toggle")).toBeNull()
+    expect(container.querySelector(".v2-island-panel")).toBeNull()
+    expect(container.querySelector(".v2-island-notification")).toHaveAttribute(
+      "data-island-presentation",
+      "physical"
     )
     expect(screen.getByText("Project notes")).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "View file" }))
 
     expect(onAction).toHaveBeenCalledOnce()
     expect(screen.queryByText("Project notes")).not.toBeInTheDocument()
+  })
+
+  it("keeps software activity state while a notification grows below it", () => {
+    mocks.runtime = "native-ios"
+    mocks.presentationMode = "software"
+    mocks.count.mockReturnValue(1)
+    enqueueActivityIslandNotification({
+      id: "notification-2",
+      kind: "job_update",
+      eyebrow: "Tasks",
+      title: "A task changed",
+      body: "The notification is independent of the persistent pill.",
+    })
+
+    const { container } = render(() => <V2ActivityIsland />)
+
+    expect(screen.getByText("Working")).toBeInTheDocument()
+    expect(screen.getByText("A task changed")).toBeInTheDocument()
+    expect(container.querySelector(".v2-island-toggle")).toBeInTheDocument()
+    expect(container.querySelector(".v2-island-notification")).toHaveAttribute(
+      "data-island-presentation",
+      "software"
+    )
   })
 
   it("uses @ditto to toggle the card queue without replacing the shell", async () => {

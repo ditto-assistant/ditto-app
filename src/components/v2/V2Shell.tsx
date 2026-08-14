@@ -16,7 +16,11 @@ import {
 import { Portal } from "solid-js/web"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
-import { v2CardAttentionCount } from "@/components/v2/v2CardSurfaceState"
+import {
+  toggleV2CardSurface,
+  v2CardAttentionCount,
+  v2CardSurfaceView,
+} from "@/components/v2/v2CardSurfaceState"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ProfileMenu, {
@@ -30,6 +34,8 @@ import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationConte
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { FLAG_GEN_UI } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { mainSurface, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -37,6 +43,11 @@ import { createHotkey } from "@tanstack/solid-hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { track } from "@/lib/analytics"
+import {
+  activityIslandNotifications,
+  liquidActivityIslandAlertsEnabled,
+} from "@/lib/activityIslandNotifications"
+import { activityIslandPresentationMode } from "@/lib/activityIslandDevice"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { formatDollarBalance } from "@/lib/billingFormat"
@@ -252,9 +263,11 @@ function V2ActivityIslandBoundary() {
   return (
     <Suspense
       fallback={
-        <div class="v2-island-anchor" aria-hidden="true">
-          <div class="v2-island-toggle" />
-        </div>
+        <div
+          class="v2-island-anchor is-resolving"
+          data-island-presentation="resolving"
+          aria-hidden="true"
+        />
       }
     >
       <V2ActivityIsland />
@@ -265,6 +278,7 @@ function V2ActivityIslandBoundary() {
 function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
   const { activeThreadId, sessions } = useThreads()
   const liveMode = useLiveMode()
+  const genUIEnabled = useFeature(FLAG_GEN_UI)
   const surfaces = useSurfaceCoordinator()
   const threadTitle = createMemo(() => {
     const id = activeThreadId()
@@ -272,6 +286,14 @@ function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
     return sessions().find((session) => session.id === id)?.title || "Chat"
   })
   const isThread = () => mainSurface() === "chat"
+  const showPhysicalCardAttention = () =>
+    activityIslandPresentationMode() === "physical" &&
+    genUIEnabled() &&
+    v2CardAttentionCount() > 0 &&
+    !(
+      liquidActivityIslandAlertsEnabled() &&
+      activityIslandNotifications().length > 0
+    )
 
   const backToChats = (): void => {
     surfaces.openNewChat()
@@ -306,6 +328,23 @@ function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
         </button>
       </Show>
       <h1 class="v2-header-title">{threadTitle()}</h1>
+      <Show when={showPhysicalCardAttention()}>
+        <button
+          type="button"
+          class="v2-header-card-attention"
+          aria-label={
+            v2CardSurfaceView() === "cards"
+              ? "Show chat"
+              : `Show ${v2CardAttentionCount()} ${v2CardAttentionCount() === 1 ? "card" : "cards"} needing attention`
+          }
+          aria-controls="v2-attention-card-surface"
+          aria-expanded={v2CardSurfaceView() === "cards"}
+          onClick={toggleV2CardSurface}
+        >
+          <V2Icon name="bolt" />
+          <span aria-hidden="true">{v2CardAttentionCount()}</span>
+        </button>
+      </Show>
       <button
         type="button"
         class="v2-live-header-action"
