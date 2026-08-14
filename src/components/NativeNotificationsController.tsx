@@ -25,6 +25,7 @@ import {
   enqueueActivityIslandNotification,
   liquidActivityIslandAlertsEnabled,
 } from "@/lib/activityIslandNotifications"
+import { setActivityIslandDynamicIslandCapability } from "@/lib/activityIslandDevice"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import {
   type DittoLiveActivityCapabilities,
@@ -101,6 +102,7 @@ export async function requestNativeNotificationPermission(): Promise<NativeNotif
 export async function refreshDittoLiveActivityCapabilities(): Promise<DittoLiveActivityCapabilities> {
   const capabilities = await getDittoLiveActivityCapabilities()
   setDittoLiveActivityCapabilities(capabilities)
+  setActivityIslandDynamicIslandCapability(capabilities.dynamicIslandCapable)
   return capabilities
 }
 

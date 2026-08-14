@@ -1,4 +1,5 @@
 import Capacitor
+import Darwin
 import Foundation
 
 #if canImport(ActivityKit)
@@ -24,11 +25,14 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func getCapabilities(_ call: CAPPluginCall) {
+        let islandCapability = dynamicIslandCapability
         #if canImport(ActivityKit)
         if #available(iOS 16.1, *) {
             call.resolve([
                 "supported": true,
                 "enabled": ActivityAuthorizationInfo().areActivitiesEnabled,
+                "dynamicIslandCapable": islandCapability.capable,
+                "dynamicIslandDetection": islandCapability.source,
                 "pushToStartToken": pushToStartToken as Any,
                 "environment": pushEnvironment,
             ])
@@ -38,6 +42,8 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve([
             "supported": false,
             "enabled": false,
+            "dynamicIslandCapable": islandCapability.capable,
+            "dynamicIslandDetection": islandCapability.source,
             "environment": pushEnvironment,
         ])
     }
@@ -165,6 +171,67 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
         #else
         return "production"
         #endif
+    }
+
+    private var dynamicIslandCapability: (capable: Bool, source: String) {
+        let environment = ProcessInfo.processInfo.environment
+        if let simulatorModel = environment["SIMULATOR_MODEL_IDENTIFIER"],
+           !simulatorModel.isEmpty {
+            return (
+                Self.dynamicIslandModels.contains(simulatorModel),
+                "simulator-model"
+            )
+        }
+
+        var systemInfo = utsname()
+        guard uname(&systemInfo) == 0 else {
+            return (false, "unknown")
+        }
+        let machine = withUnsafePointer(to: &systemInfo.machine) {
+            $0.withMemoryRebound(to: CChar.self, capacity: 1) {
+                String(cString: $0)
+            }
+        }
+        guard machine.hasPrefix("iPhone") else {
+            return (false, "unknown")
+        }
+        if Self.dynamicIslandModels.contains(machine) {
+            return (true, "device-model")
+        }
+        if Self.knownNonDynamicIslandModels.contains(machine) ||
+            Self.isPreDynamicIslandIPhone(machine) {
+            return (false, "device-model")
+        }
+        return (false, "unknown")
+    }
+
+    // Apple does not expose a public Dynamic Island capability flag. Keep this
+    // small table explicit so a new iPhone fails closed to the software island
+    // until its hardware is verified. Simulator model identifiers use the same
+    // values, which makes both presentation paths testable in Xcode.
+    private static let dynamicIslandModels: Set<String> = [
+        "iPhone15,2", "iPhone15,3", "iPhone15,4", "iPhone15,5",
+        "iPhone16,1", "iPhone16,2",
+        "iPhone17,1", "iPhone17,2", "iPhone17,3", "iPhone17,4",
+        "iPhone18,1", "iPhone18,2", "iPhone18,3", "iPhone18,4",
+    ]
+
+    private static let knownNonDynamicIslandModels: Set<String> = [
+        "iPhone17,5", // iPhone 16e
+        "iPhone18,5", // iPhone 17e
+    ]
+
+    private static func isPreDynamicIslandIPhone(_ identifier: String) -> Bool {
+        guard
+            let generationText = identifier
+                .dropFirst("iPhone".count)
+                .split(separator: ",")
+                .first,
+            let generation = Int(generationText)
+        else {
+            return false
+        }
+        return generation <= 14
     }
 
     private func tokenString(_ data: Data) -> String {

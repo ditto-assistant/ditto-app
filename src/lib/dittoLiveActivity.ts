@@ -5,6 +5,8 @@ import { isNativeIOSPlatform } from "@/lib/platform"
 export interface DittoLiveActivityCapabilities {
   supported: boolean
   enabled: boolean
+  dynamicIslandCapable: boolean
+  dynamicIslandDetection: "device-model" | "simulator-model" | "unknown"
   pushToStartToken?: string
   environment: "development" | "production"
 }
@@ -44,13 +46,24 @@ export const UNAVAILABLE_LIVE_ACTIVITY_CAPABILITIES: DittoLiveActivityCapabiliti
   {
     supported: false,
     enabled: false,
+    dynamicIslandCapable: false,
+    dynamicIslandDetection: "unknown",
     environment: import.meta.env.DEV ? "development" : "production",
   }
 
 export async function getDittoLiveActivityCapabilities(): Promise<DittoLiveActivityCapabilities> {
   if (!isNativeIOSPlatform()) return UNAVAILABLE_LIVE_ACTIVITY_CAPABILITIES
   try {
-    return await NativeLiveActivity.getCapabilities()
+    const capabilities = await NativeLiveActivity.getCapabilities()
+    const detection = capabilities.dynamicIslandDetection
+    return {
+      ...capabilities,
+      dynamicIslandCapable: capabilities.dynamicIslandCapable === true,
+      dynamicIslandDetection:
+        detection === "device-model" || detection === "simulator-model"
+          ? detection
+          : "unknown",
+    }
   } catch (error) {
     console.warn(
       "[live-activity] Unable to read ActivityKit capabilities",
