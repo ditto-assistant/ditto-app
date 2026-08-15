@@ -16,11 +16,7 @@ const mocks = vi.hoisted(() => ({
   genUIEnabled: vi.fn(() => true),
   requestAgentTasks: vi.fn(),
   runtime: "web" as "web" | "native-ios",
-  presentationMode: "software" as
-    | "software"
-    | "physical"
-    | "notch"
-    | "resolving",
+  presentationMode: "software" as "software" | "physical" | "resolving",
 }))
 
 vi.mock("@/hooks/useAgentJobs", () => ({
@@ -141,22 +137,9 @@ describe("V2ActivityIsland", () => {
       "data-island-presentation",
       "software"
     )
-  })
-
-  it("keeps the software controls while marking a notched iPhone for attachment", () => {
-    mocks.runtime = "native-ios"
-    mocks.presentationMode = "notch"
-
-    const { container } = render(() => <V2ActivityIsland />)
-
-    expect(container.querySelector(".v2-island-anchor")).toHaveClass("is-notch")
-    expect(container.querySelector(".v2-island-anchor")).toHaveAttribute(
-      "data-island-presentation",
-      "notch"
+    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
+      "has-liquid-notification"
     )
-    expect(
-      screen.getByRole("button", { name: "Open Ditto activity" })
-    ).toBeInTheDocument()
   })
 
   it("uses @ditto to toggle the card queue without replacing the shell", async () => {

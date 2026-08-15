@@ -1,7 +1,6 @@
 import Capacitor
 import Darwin
 import Foundation
-import UIKit
 
 #if canImport(ActivityKit)
 import ActivityKit
@@ -26,38 +25,27 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func getCapabilities(_ call: CAPPluginCall) {
-        Task { @MainActor in
-            let islandCapability = self.dynamicIslandCapability
-            let safeAreaInsets = self.currentSafeAreaInsets
-            let cutoutCapability = self.displayCutoutCapability(
-                dynamicIslandCapability: islandCapability,
-                safeAreaInsets: safeAreaInsets
-            )
-            var result: [String: Any] = [
-                "supported": false,
-                "enabled": false,
+        let islandCapability = dynamicIslandCapability
+        #if canImport(ActivityKit)
+        if #available(iOS 16.1, *) {
+            call.resolve([
+                "supported": true,
+                "enabled": ActivityAuthorizationInfo().areActivitiesEnabled,
                 "dynamicIslandCapable": islandCapability.capable,
                 "dynamicIslandDetection": islandCapability.source,
-                "displayCutout": cutoutCapability.kind,
-                "displayCutoutDetection": cutoutCapability.source,
-                "safeAreaInsets": [
-                    "top": safeAreaInsets.top,
-                    "right": safeAreaInsets.right,
-                    "bottom": safeAreaInsets.bottom,
-                    "left": safeAreaInsets.left,
-                ],
-                "environment": self.pushEnvironment,
-            ]
-
-            #if canImport(ActivityKit)
-            if #available(iOS 16.1, *) {
-                result["supported"] = true
-                result["enabled"] = ActivityAuthorizationInfo().areActivitiesEnabled
-                result["pushToStartToken"] = self.pushToStartToken as Any
-            }
-            #endif
-            call.resolve(result)
+                "pushToStartToken": pushToStartToken as Any,
+                "environment": pushEnvironment,
+            ])
+            return
         }
+        #endif
+        call.resolve([
+            "supported": false,
+            "enabled": false,
+            "dynamicIslandCapable": islandCapability.capable,
+            "dynamicIslandDetection": islandCapability.source,
+            "environment": pushEnvironment,
+        ])
     }
 
     @objc func upsertJob(_ call: CAPPluginCall) {
@@ -210,49 +198,27 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
         if Self.dynamicIslandModels.contains(machine) {
             return (true, "device-model")
         }
-        if Self.isPreDynamicIslandIPhone(machine) {
+        if Self.knownNonDynamicIslandModels.contains(machine) ||
+            Self.isPreDynamicIslandIPhone(machine) {
             return (false, "device-model")
         }
         return (false, "unknown")
     }
 
-    @MainActor
-    private var currentSafeAreaInsets: UIEdgeInsets {
-        guard let view = bridge?.viewController?.view else { return .zero }
-        view.layoutIfNeeded()
-        return view.window?.safeAreaInsets ?? view.safeAreaInsets
-    }
-
-    @MainActor
-    private func displayCutoutCapability(
-        dynamicIslandCapability: (capable: Bool, source: String),
-        safeAreaInsets: UIEdgeInsets
-    ) -> (kind: String, source: String) {
-        if dynamicIslandCapability.capable {
-            return ("dynamic-island", dynamicIslandCapability.source)
-        }
-        guard UIDevice.current.userInterfaceIdiom == .phone else {
-            return ("none", "safe-area")
-        }
-
-        // An edge-to-edge iPhone reserves a bottom safe area for the home
-        // indicator. Combined with the Dynamic Island check above, this is a
-        // public, runtime signal for the notched presentation. UIKit does not
-        // expose the cutout's horizontal bounds.
-        if safeAreaInsets.bottom > 0 {
-            return ("notch", "safe-area")
-        }
-        return ("none", "safe-area")
-    }
-
     // Apple does not expose a public Dynamic Island capability flag. Keep this
-    // compatibility table limited to that distinction; notch detection and
-    // placement use the current view's public safe-area geometry at runtime.
+    // small table explicit so a new iPhone fails closed to the software island
+    // until its hardware is verified. Simulator model identifiers use the same
+    // values, which makes both presentation paths testable in Xcode.
     private static let dynamicIslandModels: Set<String> = [
         "iPhone15,2", "iPhone15,3", "iPhone15,4", "iPhone15,5",
         "iPhone16,1", "iPhone16,2",
         "iPhone17,1", "iPhone17,2", "iPhone17,3", "iPhone17,4",
         "iPhone18,1", "iPhone18,2", "iPhone18,3", "iPhone18,4",
+    ]
+
+    private static let knownNonDynamicIslandModels: Set<String> = [
+        "iPhone17,5", // iPhone 16e
+        "iPhone18,5", // iPhone 17e
     ]
 
     private static func isPreDynamicIslandIPhone(_ identifier: String) -> Bool {

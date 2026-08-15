@@ -4,19 +4,21 @@ import { describe, expect, it } from "vitest"
 
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
 
-describe("V2 notched iPhone activity island styles", () => {
-  it("starts at the physical top edge and spans the portrait safe area", () => {
+describe("V2 software activity island styles", () => {
+  it("keeps the capsule detached below the device safe area", () => {
     expect(styles).toMatch(
-      /\.v2-persistent-island\.is-notch-attached \{[\s\S]*?top: 0;[\s\S]*?width: clamp\(158px, 41vw, 184px\);[\s\S]*?height: calc\(env\(safe-area-inset-top, 0px\) \+ 42px\);/
+      /\.v2-persistent-island \{[\s\S]*?top: calc\(10px \+ env\(safe-area-inset-top, 0px\)\);[\s\S]*?width: 126px;[\s\S]*?height: 44px;/
     )
-    expect(styles).toMatch(
-      /\.v2-island-anchor\.is-notch \.v2-island-toggle \{[\s\S]*?height: 100%;[\s\S]*?border-radius: 0 0 23px 23px;[\s\S]*?padding-top: env\(safe-area-inset-top, 0px\);/
-    )
+    expect(styles).not.toContain("is-notch-attached")
+    expect(styles).not.toContain("is-notch")
   })
 
-  it("returns to a detached top-centred capsule in landscape", () => {
+  it("grows software notifications as one continuous ink surface", () => {
     expect(styles).toMatch(
-      /@media \(orientation: landscape\) \{[\s\S]*?\.v2-persistent-island\.is-notch-attached \{[\s\S]*?top: calc\(10px \+ env\(safe-area-inset-top, 0px\)\);/
+      /\.v2-island-anchor\.has-liquid-notification\.is-software \.v2-island-toggle \{[\s\S]*?border-bottom-color: transparent;[\s\S]*?border-radius: 22px 22px 12px 12px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-notification\[data-island-presentation="software"\] \{[\s\S]*?top: 36px;[\s\S]*?border-top-color: transparent;[\s\S]*?padding-top: 18px;/
     )
   })
 })

@@ -1,5 +1,4 @@
 import { createSignal } from "solid-js"
-import type { DittoDisplayCutout } from "@/lib/dittoLiveActivity"
 import type { DittoPlatform } from "@/lib/platform"
 import { getPlatformString } from "@/lib/platform"
 
@@ -18,51 +17,42 @@ export interface ActivityIslandDeviceContext {
 export type ActivityIslandPresentationMode =
   | "resolving"
   | "physical"
-  | "notch"
   | "software"
 
-const [displayCutout, setDisplayCutout] = createSignal<
-  DittoDisplayCutout | undefined
+const [dynamicIslandCapability, setDynamicIslandCapability] = createSignal<
+  boolean | undefined
 >(undefined)
 
 export function resolveActivityIslandPresentationMode(
   platform: DittoPlatform,
-  cutout: DittoDisplayCutout | undefined
+  capable: boolean | undefined
 ): ActivityIslandPresentationMode {
   if (platform !== "ios") return "software"
-  if (cutout === undefined) return "resolving"
-  if (cutout === "dynamic-island") return "physical"
-  if (cutout === "notch") return "notch"
-  return "software"
+  if (capable === undefined) return "resolving"
+  return capable ? "physical" : "software"
 }
 
 export function activityIslandPresentationMode(): ActivityIslandPresentationMode {
   return resolveActivityIslandPresentationMode(
     getPlatformString(),
-    displayCutout()
+    dynamicIslandCapability()
   )
 }
 
-export function setActivityIslandDisplayCutout(
-  cutout: DittoDisplayCutout
+export function setActivityIslandDynamicIslandCapability(
+  capable: boolean
 ): void {
   // Hardware cannot change during a process. Do not let a transient bridge
   // failure downgrade a capability that native code already confirmed.
-  const currentCutout = displayCutout()
-  if (
-    (currentCutout === "dynamic-island" || currentCutout === "notch") &&
-    cutout === "unknown"
-  ) {
-    return
-  }
-  setDisplayCutout(cutout)
+  if (dynamicIslandCapability() === true && !capable) return
+  setDynamicIslandCapability(capable)
 }
 
 /** Test-only reset for the native capability resolver. */
 export function resetActivityIslandPresentationForTests(
-  cutout?: DittoDisplayCutout
+  capable?: boolean
 ): void {
-  setDisplayCutout(cutout)
+  setDynamicIslandCapability(capable)
 }
 
 export function resolveActivityIslandDeviceContext(

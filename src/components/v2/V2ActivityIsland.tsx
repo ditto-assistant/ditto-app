@@ -45,8 +45,12 @@ export default function V2ActivityIsland() {
   const surfaces = useSurfaceCoordinator()
   const deviceContext = getActivityIslandDeviceContext()
   const presentationMode = activityIslandPresentationMode
-  const showsSoftwareIsland = () =>
-    presentationMode() === "software" || presentationMode() === "notch"
+  const showsSoftwareIsland = () => presentationMode() === "software"
+  const hasLiquidNotification = () =>
+    presentationMode() !== "resolving" &&
+    deviceContext.runtime === "native-ios" &&
+    liquidActivityIslandAlertsEnabled() &&
+    activityIslandNotifications().length > 0
   const hasCardAttention = () => genUIEnabled() && v2CardAttentionCount() > 0
   const cardsActive = () =>
     hasCardAttention() && v2CardSurfaceView() === "cards"
@@ -88,12 +92,7 @@ export default function V2ActivityIsland() {
   }
 
   createEffect(() => {
-    if (
-      showsSoftwareIsland() &&
-      deviceContext.runtime === "native-ios" &&
-      liquidActivityIslandAlertsEnabled() &&
-      activityIslandNotifications().length > 0
-    ) {
+    if (showsSoftwareIsland() && hasLiquidNotification()) {
       setExpanded(false)
     }
   })
@@ -122,9 +121,9 @@ export default function V2ActivityIsland() {
       classList={{
         "is-expanded": expanded(),
         "is-physical": presentationMode() === "physical",
-        "is-notch": presentationMode() === "notch",
         "is-software": presentationMode() === "software",
         "is-resolving": presentationMode() === "resolving",
+        "has-liquid-notification": hasLiquidNotification(),
       }}
       data-device-context={deviceContext.runtime}
       data-native-runtime={deviceContext.isNative ? "true" : "false"}

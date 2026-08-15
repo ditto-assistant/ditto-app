@@ -220,15 +220,6 @@
   transform: translateX(-50%);
 }
 
-/* UIKit exposes live edge insets, not the notch's horizontal rectangle. Start
-   the surface at the viewport edge so the hardware masks its upper portion;
-   the control can then never develop a gap below the physical cutout. */
-.v2-persistent-island.is-notch-attached {
-  top: 0;
-  width: clamp(158px, 41vw, 184px);
-  height: calc(env(safe-area-inset-top, 0px) + 42px);
-}
-
 .v2-shell-header {
   grid-row: 1;
   position: relative;
@@ -589,39 +580,6 @@
   pointer-events: none;
 }
 
-.v2-island-anchor.is-notch {
-  width: 100%;
-  height: 100%;
-  padding-top: 0;
-}
-
-.v2-island-anchor.is-notch .v2-island-toggle {
-  width: 100%;
-  height: 100%;
-  border-top: 0;
-  border-radius: 0 0 23px 23px;
-  padding-top: env(safe-area-inset-top, 0px);
-  box-shadow:
-    0 1px 0 rgb(255 255 255 / 0.035) inset,
-    0 7px 16px rgb(0 0 0 / 0.16);
-}
-
-.v2-island-anchor.is-notch .v2-island-live-dot {
-  top: calc(env(safe-area-inset-top, 0px) + 15px);
-}
-
-.v2-island-anchor.is-notch .v2-island-panel {
-  top: calc(env(safe-area-inset-top, 0px) + 48px);
-}
-
-.v2-island-anchor.is-notch .v2-island-notification {
-  top: calc(env(safe-area-inset-top, 0px) + 40px);
-}
-
-.v2-island-anchor.is-notch .v2-island-card-count {
-  top: calc(env(safe-area-inset-top, 0px) - 5px);
-}
-
 .v2-shell-header > .v2-island-anchor {
   grid-column: 2;
 }
@@ -749,6 +707,30 @@
   top: -2px;
 }
 
+/* On phones without Apple's physical island, the compact Ditto capsule is the
+   top of the notification surface. The overlapping borders and liquid neck
+   make the alert read as ink growing from that capsule, not a second card. */
+.v2-island-anchor.has-liquid-notification.is-software .v2-island-toggle {
+  z-index: 3;
+  border-bottom-color: transparent;
+  border-radius: 22px 22px 12px 12px;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset;
+}
+
+.v2-island-notification[data-island-presentation="software"] {
+  top: 36px;
+  border-top-color: transparent;
+  border-radius: 16px 16px 24px 24px;
+  padding-top: 18px;
+}
+
+.v2-island-notification[data-island-presentation="software"]
+  .v2-island-liquid-neck {
+  top: -20px;
+  width: 108px;
+  height: 34px;
+}
+
 .v2-island-liquid-neck {
   position: absolute;
   z-index: -1;
@@ -788,45 +770,6 @@
 }
 
 @media (orientation: landscape) {
-  .v2-persistent-island.is-notch-attached {
-    top: calc(10px + env(safe-area-inset-top, 0px));
-    width: 126px;
-    height: 44px;
-  }
-
-  .v2-island-anchor.is-notch {
-    width: 126px;
-    height: 44px;
-    padding-top: 3px;
-  }
-
-  .v2-island-anchor.is-notch .v2-island-toggle {
-    width: 126px;
-    height: 38px;
-    border-top: 1px solid rgb(255 255 255 / 0.04);
-    border-radius: 22px;
-    padding-top: 0;
-    box-shadow:
-      0 1px 0 rgb(255 255 255 / 0.04) inset,
-      0 5px 14px rgb(0 0 0 / 0.12);
-  }
-
-  .v2-island-anchor.is-notch .v2-island-live-dot {
-    top: 15px;
-  }
-
-  .v2-island-anchor.is-notch .v2-island-panel {
-    top: 48px;
-  }
-
-  .v2-island-anchor.is-notch .v2-island-notification {
-    top: 40px;
-  }
-
-  .v2-island-anchor.is-notch .v2-island-card-count {
-    top: -5px;
-  }
-
   .v2-island-notification[data-island-presentation="physical"] {
     top: 0;
   }

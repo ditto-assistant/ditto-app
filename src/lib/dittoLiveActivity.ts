@@ -2,27 +2,11 @@ import { type PluginListenerHandle, registerPlugin } from "@capacitor/core"
 import type { AgentJobStatus } from "@/api/agentJobs"
 import { isNativeIOSPlatform } from "@/lib/platform"
 
-export type DittoDisplayCutout = "dynamic-island" | "notch" | "none" | "unknown"
-
-export interface DittoSafeAreaInsets {
-  top: number
-  right: number
-  bottom: number
-  left: number
-}
-
 export interface DittoLiveActivityCapabilities {
   supported: boolean
   enabled: boolean
   dynamicIslandCapable: boolean
   dynamicIslandDetection: "device-model" | "simulator-model" | "unknown"
-  displayCutout: DittoDisplayCutout
-  displayCutoutDetection:
-    | "safe-area"
-    | "device-model"
-    | "simulator-model"
-    | "unknown"
-  safeAreaInsets?: DittoSafeAreaInsets
   pushToStartToken?: string
   environment: "development" | "production"
 }
@@ -64,44 +48,20 @@ export const UNAVAILABLE_LIVE_ACTIVITY_CAPABILITIES: DittoLiveActivityCapabiliti
     enabled: false,
     dynamicIslandCapable: false,
     dynamicIslandDetection: "unknown",
-    displayCutout: "unknown",
-    displayCutoutDetection: "unknown",
     environment: import.meta.env.DEV ? "development" : "production",
   }
-
-function normalizeDisplayCutout(
-  value: unknown,
-  dynamicIslandCapable: boolean
-): DittoDisplayCutout {
-  if (value === "dynamic-island" || value === "notch" || value === "none") {
-    return value
-  }
-  return dynamicIslandCapable ? "dynamic-island" : "unknown"
-}
 
 export async function getDittoLiveActivityCapabilities(): Promise<DittoLiveActivityCapabilities> {
   if (!isNativeIOSPlatform()) return UNAVAILABLE_LIVE_ACTIVITY_CAPABILITIES
   try {
     const capabilities = await NativeLiveActivity.getCapabilities()
     const detection = capabilities.dynamicIslandDetection
-    const cutoutDetection = capabilities.displayCutoutDetection
-    const dynamicIslandCapable = capabilities.dynamicIslandCapable === true
     return {
       ...capabilities,
-      dynamicIslandCapable,
+      dynamicIslandCapable: capabilities.dynamicIslandCapable === true,
       dynamicIslandDetection:
         detection === "device-model" || detection === "simulator-model"
           ? detection
-          : "unknown",
-      displayCutout: normalizeDisplayCutout(
-        capabilities.displayCutout,
-        dynamicIslandCapable
-      ),
-      displayCutoutDetection:
-        cutoutDetection === "safe-area" ||
-        cutoutDetection === "device-model" ||
-        cutoutDetection === "simulator-model"
-          ? cutoutDetection
           : "unknown",
     }
   } catch (error) {

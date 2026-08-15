@@ -32,11 +32,7 @@ const mocks = vi.hoisted(() => ({
   stopLiveMode: vi.fn(),
   liveActive: false,
   genUIEnabled: true,
-  presentationMode: "software" as
-    | "software"
-    | "physical"
-    | "notch"
-    | "resolving",
+  presentationMode: "software" as "software" | "physical" | "resolving",
 }))
 
 // V2Shell registers global shortcuts. @tanstack/solid-hotkeys pulls in
@@ -338,20 +334,6 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       screen.getAllByRole("button", { name: "Open Ditto activity" })
     ).toHaveLength(1)
-  })
-
-  it("marks the persistent island as notch-attached on a notched iPhone", () => {
-    mocks.isDesktop = false
-    mocks.mainSurface = "new-chat"
-    mocks.presentationMode = "notch"
-
-    const { container } = render(() => (
-      <V2Shell chatFeed={<div>Chat canvas</div>} />
-    ))
-
-    expect(container.querySelector(".v2-persistent-island")).toHaveClass(
-      "is-notch-attached"
-    )
   })
 
   it("moves GenUI attention into the header on physical-island phones", async () => {
