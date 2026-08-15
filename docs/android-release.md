@@ -23,11 +23,14 @@ manager** on the Play Console listing for `ai.omniaura.ditto`. The live handover
 checklist — key transfer, Play access, and CI secrets — is tracked in
 [#2229](https://github.com/ditto-assistant/ditto-app/issues/2229).
 
-> **Check Play App Signing first.** In Play Console → Test and release → Setup →
-> App signing, confirm Play App Signing is enabled. If it is, the `.jks` is only
-> the _upload_ key and Google can reset it if it is ever lost. If it is not, that
-> file is the _app signing_ key: lose it and the listing can never be updated
-> again. Back it up accordingly.
+> **Play App Signing is enabled** for `ai.omniaura.ditto` (confirmed 2026-08-15).
+> That means the `.jks` above is only the _upload_ key — Google holds the actual
+> app signing key, and an upload key can be reset through Play Console support if
+> it is ever lost. Treat it as a normal secret, not as an irreplaceable one.
+>
+> This is worth re-checking if the Play account is ever migrated. Without Play
+> App Signing, that same file would be the _app signing_ key, and losing every
+> copy would permanently end the ability to update the listing.
 
 ## Local setup
 
