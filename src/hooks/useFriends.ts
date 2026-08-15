@@ -7,6 +7,7 @@ import {
   sendFriendRequest,
   type SendFriendRequestInput,
   updateFriendship,
+  type UserSearchResults,
   UserSearchResultsSchema,
 } from "@/api/friends"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
@@ -46,7 +47,7 @@ export function useUserSearch(term: Accessor<string>) {
     url: () => `/api/v4/users/search?q=${encodeURIComponent(term().trim())}`,
     schema: UserSearchResultsSchema,
     enabled: () => term().trim().length >= 2,
-    fallback: [],
+    fallback: [] as UserSearchResults,
     staleTime: 30 * 1000,
   })
 }

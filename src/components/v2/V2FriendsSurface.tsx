@@ -151,6 +151,17 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
     }
     return [...groups.entries()]
   })
+  const friendUserIds = createMemo(() =>
+    friends()
+      .map((friendship) => friendshipCounterpart(friendship)?.uid)
+      .filter((uid): uid is string => !!uid)
+  )
+  const sentRequestUserIds = createMemo(() =>
+    requests()
+      .filter((friendship) => friendship.direction === "outgoing")
+      .map((friendship) => friendshipCounterpart(friendship)?.uid)
+      .filter((uid): uid is string => !!uid)
+  )
   const myName = createMemo(() =>
     v2DisplayName(
       {
@@ -268,17 +279,29 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
             />
           }
         >
-          <FriendDiscovery />
+          <FriendDiscovery
+            currentUserId={user()?.uid ?? ""}
+            friendUserIds={friendUserIds()}
+            sentRequestUserIds={sentRequestUserIds()}
+          />
         </Show>
       </div>
     </section>
   )
 }
 
-function FriendDiscovery() {
+type FriendDiscoveryAction = "add" | "sending" | "sent" | "friends"
+
+function FriendDiscovery(props: {
+  currentUserId: string
+  friendUserIds: string[]
+  sentRequestUserIds: string[]
+}) {
   const headingId = createUniqueId()
   const descriptionId = createUniqueId()
   const [searchTerm, setSearchTerm] = createSignal("")
+  const [sendingUserId, setSendingUserId] = createSignal<string | null>(null)
+  const [sentUserIds, setSentUserIds] = createSignal<string[]>([])
   let searchInputRef: HTMLInputElement | undefined
   const normalizedTerm = () => searchTerm().trim()
   const search = useUserSearch(normalizedTerm)
@@ -287,12 +310,44 @@ function FriendDiscovery() {
     if (normalizedTerm().length < 2 || search.isPending || search.isLoading) {
       return []
     }
-    return search.data ?? []
+    return (search.data ?? []).filter(
+      (person) => person.uid !== props.currentUserId
+    )
   })
 
-  const requestFriendship = (user: FriendUser): void => {
-    if (!user.username || sendRequest.isPending) return
-    sendRequest.mutate({ username: user.username })
+  const actionFor = (person: FriendUser): FriendDiscoveryAction => {
+    if (props.friendUserIds.includes(person.uid)) return "friends"
+    if (
+      props.sentRequestUserIds.includes(person.uid) ||
+      sentUserIds().includes(person.uid)
+    ) {
+      return "sent"
+    }
+    if (sendingUserId() === person.uid) return "sending"
+    return "add"
+  }
+
+  const requestFriendship = async (person: FriendUser): Promise<void> => {
+    if (
+      !person.username ||
+      person.uid === props.currentUserId ||
+      actionFor(person) !== "add" ||
+      sendRequest.isPending
+    ) {
+      return
+    }
+
+    setSendingUserId(person.uid)
+    try {
+      await sendRequest.mutateAsync({ username: person.username })
+      setSentUserIds((current) =>
+        current.includes(person.uid) ? current : [...current, person.uid]
+      )
+    } catch {
+      // The mutation hook owns user-facing error reporting.
+    } finally {
+      setSendingUserId((current) => (current === person.uid ? null : current))
+    }
   }
 
   onMount(() => queueMicrotask(() => searchInputRef?.focus()))
@@ -349,13 +404,42 @@ function FriendDiscovery() {
                 {(person) => {
                   const name = () =>
                     friendDisplayName(person) || person.username || "Ditto user"
+                  const action = () => actionFor(person)
+                  const actionLabel = () => {
+                    switch (action()) {
+                      case "sending":
+                        return "Sending…"
+                      case "sent":
+                        return "Sent"
+                      case "friends":
+                        return "Friends"
+                      default:
+                        return "Add"
+                    }
+                  }
+                  const actionAriaLabel = () => {
+                    switch (action()) {
+                      case "sending":
+                        return `Sending friend request to ${name()}`
+                      case "sent":
+                        return `Friend request sent to ${name()}`
+                      case "friends":
+                        return `${name()} is already your friend`
+                      default:
+                        return `Send friend request to ${name()}`
+                    }
+                  }
                   return (
                     <li>
                       <button
                         type="button"
                         class="v2-person-row"
-                        aria-label={`Send friend request to ${name()}`}
-                        disabled={sendRequest.isPending || !person.username}
+                        aria-label={actionAriaLabel()}
+                        disabled={
+                          action() !== "add" ||
+                          sendRequest.isPending ||
+                          !person.username
+                        }
                         onClick={() => requestFriendship(person)}
                       >
                         <span class="v2-person-avatar" aria-hidden="true">
@@ -370,7 +454,7 @@ function FriendDiscovery() {
                           </small>
                         </span>
                         <span class="v2-friend-add-action" aria-hidden="true">
-                          Add
+                          {actionLabel()}
                         </span>
                       </button>
                     </li>

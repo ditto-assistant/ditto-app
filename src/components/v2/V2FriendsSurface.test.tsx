@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import V2FriendsSurface, { V2FriendsSidebarDirectory } from "./V2FriendsSurface"
 
@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   acceptMutate: vi.fn(),
   removeMutate: vi.fn(),
   removeMutateAsync: vi.fn(),
-  sendRequestMutate: vi.fn(),
+  sendRequestMutateAsync: vi.fn(),
   userSearchResults: [] as unknown[],
 }))
 
@@ -45,7 +45,11 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ displayName: "Alan Gothard", email: "alan@example.com" }),
+    user: () => ({
+      uid: "me",
+      displayName: "Alan Gothard",
+      email: "alan@example.com",
+    }),
   }),
 }))
 
@@ -90,7 +94,7 @@ vi.mock("@/hooks/useFriends", () => ({
   }),
   useSendFriendRequest: () => ({
     isPending: false,
-    mutate: mocks.sendRequestMutate,
+    mutateAsync: mocks.sendRequestMutateAsync,
   }),
   useUserSearch: () => ({
     data: mocks.userSearchResults,
@@ -107,6 +111,7 @@ describe("V2FriendsSurface", () => {
     mocks.friendsView = "contacts"
     mocks.friendRequests = []
     mocks.userSearchResults = []
+    mocks.sendRequestMutateAsync.mockResolvedValue(undefined)
     vi.clearAllMocks()
   })
 
@@ -153,9 +158,15 @@ describe("V2FriendsSurface", () => {
     expect(mocks.openSearch).not.toHaveBeenCalled()
   })
 
-  it("searches Ditto users and sends requests from friend discovery", async () => {
+  it("does not offer to add the signed-in user", async () => {
     mocks.friendsView = "explore"
     mocks.userSearchResults = [
+      {
+        uid: "me",
+        username: "alan",
+        firstName: "Alan",
+        lastName: "Gothard",
+      },
       {
         uid: "river",
         username: "rivertan",
@@ -172,15 +183,97 @@ describe("V2FriendsSurface", () => {
     const search = screen.getByRole("searchbox", { name: "Search friends" })
     await fireEvent.input(search, { target: { value: "river" } })
 
+    expect(
+      screen.queryByRole("button", {
+        name: "Send friend request to Alan Gothard",
+      })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: "Send friend request to River Tan",
+      })
+    ).toBeInTheDocument()
+  })
+
+  it("changes Add to Sent after a friend request succeeds", async () => {
+    mocks.friendsView = "explore"
+    mocks.userSearchResults = [
+      {
+        uid: "river",
+        username: "rivertan",
+        firstName: "River",
+        lastName: "Tan",
+      },
+    ]
+
+    render(() => <V2FriendsSidebarDirectory />)
+
+    const search = screen.getByRole("searchbox", { name: "Search friends" })
+    await fireEvent.input(search, { target: { value: "river" } })
+
     await fireEvent.click(
       screen.getByRole("button", {
         name: "Send friend request to River Tan",
       })
     )
 
-    expect(mocks.sendRequestMutate).toHaveBeenCalledWith({
+    expect(mocks.sendRequestMutateAsync).toHaveBeenCalledWith({
       username: "rivertan",
     })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", {
+          name: "Friend request sent to River Tan",
+        })
+      ).toHaveTextContent("Sent")
+    )
+    expect(
+      screen.getByRole("button", {
+        name: "Friend request sent to River Tan",
+      })
+    ).toBeDisabled()
+  })
+
+  it("shows existing outgoing friend requests as Sent", async () => {
+    mocks.friendsView = "explore"
+    mocks.friendRequests = [
+      {
+        id: 12,
+        status: "pending",
+        direction: "outgoing",
+        requester: {
+          uid: "me",
+          username: "alan",
+          firstName: "Alan",
+          lastName: "Gothard",
+        },
+        friend: {
+          uid: "river",
+          username: "rivertan",
+          firstName: "River",
+          lastName: "Tan",
+        },
+      },
+    ]
+    mocks.userSearchResults = [
+      {
+        uid: "river",
+        username: "rivertan",
+        firstName: "River",
+        lastName: "Tan",
+      },
+    ]
+
+    render(() => <V2FriendsSidebarDirectory />)
+
+    const search = screen.getByRole("searchbox", { name: "Search friends" })
+    await fireEvent.input(search, { target: { value: "river" } })
+
+    expect(
+      screen.getByRole("button", {
+        name: "Friend request sent to River Tan",
+      })
+    ).toHaveTextContent("Sent")
   })
 
   it("opens a real friend detail surface instead of dead action buttons", () => {
