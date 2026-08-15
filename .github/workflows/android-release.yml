@@ -1,0 +1,269 @@
+name: Android Release
+
+# Builds a signed Android App Bundle for each new semantic-release version and
+# promotes it to the Play internal testing track. Merges that cut no new tag
+# skip the build entirely (DITTO-843 CI cost pause); workflow_dispatch builds
+# any ref on demand, with publishing opt-in.
+#
+# Why workflow_run and not `on: push: tags` — the release job pushes tags with
+# the default GITHUB_TOKEN, and GitHub suppresses workflow triggers for
+# GITHUB_TOKEN-created events. A tag trigger would simply never fire. Chaining
+# off the merge workflow is the same pattern release-notes uses, and it runs
+# after the release job has pushed the tag. The version comes from that tag,
+# not package.json, which only catches up when the release-notes PR merges.
+#
+# Required secrets (human setup — see docs/android-release.md, tracked in #2229):
+#   - ANDROID_KEYSTORE_BASE64 — the Play upload keystore, base64-encoded:
+#       base64 -i upload-keystore.jks | pbcopy
+#   - DITTO_ANDROID_STORE_PASSWORD / DITTO_ANDROID_KEY_ALIAS /
+#     DITTO_ANDROID_KEY_PASSWORD — the matching values from the local
+#     android/keystore.properties. The names map 1:1 onto the env vars
+#     android/app/build.gradle already reads, so no gradle changes are needed.
+#   - GOOGLE_PLAY_SERVICE_ACCOUNT_JSON — a Google Play service account with the
+#     "Release to testing tracks" permission. Only needed for the publish step;
+#     without it, builds still run and the AAB is still uploaded as an artifact.
+#
+# Until those secrets exist this workflow fails fast with an explicit message
+# rather than silently producing an unsigned bundle that Play would reject.
+
+on:
+  workflow_run:
+    workflows: ["Deploy to Firebase Hosting on merge"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload the build to the Play internal testing track"
+        type: boolean
+        default: false
+      ref:
+        description: "Git ref to build (defaults to main)"
+        default: main
+        required: false
+
+permissions:
+  contents: read
+
+# One Android build at a time. Never cancel in progress: a cancelled run that
+# already uploaded to Play would leave the marker tag unpushed and cause a
+# duplicate-versionCode failure on the next run.
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' ||
+          (github.event.workflow_run.conclusion == 'success' &&
+           github.event.workflow_run.head_branch == 'main') }}
+    # The generic self-hosted pool has no Android SDK, so the linux label plus
+    # the explicit JDK/SDK setup steps below provision it once and reuse it.
+    # Switching this to `ubuntu-latest` also works — GitHub-hosted images ship
+    # the SDK — and the setup steps stay valid either way.
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 45
+    permissions:
+      contents: write # only to push the android/v<version> marker tag
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          clean: true
+          # workflow_run checks out the workflow file's default-branch SHA, not
+          # necessarily the release commit semantic-release just pushed. Read
+          # current main and its full tag history so the gate below is accurate.
+          ref: ${{ github.event.inputs.ref || 'main' }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      # Decides build/publish before spending time on the build, so a
+      # misconfigured release fails in seconds rather than after a full compile.
+      - name: Resolve version and publish gate
+        id: gate
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            # Manual builds take the newest release tag reachable from the ref.
+            tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null || true)"
+          else
+            tag="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+          fi
+          version="${tag#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            version="$(jq -r '.version' package.json)"
+            echo "No release tag found; using package.json version $version"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "publish=${{ inputs.publish }}" >> "$GITHUB_OUTPUT"
+            echo "Manual run of ${{ inputs.ref || 'main' }} as $version; publish=${{ inputs.publish }}"
+            exit 0
+          fi
+
+          # Publish only when this merge produced a release semantic-release
+          # tagged, and only once per version. The android/v<version> marker tag
+          # makes that idempotent and race-free: a second merge landing before
+          # this workflow runs cannot cause a double upload, and a re-run after a
+          # successful upload cannot hit a duplicate-versionCode rejection.
+          if ! git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "No release tag yet; nothing to ship."
+          elif git rev-parse -q --verify "refs/tags/android/v$version" >/dev/null; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "v$version already shipped to Play; nothing to do."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "v$version is a new release; will publish to the internal track."
+          fi
+
+      # Ship exactly the released commit, even if main has moved on since.
+      - name: Check out the release
+        if: steps.gate.outputs.build == 'true' && github.event_name != 'workflow_dispatch'
+        run: git checkout --quiet "v${{ steps.gate.outputs.version }}"
+
+      - name: Verify signing secrets are configured
+        if: steps.gate.outputs.build == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.DITTO_ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DITTO_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DITTO_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -n "$KEYSTORE_BASE64" ] || missing+=("ANDROID_KEYSTORE_BASE64")
+          [ -n "$STORE_PASSWORD" ] || missing+=("DITTO_ANDROID_STORE_PASSWORD")
+          [ -n "$KEY_ALIAS" ] || missing+=("DITTO_ANDROID_KEY_ALIAS")
+          [ -n "$KEY_PASSWORD" ] || missing+=("DITTO_ANDROID_KEY_PASSWORD")
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing Android signing secrets: ${missing[*]}. See docs/android-release.md."
+            exit 1
+          fi
+
+      - name: Setup Bun
+        if: steps.gate.outputs.build == 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      # AGP 8.x targets JDK 17; the Android SDK setup below installs the
+      # command-line tools and accepts licenses on runners that lack them.
+      - name: Setup JDK
+        if: steps.gate.outputs.build == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        if: steps.gate.outputs.build == 'true'
+        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
+
+      - name: Install dependencies
+        if: steps.gate.outputs.build == 'true'
+        run: |
+          mkdir -p .tmp .bun-cache
+          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "$PWD/.bun-cache"
+
+      # Builds the web bundle in capacitor mode (.env.capacitor supplies the
+      # native Firebase key, restricted by bundle ID rather than HTTP referrer)
+      # and copies it into the android project. No Firebase secrets needed.
+      - name: Build web assets and sync Android
+        if: steps.gate.outputs.build == 'true'
+        run: bun run cap:build:android
+
+      - name: Decode signing keystore
+        if: steps.gate.outputs.build == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          # Written outside the workspace so `git status`, artifact globs, and a
+          # failed cleanup can never pick it up.
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/upload-keystore.jks"
+          test -s "${RUNNER_TEMP}/upload-keystore.jks"
+
+      # android/app/build.gradle derives both values from DITTO_APP_VERSION;
+      # reading them back here keeps the formula in exactly one place.
+      - name: Resolve Android version
+        if: steps.gate.outputs.build == 'true'
+        id: android-version
+        working-directory: android
+        env:
+          DITTO_APP_VERSION: ${{ steps.gate.outputs.version }}
+          DITTO_ANDROID_STORE_FILE: ${{ runner.temp }}/upload-keystore.jks
+          DITTO_ANDROID_STORE_PASSWORD: ${{ secrets.DITTO_ANDROID_STORE_PASSWORD }}
+          DITTO_ANDROID_KEY_ALIAS: ${{ secrets.DITTO_ANDROID_KEY_ALIAS }}
+          DITTO_ANDROID_KEY_PASSWORD: ${{ secrets.DITTO_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ./gradlew -q --console=plain :app:printVersion | grep -E '^version(Name|Code)=' >> "$GITHUB_OUTPUT"
+          echo "Building versionName=${{ steps.gate.outputs.version }}"
+
+      - name: Build signed release bundle
+        if: steps.gate.outputs.build == 'true'
+        working-directory: android
+        env:
+          DITTO_APP_VERSION: ${{ steps.gate.outputs.version }}
+          DITTO_ANDROID_STORE_FILE: ${{ runner.temp }}/upload-keystore.jks
+          DITTO_ANDROID_STORE_PASSWORD: ${{ secrets.DITTO_ANDROID_STORE_PASSWORD }}
+          DITTO_ANDROID_KEY_ALIAS: ${{ secrets.DITTO_ANDROID_KEY_ALIAS }}
+          DITTO_ANDROID_KEY_PASSWORD: ${{ secrets.DITTO_ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --console=plain :app:bundleRelease
+
+      - name: Upload AAB artifact
+        if: steps.gate.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ditto-${{ steps.gate.outputs.version }}-${{ steps.android-version.outputs.versionCode }}.aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Check Play publishing credentials
+        id: play-check
+        if: steps.gate.outputs.publish == 'true'
+        env:
+          PLAY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$PLAY_JSON" ]; then
+            echo "has_creds=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_creds=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not set; skipping the Play upload. Download the AAB artifact and upload it manually."
+          fi
+
+      - name: Upload to Play internal testing track
+        if: steps.gate.outputs.publish == 'true' && steps.play-check.outputs.has_creds == 'true'
+        # Pinned to a SHA: this third-party action receives the Play service
+        # account key, so a moved tag must not be able to change what runs.
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ai.omniaura.ditto
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          track: internal
+          status: completed
+          releaseName: ${{ steps.gate.outputs.version }} (${{ steps.android-version.outputs.versionCode }})
+
+      # Records that this version reached Play, so re-runs and later merges
+      # build artifacts instead of retrying an upload Play would reject.
+      - name: Mark version as shipped
+        if: steps.gate.outputs.publish == 'true' && steps.play-check.outputs.has_creds == 'true'
+        env:
+          VERSION: ${{ steps.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "ditto-bot"
+          git config user.email "bot@heyditto.ai"
+          git tag "android/v$VERSION"
+          git push origin "android/v$VERSION"
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/upload-keystore.jks"

@@ -74,6 +74,7 @@
     "prepare": "husky",
     "cap:check": "bun scripts/check-capacitor-install.ts",
     "cap:sync": "bun run cap:check && cap sync ios && cap sync android",
+    "cap:sync:android": "bun run cap:check && cap sync android",
     "cap:open:ios": "bun run cap:check && cap open ios",
     "cap:open:ios:fresh": "bun run cap:check && vite build --mode capacitor && cap sync ios && cap open ios",
     "cap:open:android": "bun run cap:check && cap open android",
@@ -82,7 +83,8 @@
     "cap:run:ios:fresh": "bun run cap:check && vite build --mode capacitor && cap sync ios && cap run ios",
     "cap:run:android:fresh": "bun run cap:check && vite build --mode capacitor && cap sync android && cap run android",
     "cap:build": "bun run cap:check && vite build --mode capacitor && cap sync ios && cap sync android",
-    "test:auth-emulator": "./scripts/tests/run-auth-emulator-tests.sh"
+    "test:auth-emulator": "./scripts/tests/run-auth-emulator-tests.sh",
+    "cap:build:android": "bun run cap:check && vite build --mode capacitor && cap sync android"
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^8.2.0",
