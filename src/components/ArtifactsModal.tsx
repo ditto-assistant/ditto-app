@@ -43,6 +43,7 @@ import {
   SplitSquareHorizontal,
   Trash2,
   Undo2,
+  UploadCloud,
   Volume2,
   Wand2,
   X,
@@ -112,9 +113,6 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
 import DocxArtifactViewer from "@/components/DocxArtifactViewer"
-import DocxImportButton, {
-  type DocxImportPayload,
-} from "@/components/DocxImportButton"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -305,6 +303,12 @@ import {
   writeArtifactWorkspaceStates,
 } from "@/lib/artifactWorkspaceState"
 import { parseDittoLink } from "@/lib/ditto-links"
+import {
+  artifactFileType,
+  collectDroppedArtifactFiles,
+  fileToBase64,
+} from "@/lib/artifactDrop"
+import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
 import {
   decodeEscapedSafeMarkdownHtml,
   renderDittoLinkButton,
@@ -826,7 +830,10 @@ export const shouldShowArtifactInDocsTab = (artifact: AgentArtifact) =>
   (isMarkdownArtifact(artifact) ||
     isHtmlArtifact(artifact) ||
     isPdfArtifact(artifact) ||
-    isDocxArtifact(artifact))
+    isDocxArtifact(artifact) ||
+    (artifact.artifactType === "attachment" &&
+      !isImageArtifact(artifact) &&
+      !isAudioArtifact(artifact)))
 
 const appProjectName = (artifact: AgentArtifact) => {
   const meta = artifact.metadata as Record<string, unknown> | undefined
@@ -6105,6 +6112,10 @@ export const ArtifactsWorkspace: Component<{
   })
 
   const createArtifact = useCreateAgentArtifact()
+  const [fileDropActive, setFileDropActive] = createSignal(false)
+  const [fileDropUploading, setFileDropUploading] = createSignal(false)
+  let fileDropDepth = 0
+  let fileDropController: AbortController | undefined
   const updateContent = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
@@ -6129,6 +6140,8 @@ export const ArtifactsWorkspace: Component<{
   })
   const canPublishHere = (artifact: AgentArtifact) =>
     canPublishArtifact(artifact) && isGraphWritable()
+
+  onCleanup(() => fileDropController?.abort())
 
   const listScrollKey = () =>
     `${workspaceStateKey()}::${filter()}::${searchQuery().trim()}`
@@ -6360,27 +6373,113 @@ export const ArtifactsWorkspace: Component<{
     setEditorFocusToken((token) => token + 1)
   }
 
-  const importDocx = async (payload: DocxImportPayload) => {
-    if (!isGraphWritable()) {
-      throw new Error("You do not have permission to add files to this graph.")
+  const dataTransferHasFiles = (transfer: DataTransfer | null) =>
+    Array.from(transfer?.types ?? []).includes("Files")
+
+  const uploadDroppedFiles = async (transfer: DataTransfer) => {
+    if (fileDropUploading()) return
+    if (!isGraphWritable() || isHippiusWorkspace()) {
+      toast.error("You do not have permission to add files here.")
+      return
     }
-    if (pathExists(payload.path)) {
-      throw new Error("A document already exists at that path.")
+
+    setFileDropUploading(true)
+    fileDropController = new AbortController()
+    let uploaded = 0
+    let skipped = 0
+    try {
+      const dropped = await collectDroppedArtifactFiles(transfer)
+      if (dropped.length === 0) return
+      if (dropped.length > 500) {
+        toast.error("Drop up to 500 files at a time.")
+        return
+      }
+
+      for (const item of dropped) {
+        if (fileDropController.signal.aborted) break
+        if (item.file.size > 25 * 1024 * 1024 || pathExists(item.path)) {
+          skipped += 1
+          continue
+        }
+        try {
+          const contentBase64 = item.path.toLowerCase().endsWith(".docx")
+            ? await encodeValidatedDocxFileInWorker(
+                item.file,
+                fileDropController.signal
+              )
+            : await fileToBase64(item.file, fileDropController.signal)
+          await createArtifact.mutateAsync({
+            agentId: newDocumentWriteAgentId(),
+            path: item.path,
+            title: titleFromPath(item.path),
+            artifactType: "attachment",
+            fileType: artifactFileType(item.file, item.path),
+            contentType: item.file.type || "application/octet-stream",
+            originalFilename: item.file.name,
+            contentBase64,
+            metadata: {
+              source: "ditto-app",
+              imported: true,
+              relativePath: item.path,
+            },
+            suppressErrorToast: true,
+          })
+          uploaded += 1
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") {
+            break
+          }
+          console.error("Failed to upload dropped file:", item.path, error)
+          skipped += 1
+        }
+      }
+      if (uploaded > 0) {
+        track("artifacts", { action: "drop_upload", count: uploaded })
+        toast.success(
+          `${uploaded} file${uploaded === 1 ? "" : "s"} uploaded${skipped ? `; ${skipped} skipped` : ""}`
+        )
+      } else if (skipped > 0) {
+        toast.error("No files uploaded. Check size limits and duplicate paths.")
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        console.error("Failed to read dropped files:", error)
+        toast.error("Could not read the dropped files.")
+      }
+    } finally {
+      fileDropController = undefined
+      setFileDropUploading(false)
     }
-    const artifact = await createArtifact.mutateAsync({
-      agentId: newDocumentWriteAgentId(),
-      ...payload,
-      artifactType: "attachment",
-      metadata: { source: "ditto-app", imported: true },
-      suppressErrorToast: true,
-    })
-    track("artifacts", { action: "import", type: "docx" })
-    setFilter("markdown")
-    setSelectedArtifactId(artifact.id, artifact.agentId)
-    setConfirmDeleteId(null)
-    setViewMode("preview")
-    setWorkspaceScreen("viewer")
-    toast.success(t(msg("Word document imported")))
+  }
+
+  const handleBrowserDragEnter: JSX.EventHandlerUnion<
+    HTMLElement,
+    DragEvent
+  > = (event) => {
+    if (!dataTransferHasFiles(event.dataTransfer)) return
+    event.preventDefault()
+    fileDropDepth += 1
+    setFileDropActive(true)
+  }
+
+  const handleBrowserDragLeave: JSX.EventHandlerUnion<
+    HTMLElement,
+    DragEvent
+  > = (event) => {
+    if (!dataTransferHasFiles(event.dataTransfer)) return
+    fileDropDepth = Math.max(0, fileDropDepth - 1)
+    if (fileDropDepth === 0) setFileDropActive(false)
+  }
+
+  const handleBrowserDrop: JSX.EventHandlerUnion<HTMLElement, DragEvent> = (
+    event
+  ) => {
+    if (!dataTransferHasFiles(event.dataTransfer)) return
+    event.preventDefault()
+    event.stopPropagation()
+    fileDropDepth = 0
+    setFileDropActive(false)
+    if (event.dataTransfer) void uploadDroppedFiles(event.dataTransfer)
   }
 
   const currentEditSnapshot = (): ArtifactEditSnapshot | null => {
@@ -7940,6 +8039,7 @@ ${instruction}`
     try {
       const proposal = await createDocxEditProposal(user.uid, {
         prompt: instruction,
+        agentId: artifact.agentId || "main",
         title: artifact.title,
         artifactId: artifact.id,
         path: artifact.path,
@@ -8830,7 +8930,41 @@ ${instruction}`
         "relative flex min-h-0 flex-col overflow-hidden border-border",
         className
       )}
+      onDragEnter={handleBrowserDragEnter}
+      onDragOver={(event) => {
+        if (!dataTransferHasFiles(event.dataTransfer)) return
+        event.preventDefault()
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy"
+      }}
+      onDragLeave={handleBrowserDragLeave}
+      onDrop={handleBrowserDrop}
     >
+      <Show when={fileDropActive() || fileDropUploading()}>
+        <div
+          class="pointer-events-none absolute inset-3 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/95 p-6 text-center text-foreground shadow-paper"
+          role="status"
+          aria-live="polite"
+        >
+          <div class="flex max-w-sm flex-col items-center gap-2">
+            <Show
+              when={!fileDropUploading()}
+              fallback={<Loader2 class="h-7 w-7 animate-spin text-primary" />}
+            >
+              <UploadCloud class="h-7 w-7 text-primary" />
+            </Show>
+            <span class="text-sm font-semibold">
+              {fileDropUploading()
+                ? "Uploading files…"
+                : "Drop files or folders here"}
+            </span>
+            <Show when={!fileDropUploading()}>
+              <span class="text-xs text-muted-foreground">
+                Folder structure will be preserved in this agent’s Files.
+              </span>
+            </Show>
+          </div>
+        </div>
+      </Show>
       <div class="artifact-browser-layout flex min-h-0 flex-1 overflow-hidden">
         <div class="artifact-file-column flex min-w-0 flex-1 flex-col overflow-hidden">
           <div class={cn("shrink-0 border-b border-border px-3 py-2.5")}>
@@ -8848,13 +8982,6 @@ ${instruction}`
                     <T>New doc</T>
                   </span>
                 </button>
-              </Show>
-              <Show when={docxEnabled() && !isHippiusWorkspace()}>
-                <DocxImportButton
-                  disabled={!isGraphWritable() || createArtifact.isPending}
-                  pathExists={pathExists}
-                  onImport={importDocx}
-                />
               </Show>
               <Show when={!props.hideSearchInput}>
                 <div class="relative min-w-0 flex-1">
