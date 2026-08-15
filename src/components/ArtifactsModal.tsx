@@ -187,6 +187,15 @@ import {
   activeShareOwnerHandle,
   requiresPersonalShareHandle,
 } from "@/components/artifacts/artifactShareScope"
+import {
+  ARTIFACT_MOVE_MIME,
+  artifactMoveDestinationPath,
+  type ArtifactMovePayload,
+  artifactPathAfterFolderMove,
+  decodeArtifactMovePayload,
+  encodeArtifactMovePayload,
+  invalidFolderMoveReason,
+} from "@/lib/artifactMove"
 
 export function artifactProjectActionAvailability(
   graph: Pick<ActiveGraphState, "ready" | "canWrite">
@@ -340,6 +349,8 @@ type ArtifactFolderTarget = {
   path: string
   agentId?: string | null
 }
+const dataTransferHasArtifactMoveType = (transfer: DataTransfer | null) =>
+  Array.from(transfer?.types ?? []).includes(ARTIFACT_MOVE_MIME)
 type NewDocumentPathSuggestion = {
   path: string
   label: string
@@ -6114,6 +6125,10 @@ export const ArtifactsWorkspace: Component<{
   const createArtifact = useCreateAgentArtifact()
   const [fileDropActive, setFileDropActive] = createSignal(false)
   const [fileDropUploading, setFileDropUploading] = createSignal(false)
+  const [artifactMoveTarget, setArtifactMoveTarget] = createSignal<
+    string | null
+  >(null)
+  const [artifactMovePending, setArtifactMovePending] = createSignal(false)
   let fileDropDepth = 0
   let fileDropController: AbortController | undefined
   const updateContent = useUpdateAgentArtifactContent()
@@ -8524,6 +8539,213 @@ ${instruction}`
       (a) => (a.metadata as Record<string, unknown> | undefined)?.projectDir
     )
 
+  const artifactMovePayloadFromTransfer = (transfer: DataTransfer | null) =>
+    transfer
+      ? decodeArtifactMovePayload(transfer.getData(ARTIFACT_MOVE_MIME))
+      : null
+
+  const dataTransferHasArtifactMove = (transfer: DataTransfer | null) =>
+    Array.from(transfer?.types ?? []).includes(ARTIFACT_MOVE_MIME)
+
+  const startArtifactMove = (
+    event: DragEvent,
+    payload: ArtifactMovePayload
+  ) => {
+    if (!event.dataTransfer || artifactMovePending()) return
+    event.dataTransfer.effectAllowed = "move"
+    event.dataTransfer.setData(
+      ARTIFACT_MOVE_MIME,
+      encodeArtifactMovePayload(payload)
+    )
+    // Firefox will not start a drag unless a text flavor is also present.
+    event.dataTransfer.setData("text/plain", payload.path)
+  }
+
+  const destinationCollides = (
+    artifacts: AgentArtifact[],
+    path: string,
+    agentId: string,
+    movingArtifactIds: ReadonlySet<string>
+  ) =>
+    artifacts.some(
+      (artifact) =>
+        !movingArtifactIds.has(artifact.id) &&
+        normalizeArtifactAgentId(artifact.agentId) === agentId &&
+        artifact.path.toLowerCase() === path.toLowerCase()
+    )
+
+  const loadAllArtifactsForMove = async (agentId: string, kg: string) => {
+    const artifacts: AgentArtifact[] = []
+    let page = 1
+    for (let safety = 0; safety < 100; safety += 1) {
+      const result = await listAgentArtifactsPage(agentId, {
+        page,
+        pageSize: 1000,
+        compact: true,
+        kg,
+      })
+      artifacts.push(...result.items)
+      if (!result.nextPage || result.nextPage <= page) break
+      page = result.nextPage
+    }
+    return artifacts
+  }
+
+  const moveArtifactPayload = async (
+    payload: ArtifactMovePayload,
+    targetFolderPath: string
+  ) => {
+    if (artifactMovePending() || !isGraphWritable()) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
+
+    setArtifactMovePending(true)
+    try {
+      if (payload.kind === "file") {
+        const artifact = loadedArtifacts().find(
+          (candidate) =>
+            candidate.id === payload.artifactId &&
+            normalizeArtifactAgentId(candidate.agentId) === payload.agentId
+        )
+        if (!artifact) {
+          toast.error("That file is no longer available")
+          return
+        }
+        const destination = artifactMoveDestinationPath(
+          artifact.path,
+          targetFolderPath
+        )
+        if (destination.toLowerCase() === artifact.path.toLowerCase()) return
+        const destinationPage = await listAgentArtifactsPage(payload.agentId, {
+          path: destination,
+          pageSize: 2,
+          compact: true,
+          kg: target.kgID,
+        })
+        if (
+          destinationCollides(
+            destinationPage.items,
+            destination,
+            payload.agentId,
+            new Set([artifact.id])
+          )
+        ) {
+          toast.error("A file with that name already exists there")
+          return
+        }
+        await renameArtifact.mutateAsync({
+          agentId: artifact.agentId || agentId(),
+          artifactId: artifact.id,
+          path: destination,
+          silent: true,
+        })
+        if (!artifactWriteTargetStillActive(target)) return
+        invalidateAllArtifactQueries()
+        track("artifacts", { action: "move_file" })
+        toast.success(`Moved ${stripMdWrapper(artifact.title)}`)
+        return
+      }
+
+      const source = {
+        path: payload.path,
+        agentId: payload.agentId,
+      }
+      const invalidReason = invalidFolderMoveReason(
+        source.path,
+        targetFolderPath
+      )
+      if (invalidReason === "descendant") {
+        toast.error("A folder cannot be moved inside itself")
+        return
+      }
+      if (invalidReason === "same") return
+      const agentArtifacts = await loadAllArtifactsForMove(
+        payload.agentId,
+        target.kgID
+      )
+      const artifacts = agentArtifacts.filter((artifact) =>
+        artifact.path.startsWith(`${source.path}/`)
+      )
+      if (artifacts.length === 0) {
+        toast.error("That folder is no longer available")
+        return
+      }
+      if (
+        artifacts.some(
+          (artifact) =>
+            (artifact.metadata as Record<string, unknown> | undefined)
+              ?.projectDir
+        )
+      ) {
+        toast.error("Project folders cannot be moved from Files")
+        return
+      }
+      const movingIds = new Set(artifacts.map((artifact) => artifact.id))
+      const moves = artifacts.map((artifact) => ({
+        artifact,
+        path: artifactPathAfterFolderMove(
+          artifact.path,
+          source.path,
+          targetFolderPath
+        ),
+      }))
+      if (
+        moves.every(
+          ({ artifact, path }) =>
+            path.toLowerCase() === artifact.path.toLowerCase()
+        )
+      )
+        return
+      if (
+        moves.some(({ artifact, path }) =>
+          destinationCollides(
+            agentArtifacts,
+            path,
+            normalizeArtifactAgentId(artifact.agentId),
+            movingIds
+          )
+        )
+      ) {
+        toast.error("That folder conflicts with files already there")
+        return
+      }
+
+      for (const move of moves) {
+        await renameArtifact.mutateAsync({
+          agentId: move.artifact.agentId || agentId(),
+          artifactId: move.artifact.id,
+          path: move.path,
+          silent: true,
+        })
+      }
+      if (!artifactWriteTargetStillActive(target)) return
+      invalidateAllArtifactQueries()
+      track("artifacts", {
+        action: "move_folder",
+        folder: source.path,
+      })
+      toast.success(`Moved ${artifactMoveDestinationPath(source.path, "")}`)
+    } catch (error) {
+      console.error("Failed to move artifact:", error)
+      invalidateAllArtifactQueries()
+      toast.error("Could not move that item")
+    } finally {
+      setArtifactMovePending(false)
+      setArtifactMoveTarget(null)
+    }
+  }
+
+  const dropArtifactOnFolder = (
+    event: DragEvent,
+    target: ArtifactFolderTarget
+  ) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const payload = artifactMovePayloadFromTransfer(event.dataTransfer)
+    setArtifactMoveTarget(null)
+    if (payload) void moveArtifactPayload(payload, target.path)
+  }
+
   const handleRenameFolder = async (
     target: ArtifactFolderTarget,
     newName: string
@@ -9037,9 +9259,28 @@ ${instruction}`
               scheduleListScrollRestore()
             }}
             onScroll={handleListScroll}
+            onDragOver={(event) => {
+              if (!dataTransferHasArtifactMove(event.dataTransfer)) return
+              event.preventDefault()
+              if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+              setArtifactMoveTarget(hiddenTreeRootSegment())
+            }}
+            onDrop={(event) => {
+              if (!dataTransferHasArtifactMove(event.dataTransfer)) return
+              event.preventDefault()
+              event.stopPropagation()
+              const payload = artifactMovePayloadFromTransfer(
+                event.dataTransfer
+              )
+              setArtifactMoveTarget(null)
+              if (payload)
+                void moveArtifactPayload(payload, hiddenTreeRootSegment())
+            }}
             class={cn(
               "min-h-0 flex-1 select-none overflow-auto p-2",
-              nativeBottomReachabilityClass()
+              nativeBottomReachabilityClass(),
+              artifactMoveTarget() === hiddenTreeRootSegment() &&
+                "ring-2 ring-inset ring-primary/40"
             )}
           >
             <Show when={listHasError()}>
@@ -9164,6 +9405,15 @@ ${instruction}`
                         isGraphWritable() ? openRenameFile : undefined
                       }
                       onFileDetails={openFileDetails}
+                      onMoveStart={
+                        isGraphWritable() ? startArtifactMove : undefined
+                      }
+                      onMoveEnd={() => setArtifactMoveTarget(null)}
+                      onDropOnFolder={dropArtifactOnFolder}
+                      onMoveOverFolder={(_event, path) =>
+                        setArtifactMoveTarget(path)
+                      }
+                      moveTargetPath={artifactMoveTarget()}
                       showAgentBadge={isAllConversationsList()}
                     />
                   </Show>
@@ -11411,19 +11661,39 @@ const ArtifactTreeList: Component<{
   onRequestDeleteFile?: (artifact: AgentArtifact) => void
   onRenameFile?: (artifact: AgentArtifact) => void
   onFileDetails?: (artifact: AgentArtifact) => void
+  onMoveStart?: (event: DragEvent, payload: ArtifactMovePayload) => void
+  onMoveEnd?: () => void
+  onDropOnFolder?: (event: DragEvent, target: ArtifactFolderTarget) => void
+  onMoveOverFolder?: (event: DragEvent, path: string) => void
+  moveTargetPath?: string | null
   showAgentBadge?: boolean
 }> = (props) => {
   const t = useT()
   const depth = () => props.depth ?? 0
+  const folderAgentIdsFor = (
+    folder: Extract<ArtifactTreeNode, { type: "folder" }>
+  ) => {
+    const agentIds = new Set<string>()
+    const visit = (nodes: ArtifactTreeNode[]) => {
+      for (const node of nodes) {
+        if (node.type === "folder") visit(node.children)
+        else agentIds.add(normalizeArtifactAgentId(node.item.artifact.agentId))
+      }
+    }
+    visit(folder.children)
+    return [...agentIds]
+  }
   const folderTargetFor = (
     folder: Extract<ArtifactTreeNode, { type: "folder" }>
-  ): ArtifactFolderTarget => ({
-    // A merged folder spans several agents — act unscoped so every agent's
-    // files under the path are affected; single-agent folders stay scoped.
-    path: folder.canonicalPath,
-    agentId:
-      folder.agentIds?.length === 1 ? folder.agentIds[0] : folder.agentId,
-  })
+  ): ArtifactFolderTarget => {
+    const agentIds = folder.agentIds ?? folderAgentIdsFor(folder)
+    return {
+      // A merged folder spans several agents — act unscoped so every agent's
+      // files under the path are affected; single-agent folders stay scoped.
+      path: folder.canonicalPath,
+      agentId: agentIds.length === 1 ? agentIds[0] : folder.agentId,
+    }
+  }
 
   return (
     <div class="space-y-1">
@@ -11450,6 +11720,8 @@ const ArtifactTreeList: Component<{
                 onRename={props.onRenameFile}
                 onDetails={props.onFileDetails}
                 onDelete={props.onRequestDeleteFile}
+                onMoveStart={props.onMoveStart}
+                onMoveEnd={props.onMoveEnd}
               />
             }
           >
@@ -11462,13 +11734,45 @@ const ArtifactTreeList: Component<{
               return (
                 <div>
                   <div
-                    class="group/folder flex w-full select-none items-center gap-1 text-sm font-medium text-foreground"
+                    class={cn(
+                      "group/folder flex w-full select-none items-center gap-1 rounded-md text-sm font-medium text-foreground",
+                      props.moveTargetPath === folder.canonicalPath &&
+                        "bg-primary/10 ring-2 ring-primary/50"
+                    )}
                     style={{
                       "padding-left": `${0.5 + depth() * 0.75}rem`,
+                    }}
+                    onDragOver={(event) => {
+                      if (!dataTransferHasArtifactMoveType(event.dataTransfer))
+                        return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      if (event.dataTransfer)
+                        event.dataTransfer.dropEffect = "move"
+                      props.onMoveOverFolder?.(event, folder.canonicalPath)
+                    }}
+                    onDrop={(event) => {
+                      if (!dataTransferHasArtifactMoveType(event.dataTransfer))
+                        return
+                      props.onDropOnFolder?.(event, folderTargetFor(folder))
                     }}
                   >
                     <button
                       type="button"
+                      draggable={
+                        !!props.onMoveStart &&
+                        folderAgentIdsFor(folder).length === 1
+                      }
+                      onDragStart={(event) => {
+                        const agentId = folderTargetFor(folder).agentId
+                        if (!agentId) return
+                        props.onMoveStart?.(event, {
+                          kind: "folder",
+                          agentId: normalizeArtifactAgentId(agentId),
+                          path: folder.canonicalPath,
+                        })
+                      }}
+                      onDragEnd={() => props.onMoveEnd?.()}
                       class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       aria-expanded={expanded()}
                       onClick={() => props.onToggle(folder.id)}
@@ -11560,6 +11864,11 @@ const ArtifactTreeList: Component<{
                       onRequestDeleteFile={props.onRequestDeleteFile}
                       onRenameFile={props.onRenameFile}
                       onFileDetails={props.onFileDetails}
+                      onMoveStart={props.onMoveStart}
+                      onMoveEnd={props.onMoveEnd}
+                      onDropOnFolder={props.onDropOnFolder}
+                      onMoveOverFolder={props.onMoveOverFolder}
+                      moveTargetPath={props.moveTargetPath}
                       showAgentBadge={props.showAgentBadge}
                     />
                   </Show>
@@ -11582,6 +11891,8 @@ const SavedItemListItem: Component<{
   onRename?: (artifact: AgentArtifact) => void
   onDetails?: (artifact: AgentArtifact) => void
   onDelete?: (artifact: AgentArtifact) => void
+  onMoveStart?: (event: DragEvent, payload: ArtifactMovePayload) => void
+  onMoveEnd?: () => void
 }> = (props) => {
   const t = useT()
   const artifact = () => props.item.artifact
@@ -11602,6 +11913,16 @@ const SavedItemListItem: Component<{
     <div class="group/file relative flex items-stretch">
       <button
         type="button"
+        draggable={!!props.onMoveStart}
+        onDragStart={(event) =>
+          props.onMoveStart?.(event, {
+            kind: "file",
+            artifactId: artifact().id,
+            agentId: normalizeArtifactAgentId(artifact().agentId),
+            path: artifact().path,
+          })
+        }
+        onDragEnd={() => props.onMoveEnd?.()}
         onClick={props.onSelect}
         class={cn(
           "w-full min-w-0 select-none overflow-hidden rounded-md border px-3 py-2.5 text-left transition-colors",
