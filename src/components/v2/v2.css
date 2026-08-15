@@ -1953,6 +1953,60 @@
   align-content: start;
 }
 
+.v2-friend-discovery {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
+.v2-friend-discovery-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.v2-friend-discovery-copy h2,
+.v2-friend-discovery-copy p {
+  margin: 0;
+}
+
+.v2-friend-discovery-copy h2 {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+
+.v2-friend-discovery-copy p {
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  line-height: 1.45;
+}
+
+.v2-friend-search-results {
+  overflow: hidden;
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-friend-search-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.v2-friend-add-action {
+  display: grid;
+  min-width: 44px;
+  min-height: 36px;
+  place-items: center;
+  border-radius: var(--v2-radius-control);
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+  font-size: var(--v2-font-meta);
+  font-weight: 720;
+}
+
+.v2-person-row:disabled .v2-friend-add-action {
+  opacity: 0.55;
+}
+
 .v2-person-row {
   display: grid;
   width: 100%;

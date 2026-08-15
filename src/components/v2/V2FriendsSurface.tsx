@@ -4,6 +4,7 @@ import {
   createUniqueId,
   For,
   Match,
+  onMount,
   Show,
   Switch,
 } from "solid-js"
@@ -20,6 +21,8 @@ import {
   useFriendRequests,
   useFriends,
   useRemoveFriend,
+  useSendFriendRequest,
+  useUserSearch,
 } from "@/hooks/useFriends"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -159,8 +162,10 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
   )
 
   const showExplore = (): void => {
-    surfaces.openSearch({ filter: "people", focus: true })
+    surfaces.openFriends("explore")
   }
+
+  const showContacts = (): void => surfaces.openFriends("contacts")
 
   return (
     <section
@@ -199,47 +204,182 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
 
       <div class="v2-depth-scroll">
         <nav class="v2-segmented" aria-label="Friends views">
-          <button type="button" class="is-active" aria-current="page">
+          <button
+            type="button"
+            classList={{
+              "is-active": surfaces.friendsView() === "contacts",
+            }}
+            aria-current={
+              surfaces.friendsView() === "contacts" ? "page" : undefined
+            }
+            onClick={showContacts}
+          >
             Friends
           </button>
-          <button type="button" onClick={showExplore}>
+          <button
+            type="button"
+            classList={{
+              "is-active": surfaces.friendsView() === "explore",
+            }}
+            aria-current={
+              surfaces.friendsView() === "explore" ? "page" : undefined
+            }
+            onClick={showExplore}
+          >
             For You
           </button>
         </nav>
 
-        <ContactsView
-          headingIdPrefix={directoryId}
-          myName={myName()}
-          myEmail={user()?.email ?? null}
-          friends={groupedFriends()}
-          requests={requests()}
-          isLoading={
-            friendsQuery.isPending ||
-            friendsQuery.isLoading ||
-            requestsQuery.isPending ||
-            requestsQuery.isLoading
+        <Show
+          when={surfaces.friendsView() === "explore"}
+          fallback={
+            <ContactsView
+              headingIdPrefix={directoryId}
+              myName={myName()}
+              myEmail={user()?.email ?? null}
+              friends={groupedFriends()}
+              requests={requests()}
+              isLoading={
+                friendsQuery.isPending ||
+                friendsQuery.isLoading ||
+                requestsQuery.isPending ||
+                requestsQuery.isLoading
+              }
+              hasError={
+                (friendsQuery.isError && friends().length === 0) ||
+                (requestsQuery.isError && requests().length === 0)
+              }
+              sortDirection={sortDirection()}
+              acceptPending={acceptRequest.isPending}
+              removePending={removeFriend.isPending}
+              onOpenMyCard={() => surfaces.openSettings("general")}
+              onToggleSort={() =>
+                setSortDirection((current) =>
+                  current === "ascending" ? "descending" : "ascending"
+                )
+              }
+              onAccept={(id) => acceptRequest.mutate(id)}
+              onRemove={(id, message) =>
+                removeFriend.mutate({
+                  friendshipId: id,
+                  successMessage: message,
+                })
+              }
+            />
           }
-          hasError={
-            (friendsQuery.isError && friends().length === 0) ||
-            (requestsQuery.isError && requests().length === 0)
-          }
-          sortDirection={sortDirection()}
-          acceptPending={acceptRequest.isPending}
-          removePending={removeFriend.isPending}
-          onOpenMyCard={() => surfaces.openSettings("general")}
-          onToggleSort={() =>
-            setSortDirection((current) =>
-              current === "ascending" ? "descending" : "ascending"
-            )
-          }
-          onAccept={(id) => acceptRequest.mutate(id)}
-          onRemove={(id, message) =>
-            removeFriend.mutate({
-              friendshipId: id,
-              successMessage: message,
-            })
-          }
+        >
+          <FriendDiscovery />
+        </Show>
+      </div>
+    </section>
+  )
+}
+
+function FriendDiscovery() {
+  const headingId = createUniqueId()
+  const descriptionId = createUniqueId()
+  const [searchTerm, setSearchTerm] = createSignal("")
+  let searchInputRef: HTMLInputElement | undefined
+  const normalizedTerm = () => searchTerm().trim()
+  const search = useUserSearch(normalizedTerm)
+  const sendRequest = useSendFriendRequest()
+  const results = createMemo<FriendUser[]>(() => {
+    if (normalizedTerm().length < 2 || search.isPending || search.isLoading) {
+      return []
+    }
+    return search.data ?? []
+  })
+
+  const requestFriendship = (user: FriendUser): void => {
+    if (!user.username || sendRequest.isPending) return
+    sendRequest.mutate({ username: user.username })
+  }
+
+  onMount(() => queueMicrotask(() => searchInputRef?.focus()))
+
+  return (
+    <section class="v2-friend-discovery" aria-labelledby={headingId}>
+      <div class="v2-friend-discovery-copy">
+        <h2 id={headingId}>Find friends</h2>
+        <p id={descriptionId}>
+          Search for people on Ditto by their name or username.
+        </p>
+      </div>
+
+      <label class="v2-search-field v2-friend-search-field">
+        <V2Icon name="search" />
+        <input
+          ref={(element) => {
+            searchInputRef = element
+          }}
+          type="search"
+          value={searchTerm()}
+          onInput={(event) => setSearchTerm(event.currentTarget.value)}
+          placeholder="Name or username"
+          aria-label="Search friends"
+          aria-describedby={descriptionId}
+          autocomplete="off"
+          autofocus
         />
+      </label>
+
+      <div class="v2-friend-search-results" aria-live="polite">
+        <Switch>
+          <Match when={normalizedTerm().length < 2}>
+            <div class="v2-directory-state">
+              Enter at least two characters to search.
+            </div>
+          </Match>
+          <Match when={search.isPending || search.isLoading}>
+            <div class="v2-directory-state" role="status">
+              Searching people…
+            </div>
+          </Match>
+          <Match when={search.isError}>
+            <div class="v2-directory-state is-error">
+              People could not be searched.
+            </div>
+          </Match>
+          <Match when={results().length === 0}>
+            <div class="v2-directory-state">No people found.</div>
+          </Match>
+          <Match when={results().length > 0}>
+            <ul class="v2-friend-search-list" aria-label="People on Ditto">
+              <For each={results()}>
+                {(person) => {
+                  const name = () =>
+                    friendDisplayName(person) || person.username || "Ditto user"
+                  return (
+                    <li>
+                      <button
+                        type="button"
+                        class="v2-person-row"
+                        aria-label={`Send friend request to ${name()}`}
+                        disabled={sendRequest.isPending || !person.username}
+                        onClick={() => requestFriendship(person)}
+                      >
+                        <span class="v2-person-avatar" aria-hidden="true">
+                          {initialsFor(person)}
+                        </span>
+                        <span class="v2-person-copy">
+                          <strong>{name()}</strong>
+                          <small>
+                            {person.username
+                              ? `@${person.username}`
+                              : "Username unavailable"}
+                          </small>
+                        </span>
+                        <span class="v2-friend-add-action" aria-hidden="true">
+                          Add
+                        </span>
+                      </button>
+                    </li>
+                  )
+                }}
+              </For>
+            </ul>
+          </Match>
+        </Switch>
       </div>
     </section>
   )
