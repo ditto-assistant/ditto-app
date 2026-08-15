@@ -30,6 +30,42 @@ if (hasAnyReleaseSigning && !hasReleaseSigning) {
     throw new GradleException('Configure all Android release signing values: storeFile, storePassword, keyAlias, and keyPassword')
 }
 
+// --- Version ----------------------------------------------------------------
+// semantic-release owns package.json (see release.config.js), and the native
+// app derives its version from it so web and native never drift again. This is
+// the single source of truth: CI reads it back via `:app:printVersion` rather
+// than recomputing the formula.
+//
+// versionCode packs semver into a strictly increasing integer:
+//   major * 1000000 + minor * 1000 + patch
+// e.g. 0.42.0 -> 42000, 0.42.1 -> 42001, 1.0.0 -> 1000000. Play's ceiling is
+// 2100000000, so majors up to 2100 fit. The last hand-set code was 19, so every
+// derived code is safely above the codes already published.
+//
+// Overrides (property or env), for one-off or hotfix builds only:
+//   DITTO_ANDROID_VERSION_NAME, DITTO_ANDROID_VERSION_CODE
+def packageJsonFile = rootProject.file('../package.json')
+if (!packageJsonFile.exists()) {
+    throw new GradleException("Cannot resolve the app version: ${packageJsonFile} not found")
+}
+def packageVersion = new groovy.json.JsonSlurper().parse(packageJsonFile).version
+def semver = packageVersion =~ /^(\d+)\.(\d+)\.(\d+)$/
+if (!semver.matches()) {
+    throw new GradleException("package.json version '${packageVersion}' is not a plain x.y.z semver; semantic-release owns this field")
+}
+def (versionMajor, versionMinor, versionPatch) = (1..3).collect { semver[0][it] as int }
+if (versionMinor > 999 || versionPatch > 999) {
+    throw new GradleException("package.json version '${packageVersion}' overflows the versionCode formula (minor and patch must each stay below 1000)")
+}
+def derivedVersionCode = versionMajor * 1000000 + versionMinor * 1000 + versionPatch
+
+def appVersionName = findProperty('DITTO_ANDROID_VERSION_NAME') ?:
+    System.getenv('DITTO_ANDROID_VERSION_NAME') ?:
+    packageVersion
+def appVersionCode = (findProperty('DITTO_ANDROID_VERSION_CODE') ?:
+    System.getenv('DITTO_ANDROID_VERSION_CODE') ?:
+    derivedVersionCode) as int
+
 android {
     namespace = "ai.omniaura.ditto"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -49,8 +85,8 @@ android {
         applicationId "ai.omniaura.ditto"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 19
-        versionName "1.0.18"
+        versionCode appVersionCode
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -66,6 +102,16 @@ android {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
+    }
+}
+
+// Lets CI read the resolved version without duplicating the formula above.
+// Emits GitHub Actions `key=value` lines, so a workflow can append the output
+// straight to $GITHUB_OUTPUT.
+tasks.register('printVersion') {
+    doLast {
+        println "versionName=${appVersionName}"
+        println "versionCode=${appVersionCode}"
     }
 }
 

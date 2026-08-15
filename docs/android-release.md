@@ -1,0 +1,161 @@
+# Android Release
+
+How Ditto's Android app gets built, versioned, and shipped — and what a second
+person needs in order to do it.
+
+## The one thing that isn't in the repo
+
+Everything required to build the Android app is checked in **except the signing
+key**. Two files are deliberately gitignored:
+
+| File                          | Ignored by                                   | What it is                                            |
+| ----------------------------- | -------------------------------------------- | ----------------------------------------------------- |
+| `android/keystore.properties` | `android/.gitignore` (`keystore.properties`) | Points gradle at the keystore and holds its passwords |
+| `upload-keystore.jks`         | `android/.gitignore` (`*.jks`)               | The Play **upload** key itself                        |
+
+Without them, [`android/app/build.gradle`](../android/app/build.gradle) leaves
+`hasReleaseSigning` false and `bundleRelease` emits an **unsigned** bundle that
+the Play Console rejects. Nothing else about a fresh machine is missing.
+
+To onboard a second release engineer, the current key holder sends both files
+over a secure channel (1Password, not Slack), and grants the person **Release
+manager** on the Play Console listing for `ai.omniaura.ditto`. The live handover
+checklist — key transfer, Play access, and CI secrets — is tracked in
+[#2229](https://github.com/ditto-assistant/ditto-app/issues/2229).
+
+> **Check Play App Signing first.** In Play Console → Test and release → Setup →
+> App signing, confirm Play App Signing is enabled. If it is, the `.jks` is only
+> the _upload_ key and Google can reset it if it is ever lost. If it is not, that
+> file is the _app signing_ key: lose it and the listing can never be updated
+> again. Back it up accordingly.
+
+## Local setup
+
+```bash
+cp android/keystore.properties.example android/keystore.properties
+```
+
+Fill in the four values and put `upload-keystore.jks` where `storeFile` points
+(the path is resolved relative to `android/`). Then:
+
+```bash
+bun run cap:build:android
+```
+
+```bash
+cd android && ./gradlew :app:bundleRelease
+```
+
+The bundle lands at `android/app/build/outputs/bundle/release/app-release.aab`.
+
+**JDK version matters.** The Android Gradle Plugin targets JDK 17. A newer
+system JDK (macOS with Homebrew's `openjdk` often means 21+ or 25) will fail the
+build with obscure errors. Point gradle at Android Studio's bundled runtime:
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+```
+
+Gradle also accepts the signing values as properties or env vars instead of the
+properties file, which is what CI uses:
+
+```bash
+DITTO_ANDROID_STORE_FILE=/path/to/upload-keystore.jks \
+DITTO_ANDROID_STORE_PASSWORD=… \
+DITTO_ANDROID_KEY_ALIAS=… \
+DITTO_ANDROID_KEY_PASSWORD=… \
+./gradlew :app:bundleRelease
+```
+
+## Versioning
+
+`versionCode` and `versionName` are **derived from `package.json`** and must not
+be hand-edited. semantic-release owns that field (see
+[`release.config.js`](../release.config.js)), so the native app and the web app
+can no longer drift apart.
+
+```
+versionName = package.json version          e.g. 0.42.0
+versionCode = major×1000000 + minor×1000 + patch   e.g. 42000
+```
+
+The formula lives only in `android/app/build.gradle`. Read the resolved values
+with:
+
+```bash
+cd android && ./gradlew -q :app:printVersion
+```
+
+Two consequences worth knowing:
+
+- **The user-visible version number goes down once.** Android was hand-bumped to
+  `1.0.18` while `package.json` reached `0.42.0`, so the first derived build
+  reports `0.42.0`. Play only enforces monotonic `versionCode` (42000 ≫ the old
+  19), so this is accepted — but it is visible to users in the store listing and
+  in the app's About tab. It is a one-time correction of the drift, not a
+  regression.
+- **Minor and patch must each stay below 1000**, or the formula could collide
+  across versions. The build fails loudly rather than shipping a colliding code.
+
+Override for a one-off build with `DITTO_ANDROID_VERSION_NAME` /
+`DITTO_ANDROID_VERSION_CODE` (property or env).
+
+## CI
+
+[`.github/workflows/android-release.yml`](../.github/workflows/android-release.yml)
+runs after every successful "Deploy to Firebase Hosting on merge" run:
+
+- **every merge to main** → signed AAB, uploaded as a workflow artifact (30-day
+  retention). Catches native breakage minutes after the merge instead of at
+  release time.
+- **merges that produced a new semantic-release version** → the same bundle is
+  promoted to the Play **internal testing** track. Promotion from internal to
+  production stays a deliberate human action in the Play Console.
+- **`workflow_dispatch`** → build any ref on demand, with an opt-in `publish`
+  checkbox.
+
+It chains off the deploy workflow rather than triggering on the `v*` tag,
+because semantic-release pushes that tag with the default `GITHUB_TOKEN` and
+GitHub suppresses workflow triggers for `GITHUB_TOKEN`-created events — a tag
+trigger would never fire.
+
+Publishing is gated on an `android/v<version>` marker tag pushed after a
+successful upload, so re-runs and later merges can never double-upload or hit a
+duplicate-`versionCode` rejection.
+
+### Required secrets
+
+None of these exist yet; the workflow fails fast with an explicit message until
+they do.
+
+| Secret                             | How to produce it                                                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `ANDROID_KEYSTORE_BASE64`          | `base64 -i upload-keystore.jks \| pbcopy`                                                                                      |
+| `DITTO_ANDROID_STORE_PASSWORD`     | `storePassword` from `keystore.properties`                                                                                     |
+| `DITTO_ANDROID_KEY_ALIAS`          | `keyAlias` from `keystore.properties`                                                                                          |
+| `DITTO_ANDROID_KEY_PASSWORD`       | `keyPassword` from `keystore.properties`                                                                                       |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Play Console → Setup → API access → create a service account with **Release to testing tracks**, then paste the whole JSON key |
+
+The three `DITTO_ANDROID_*` names map 1:1 onto env vars
+`android/app/build.gradle` already reads, so adding them requires no gradle
+change.
+
+Only the Play service account is optional: without it the build still runs and
+still uploads the AAB artifact, and the publish step is skipped with a warning.
+
+### Runner
+
+The job requests `[self-hosted, linux]` and provisions JDK 17 and the Android
+SDK itself. Switching to `ubuntu-latest` also works — GitHub-hosted images ship
+the SDK — and the setup steps remain valid either way.
+
+## iOS
+
+Not automated yet. iOS releases still go through Xcode on a Mac. Automating it
+needs a macOS runner, an App Store Connect API key, and provisioning-profile
+management (fastlane match or equivalent) — a materially bigger lift than
+Android, which is why Android went first.
+
+Note that iOS versions are still hand-edited (`MARKETING_VERSION` /
+`CURRENT_PROJECT_VERSION` in `ios/App/App.xcodeproj/project.pbxproj`) and remain
+drifted from `package.json` until that work lands.

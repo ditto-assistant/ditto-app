@@ -67,6 +67,13 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
 - What's New auto-opens only on minor-or-larger version changes
   (`isMinorOrLargerUpdate` in `src/lib/appVersion.ts`); patch deploys skip the
   modal.
+- **Android versions are derived, never hand-edited.** `android/app/build.gradle`
+  reads `package.json` and computes `versionName` (the semver string) and
+  `versionCode` (`major×1000000 + minor×1000 + patch`). Do not reintroduce
+  literal `versionCode` / `versionName` values — that is what let native drift
+  to `1.0.18` while the web app was on `0.42.0`. Read the resolved values with
+  `cd android && ./gradlew -q :app:printVersion`. iOS is still hand-edited and
+  still drifted; see `docs/android-release.md`.
 
 ## PR Preview Backend Pinning
 
