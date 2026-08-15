@@ -153,6 +153,17 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
     }
     return [...groups.entries()]
   })
+  const friendUserIds = createMemo(() =>
+    friends()
+      .map((friendship) => friendshipCounterpart(friendship)?.uid)
+      .filter((uid): uid is string => !!uid)
+  )
+  const sentRequestUserIds = createMemo(() =>
+    requests()
+      .filter((friendship) => friendship.direction === "outgoing")
+      .map((friendship) => friendshipCounterpart(friendship)?.uid)
+      .filter((uid): uid is string => !!uid)
+  )
   const myName = createMemo(() =>
     v2DisplayName(
       {
@@ -264,6 +275,9 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
             <FriendExplore
               id={`${directoryId}-explore-panel`}
               labelledBy={`${directoryId}-explore-tab`}
+              currentUserId={user()?.uid ?? ""}
+              friendUserIds={friendUserIds()}
+              sentRequestUserIds={sentRequestUserIds()}
             />
           </Match>
         </Switch>
@@ -517,18 +531,31 @@ function ContactsView(props: {
   )
 }
 
-function FriendExplore(props: { id: string; labelledBy: string }) {
+type FriendExploreAction = "connect" | "sending" | "sent" | "friends"
+
+function FriendExplore(props: {
+  id: string
+  labelledBy: string
+  currentUserId: string
+  friendUserIds: string[]
+  sentRequestUserIds: string[]
+}) {
   const surfaces = useSurfaceCoordinator()
   const [input, setInput] = createSignal(surfaces.friendsSearchQuery())
   const [term, setTerm] = createSignal(surfaces.friendsSearchQuery().trim())
+  const [sendingUserIds, setSendingUserIds] = createSignal<string[]>([])
+  const [sentUserIds, setSentUserIds] = createSignal<string[]>([])
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
   onCleanup(() => clearTimeout(debounceTimer))
 
   const search = useUserSearch(term)
   const sendRequest = useSendFriendRequest()
-  const results = createMemo<FriendUser[]>(() =>
-    search.isLoading || search.isPending ? [] : (search.data ?? [])
-  )
+  const results = createMemo<FriendUser[]>(() => {
+    if (search.isPending) return []
+    return (search.data ?? []).filter(
+      (profile) => profile.uid !== props.currentUserId
+    )
+  })
 
   const updateSearch = (value: string): void => {
     setInput(value)
@@ -551,6 +578,45 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
     if (profile.username) return { username: profile.username }
     const email = searchedEmail()
     return email ? { email } : null
+  }
+
+  const actionFor = (profile: FriendUser): FriendExploreAction => {
+    if (props.friendUserIds.includes(profile.uid)) return "friends"
+    if (
+      props.sentRequestUserIds.includes(profile.uid) ||
+      sentUserIds().includes(profile.uid)
+    ) {
+      return "sent"
+    }
+    if (sendingUserIds().includes(profile.uid)) return "sending"
+    return "connect"
+  }
+
+  const requestFriendship = async (profile: FriendUser): Promise<void> => {
+    const target = requestTargetFor(profile)
+    const userId = profile.uid
+    if (
+      !target ||
+      !userId ||
+      userId === props.currentUserId ||
+      actionFor(profile) !== "connect"
+    ) {
+      return
+    }
+
+    setSendingUserIds((current) => [...current, userId])
+    try {
+      await sendRequest.mutateAsync(target)
+      setSentUserIds((current) =>
+        current.includes(userId) ? current : [...current, userId]
+      )
+    } catch {
+      // The mutation hook owns user-facing error reporting.
+    } finally {
+      setSendingUserIds((current) =>
+        current.filter((pendingUserId) => pendingUserId !== userId)
+      )
+    }
   }
 
   return (
@@ -593,35 +659,64 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
         </Match>
         <Match when={results().length > 0}>
           <For each={results()}>
-            {(profile) => (
-              <div class="v2-person-row">
-                <span class="v2-person-avatar" aria-hidden="true">
-                  {initialsFor(profile)}
-                </span>
-                <span class="v2-person-copy">
-                  <strong>
-                    {friendDisplayName(profile) || `@${profile.username}`}
-                  </strong>
-                  <small>
-                    {profile.username
-                      ? `@${profile.username} · Ditto`
-                      : "Ditto profile"}
-                  </small>
-                </span>
-                <button
-                  type="button"
-                  class="v2-request-action is-accept"
-                  classList={{ "is-pending": sendRequest.isPending }}
-                  disabled={sendRequest.isPending || !requestTargetFor(profile)}
-                  onClick={() => {
-                    const target = requestTargetFor(profile)
-                    if (target) sendRequest.mutate(target)
-                  }}
-                >
-                  Connect
-                </button>
-              </div>
-            )}
+            {(profile) => {
+              const name = () =>
+                friendDisplayName(profile) ||
+                (profile.username ? `@${profile.username}` : "Ditto profile")
+              const action = () => actionFor(profile)
+              const actionLabel = () => {
+                switch (action()) {
+                  case "sending":
+                    return "Sending…"
+                  case "sent":
+                    return "Sent"
+                  case "friends":
+                    return "Friends"
+                  default:
+                    return "Connect"
+                }
+              }
+              const actionAriaLabel = () => {
+                switch (action()) {
+                  case "sending":
+                    return `Sending friend request to ${name()}`
+                  case "sent":
+                    return `Friend request sent to ${name()}`
+                  case "friends":
+                    return `${name()} is already your friend`
+                  default:
+                    return `Send friend request to ${name()}`
+                }
+              }
+
+              return (
+                <div class="v2-person-row">
+                  <span class="v2-person-avatar" aria-hidden="true">
+                    {initialsFor(profile)}
+                  </span>
+                  <span class="v2-person-copy">
+                    <strong>{name()}</strong>
+                    <small>
+                      {profile.username
+                        ? `@${profile.username} · Ditto`
+                        : "Ditto profile"}
+                    </small>
+                  </span>
+                  <button
+                    type="button"
+                    class="v2-request-action is-accept"
+                    classList={{ "is-pending": action() === "sending" }}
+                    aria-label={actionAriaLabel()}
+                    disabled={
+                      action() !== "connect" || !requestTargetFor(profile)
+                    }
+                    onClick={() => void requestFriendship(profile)}
+                  >
+                    {actionLabel()}
+                  </button>
+                </div>
+              )
+            }}
           </For>
         </Match>
       </Switch>
