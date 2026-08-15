@@ -17,6 +17,7 @@ import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGrap
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { requestFriends } from "@/hooks/useHomeScreen"
 import {
   handleIncomingNotification,
   openFileNotification,
@@ -120,7 +121,7 @@ function dataString(data: Record<string, unknown>, ...keys: string[]): string {
   return ""
 }
 
-function parseFileNotification(
+function parseNotification(
   id: string | undefined,
   title: string | undefined,
   body: string | undefined,
@@ -133,6 +134,8 @@ function parseFileNotification(
     actorUid: dataString(data, "actorUid", "actor_uid"),
     actorName: dataString(data, "actorName", "actor_name") || title,
     title: dataString(data, "title", "artifactTitle", "artifact_title") || body,
+    body: dataString(data, "body") || body,
+    resourceId: dataString(data, "resourceId", "resource_id"),
     artifactId: dataString(data, "artifactId", "artifact_id"),
     agentId: dataString(data, "agentId", "agent_id"),
     kgId: dataString(data, "kgId", "kg_id"),
@@ -317,13 +320,17 @@ export default function NativeNotificationsController() {
       )
       retainListener(
         await FirebaseMessaging.addListener("notificationReceived", (event) => {
-          const parsed = parseFileNotification(
+          const parsed = parseNotification(
             event.notification.id,
             event.notification.title,
             event.notification.body,
             event.notification.data
           )
-          if (parsed.success && parsed.data.type === "file_shared") {
+          if (
+            parsed.success &&
+            (parsed.data.type === "file_shared" ||
+              parsed.data.type === "friend_request")
+          ) {
             handleIncomingNotification(parsed.data)
             return
           }
@@ -364,7 +371,7 @@ export default function NativeNotificationsController() {
         await FirebaseMessaging.addListener(
           "notificationActionPerformed",
           (event) => {
-            const parsed = parseFileNotification(
+            const parsed = parseNotification(
               event.notification.id,
               event.notification.title,
               event.notification.body,
@@ -372,6 +379,10 @@ export default function NativeNotificationsController() {
             )
             if (parsed.success && parsed.data.type === "file_shared") {
               openFileNotification(parsed.data)
+              return
+            }
+            if (parsed.success && parsed.data.type === "friend_request") {
+              requestFriends()
               return
             }
             openJobFromData(event.notification.data)

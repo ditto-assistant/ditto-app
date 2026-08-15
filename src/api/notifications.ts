@@ -2,19 +2,21 @@ import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
- * Internal notifications (currently file-share notifications). The realtime
+ * Internal notifications. The realtime
  * payload arrives on the `user:<uid>` chat-socket topic as a frame with
  * `type: "notification"`; the same shape is served by the REST list endpoint so
  * a reload rehydrates the badge/list without waiting for a socket frame.
  */
 export const NotificationSchema = z.object({
   notificationId: z.string(),
-  // Discriminator — only "file_shared" exists today, but keep it open so a new
-  // server notification kind degrades gracefully instead of failing validation.
+  // Keep the discriminator open so a new server notification kind degrades
+  // gracefully instead of failing validation.
   type: z.string(),
   actorUid: z.string().optional().default(""),
   actorName: z.string().optional().default(""),
   title: z.string().optional().default(""),
+  body: z.string().optional().default(""),
+  resourceId: z.string().optional().default(""),
   artifactId: z.string().optional().default(""),
   agentId: z.string().optional().default(""),
   kgId: z.string().optional().default(""),

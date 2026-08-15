@@ -9,7 +9,7 @@ import {
   UnreadCountSchema,
 } from "@/api/notifications"
 import { requestArtifactViewer } from "@/hooks/useArtifactViewer"
-import { requestFiles } from "@/hooks/useHomeScreen"
+import { requestFiles, requestFriends } from "@/hooks/useHomeScreen"
 import { setFilesSurfaceWorkspaceId } from "@/hooks/useFilesSurfaceSelection"
 import {
   enqueueActivityIslandNotification,
@@ -141,10 +141,9 @@ export function handleIncomingNotification(
   })
   if (!isNew) return false
 
-  bumpUnreadCount(1)
-  refreshUnreadCount()
-
   if (notification.type === "file_shared") {
+    bumpUnreadCount(1)
+    refreshUnreadCount()
     const actor = notification.actorName || "Someone"
     const title = notification.title || "a file"
     const useLiquidAlert =
@@ -164,6 +163,33 @@ export function handleIncomingNotification(
         action: {
           label: "View",
           onClick: () => openFileNotification(notification),
+        },
+        duration: 10_000,
+      })
+    }
+  } else if (notification.type === "friend_request") {
+    const actor = notification.actorName || "Someone"
+    const title = notification.title || "Friend request"
+    const body = notification.body || `${actor} wants to be friends.`
+    const useLiquidAlert =
+      isNativeIOSPlatform() && liquidActivityIslandAlertsEnabled()
+    if (useLiquidAlert) {
+      enqueueActivityIslandNotification({
+        id: notification.notificationId,
+        kind: notification.type,
+        eyebrow: "Friends",
+        title,
+        body,
+        actionLabel: "Open friends",
+        onAction: requestFriends,
+      })
+    } else {
+      toast(title, {
+        id: notification.notificationId,
+        description: body,
+        action: {
+          label: "Open",
+          onClick: requestFriends,
         },
         duration: 10_000,
       })
