@@ -85,6 +85,8 @@ import type {
   HippiusStorageObjectRead,
 } from "@/api/hippiusStorage"
 import {
+  type AgentJobEvent,
+  approveAgentJob,
   createDocxEditProposal,
   deleteAgentApp,
   deleteAgentSnapshot,
@@ -98,10 +100,6 @@ import {
   type ToolCallInfo,
 } from "@/api/LLM"
 import MessagePartsRenderer from "@/components/chat-message/MessagePartsRenderer"
-import {
-  JobApprovalCard,
-  type JobApprovalProposal,
-} from "@/components/chat-message/JobApprovalCard"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import type {
   AgentArtifactShareState,
@@ -113,6 +111,7 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
 import DocxArtifactViewer from "@/components/DocxArtifactViewer"
+import { AgentEventLog } from "@/components/agent-tasks/AgentEventLog"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -233,7 +232,27 @@ export function resolvedArtifactReadKG(kgID: string | undefined): string {
   }
   return kgID
 }
+
+export function selectedDocxTaskID(
+  selectedArtifactID: string | null,
+  artifact: AgentArtifact | null
+): string | undefined {
+  if (
+    !selectedArtifactID ||
+    !artifact ||
+    artifact.id !== selectedArtifactID ||
+    !isDocxArtifact(artifact)
+  ) {
+    return undefined
+  }
+  return artifact.jobID?.trim() || undefined
+}
 import { useAuth } from "@/hooks/useAuth"
+import {
+  invalidateAgentJobScope,
+  useAgentJobDetail,
+  useAgentJobEvents,
+} from "@/hooks/useAgentJobs"
 import { useFeature } from "@/hooks/useFeatures"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
@@ -245,6 +264,7 @@ import { FolderMergeSuggestionsBanner } from "@/components/FolderMergeSuggestion
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
+import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
@@ -2519,6 +2539,8 @@ const ArtifactChatBox: Component<{
   toggleComposerIcon?: JSX.Element
   toggleComposerLabel?: string
   toggleComposerTooltip?: string
+  selectedText?: string
+  onClearSelectedText?: () => void
   captureSubmissionContext: () => ArtifactAssistantSubmissionContext | null
   submissionContextStillActive: (
     context: ArtifactAssistantSubmissionContext
@@ -2807,6 +2829,26 @@ const ArtifactChatBox: Component<{
         void submitInstruction()
       }}
     >
+      <Show when={props.selectedText?.trim()}>
+        {(selectedText) => (
+          <div class="mb-2 flex items-start gap-2 rounded-lg border border-primary/25 bg-primary/10 px-3 py-2 text-xs text-foreground shadow-sm">
+            <span class="min-w-0 flex-1">
+              <span class="font-medium text-primary">Using selection:</span>{" "}
+              <span class="line-clamp-2 whitespace-pre-wrap">
+                {selectedText()}
+              </span>
+            </span>
+            <button
+              type="button"
+              class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+              aria-label="Remove selected document text"
+              onClick={() => props.onClearSelectedText?.()}
+            >
+              <X class="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+      </Show>
       <div
         class={cn(
           "flex w-full items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 shadow-paper backdrop-blur",
@@ -3178,11 +3220,25 @@ const ArtifactAssistantPanel: Component<{
   streamingParts: ContentV2[]
   streamingArgs: Accessor<Map<string, string>>
   isApplying: boolean
-  jobProposal: JobApprovalProposal | null
+  docxEvents: AgentJobEvent[]
+  docxJobId?: string
+  docxJobCreatedAt?: string
+  docxJobRunning: boolean
   onApply: () => Promise<void>
   onDiscard: () => void
 }> = (props) => (
   <div class="w-full overflow-auto p-1">
+    <Show when={props.docxJobId}>
+      <div class="mb-3">
+        <AgentEventLog
+          events={props.docxEvents}
+          isRunning={props.docxJobRunning}
+          jobId={props.docxJobId}
+          jobCreatedAt={props.docxJobCreatedAt}
+          executionKind="docx"
+        />
+      </div>
+    </Show>
     <div class="space-y-3">
       <For each={props.messages}>
         {(message) => (
@@ -3227,13 +3283,6 @@ const ArtifactAssistantPanel: Component<{
         </div>
       )}
     </Show>
-    <Show when={props.jobProposal}>
-      {(proposal) => (
-        <div class="mt-3">
-          <JobApprovalCard proposal={proposal()} />
-        </div>
-      )}
-    </Show>
   </div>
 )
 
@@ -3246,7 +3295,7 @@ const ArtifactFloatingAssistant: Component<{
   streamingParts: ContentV2[]
   streamingArgs: Accessor<Map<string, string>>
   isApplying: boolean
-  jobProposal: JobApprovalProposal | null
+  selectedText?: string
   hasUnread: boolean
   lastAssistantMessage: string
   onOpenChange: (open: boolean) => void
@@ -3254,6 +3303,7 @@ const ArtifactFloatingAssistant: Component<{
   onDismissUnread: () => void
   onApply: () => Promise<void>
   onDiscard: () => void
+  onClearSelectedText: () => void
   captureSubmissionContext: () => ArtifactAssistantSubmissionContext | null
   submissionContextStillActive: (
     context: ArtifactAssistantSubmissionContext
@@ -3334,13 +3384,6 @@ const ArtifactFloatingAssistant: Component<{
               </div>
             )}
           </Show>
-          <Show when={props.jobProposal}>
-            {(proposal) => (
-              <div class="mb-2">
-                <JobApprovalCard proposal={proposal()} />
-              </div>
-            )}
-          </Show>
           <Show when={props.isBusy && !props.pending}>
             <div class="mx-auto mb-2 w-full max-w-md">
               <MessagePartsRenderer
@@ -3358,6 +3401,8 @@ const ArtifactFloatingAssistant: Component<{
                 isBusy={props.isBusy}
                 writeScopeKey={props.writeScopeKey}
                 hasUnread={props.hasUnread}
+                selectedText={props.selectedText}
+                onClearSelectedText={props.onClearSelectedText}
                 onOpenHistory={props.onOpenHistory}
                 onToggleComposer={() => props.onOpenChange(false)}
                 captureSubmissionContext={props.captureSubmissionContext}
@@ -5415,6 +5460,8 @@ export const ArtifactsWorkspace: Component<{
   const modal = useModal()
   const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
   const shortcuts = shortcutLabels()
+  const [docxCommandContainer, setDocxCommandContainer] =
+    createSignal<HTMLElement>()
   const agentId = () =>
     props.agentId === undefined
       ? (activeThreadId() ?? "main")
@@ -5594,8 +5641,30 @@ export const ArtifactsWorkspace: Component<{
     createSignal<Map<string, string>>(new Map())
   const [artifactAssistantMessages, setArtifactAssistantMessages] =
     createSignal<ArtifactAssistantMessage[]>([])
-  const [artifactAssistantJobProposal, setArtifactAssistantJobProposal] =
-    createSignal<JobApprovalProposal | null>(null)
+  const [artifactAssistantDocxJobId, setArtifactAssistantDocxJobId] =
+    createSignal<string>()
+  const [artifactAssistantDocxJobKgID, setArtifactAssistantDocxJobKgID] =
+    createSignal<string>()
+  const [artifactAssistantSelectedText, setArtifactAssistantSelectedText] =
+    createSignal("")
+  const artifactAssistantDocxJobQuery = useAgentJobDetail(
+    artifactAssistantDocxJobId
+  )
+  const artifactAssistantDocxJob = () =>
+    loadedQueryDataOrNull(artifactAssistantDocxJobQuery)
+  const artifactAssistantDocxJobRunning = () => {
+    const status = artifactAssistantDocxJob()?.status
+    return (
+      status === "awaiting_approval" ||
+      status === "pending" ||
+      status === "running"
+    )
+  }
+  const artifactAssistantDocxEvents = useAgentJobEvents(
+    artifactAssistantDocxJobId,
+    artifactAssistantDocxJobKgID,
+    artifactAssistantDocxJobRunning
+  )
   const [pendingArtifactAssistantEdit, setPendingArtifactAssistantEdit] =
     createSignal<PendingArtifactAssistantEdit | null>(null)
   const [imageEditVersions, setImageEditVersions] = createSignal<
@@ -5843,6 +5912,56 @@ export const ArtifactsWorkspace: Component<{
     }
     return listArtifact
   })
+  let handledDocxCompletion = ""
+  createEffect(
+    on(
+      () => [selectedArtifactId(), selectedArtifact()] as const,
+      ([selectedID, artifact], previous) => {
+        const selectionChanged = previous?.[0] !== selectedID
+        const jobID = selectedDocxTaskID(selectedID, artifact)
+
+        // A job is the durable conversation for exactly one Word document.
+        // Clear the previous document's task immediately while the next
+        // artifact hydrates, then bind only the task carried by that artifact.
+        // Otherwise a fast A -> B switch leaves A's job in this signal and B's
+        // first edit is proposed as another turn in A's history.
+        setArtifactAssistantDocxJobId(jobID)
+        setArtifactAssistantDocxJobKgID(
+          jobID && artifact ? activeGraph().kgID : undefined
+        )
+
+        if (selectionChanged) {
+          handledDocxCompletion = ""
+          setArtifactAssistantSelectedText("")
+          setArtifactAssistantMessages([])
+          setPendingArtifactAssistantEdit(null)
+        }
+      }
+    )
+  )
+
+  createEffect(() => {
+    const artifact = selectedArtifact()
+    const completed = [...artifactAssistantDocxEvents.events()]
+      .reverse()
+      .find((event) => event.eventType === "docx_completed")
+    if (!artifact || !isDocxArtifact(artifact) || !completed) return
+    const payload = completed.payload as Record<string, unknown>
+    if (
+      typeof payload.artifactId === "string" &&
+      payload.artifactId !== artifact.id
+    ) {
+      return
+    }
+    const completionKey = `${artifactAssistantDocxJobId()}:${completed.id}`
+    if (completionKey === handledDocxCompletion) return
+    handledDocxCompletion = completionKey
+    void (async () => {
+      await queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+      await readQuery.refetch()
+      await artifactsQuery.refetch()
+    })()
+  })
   const captureArtifactAssistantSubmissionContext =
     (): ArtifactAssistantSubmissionContext | null => {
       const user = authUser()
@@ -6064,8 +6183,15 @@ export const ArtifactsWorkspace: Component<{
       (currentId, previousId) => {
         if (!currentId || currentId === previousId) return
         setPendingArtifactAssistantEdit(null)
-        setArtifactAssistantJobProposal(null)
         setArtifactAssistantMessages([])
+        setArtifactAssistantSelectedText("")
+        const artifact = selectedArtifact()
+        setArtifactAssistantDocxJobId(
+          artifact && isDocxArtifact(artifact) ? artifact.jobID : undefined
+        )
+        setArtifactAssistantDocxJobKgID(
+          artifact && isDocxArtifact(artifact) ? activeGraph().kgID : undefined
+        )
       },
       { defer: true }
     )
@@ -7970,7 +8096,6 @@ ${instruction}`
     if (!artifactAssistantSubmissionContextStillActive(context)) return
 
     setArtifactAssistantComposerOpen(true)
-    setArtifactAssistantJobProposal(null)
     setPendingArtifactAssistantEdit(null)
     const conversation = artifactAssistantMessages()
     appendArtifactAssistantMessage("user", instruction)
@@ -8047,14 +8172,20 @@ ${instruction}`
       return
     }
     if (!artifactAssistantSubmissionContextStillActive(context)) return
-    setArtifactAssistantComposerOpen(true)
-    setArtifactAssistantJobProposal(null)
-    appendArtifactAssistantMessage("user", instruction)
+    const selectedText = artifactAssistantSelectedText().trim()
+    const promptWithSelection = selectedText
+      ? `${instruction}\n\nUse this selected document text as the edit context:\n${selectedText}`
+      : instruction
+    // Submission is scoped from the immutable selected-artifact snapshot, not
+    // the sidebar's reactive job signal. The signal may still be clearing
+    // during a fast document switch; the artifact itself is authoritative.
+    const existingJobId = selectedDocxTaskID(artifact.id, artifact)
     setArtifactAssistantBusy(true)
     try {
       const proposal = await createDocxEditProposal(user.uid, {
-        prompt: instruction,
+        prompt: promptWithSelection,
         agentId: artifact.agentId || "main",
+        ...(existingJobId ? { jobId: existingJobId } : {}),
         title: artifact.title,
         artifactId: artifact.id,
         path: artifact.path,
@@ -8062,15 +8193,30 @@ ${instruction}`
         kgID: target.kgID,
       })
       if (!artifactAssistantSubmissionContextStillActive(context)) return
-      setArtifactAssistantJobProposal(proposal)
+      setArtifactAssistantDocxJobId(proposal.jobId)
+      setArtifactAssistantDocxJobKgID(target.kgID)
+      setArtifactAssistantSelectedText("")
+      setArtifactAssistantOpen(true)
+      setArtifactAssistantComposerOpen(false)
+      // The document already shows this job's live activity beside the exact
+      // Word render. Keep that context visible instead of letting the desktop
+      // shell's generic 0 -> running task behavior switch Files to Tasks.
+      suppressNextAgentTaskAutoOpen()
+      try {
+        await approveAgentJob(user.uid, proposal.jobId)
+      } finally {
+        invalidateAgentJobScope(user.uid, target.kgID, proposal.jobId)
+      }
+      await artifactAssistantDocxJobQuery.refetch()
+      track("artifacts", { action: "assistant_docx_edit_dispatched" })
+    } catch (error) {
+      console.error("Failed to start Word artifact edit:", error)
+      toast.error(getErrorMessage(error))
       appendArtifactAssistantMessage(
         "assistant",
-        t(msg("Review and approve the DOCX Studio task to apply this edit."))
+        t(msg("I couldn't start that Word edit. Please try sending it again.")),
+        false
       )
-      track("artifacts", { action: "assistant_docx_edit_proposed" })
-    } catch (error) {
-      console.error("Failed to prepare Word artifact edit:", error)
-      toast.error(getErrorMessage(error))
     } finally {
       setArtifactAssistantBusy(false)
     }
@@ -9691,6 +9837,9 @@ ${instruction}`
                 isSaving() ||
                 artifactAssistantApplying()
             )
+          const artifactAssistantBusyForUI = () =>
+            artifactAssistantBusy() ||
+            (isDocxArtifact(artifact) && artifactAssistantDocxJobRunning())
           const artifactBodyReadLoading = () =>
             readQuery.isLoading || (readQuery.isFetching && !selectedRead())
           const artifactAssistantEmptyText = () =>
@@ -10279,6 +10428,7 @@ ${instruction}`
                           when={
                             !isReaderMode() &&
                             artifact.editable &&
+                            !isDocxArtifact(artifact) &&
                             !(artifact.metadata as Record<string, unknown>)
                               ?.projectDir
                           }
@@ -10297,6 +10447,13 @@ ${instruction}`
                           >
                             <Redo2 class="h-4 w-4" />
                           </ArtifactHeaderAction>
+                        </Show>
+                        <Show when={isDocxArtifact(artifact)}>
+                          <span
+                            ref={setDocxCommandContainer}
+                            class="contents"
+                            aria-label="Word document commands"
+                          />
                         </Show>
                         <Show
                           when={canCopyArtifactValue(artifact, draftContent())}
@@ -10940,6 +11097,8 @@ ${instruction}`
                         !isReaderMode() &&
                         isGraphWritable()
                       }
+                      docxCommandContainer={docxCommandContainer()}
+                      onDocxSelectionChange={setArtifactAssistantSelectedText}
                       twoPane={!usesSinglePaneFlow()}
                       readerMode={isReaderMode()}
                       nativeBottomReachability={props.nativeBottomReachability}
@@ -10954,10 +11113,10 @@ ${instruction}`
                       <ArtifactFloatingAssistant
                         open={artifactAssistantComposerOpen()}
                         disabled={artifactAssistantDisabled()}
-                        isBusy={artifactAssistantBusy()}
+                        isBusy={artifactAssistantBusyForUI()}
                         writeScopeKey={artifactAssistantWriteScopeKey()}
                         pending={pendingArtifactAssistantEdit()}
-                        jobProposal={artifactAssistantJobProposal()}
+                        selectedText={artifactAssistantSelectedText()}
                         streamingParts={artifactAssistantStreamingParts()}
                         streamingArgs={artifactAssistantStreamingArgs}
                         isApplying={artifactAssistantApplying()}
@@ -10978,6 +11137,9 @@ ${instruction}`
                         }
                         onApply={applyPendingArtifactAssistantEdit}
                         onDiscard={discardPendingArtifactAssistantEdit}
+                        onClearSelectedText={() =>
+                          setArtifactAssistantSelectedText("")
+                        }
                         captureSubmissionContext={
                           captureArtifactAssistantSubmissionContext
                         }
@@ -11058,7 +11220,8 @@ ${instruction}`
                           when={
                             artifactAssistantMessages().length > 0 ||
                             pendingArtifactAssistantEdit() ||
-                            artifactAssistantBusy()
+                            artifactAssistantBusy() ||
+                            artifactAssistantDocxJobId()
                           }
                           fallback={
                             <div class="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
@@ -11072,7 +11235,12 @@ ${instruction}`
                           <ArtifactAssistantPanel
                             messages={artifactAssistantMessages()}
                             pending={pendingArtifactAssistantEdit()}
-                            jobProposal={artifactAssistantJobProposal()}
+                            docxEvents={artifactAssistantDocxEvents.events()}
+                            docxJobId={artifactAssistantDocxJobId()}
+                            docxJobCreatedAt={
+                              artifactAssistantDocxJob()?.createdAt
+                            }
+                            docxJobRunning={artifactAssistantDocxJobRunning()}
                             isBusy={artifactAssistantBusy()}
                             streamingParts={artifactAssistantStreamingParts()}
                             streamingArgs={artifactAssistantStreamingArgs}
@@ -11085,8 +11253,12 @@ ${instruction}`
                       <div class="shrink-0 border-t border-border/40 px-3 pb-3 pt-3">
                         <ArtifactChatBox
                           disabled={artifactAssistantDisabled()}
-                          isBusy={artifactAssistantBusy()}
+                          isBusy={artifactAssistantBusyForUI()}
                           writeScopeKey={artifactAssistantWriteScopeKey()}
+                          selectedText={artifactAssistantSelectedText()}
+                          onClearSelectedText={() =>
+                            setArtifactAssistantSelectedText("")
+                          }
                           onToggleComposer={
                             !isWideViewport()
                               ? () => setArtifactAssistantOpen(false)
@@ -12682,6 +12854,8 @@ const ArtifactBody: Component<{
   twoPane: boolean
   readerMode?: boolean
   nativeBottomReachability?: boolean
+  docxCommandContainer?: HTMLElement
+  onDocxSelectionChange?: (text: string) => void
 }> = (props) => {
   const t = useT()
   const { handleImageClick } = useImageViewerHandler()
@@ -12728,8 +12902,8 @@ const ArtifactBody: Component<{
       <Match when={displayKind() === "document" && docxEnabled()}>
         <DocxArtifactViewer
           artifact={props.artifact}
-          attachment={props.attachment}
-          canEdit={props.canEdit}
+          commandContainer={props.docxCommandContainer}
+          onSelectionChange={props.onDocxSelectionChange}
         />
       </Match>
       <Match when={displayKind() === "document"}>

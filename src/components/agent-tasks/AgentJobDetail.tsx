@@ -485,7 +485,11 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       {/* Per-run artifacts + manifest: every file this run produced, including
           ones that weren't saved (with a reason). */}
       <Show when={isTerminal()}>
-        <AgentJobArtifacts jobId={props.job.id} enabled={isTerminal} />
+        <AgentJobArtifacts
+          jobId={props.job.id}
+          executionKind={props.job.executionKind}
+          enabled={isTerminal}
+        />
       </Show>
 
       {/* Q&A — your /ask questions paired with the agent's answers */}

@@ -42,6 +42,7 @@ import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { shouldAutoOpenAgentTasks } from "@/lib/agentTaskAutoOpen"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
@@ -122,7 +123,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       prevRunningCount = count
       return
     }
-    if (count > 0 && prevRunningCount === 0) {
+    if (shouldAutoOpenAgentTasks(prevRunningCount, count)) {
       openAgentTasksPanel()
     }
     prevRunningCount = count
