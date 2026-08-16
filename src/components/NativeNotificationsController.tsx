@@ -428,6 +428,10 @@ export default function NativeNotificationsController() {
             void resetToken
               .then(() => FirebaseMessaging.getToken())
               .then(({ token }) => registerToken(uid, token))
+              .catch((error) => {
+                console.warn('[notifications] Token refresh failed after reset', error)
+              })
+
           }
           return
         }
