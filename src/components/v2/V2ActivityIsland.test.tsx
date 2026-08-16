@@ -113,6 +113,9 @@ describe("V2ActivityIsland", () => {
       "data-island-presentation",
       "physical"
     )
+    expect(
+      container.querySelector(".v2-island-physical-bridge")
+    ).toBeInTheDocument()
     expect(screen.getByText("Project notes")).toBeInTheDocument()
     await fireEvent.click(
       screen.getByRole("button", { name: /Open notification/ })
@@ -227,6 +230,7 @@ describe("V2ActivityIsland", () => {
     expect(screen.getByText("Working")).toBeInTheDocument()
     expect(screen.getByText("A task changed")).toBeInTheDocument()
     expect(container.querySelector(".v2-island-toggle")).toBeInTheDocument()
+    expect(container.querySelector(".v2-island-physical-bridge")).toBeNull()
     expect(container.querySelector(".v2-island-notification")).toHaveAttribute(
       "data-island-presentation",
       "software"

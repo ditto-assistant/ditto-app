@@ -133,6 +133,9 @@ export default function V2LiquidNotificationOverlay(
                 d="M46 24C78 24 100 20 100 0"
               />
             </svg>
+            <Show when={props.presentationMode === "physical"}>
+              <span class="v2-island-physical-bridge" />
+            </Show>
             <svg
               class="v2-island-liquid-shoulder is-right"
               viewBox="0 0 100 28"

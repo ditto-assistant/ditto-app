@@ -8,10 +8,10 @@ const overlay = readFileSync(
   "utf8"
 )
 
-describe("V2 software activity island styles", () => {
+describe("V2 activity island styles", () => {
   it("keeps the capsule detached below the device safe area", () => {
     expect(styles).toMatch(
-      /\.v2-persistent-island \{[\s\S]*?top: calc\(10px \+ env\(safe-area-inset-top, 0px\)\);[\s\S]*?width: 126px;[\s\S]*?height: 44px;/
+      /\.v2-persistent-island \{[\s\S]*?top: calc\(10px \+ env\(safe-area-inset-top, 0px\)\);[\s\S]*?width: var\(--v2-island-capsule-width\);[\s\S]*?height: 44px;/
     )
     expect(styles).not.toContain("is-notch-attached")
     expect(styles).not.toContain("is-notch")
@@ -35,7 +35,7 @@ describe("V2 software activity island styles", () => {
 
   it("joins every phase with smoothly outlined, underlapping liquid shoulders", () => {
     expect(styles).toMatch(
-      /\.v2-island-liquid-shoulders \{[\s\S]*?z-index: 2;[\s\S]*?grid-template-columns: minmax\(0, 1fr\) 118px minmax\(0, 1fr\);[\s\S]*?clip-path: inset/
+      /\.v2-island-liquid-shoulders \{[\s\S]*?z-index: 2;[\s\S]*?grid-template-columns:[\s\S]*?var\(--v2-island-neck-width\)[\s\S]*?clip-path: inset/
     )
     expect(styles).toMatch(
       /\.v2-island-liquid-shoulder-body \{[\s\S]*?fill: var\(--v2-island\);/
@@ -62,6 +62,18 @@ describe("V2 software activity island styles", () => {
     expect(overlay).toContain("M0 0C0 20 22 24 54 24")
     expect(styles).toMatch(
       /\.v2-island-notification\[data-island-phase="expanded"\][\s\S]*?\.v2-island-liquid-shoulders \{[\s\S]*?clip-path: inset\(0\);/
+    )
+  })
+
+  it("fills only the physical-island neck beneath the native capsule", () => {
+    expect(styles).toMatch(
+      /\.v2-product-shell,[\s\S]*?--v2-island-capsule-width: 126px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-physical-bridge \{[\s\S]*?width: var\(--v2-island-capsule-width\);[\s\S]*?grid-column: 2;[\s\S]*?background: var\(--v2-island\);/
+    )
+    expect(overlay).toContain(
+      '<Show when={props.presentationMode === "physical"}>'
     )
   })
 

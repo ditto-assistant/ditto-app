@@ -2,6 +2,7 @@
 
 .v2-product-shell,
 .v2-portal-scope {
+  --v2-island-capsule-width: 126px;
   --background: var(--v2-surface);
   --foreground: var(--v2-ink);
   --card: var(--v2-surface);
@@ -215,7 +216,7 @@
   z-index: 40;
   top: calc(10px + env(safe-area-inset-top, 0px));
   left: 50%;
-  width: 126px;
+  width: var(--v2-island-capsule-width);
   height: 44px;
   transform: translateX(-50%);
 }
@@ -570,7 +571,7 @@
   z-index: 40;
   align-self: center;
   justify-self: center;
-  width: 126px;
+  width: var(--v2-island-capsule-width);
   height: 44px;
   padding-top: 3px;
 }
@@ -587,7 +588,7 @@
 .v2-island-toggle {
   position: relative;
   display: flex;
-  width: 126px;
+  width: var(--v2-island-capsule-width);
   height: 38px;
   align-items: center;
   justify-content: center;
@@ -686,6 +687,7 @@
   --v2-island-ripple-duration: 2s;
   --v2-island-expand-duration: 600ms;
   --v2-island-compact-shoulder-inset: max(0px, calc((100% - 282px) / 2));
+  --v2-island-neck-width: calc(var(--v2-island-capsule-width) - 8px);
   position: absolute;
   z-index: 2;
   top: 40px;
@@ -723,7 +725,10 @@
   display: grid;
   width: 100%;
   height: 28px;
-  grid-template-columns: minmax(0, 1fr) 118px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) var(--v2-island-neck-width) minmax(
+      0,
+      1fr
+    );
   clip-path: inset(
     0 var(--v2-island-compact-shoulder-inset) 0
       var(--v2-island-compact-shoulder-inset)
@@ -766,6 +771,21 @@
 
 .v2-island-liquid-shoulder.is-left {
   grid-column: 1;
+}
+
+/* The physical Dynamic Island is rendered by SpringBoard above the WebView.
+   Its public safe-area geometry has no horizontal cutout bounds, so this
+   bridge shares Ditto's capsule token and underlaps the system pill. Keeping
+   it out of software mode avoids reintroducing the box artifacts there. */
+.v2-island-physical-bridge {
+  position: relative;
+  z-index: 1;
+  width: var(--v2-island-capsule-width);
+  height: 28px;
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+  background: var(--v2-island);
 }
 
 .v2-island-liquid-shoulder.is-right {
