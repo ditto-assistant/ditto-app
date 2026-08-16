@@ -25,14 +25,14 @@ describe("provider catalog visibility", () => {
     expect(providerCatalogEnabled(baseKeys, "gm")).toBe(true)
   })
 
-  it("lists specialty providers first, then the rest", () => {
+  it("lists OpenRouter first, then specialty providers, then the rest", () => {
     const catalogs = userEnabledProviderCatalogs(undefined)
 
     expect(catalogs).toEqual([
+      { id: "openrouter", label: "OpenRouter", enabled: true },
       { id: "engy", label: "Engy", enabled: true },
       { id: "gm", label: "GM", enabled: true },
       { id: "chutes", label: "Chutes", enabled: true },
-      { id: "openrouter", label: "OpenRouter", enabled: true },
       { id: "openai", label: "OpenAI", enabled: true },
       { id: "anthropic", label: "Anthropic", enabled: true },
       { id: "google-ai", label: "Google AI Studio", enabled: true },
