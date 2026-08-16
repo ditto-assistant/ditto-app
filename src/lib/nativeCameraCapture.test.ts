@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   checkPermissions: vi.fn(),
   requestPermissions: vi.fn(),
   takePhoto: vi.fn(),
-  readFile: vi.fn(),
+  convertFileSrc: vi.fn((uri: string) => `capacitor-file:${uri}`),
 }))
 
 vi.mock("@capacitor/camera", () => ({
@@ -45,9 +45,9 @@ vi.mock("@capacitor/camera", () => ({
   },
 }))
 
-vi.mock("@capacitor/filesystem", () => ({
-  Filesystem: {
-    readFile: mocks.readFile,
+vi.mock("@capacitor/core", () => ({
+  Capacitor: {
+    convertFileSrc: mocks.convertFileSrc,
   },
 }))
 
@@ -67,7 +67,7 @@ describe("captureNativeCameraPhoto", () => {
     })
     mocks.requestPermissions.mockReset()
     mocks.takePhoto.mockReset()
-    mocks.readFile.mockReset()
+    mocks.convertFileSrc.mockClear()
   })
 
   it("does nothing outside native platforms", async () => {
@@ -78,17 +78,16 @@ describe("captureNativeCameraPhoto", () => {
     expect(mocks.takePhoto).not.toHaveBeenCalled()
   })
 
-  it("captures a rear camera photo and returns a data URL", async () => {
+  it("captures a rear camera photo and returns a file-backed URL", async () => {
     mocks.takePhoto.mockResolvedValue({
       uri: "file:///tmp/photo.jpg",
       saved: false,
       metadata: { format: "jpg" },
     })
-    mocks.readFile.mockResolvedValue({ data: "base64-photo" })
     const { captureNativeCameraPhoto } = await import("./nativeCameraCapture")
 
     await expect(captureNativeCameraPhoto()).resolves.toBe(
-      "data:image/jpeg;base64,base64-photo"
+      "capacitor-file:file:///tmp/photo.jpg"
     )
     expect(mocks.takePhoto).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -98,9 +97,7 @@ describe("captureNativeCameraPhoto", () => {
         targetHeight: 1080,
       })
     )
-    expect(mocks.readFile).toHaveBeenCalledWith({
-      path: "file:///tmp/photo.jpg",
-    })
+    expect(mocks.convertFileSrc).toHaveBeenCalledWith("file:///tmp/photo.jpg")
     expect(mocks.requestPermissions).not.toHaveBeenCalled()
   })
 
@@ -171,7 +168,6 @@ describe("captureNativeCameraPhoto", () => {
       saved: false,
       metadata: { format: "jpeg" },
     })
-    mocks.readFile.mockResolvedValue({ data: "base64-photo" })
     const { captureNativeCameraPhoto } = await import("./nativeCameraCapture")
 
     await captureNativeCameraPhoto()
@@ -192,21 +188,20 @@ describe("captureNativeCameraPhoto", () => {
     await expect(captureNativeCameraPhoto()).resolves.toBe(
       "data:image/png;base64,thumb-base64"
     )
-    expect(mocks.readFile).not.toHaveBeenCalled()
+    expect(mocks.convertFileSrc).not.toHaveBeenCalled()
   })
 
-  it("falls back to the thumbnail when native file read fails", async () => {
+  it("prefers a native URI over the base64 thumbnail", async () => {
     mocks.takePhoto.mockResolvedValue({
       uri: "file:///tmp/photo.jpg",
       thumbnail: "thumb-base64",
       saved: false,
       metadata: { format: "jpeg" },
     })
-    mocks.readFile.mockRejectedValue(new Error("read failed"))
     const { captureNativeCameraPhoto } = await import("./nativeCameraCapture")
 
     await expect(captureNativeCameraPhoto()).resolves.toBe(
-      "data:image/jpeg;base64,thumb-base64"
+      "capacitor-file:file:///tmp/photo.jpg"
     )
   })
 

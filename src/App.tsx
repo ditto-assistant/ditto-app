@@ -1,4 +1,3 @@
-import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
 import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -18,7 +17,6 @@ import {
   isNativePlatform,
 } from "@/lib/platform"
 import { getToasterLayout } from "@/lib/toasterLayout"
-import { initUpdateService } from "@/lib/updateService"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
 import {
@@ -27,6 +25,15 @@ import {
   MOBILE_KEYBOARD_DISMISSED_EVENT,
 } from "@/lib/iosKeyboardState"
 import { persistOptions, queryClient } from "./lib/queryClient"
+
+const SolidQueryDevtools =
+  import.meta.env.DEV && !import.meta.env.VITE_SIMULATOR
+    ? lazy(() =>
+        import("@tanstack/solid-query-devtools").then((module) => ({
+          default: module.SolidQueryDevtools,
+        }))
+      )
+    : null
 
 // Defer service worker registration to avoid blocking Firebase auth
 // Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
@@ -40,13 +47,18 @@ if (typeof window !== "undefined") {
         console.log("Unregistered service worker to break cache loop")
       }
     })
-  } else {
+  } else if (
+    import.meta.env.MODE !== "capacitor" &&
+    !import.meta.env.VITE_SIMULATOR
+  ) {
     // Use requestIdleCallback to defer until browser is idle.
     // Falls back to setTimeout for browsers without requestIdleCallback.
     const deferInit =
       window.requestIdleCallback || ((cb) => setTimeout(cb, 1000))
     deferInit(() => {
-      initUpdateService()
+      void import("@/lib/updateService").then(({ initUpdateService }) => {
+        initUpdateService()
+      })
     })
   }
 }
@@ -317,9 +329,11 @@ function App() {
 export default App
 
 function ShowDevtools() {
-  if (import.meta.env.DEV) return null
-  if (import.meta.env.VITE_SIMULATOR) return null
+  const Devtools = SolidQueryDevtools
+  if (!Devtools) return null
   return (
-    <SolidQueryDevtools initialIsOpen={false} buttonPosition="bottom-right" />
+    <Suspense>
+      <Devtools initialIsOpen={false} buttonPosition="bottom-right" />
+    </Suspense>
   )
 }

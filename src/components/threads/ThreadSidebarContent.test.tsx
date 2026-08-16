@@ -121,6 +121,8 @@ vi.mock("@/hooks/useThreads", () => ({
     isPending: () => threadState.isPending,
     isLoading: () => threadState.isLoading,
     isFetching: () => threadState.isFetching,
+    fetchNextPage: vi.fn(),
+    hasNextPage: () => false,
     isFetchingNextPage: () => false,
     isError: () => threadState.isError,
     refetchThreads: mockRefetchThreads,

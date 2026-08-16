@@ -10,7 +10,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => null,
+    fetchNextPage: vi.fn(),
+    hasNextPage: () => false,
     isError: () => false,
+    isFetchingNextPage: () => false,
     isPending: () => false,
     sessions: () => [
       {

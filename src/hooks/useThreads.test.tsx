@@ -105,6 +105,41 @@ afterEach(() => {
 })
 
 describe("ThreadProvider", () => {
+  it("loads one thread page at startup and fetches older pages on demand", async () => {
+    threadMocks.fetchDittoAPIOrThrow
+      .mockResolvedValueOnce({
+        items: [makeSession("thread-1")],
+        nextCursor: "older-page",
+      })
+      .mockResolvedValueOnce({
+        items: [makeSession("thread-2")],
+        nextCursor: "",
+      })
+
+    const threads = renderThreadProvider()
+
+    await waitFor(() => {
+      expect(
+        threads()
+          .sessions()
+          .map((session) => session.id)
+      ).toEqual(["thread-1"])
+      expect(threads().hasNextPage()).toBe(true)
+    })
+    expect(threadMocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+
+    await threads().fetchNextPage()
+
+    await waitFor(() => {
+      expect(
+        threads()
+          .sessions()
+          .map((session) => session.id)
+      ).toEqual(["thread-1", "thread-2"])
+    })
+    expect(threadMocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
+  })
+
   it("clears selected and edited thread state when account-scoped state resets", async () => {
     const threads = renderThreadProvider()
 

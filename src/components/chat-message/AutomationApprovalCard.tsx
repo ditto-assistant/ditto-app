@@ -11,20 +11,27 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
   Match,
   Show,
+  Suspense,
   Switch,
 } from "solid-js"
 import { z } from "zod"
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
 import { Button } from "@/components/ui/button"
-import { AutomationForm } from "@/components/automations/AutomationForm"
 import { formatCron } from "@/components/automations/cronFormat"
 import {
   useAutomationByKey,
   useCreateAutomation,
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
+
+const LazyAutomationForm = lazy(() =>
+  import("@/components/automations/AutomationForm").then((module) => ({
+    default: module.AutomationForm,
+  }))
+)
 
 /**
  * AutomationApprovalProposalSchema mirrors the backend automationProposal
@@ -250,24 +257,36 @@ export const AutomationApprovalCard: Component<{
       when={!editing()}
       fallback={
         <div class="my-2 rounded-lg border border-border bg-card p-4">
-          <AutomationForm
-            initialSpec={
-              {
-                ...spec(),
-                // Persisted proposals from before workspace binding omitted
-                // kgId and were Main-scoped. Editing one must not silently
-                // rebind it to whichever workspace is active after reload.
-                kgId: spec().kgId ?? "",
-              } as AutomationWriteSpec
+          <Suspense
+            fallback={
+              <div
+                class="flex min-h-80 items-center justify-center text-muted-foreground"
+                role="status"
+                aria-label="Loading workflow editor"
+              >
+                <Loader2 class="animate-spin" size={20} aria-hidden="true" />
+              </div>
             }
-            autosave={false}
-            idempotencyKey={props.idempotencyKey}
-            onCreated={(automation) => {
-              setPersistedAutomation(automation)
-              setState(null)
-            }}
-            onDone={() => setEditing(false)}
-          />
+          >
+            <LazyAutomationForm
+              initialSpec={
+                {
+                  ...spec(),
+                  // Persisted proposals from before workspace binding omitted
+                  // kgId and were Main-scoped. Editing one must not silently
+                  // rebind it to whichever workspace is active after reload.
+                  kgId: spec().kgId ?? "",
+                } as AutomationWriteSpec
+              }
+              autosave={false}
+              idempotencyKey={props.idempotencyKey}
+              onCreated={(automation) => {
+                setPersistedAutomation(automation)
+                setState(null)
+              }}
+              onDone={() => setEditing(false)}
+            />
+          </Suspense>
         </div>
       }
     >

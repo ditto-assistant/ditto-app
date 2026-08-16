@@ -1,5 +1,5 @@
 import { Route, Router } from "@solidjs/router"
-import { Image, UserCheck } from "lucide-solid"
+import { Briefcase, Image, UserCheck } from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -12,17 +12,12 @@ import {
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
-import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
-import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
-import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import PageLoader from "@/components/ui/loading/PageLoader"
-import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import LiveMode from "@/components/LiveMode"
-import ArtifactsModal from "@/components/ArtifactsModal"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
@@ -39,8 +34,6 @@ import { useRegionStatus } from "@/hooks/useRegionStatus"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
-import { NewThreadModal } from "@/components/threads/NewThreadModal"
-import { NewAgentModal } from "@/components/agent-tasks/NewAgentModal"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { LazyShow } from "@/lib/LazyShow"
@@ -49,12 +42,8 @@ import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
 import ViewUrlSync from "@/components/ViewUrlSync"
-import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
-import { installSimulatorControls } from "@/simulator/simulatorControls"
-import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
-import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
 
 const Login = lazy(() => import("@/components/Login"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
@@ -118,6 +107,84 @@ const ImageViewerSkeletonModal = () => {
   )
 }
 
+const ArtifactsSkeletonModal = () => {
+  const t = useT()
+  return (
+    <Modal
+      id={ModalId.artifacts}
+      title={t(msg("Files"))}
+      icon={<Briefcase class="h-5 w-5 text-primary" />}
+      initialSize={{ width: 1120, height: 760 }}
+      fullScreen={true}
+      mobileDock="top"
+      mobileDockSize="50dvh"
+      mobileDockBreakpoint="(max-width: 900px)"
+    >
+      <div class="flex h-full min-h-[400px] gap-4 p-4">
+        <div class="hidden w-56 shrink-0 space-y-3 md:block">
+          <div class="h-9 rounded-md bg-muted/60 animate-skeleton-pulse" />
+          <div class="h-8 rounded-md bg-muted/50 animate-skeleton-pulse" />
+          <div class="h-8 rounded-md bg-muted/50 animate-skeleton-pulse" />
+          <div class="h-8 rounded-md bg-muted/50 animate-skeleton-pulse" />
+        </div>
+        <div class="min-w-0 flex-1 space-y-3">
+          <div class="h-10 rounded-md bg-muted/60 animate-skeleton-pulse" />
+          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div class="h-32 rounded-lg bg-muted/50 animate-skeleton-pulse" />
+            <div class="h-32 rounded-lg bg-muted/50 animate-skeleton-pulse" />
+            <div class="h-32 rounded-lg bg-muted/50 animate-skeleton-pulse" />
+          </div>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+const WhatsNewSkeletonModal = () => {
+  const t = useT()
+  return (
+    <Modal id={ModalId.whatsNew} title={t(msg("What's new in this version"))}>
+      <div class="space-y-4 p-6">
+        <div class="h-7 w-2/3 rounded bg-muted/60 animate-skeleton-pulse" />
+        <div class="h-4 rounded bg-muted/50 animate-skeleton-pulse" />
+        <div class="h-4 w-5/6 rounded bg-muted/50 animate-skeleton-pulse" />
+        <div class="h-40 rounded-lg bg-muted/50 animate-skeleton-pulse" />
+      </div>
+    </Modal>
+  )
+}
+
+const DeferredModalSkeleton: Component<{ id: ModalId }> = (props) => {
+  const t = useT()
+  const title = () => {
+    switch (props.id) {
+      case ModalId.memoryNodeViewer:
+        return t(msg("Memory"))
+      case ModalId.subjectViewer:
+        return t(msg("Subject"))
+      case ModalId.newThread:
+        return t(msg("New Agent"))
+      case ModalId.keyboardShortcuts:
+        return t(msg("Keyboard Shortcuts"))
+      case ModalId.newAgent:
+        return t(msg("New Task"))
+      default:
+        return t(msg("Loading..."))
+    }
+  }
+
+  return (
+    <Modal id={props.id} title={title()}>
+      <div class="space-y-4 p-6" role="status" aria-label={title()}>
+        <div class="h-7 w-2/3 rounded bg-muted/60 animate-skeleton-pulse" />
+        <div class="h-4 rounded bg-muted/50 animate-skeleton-pulse" />
+        <div class="h-4 w-5/6 rounded bg-muted/50 animate-skeleton-pulse" />
+        <div class="h-32 rounded-lg bg-muted/50 animate-skeleton-pulse" />
+      </div>
+    </Modal>
+  )
+}
+
 const modalRegistry: ModalRegistry = {
   [ModalId.imageViewer]: {
     component: () => (
@@ -130,10 +197,26 @@ const modalRegistry: ModalRegistry = {
     ),
   },
   [ModalId.memoryNodeViewer]: {
-    component: () => <MemoryNodeModal />,
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/modals/MemoryNodeModal")}
+        fallback={<DeferredModalSkeleton id={ModalId.memoryNodeViewer} />}
+        cacheKey="memory-node-modal"
+      >
+        {(MemoryNodeModal) => <MemoryNodeModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.subjectViewer]: {
-    component: () => <SubjectModal />,
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/modals/SubjectModal")}
+        fallback={<DeferredModalSkeleton id={ModalId.subjectViewer} />}
+        cacheKey="subject-modal"
+      >
+        {(SubjectModal) => <SubjectModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.personalityAssessments]: {
     component: () => (
@@ -148,19 +231,67 @@ const modalRegistry: ModalRegistry = {
     ),
   },
   [ModalId.whatsNew]: {
-    component: () => <WhatsNew />,
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/WhatsNew/WhatsNew")}
+        fallback={<WhatsNewSkeletonModal />}
+        cacheKey="whats-new-modal"
+      >
+        {(WhatsNew) => <WhatsNew />}
+      </LazyShow>
+    ),
   },
   [ModalId.artifacts]: {
-    component: () => <ArtifactsModal />,
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/ArtifactsModal")}
+        fallback={<ArtifactsSkeletonModal />}
+        cacheKey="artifacts-modal"
+      >
+        {(ArtifactsModal) => <ArtifactsModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.newThread]: {
-    component: () => <NewThreadModal />,
+    component: () => (
+      <LazyShow
+        load={() =>
+          import("@/components/threads/NewThreadModal").then((module) => ({
+            default: module.NewThreadModal,
+          }))
+        }
+        fallback={<DeferredModalSkeleton id={ModalId.newThread} />}
+        cacheKey="new-thread-modal"
+      >
+        {(NewThreadModal) => <NewThreadModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.keyboardShortcuts]: {
-    component: () => <KeyboardShortcutsModal />,
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/modals/KeyboardShortcutsModal")}
+        fallback={<DeferredModalSkeleton id={ModalId.keyboardShortcuts} />}
+        cacheKey="keyboard-shortcuts-modal"
+      >
+        {(KeyboardShortcutsModal) => <KeyboardShortcutsModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.newAgent]: {
-    component: () => <NewAgentModal />,
+    component: () => (
+      <LazyShow
+        load={() =>
+          import("@/components/agent-tasks/NewAgentModal").then((module) => ({
+            default: module.NewAgentModal,
+          }))
+        }
+        fallback={<DeferredModalSkeleton id={ModalId.newAgent} />}
+        cacheKey="new-agent-modal"
+      >
+        {(NewAgentModal) => <NewAgentModal />}
+      </LazyShow>
+    ),
   },
 }
 
@@ -208,7 +339,9 @@ const FullApp = () => {
     // static gate below is replaced at build time, so production builds
     // tree-shake the call and the module.
     if (import.meta.env.DEV || import.meta.env.MODE === "simulator") {
-      installDevMainContentGuard()
+      void import("@/lib/devMainContentGuard").then(
+        ({ installDevMainContentGuard }) => installDevMainContentGuard()
+      )
     }
   })
 
@@ -511,9 +644,16 @@ function SimulatorSnapshotController() {
   const threads = useThreads()
 
   onMount(() => {
-    installSimulatorScrollProbe()
-    installSimulatorControls(threads, queryClient)
-    installSimulatorSnapshotController(threads)
+    if (!import.meta.env.VITE_SIMULATOR) return
+    void Promise.all([
+      import("@/simulator/simulatorControls"),
+      import("@/simulator/simulatorScrollProbe"),
+      import("@/simulator/snapshotController"),
+    ]).then(([controls, scrollProbe, snapshot]) => {
+      scrollProbe.installSimulatorScrollProbe()
+      controls.installSimulatorControls(threads, queryClient)
+      snapshot.installSimulatorSnapshotController(threads)
+    })
   })
 
   return null

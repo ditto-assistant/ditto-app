@@ -35,6 +35,7 @@ import {
   logOutRevenueCatPurchases,
 } from "../lib/revenueCatPurchases"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import { schedulePostInteractiveWork } from "@/lib/startupScheduling"
 import { preloadAvatar } from "./useUserAvatar"
 
 type AuthContextType = {
@@ -165,9 +166,24 @@ export const AuthProvider = (props: AuthProviderProps) => {
     const currentUser = user()
     if (!currentUser) return
 
-    initRevenueCatPurchases(currentUser.uid, currentUser.email).catch((err) => {
-      console.warn("[RevenueCat] Unable to initialize purchases", err)
-    })
+    const initializePurchases = () => {
+      initRevenueCatPurchases(currentUser.uid, currentUser.email).catch(
+        (err) => {
+          console.warn("[RevenueCat] Unable to initialize purchases", err)
+        }
+      )
+    }
+
+    if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "ios") {
+      const cancel = schedulePostInteractiveWork(initializePurchases, {
+        timeoutMs: 3_000,
+        fallbackDelayMs: 1_200,
+      })
+      onCleanup(cancel)
+      return
+    }
+
+    initializePurchases()
   })
 
   onCleanup(() => {

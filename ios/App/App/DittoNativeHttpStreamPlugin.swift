@@ -13,7 +13,11 @@ public class DittoNativeHttpStreamPlugin: CAPPlugin, CAPBridgedPlugin, URLSessio
     private var session: URLSession?
     private var streamIdsByTaskId: [Int: String] = [:]
     private var tasksByStreamId: [String: URLSessionDataTask] = [:]
+    private var pendingDataByTaskId: [Int: Data] = [:]
+    private var pendingFlushByTaskId: [Int: DispatchWorkItem] = [:]
     private let stateQueue = DispatchQueue(label: "ai.omniaura.ditto.native-http-stream")
+    private let streamFlushInterval: TimeInterval = 0.016
+    private let streamFlushByteLimit = 32 * 1024
 
     override public func load() {
         let configuration = URLSessionConfiguration.default
@@ -109,12 +113,7 @@ public class DittoNativeHttpStreamPlugin: CAPPlugin, CAPBridgedPlugin, URLSessio
         dataTask: URLSessionDataTask,
         didReceive data: Data
     ) {
-        guard let id = streamId(for: dataTask) else { return }
-        notifyStreamEvent([
-            "id": id,
-            "type": "chunk",
-            "data": data.base64EncodedString()
-        ])
+        buffer(data, for: dataTask)
     }
 
     public func urlSession(
@@ -123,6 +122,12 @@ public class DittoNativeHttpStreamPlugin: CAPPlugin, CAPBridgedPlugin, URLSessio
         didCompleteWithError error: Error?
     ) {
         guard let id = streamId(for: task) else { return }
+        // A final URLSession callback can arrive before the 16 ms coalescing
+        // window fires. Drain first so JavaScript always observes every byte
+        // before complete/error, then clear all per-task state.
+        if let pendingData = drainBufferedData(for: task) {
+            notifyChunk(id: id, data: pendingData)
+        }
         if let error = error {
             notifyStreamEvent([
                 "id": id,
@@ -146,10 +151,67 @@ public class DittoNativeHttpStreamPlugin: CAPPlugin, CAPBridgedPlugin, URLSessio
 
     private func clearTask(_ task: URLSessionTask) {
         stateQueue.sync {
+            pendingFlushByTaskId.removeValue(forKey: task.taskIdentifier)?.cancel()
+            pendingDataByTaskId.removeValue(forKey: task.taskIdentifier)
             if let id = streamIdsByTaskId.removeValue(forKey: task.taskIdentifier) {
                 tasksByStreamId.removeValue(forKey: id)
             }
         }
+    }
+
+    private func buffer(_ data: Data, for task: URLSessionTask) {
+        let taskId = task.taskIdentifier
+        var immediateChunk: (id: String, data: Data)?
+
+        stateQueue.sync {
+            guard let id = streamIdsByTaskId[taskId] else { return }
+            pendingDataByTaskId[taskId, default: Data()].append(data)
+
+            if pendingDataByTaskId[taskId]!.count >= streamFlushByteLimit {
+                pendingFlushByTaskId.removeValue(forKey: taskId)?.cancel()
+                immediateChunk = (id, pendingDataByTaskId.removeValue(forKey: taskId)!)
+                return
+            }
+
+            guard pendingFlushByTaskId[taskId] == nil else { return }
+            let workItem = DispatchWorkItem { [weak self] in
+                self?.flushBufferedData(taskId: taskId)
+            }
+            pendingFlushByTaskId[taskId] = workItem
+            stateQueue.asyncAfter(
+                deadline: .now() + streamFlushInterval,
+                execute: workItem
+            )
+        }
+
+        if let immediateChunk {
+            notifyChunk(id: immediateChunk.id, data: immediateChunk.data)
+        }
+    }
+
+    private func flushBufferedData(taskId: Int) {
+        pendingFlushByTaskId.removeValue(forKey: taskId)
+        guard
+            let id = streamIdsByTaskId[taskId],
+            let data = pendingDataByTaskId.removeValue(forKey: taskId),
+            !data.isEmpty
+        else { return }
+        notifyChunk(id: id, data: data)
+    }
+
+    private func drainBufferedData(for task: URLSessionTask) -> Data? {
+        stateQueue.sync {
+            pendingFlushByTaskId.removeValue(forKey: task.taskIdentifier)?.cancel()
+            return pendingDataByTaskId.removeValue(forKey: task.taskIdentifier)
+        }
+    }
+
+    private func notifyChunk(id: String, data: Data) {
+        notifyStreamEvent([
+            "id": id,
+            "type": "chunk",
+            "data": data.base64EncodedString()
+        ])
     }
 
     private func headers(from response: HTTPURLResponse) -> [String: String] {

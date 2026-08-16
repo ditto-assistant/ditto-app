@@ -225,15 +225,17 @@ describe("AutomationApprovalCard self-heal", () => {
     expect(parsed.success && parsed.data.spec.concurrencyPolicy).toBeUndefined()
   })
 
-  it("keeps proposal identity and Main scope when Edit opens after reload", () => {
+  it("keeps proposal identity and Main scope when Edit opens after reload", async () => {
     render(
       withQuery(() => (
         <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: /edit/i }))
-    expect(mocks.formSpec).toMatchObject({ kgId: "" })
-    expect(mocks.formIdempotencyKey).toBe("call-1")
+    await waitFor(() => {
+      expect(mocks.formSpec).toMatchObject({ kgId: "" })
+      expect(mocks.formIdempotencyKey).toBe("call-1")
+    })
   })
 
   it("retains the edited server schedule after creation", async () => {

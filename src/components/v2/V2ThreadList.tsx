@@ -23,7 +23,15 @@ export default function V2ThreadList(props: {
    */
   showCreate?: boolean
 }) {
-  const { activeThreadId, isError, isPending, sessions } = useThreads()
+  const {
+    activeThreadId,
+    fetchNextPage,
+    hasNextPage,
+    isError,
+    isFetchingNextPage,
+    isPending,
+    sessions,
+  } = useThreads()
   const surfaces = useSurfaceCoordinator()
   const [sourceScrollActive, setSourceScrollActive] = createSignal(false)
   const [sourceScrollOverflow, setSourceScrollOverflow] = createSignal(false)
@@ -239,6 +247,25 @@ export default function V2ThreadList(props: {
           </button>
         )}
       </For>
+
+      <Show when={hasNextPage()}>
+        <button
+          type="button"
+          class="v2-thread-row"
+          disabled={isFetchingNextPage()}
+          onClick={() => void fetchNextPage()}
+        >
+          <span class="v2-thread-mark" aria-hidden="true">
+            <V2Icon name="chat" />
+          </span>
+          <span>
+            <strong>
+              {isFetchingNextPage() ? "Loading more chats…" : "Load more chats"}
+            </strong>
+            <small>Show older conversations</small>
+          </span>
+        </button>
+      </Show>
     </section>
   )
 }

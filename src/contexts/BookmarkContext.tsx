@@ -1,4 +1,10 @@
-import { createContext, createEffect, type JSX, useContext } from "solid-js"
+import {
+  createContext,
+  createEffect,
+  type JSX,
+  onCleanup,
+  useContext,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import {
@@ -16,7 +22,9 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { isNativeIOSPlatform } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
+import { schedulePostInteractiveWork } from "@/lib/startupScheduling"
 
 interface BookmarkContextType {
   /** Check if a conversation pair is bookmarked (reactive, guarded by isLoading) */
@@ -66,10 +74,25 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
         artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
     )
 
+  let cancelScheduledPage = () => {}
   createEffect(() => {
+    cancelScheduledPage()
+    cancelScheduledPage = () => {}
     if (!artifactsQuery.hasNextPage || artifactsQuery.isFetchingNextPage) return
-    void artifactsQuery.fetchNextPage()
+    if (!isNativeIOSPlatform()) {
+      void artifactsQuery.fetchNextPage()
+      return
+    }
+
+    // Keep bookmark state eventually complete without issuing every artifact
+    // page request as a burst during iOS launch. Each completed page schedules
+    // the next one in a later idle window.
+    cancelScheduledPage = schedulePostInteractiveWork(
+      () => void artifactsQuery.fetchNextPage(),
+      { timeoutMs: 5_000, fallbackDelayMs: 1_500 }
+    )
   })
+  onCleanup(() => cancelScheduledPage())
 
   const bookmarkConversationId = (artifact: {
     metadata?: Record<string, unknown>

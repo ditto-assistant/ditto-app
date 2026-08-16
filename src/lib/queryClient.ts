@@ -12,7 +12,57 @@ const FIFTEEN_MINUTES_MS = 1000 * 60 * 15
 // accountScopedStateVersion to query keys + reshaped useThreads/useConversationHistory
 // without a bump → stuck skeleton screen surviving hard refresh). The self-healing
 // boundary below is the backstop; this is the deterministic per-deploy fix.
-const CACHE_BUSTER = "v4"
+const CACHE_BUSTER = "v5"
+const MAX_PERSISTED_QUERY_CHARACTERS = 128 * 1024
+const NON_PERSISTED_QUERY_PREFIXES = new Set([
+  "agent-artifacts",
+  "agent-artifact",
+  "agent-projects",
+  "agent-jobs",
+  "agent-job",
+  "agent-job-scope",
+  "agent-job-artifacts",
+  "agent-job-artifacts-infinite",
+  "native-live-activity-jobs",
+  "modelsV5",
+  "openRouterModels",
+  "gmModels",
+  "providerModels",
+  "user-search",
+  "company-search",
+])
+
+interface PersistableQuery {
+  queryKey: readonly unknown[]
+  state: {
+    data?: unknown
+    status: string
+  }
+}
+
+/**
+ * Keep rehydration bounded to compact, successful data that helps first paint.
+ * Large histories are still retained in the in-memory cache for the session;
+ * they simply do not impose JSON parse/allocation costs on every cold launch.
+ */
+export function shouldPersistQuery(query: PersistableQuery): boolean {
+  if (query.state.status !== "success" || query.state.data === undefined) {
+    return false
+  }
+
+  const prefix = query.queryKey[0]
+  if (typeof prefix === "string" && NON_PERSISTED_QUERY_PREFIXES.has(prefix)) {
+    return false
+  }
+
+  try {
+    return (
+      JSON.stringify(query.state.data).length <= MAX_PERSISTED_QUERY_CHARACTERS
+    )
+  } catch {
+    return false
+  }
+}
 
 // IndexedDB configuration
 const DB_NAME = "ditto-query-cache"
@@ -201,6 +251,9 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   // changes.
   maxAge: FIVE_MINUTES_MS,
   buster: CACHE_BUSTER,
+  dehydrateOptions: {
+    shouldDehydrateQuery: shouldPersistQuery,
+  },
 }
 
 /**

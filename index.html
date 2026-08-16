@@ -45,7 +45,15 @@
       content="Ditto is your long-term memory across every agent and app you use."
     />
     <link rel="apple-touch-icon" href="/assets/v2-onboarding/ditto-glyph.svg" />
+    <!-- web-runtime:start -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap"
+    />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- web-runtime:end -->
     <title>Ditto</title>
     <script>
       // Pre-hydration appearance bootstrap. Mirrors the core of
@@ -161,6 +169,7 @@
         } catch (e) {}
       })()
     </script>
+    <!-- web-runtime:start -->
     <script>
       // Detect if the app is running as a standalone PWA on iOS
       if (
@@ -412,6 +421,7 @@
         }
       })()
     </script>
+    <!-- web-runtime:end -->
   </head>
 
   <body>

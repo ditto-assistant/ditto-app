@@ -39,6 +39,7 @@ import {
   upsertDittoJobLiveActivity,
 } from "@/lib/dittoLiveActivity"
 import { isNativeIOSPlatform } from "@/lib/platform"
+import { schedulePostInteractiveWork } from "@/lib/startupScheduling"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export type NativeNotificationPermission =
@@ -176,12 +177,14 @@ export default function NativeNotificationsController() {
 
   const auth = useAuth()
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
+  const [nativeServicesReady, setNativeServicesReady] = createSignal(false)
   const jobsQuery = useDittoQuery({
     queryKey: "native-live-activity-jobs",
     url: (userID) => `/api/v2/users/${userID}/agent/jobs?limit=50`,
     schema: AgentJobListResponseSchema,
     refetchInterval: 15_000,
     staleTime: 10_000,
+    enabled: nativeServicesReady,
   })
   const syncedJobStatuses = new Map<string, AgentJobStatus>()
   const listenerHandles: PluginListenerHandle[] = []
@@ -190,6 +193,7 @@ export default function NativeNotificationsController() {
   let registeredUID = ""
   let registrationVersion = 0
   let disposed = false
+  let cancelDeferredStartup = () => {}
   const [pendingJobTarget, setPendingJobTarget] = createSignal<{
     jobId: string
     kgID: string
@@ -294,10 +298,22 @@ export default function NativeNotificationsController() {
   }
 
   onMount(() => {
-    void (async () => {
-      await refreshNativeNotificationPermission()
-      await refreshDittoLiveActivityCapabilities()
+    // Deep-link and push listeners are correctness-critical, so install them
+    // immediately. Permission/capability probes and the jobs poll are useful
+    // background synchronization, but do not need to compete with first paint.
+    cancelDeferredStartup = schedulePostInteractiveWork(
+      () => {
+        if (disposed) return
+        setNativeServicesReady(true)
+        void Promise.all([
+          refreshNativeNotificationPermission(),
+          refreshDittoLiveActivityCapabilities(),
+        ])
+      },
+      { timeoutMs: 3_000, fallbackDelayMs: 1_200 }
+    )
 
+    void (async () => {
       retainListener(
         await CapacitorApp.addListener("appStateChange", ({ isActive }) => {
           if (!isActive) return
@@ -495,6 +511,7 @@ export default function NativeNotificationsController() {
 
   onCleanup(() => {
     disposed = true
+    cancelDeferredStartup()
     for (const handle of listenerHandles) void handle.remove()
     void liveActivityListener?.remove()
   })

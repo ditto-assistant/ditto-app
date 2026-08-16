@@ -58,6 +58,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     isFetchingNextPage,
     isError,
     refetchThreads,
+    hasNextPage,
+    fetchNextPage,
     updateThread,
   } = useThreads()
   const modal = useModal()
@@ -350,6 +352,30 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             onTogglePinned={handleTogglePinned}
             onArchive={handleArchive}
           />
+        </Show>
+
+        <Show when={hasNextPage()}>
+          <div class={cn("px-3 py-2", props.compact && "px-1")}>
+            <Button
+              variant="ghost"
+              size={props.compact ? "icon" : "sm"}
+              class={cn("w-full", props.compact && "h-9 w-9")}
+              disabled={isFetchingNextPage()}
+              onClick={() => void fetchNextPage()}
+              aria-label={t(msg("Load more"))}
+            >
+              <Show
+                when={isFetchingNextPage()}
+                fallback={
+                  <span class={cn(props.compact && "sr-only")}>
+                    <T>Load more</T>
+                  </span>
+                }
+              >
+                <LoaderCircle class="h-3.5 w-3.5 animate-spin" />
+              </Show>
+            </Button>
+          </div>
         </Show>
       </div>
     </div>

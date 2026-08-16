@@ -124,17 +124,6 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
   }))
 
-  createEffect(() => {
-    if (
-      sessionsQuery.isPending ||
-      sessionsQuery.isFetchingNextPage ||
-      !sessionsQuery.hasNextPage
-    ) {
-      return
-    }
-    void sessionsQuery.fetchNextPage()
-  })
-
   const setActiveThreadId = (
     id: string | null,
     options: { invalidateConversations?: boolean } = {}

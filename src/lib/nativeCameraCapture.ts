@@ -5,7 +5,7 @@ import {
   EncodingType,
   type MediaResult,
 } from "@capacitor/camera"
-import { Filesystem } from "@capacitor/filesystem"
+import { Capacitor } from "@capacitor/core"
 import { CameraCaptureError, classifyCameraError } from "@/lib/cameraErrors"
 import { isNativePlatform } from "@/lib/platform"
 
@@ -32,16 +32,13 @@ function dataUrlFromBase64(base64: string, format: string | undefined): string {
   return `data:image/${normalizeImageFormat(format)};base64,${base64}`
 }
 
-async function fullResolutionDataUrl(result: MediaResult): Promise<string> {
+function fullResolutionImageSource(result: MediaResult): string {
   if (result.uri) {
-    try {
-      const file = await Filesystem.readFile({ path: result.uri })
-      if (typeof file.data === "string" && file.data.length > 0) {
-        return dataUrlFromBase64(file.data, result.metadata?.format)
-      }
-    } catch (error) {
-      console.warn("Unable to read full-resolution native camera photo:", error)
-    }
+    // Keep the photo file-backed while it is previewed and uploaded. Turning a
+    // full-resolution image into base64 here duplicated it across native,
+    // bridge, and JS memory (plus base64's ~33% expansion) on memory-constrained
+    // iPhones. Capacitor's converted URL is fetchable by the existing uploader.
+    return Capacitor.convertFileSrc(result.uri)
   }
 
   if (result.thumbnail) {
@@ -94,7 +91,7 @@ export async function captureNativeCameraPhoto(): Promise<string | null> {
       includeMetadata: true,
     })
 
-    return await fullResolutionDataUrl(result)
+    return fullResolutionImageSource(result)
   } catch (error) {
     if (error instanceof CameraCaptureError) throw error
 

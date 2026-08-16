@@ -1,9 +1,13 @@
+import { isNativeIOSPlatform } from "@/lib/platform"
+
 /**
  * Prefetch lazy-loaded modal chunks after initial app load.
  * Uses requestIdleCallback to avoid competing with critical resources.
  * Settings is prioritized as it's accessed most frequently.
  */
 export function prefetchModals() {
+  if (isNativeIOSPlatform()) return
+
   const prefetch = () => {
     // Prefetch Settings first (most commonly accessed)
     import("@/components/modals/Settings")

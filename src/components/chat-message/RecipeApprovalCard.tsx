@@ -12,7 +12,9 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
   Show,
+  Suspense,
 } from "solid-js"
 import { z } from "zod"
 import {
@@ -25,7 +27,6 @@ import {
 } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import { RecipeCanvas } from "@/components/recipes/RecipeCanvas"
-import { RecipeForm } from "@/components/recipes/RecipeForm"
 import {
   isGraphSpec,
   nodeSummary,
@@ -43,6 +44,12 @@ import {
 } from "@/hooks/useAutomations"
 import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
 import type { AutomationWriteSpec } from "@/api/automations"
+
+const LazyRecipeForm = lazy(() =>
+  import("@/components/recipes/RecipeForm").then((module) => ({
+    default: module.RecipeForm,
+  }))
+)
 
 /**
  * RecipeApprovalProposalSchema mirrors the backend recipeProposal emitted by the
@@ -385,12 +392,24 @@ export const RecipeApprovalCard: Component<{
       when={!editing()}
       fallback={
         <div class="my-2 rounded-lg border border-border bg-card p-4">
-          <RecipeForm
-            initialSpec={spec() as RecipeWriteSpec}
-            autosave={false}
-            onCreated={() => setState("applied")}
-            onDone={() => setEditing(false)}
-          />
+          <Suspense
+            fallback={
+              <div
+                class="flex min-h-80 items-center justify-center text-muted-foreground"
+                role="status"
+                aria-label="Loading workflow editor"
+              >
+                <Loader2 class="animate-spin" size={20} aria-hidden="true" />
+              </div>
+            }
+          >
+            <LazyRecipeForm
+              initialSpec={spec() as RecipeWriteSpec}
+              autosave={false}
+              onCreated={() => setState("applied")}
+              onDone={() => setEditing(false)}
+            />
+          </Suspense>
         </div>
       }
     >

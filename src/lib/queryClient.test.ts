@@ -151,6 +151,44 @@ describe("persistOptions", () => {
     await freshImport()
     expect(capturedKey).toBe("ditto-solid-query:http-localhost-3400")
   })
+
+  it("persists compact successful launch data", async () => {
+    const { shouldPersistQuery } = await freshImport()
+    expect(
+      shouldPersistQuery({
+        queryKey: ["user", "user-1"],
+        state: { status: "success", data: { name: "Ada" } },
+      })
+    ).toBe(true)
+  })
+
+  it("does not persist speculative catalogs or artifact collections", async () => {
+    const { shouldPersistQuery } = await freshImport()
+    for (const prefix of ["modelsV5", "agent-artifacts", "agent-jobs"]) {
+      expect(
+        shouldPersistQuery({
+          queryKey: [prefix, "user-1"],
+          state: { status: "success", data: { items: [] } },
+        })
+      ).toBe(false)
+    }
+  })
+
+  it("does not persist oversized or pending query data", async () => {
+    const { shouldPersistQuery } = await freshImport()
+    expect(
+      shouldPersistQuery({
+        queryKey: ["conversations", "user-1"],
+        state: { status: "success", data: "x".repeat(129 * 1024) },
+      })
+    ).toBe(false)
+    expect(
+      shouldPersistQuery({
+        queryKey: ["user", "user-1"],
+        state: { status: "pending" },
+      })
+    ).toBe(false)
+  })
 })
 
 // ============================================================================
