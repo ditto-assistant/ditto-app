@@ -764,8 +764,12 @@
   vector-effect: non-scaling-stroke;
 }
 
+.v2-island-liquid-shoulder.is-left {
+  grid-column: 1;
+}
+
 .v2-island-liquid-shoulder.is-right {
-  transform: scaleX(-1);
+  grid-column: 3;
 }
 
 .v2-island-notification-preview {

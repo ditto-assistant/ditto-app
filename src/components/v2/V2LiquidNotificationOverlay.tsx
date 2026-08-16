@@ -126,11 +126,11 @@ export default function V2LiquidNotificationOverlay(
             >
               <path
                 class="v2-island-liquid-shoulder-body"
-                d="M58 24C76 24 93 21 98 14C100 10 100 6 100 0V28H58Z"
+                d="M46 24C78 24 100 20 100 0V28H46Z"
               />
               <path
                 class="v2-island-liquid-shoulder-outline"
-                d="M58 24C76 24 93 21 98 14C100 10 100 6 100 0"
+                d="M46 24C78 24 100 20 100 0"
               />
             </svg>
             <svg
@@ -140,11 +140,11 @@ export default function V2LiquidNotificationOverlay(
             >
               <path
                 class="v2-island-liquid-shoulder-body"
-                d="M58 24C76 24 93 21 98 14C100 10 100 6 100 0V28H58Z"
+                d="M0 0C0 20 22 24 54 24V28H0Z"
               />
               <path
                 class="v2-island-liquid-shoulder-outline"
-                d="M58 24C76 24 93 21 98 14C100 10 100 6 100 0"
+                d="M0 0C0 20 22 24 54 24"
               />
             </svg>
           </span>

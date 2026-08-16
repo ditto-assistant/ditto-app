@@ -3,6 +3,10 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const overlay = readFileSync(
+  resolve("src/components/v2/V2LiquidNotificationOverlay.tsx"),
+  "utf8"
+)
 
 describe("V2 software activity island styles", () => {
   it("keeps the capsule detached below the device safe area", () => {
@@ -40,6 +44,19 @@ describe("V2 software activity island styles", () => {
       /\.v2-island-liquid-shoulder-outline \{[\s\S]*?fill: none;[\s\S]*?stroke: rgb\(255 255 255 \/ 0\.08\);[\s\S]*?stroke-linecap: round;/
     )
     expect(styles).not.toContain(".v2-island-liquid-spine")
+    expect(styles).not.toMatch(
+      /\.v2-island-liquid-shoulder\.is-right\s*\{[^}]*transform:/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-liquid-shoulder\.is-left \{[\s\S]*?grid-column: 1;/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-liquid-shoulder\.is-right \{[\s\S]*?grid-column: 3;/
+    )
+    expect(overlay).toContain("M46 24C78 24 100 20 100 0V28H46Z")
+    expect(overlay).toContain("M46 24C78 24 100 20 100 0")
+    expect(overlay).toContain("M0 0C0 20 22 24 54 24V28H0Z")
+    expect(overlay).toContain("M0 0C0 20 22 24 54 24")
     expect(styles).toMatch(
       /\.v2-island-notification\[data-island-phase="expanded"\][\s\S]*?\.v2-island-liquid-shoulders \{[\s\S]*?clip-path: inset\(0\);/
     )
