@@ -717,13 +717,13 @@
 
 .v2-island-liquid-shoulders {
   position: absolute;
-  z-index: 0;
-  top: -20px;
+  z-index: 2;
+  top: -24px;
   left: 50%;
   display: grid;
   width: 100%;
-  height: 24px;
-  grid-template-columns: minmax(0, 1fr) 126px minmax(0, 1fr);
+  height: 28px;
+  grid-template-columns: minmax(0, 1fr) 118px minmax(0, 1fr);
   clip-path: inset(
     0 var(--v2-island-compact-shoulder-inset) 0
       var(--v2-island-compact-shoulder-inset)
@@ -749,18 +749,23 @@
   width: 100%;
   height: 100%;
   overflow: visible;
+}
+
+.v2-island-liquid-shoulder-body {
   fill: var(--v2-island);
+}
+
+.v2-island-liquid-shoulder-outline {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.08);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
 }
 
 .v2-island-liquid-shoulder.is-right {
   transform: scaleX(-1);
-}
-
-.v2-island-liquid-spine {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: var(--v2-island);
 }
 
 .v2-island-notification-preview {

@@ -29,13 +29,17 @@ describe("V2 software activity island styles", () => {
     expect(styles).toMatch(/--v2-island-ripple-duration: 2s;/)
   })
 
-  it("joins every notification phase to the activity capsule with liquid shoulders", () => {
+  it("joins every phase with smoothly outlined, underlapping liquid shoulders", () => {
     expect(styles).toMatch(
-      /\.v2-island-liquid-shoulders \{[\s\S]*?grid-template-columns: minmax\(0, 1fr\) 126px minmax\(0, 1fr\);[\s\S]*?clip-path: inset/
+      /\.v2-island-liquid-shoulders \{[\s\S]*?z-index: 2;[\s\S]*?grid-template-columns: minmax\(0, 1fr\) 118px minmax\(0, 1fr\);[\s\S]*?clip-path: inset/
     )
     expect(styles).toMatch(
-      /\.v2-island-liquid-shoulder \{[\s\S]*?fill: var\(--v2-island\);/
+      /\.v2-island-liquid-shoulder-body \{[\s\S]*?fill: var\(--v2-island\);/
     )
+    expect(styles).toMatch(
+      /\.v2-island-liquid-shoulder-outline \{[\s\S]*?fill: none;[\s\S]*?stroke: rgb\(255 255 255 \/ 0\.08\);[\s\S]*?stroke-linecap: round;/
+    )
+    expect(styles).not.toContain(".v2-island-liquid-spine")
     expect(styles).toMatch(
       /\.v2-island-notification\[data-island-phase="expanded"\][\s\S]*?\.v2-island-liquid-shoulders \{[\s\S]*?clip-path: inset\(0\);/
     )
