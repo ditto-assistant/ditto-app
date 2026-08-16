@@ -75,6 +75,9 @@ describe("V2 activity island styles", () => {
     expect(overlay).toContain(
       '<Show when={props.presentationMode === "physical"}>'
     )
+    expect(styles).toMatch(
+      /\.v2-island-anchor\.is-physical \.v2-island-notification \{[^}]*?top: -10px;/
+    )
   })
 
   it("keeps long expanded notification copy scrollable", () => {

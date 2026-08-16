@@ -700,7 +700,7 @@
 }
 
 .v2-island-anchor.is-physical .v2-island-notification {
-  top: -2px;
+  top: -10px;
 }
 
 /* On phones without Apple's physical island, the compact Ditto capsule is the
