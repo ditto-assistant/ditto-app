@@ -138,6 +138,7 @@ let mockModelDetailsData:
         | "openai"
         | "anthropic"
         | "chutes"
+        | "engy"
         | "google-ai"
       modelFamilyDisplayName?: string
       modelFlavor?: string
@@ -1312,6 +1313,7 @@ beforeEach(() => {
     openAIKey: undefined,
     claudeKey: undefined,
     chutesKey: undefined,
+    engyKey: undefined,
     googleAIKey: undefined,
     testBalance: undefined,
     testPlanTier: undefined,

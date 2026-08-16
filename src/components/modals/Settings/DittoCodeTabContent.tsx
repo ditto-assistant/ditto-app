@@ -43,7 +43,13 @@ import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs
 // user has not selected one. Kept in sync with the backend constant.
 const DEFAULT_DITTO_CODE_MODEL = "moonshotai/kimi-k2.7-code"
 const MAX_CUSTOM_INSTRUCTIONS = 4000
-const DIRECT_CODE_CATALOGS = new Set(["gm", "openai", "anthropic", "chutes"])
+const DIRECT_CODE_CATALOGS = new Set([
+  "gm",
+  "openai",
+  "anthropic",
+  "chutes",
+  "engy",
+])
 const MODEL_REF_SEPARATOR = "::"
 
 // Ditto's top picks for Ditto Code, biased to the very top of the list in this

@@ -436,6 +436,11 @@ const simulatorUser = {
     enabled: true,
     keyHint: "cpk_...demo",
   },
+  engyKey: {
+    configured: true,
+    enabled: true,
+    keyHint: "sk-engy-...demo",
+  },
   preferences: {
     preferredModels: {
       mainModel: "openai/gpt-5.6-luna",
@@ -623,6 +628,13 @@ const simulatorKeyStorageProviders = [
     category: "llm",
     keyType: "bearer",
     docsUrl: "https://chutes.ai/app/api",
+  },
+  {
+    id: "engy",
+    displayName: "Engy",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://engy.ai/docs",
   },
   {
     id: "google-ai",
@@ -893,6 +905,41 @@ const simulatorNativeProviderModels = {
       free: false,
       recommended: false,
       zeroDataRetentionSupported: false,
+    },
+  ],
+  engy: [
+    {
+      id: "engy/glm-5.2",
+      canonicalSlug: "glm-5.2",
+      name: "GLM 5.2",
+      created: 1800000000,
+      description:
+        "Engy simulator model available through Ditto billing or BYOK.",
+      contextLength: 208192,
+      maxCompletionTokens: 32000,
+      inputModalities: ["text"],
+      outputModalities: ["text"],
+      supportedParameters: ["tools", "reasoning_effort"],
+      pricing: { prompt: "0.00000068", completion: "0.0000015", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: true,
+    },
+    {
+      id: "engy/qwen3.8-27b",
+      canonicalSlug: "qwen3.8-27b",
+      name: "Qwen3.8 27B",
+      created: 1800000000,
+      description: "Engy vision-capable simulator model.",
+      contextLength: 1000000,
+      maxCompletionTokens: 32000,
+      inputModalities: ["text", "image"],
+      outputModalities: ["text"],
+      supportedParameters: ["tools", "reasoning_effort"],
+      pricing: { prompt: "0.000000045", completion: "0.00000032", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: true,
     },
   ],
   "google-ai": [
@@ -1882,13 +1929,14 @@ const handleSimulatorRequest = (
   }
 
   const nativeProviderMatch = path.match(
-    /^\/api\/v5\/models\/(openai|anthropic|chutes|google-ai)(?:\?|$)/
+    /^\/api\/v5\/models\/(openai|anthropic|chutes|engy|google-ai)(?:\?|$)/
   )
   if (method === "GET" && nativeProviderMatch) {
     const provider = nativeProviderMatch[1] as
       | "openai"
       | "anthropic"
       | "chutes"
+      | "engy"
       | "google-ai"
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     const query = params.get("q")?.toLowerCase() ?? ""
@@ -1922,7 +1970,9 @@ const handleSimulatorRequest = (
           ? "Anthropic"
           : provider === "google-ai"
             ? "Google AI Studio"
-            : "Chutes"
+            : provider === "engy"
+              ? "Engy"
+              : "Chutes"
     return {
       handled: true,
       status: 200,

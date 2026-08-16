@@ -6,6 +6,7 @@ export const PROVIDER_CATALOG_ORDER = [
   "openai",
   "anthropic",
   "chutes",
+  "engy",
   "google-ai",
 ] as const
 
@@ -29,6 +30,8 @@ export function providerCatalogLabel(id: ProviderCatalogID) {
       return "Anthropic"
     case "chutes":
       return "Chutes"
+    case "engy":
+      return "Engy"
     case "google-ai":
       return "Google AI Studio"
   }
