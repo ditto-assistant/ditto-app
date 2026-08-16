@@ -36,7 +36,15 @@ const BaseModelCapabilitiesSchema = z.object({
   avatarStyle: z.string(),
   minimumTier: z.number().optional().default(0),
   catalogProvider: z
-    .enum(["openrouter", "gm", "openai", "anthropic", "chutes", "google-ai"])
+    .enum([
+      "openrouter",
+      "gm",
+      "openai",
+      "anthropic",
+      "chutes",
+      "engy",
+      "google-ai",
+    ])
     .optional(),
   catalogLabel: z.string().optional(),
 })
