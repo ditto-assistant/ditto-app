@@ -682,6 +682,10 @@
 }
 
 .v2-island-notification {
+  --v2-island-arrival-duration: 900ms;
+  --v2-island-ripple-duration: 2s;
+  --v2-island-expand-duration: 600ms;
+  --v2-island-compact-shoulder-inset: max(0px, calc((100% - 282px) / 2));
   position: absolute;
   z-index: 2;
   top: 40px;
@@ -698,8 +702,8 @@
 }
 
 /* On phones without Apple's physical island, the compact Ditto capsule is the
-   top of the notification surface. The overlapping borders and liquid neck
-   make the alert read as ink growing from that capsule, not a second card. */
+   top of the notification surface. Curved liquid shoulders keep every alert
+   phase connected to that capsule as one continuous ink silhouette. */
 .v2-island-anchor.has-liquid-notification.is-software .v2-island-toggle {
   z-index: 3;
   border-bottom-color: transparent;
@@ -711,26 +715,52 @@
   top: 36px;
 }
 
-.v2-island-notification[data-island-presentation="software"]
-  .v2-island-liquid-neck {
-  top: -20px;
-  width: 108px;
-  height: 34px;
-}
-
-.v2-island-liquid-neck {
+.v2-island-liquid-shoulders {
   position: absolute;
   z-index: 0;
-  top: -18px;
+  top: -20px;
   left: 50%;
-  width: 82px;
-  height: 28px;
-  border-radius: 0 0 42px 42px;
-  background: var(--v2-island);
+  display: grid;
+  width: 100%;
+  height: 24px;
+  grid-template-columns: minmax(0, 1fr) 126px minmax(0, 1fr);
+  clip-path: inset(
+    0 var(--v2-island-compact-shoulder-inset) 0
+      var(--v2-island-compact-shoulder-inset)
+  );
   transform: translateX(-50%);
-  transform-origin: 50% 0;
-  animation: v2-island-liquid-neck var(--v2-motion-state)
-    var(--v2-ease-out-quint) both;
+  transition: clip-path var(--v2-island-expand-duration) var(--v2-ease-out-expo);
+  pointer-events: none;
+}
+
+.v2-island-notification[data-island-phase="growing"]
+  .v2-island-liquid-shoulders {
+  animation: v2-island-liquid-shoulders-grow var(--v2-island-arrival-duration)
+    var(--v2-ease-out-expo) both;
+}
+
+.v2-island-notification[data-island-phase="expanded"]
+  .v2-island-liquid-shoulders {
+  clip-path: inset(0);
+}
+
+.v2-island-liquid-shoulder {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: var(--v2-island);
+}
+
+.v2-island-liquid-shoulder.is-right {
+  transform: scaleX(-1);
+}
+
+.v2-island-liquid-spine {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--v2-island);
 }
 
 .v2-island-notification-preview {
@@ -788,8 +818,8 @@
 
 .v2-island-notification[data-island-phase="growing"]
   .v2-island-notification-preview {
-  animation: v2-island-ink-grow var(--v2-motion-surface) var(--v2-ease-out-expo)
-    both;
+  animation: v2-island-ink-grow var(--v2-island-arrival-duration)
+    var(--v2-ease-out-expo) both;
 }
 
 .v2-island-ripple-edge {
@@ -815,7 +845,7 @@
 }
 
 .v2-island-notification[data-island-phase="growing"] .v2-island-ripple-edge {
-  animation: v2-island-ripple-grow var(--v2-motion-surface)
+  animation: v2-island-ripple-grow var(--v2-island-ripple-duration)
     var(--v2-ease-out-quint) both;
 }
 
@@ -833,8 +863,23 @@
   color: var(--v2-island-ink);
   box-shadow: 0 18px 48px rgb(0 0 0 / 0.38);
   transform-origin: 50% 0;
-  animation: v2-island-notification-expand var(--v2-motion-surface)
+  animation: v2-island-notification-expand var(--v2-island-expand-duration)
     var(--v2-ease-out-expo) both;
+}
+
+@keyframes v2-island-liquid-shoulders-grow {
+  from {
+    opacity: 0.7;
+    clip-path: inset(0 50% 0 50%);
+  }
+
+  to {
+    opacity: 1;
+    clip-path: inset(
+      0 var(--v2-island-compact-shoulder-inset) 0
+        var(--v2-island-compact-shoulder-inset)
+    );
+  }
 }
 
 @keyframes v2-island-ink-grow {
@@ -859,18 +904,23 @@
     transform: translate3d(0, -12px, 0) scale(0.38, 0.18);
   }
 
-  28% {
+  18% {
     opacity: 1;
   }
 
-  78% {
+  44% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1, 0.88);
+  }
+
+  72% {
+    opacity: 0.72;
+    transform: translate3d(0, -1px, 0) scale(1, 0.62);
   }
 
   to {
     opacity: 0;
-    transform: translate3d(0, -2px, 0) scale(1, 0.22);
+    transform: translate3d(0, -2px, 0) scale(1, 0.18);
   }
 }
 
@@ -888,22 +938,13 @@
   }
 }
 
-@keyframes v2-island-liquid-neck {
-  from {
-    transform: translateX(-50%) scale(0.34, 0.2);
-  }
-  to {
-    transform: translateX(-50%) scale(1);
-  }
-}
-
 @media (orientation: landscape) {
   .v2-island-notification[data-island-presentation="physical"] {
     top: 0;
   }
 
   .v2-island-notification[data-island-presentation="physical"]
-    .v2-island-liquid-neck {
+    .v2-island-liquid-shoulders {
     display: none;
   }
 }
@@ -911,8 +952,9 @@
 @media (prefers-reduced-motion: reduce) {
   .v2-island-notification-preview,
   .v2-island-notification-detail,
-  .v2-island-liquid-neck {
+  .v2-island-liquid-shoulders {
     animation-duration: 1ms;
+    transition-duration: 1ms;
   }
 
   .v2-island-ripple-edge {

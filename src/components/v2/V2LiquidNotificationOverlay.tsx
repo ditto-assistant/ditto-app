@@ -16,7 +16,7 @@ import type { ActivityIslandPresentationMode } from "@/lib/activityIslandDevice"
 import { getActivityIslandDeviceContext } from "@/lib/activityIslandDevice"
 
 const NOTIFICATION_VISIBLE_MS = 8_000
-const LIQUID_GROW_MS = 240
+const LIQUID_GROW_MS = 2_000
 
 type LiquidNotificationPhase = "growing" | "preview" | "expanded"
 
@@ -118,7 +118,23 @@ export default function V2LiquidNotificationOverlay(
             }
           }}
         >
-          <span class="v2-island-liquid-neck" aria-hidden="true" />
+          <span class="v2-island-liquid-shoulders" aria-hidden="true">
+            <svg
+              class="v2-island-liquid-shoulder is-left"
+              viewBox="0 0 100 24"
+              preserveAspectRatio="none"
+            >
+              <path d="M100 0V7C100 15 94 19 81 22C62 24 34 24 0 24H100Z" />
+            </svg>
+            <span class="v2-island-liquid-spine" />
+            <svg
+              class="v2-island-liquid-shoulder is-right"
+              viewBox="0 0 100 24"
+              preserveAspectRatio="none"
+            >
+              <path d="M100 0V7C100 15 94 19 81 22C62 24 34 24 0 24H100Z" />
+            </svg>
+          </span>
           <Show
             when={phase() === "expanded"}
             fallback={

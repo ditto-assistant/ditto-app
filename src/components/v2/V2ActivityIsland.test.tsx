@@ -142,7 +142,11 @@ describe("V2ActivityIsland", () => {
     expect(screen.getByText("Ada sent a friend request")).toBeInTheDocument()
     expect(screen.getByText("Tap to review")).toBeInTheDocument()
 
-    await vi.advanceTimersByTimeAsync(240)
+    await vi.advanceTimersByTimeAsync(1_999)
+
+    expect(notification).toHaveAttribute("data-island-phase", "growing")
+
+    await vi.advanceTimersByTimeAsync(1)
 
     expect(notification).toHaveAttribute("data-island-phase", "preview")
   })

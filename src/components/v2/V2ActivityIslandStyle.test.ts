@@ -26,6 +26,19 @@ describe("V2 software activity island styles", () => {
     expect(styles).toMatch(
       /\.v2-island-notification\[data-island-phase="growing"\][\s\S]*?\.v2-island-ripple-edge \{[\s\S]*?animation: v2-island-ripple-grow/
     )
+    expect(styles).toMatch(/--v2-island-ripple-duration: 2s;/)
+  })
+
+  it("joins every notification phase to the activity capsule with liquid shoulders", () => {
+    expect(styles).toMatch(
+      /\.v2-island-liquid-shoulders \{[\s\S]*?grid-template-columns: minmax\(0, 1fr\) 126px minmax\(0, 1fr\);[\s\S]*?clip-path: inset/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-liquid-shoulder \{[\s\S]*?fill: var\(--v2-island\);/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-notification\[data-island-phase="expanded"\][\s\S]*?\.v2-island-liquid-shoulders \{[\s\S]*?clip-path: inset\(0\);/
+    )
   })
 
   it("keeps long expanded notification copy scrollable", () => {
