@@ -13,12 +13,24 @@ describe("V2 software activity island styles", () => {
     expect(styles).not.toContain("is-notch")
   })
 
-  it("grows software notifications as one continuous ink surface", () => {
+  it("grows a compact rippling preview from the software island", () => {
     expect(styles).toMatch(
       /\.v2-island-anchor\.has-liquid-notification\.is-software \.v2-island-toggle \{[\s\S]*?border-bottom-color: transparent;[\s\S]*?border-radius: 22px 22px 12px 12px;/
     )
     expect(styles).toMatch(
-      /\.v2-island-notification\[data-island-presentation="software"\] \{[\s\S]*?top: 36px;[\s\S]*?border-top-color: transparent;[\s\S]*?padding-top: 18px;/
+      /\.v2-island-notification\[data-island-presentation="software"\] \{[\s\S]*?top: 36px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-notification\[data-island-phase="growing"\][\s\S]*?\.v2-island-notification-preview \{[\s\S]*?animation: v2-island-ink-grow/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-notification\[data-island-phase="growing"\][\s\S]*?\.v2-island-ripple-edge \{[\s\S]*?animation: v2-island-ripple-grow/
+    )
+  })
+
+  it("keeps long expanded notification copy scrollable", () => {
+    expect(styles).toMatch(
+      /\.v2-island-notification-detail > p \{[\s\S]*?max-height: min\(38vh, 12rem\);[\s\S]*?overflow-y: auto;/
     )
   })
 })

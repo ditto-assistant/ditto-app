@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import V2ActivityIsland from "./V2ActivityIsland"
 import {
   enqueueActivityIslandNotification,
@@ -59,6 +59,10 @@ describe("V2ActivityIsland", () => {
     vi.clearAllMocks()
   })
 
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it("renders a software activity pill without camera or sensor hardware", () => {
     const { container } = render(() => <V2ActivityIsland />)
 
@@ -110,10 +114,96 @@ describe("V2ActivityIsland", () => {
       "physical"
     )
     expect(screen.getByText("Project notes")).toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Open notification/ })
+    )
     await fireEvent.click(screen.getByRole("button", { name: "View file" }))
 
     expect(onAction).toHaveBeenCalledOnce()
     expect(screen.queryByText("Project notes")).not.toBeInTheDocument()
+  })
+
+  it("shows the notification preview while the ink grows, then stabilizes", async () => {
+    vi.useFakeTimers()
+    mocks.runtime = "native-ios"
+    mocks.presentationMode = "software"
+    enqueueActivityIslandNotification({
+      id: "notification-growing",
+      kind: "friend_request",
+      eyebrow: "Friends",
+      title: "Ada sent a friend request",
+      body: "Tap to review",
+    })
+
+    const { container } = render(() => <V2ActivityIsland />)
+    const notification = container.querySelector(".v2-island-notification")
+
+    expect(notification).toHaveAttribute("data-island-phase", "growing")
+    expect(screen.getByText("Ada sent a friend request")).toBeInTheDocument()
+    expect(screen.getByText("Tap to review")).toBeInTheDocument()
+
+    await vi.advanceTimersByTimeAsync(240)
+
+    expect(notification).toHaveAttribute("data-island-phase", "preview")
+  })
+
+  it("keeps an opened notification until the user explicitly dismisses it", async () => {
+    vi.useFakeTimers()
+    mocks.runtime = "native-ios"
+    mocks.presentationMode = "software"
+    enqueueActivityIslandNotification({
+      id: "notification-persistent",
+      kind: "friend_request",
+      eyebrow: "Friends",
+      title: "Ada sent a friend request",
+      body: "Tap to review",
+      actionLabel: "Review request",
+    })
+
+    const { container } = render(() => <V2ActivityIsland />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Open notification/ })
+    )
+
+    expect(container.querySelector(".v2-island-notification")).toHaveAttribute(
+      "data-island-phase",
+      "expanded"
+    )
+    expect(
+      screen.getByRole("button", { name: "Dismiss notification" })
+    ).toBeInTheDocument()
+
+    await vi.advanceTimersByTimeAsync(16_000)
+
+    expect(screen.getByText("Ada sent a friend request")).toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Dismiss notification" })
+    )
+    expect(
+      screen.queryByText("Ada sent a friend request")
+    ).not.toBeInTheDocument()
+  })
+
+  it("automatically dismisses a notification that remains a preview", async () => {
+    vi.useFakeTimers()
+    mocks.runtime = "native-ios"
+    mocks.presentationMode = "software"
+    enqueueActivityIslandNotification({
+      id: "notification-timeout",
+      kind: "friend_request",
+      eyebrow: "Friends",
+      title: "Ada sent a friend request",
+      body: "Tap to review",
+    })
+
+    render(() => <V2ActivityIsland />)
+    await vi.advanceTimersByTimeAsync(7_999)
+    expect(screen.getByText("Ada sent a friend request")).toBeInTheDocument()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(
+      screen.queryByText("Ada sent a friend request")
+    ).not.toBeInTheDocument()
   })
 
   it("keeps software activity state while a notification grows below it", () => {
