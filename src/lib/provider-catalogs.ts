@@ -1,12 +1,12 @@
 import type { KeyStorageStatus } from "@/api/keyStorage"
 
 export const PROVIDER_CATALOG_ORDER = [
-  "openrouter",
+  "engy",
   "gm",
+  "chutes",
+  "openrouter",
   "openai",
   "anthropic",
-  "chutes",
-  "engy",
   "google-ai",
 ] as const
 
