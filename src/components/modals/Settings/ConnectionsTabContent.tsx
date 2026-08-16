@@ -41,6 +41,10 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useFeatures } from "@/hooks/useFeatures"
 import { track } from "@/lib/analytics"
+import {
+  connectorOAuthRedirectUri,
+  savePendingConnectorOAuth,
+} from "@/lib/connectorOAuth"
 import { cn } from "@/lib/utils"
 import { formatRelative } from "./passport/formatters"
 
@@ -498,6 +502,9 @@ const ConnectForm: Component<{
         return handle().trim() !== "" && appPassword().trim() !== ""
       case "phone":
         return phone().trim() !== ""
+      case "oauth":
+        // No fields — the provider's authorize page collects everything.
+        return true
       default:
         return false
     }
@@ -511,6 +518,10 @@ const ConnectForm: Component<{
         return { handle: handle().trim(), appPassword: appPassword().trim() }
       case "phone":
         return { phone: phone().trim() }
+      case "oauth":
+        // The backend builds the authorize URL around this exact redirect URI;
+        // the same URI must be registered in the provider's app config.
+        return { redirectUri: connectorOAuthRedirectUri(props.connector.id) }
       default:
         return null
     }
@@ -521,15 +532,30 @@ const ConnectForm: Component<{
     const creds = buildCreds()
     if (!creds || !canSubmit()) return
     setSubmitting(true)
+    let redirecting = false
     try {
       const step = await props.onConnect(props.connector.id, creds)
       if (step.kind === "challenge") {
+        // An "oauth" challenge is a redirect, not an input: stash the encrypted
+        // state for the callback screen, then leave for the authorize page.
+        // Same-tab on purpose — popups are unreliable on mobile, and the
+        // callback lands the user back on this tab's Connections view.
+        if (step.challenge.kind === "oauth") {
+          savePendingConnectorOAuth(props.connector.id, {
+            state: step.challenge.state,
+          })
+          redirecting = true
+          window.location.href = step.challenge.prompt
+          return
+        }
         setChallenge(step.challenge)
         setAnswer("")
       }
       // "done" — parent closes the form; "error" — toast shown, stay for retry.
     } finally {
-      setSubmitting(false)
+      // Keep the button disabled while the browser navigates to the authorize
+      // page — re-enabling mid-redirect invites a double connect.
+      if (!redirecting) setSubmitting(false)
     }
   }
 
@@ -595,6 +621,13 @@ const ConnectForm: Component<{
           <p class="text-xs text-muted-foreground">
             Telegram will send a login code to this number. Ditto reads your
             chats server-side, so there's nothing to install.
+          </p>
+        </Match>
+
+        <Match when={!challenge() && props.connector.authKind === "oauth"}>
+          <p class="text-xs text-muted-foreground">
+            You'll be sent to {props.connector.name} to authorize read-only
+            access, then brought straight back here.
           </p>
         </Match>
       </Switch>
