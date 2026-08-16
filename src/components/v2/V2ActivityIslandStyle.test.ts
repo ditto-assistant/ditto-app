@@ -19,7 +19,7 @@ describe("V2 software activity island styles", () => {
 
   it("grows a compact rippling preview from the software island", () => {
     expect(styles).toMatch(
-      /\.v2-island-anchor\.has-liquid-notification\.is-software \.v2-island-toggle \{[\s\S]*?border-bottom-color: transparent;[\s\S]*?border-radius: 22px 22px 12px 12px;/
+      /\.v2-island-anchor\.has-liquid-notification\.is-software \.v2-island-toggle \{[\s\S]*?border-color: transparent;[\s\S]*?border-radius: 22px 22px 12px 12px;/
     )
     expect(styles).toMatch(
       /\.v2-island-notification\[data-island-presentation="software"\] \{[\s\S]*?top: 36px;/
@@ -42,6 +42,9 @@ describe("V2 software activity island styles", () => {
     )
     expect(styles).toMatch(
       /\.v2-island-liquid-shoulder-outline \{[\s\S]*?fill: none;[\s\S]*?stroke: rgb\(255 255 255 \/ 0\.08\);[\s\S]*?stroke-linecap: round;/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-liquid-shoulder \{[\s\S]*?width: 100%;[\s\S]*?height: 28px;/
     )
     expect(styles).not.toContain(".v2-island-liquid-spine")
     expect(styles).not.toMatch(
