@@ -78,6 +78,132 @@ export interface CircularLoopItem {
   distance: number
 }
 
+export interface SmoothCircularOrbitPosition {
+  xPercent: number
+  xPixels: number
+  y: number
+  z: number
+  rotationY: number
+  scale: number
+  opacity: number
+  labelOpacity: number
+  labelShift: number
+  labelScale: number
+  stackOrder: number
+}
+
+export interface CarouselMotionState {
+  position: number
+  velocity: number
+}
+
+const CAROUSEL_RELEASE_PROJECTION_MS = 240
+const CAROUSEL_SPRING_FREQUENCY = 18
+
+export function projectedCarouselTarget(
+  position: number,
+  velocityPerMillisecond: number
+): number {
+  const safePosition = Number.isFinite(position) ? position : 0
+  const safeVelocity = Number.isFinite(velocityPerMillisecond)
+    ? velocityPerMillisecond
+    : 0
+
+  return Math.round(
+    safePosition + safeVelocity * CAROUSEL_RELEASE_PROJECTION_MS
+  )
+}
+
+export function advanceCriticallyDampedCarousel(
+  position: number,
+  velocityPerSecond: number,
+  target: number,
+  elapsedMilliseconds: number
+): CarouselMotionState {
+  const safePosition = Number.isFinite(position) ? position : target
+  const safeVelocity = Number.isFinite(velocityPerSecond)
+    ? velocityPerSecond
+    : 0
+  const safeTarget = Number.isFinite(target) ? target : safePosition
+  const elapsedSeconds = Math.max(0, Math.min(0.05, elapsedMilliseconds / 1000))
+  const displacement = safePosition - safeTarget
+  const coefficient = safeVelocity + CAROUSEL_SPRING_FREQUENCY * displacement
+  const decay = Math.exp(-CAROUSEL_SPRING_FREQUENCY * elapsedSeconds)
+
+  return {
+    position:
+      safeTarget + (displacement + coefficient * elapsedSeconds) * decay,
+    velocity:
+      (safeVelocity -
+        CAROUSEL_SPRING_FREQUENCY * coefficient * elapsedSeconds) *
+      decay,
+  }
+}
+
+const CIRCULAR_ORBIT_X_PERCENT = [0, 110, 53, 0, -53, -110] as const
+
+function periodicMonotoneCubic(
+  values: readonly number[],
+  position: number
+): number {
+  const count = values.length
+  const wrapped = ((position % count) + count) % count
+  const index = Math.floor(wrapped)
+  const progress = wrapped - index
+  const value = (offset: number): number =>
+    values[(((index + offset) % count) + count) % count]
+  const previousDelta = value(0) - value(-1)
+  const delta = value(1) - value(0)
+  const nextDelta = value(2) - value(1)
+  const monotoneSlope = (before: number, after: number): number =>
+    before * after <= 0 ? 0 : (2 * before * after) / (before + after)
+  const startSlope = monotoneSlope(previousDelta, delta)
+  const endSlope = monotoneSlope(delta, nextDelta)
+  const squared = progress * progress
+  const cubed = squared * progress
+
+  return (
+    (2 * cubed - 3 * squared + 1) * value(0) +
+    (cubed - 2 * squared + progress) * startSlope +
+    (-2 * cubed + 3 * squared) * value(1) +
+    (cubed - squared) * endSlope
+  )
+}
+
+function smoothstep(progress: number): number {
+  const clamped = Math.max(0, Math.min(1, progress))
+  return clamped * clamped * (3 - 2 * clamped)
+}
+
+export function smoothCircularOrbitPosition(
+  distanceFromCenter: number
+): SmoothCircularOrbitPosition {
+  const finiteDistance = Number.isFinite(distanceFromCenter)
+    ? distanceFromCenter
+    : 0
+  const count = 6
+  const half = count / 2
+  const distance = ((((finiteDistance + half) % count) + count) % count) - half
+  const absoluteDistance = Math.abs(distance)
+  const depth = smoothstep((absoluteDistance - 1) / 1.5)
+  const opacityDepth = smoothstep((absoluteDistance - 1) / 1.1)
+  const labelDepth = smoothstep((absoluteDistance - 1) / 0.55)
+
+  return {
+    xPercent: periodicMonotoneCubic(CIRCULAR_ORBIT_X_PERCENT, finiteDistance),
+    xPixels: 0,
+    y: 26 * depth,
+    z: depth === 0 ? 0 : -300 * depth,
+    rotationY: 0,
+    scale: 1 - 0.32 * depth,
+    opacity: 1 - opacityDepth,
+    labelOpacity: 1 - labelDepth,
+    labelShift: 10 * labelDepth,
+    labelScale: 1 - 0.12 * labelDepth,
+    stackOrder: Math.round(1000 - 300 * depth),
+  }
+}
+
 export function assignCircularLoopLayers(
   items: readonly CircularLoopItem[],
   frontCount = 3,

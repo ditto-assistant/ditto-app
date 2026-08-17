@@ -50,10 +50,10 @@ describe("settingsNavItems", () => {
     expect(ids).toContain("dev")
   })
 
-  it("places keyboard shortcuts under Personalization", () => {
+  it("keeps keyboard shortcuts with account preferences", () => {
     expect(
       settingsNavItems().find((item) => item.id === "keyboard")?.section
-    ).toBe("Personalization")
+    ).toBe("Account")
   })
 
   it("hides the Dev tab in native apps", () => {
