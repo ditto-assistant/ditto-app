@@ -58,7 +58,10 @@ export function V2DestinationButton(props: {
         "is-detached-search": !!props.detached,
       }}
       aria-current={selected() ? "page" : undefined}
-      aria-label={props.detached ? definition().label : undefined}
+      aria-label={
+        props.compact || props.detached ? definition().label : undefined
+      }
+      title={props.compact ? definition().label : undefined}
       onClick={navigate}
     >
       <V2KitchenNavigationIcon

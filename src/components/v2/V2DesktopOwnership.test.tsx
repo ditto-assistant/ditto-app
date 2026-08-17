@@ -17,9 +17,16 @@ const mocks = vi.hoisted(() => ({
   requestSearch: vi.fn(),
   requestSettings: vi.fn(),
   requestThreadView: vi.fn(),
+  openMemories: vi.fn(),
+  selectWorkspace: vi.fn(),
   setActiveThreadId: vi.fn(),
   setFilesSurfaceSelection: vi.fn(),
+  selectFileCategory: vi.fn(),
   openFileArtifact: vi.fn(),
+  filesMemoryView: undefined as unknown as () => "closed" | "list" | "graph",
+  setFilesMemoryView: undefined as unknown as (
+    view: "closed" | "list" | "graph"
+  ) => void,
   fileArtifacts: [] as Array<Record<string, unknown>>,
   searchArtifacts: [] as Array<Record<string, unknown>>,
   searchQuery: "",
@@ -135,19 +142,29 @@ vi.mock("@/hooks/useFeatures", () => ({
   }),
 }))
 
-vi.mock("@/hooks/useHomeScreen", () => ({
-  mainSurface: () => "files",
-  memoriesTab: () => "subjects",
-  settingsSurfaceTab: () => "general",
-  requestAgentTasks: mocks.requestAgentTasks,
-  requestFiles: mocks.requestFiles,
-  requestMainAgent: mocks.requestMainAgent,
-  requestNewChat: mocks.requestNewChat,
-  requestSearch: mocks.requestSearch,
-  requestSettings: mocks.requestSettings,
-  requestThreadView: mocks.requestThreadView,
-  setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
-}))
+vi.mock("@/hooks/useHomeScreen", async () => {
+  const { createSignal } = await import("solid-js")
+  const [filesMemoryView, setFilesMemoryView] = createSignal<
+    "closed" | "list" | "graph"
+  >("closed")
+  mocks.filesMemoryView = filesMemoryView
+  mocks.setFilesMemoryView = setFilesMemoryView
+  return {
+    filesMemoryView,
+    mainSurface: () => "files",
+    memoriesTab: () => "subjects",
+    settingsSurfaceTab: () => "general",
+    requestAgentTasks: mocks.requestAgentTasks,
+    requestFiles: mocks.requestFiles,
+    requestMainAgent: mocks.requestMainAgent,
+    requestNewChat: mocks.requestNewChat,
+    requestSearch: mocks.requestSearch,
+    requestSettings: mocks.requestSettings,
+    requestThreadView: mocks.requestThreadView,
+    setFilesMemoryView,
+    setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
+  }
+})
 
 // V2Shell registers the global shortcuts TopBar used to own, so it reaches for
 // the modal store. In the app it always sits under ModalProvider (FullApp);
@@ -182,7 +199,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openFriend: vi.fn(),
     openFriends: vi.fn(),
     openMainAgent: mocks.requestMainAgent,
-    openMemories: vi.fn(),
+    openMemories: mocks.openMemories,
     openNewChat: mocks.requestNewChat,
     openSearch: mocks.requestSearch,
     openSettings: mocks.requestSettings,
@@ -193,7 +210,19 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   workspaceLabel: () => "Personal",
   useWorkspaceDirectory: () => ({
+    activeWorkspace: () => ({
+      alias: "main",
+      kgID: "",
+      isMain: true,
+      appID: "",
+      canRead: true,
+      canWrite: true,
+      name: "",
+      owned: false,
+    }),
+    error: () => null,
     isPending: () => false,
+    selectWorkspace: mocks.selectWorkspace,
     workspaces: () => [
       {
         alias: "main",
@@ -207,6 +236,18 @@ vi.mock("@/hooks/useWorkspaceDirectory", () => ({
       },
     ],
   }),
+}))
+
+vi.mock("@/components/SubjectSurface", () => ({
+  V2SubjectDirectory: () => (
+    <div aria-label="Subjects">
+      <button type="button">Launch planning</button>
+    </div>
+  ),
+}))
+
+vi.mock("@/components/memories/MemoryMapView", () => ({
+  default: () => <div role="application" aria-label="Knowledge graph viewer" />,
 }))
 
 vi.mock("./V2FilesDirectory", () => ({
@@ -234,7 +275,7 @@ vi.mock("./V2FilesDirectory", () => ({
     createPending: () => false,
     showList: vi.fn(),
     showCreate: vi.fn(),
-    selectCategory: vi.fn(),
+    selectCategory: mocks.selectFileCategory,
     selectSourceFilter: vi.fn(),
     selectSort: vi.fn(),
     recentAccessedAt: () => 0,
@@ -274,8 +315,10 @@ vi.mock("./V2ThreadList", () => ({
 
 describe("V2 desktop content ownership", () => {
   afterEach(() => {
+    vi.useRealTimers()
     mocks.searchQuery = ""
     mocks.searchFilter = "all"
+    mocks.setFilesMemoryView("closed")
     mocks.fileArtifacts = []
     mocks.searchArtifacts = []
     mocks.isDesktop.mockReturnValue(true)
@@ -315,10 +358,12 @@ describe("V2 desktop content ownership", () => {
     ]
     render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
 
+    expect(screen.getByRole("heading", { name: "Files" })).toBeInTheDocument()
     expect(
-      screen.getByRole("heading", { name: "Files and folders" })
-    ).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Create" })).toHaveLength(1)
+      within(screen.getByRole("main")).getAllByRole("button", {
+        name: "Create",
+      })
+    ).toHaveLength(1)
     expect(
       screen.getByRole("button", { name: "Open Images folder" })
     ).toBeInTheDocument()
@@ -331,6 +376,26 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.getByRole("button", { name: "Open Docs folder" })
     ).toHaveAttribute("aria-pressed", "true")
+    expect(
+      screen.getByRole("button", { name: "Open Docs folder" })
+    ).toHaveAttribute("aria-current", "page")
+    expect(
+      screen.getByRole("button", { name: "Open Memories folder" })
+    ).not.toHaveAttribute("aria-current")
+    expect(
+      screen.queryByRole("region", { name: "Folders carousel" })
+    ).not.toBeInTheDocument()
+    const folderGrid = screen.getByRole("group", { name: "File folders" })
+    expect(folderGrid).toHaveClass("v2-storage-folder-grid")
+    expect(folderGrid).toHaveAttribute("data-v2-folder-layout", "desktop-grid")
+    const desktopFolders = Array.from(
+      folderGrid.querySelectorAll<HTMLElement>("[data-v2-folder-index]")
+    )
+    expect(desktopFolders).toHaveLength(6)
+    expect(desktopFolders.every((folder) => folder.tabIndex === 0)).toBe(true)
+    expect(desktopFolders.every((folder) => !folder.dataset.v2FolderSlot)).toBe(
+      true
+    )
     const main = screen.getByRole("main")
     const fileButton = within(main).getByRole("button", {
       name: "Open Project brief",
@@ -347,11 +412,65 @@ describe("V2 desktop content ownership", () => {
       screen.queryByRole("searchbox", { name: "Search files" })
     ).not.toBeInTheDocument()
     expect(
+      screen.queryByText("Select a folder to change the files shown above.")
+    ).not.toBeInTheDocument()
+    expect(
+      document.querySelector(".v2-storage-overview-status")
+    ).not.toBeInTheDocument()
+    expect(
       within(main).queryByRole("navigation", { name: "File categories" })
     ).not.toBeInTheDocument()
     // DittoStorage is BYOK; an unconfigured provider says nothing at all now,
     // so the connection row is absent rather than reading "Not connected".
     expect(within(main).queryByText("DittoStorage")).not.toBeInTheDocument()
+  })
+
+  it("renders graphs above subjects in the Files tray", async () => {
+    const view = render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
+
+    const folders = screen
+      .getByRole("heading", { name: "Folders" })
+      .closest("section")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Memories folder" })
+    )
+
+    expect(screen.getByRole("heading", { name: "Files" })).toBeInTheDocument()
+    expect(folders).toBeInTheDocument()
+    expect(
+      screen.getByRole("region", { name: "Knowledge graphs and subjects" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Your Graph" })
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Subjects")).toHaveTextContent(
+      "Launch planning"
+    )
+    expect(mocks.openMemories).not.toHaveBeenCalled()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Your Graph" })
+    )
+    expect(mocks.selectWorkspace).toHaveBeenCalled()
+    expect(mocks.openMemories).not.toHaveBeenCalled()
+    expect(
+      await screen.findByRole("application", {
+        name: "Knowledge graph viewer",
+      })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Files" })).toBeInTheDocument()
+    expect(folders).toBeInTheDocument()
+
+    view.unmount()
+    render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
+
+    expect(
+      await screen.findByRole("application", {
+        name: "Knowledge graph viewer",
+      })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Files" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Folders" })).toBeInTheDocument()
   })
 
   it("restores the real workspace selector on the mobile Files surface", async () => {
@@ -388,7 +507,7 @@ describe("V2 desktop content ownership", () => {
       screen.getByRole("region", { name: "Folders carousel" })
     ).toHaveAttribute("aria-roledescription", "carousel")
     expect(screen.queryByText("Swipe to browse")).not.toBeInTheDocument()
-    expect(container.querySelectorAll("[data-v2-folder-copy]")).toHaveLength(18)
+    expect(container.querySelectorAll("[data-v2-folder-index]")).toHaveLength(6)
     expect(
       screen
         .getAllByRole("button", { name: /Open .+ folder/ })
@@ -408,7 +527,7 @@ describe("V2 desktop content ownership", () => {
     expect(
       filterButton.querySelector('[data-v2-icon="sliders"]')
     ).toBeInTheDocument()
-    expect(filterButton).toHaveTextContent("")
+    expect(filterButton).toHaveTextContent("All files · Date")
 
     const profileTrigger = screen.getByRole("button", {
       name: "Open profile menu",
@@ -429,24 +548,240 @@ describe("V2 desktop content ownership", () => {
     expect(drawerQueries.queryByRole("button", { name: "Log out" })).toBeNull()
   })
 
-  it("hands the main pane to the shared search palette", () => {
+  it("tracks a mobile folder swipe continuously without scrolling its stage", async () => {
+    mocks.isDesktop.mockReturnValue(false)
+
+    const { container } = render(() => (
+      <V2Shell chatFeed={<V2FilesSurface />} />
+    ))
+    const rail = screen.getByRole("region", { name: "Folders carousel" })
+    expect(container.querySelectorAll("[data-v2-folder-index]")).toHaveLength(6)
+    expect(rail.scrollLeft).toBe(0)
+    expect(
+      container.querySelector('[data-v2-folder-index="1"]')
+    ).toHaveAttribute("data-v2-folder-loop-layer", "front")
+    expect(
+      container.querySelector('[data-v2-folder-index="1"]')
+    ).toHaveAttribute("data-v2-folder-slot", "0")
+
+    await fireEvent.pointerDown(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 320,
+      clientY: 100,
+    })
+    await fireEvent.pointerMove(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 260,
+      clientY: 102,
+    })
+
+    const trackedPosition = Number(rail.dataset.v2CarouselPosition)
+    expect(trackedPosition).toBeGreaterThan(1)
+    expect(trackedPosition).toBeLessThan(2)
+    expect(rail.scrollLeft).toBe(0)
+
+    await fireEvent.pointerMove(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 192,
+      clientY: 103,
+    })
+    expect(
+      container.querySelector('[data-v2-folder-index="2"]')
+    ).toHaveAttribute("data-v2-folder-slot", "0")
+
+    await fireEvent.pointerUp(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 192,
+      clientY: 103,
+    })
+
+    await fireEvent.keyDown(rail, { key: "ArrowLeft" })
+    expect(
+      container.querySelector('[data-v2-folder-index="1"]')
+    ).toHaveAttribute("data-v2-folder-slot", "0")
+    expect(rail.scrollLeft).toBe(0)
+  })
+
+  it("opens a folder without rotating when a tap has minor pointer drift", async () => {
+    mocks.isDesktop.mockReturnValue(false)
+
+    const { container } = render(() => (
+      <V2Shell chatFeed={<V2FilesSurface />} />
+    ))
+    const rail = screen.getByRole("region", { name: "Folders carousel" })
+    const imagesFolder = screen.getByRole("button", {
+      name: "Open Images folder",
+    })
+    const capturePointer = vi.fn()
+    Object.defineProperty(rail, "setPointerCapture", {
+      configurable: true,
+      value: capturePointer,
+    })
+    const slots = () =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>("[data-v2-folder-index]")
+      ).map((folder) => folder.dataset.v2FolderSlot)
+
+    expect(slots()).toEqual(["-1", "0", "1", "2", "3", "-2"])
+    expect(rail).toHaveAttribute("data-v2-carousel-position", "1.0000")
+
+    await fireEvent.pointerDown(imagesFolder, {
+      pointerId: 2,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 300,
+      clientY: 100,
+    })
+    expect(capturePointer).not.toHaveBeenCalled()
+    await fireEvent.pointerMove(imagesFolder, {
+      pointerId: 2,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 278,
+      clientY: 101,
+    })
+
+    expect(capturePointer).not.toHaveBeenCalled()
+    expect(rail).toHaveAttribute("data-v2-carousel-position", "1.0000")
+
+    await fireEvent.pointerUp(imagesFolder, {
+      pointerId: 2,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 278,
+      clientY: 101,
+    })
+    await fireEvent.click(imagesFolder)
+
+    expect(mocks.selectFileCategory).toHaveBeenCalledWith("images")
+    expect(slots()).toEqual(["-1", "0", "1", "2", "3", "-2"])
+    expect(rail).toHaveAttribute("data-v2-carousel-position", "1.0000")
+    expect(rail.scrollLeft).toBe(0)
+  })
+
+  it("opens a folder on the first click immediately after a swipe", async () => {
+    mocks.isDesktop.mockReturnValue(false)
+
+    render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
+    const rail = screen.getByRole("region", { name: "Folders carousel" })
+    const audioFolder = screen.getByRole("button", {
+      name: "Open Audio folder",
+    })
+
+    await fireEvent.pointerDown(rail, {
+      pointerId: 3,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 320,
+      clientY: 100,
+    })
+    await fireEvent.pointerMove(rail, {
+      pointerId: 3,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 192,
+      clientY: 102,
+    })
+    await fireEvent.pointerUp(rail, {
+      pointerId: 3,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 192,
+      clientY: 102,
+    })
+
+    await fireEvent.pointerDown(audioFolder, {
+      pointerId: 4,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 220,
+      clientY: 100,
+    })
+    await fireEvent.pointerUp(audioFolder, {
+      pointerId: 4,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 220,
+      clientY: 100,
+    })
+    await fireEvent.click(audioFolder)
+
+    expect(mocks.selectFileCategory).toHaveBeenCalledWith("audio")
+  })
+
+  it("keeps swipe momentum when the browser cancels the pointer", async () => {
+    mocks.isDesktop.mockReturnValue(false)
+
+    const { container } = render(() => (
+      <V2Shell chatFeed={<V2FilesSurface />} />
+    ))
+    const rail = screen.getByRole("region", { name: "Folders carousel" })
+
+    expect(
+      container.querySelector('[data-v2-folder-index="1"]')
+    ).toHaveAttribute("data-v2-folder-slot", "0")
+
+    await fireEvent.pointerDown(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 320,
+      clientY: 100,
+    })
+    await fireEvent.pointerMove(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 192,
+      clientY: 104,
+    })
+    await fireEvent.pointerCancel(rail, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 192,
+      clientY: 104,
+    })
+
+    expect(
+      container.querySelector('[data-v2-folder-index="2"]')
+    ).toHaveAttribute("data-v2-folder-slot", "0")
+    expect(rail).toHaveAttribute("data-v2-carousel-moving", "true")
+    expect(rail.scrollLeft).toBe(0)
+  })
+
+  it("hands the main pane to one unified search surface", () => {
     render(() => <V2SearchSurface />)
 
-    expect(screen.getByTestId("quick-search")).toBeInTheDocument()
+    expect(
+      screen.getByRole("searchbox", { name: "Search Ditto" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Memories" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Cancel" })
     ).not.toBeInTheDocument()
   })
 
-  it("uses the shared icon language for the mobile Search back action", () => {
+  it("keeps Search as a primary mobile destination without a back affordance", () => {
     mocks.isDesktop.mockReturnValue(false)
 
     render(() => <V2SearchSurface />)
 
+    expect(screen.queryByRole("button", { name: "Back to chats" })).toBeNull()
     expect(
       screen
-        .getByRole("button", { name: "Back to chats" })
-        .querySelector('[data-v2-icon="back"]')
+        .getByRole("searchbox", { name: "Search Ditto" })
+        .closest("label")
+        ?.querySelector('[data-v2-icon="search"]')
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
   })
@@ -455,7 +790,7 @@ describe("V2 desktop content ownership", () => {
     render(() => <V2HomeSurface />)
 
     expect(screen.queryByText("Workspace switcher")).not.toBeInTheDocument()
-    expect(screen.getByText("What should Ditto work on?")).toBeInTheDocument()
+    expect(screen.getByText("Start with what you need")).toBeInTheDocument()
     expect(
       screen.queryByText("Start with the work, not setup")
     ).not.toBeInTheDocument()

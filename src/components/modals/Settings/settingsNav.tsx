@@ -34,20 +34,22 @@ import { isDevSettingsTabVisible } from "@/lib/apiBase"
 // list (Settings.tsx, QuickSearch) ignore `section` entirely.
 export type SettingsSection =
   | "Account"
-  | "Personalization"
-  | "Memory & Dittos"
-  | "Workflows"
-  | "Integrations & Developer"
-  | "Advanced"
+  | "Organizations"
+  | "Billing"
+  | "Tasks"
+  | "Connections"
+  | "Software Update"
+  | "Danger Zone"
 
 // Section render order for the grouped sidebar nav.
 export const SETTINGS_SECTION_ORDER: SettingsSection[] = [
   "Account",
-  "Personalization",
-  "Memory & Dittos",
-  "Workflows",
-  "Integrations & Developer",
-  "Advanced",
+  "Organizations",
+  "Billing",
+  "Tasks",
+  "Connections",
+  "Software Update",
+  "Danger Zone",
 ]
 
 export interface SettingsNavItem {
@@ -80,7 +82,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Interface"),
     pageTitle: msg("Interface"),
     icon: <Palette size={16} />,
-    section: "Personalization",
+    section: "Account",
     aliases: [
       "preferences",
       "personalize",
@@ -104,7 +106,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: "Keyboard",
     pageTitle: "Keyboard Shortcuts",
     icon: <Keyboard size={16} />,
-    section: "Personalization",
+    section: "Account",
     aliases: [
       "shortcuts",
       "hotkeys",
@@ -125,14 +127,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "groups",
     label: msg("Dittos"),
     icon: <Network size={16} />,
-    section: "Memory & Dittos",
+    section: "Organizations",
     aliases: ["groups", "graphs", "knowledge graphs", "workspace"],
   },
   {
     id: "usage",
     label: msg("Usage"),
     icon: <KeyRound size={16} />,
-    section: "Account",
+    section: "Billing",
     aliases: [
       "credits",
       "tokens",
@@ -148,21 +150,21 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "apps",
     label: msg("Apps"),
     icon: <LayoutGrid size={16} />,
-    section: "Integrations & Developer",
+    section: "Connections",
     aliases: ["applications", "extensions", "integrations"],
   },
   {
     id: "agents",
     label: msg("Agents"),
     icon: <Bot size={16} />,
-    section: "Memory & Dittos",
+    section: "Organizations",
     aliases: ["bots", "assistants"],
   },
   {
     id: "workflows",
     label: msg("Workflows"),
     icon: <CalendarClock size={16} />,
-    section: "Workflows",
+    section: "Tasks",
     // Merged from the retired Automations + Recipes tabs; keep every old alias so
     // Quick Search never regresses.
     aliases: [
@@ -186,7 +188,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Code Mode"),
     pageTitle: msg("Code Mode"),
     icon: <Code2 size={16} />,
-    section: "Workflows",
+    section: "Tasks",
     aliases: [
       "script",
       "scripting",
@@ -201,7 +203,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "archived",
     label: msg("Archived"),
     icon: <Archive size={16} />,
-    section: "Memory & Dittos",
+    section: "Organizations",
     aliases: ["archive", "history", "old", "stored"],
   },
   {
@@ -209,28 +211,28 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Ditto Code"),
     pageTitle: msg("Ditto Code"),
     icon: <Terminal size={16} />,
-    section: "Integrations & Developer",
+    section: "Connections",
     aliases: ["code", "developer"],
   },
   {
     id: "models",
     label: msg("Models"),
     icon: <SlidersHorizontal size={16} />,
-    section: "Personalization",
+    section: "Account",
     aliases: ["ai", "llm", "claude", "openai", "gpt", "gemini"],
   },
   {
     id: "memory",
     label: msg("Memory"),
     icon: <MemoryStick size={16} />,
-    section: "Memory & Dittos",
+    section: "Organizations",
     aliases: ["memories", "remember", "recall", "context"],
   },
   {
     id: "voice",
     label: msg("Voice"),
     icon: <Volume2 size={16} />,
-    section: "Personalization",
+    section: "Account",
     aliases: ["audio", "speech", "microphone", "mic", "tts", "stt"],
   },
   {
@@ -238,7 +240,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Storage"),
     pageTitle: msg("Private Storage"),
     icon: <HardDrive size={16} />,
-    section: "Integrations & Developer",
+    section: "Connections",
     aliases: [
       "hippius",
       "bucket",
@@ -255,7 +257,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("MCP"),
     pageTitle: msg("MCP"),
     icon: <KeyRound size={16} />,
-    section: "Integrations & Developer",
+    section: "Connections",
     aliases: ["mcp", "api keys", "tools", "connections"],
   },
   {
@@ -263,7 +265,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Developer"),
     pageTitle: msg("Developer"),
     icon: <Handshake size={16} />,
-    section: "Integrations & Developer",
+    section: "Connections",
     aliases: ["api keys", "apps", "publish", "developer"],
   },
   {
@@ -271,14 +273,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Companies"),
     pageTitle: msg("Companies"),
     icon: <Building2 size={16} />,
-    section: "Memory & Dittos",
+    section: "Organizations",
     aliases: ["company", "team", "organization", "org", "members", "invite"],
   },
   {
     id: "import",
     label: msg("Import"),
     icon: <Import size={16} />,
-    section: "Integrations & Developer",
+    section: "Connections",
     aliases: ["upload"],
   },
   {
@@ -286,7 +288,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Export & Backup"),
     pageTitle: msg("Passport"),
     icon: <Luggage size={16} />,
-    section: "Integrations & Developer",
+    section: "Connections",
     aliases: ["passport", "export", "backup"],
   },
   {
@@ -312,7 +314,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
           id: "dev" as const,
           label: msg("Dev"),
           icon: <FlaskConical size={16} />,
-          section: "Advanced" as const,
+          section: "Software Update" as const,
           aliases: ["development", "debug", "api base", "staging"],
         },
       ]
@@ -322,14 +324,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("About"),
     pageTitle: msg("About Ditto"),
     icon: <Info size={16} />,
-    section: "Advanced",
+    section: "Software Update",
     aliases: ["version", "info", "credits", "build"],
   },
   {
     id: "danger",
     label: msg("Danger Zone"),
     icon: <Skull size={16} />,
-    section: "Advanced",
+    section: "Danger Zone",
     customClass: "danger",
     aliases: ["delete account"],
   },

@@ -170,6 +170,22 @@ vi.mock("@/hooks/useModal", () => ({
 }))
 
 describe("V2Shell desktop sidebar", () => {
+  const expectDesktopPrimaryNavigation = (): void => {
+    const navigation = screen.getByRole("navigation", {
+      name: "Primary navigation",
+    })
+
+    for (const destination of ["Chats", "Files", "Friends", "Search"]) {
+      const button = within(navigation).getByRole("button", {
+        name: destination,
+      })
+      expect(button).toBeInTheDocument()
+      expect(button).toHaveAttribute("aria-label", destination)
+      expect(button).toHaveAttribute("title", destination)
+    }
+    expect(within(navigation).getAllByRole("button")).toHaveLength(4)
+  }
+
   beforeEach(() => {
     mocks.isDesktop = true
     mocks.mainSurface = "new-chat"
@@ -177,33 +193,90 @@ describe("V2Shell desktop sidebar", () => {
     vi.clearAllMocks()
   })
 
-  it("keeps the compact global controls when the master sidebar collapses", async () => {
+  it("keeps one persistent desktop sidebar state", () => {
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
 
-    expect(screen.getByText("Memory selector")).toBeInTheDocument()
-    expect(screen.getByText("Settings control")).toBeInTheDocument()
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    expect(sidebar).toHaveAttribute("data-sidebar-state", "unified")
+    expect(within(sidebar).getByText("Menu")).toBeInTheDocument()
+    expect(within(sidebar).getByText("Memory selector")).toBeInTheDocument()
+    // Desktop's left pane belongs to the active destination (Chats -> thread
+    // list), not to Settings. The inline settings directory is the narrow-view
+    // affordance only; surfacing it on a wide Chats view was the #2226
+    // regression.
     expect(
-      screen.getByRole("button", { name: "Open Account settings" })
-    ).toHaveClass("v2-profile-expanded")
-    expect(screen.getByText("@alan")).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Open usage. Balance $2.50" })
-    ).toBeInTheDocument()
-
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Collapse sidebar" })
-    )
-
-    expect(screen.queryByText("Memory selector")).not.toBeInTheDocument()
-    expect(screen.getByText("Compact memory selector")).toBeInTheDocument()
-    expect(screen.getByText("Settings control")).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Open Account settings" })
+      within(sidebar).getByRole("region", { name: "Sidebar context" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Expand sidebar" })
-    ).toBeInTheDocument()
+      within(sidebar).queryByRole("region", { name: "Settings sections" })
+    ).toBeNull()
+    expect(
+      within(sidebar).getByRole("button", { name: "Create" })
+    ).toBeVisible()
+    expect(screen.queryByText("Compact memory selector")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Collapse sidebar" })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Expand sidebar" })).toBeNull()
+    expectDesktopPrimaryNavigation()
   })
+
+  it("keeps Friends contextual and removes generic account commands", () => {
+    mocks.mainSurface = "friends"
+
+    render(() => <V2Shell chatFeed={<div>Friends canvas</div>} />)
+
+    expect(screen.getByText("Memory selector")).toBeInTheDocument()
+    expect(screen.getByText("Menu")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Create" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Open usage\. Balance/ })
+    ).toBeNull()
+    expectDesktopPrimaryNavigation()
+  })
+
+  it("gives Settings a dedicated directory without workspace duplication", () => {
+    mocks.mainSurface = "settings"
+
+    render(() => <V2Shell chatFeed={<div>Settings canvas</div>} />)
+
+    expect(
+      screen.getByRole("region", { name: "Settings sections" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Memory selector")).toBeNull()
+    expect(screen.queryByText("Compact memory selector")).toBeNull()
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Open usage\. Balance/ })
+    ).toBeNull()
+    expectDesktopPrimaryNavigation()
+  })
+
+  it.each(["files", "search", "memories", "agent-tasks"])(
+    "uses the same full sidebar on %s without rail states",
+    (surface) => {
+      mocks.mainSurface = surface
+
+      render(() => <V2Shell chatFeed={<div>{surface} canvas</div>} />)
+
+      expect(screen.getByText("Memory selector")).toBeInTheDocument()
+      expect(screen.getByText("Menu")).toBeInTheDocument()
+      expect(screen.queryByText("Compact memory selector")).toBeNull()
+      expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
+      expect(screen.getByRole("button", { name: "Create" })).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: /Open usage\. Balance/ })
+      ).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Expand sidebar" })
+      ).toBeNull()
+      expectDesktopPrimaryNavigation()
+    }
+  )
 
   it("leaves mobile create actions with their owning surface", () => {
     mocks.isDesktop = false
@@ -216,10 +289,9 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
   })
 
-  it("carries Create in the mobile drawer, like the desktop sidebar", async () => {
-    // Create used to be gated on the sidebar being persistent, so the drawer —
-    // the same component, same command area — dropped it, and New agent had no
-    // entry point anywhere on a phone.
+  it("keeps Create reachable in the mobile utility drawer", async () => {
+    // Desktop sidebars now use contextual actions, while the utility drawer
+    // remains the mobile entry point for creation that has no owning surface.
     mocks.isDesktop = false
     mocks.mainSurface = "new-chat"
 
@@ -335,12 +407,13 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       drawerQueries.getByRole("region", { name: "Settings sections" })
     ).toBeInTheDocument()
+    expect(drawer).toHaveAttribute("data-sidebar-state", "unified")
     expect(drawerQueries.queryByRole("region", { name: "Chats" })).toBeNull()
     expect(screen.getByText("Chat canvas")).toBeInTheDocument()
     for (const destination of ["Chats", "Files", "Friends", "Search"]) {
       expect(
-        drawerQueries.queryByRole("button", { name: destination })
-      ).not.toBeInTheDocument()
+        drawerQueries.getByRole("button", { name: destination })
+      ).toBeInTheDocument()
     }
 
     await fireEvent.click(
@@ -374,7 +447,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.getByText("Chat canvas")).toBeInTheDocument()
   })
 
-  it("keeps the mobile drawer utility-only outside Chats", async () => {
+  it("uses the same unified sidebar outside Chats", async () => {
     mocks.isDesktop = false
     mocks.mainSurface = "friends"
 
@@ -388,8 +461,12 @@ describe("V2Shell desktop sidebar", () => {
     const drawer = await screen.findByRole("dialog", {
       name: "Account and workspace sidebar",
     })
+    expect(drawer).toHaveAttribute("data-sidebar-state", "unified")
     expect(
       within(drawer).getByRole("region", { name: "Settings sections" })
+    ).toBeInTheDocument()
+    expect(
+      within(drawer).getByRole("navigation", { name: "Primary navigation" })
     ).toBeInTheDocument()
     expect(within(drawer).queryByRole("region", { name: "Chats" })).toBeNull()
   })
@@ -410,10 +487,54 @@ describe("V2Shell desktop sidebar", () => {
     })
     const drawerQueries = within(drawer)
 
+    expect(drawer).toHaveAttribute("data-sidebar-state", "unified")
     expect(
       drawerQueries.getByRole("region", { name: "Settings sections" })
     ).toBeInTheDocument()
+    expect(
+      drawerQueries.getByRole("navigation", { name: "Primary navigation" })
+    ).toBeInTheDocument()
     expect(drawerQueries.queryByRole("region", { name: "Chats" })).toBeNull()
+  })
+
+  // The settings directory in the left pane is a NARROW-view affordance: on a
+  // phone the drawer is the only route into settings. On desktop the pane
+  // follows the active destination, so a wide Chats view must show the thread
+  // list. #2226 unified the two sidebars and dragged the mobile behavior onto
+  // desktop, listing Account/Billing/Connections while Chats was active.
+  it("keeps the desktop left pane on the destination, not Settings", () => {
+    mocks.isDesktop = true
+
+    for (const surface of ["new-chat", "chat"] as const) {
+      mocks.mainSurface = surface
+      const { unmount } = render(() => (
+        <V2Shell chatFeed={<div>Chat canvas</div>} />
+      ))
+      const sidebar = screen.getByRole("complementary", {
+        name: "Ditto navigation",
+      })
+      expect(
+        within(sidebar).getByRole("region", { name: "Sidebar context" })
+      ).toBeInTheDocument()
+      expect(
+        within(sidebar).queryByRole("region", { name: "Settings sections" })
+      ).toBeNull()
+      unmount()
+    }
+  })
+
+  it("still shows the Settings directory in the desktop pane on Settings", () => {
+    mocks.isDesktop = true
+    mocks.mainSurface = "settings"
+
+    render(() => <V2Shell chatFeed={<div>Settings canvas</div>} />)
+
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    expect(
+      within(sidebar).getByRole("region", { name: "Settings sections" })
+    ).toBeInTheDocument()
   })
 
   it("renders one shared Ditto activity control on non-chat mobile surfaces", () => {

@@ -55,8 +55,8 @@ describe("V2ThreadList", () => {
     expect(screen.getByText("Chats")).toBeInTheDocument()
     expect(screen.queryByLabelText("New agent")).not.toBeInTheDocument()
     expect(screen.queryByText("Agents")).not.toBeInTheDocument()
-    // Inside a sidebar the command area already owns Create, so the directory
-    // must not add a second one.
+    // The desktop sidebar owns New chat; generic creation stays out of its
+    // directory and with the surface that owns the object being created.
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
   })
 
@@ -78,7 +78,7 @@ describe("V2ThreadList", () => {
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Telegram" })).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: /Roadmap.*Ditto conversation/ })
+      screen.getByRole("button", { name: /Roadmap.*Updated/ })
     ).toBeInTheDocument()
 
     const telegram = screen.getByRole("button", { name: "Telegram" })
@@ -89,37 +89,9 @@ describe("V2ThreadList", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("source-1")
   })
 
-  it("expands and tracks the connected-source scroll indicator before settling", () => {
-    vi.useFakeTimers()
+  it("does not add a stray scrollbar marker below connected sources", () => {
     const { container } = render(() => <V2ThreadList />)
-    const sourceFilters =
-      container.querySelector<HTMLDivElement>(".v2-source-filters")
-    expect(sourceFilters).not.toBeNull()
-
-    Object.defineProperties(sourceFilters!, {
-      clientWidth: { configurable: true, value: 200 },
-      scrollLeft: { configurable: true, value: 50, writable: true },
-      scrollWidth: { configurable: true, value: 400 },
-    })
-
-    fireEvent.scroll(sourceFilters!)
-
-    const indicator = container.querySelector<HTMLElement>(
-      ".v2-source-scroll-indicator"
-    )
-    expect(indicator).not.toBeNull()
-    expect(indicator).toHaveClass("is-active")
-    expect(
-      indicator?.style.getPropertyValue("--v2-source-scroll-progress")
-    ).toBe("0.25")
-
-    vi.advanceTimersByTime(480)
-
-    expect(indicator).not.toHaveClass("is-active")
-    expect(
-      indicator?.style.getPropertyValue("--v2-source-scroll-progress")
-    ).toBe("0.5")
-    vi.useRealTimers()
+    expect(container.querySelector(".v2-source-scroll-indicator")).toBeNull()
   })
 
   it("maps a vertical mouse wheel to the horizontal source rail", () => {

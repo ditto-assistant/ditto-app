@@ -2010,17 +2010,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         onOpenChange={handleActivityOpenChange}
       >
         <div
-          class="chat-activity-group overflow-hidden rounded-lg border border-border/70 bg-card shadow-surface"
+          class="chat-activity-group overflow-hidden"
           data-chat-card="activity"
         >
           <CollapsibleTrigger
             asChild
             class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
           >
-            <div class="chat-activity-group-trigger flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/35">
+            <div class="chat-activity-group-trigger flex min-h-10 w-full items-center gap-2 px-1 py-1.5 text-left transition-colors hover:bg-muted/35">
               <div
                 class={cn(
-                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/35 text-muted-foreground",
+                  "flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-muted/35 text-muted-foreground",
                   activitySummary().isActive &&
                     "border-primary/30 bg-primary/10 text-primary"
                 )}
@@ -2043,21 +2043,23 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   {activitySummary().detail}
                 </div>
               </div>
-              <div class="hidden shrink-0 items-center gap-1 sm:flex">
-                <For each={timelineItems()}>
-                  {(item) => (
-                    <span
-                      class={getTimelineDotClass(item)}
-                      aria-hidden="true"
-                    />
-                  )}
-                </For>
-                <Show when={hiddenTimelineCount() > 0}>
-                  <span class="text-[10px] leading-none text-muted-foreground">
-                    +{hiddenTimelineCount()}
-                  </span>
-                </Show>
-              </div>
+              <Show when={getActivityOpen()}>
+                <div class="hidden shrink-0 items-center gap-1 sm:flex">
+                  <For each={timelineItems()}>
+                    {(item) => (
+                      <span
+                        class={getTimelineDotClass(item)}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </For>
+                  <Show when={hiddenTimelineCount() > 0}>
+                    <span class="text-[10px] leading-none text-muted-foreground">
+                      +{hiddenTimelineCount()}
+                    </span>
+                  </Show>
+                </div>
+              </Show>
               <Show
                 when={getActivityOpen()}
                 fallback={

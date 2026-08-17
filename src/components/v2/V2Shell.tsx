@@ -1,12 +1,10 @@
 import {
-  createEffect,
   createMemo,
   createSignal,
   For,
   type JSX,
   lazy,
   Match,
-  on,
   onCleanup,
   onMount,
   Show,
@@ -19,10 +17,7 @@ import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
 import { v2CardAttentionCount } from "@/components/v2/v2CardSurfaceState"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
-import V2ProfileMenu, {
-  useV2ProfileIdentity,
-} from "@/components/v2/V2ProfileMenu"
-import V2SettingsButton from "@/components/v2/V2SettingsButton"
+import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
 import V2SidebarContext, {
   V2SettingsSidebarContext,
 } from "@/components/v2/V2SidebarContext"
@@ -38,16 +33,9 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { track } from "@/lib/analytics"
 import { useThreads } from "@/hooks/useThreads"
-import { useUser } from "@/hooks/useUser"
-import { formatDollarBalance } from "@/lib/billingFormat"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
-import {
-  shouldShowV2MasterSidebar,
-  V2_DOCK_DESTINATIONS,
-  V2_PRIMARY_DESTINATIONS,
-  V2_SEARCH_DESTINATION,
-} from "@/lib/v2Shell"
+import { V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
 import "./v2.css"
 
 const V2MobileSettingsSurface = lazy(async () => {
@@ -61,7 +49,7 @@ interface V2ShellProps {
 
 export default function V2Shell(props: V2ShellProps) {
   const isDesktop = useMediaQuery("(min-width: 960px)")
-  const [sidebarOpen, setSidebarOpen] = createSignal(isDesktop())
+  const [sidebarOpen, setSidebarOpen] = createSignal(false)
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()
 
@@ -104,13 +92,6 @@ export default function V2Shell(props: V2ShellProps) {
     },
     { ignoreInputs: false }
   )
-  const usesMasterSidebar = createMemo(() =>
-    shouldShowV2MasterSidebar(mainSurface())
-  )
-  const showMasterSidebar = createMemo(
-    () => isDesktop() && sidebarOpen() && usesMasterSidebar()
-  )
-
   onMount(() => {
     const modalRoot = document.getElementById("modal-root")
     const alreadyScoped = modalRoot?.classList.contains("v2-portal-scope")
@@ -120,48 +101,22 @@ export default function V2Shell(props: V2ShellProps) {
     })
   })
 
-  createEffect(
-    on(
-      isDesktop,
-      (desktop) => {
-        setSidebarOpen(desktop)
-      },
-      { defer: true }
-    )
-  )
-
   return (
     <V2ShellNavigationContext.Provider
       value={{ openSidebar: () => setSidebarOpen(true) }}
     >
-      <div
-        class="v2-product-shell"
-        classList={{
-          "has-desktop-global-rail": isDesktop() && !showMasterSidebar(),
-        }}
-        data-app-shell="v2"
-      >
+      <div class="v2-product-shell" data-app-shell="v2">
         <a href="#main-content" class="v2-skip-link">
           Skip to main content
         </a>
 
-        <Show
-          when={showMasterSidebar()}
-          fallback={
-            <Show when={isDesktop()}>
-              <V2GlobalRail
-                canExpand={usesMasterSidebar()}
-                onExpand={() => setSidebarOpen(true)}
-              />
-            </Show>
-          }
-        >
-          <aside class="v2-desktop-sidebar" aria-label="Ditto navigation">
-            <V2Sidebar
-              persistent
-              onCollapse={() => setSidebarOpen(false)}
-              onNavigate={() => undefined}
-            />
+        <Show when={isDesktop()}>
+          <aside
+            class="v2-desktop-sidebar"
+            aria-label="Ditto navigation"
+            data-sidebar-state="unified"
+          >
+            <V2UnifiedSidebarBoundary />
           </aside>
         </Show>
 
@@ -206,51 +161,6 @@ export default function V2Shell(props: V2ShellProps) {
         </Show>
       </div>
     </V2ShellNavigationContext.Provider>
-  )
-}
-
-function V2GlobalRail(props: { canExpand: boolean; onExpand: () => void }) {
-  const surfaces = useSurfaceCoordinator()
-
-  return (
-    <aside class="v2-desktop-global-rail" aria-label="Ditto navigation">
-      <div class="v2-global-rail-content">
-        <header class="v2-global-rail-header">
-          <ProfileButton
-            onClick={() => surfaces.openSettings("general")}
-            label="Open Account settings"
-          />
-          <V2SettingsButton />
-        </header>
-
-        <div class="v2-global-rail-workspace">
-          <Suspense
-            fallback={<div class="v2-workspace-skeleton" aria-hidden="true" />}
-          >
-            <V2WorkspaceStrip compact />
-          </Suspense>
-        </div>
-
-        <nav class="v2-global-rail-navigation" aria-label="Primary navigation">
-          <For each={V2_PRIMARY_DESTINATIONS}>
-            {(destination) => (
-              <V2DestinationButton destination={destination.id} compact />
-            )}
-          </For>
-        </nav>
-
-        <Show when={props.canExpand}>
-          <button
-            type="button"
-            class="v2-global-rail-expand"
-            onClick={props.onExpand}
-            aria-label="Expand sidebar"
-          >
-            <V2Icon name="forward" />
-          </button>
-        </Show>
-      </div>
-    </aside>
   )
 }
 
@@ -327,152 +237,41 @@ function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
     </header>
   )
 }
+function V2UnifiedSidebar(props: { onClose?: () => void }) {
+  const isSettingsDirectory = () => mainSurface() === "settings"
 
-function V2Sidebar(props: {
-  persistent?: boolean
-  onCollapse?: () => void
-  onNavigate: () => void
-}) {
-  const surfaces = useSurfaceCoordinator()
-  const openAccount = (): void => {
-    surfaces.openSettings("general")
-    props.onNavigate()
-  }
   return (
-    <div class="v2-sidebar-content">
-      <header class="v2-sidebar-header">
-        <ProfileButton
-          onClick={openAccount}
-          label="Open Account settings"
-          expanded
-        />
-        <div class="v2-sidebar-header-actions">
-          <V2SettingsButton onNavigate={props.onNavigate} />
-          <button
-            type="button"
-            class="v2-sidebar-close"
-            onClick={() =>
-              props.persistent ? props.onCollapse?.() : props.onNavigate()
-            }
-            aria-label={props.persistent ? "Collapse sidebar" : "Close sidebar"}
-          >
-            <V2Icon name="back" />
-          </button>
-        </div>
-      </header>
-
-      <div class="v2-sidebar-body">
-        <Suspense
-          fallback={<div class="v2-workspace-skeleton" aria-hidden="true" />}
-        >
-          <V2WorkspaceStrip />
-        </Suspense>
-        <Suspense
-          fallback={
-            <div class="v2-sidebar-state" role="status">
-              Loading sidebar…
-            </div>
-          }
-        >
-          <Show when={props.persistent || mainSurface() === "settings"}>
-            <V2SidebarContext
-              desktop={props.persistent}
-              onNavigate={props.onNavigate}
-            />
-          </Show>
-        </Suspense>
-      </div>
-
-      <div class="v2-sidebar-command-area">
-        <div class="v2-sidebar-utility-row">
-          <V2SidebarBalance />
-        </div>
-        {/* Create belongs to the sidebar's command area in both layouts. It
-            used to be gated on `persistent`, so the mobile drawer — the same
-            component, same command area — silently lost it, and New agent had
-            no entry point on a phone at all. */}
-        <V2CreateControl />
-        <nav class="v2-sidebar-navigation" aria-label="Primary navigation">
-          <div class="v2-dock-cluster">
-            <For each={V2_DOCK_DESTINATIONS}>
-              {(destination) => (
-                <V2DestinationButton
-                  destination={destination.id}
-                  compact
-                  onNavigate={props.onNavigate}
-                />
-              )}
-            </For>
-          </div>
-          <V2DestinationButton
-            destination={V2_SEARCH_DESTINATION.id}
-            compact
-            detached
-            onNavigate={props.onNavigate}
-          />
-        </nav>
-      </div>
+    <div class="v2-unified-sidebar" data-sidebar-state="unified">
+      <Show
+        when={isSettingsDirectory()}
+        fallback={<V2MobileUtilitySidebar onClose={props.onClose} />}
+      >
+        <V2MobileSettingsDirectory onClose={props.onClose} />
+      </Show>
     </div>
   )
 }
 
-function V2SidebarBalance() {
-  const profile = useUser()
-  const surfaces = useSurfaceCoordinator()
-  const balance = createMemo(() =>
-    profile.isPending || profile.isLoading
-      ? "—"
-      : formatDollarBalance(profile.data?.balance)
-  )
-
+function V2UnifiedSidebarBoundary(props: { onClose?: () => void }) {
   return (
-    <button
-      type="button"
-      class="v2-sidebar-balance"
-      onClick={() => surfaces.openSettings("usage")}
-      aria-label={`Open usage. Balance ${balance()}`}
-    >
-      <span>Balance</span>
-      <strong>{balance()}</strong>
-    </button>
-  )
-}
-
-function ProfileButton(props: {
-  onClick: () => void
-  label: string
-  expanded?: boolean
-}) {
-  const identity = useV2ProfileIdentity()
-
-  return (
-    <Show
-      when={props.expanded}
+    <Suspense
       fallback={
-        <button
-          type="button"
-          class="v2-avatar-button"
-          onClick={props.onClick}
-          aria-label={props.label}
+        <div
+          class="v2-unified-sidebar"
+          data-sidebar-state="unified"
+          aria-busy="true"
         >
-          <span class="v2-avatar-initials">{identity.initials()}</span>
-          <V2Icon name="forward" class="v2-avatar-chevron" />
-        </button>
+          <div class="v2-mobile-utility-sidebar">
+            <header class="v2-mobile-utility-header is-root">
+              <span>Menu</span>
+            </header>
+            <div class="v2-workspace-skeleton" aria-hidden="true" />
+          </div>
+        </div>
       }
     >
-      <button
-        type="button"
-        class="v2-profile-expanded"
-        onClick={props.onClick}
-        aria-label={props.label}
-      >
-        <span class="v2-avatar-initials">{identity.initials()}</span>
-        <span class="v2-profile-identity">
-          <strong>{identity.name()}</strong>
-          <small>{identity.detail() || "Account and workspace"}</small>
-        </span>
-      </button>
-    </Show>
+      <V2UnifiedSidebar onClose={props.onClose} />
+    </Suspense>
   )
 }
 
@@ -519,6 +318,7 @@ function V2MobileSidebar(props: { onClose: () => void }) {
           }}
           role="dialog"
           aria-modal="true"
+          data-sidebar-state="unified"
           aria-label={
             isSettingsDirectory()
               ? "Settings navigation"
@@ -526,12 +326,7 @@ function V2MobileSidebar(props: { onClose: () => void }) {
           }
           tabindex="-1"
         >
-          <Show
-            when={isSettingsDirectory()}
-            fallback={<V2MobileUtilitySidebar onClose={props.onClose} />}
-          >
-            <V2MobileSettingsDirectory onClose={props.onClose} />
-          </Show>
+          <V2UnifiedSidebarBoundary onClose={props.onClose} />
         </div>
       </div>
     </Portal>
@@ -540,7 +335,15 @@ function V2MobileSidebar(props: { onClose: () => void }) {
 
 type V2MobileUtilitySection = "menu" | "settings"
 
-function V2MobileUtilitySidebar(props: { onClose: () => void }) {
+function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
+  // #2226 promoted this drawer to be the desktop sidebar too, which dragged the
+  // mobile-only "settings directory in the menu" behavior onto wide screens:
+  // the left pane listed Account/Billing/Connections while the active
+  // destination was Chats. On desktop the pane belongs to the destination —
+  // V2SidebarContext resolves that (chats -> thread list, friends -> directory,
+  // settings surface -> settings nav). The inline settings directory stays
+  // narrow-only, where the drawer is the sole route into settings.
+  const isDesktop = useMediaQuery("(min-width: 960px)")
   const [section, setSection] = createSignal<V2MobileUtilitySection>("menu")
   const [selectedSettingsTab, setSelectedSettingsTab] =
     createSignal<SettingsSurfaceTab>("general")
@@ -560,7 +363,10 @@ function V2MobileUtilitySidebar(props: { onClose: () => void }) {
     >
       <header
         class="v2-mobile-utility-header"
-        classList={{ "is-root": section() === "menu" }}
+        classList={{
+          "is-root": section() === "menu",
+          "is-persistent": !props.onClose,
+        }}
       >
         <Show when={section() !== "menu"}>
           <button
@@ -573,14 +379,18 @@ function V2MobileUtilitySidebar(props: { onClose: () => void }) {
           </button>
         </Show>
         <span>{title()}</span>
-        <button
-          type="button"
-          class="v2-sidebar-close"
-          onClick={props.onClose}
-          aria-label="Close sidebar"
-        >
-          <V2Icon name="close" />
-        </button>
+        <Show when={props.onClose}>
+          {(onClose) => (
+            <button
+              type="button"
+              class="v2-sidebar-close"
+              onClick={onClose()}
+              aria-label="Close sidebar"
+            >
+              <V2Icon name="close" />
+            </button>
+          )}
+        </Show>
       </header>
 
       <Switch>
@@ -597,11 +407,19 @@ function V2MobileUtilitySidebar(props: { onClose: () => void }) {
           <V2CreateControl />
 
           <div class="v2-mobile-utility-directory">
-            <V2SettingsSidebarContext
-              onSelectTab={openSettingsTab}
-              showActiveState={false}
-            />
+            <Show
+              when={isDesktop()}
+              fallback={
+                <V2SettingsSidebarContext
+                  onSelectTab={openSettingsTab}
+                  showActiveState={false}
+                />
+              }
+            >
+              <V2SidebarContext desktop onNavigate={props.onClose} />
+            </Show>
           </div>
+          <V2UnifiedSidebarNavigation onNavigate={props.onClose} />
         </Match>
 
         <Match when={section() === "settings"}>
@@ -631,19 +449,39 @@ function V2MobileUtilitySidebar(props: { onClose: () => void }) {
   )
 }
 
-function V2MobileSettingsDirectory(props: { onClose: () => void }) {
+function V2UnifiedSidebarNavigation(props: { onNavigate?: () => void }) {
+  return (
+    <nav class="v2-sidebar-navigation" aria-label="Primary navigation">
+      <For each={V2_PRIMARY_DESTINATIONS}>
+        {(destination) => (
+          <V2DestinationButton
+            destination={destination.id}
+            compact
+            onNavigate={props.onNavigate}
+          />
+        )}
+      </For>
+    </nav>
+  )
+}
+
+function V2MobileSettingsDirectory(props: { onClose?: () => void }) {
   return (
     <div class="v2-mobile-settings-directory">
       <header class="v2-mobile-settings-header">
         <span>Settings</span>
-        <button
-          type="button"
-          class="v2-sidebar-close"
-          onClick={props.onClose}
-          aria-label="Close settings navigation"
-        >
-          <V2Icon name="close" />
-        </button>
+        <Show when={props.onClose}>
+          {(onClose) => (
+            <button
+              type="button"
+              class="v2-sidebar-close"
+              onClick={onClose()}
+              aria-label="Close settings navigation"
+            >
+              <V2Icon name="close" />
+            </button>
+          )}
+        </Show>
       </header>
       <div class="v2-mobile-settings-body">
         <Suspense
@@ -656,6 +494,7 @@ function V2MobileSettingsDirectory(props: { onClose: () => void }) {
           <V2SidebarContext onNavigate={props.onClose} />
         </Suspense>
       </div>
+      <V2UnifiedSidebarNavigation onNavigate={props.onClose} />
     </div>
   )
 }

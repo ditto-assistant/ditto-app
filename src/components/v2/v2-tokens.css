@@ -160,8 +160,8 @@
   --v2-font-title: 28px;
   --v2-focus-ring: 0 0 0 2px color-mix(in oklch, var(--v2-ink) 58%, transparent);
   --v2-elevation-float: 0 12px 32px rgb(0 0 0 / 0.1);
-  --v2-content-rail-max: 900px;
-  --v2-message-rail-max: 852px;
+  --v2-content-rail-max: 820px;
+  --v2-message-rail-max: 780px;
   --v2-message-inset: 24px;
 
   --v2-motion-fast: 120ms;

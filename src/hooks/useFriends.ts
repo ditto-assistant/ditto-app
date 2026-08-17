@@ -46,7 +46,12 @@ export function useUserSearch(term: Accessor<string>) {
     url: () => `/api/v4/users/search?q=${encodeURIComponent(term().trim())}`,
     schema: UserSearchResultsSchema,
     enabled: () => term().trim().length >= 2,
-    fallback: [],
+    // No `fallback` on purpose. A fallback makes the query resolve
+    // *successfully* with [] on a fetch/validation failure, so `isError` never
+    // fires and an offline search is indistinguishable from "nobody matched"
+    // (AGENTS.md, "`fallback` also masks errors"). Consumers already read
+    // `data ?? []`, so dropping it costs them nothing and lets search surfaces
+    // render a real error state.
     staleTime: 30 * 1000,
   })
 }

@@ -15,6 +15,7 @@ function graphFileTitle(graph: AccessibleKnowledgeGraph): string {
 
 const V2MemoryGraphFiles: Component<{
   activeSubjectCount?: () => number
+  onOpenGraph?: () => void
 }> = (props) => {
   const surfaces = useSurfaceCoordinator()
   const directory = useWorkspaceDirectory()
@@ -40,7 +41,8 @@ const V2MemoryGraphFiles: Component<{
 
   const openGraph = (graph: AccessibleKnowledgeGraph): void => {
     directory.selectWorkspace(graph)
-    surfaces.openMemories("map")
+    if (props.onOpenGraph) props.onOpenGraph()
+    else surfaces.openMemories("map")
     track("memories", { action: "open_graph_file", alias: graph.alias })
   }
 

@@ -3,97 +3,138 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import V2SearchSurface from "./V2SearchSurface"
 
 const mocks = vi.hoisted(() => ({
-  isDesktop: true,
-  openNewChat: vi.fn(),
-  openSearch: vi.fn(),
   query: "",
-  quickSearchProps: [] as Array<Record<string, unknown>>,
-}))
-
-// QuickSearch reaches @tanstack/solid-store through the hotkey binding, which
-// this environment cannot resolve. NewChat.test.tsx mocks it for the same
-// reason; the surface's job is to mount it correctly, not to re-test it.
-vi.mock("@/components/QuickSearch", () => ({
-  default: (props: Record<string, unknown>) => {
-    mocks.quickSearchProps.push(props)
-    return <div data-testid="quick-search">Quick search palette</div>
-  },
-}))
-
-vi.mock("@/hooks/useMediaQuery", () => ({
-  useMediaQuery: () => () => mocks.isDesktop,
+  filter: "all",
+  setSearchQuery: vi.fn((value: string) => {
+    mocks.query = value
+  }),
+  setSearchFilter: vi.fn((value: string) => {
+    mocks.filter = value
+  }),
+  setFriendsSearchQuery: vi.fn(),
+  openFriends: vi.fn(),
+  openSearch: vi.fn(),
+  openThread: vi.fn(),
+  openSettings: vi.fn(),
+  openArtifact: vi.fn(),
+  memorySearch: vi.fn(),
+  memoryClear: vi.fn(),
 }))
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
-    openNewChat: mocks.openNewChat,
-    openSearch: mocks.openSearch,
     searchQuery: () => mocks.query,
+    searchFilter: () => mocks.filter,
     searchFocusRequest: () => 0,
-    searchFilter: () => "all",
-    setSearchFilter: vi.fn(),
-    setSearchQuery: vi.fn(),
+    setSearchQuery: mocks.setSearchQuery,
+    setSearchFilter: mocks.setSearchFilter,
+    setFriendsSearchQuery: mocks.setFriendsSearchQuery,
+    openFriends: mocks.openFriends,
+    openSearch: mocks.openSearch,
+    openThread: mocks.openThread,
+    openSettings: mocks.openSettings,
   }),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    sessions: () => [
+      {
+        id: "thread-1",
+        title: "Quarterly plan",
+        type: "chat",
+        status: "active",
+        updatedAt: "2026-08-14T10:00:00Z",
+      },
+    ],
+  }),
+}))
+
+vi.mock("@/hooks/useFriends", () => ({
+  useUserSearch: () => ({
+    isPending: false,
+    isLoading: false,
+    data: [],
+  }),
+}))
+
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  ALL_AGENT_ARTIFACTS_ID: "all",
+  useAgentArtifactsInfinite: () => ({
+    isPending: false,
+    isLoading: false,
+    data: { pages: [{ items: [] }] },
+  }),
+}))
+
+vi.mock("@/components/v2/V2FilesDirectory", () => ({
+  useV2FilesDirectory: () => ({ openArtifact: mocks.openArtifact }),
+}))
+
+vi.mock("@/hooks/useUnifiedMemorySearch", () => ({
+  useUnifiedMemorySearch: () => ({
+    subjects: [],
+    memories: [],
+    isSearching: false,
+    search: mocks.memorySearch,
+    clear: mocks.memoryClear,
+  }),
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSubjectView: vi.fn(),
+}))
+
+vi.mock("@/hooks/useMemoryNodeViewer", () => ({
+  setPendingMemory: vi.fn(),
 }))
 
 describe("V2 search surface", () => {
   afterEach(() => {
-    mocks.isDesktop = true
     mocks.query = ""
-    mocks.quickSearchProps = []
-    mocks.openNewChat.mockReset()
+    mocks.filter = "all"
     vi.clearAllMocks()
   })
 
-  // The prior surface filtered already-loaded sessions and artifacts client
-  // side and never queried memories or subjects. It now delegates to the same
-  // palette prod uses, which searches them through useUnifiedMemorySearch.
-  it("hosts the real search palette in surface presentation", () => {
+  it("renders one retained search field and every useful scope", () => {
     render(() => <V2SearchSurface />)
 
-    expect(screen.getByTestId("quick-search")).toBeInTheDocument()
-    expect(mocks.quickSearchProps[0]).toMatchObject({
-      presentation: "surface",
-      isOpen: true,
-    })
+    expect(screen.getByRole("heading", { name: "Find anything" })).toBeVisible()
+    expect(
+      screen.getAllByRole("searchbox", { name: "Search Ditto" })
+    ).toHaveLength(1)
+    expect(screen.queryByRole("button", { name: "Back to chats" })).toBeNull()
+
+    for (const label of [
+      "All",
+      "Chats",
+      "People",
+      "Files",
+      "Memories",
+      "Settings",
+    ]) {
+      expect(screen.getByRole("button", { name: label })).toBeVisible()
+    }
   })
 
-  // Widescreen previously rendered no input at all: the surface only mounted
-  // its controls on mobile and relied on a sidebar field that is not always
-  // present. The palette carries its own input at every breakpoint.
-  it("mounts the palette on widescreen as well as narrow", () => {
-    mocks.isDesktop = true
-    const desktop = render(() => <V2SearchSurface />)
-    expect(screen.getByTestId("quick-search")).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Back to chats" })
-    ).not.toBeInTheDocument()
-    desktop.unmount()
-
-    mocks.isDesktop = false
-    render(() => <V2SearchSurface />)
-    expect(screen.getByTestId("quick-search")).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Back to chats" })
-    ).toBeInTheDocument()
-  })
-
-  it("carries a staged term into the palette", () => {
+  it("retains the staged term and writes input changes to the coordinator", () => {
     mocks.query = "quarterly plan"
-
     render(() => <V2SearchSurface />)
 
-    expect(mocks.quickSearchProps[0]).toMatchObject({
-      initialQuery: "quarterly plan",
-    })
+    const input = screen.getByRole("searchbox", { name: "Search Ditto" })
+    expect(input).toHaveValue("quarterly plan")
+    fireEvent.input(input, { target: { value: "new query" } })
+    expect(mocks.setSearchQuery).toHaveBeenCalledWith("new query")
   })
 
-  it("returns to chats from the mobile back affordance", () => {
-    mocks.isDesktop = false
-
+  it("filters in place and opens matching chat results", () => {
+    mocks.query = "quarterly"
     render(() => <V2SearchSurface />)
-    fireEvent.click(screen.getByRole("button", { name: "Back to chats" }))
 
-    expect(mocks.openNewChat).toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Chats" }))
+    expect(mocks.setSearchFilter).toHaveBeenCalledWith("chats")
+
+    fireEvent.click(screen.getByRole("button", { name: /Quarterly plan/i }))
+    expect(mocks.openThread).toHaveBeenCalledWith("thread-1")
   })
 })
