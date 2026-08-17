@@ -216,7 +216,7 @@ function ConnectionsTabPanel() {
           appear twice in this tab, so these providers are excluded from the
           catalog grid below. */}
       <SlackSection>
-        <SlackSyncBlock
+        <ConnectorSyncBlock
           connector={connectorById("slack")}
           connection={connectionByProvider().get("slack")}
           formOpen={openForm() === "slack"}
@@ -229,7 +229,22 @@ function ConnectionsTabPanel() {
           syncing={syncing().has(connectionByProvider().get("slack")?.id ?? "")}
         />
       </SlackSection>
-      <DiscordSection />
+      <DiscordSection>
+        <ConnectorSyncBlock
+          connector={connectorById("discord")}
+          connection={connectionByProvider().get("discord")}
+          formOpen={openForm() === "discord"}
+          onToggleForm={() =>
+            setOpenForm((cur) => (cur === "discord" ? null : "discord"))
+          }
+          onConnect={handleConnect}
+          onSync={handleSync}
+          onDisconnect={handleDisconnect}
+          syncing={syncing().has(
+            connectionByProvider().get("discord")?.id ?? ""
+          )}
+        />
+      </DiscordSection>
 
       <Card>
         <CardHeader>
@@ -355,15 +370,17 @@ const StatusBadge: Component<{ status: Connection["status"] }> = (props) => {
 }
 
 /**
- * History sync for a chat app that also hosts a Ditto bot.
+ * History sync for a chat app that also hosts a Ditto bot (Slack, Discord).
  *
  * Same actions as a ConnectorCard (connect / sync / disconnect) with the card
  * chrome stripped, because it renders INSIDE the bot panel — a nested card
  * would read as a second, competing integration. Renders nothing at all when
  * the backend hasn't enabled the connector (no operator credentials), so the
  * bot panel degrades to exactly what it was before this feature existed.
+ * Copy comes from the connector's own catalog metadata, so each provider
+ * describes its actual scope (e.g. Discord: server channels only, no DMs).
  */
-const SlackSyncBlock: Component<{
+const ConnectorSyncBlock: Component<{
   connector?: Connector
   connection?: Connection
   formOpen: boolean
@@ -384,8 +401,10 @@ const SlackSyncBlock: Component<{
             <div class="space-y-0.5">
               <p class="text-sm font-medium">History sync</p>
               <p class="text-xs text-muted-foreground">
-                Bring your Slack conversations into Ditto's memory. Read-only —
-                separate from the bot above, and you choose when to sync.
+                {props.connector?.description ??
+                  "Bring your conversations into Ditto's memory."}{" "}
+                Read-only — separate from the bot above, and you choose when to
+                sync.
               </p>
             </div>
             <Show
@@ -428,7 +447,7 @@ const SlackSyncBlock: Component<{
                     size="sm"
                     variant="ghost"
                     onClick={() => props.onDisconnect(conn())}
-                    aria-label="Disconnect Slack history sync"
+                    aria-label={`Disconnect ${props.connector?.name ?? "chat"} history sync`}
                   >
                     <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
