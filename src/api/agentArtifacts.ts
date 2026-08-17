@@ -473,3 +473,61 @@ export function deleteAgentProject(
     }
   )
 }
+
+// --- Artifact subjects -------------------------------------------------------
+
+export const ArtifactSubjectSchema = z.object({
+  id: z.string(),
+  subjectText: z.string(),
+  description: z.string().optional(),
+  subjectType: z.string().optional(),
+  /**
+   * Where this subject came from. "mixed" means a conversation reached the same
+   * subject as this file — the convergence the memory graph exists to surface,
+   * so the UI calls it out rather than treating all three the same.
+   */
+  originKind: z.enum(["pair", "artifact", "mixed"]).catch("artifact"),
+  isKeySubject: z.boolean().default(false),
+  sources: z.array(z.string()).default([]),
+  linkedAt: z.string().optional(),
+})
+
+export const ArtifactSubjectsResponseSchema = z.object({
+  artifactId: z.string(),
+  /**
+   * Explicit status, because an empty `subjects` array has four distinct
+   * meanings that are otherwise indistinguishable and read as a bug:
+   * not scanned yet, scanned with genuinely nothing to extract, scanned and
+   * failed, or scanned at an older revision than the file now has.
+   */
+  status: z.enum(["pending", "extracted", "failed", "stale"]).catch("pending"),
+  summary: z.string().optional(),
+  revision: z.number().default(0),
+  attempts: z.number().default(0),
+  lastError: z.string().optional(),
+  extractedAt: z.string().optional(),
+  subjects: z.array(ArtifactSubjectSchema).default([]),
+})
+
+export type ArtifactSubject = z.infer<typeof ArtifactSubjectSchema>
+export type ArtifactSubjectsResponse = z.infer<
+  typeof ArtifactSubjectsResponseSchema
+>
+
+export const agentArtifactSubjectsPath = (
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) => `${artifactPath(agentId, artifactId)}/subjects${kgQuery(kg)}`
+
+/** Knowledge-graph subjects extracted from one artifact. */
+export function fetchAgentArtifactSubjects(
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) {
+  return fetchDittoAPIOrThrow(
+    () => agentArtifactSubjectsPath(agentId, artifactId, kg),
+    ArtifactSubjectsResponseSchema
+  )
+}

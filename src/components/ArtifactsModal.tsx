@@ -9010,6 +9010,9 @@ ${instruction}`
       kind: "file",
       title: stripMdWrapper(artifact.title || artifact.path),
       fields,
+      // Lets the dialog load this file's knowledge-graph subjects.
+      agentId: artifact.agentId,
+      artifactId: artifact.id,
     })
   }
 
