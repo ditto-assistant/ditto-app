@@ -3,6 +3,7 @@
 // sync with the backend agentjobs harness constants + keystorage providers.
 
 export const HARNESS_DITTO_CODE = "ditto-code"
+export const HARNESS_PI = "pi"
 export const HARNESS_CLAUDE_CODE = "claude-code"
 export const HARNESS_CODEX = "codex"
 export const HARNESS_CURSOR = "cursor"
@@ -10,6 +11,7 @@ export const HARNESS_ANTIGRAVITY = "antigravity"
 
 export type HarnessId =
   | typeof HARNESS_DITTO_CODE
+  | typeof HARNESS_PI
   | typeof HARNESS_CLAUDE_CODE
   | typeof HARNESS_CODEX
   | typeof HARNESS_CURSOR
@@ -45,6 +47,16 @@ export const HARNESSES: HarnessOption[] = [
     id: HARNESS_DITTO_CODE,
     label: "Ditto Code",
     description: "Included with Ditto — no account needed",
+    keyProvider: null,
+    keyDocsUrl: null,
+    billingLabel: null,
+  },
+  {
+    // Platform-billed like Ditto Code (same models + billing modes), but runs
+    // the pi coding agent (pi.dev) on the slim runner image — faster startup.
+    id: HARNESS_PI,
+    label: "Pi",
+    description: "Included with Ditto — faster startup",
     keyProvider: null,
     keyDocsUrl: null,
     billingLabel: null,
