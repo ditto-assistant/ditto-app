@@ -333,7 +333,7 @@ function V2MobileSidebar(props: { onClose: () => void }) {
   )
 }
 
-type V2MobileUtilitySection = "menu" | "settings"
+type V2MobileUtilitySection = "menu" | "settings" | "settings-directory"
 
 function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
   // #2226 promoted this drawer to be the desktop sidebar too, which dragged the
@@ -347,10 +347,14 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
   const [section, setSection] = createSignal<V2MobileUtilitySection>("menu")
   const [selectedSettingsTab, setSelectedSettingsTab] =
     createSignal<SettingsSurfaceTab>("general")
+  const isDesktopFiles = (): boolean => isDesktop() && mainSurface() === "files"
+  const rootTitle = (): string => (isDesktopFiles() ? "Files" : "Menu")
   const title = (): string =>
     section() === "menu"
-      ? "Menu"
-      : settingsNavTitleForTab(selectedSettingsTab())
+      ? rootTitle()
+      : section() === "settings-directory"
+        ? "Settings"
+        : settingsNavTitleForTab(selectedSettingsTab())
   const openSettingsTab = (tab: SettingsSurfaceTab): void => {
     setSelectedSettingsTab(tab)
     setSection("settings")
@@ -359,13 +363,14 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
   return (
     <div
       class="v2-mobile-utility-sidebar"
-      classList={{ "is-detail": section() === "settings" }}
+      classList={{ "is-detail": section() !== "menu" }}
     >
       <header
         class="v2-mobile-utility-header"
         classList={{
           "is-root": section() === "menu",
           "is-persistent": !props.onClose,
+          "has-settings-toggle": section() === "menu" && isDesktop(),
         }}
       >
         <Show when={section() !== "menu"}>
@@ -373,12 +378,27 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
             type="button"
             class="v2-mobile-utility-back"
             onClick={() => setSection("menu")}
-            aria-label="Back to menu"
+            aria-label={
+              section() === "settings-directory"
+                ? `Back to ${rootTitle()}`
+                : "Back to menu"
+            }
           >
             <V2Icon name="back" />
           </button>
         </Show>
         <span>{title()}</span>
+        <Show when={section() === "menu" && isDesktop()}>
+          <button
+            type="button"
+            class="v2-sidebar-settings-toggle"
+            onClick={() => setSection("settings-directory")}
+            aria-label="Show settings"
+            title="Settings"
+          >
+            <V2Icon name="sliders" />
+          </button>
+        </Show>
         <Show when={props.onClose}>
           {(onClose) => (
             <button
@@ -418,6 +438,13 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
             >
               <V2SidebarContext desktop onNavigate={props.onClose} />
             </Show>
+          </div>
+          <V2UnifiedSidebarNavigation onNavigate={props.onClose} />
+        </Match>
+
+        <Match when={section() === "settings-directory"}>
+          <div class="v2-mobile-utility-directory is-sidebar-settings">
+            <V2SettingsSidebarContext showActiveState={false} />
           </div>
           <V2UnifiedSidebarNavigation onNavigate={props.onClose} />
         </Match>

@@ -210,6 +210,9 @@ describe("V2Shell desktop sidebar", () => {
       within(sidebar).getByRole("region", { name: "Sidebar context" })
     ).toBeInTheDocument()
     expect(
+      within(sidebar).getByRole("button", { name: "Show settings" })
+    ).toBeInTheDocument()
+    expect(
       within(sidebar).queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
     expect(
@@ -233,6 +236,9 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(screen.getByRole("button", { name: "Create" })).toBeInTheDocument()
     expect(
+      screen.getByRole("button", { name: "Show settings" })
+    ).toBeInTheDocument()
+    expect(
       screen.queryByRole("button", { name: /Open usage\. Balance/ })
     ).toBeNull()
     expectDesktopPrimaryNavigation()
@@ -250,13 +256,14 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.queryByText("Compact memory selector")).toBeNull()
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Show settings" })).toBeNull()
     expect(
       screen.queryByRole("button", { name: /Open usage\. Balance/ })
     ).toBeNull()
     expectDesktopPrimaryNavigation()
   })
 
-  it.each(["files", "search", "memories", "agent-tasks"])(
+  it.each(["search", "memories", "agent-tasks"])(
     "uses the same full sidebar on %s without rail states",
     (surface) => {
       mocks.mainSurface = surface
@@ -269,12 +276,67 @@ describe("V2Shell desktop sidebar", () => {
       expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
       expect(screen.getByRole("button", { name: "Create" })).toBeInTheDocument()
       expect(
+        screen.getByRole("button", { name: "Show settings" })
+      ).toBeInTheDocument()
+      expect(
         screen.queryByRole("button", { name: /Open usage\. Balance/ })
       ).toBeNull()
       expect(
         screen.queryByRole("button", { name: "Expand sidebar" })
       ).toBeNull()
       expectDesktopPrimaryNavigation()
+    }
+  )
+
+  it("gives desktop Files its folder header and settings control", () => {
+    mocks.mainSurface = "files"
+
+    render(() => <V2Shell chatFeed={<div>Files canvas</div>} />)
+
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    expect(
+      sidebar.querySelector(".v2-mobile-utility-header > span")
+    ).toHaveTextContent("Files")
+    expect(
+      within(sidebar).getByRole("button", { name: "Show settings" })
+    ).toBeInTheDocument()
+    expect(within(sidebar).getByText("Memory selector")).toBeInTheDocument()
+    expectDesktopPrimaryNavigation()
+  })
+
+  it.each([
+    "new-chat",
+    "friends",
+    "files",
+    "search",
+    "memories",
+    "agent-tasks",
+  ])(
+    "swaps the desktop %s sidebar to Settings without remounting main",
+    async (surface) => {
+      mocks.mainSurface = surface
+
+      render(() => <V2Shell chatFeed={<div>{surface} canvas</div>} />)
+
+      const sidebar = screen.getByRole("complementary", {
+        name: "Ditto navigation",
+      })
+      const main = screen.getByRole("main")
+      await fireEvent.click(
+        within(sidebar).getByRole("button", { name: "Show settings" })
+      )
+
+      expect(
+        within(sidebar).getByRole("region", { name: "Settings sections" })
+      ).toBeInTheDocument()
+      expect(screen.getByRole("main")).toBe(main)
+      expect(
+        within(sidebar).getByRole("button", {
+          name: surface === "files" ? "Back to Files" : "Back to Menu",
+        })
+      ).toBeInTheDocument()
     }
   )
 

@@ -7991,6 +7991,10 @@ button.v2-search-result {
   grid-column: 1 / -1;
 }
 
+.v2-mobile-utility-header.is-root.is-persistent.has-settings-toggle > span {
+  grid-column: 1 / 3;
+}
+
 .v2-mobile-utility-header > span {
   grid-column: 2;
   padding-inline: 4px;
@@ -7998,6 +8002,35 @@ button.v2-search-result {
 
 .v2-mobile-utility-header > .v2-sidebar-close {
   grid-column: 3;
+}
+
+.v2-sidebar-settings-toggle {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  grid-column: 3;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--v2-radius-control);
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.v2-sidebar-settings-toggle:is(:hover, :focus-visible) {
+  border-color: var(--v2-line);
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+  outline: none;
+}
+
+.v2-sidebar-settings-toggle:focus-visible {
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-sidebar-settings-toggle > .v2-icon {
+  width: 17px;
+  height: 17px;
 }
 
 .v2-mobile-settings-header {
@@ -8089,6 +8122,86 @@ button.v2-search-result {
 
 .v2-mobile-utility-directory .v2-sidebar-section-header {
   display: none;
+}
+
+.v2-files-sidebar-directory {
+  display: grid;
+  gap: 8px;
+}
+
+.v2-files-sidebar-eyebrow {
+  padding-inline: 10px;
+  color: var(--v2-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 20px;
+  text-transform: uppercase;
+}
+
+.v2-files-sidebar-list {
+  display: grid;
+  gap: 3px;
+}
+
+.v2-files-sidebar-folder {
+  display: grid;
+  min-height: 50px;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  border: 0;
+  border-radius: var(--v2-radius-control);
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.v2-files-sidebar-folder:is(:hover, :focus-visible) {
+  background: var(--v2-control-hover);
+  outline: none;
+}
+
+.v2-files-sidebar-folder:focus-visible {
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-files-sidebar-folder.is-selected {
+  background: var(--v2-raised);
+}
+
+.v2-files-sidebar-folder > .v2-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--v2-muted);
+}
+
+.v2-files-sidebar-folder.is-selected > .v2-icon {
+  color: var(--v2-ink);
+}
+
+.v2-files-sidebar-folder > span {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-files-sidebar-folder > small {
+  max-width: 88px;
+  overflow: hidden;
+  color: var(--v2-muted);
+  font-size: 10px;
+  font-weight: 520;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .v2-mobile-utility-directory .v2-sidebar-settings-list {

@@ -93,31 +93,12 @@ export default function V2FilesSurface() {
             when={!isDesktop()}
             fallback={
               <V2FilesDesktopLanding
-                activeCategory={directory.category()}
-                category={directory.categoryLabel()}
-                itemCount={
-                  directory.category() === "projects"
-                    ? directory.projects().length
-                    : directory.artifacts().length
-                }
-                pending={directory.categoryPending()}
                 memoriesSelected={memoriesSelected()}
                 memoryGraphOpen={memoryGraphOpen()}
-                memoriesPending={workspaces.isPending()}
-                memoryGraphCount={workspaces.workspaces().length}
                 onCreate={directory.showCreate}
                 onUpload={directory.openUploadPicker}
-                onSelectCategory={selectFileCategory}
-                onOpenMemories={selectMemories}
                 onOpenMemoryGraph={() => setFilesMemoryView("graph")}
                 onCloseMemoryGraph={() => setFilesMemoryView("list")}
-                folderArtifacts={directory.folderArtifacts()}
-                recentAccessedAt={directory.recentAccessedAt}
-                memoryPreviewLabel={
-                  workspaces.workspaces()[0]
-                    ? workspaceLabel(workspaces.workspaces()[0])
-                    : ""
-                }
               />
             }
           >
@@ -286,23 +267,12 @@ function V2SelectedFilesTray(props: {
 }
 
 function V2FilesDesktopLanding(props: {
-  activeCategory: V2FileCategory
-  category: string
-  itemCount: number
-  pending: boolean
   memoriesSelected: boolean
   memoryGraphOpen: boolean
-  memoriesPending: boolean
-  memoryGraphCount: number
   onCreate: () => void
   onUpload: () => void
-  onSelectCategory: (category: V2FileCategory) => void
-  onOpenMemories: () => void
   onOpenMemoryGraph: () => void
   onCloseMemoryGraph: () => void
-  folderArtifacts: AgentArtifact[]
-  recentAccessedAt: (artifact: AgentArtifact) => number
-  memoryPreviewLabel: string
 }) {
   return (
     <div class="v2-storage-overview" aria-label="Files workspace">
@@ -321,21 +291,6 @@ function V2FilesDesktopLanding(props: {
           </button>
         </div>
       </header>
-
-      <V2StorageFolders
-        layout="grid"
-        activeCategory={props.activeCategory}
-        itemCount={props.itemCount}
-        pending={props.pending}
-        memoriesSelected={props.memoriesSelected}
-        memoriesPending={props.memoriesPending}
-        memoryGraphCount={props.memoryGraphCount}
-        folderArtifacts={props.folderArtifacts}
-        recentAccessedAt={props.recentAccessedAt}
-        memoryPreviewLabel={props.memoryPreviewLabel}
-        onSelect={props.onSelectCategory}
-        onOpenMemories={props.onOpenMemories}
-      />
 
       <V2SelectedFilesTray
         memoriesSelected={props.memoriesSelected}
@@ -389,6 +344,74 @@ const V2_STORAGE_FOLDERS: ReadonlyArray<{
     icon: "folder",
   },
 ]
+
+export function V2FilesSidebarDirectory() {
+  const directory = useV2FilesDirectory()
+  const workspaces = useWorkspaceDirectory()
+  const memoriesSelected = () => filesMemoryView() !== "closed"
+
+  const isSelected = (id: V2StorageFolderId): boolean =>
+    id === "memories"
+      ? memoriesSelected()
+      : !memoriesSelected() && directory.category() === id
+
+  const folderDetail = (
+    folder: (typeof V2_STORAGE_FOLDERS)[number]
+  ): string => {
+    if (folder.id === "memories") {
+      if (workspaces.isPending()) return "Loading…"
+      const count = workspaces.workspaces().length
+      return `${count} ${count === 1 ? "graph" : "graphs"}`
+    }
+
+    if (folder.id === directory.category()) {
+      if (directory.categoryPending()) return "Loading…"
+      const count =
+        folder.id === "projects"
+          ? directory.projects().length
+          : directory.artifacts().length
+      return `${count} ${count === 1 ? "item" : "items"}`
+    }
+
+    return folder.detail
+  }
+
+  const openFolder = (id: V2StorageFolderId): void => {
+    if (id === "memories") {
+      directory.showList()
+      setFilesMemoryView("list")
+      return
+    }
+
+    setFilesMemoryView("closed")
+    directory.selectCategory(id)
+  }
+
+  return (
+    <section class="v2-files-sidebar-directory" aria-label="Files sidebar">
+      <span class="v2-files-sidebar-eyebrow">Folders</span>
+      <nav class="v2-files-sidebar-list" aria-label="File folders">
+        <For each={V2_STORAGE_FOLDERS}>
+          {(folder) => (
+            <button
+              type="button"
+              class="v2-files-sidebar-folder"
+              classList={{ "is-selected": isSelected(folder.id) }}
+              aria-label={`Open ${folder.label} folder`}
+              aria-current={isSelected(folder.id) ? "page" : undefined}
+              aria-pressed={isSelected(folder.id)}
+              onClick={() => openFolder(folder.id)}
+            >
+              <V2Icon name={folder.icon} />
+              <span>{folder.label}</span>
+              <small>{folderDetail(folder)}</small>
+            </button>
+          )}
+        </For>
+      </nav>
+    </section>
+  )
+}
 
 const V2_FOLDER_INITIAL_CENTER = 1
 const V2_FOLDER_SWIPE_ACTIVATION_DISTANCE = 32

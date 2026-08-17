@@ -358,6 +358,12 @@ describe("V2 desktop content ownership", () => {
     ]
     render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
 
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    const sidebarQueries = within(sidebar)
+    const main = screen.getByRole("main")
+
     expect(screen.getByRole("heading", { name: "Files" })).toBeInTheDocument()
     expect(
       within(screen.getByRole("main")).getAllByRole("button", {
@@ -365,38 +371,36 @@ describe("V2 desktop content ownership", () => {
       })
     ).toHaveLength(1)
     expect(
-      screen.getByRole("button", { name: "Open Images folder" })
+      sidebarQueries.getByRole("navigation", { name: "File folders" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Open Recents folder" })
+      sidebarQueries.getByRole("button", { name: "Open Images folder" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Open Memories folder" })
+      sidebarQueries.getByRole("button", { name: "Open Recents folder" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Open Docs folder" })
+      sidebarQueries.getByRole("button", { name: "Open Memories folder" })
+    ).toBeInTheDocument()
+    expect(
+      sidebarQueries.getByRole("button", { name: "Open Docs folder" })
     ).toHaveAttribute("aria-pressed", "true")
     expect(
-      screen.getByRole("button", { name: "Open Docs folder" })
+      sidebarQueries.getByRole("button", { name: "Open Docs folder" })
     ).toHaveAttribute("aria-current", "page")
     expect(
-      screen.getByRole("button", { name: "Open Memories folder" })
+      sidebarQueries.getByRole("button", { name: "Open Memories folder" })
     ).not.toHaveAttribute("aria-current")
+    expect(
+      within(main).queryByRole("button", { name: "Open Images folder" })
+    ).toBeNull()
     expect(
       screen.queryByRole("region", { name: "Folders carousel" })
     ).not.toBeInTheDocument()
-    const folderGrid = screen.getByRole("group", { name: "File folders" })
-    expect(folderGrid).toHaveClass("v2-storage-folder-grid")
-    expect(folderGrid).toHaveAttribute("data-v2-folder-layout", "desktop-grid")
-    const desktopFolders = Array.from(
-      folderGrid.querySelectorAll<HTMLElement>("[data-v2-folder-index]")
-    )
-    expect(desktopFolders).toHaveLength(6)
-    expect(desktopFolders.every((folder) => folder.tabIndex === 0)).toBe(true)
-    expect(desktopFolders.every((folder) => !folder.dataset.v2FolderSlot)).toBe(
-      true
-    )
-    const main = screen.getByRole("main")
+    expect(within(main).queryByRole("heading", { name: "Folders" })).toBeNull()
+    expect(
+      sidebarQueries.getAllByRole("button", { name: /Open .+ folder/ })
+    ).toHaveLength(6)
     const fileButton = within(main).getByRole("button", {
       name: "Open Project brief",
     })
@@ -425,12 +429,54 @@ describe("V2 desktop content ownership", () => {
     expect(within(main).queryByText("DittoStorage")).not.toBeInTheDocument()
   })
 
+  it("switches the desktop Files sidebar between folders and settings", async () => {
+    render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
+
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    const sidebarQueries = within(sidebar)
+    const main = screen.getByRole("main")
+
+    expect(
+      sidebar.querySelector(".v2-mobile-utility-header > span")
+    ).toHaveTextContent("Files")
+    expect(
+      sidebarQueries.getByRole("navigation", { name: "File folders" })
+    ).toBeInTheDocument()
+    expect(
+      sidebarQueries.queryByRole("region", { name: "Settings sections" })
+    ).toBeNull()
+
+    await fireEvent.click(
+      sidebarQueries.getByRole("button", { name: "Show settings" })
+    )
+
+    expect(
+      sidebarQueries.getByRole("region", { name: "Settings sections" })
+    ).toBeInTheDocument()
+    expect(
+      sidebarQueries.queryByRole("navigation", { name: "File folders" })
+    ).toBeNull()
+    expect(
+      within(screen.getByRole("main")).getByRole("heading", { name: "Files" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("main")).toBe(main)
+
+    await fireEvent.click(
+      sidebarQueries.getByRole("button", { name: "Back to Files" })
+    )
+
+    expect(
+      sidebarQueries.getByRole("navigation", { name: "File folders" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("main")).toBe(main)
+  })
+
   it("renders graphs above subjects in the Files tray", async () => {
     const view = render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
 
-    const folders = screen
-      .getByRole("heading", { name: "Folders" })
-      .closest("section")
+    const folders = screen.getByRole("navigation", { name: "File folders" })
     await fireEvent.click(
       screen.getByRole("button", { name: "Open Memories folder" })
     )
@@ -470,7 +516,9 @@ describe("V2 desktop content ownership", () => {
       })
     ).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Files" })).toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: "Folders" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("navigation", { name: "File folders" })
+    ).toBeInTheDocument()
   })
 
   it("restores the real workspace selector on the mobile Files surface", async () => {
