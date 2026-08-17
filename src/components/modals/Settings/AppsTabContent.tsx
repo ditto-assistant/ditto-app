@@ -1838,7 +1838,7 @@ const SlackMCPGuide: Component = () => {
   )
 }
 
-export const DiscordSection: ParentComponent = (props) => {
+export const DiscordSection: Component = () => {
   const t = useT()
   const discordEnabled = useFeature(FLAG_DISCORD)
   const status = useDiscordStatus()

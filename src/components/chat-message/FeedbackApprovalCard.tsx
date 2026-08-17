@@ -201,7 +201,7 @@ export const FeedbackApprovalCard: Component<{
                     </>
                   }
                 >
-                  <Loader2 size={14} /> Sending…
+                  <Loader2 size={14} class="animate-spin" /> <T>Sending…</T>
                 </Show>
               </Button>
               <Button

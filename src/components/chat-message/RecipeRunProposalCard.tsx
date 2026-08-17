@@ -124,7 +124,7 @@ export const RecipeRunProposalCard: Component<{
                     </>
                   }
                 >
-                  <Loader2 size={14} /> Starting…
+                  <Loader2 size={14} class="animate-spin" /> <T>Starting…</T>
                 </Show>
               </Button>
               <Button

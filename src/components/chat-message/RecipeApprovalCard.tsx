@@ -538,7 +538,8 @@ export const RecipeApprovalCard: Component<{
                       </>
                     }
                   >
-                    <Loader2 size={14} /> Creating…
+                    <Loader2 size={14} class="animate-spin" />{" "}
+                    {isUpdate() ? <T>Updating…</T> : <T>Creating…</T>}
                   </Show>
                 </Button>
                 <Button

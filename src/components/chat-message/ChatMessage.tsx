@@ -377,9 +377,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
                     <Pencil size={14} class="text-muted-foreground" />
                     <span class="text-xs font-medium text-muted-foreground">
-                      {props.isUser
-                        ? "File edit request"
-                        : "File edit response"}
+                      {props.isUser ? (
+                        <T>File edit request</T>
+                      ) : (
+                        <T>File edit response</T>
+                      )}
                     </span>
                   </div>
                   <div
@@ -436,8 +438,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             <V2ActivitySummary
               open={summaryOpen()}
               onOpenChange={setSummaryOpen}
-              title="Voice session summary"
-              metadata={props.isOptimistic ? "Finalizing" : "Session complete"}
+              title={t(msg("Voice session summary"))}
+              metadata={
+                props.isOptimistic
+                  ? t(msg("Finalizing"))
+                  : t(msg("Session complete"))
+              }
             >
               <div
                 class={cn(
@@ -494,7 +500,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   <Show when={!!props.userAvatarSrc}>
                     <AvatarImage
                       src={props.isUser ? avatar() : DITTO_AVATAR}
-                      alt={props.isUser ? "User Avatar" : "Ditto Avatar"}
+                      alt={
+                        props.isUser
+                          ? t(msg("User Avatar"))
+                          : t(msg("Ditto Avatar"))
+                      }
                       class="object-cover"
                       draggable={false}
                     />
@@ -565,7 +575,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     if (textToCopy) {
                       const success = await copyTextToClipboard(textToCopy)
                       if (!success) {
-                        toast.error("Failed to copy to clipboard")
+                        toast.error(t(msg("Failed to copy to clipboard")))
                       }
                       return success
                     }

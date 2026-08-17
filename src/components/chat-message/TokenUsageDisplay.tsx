@@ -65,7 +65,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
         aria-expanded={expanded()}
         onClick={() => setExpanded((v) => !v)}
         class="chat-token-usage-trigger flex items-center gap-1 rounded px-1 py-0.5 -mx-1 hover:text-muted-foreground hover:bg-muted/40 transition-colors"
-        title="Token usage and billing for this message"
+        title={t(msg("Token usage and billing for this message"))}
       >
         <Coins class="h-3 w-3" />
         <span class="chat-token-usage-summary">

@@ -259,8 +259,8 @@ export const WorkflowApprovalCard: Component<{
         </Show>
         <Show when={local() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 size={14} />
-            Starting workers...
+            <Loader2 size={14} class="animate-spin" />
+            <T>Starting workers...</T>
           </span>
         </Show>
         <Show when={local() === "applied"}>

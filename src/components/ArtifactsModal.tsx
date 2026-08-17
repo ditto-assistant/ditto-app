@@ -9346,22 +9346,19 @@ ${instruction}`
         <div class="artifact-file-column flex min-w-0 flex-1 flex-col overflow-hidden">
           <div class={cn("shrink-0 border-b border-border px-3 py-2.5")}>
             <div class="mb-2 flex w-full min-w-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => openNewDocumentPrompt()}
-                class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-highlight/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label="New doc"
-                title={shortcuts.newDoc}
-              >
-                <FilePlus2 class="h-4 w-4" />
-                <span>New doc</span>
-              </button>
-              <Show when={docxEnabled() && !isHippiusWorkspace()}>
-                <DocxImportButton
-                  disabled={!isGraphWritable() || createArtifact.isPending}
-                  pathExists={pathExists}
-                  onImport={importDocx}
-                />
+              <Show when={isGraphWritable()}>
+                <button
+                  type="button"
+                  onClick={() => openNewDocumentPrompt()}
+                  class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-highlight/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={t(msg("New doc"))}
+                  title={t(shortcuts.newDoc)}
+                >
+                  <FilePlus2 class="h-4 w-4" />
+                  <span>
+                    <T>New doc</T>
+                  </span>
+                </button>
               </Show>
               <Show when={!props.hideSearchInput}>
                 <div class="relative min-w-0 flex-1">

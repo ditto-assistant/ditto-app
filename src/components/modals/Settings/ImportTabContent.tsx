@@ -512,14 +512,14 @@ export default function ImportTabContent() {
           </Show>
           <div class="grid min-w-0 max-w-full gap-3 sm:grid-cols-[minmax(220px,260px)_1fr]">
             <label class="flex min-w-0 max-w-full flex-col gap-1 text-xs font-medium text-muted-foreground">
-              Source
+              <T>Source</T>
               <select
                 value={selectedVendor()}
                 onChange={(e) =>
                   setSelectedVendor(e.currentTarget.value as PassportVendorID)
                 }
                 disabled={uploading() || !!job() || !!importBlockedReason()}
-                aria-label="Passport source vendor"
+                aria-label={t(msg("Passport source vendor"))}
                 class="h-9 w-full min-w-0 max-w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"
               >
                 <Show

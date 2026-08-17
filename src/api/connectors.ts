@@ -4,22 +4,18 @@ import { Result } from "@/types/common"
 
 // How a connector authenticates. Drives which credential form the Connections
 // tab renders for a given provider.
-//   token        → a bearer/user token
-//   phone        → phone number + login code (Telegram)
-//   oauth        → server-driven redirect flow (Slack, Discord; no inline form)
+//   app_password → handle + app password (e.g. Bluesky)
+//   token        → a bearer/user token (e.g. Discord)
+//   phone        → phone number (Telegram; scaffolded server-side)
+//   oauth        → server-driven redirect flow (Slack; no inline form)
 //   qr           → scan a QR to link a device (WhatsApp, Google Messages)
-//   unknown      → a kind this build predates; that one card degrades
-//
-// Deliberately not a bare enum: the catalog is a single array, so one
-// unrecognized value would fail the whole parse and blank the ENTIRE
-// Connections tab. That is not hypothetical — dropping "app_password" from the
-// frontend while a backend still advertised it did exactly that, and any
-// backend that adds a kind before the frontend ships would do it again.
-// Degrade the one connector instead of the page; `unknown` has no form branch,
-// so it renders read-only and existing switches stay exhaustive.
-export const ConnectorAuthKindSchema = z
-  .enum(["token", "phone", "oauth", "qr", "unknown"])
-  .catch("unknown")
+export const ConnectorAuthKindSchema = z.enum([
+  "app_password",
+  "token",
+  "phone",
+  "oauth",
+  "qr",
+])
 export type ConnectorAuthKind = z.infer<typeof ConnectorAuthKindSchema>
 
 // ToS/ban exposure of linking an account, surfaced as a badge on scaffolds.
@@ -102,13 +98,9 @@ export const ConnectionEnvelopeSchema = z.object({
 // back under creds["_state"] on the next connect call.
 export const ChallengeSchema = z.object({
   field: z.string(),
-  kind: z.string(), // "code" | "password" | "text" | "oauth" | "select"
+  kind: z.string(), // "code" | "password" | "text"
   prompt: z.string(),
   state: z.string(),
-  // Present for kind "select" (e.g. Discord's choose-your-servers step). The
-  // picked option ids go back under `field` as a comma-separated string.
-  options: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
-  multiSelect: z.boolean().optional(),
 })
 export type Challenge = z.infer<typeof ChallengeSchema>
 
@@ -133,10 +125,17 @@ export type SyncResult = z.infer<typeof SyncResultSchema>
 
 // Credential shapes by authKind. The Connections tab builds the matching one
 // from its inline form before calling connectProvider.
+export interface BlueskyCredentials {
+  handle: string
+  appPassword: string
+}
 export interface TelegramCredentials {
   phone: string
 }
-export type ConnectorCredentials = TelegramCredentials | Record<string, string>
+export type ConnectorCredentials =
+  | BlueskyCredentials
+  | TelegramCredentials
+  | Record<string, string>
 
 /**
  * Lists the connector catalog — the chat apps Ditto can connect to. Rendered as
@@ -190,16 +189,14 @@ export function syncConnection(id: string): Promise<Result<SyncResult>> {
 }
 
 /**
- * Disconnects (deletes) a connection. The backend acknowledges with a small
- * JSON body ({"ok": true}); callers only care about success, so the schema
- * accepts any body and the Result narrows to void. (z.void() here rejected
- * the real response and made every disconnect toast a validation error.)
+ * Disconnects (deletes) a connection. The backend returns 200 with no body, so
+ * a void Result on success is the contract.
  */
 export function disconnectConnection(id: string): Promise<Result<void>> {
   return fetchDittoAPI(
     (uid) =>
       `/api/v5/users/${encodeURIComponent(uid)}/connections/${encodeURIComponent(id)}`,
-    z.unknown().transform((): void => undefined),
+    z.void(),
     { method: "DELETE" }
   )
 }
