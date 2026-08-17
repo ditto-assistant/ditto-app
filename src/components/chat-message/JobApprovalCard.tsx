@@ -24,6 +24,7 @@ import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useFeature } from "@/hooks/useFeatures"
 import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { msg, T, useT, Var } from "@/i18n"
 import {
   billingLabelForHarness,
   HARNESS_DITTO_CODE,
@@ -97,6 +98,7 @@ function formatTimeout(seconds: number | undefined): string {
 export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   props
 ) => {
+  const t = useT()
   const { user } = useAuth()
   const activeGraph = useActiveGraphState()
   const isDocx = () => props.proposal.executionKind === "docx"
@@ -231,7 +233,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   const onApply = async () => {
     const uid = user()?.uid
     if (!uid) {
-      setErrorMsg("Not signed in")
+      setErrorMsg(t(msg("Not signed in")))
       setOverride("error")
       return
     }
@@ -243,7 +245,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     }
     const kgID = proposalKgID()
     if (!scopeReady() || kgID === undefined) {
-      setErrorMsg("Open the task's workspace before approving")
+      setErrorMsg(t(msg("Open the task's workspace before approving")))
       setOverride("error")
       return
     }
@@ -262,7 +264,9 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       }
       setOverride("applied")
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to approve job")
+      setErrorMsg(
+        err instanceof Error ? err.message : t(msg("Failed to approve job"))
+      )
       setOverride("error")
     } finally {
       invalidateAgentJobScope(uid, kgID, props.proposal.jobId)
@@ -283,13 +287,13 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   const onCancel = async () => {
     const uid = user()?.uid
     if (!uid) {
-      setErrorMsg("Not signed in")
+      setErrorMsg(t(msg("Not signed in")))
       setOverride("error")
       return
     }
     const kgID = proposalKgID()
     if (!scopeReady() || kgID === undefined) {
-      setErrorMsg("Open the task's workspace before cancelling")
+      setErrorMsg(t(msg("Open the task's workspace before cancelling")))
       setOverride("error")
       return
     }
@@ -299,7 +303,9 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       await cancelAgentJob(uid, props.proposal.jobId)
       setOverride("cancelled")
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to cancel job")
+      setErrorMsg(
+        err instanceof Error ? err.message : t(msg("Failed to cancel job"))
+      )
       setOverride("error")
     } finally {
       invalidateAgentJobScope(uid, kgID, props.proposal.jobId)
@@ -327,33 +333,50 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
           <div class="text-sm font-medium text-amber-700 dark:text-amber-300">
             <Show
               when={local() === "applied"}
-              fallback={isDocx() ? "Word document" : "Agent job"}
+              fallback={isDocx() ? <T>Word document</T> : <T>Agent job</T>}
             >
-              {isDocx() ? "Document queued" : "Agent dispatched"}
+              {isDocx() ? <T>Document queued</T> : <T>Agent dispatched</T>}
             </Show>
           </div>
           <div class="text-xs text-muted-foreground">
             <Show
               when={local() === "applied"}
               fallback={
-                isDocx()
-                  ? "Design, compile, render, and visually inspect a real DOCX"
-                  : `${harnessOption(harness()).label} coding harness — review and approve to run`
+                isDocx() ? (
+                  <T>
+                    Design, compile, render, and visually inspect a real DOCX
+                  </T>
+                ) : (
+                  t(
+                    msg("{{label}} coding harness — review and approve to run"),
+                    {
+                      label: harnessOption(harness()).label,
+                    }
+                  )
+                )
               }
             >
-              {isDocx()
-                ? "DOCX Studio is building and checking this document"
-                : `${harnessOption(effectiveHarness()).label} is working on this task`}
+              {isDocx() ? (
+                <T>DOCX Studio is building and checking this document</T>
+              ) : (
+                t(msg("{{label}} is working on this task"), {
+                  label: harnessOption(effectiveHarness()).label,
+                })
+              )}
             </Show>
           </div>
         </div>
         <Show when={isStale()}>
           <span
             class="flex shrink-0 items-center gap-1 rounded-full border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-600 dark:bg-amber-900/40 dark:text-amber-300"
-            title="These instructions were updated after this card. The task below shows the latest version."
+            title={t(
+              msg(
+                "These instructions were updated after this card. The task below shows the latest version."
+              )
+            )}
           >
             <AlertTriangle size={11} />
-            Updated
+            <T>Updated</T>
           </span>
         </Show>
         <Show when={local() === "applied"}>
@@ -363,10 +386,12 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
 
       <div class="border-t border-amber-100 px-3 py-2 dark:border-amber-900">
         <div class="flex items-center gap-1.5">
-          <div class="text-xs font-medium text-muted-foreground">Task</div>
+          <div class="text-xs font-medium text-muted-foreground">
+            <T>Task</T>
+          </div>
           <Show when={isStale()}>
             <span class="text-[10px] font-medium text-amber-600 dark:text-amber-400">
-              · latest
+              · <T>latest</T>
             </span>
           </Show>
         </div>
@@ -375,8 +400,10 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
         </p>
         <Show when={isStale()}>
           <p class="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400">
-            The instructions for this task were updated after this card was
-            posted. You&apos;re approving the latest version shown above.
+            <T>
+              The instructions for this task were updated after this card was
+              posted. You&apos;re approving the latest version shown above.
+            </T>
           </p>
         </Show>
       </div>
@@ -384,7 +411,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-amber-100 px-3 py-2 text-[11px] text-muted-foreground dark:border-amber-900">
         <Show when={props.proposal.repoUrl}>
           <span>
-            repo:{" "}
+            <T>repo:</T>{" "}
             <span class="font-mono text-foreground">
               {props.proposal.repoUrl}
             </span>
@@ -400,7 +427,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
                 when={local() === "pending"}
                 fallback={
                   <span>
-                    harness:{" "}
+                    <T>harness:</T>{" "}
                     <span class="font-mono text-foreground">
                       {harnessOption(effectiveHarness()).label}
                     </span>
@@ -408,10 +435,12 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
                 }
               >
                 <label class="flex items-center gap-1">
-                  <span>harness:</span>
+                  <span>
+                    <T>harness:</T>
+                  </span>
                   <select
                     class="rounded border border-amber-200 bg-transparent px-1 py-0.5 font-mono text-foreground dark:border-amber-800"
-                    aria-label="Execution harness"
+                    aria-label={t(msg("Execution harness"))}
                     value={harness()}
                     onChange={(e) =>
                       setHarness(e.currentTarget.value as HarnessId)
@@ -421,8 +450,12 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
                       {(h) => (
                         <option value={h.id}>
                           {h.label}
-                          {h.id === HARNESS_DITTO_CODE ? " (free)" : ""}
-                          {!harnessAvailable(h.id) ? " — needs setup" : ""}
+                          {h.id === HARNESS_DITTO_CODE
+                            ? ` ${t(msg("(free)"))}`
+                            : ""}
+                          {!harnessAvailable(h.id)
+                            ? ` ${t(msg("— needs setup"))}`
+                            : ""}
                         </option>
                       )}
                     </For>
@@ -433,7 +466,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
           }
         >
           <span>
-            pipeline:{" "}
+            <T>pipeline:</T>{" "}
             <span class="font-mono text-foreground">{agentLabel()}</span>
           </span>
         </Show>
@@ -447,21 +480,21 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
           }
         >
           <span>
-            model:{" "}
+            <T>model:</T>{" "}
             <span class="font-mono text-foreground">
               {props.proposal.model}
             </span>
           </span>
         </Show>
         <span>
-          timeout:{" "}
+          <T>timeout:</T>{" "}
           <span class="font-mono text-foreground">
             {formatTimeout(props.proposal.timeoutSeconds)}
           </span>
         </span>
         <Show when={billingText()}>
           <span>
-            billing:{" "}
+            <T>billing:</T>{" "}
             <span class="font-mono text-foreground">{billingText()}</span>
           </span>
         </Show>
@@ -474,8 +507,10 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
         <div class="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-100/50 px-2.5 py-2 text-[12px] text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
           <KeyRound size={14} class="shrink-0" />
           <span class="min-w-0 flex-1">
-            Connect your {harnessOption(harness()).label} account to run this
-            harness.
+            <T>
+              Connect your <Var>{harnessOption(harness()).label}</Var> account
+              to run this harness.
+            </T>
           </span>
           <Show when={harnessOption(harness()).keyDocsUrl}>
             <a
@@ -484,7 +519,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               rel="noopener noreferrer"
               class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium underline-offset-2 hover:underline"
             >
-              Get a key
+              <T>Get a key</T>
               <ExternalLink size={12} />
             </a>
           </Show>
@@ -502,17 +537,19 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
                 disabled={!scopeReady()}
                 title={
                   !scopeReady()
-                    ? "Open this task's workspace to approve"
+                    ? t(msg("Open this task's workspace to approve"))
                     : undefined
                 }
               >
-                Approve &amp; run
+                <T>Approve &amp; run</T>
               </Button>
             }
           >
             <Button size="sm" onClick={openHarnessConfig}>
               <KeyRound size={14} class="mr-1.5" />
-              Configure {harnessOption(harness()).label}
+              <T>
+                Configure <Var>{harnessOption(harness()).label}</Var>
+              </T>
             </Button>
           </Show>
           <Button
@@ -521,16 +558,18 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             onClick={onCancel}
             disabled={!scopeReady()}
             title={
-              !scopeReady() ? "Open this task's workspace to cancel" : undefined
+              !scopeReady()
+                ? t(msg("Open this task's workspace to cancel"))
+                : undefined
             }
           >
-            Cancel
+            <T>Cancel</T>
           </Button>
         </Show>
         <Show when={local() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 size={14} />
-            Dispatching...
+            <Loader2 size={14} class="animate-spin" />
+            <T>Dispatching...</T>
           </span>
         </Show>
         <Show when={local() === "applied"}>
@@ -541,20 +580,22 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             disabled={!scopeReady()}
             title={
               !scopeReady()
-                ? "Open this task's workspace to track it"
+                ? t(msg("Open this task's workspace to track it"))
                 : undefined
             }
             class="min-h-11 gap-1.5 border-green-600/30 text-green-700 dark:text-green-400"
-            aria-label={`Track task ${props.proposal.jobId} in Tasks`}
+            aria-label={t(msg("Track task {{jobId}} in Tasks"), {
+              jobId: props.proposal.jobId,
+            })}
           >
             <Check size={14} />
-            Track progress in Tasks
+            <T>Track progress in Tasks</T>
           </Button>
         </Show>
         <Show when={local() === "cancelled"}>
           <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
             <X size={14} />
-            Dismissed
+            <T>Dismissed</T>
           </span>
         </Show>
         <Show when={local() === "error"}>
@@ -573,7 +614,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
                 setOverride(null)
               }}
             >
-              Try again
+              <T>Try again</T>
             </Button>
           </div>
         </Show>

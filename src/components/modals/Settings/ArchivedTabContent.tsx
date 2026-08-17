@@ -24,10 +24,12 @@ import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useThreads } from "@/hooks/useThreads"
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const ArchivedTabContent: Component = () => {
+  const t = useT()
   const [search, setSearch] = createSignal("")
   const { updateThread, deleteThread } = useThreads()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -70,19 +72,22 @@ const ArchivedTabContent: Component = () => {
     try {
       await updateThread(session.id, { status: "active" })
       track("threads", { action: "unarchive", entry: "settings_archive" })
-      toast.success("Agent restored")
+      toast.success(t(msg("Agent restored")))
     } catch {
-      toast.error("Failed to restore agent")
+      toast.error(t(msg("Failed to restore agent")))
     }
   }
 
   const handleDeleteForever = (session: Session) => {
     showConfirmationDialog({
-      title: "Delete forever?",
-      content:
-        "This agent and its messages will be permanently deleted. This can't be undone.",
-      confirmLabel: "Delete forever",
-      cancelLabel: "Cancel",
+      title: t(msg("Delete forever?")),
+      content: t(
+        msg(
+          "This agent and its messages will be permanently deleted. This can't be undone."
+        )
+      ),
+      confirmLabel: t(msg("Delete forever")),
+      cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm: async () => {
         try {
@@ -91,9 +96,9 @@ const ArchivedTabContent: Component = () => {
             action: "delete_forever",
             entry: "settings_archive",
           })
-          toast.success("Agent deleted")
+          toast.success(t(msg("Agent deleted")))
         } catch {
-          toast.error("Failed to delete agent")
+          toast.error(t(msg("Failed to delete agent")))
         }
       },
     })
@@ -111,7 +116,9 @@ const ArchivedTabContent: Component = () => {
       <Card>
         <CardHeader>
           <div class="flex items-center justify-between gap-3">
-            <CardTitle>Archived agents</CardTitle>
+            <CardTitle>
+              <T>Archived agents</T>
+            </CardTitle>
             <Show when={archivedQuery.isFetching}>
               <LoaderCircle class="h-4 w-4 animate-spin text-muted-foreground" />
             </Show>
@@ -124,8 +131,8 @@ const ArchivedTabContent: Component = () => {
               value={search()}
               onInput={(event) => setSearch(event.currentTarget.value)}
               class="pl-9"
-              placeholder="Search archived agents"
-              aria-label="Search archived agents"
+              placeholder={t(msg("Search archived agents"))}
+              aria-label={t(msg("Search archived agents"))}
             />
           </div>
 
@@ -136,16 +143,23 @@ const ArchivedTabContent: Component = () => {
               when={archivedQuery.isError && archivedSessions().length === 0}
             >
               <ErrorState
-                title="Couldn't load archived agents"
-                message="Something went wrong fetching your archived agents. Check your connection and try again."
+                title={t(msg("Couldn't load archived agents"))}
+                message={t(
+                  msg(
+                    "Something went wrong fetching your archived agents. Check your connection and try again."
+                  )
+                )}
                 onRetry={() => archivedQuery.refetch()}
               />
             </Match>
             <Match when={filteredSessions().length === 0}>
               <div class="rounded-md border border-dashed border-border px-4 py-8 text-center">
                 <p class="text-sm text-muted-foreground">
-                  <Show when={search().trim()} fallback="No archived agents">
-                    No archived agents match this search
+                  <Show
+                    when={search().trim()}
+                    fallback={<T>No archived agents</T>}
+                  >
+                    <T>No archived agents match this search</T>
                   </Show>
                 </p>
               </div>
@@ -157,10 +171,10 @@ const ArchivedTabContent: Component = () => {
                     <div class="flex items-center gap-3 px-3 py-2.5">
                       <div class="min-w-0 flex-1">
                         <div class="truncate text-sm font-medium text-foreground">
-                          {session.title || "Untitled Agent"}
+                          {session.title || t(msg("Untitled Agent"))}
                         </div>
                         <div class="text-xs text-muted-foreground">
-                          Archived agent - updated{" "}
+                          <T>Archived agent - updated</T>{" "}
                           {formatDate(session.updatedAt)}
                         </div>
                       </div>
@@ -170,20 +184,24 @@ const ArchivedTabContent: Component = () => {
                             variant="ghost"
                             size="sm"
                             onClick={() => handleUnarchive(session)}
-                            aria-label={`Unarchive ${session.title || "agent"}`}
+                            aria-label={t(msg("Unarchive {{name}}"), {
+                              name: session.title || t(msg("agent")),
+                            })}
                           >
                             <ArchiveRestore class="h-4 w-4" />
-                            Unarchive
+                            <T>Unarchive</T>
                           </Button>
                           <Button
                             variant="ghost"
                             size="sm"
                             class="text-destructive hover:text-destructive"
                             onClick={() => handleDeleteForever(session)}
-                            aria-label={`Delete ${session.title || "agent"} forever`}
+                            aria-label={t(msg("Delete {{name}} forever"), {
+                              name: session.title || t(msg("agent")),
+                            })}
                           >
                             <Trash2 class="h-4 w-4" />
-                            Delete forever
+                            <T>Delete forever</T>
                           </Button>
                         </div>
                       </Show>

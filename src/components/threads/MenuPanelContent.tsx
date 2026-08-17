@@ -41,9 +41,9 @@ import {
   markAllFileNotificationsRead,
   useNotifications,
 } from "@/hooks/useNotifications"
+import { msg, T, useT } from "@/i18n"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
-import { msg, useT } from "@/i18n"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -193,9 +193,9 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
             aria-label={
               props.persistent
                 ? props.compact
-                  ? "Expand sidebar"
-                  : "Compress sidebar"
-                : "Close menu"
+                  ? t(msg("Expand sidebar"))
+                  : t(msg("Compress sidebar"))
+                : t(msg("Close menu"))
             }
           >
             <Show when={props.persistent} fallback={<X class="h-5 w-5" />}>
@@ -286,12 +286,14 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                   ? "h-10 w-10 rounded-md"
                   : "h-10 w-full justify-start rounded-md px-3"
               )}
-              aria-label="Back to previous screen"
-              title="Back to previous screen"
+              aria-label={t(msg("Back to previous screen"))}
+              title={t(msg("Back to previous screen"))}
             >
               <ArrowLeft class="h-4 w-4" />
               <Show when={!props.compact}>
-                <span>Back</span>
+                <span>
+                  <T>Back</T>
+                </span>
               </Show>
             </Button>
           </Show>
@@ -319,6 +321,18 @@ interface SidebarIconButtonProps {
   disabledReason?: string
   badge?: number
   redBadge?: number
+}
+
+// Display-only translations for the section group titles. The English strings
+// stay the matching keys against `item.section`; this map only localizes what
+// the sidebar renders.
+const SECTION_TITLE_MSGS: Record<string, string> = {
+  Account: msg("Account"),
+  Personalization: msg("Personalization"),
+  "Memory & Dittos": msg("Memory & Dittos"),
+  Workflows: msg("Workflows"),
+  "Integrations & Developer": msg("Integrations & Developer"),
+  Advanced: msg("Advanced"),
 }
 
 function SettingsSidebarNav(props: {
@@ -369,13 +383,13 @@ function SettingsSidebarNav(props: {
       <Show when={props.persistent && !props.compact}>
         <div class="flex h-[var(--header-height)] shrink-0 items-center justify-between border-b border-border px-3">
           <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Settings
+            <T>Settings</T>
           </div>
           <button
             onClick={props.onCloseControl}
             class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
-            aria-label="Compress sidebar"
-            title="Compress sidebar"
+            aria-label={t(msg("Compress sidebar"))}
+            title={t(msg("Compress sidebar"))}
           >
             <PanelLeftClose class="sidebar-toggle-icon h-4 w-4" />
           </button>
@@ -389,7 +403,7 @@ function SettingsSidebarNav(props: {
       >
         <Show when={!props.compact && !props.persistent}>
           <div class="px-2 pb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Settings
+            <T>Settings</T>
           </div>
         </Show>
         <Show
@@ -401,7 +415,7 @@ function SettingsSidebarNav(props: {
                   <div class="space-y-1">
                     <Show when={group.title}>
                       <div class="px-2.5 pb-0.5 pt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
-                        {group.title}
+                        {t(SECTION_TITLE_MSGS[group.title] ?? group.title)}
                       </div>
                     </Show>
                     <For each={group.items}>
@@ -491,7 +505,7 @@ function DefaultSidebarNav(props: {
         >
           <SidebarIconButton
             icon={Search}
-            label={`Search (${modKey}K)`}
+            label={t(msg("Search ({{modKey}}K)"), { modKey })}
             onClick={props.onOpenQuickSearch}
             buttonRef={props.quickSearchButtonRef}
           />
@@ -500,7 +514,7 @@ function DefaultSidebarNav(props: {
           <button
             onClick={props.onCloseControl}
             class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
-            aria-label="Compress sidebar"
+            aria-label={t(msg("Compress sidebar"))}
           >
             <PanelLeftClose class="sidebar-toggle-icon h-4 w-4" />
           </button>

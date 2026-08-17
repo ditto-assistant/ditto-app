@@ -16,6 +16,7 @@ import {
   MemoryStick,
   Network,
   Palette,
+  Plug,
   Skull,
   SlidersHorizontal,
   Terminal,
@@ -289,6 +290,26 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <Luggage size={16} />,
     section: "Connections",
     aliases: ["passport", "export", "backup"],
+  },
+  {
+    id: "connections",
+    label: msg("Connections"),
+    icon: <Plug size={16} />,
+    // main groups this under its "Integrations & Developer" section; v2's
+    // section taxonomy calls that group "Connections".
+    section: "Connections",
+    aliases: [
+      "connect",
+      "chat apps",
+      "bluesky",
+      "telegram",
+      "whatsapp",
+      "slack",
+      "discord",
+      "signal",
+      "messenger",
+      "integrations",
+    ],
   },
   ...(isDevSettingsTabVisible()
     ? [

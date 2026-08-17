@@ -5,7 +5,7 @@ import { normalizeCatalogReasoningEfforts } from "@/lib/model-reasoning"
 
 export function providerModelToLLMModel(
   model: OpenRouterModel,
-  provider: "openai" | "anthropic" | "chutes" | "google-ai"
+  provider: "openai" | "anthropic" | "chutes" | "engy" | "google-ai"
 ): LLMModel {
   const nativeId = model.canonicalSlug || model.id.replace(`${provider}/`, "")
   const displayName = stripProviderNamePrefix(model.name || nativeId)
@@ -54,7 +54,9 @@ export function providerModelToLLMModel(
       model.reasoning?.supportedEfforts
     ),
     zeroDataRetentionSupported:
-      provider === "chutes" ? true : model.zeroDataRetentionSupported,
+      provider === "chutes" || provider === "engy"
+        ? true
+        : model.zeroDataRetentionSupported,
     recommended: model.recommended,
     releaseTimestamp: model.created,
     contextLength: model.contextLength,
@@ -62,7 +64,7 @@ export function providerModelToLLMModel(
 }
 
 function providerLabel(
-  provider: "openai" | "anthropic" | "chutes" | "google-ai"
+  provider: "openai" | "anthropic" | "chutes" | "engy" | "google-ai"
 ) {
   switch (provider) {
     case "openai":
@@ -71,6 +73,8 @@ function providerLabel(
       return "Anthropic"
     case "chutes":
       return "Chutes"
+    case "engy":
+      return "Engy"
     case "google-ai":
       return "Google AI Studio"
   }

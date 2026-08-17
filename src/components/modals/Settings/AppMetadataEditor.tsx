@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useUpdateApp } from "@/hooks/useAppStore"
+import { msg, T, useT } from "@/i18n"
 
 type LinkField = {
   key:
@@ -22,10 +23,14 @@ type LinkField = {
 const LINK_FIELDS: LinkField[] = [
   {
     key: "landingURL",
-    label: "Landing page",
+    label: msg("Landing page"),
     placeholder: "https://yourapp.com",
   },
-  { key: "appURL", label: "App link", placeholder: "https://app.yourapp.com" },
+  {
+    key: "appURL",
+    label: msg("App link"),
+    placeholder: "https://app.yourapp.com",
+  },
   { key: "xURL", label: "X (Twitter)", placeholder: "https://x.com/yourapp" },
   {
     key: "youtubeURL",
@@ -49,6 +54,7 @@ const LINK_FIELDS: LinkField[] = [
 // listing" surface, distinct from the developer keys/graphs below it. Saved via
 // PATCH /api/v5/admin/apps/{id}; the same metadata feeds the staff review tab.
 export const AppMetadataEditor: Component<{ app: AppResponse }> = (props) => {
+  const t = useT()
   const updateApp = useUpdateApp()
   const [open, setOpen] = createSignal(false)
   const m = () => props.app.metadata
@@ -81,17 +87,19 @@ export const AppMetadataEditor: Component<{ app: AppResponse }> = (props) => {
         <Show when={open()} fallback={<ChevronRight class="h-4 w-4" />}>
           <ChevronDown class="h-4 w-4" />
         </Show>
-        Listing &amp; links
+        <T>Listing &amp; links</T>
       </button>
       <Show when={open()}>
         <div class="space-y-3 pl-1">
           <div class="space-y-1">
-            <Label for={`desc-${props.app.appID}`}>Description</Label>
+            <Label for={`desc-${props.app.appID}`}>
+              <T>Description</T>
+            </Label>
             <Textarea
               id={`desc-${props.app.appID}`}
               rows={2}
               value={description()}
-              placeholder="What does your app do?"
+              placeholder={t(msg("What does your app do?"))}
               onInput={(e) => setDescription(e.currentTarget.value)}
             />
           </div>
@@ -100,7 +108,7 @@ export const AppMetadataEditor: Component<{ app: AppResponse }> = (props) => {
               {(field) => (
                 <div class="space-y-1">
                   <Label for={`${field.key}-${props.app.appID}`}>
-                    {field.label}
+                    {t(field.label)}
                   </Label>
                   <Input
                     id={`${field.key}-${props.app.appID}`}
@@ -119,7 +127,7 @@ export const AppMetadataEditor: Component<{ app: AppResponse }> = (props) => {
             </For>
           </div>
           <Button size="sm" disabled={updateApp.isPending} onClick={save}>
-            {updateApp.isPending ? "Saving…" : "Save listing"}
+            {updateApp.isPending ? <T>Saving…</T> : <T>Save listing</T>}
           </Button>
         </div>
       </Show>

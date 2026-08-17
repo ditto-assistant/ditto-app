@@ -2,6 +2,7 @@ import { ChevronDown, Coins } from "@/components/v2/V2AppIcons"
 import { createMemo, createSignal, For, Show } from "solid-js"
 
 import type { TokenUsage } from "@/api/LLM"
+import { msg, T, useT, Var } from "@/i18n"
 import { formatCompactTokens, formatMessageCost } from "@/lib/billingFormat"
 import { cn } from "@/lib/utils"
 
@@ -21,6 +22,7 @@ const exactCountFormatter = new Intl.NumberFormat("en-US", {
  * Token counts are exact provider totals accumulated across every agent turn.
  */
 export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
+  const t = useT()
   const [expanded, setExpanded] = createSignal(false)
 
   const totalTokens = createMemo(
@@ -35,11 +37,13 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
   })
 
   const costLabel = createMemo(() => {
-    if (props.usage.byok) return "Billed by your provider"
+    if (props.usage.byok) return t(msg("Billed by your provider"))
     if (props.usage.coveredByDitto)
-      return `${formatMessageCost(props.usage.coveredCostCredits)} covered by Ditto`
-    if (!props.usage.billed) return "No Ditto charge"
-    if (!props.usage.costAvailable) return "Cost unavailable"
+      return t(msg("{{cost}} covered by Ditto"), {
+        cost: formatMessageCost(props.usage.coveredCostCredits),
+      })
+    if (!props.usage.billed) return t(msg("No Ditto charge"))
+    if (!props.usage.costAvailable) return t(msg("Cost unavailable"))
     return formatMessageCost(props.usage.costCredits)
   })
 
@@ -61,21 +65,29 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
         aria-expanded={expanded()}
         onClick={() => setExpanded((v) => !v)}
         class="chat-token-usage-trigger flex items-center gap-1 rounded px-1 py-0.5 -mx-1 hover:text-muted-foreground hover:bg-muted/40 transition-colors"
-        title="Token usage and billing for this message"
+        title={t(msg("Token usage and billing for this message"))}
       >
         <Coins class="h-3 w-3" />
         <span class="chat-token-usage-summary">
           <Show when={execution()?.totalAttempts}>
             {(count) => (
               <>
-                {count()} {count() === 1 ? "try" : "tries"} ·{" "}
+                {count() === 1
+                  ? t(msg("1 try"))
+                  : t(msg("{{count}} tries"), { count: count() })}{" "}
+                ·{" "}
               </>
             )}
           </Show>
-          {formatCompactTokens(totalTokens())} tokens · {costLabel()}
+          <T>
+            <Var>{formatCompactTokens(totalTokens())}</Var> tokens ·{" "}
+            <Var>{costLabel()}</Var>
+          </T>
           <Show when={props.usage.agentTurns > 1}>
-            {" "}
-            · {props.usage.agentTurns} steps
+            {" · "}
+            <T>
+              <Var>{props.usage.agentTurns}</Var> steps
+            </T>
           </Show>
         </span>
         <ChevronDown
@@ -90,28 +102,36 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
           <Show when={requestedMismatch() && execution()}>
             {(provenance) => (
               <p class="mb-1 rounded bg-muted/60 px-2 py-1 text-muted-foreground">
-                Requested {provenance().requestedModel}; completed with{" "}
-                {provenance().finalModel} after provider fallback.
+                <T>
+                  Requested <Var>{provenance().requestedModel}</Var>; completed
+                  with <Var>{provenance().finalModel}</Var> after provider
+                  fallback.
+                </T>
               </p>
             )}
           </Show>
           <Show when={execution()}>
             {(provenance) => (
               <section
-                aria-label="Model execution attempts"
+                aria-label={t(msg("Model execution attempts"))}
                 class="space-y-1 border-b border-border/40 pb-1"
               >
                 <div class="flex flex-wrap justify-between gap-x-3">
-                  <span>Requested</span>
+                  <span>
+                    <T>Requested</T>
+                  </span>
                   <span class="break-all font-medium">
                     {provenance().requestedModel}
                   </span>
                 </div>
                 <div class="flex flex-wrap justify-between gap-x-3">
-                  <span>Completed</span>
+                  <span>
+                    <T>Completed</T>
+                  </span>
                   <span class="break-all font-medium">
                     {provenance().finalModel ?? props.usage.model} ·{" "}
-                    {provenance().finalProvider ?? "provider unavailable"}
+                    {provenance().finalProvider ??
+                      t(msg("provider unavailable"))}
                   </span>
                 </div>
                 <ol class="space-y-1 pt-1">
@@ -120,10 +140,13 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                       <li class="rounded border border-border/30 px-2 py-1">
                         <div class="flex flex-wrap items-baseline justify-between gap-x-2">
                           <strong>
-                            Try {attempt.ordinal}
-                            {attempt.finalBilled
-                              ? " · Final billed attempt"
-                              : ""}
+                            <T>
+                              Try <Var>{attempt.ordinal}</Var>
+                            </T>
+                            <Show when={attempt.finalBilled}>
+                              {" · "}
+                              <T>Final billed attempt</T>
+                            </Show>
                           </strong>
                           <span>
                             {attempt.outcome.replaceAll("_", " ")}
@@ -151,30 +174,40 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
             )}
           </Show>
           <UsageRow
-            label="Input"
+            label={t(msg("Input"))}
             value={props.usage.inputTokens}
             note={
-              cachePercent() > 0 ? `${cachePercent()}% from cache` : undefined
+              cachePercent() > 0
+                ? t(msg("{{pct}}% from cache"), { pct: cachePercent() })
+                : undefined
             }
           />
           <UsageRow
-            label="Output"
+            label={t(msg("Output"))}
             value={props.usage.outputTokens}
             note={
               props.usage.reasoningTokens
-                ? `incl. ${exactCountFormatter.format(props.usage.reasoningTokens)} reasoning`
+                ? t(msg("incl. {{count}} reasoning"), {
+                    count: exactCountFormatter.format(
+                      props.usage.reasoningTokens
+                    ),
+                  })
                 : undefined
             }
           />
           <Show when={(props.usage.embeddingCharacters ?? 0) > 0}>
             <UsageRow
-              label="Embedding billable characters"
+              label={t(msg("Embedding billable characters"))}
               value={props.usage.embeddingCharacters}
             />
           </Show>
           <div class="flex items-baseline justify-between gap-3 border-t border-border/40 pt-1">
             <span>
-              {props.usage.coveredByDitto ? "Would have cost" : "Cost"}
+              {props.usage.coveredByDitto ? (
+                <T>Would have cost</T>
+              ) : (
+                <T>Cost</T>
+              )}
             </span>
             <span class="tabular-nums font-medium text-muted-foreground">
               {props.usage.coveredByDitto
@@ -184,26 +217,47 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
           </div>
           <Show when={props.usage.coveredByDitto}>
             <div class="flex items-baseline justify-between gap-3 font-medium text-emerald-600 dark:text-emerald-400">
-              <span>You paid</span>
-              <span>$0 · Covered by Ditto</span>
+              <span>
+                <T>You paid</T>
+              </span>
+              <span>
+                <T>$0 · Covered by Ditto</T>
+              </span>
             </div>
           </Show>
           <Show when={props.usage.agentTurns > 1}>
             <div class="text-muted-foreground/60">
-              {props.usage.agentTurns} model calls, with input re-sent (and
-              re-counted) each step
+              <T>
+                <Var>{props.usage.agentTurns}</Var> model calls, with input
+                re-sent (and re-counted) each step
+              </T>
             </div>
           </Show>
           <Show when={breakdown()}>
             {(b) => (
               <div class="border-t border-border/40 pt-1 text-muted-foreground/60">
-                <div class="mb-0.5">First-call input (estimated):</div>
+                <div class="mb-0.5">
+                  <T>First-call input (estimated):</T>
+                </div>
                 <div class="flex flex-wrap gap-x-3">
                   <span>
-                    system {formatCompactTokens(b().systemPromptTokens)}
+                    <T>
+                      system{" "}
+                      <Var>{formatCompactTokens(b().systemPromptTokens)}</Var>
+                    </T>
                   </span>
-                  <span>tools {formatCompactTokens(b().toolSchemaTokens)}</span>
-                  <span>history {formatCompactTokens(b().historyTokens)}</span>
+                  <span>
+                    <T>
+                      tools{" "}
+                      <Var>{formatCompactTokens(b().toolSchemaTokens)}</Var>
+                    </T>
+                  </span>
+                  <span>
+                    <T>
+                      history{" "}
+                      <Var>{formatCompactTokens(b().historyTokens)}</Var>
+                    </T>
+                  </span>
                 </div>
               </div>
             )}

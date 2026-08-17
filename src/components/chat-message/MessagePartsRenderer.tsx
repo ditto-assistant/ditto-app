@@ -42,6 +42,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
+import { msg, Plural, T, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import type { TokenUsage } from "@/api/LLM"
@@ -81,68 +82,68 @@ const TOOL_META: Record<
 > = {
   search_web: {
     icon: Globe,
-    activeLabel: "Searching the web...",
-    doneLabel: "Searched the web",
+    activeLabel: msg("Searching the web..."),
+    doneLabel: msg("Searched the web"),
   },
   search_memories: {
     icon: BookOpen,
-    activeLabel: "Searching memories...",
-    doneLabel: "Searched memories",
+    activeLabel: msg("Searching memories..."),
+    doneLabel: msg("Searched memories"),
   },
   search_subjects: {
     icon: Search,
-    activeLabel: "Searching subjects...",
-    doneLabel: "Searched subjects",
+    activeLabel: msg("Searching subjects..."),
+    doneLabel: msg("Searched subjects"),
   },
   search_memories_in_subjects: {
     icon: BookOpen,
-    activeLabel: "Searching memories in subjects...",
-    doneLabel: "Searched memories in subjects",
+    activeLabel: msg("Searching memories in subjects..."),
+    doneLabel: msg("Searched memories in subjects"),
   },
   fetch_memories: {
     icon: Database,
-    activeLabel: "Fetching memories...",
-    doneLabel: "Fetched memories",
+    activeLabel: msg("Fetching memories..."),
+    doneLabel: msg("Fetched memories"),
   },
   read_links: {
     icon: Link,
-    activeLabel: "Reading links...",
-    doneLabel: "Read links",
+    activeLabel: msg("Reading links..."),
+    doneLabel: msg("Read links"),
   },
   read_link: {
     icon: Link,
-    activeLabel: "Reading link...",
-    doneLabel: "Read link",
+    activeLabel: msg("Reading link..."),
+    doneLabel: msg("Read link"),
   },
   create_image: {
     icon: Palette,
-    activeLabel: "Creating image...",
-    doneLabel: "Created image",
+    activeLabel: msg("Creating image..."),
+    doneLabel: msg("Created image"),
   },
   artifacts: {
     icon: Briefcase,
-    activeLabel: "Working on artifacts...",
-    doneLabel: "Updated artifacts",
+    activeLabel: msg("Working on artifacts..."),
+    doneLabel: msg("Updated artifacts"),
   },
   run_code: {
     icon: Terminal,
-    activeLabel: "Running code...",
-    doneLabel: "Ran code",
+    activeLabel: msg("Running code..."),
+    doneLabel: msg("Ran code"),
   },
   generate_docx: {
     icon: FileText,
-    activeLabel: "Generating Word document...",
-    doneLabel: "Generated Word document",
+    activeLabel: msg("Generating Word document..."),
+    doneLabel: msg("Generated Word document"),
   },
   search_tools: {
     icon: Wrench,
-    activeLabel: "Finding tools...",
-    doneLabel: "Found tools",
+    activeLabel: msg("Finding tools..."),
+    doneLabel: msg("Found tools"),
   },
   file_feedback_for_team: {
     icon: Megaphone,
-    activeLabel: "Drafting team feedback...",
-    doneLabel: "Feedback draft ready",
+    activeLabel: msg("Drafting team feedback..."),
+    doneLabel: msg("Feedback draft ready"),
   },
   ui_action: {
     icon: SlidersHorizontal,
@@ -156,64 +157,109 @@ const TOOL_META: Record<
   // label the user reads is Workflows vocabulary.
   create_workflow: {
     icon: Waypoints,
-    activeLabel: "Designing a workflow...",
-    doneLabel: "Workflow ready to review",
+    activeLabel: msg("Designing a workflow..."),
+    doneLabel: msg("Workflow ready to review"),
   },
   list_workflows: {
     icon: Waypoints,
-    activeLabel: "Checking your workflows...",
-    doneLabel: "Checked your workflows",
+    activeLabel: msg("Checking your workflows..."),
+    doneLabel: msg("Checked your workflows"),
   },
   get_workflow: {
     icon: Waypoints,
-    activeLabel: "Reading the workflow...",
-    doneLabel: "Read the workflow",
+    activeLabel: msg("Reading the workflow..."),
+    doneLabel: msg("Read the workflow"),
   },
   update_workflow: {
     icon: Waypoints,
-    activeLabel: "Revising the workflow...",
-    doneLabel: "Workflow changes ready to review",
+    activeLabel: msg("Revising the workflow..."),
+    doneLabel: msg("Workflow changes ready to review"),
   },
   run_workflow: {
     icon: Play,
-    activeLabel: "Preparing to run a workflow...",
-    doneLabel: "Workflow ready to run",
+    activeLabel: msg("Preparing to run a workflow..."),
+    doneLabel: msg("Workflow ready to run"),
   },
   list_schedules: {
     icon: Waypoints,
-    activeLabel: "Checking workflow schedules...",
-    doneLabel: "Checked workflow schedules",
+    activeLabel: msg("Checking workflow schedules..."),
+    doneLabel: msg("Checked workflow schedules"),
   },
   // Retired tool name; kept so historical tool calls in a thread still render
   // with Workflows vocabulary instead of falling through to "List Automations".
   list_automations: {
     icon: Waypoints,
-    activeLabel: "Checking workflow schedules...",
-    doneLabel: "Checked workflow schedules",
+    activeLabel: msg("Checking workflow schedules..."),
+    doneLabel: msg("Checked workflow schedules"),
   },
-  set_theme: settingsToolMeta("Theme"),
-  set_main_model: settingsToolMeta("Model"),
-  set_read_aloud_voice: settingsToolMeta("Voice"),
-  set_reasoning_effort: settingsToolMeta("Reasoning"),
-  set_enter_key_behavior: settingsToolMeta("Enter key"),
-  set_chat_tool_preferences: settingsToolMeta("Capabilities"),
-  set_accent_color: settingsToolMeta("Accent color"),
-  set_interface_font: settingsToolMeta("Interface font"),
-  set_font_size: settingsToolMeta("Font size"),
-  set_text_spacing: settingsToolMeta("Text spacing"),
-  set_layout_density: settingsToolMeta("Density"),
-  set_corner_radius: settingsToolMeta("Corner radius"),
-  set_chat_font: settingsToolMeta("Chat font"),
-  set_custom_theme: settingsToolMeta("Custom theme"),
-  set_theme_color: settingsToolMeta("Theme color"),
+  set_theme: settingsToolMeta(
+    msg("Preparing theme change..."),
+    msg("Theme change ready")
+  ),
+  set_main_model: settingsToolMeta(
+    msg("Preparing model change..."),
+    msg("Model change ready")
+  ),
+  set_read_aloud_voice: settingsToolMeta(
+    msg("Preparing voice change..."),
+    msg("Voice change ready")
+  ),
+  set_reasoning_effort: settingsToolMeta(
+    msg("Preparing reasoning change..."),
+    msg("Reasoning change ready")
+  ),
+  set_enter_key_behavior: settingsToolMeta(
+    msg("Preparing enter key change..."),
+    msg("Enter key change ready")
+  ),
+  set_chat_tool_preferences: settingsToolMeta(
+    msg("Preparing capabilities change..."),
+    msg("Capabilities change ready")
+  ),
+  set_accent_color: settingsToolMeta(
+    msg("Preparing accent color change..."),
+    msg("Accent color change ready")
+  ),
+  set_interface_font: settingsToolMeta(
+    msg("Preparing interface font change..."),
+    msg("Interface font change ready")
+  ),
+  set_font_size: settingsToolMeta(
+    msg("Preparing font size change..."),
+    msg("Font size change ready")
+  ),
+  set_text_spacing: settingsToolMeta(
+    msg("Preparing text spacing change..."),
+    msg("Text spacing change ready")
+  ),
+  set_layout_density: settingsToolMeta(
+    msg("Preparing density change..."),
+    msg("Density change ready")
+  ),
+  set_corner_radius: settingsToolMeta(
+    msg("Preparing corner radius change..."),
+    msg("Corner radius change ready")
+  ),
+  set_chat_font: settingsToolMeta(
+    msg("Preparing chat font change..."),
+    msg("Chat font change ready")
+  ),
+  set_custom_theme: settingsToolMeta(
+    msg("Preparing custom theme change..."),
+    msg("Custom theme change ready")
+  ),
+  set_theme_color: settingsToolMeta(
+    msg("Preparing theme color change..."),
+    msg("Theme color change ready")
+  ),
 }
 
 /** Shared metadata for the natural-language settings tools (set_*). */
-function settingsToolMeta(label: string) {
+function settingsToolMeta(activeLabel: string, doneLabel: string) {
   return {
     icon: SlidersHorizontal,
-    activeLabel: `Preparing ${label.toLowerCase()} change...`,
-    doneLabel: `${label} change ready`,
+    activeLabel,
+    doneLabel,
   }
 }
 
@@ -222,54 +268,54 @@ const ARTIFACT_OPERATION_META: Record<
   { activeLabel: string; doneLabel: string; fallbackTitle: string }
 > = {
   create: {
-    activeLabel: "Creating artifact...",
-    doneLabel: "Created artifact",
-    fallbackTitle: "Created artifact",
+    activeLabel: msg("Creating artifact..."),
+    doneLabel: msg("Created artifact"),
+    fallbackTitle: msg("Created artifact"),
   },
   update: {
-    activeLabel: "Updating artifact...",
-    doneLabel: "Updated artifact",
-    fallbackTitle: "Updated artifact",
+    activeLabel: msg("Updating artifact..."),
+    doneLabel: msg("Updated artifact"),
+    fallbackTitle: msg("Updated artifact"),
   },
   replace_text: {
-    activeLabel: "Editing artifact...",
-    doneLabel: "Edited artifact",
-    fallbackTitle: "Edited artifact",
+    activeLabel: msg("Editing artifact..."),
+    doneLabel: msg("Edited artifact"),
+    fallbackTitle: msg("Edited artifact"),
   },
   append: {
-    activeLabel: "Appending artifact...",
-    doneLabel: "Appended artifact",
-    fallbackTitle: "Appended artifact",
+    activeLabel: msg("Appending artifact..."),
+    doneLabel: msg("Appended artifact"),
+    fallbackTitle: msg("Appended artifact"),
   },
   present: {
-    activeLabel: "Opening artifact...",
-    doneLabel: "Presented artifact",
-    fallbackTitle: "Presented artifact",
+    activeLabel: msg("Opening artifact..."),
+    doneLabel: msg("Presented artifact"),
+    fallbackTitle: msg("Presented artifact"),
   },
   read: {
-    activeLabel: "Reading artifact...",
-    doneLabel: "Read artifact",
-    fallbackTitle: "Read artifact",
+    activeLabel: msg("Reading artifact..."),
+    doneLabel: msg("Read artifact"),
+    fallbackTitle: msg("Read artifact"),
   },
   list: {
-    activeLabel: "Listing artifacts...",
-    doneLabel: "Listed artifacts",
-    fallbackTitle: "Artifacts listed",
+    activeLabel: msg("Listing artifacts..."),
+    doneLabel: msg("Listed artifacts"),
+    fallbackTitle: msg("Artifacts listed"),
   },
   rename: {
-    activeLabel: "Renaming artifact...",
-    doneLabel: "Renamed artifact",
-    fallbackTitle: "Renamed artifact",
+    activeLabel: msg("Renaming artifact..."),
+    doneLabel: msg("Renamed artifact"),
+    fallbackTitle: msg("Renamed artifact"),
   },
   move: {
-    activeLabel: "Moving artifact...",
-    doneLabel: "Moved artifact",
-    fallbackTitle: "Moved artifact",
+    activeLabel: msg("Moving artifact..."),
+    doneLabel: msg("Moved artifact"),
+    fallbackTitle: msg("Moved artifact"),
   },
   delete: {
-    activeLabel: "Deleting artifact...",
-    doneLabel: "Deleted artifact",
-    fallbackTitle: "Deleted artifact",
+    activeLabel: msg("Deleting artifact..."),
+    doneLabel: msg("Deleted artifact"),
+    fallbackTitle: msg("Deleted artifact"),
   },
 }
 
@@ -315,6 +361,7 @@ type ToolResultError = {
 
 const getToolResultError = (
   parsedOutput: unknown,
+  t: ReturnType<typeof useT>,
   originToolName?: string
 ): ToolResultError | null => {
   // run_code owns its own error rendering (it shows the error alongside any
@@ -336,13 +383,13 @@ const getToolResultError = (
 
   const toolLabel =
     originToolName === "artifacts"
-      ? "Artifact"
+      ? t(msg("Artifact"))
       : originToolName
         ? formatToolName(originToolName)
-        : "Tool"
+        : t(msg("Tool"))
 
   return {
-    title: `${toolLabel} error`,
+    title: t(msg("{{tool}} error"), { tool: toolLabel }),
     message,
     code: typeof errorRecord?.code === "string" ? errorRecord.code : undefined,
     hint: typeof errorRecord?.hint === "string" ? errorRecord.hint : undefined,
@@ -445,6 +492,7 @@ const AndroidExplicitContentPlaceholder: Component = () => (
 )
 
 const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
+  const t = useT()
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
   const [collapsedStates, setCollapsedStates] = createSignal<
@@ -610,12 +658,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     }
 
     if (artifactMeta) {
-      return isToolCallStreaming(part)
-        ? artifactMeta.activeLabel
-        : artifactMeta.doneLabel
+      return t(
+        isToolCallStreaming(part)
+          ? artifactMeta.activeLabel
+          : artifactMeta.doneLabel
+      )
     }
 
-    return isToolCallStreaming(part) ? meta.activeLabel : meta.doneLabel
+    return t(isToolCallStreaming(part) ? meta.activeLabel : meta.doneLabel)
   }
 
   const AudioPlayer: Component<{
@@ -701,7 +751,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               value={duration() ? (currentTime() / duration()) * 100 : 0}
               onInput={handleSeek}
               class="flex-1 h-2 cursor-pointer accent-foreground"
-              aria-label="Audio progress"
+              aria-label={t(msg("Audio progress"))}
             />
             <span class="text-xs text-muted-foreground w-10">
               {formatMediaTime(duration())}
@@ -775,7 +825,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   {(code) => (
                     <div class="space-y-1">
                       <div class="text-xs font-medium text-muted-foreground">
-                        Code
+                        <T>Code</T>
                       </div>
                       <MarkdownRenderer>
                         {"```js\n" + code() + "\n```"}
@@ -836,12 +886,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   />
                   <div class="flex-1 text-left">
                     <div class="text-sm font-medium text-green-700 dark:text-green-300">
-                      {metadata?.title || "Image Generated"}
+                      {metadata?.title || t(msg("Image Generated"))}
                     </div>
                     <div class="text-xs text-muted-foreground">
-                      {isCompleted()
-                        ? "Image generation completed"
-                        : "Generating image..."}
+                      {isCompleted() ? (
+                        <T>Image generation completed</T>
+                      ) : (
+                        <T>Generating image...</T>
+                      )}
                     </div>
                   </div>
                   <Show when={imageArtifactId}>
@@ -861,7 +913,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         else viewArtifact(imageArtifactId)
                       }}
                     >
-                      Open artifact
+                      <T>Open artifact</T>
                     </Button>
                   </Show>
                   <Show
@@ -902,10 +954,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         </div>
                         <div class="flex flex-col items-center gap-1">
                           <span class="text-sm font-medium text-muted-foreground">
-                            Generating image...
+                            <T>Generating image...</T>
                           </span>
                           <span class="text-xs text-muted-foreground/70">
-                            This may take a moment
+                            <T>This may take a moment</T>
                           </span>
                         </div>
                       </div>
@@ -918,7 +970,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     >
                       <img
                         src={imageURL()!}
-                        alt={metadata?.title || "Generated image"}
+                        alt={metadata?.title || t(msg("Generated image"))}
                         loading="lazy"
                         class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
                         draggable={false}
@@ -962,7 +1014,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const originToolName = part.toolCallResponse?.id
           ? toolCallNames().get(part.toolCallResponse.id)
           : undefined
-        const resultError = getToolResultError(parsedOutput, originToolName)
+        const resultError = getToolResultError(parsedOutput, t, originToolName)
 
         if (resultError) {
           const errorResultKey = `${toolResultKey}-error`
@@ -1095,19 +1147,27 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             artifact?.title ||
             artifact?.path ||
             (artifactCount > 0
-              ? "Artifacts listed"
-              : resultOperationMeta?.fallbackTitle || "Artifact updated")
+              ? t(msg("Artifacts listed"))
+              : t(
+                  resultOperationMeta?.fallbackTitle ?? msg("Artifact updated")
+                ))
           const subtitle =
             artifactCount > 0
-              ? `${artifactCount} ${artifactCount === 1 ? "artifact" : "artifacts"} in this agent`
+              ? artifactCount === 1
+                ? t(msg("1 artifact in this agent"))
+                : t(msg("{{count}} artifacts in this agent"), {
+                    count: artifactCount,
+                  })
               : [
                   artifact?.path,
                   artifact?.revision ? `rev ${artifact.revision}` : "",
                 ]
                   .filter(Boolean)
                   .join(" · ") ||
-                resultOperationMeta?.doneLabel ||
-                "Artifact operation completed"
+                (resultOperationMeta?.doneLabel
+                  ? t(resultOperationMeta.doneLabel)
+                  : "") ||
+                t(msg("Artifact operation completed"))
 
           return (
             <Collapsible
@@ -1130,8 +1190,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     class="flex min-w-0 flex-1 items-center gap-2 rounded p-1 text-left"
                     aria-label={
                       primaryArtifactId
-                        ? `Open artifact ${title}`
-                        : "Toggle artifact result details"
+                        ? t(msg("Open artifact {{title}}"), { title })
+                        : t(msg("Toggle artifact result details"))
                     }
                   >
                     <Briefcase
@@ -1143,7 +1203,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         {title}
                       </div>
                       <div class="truncate text-xs text-muted-foreground">
-                        {subtitle || "Artifact operation completed"}
+                        {subtitle || t(msg("Artifact operation completed"))}
                       </div>
                     </div>
                   </button>
@@ -1155,14 +1215,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       class="h-7 px-2 text-xs text-blue-700 hover:bg-blue-100 dark:text-blue-300 dark:hover:bg-blue-950/50"
                       onClick={() => openArtifact(primaryArtifact)}
                     >
-                      Open
+                      <T>Open</T>
                     </Button>
                   </Show>
                   <CollapsibleTrigger asChild>
                     <button
                       type="button"
                       class="rounded p-1 text-blue-600 hover:bg-blue-100 dark:text-blue-400 dark:hover:bg-blue-950/50"
-                      aria-label="Toggle artifact result details"
+                      aria-label={t(msg("Toggle artifact result details"))}
                     >
                       <Show
                         when={getArtifactsOpen()}
@@ -1193,10 +1253,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                           class="w-full rounded border border-blue-200/70 bg-background/60 p-2 text-left transition-colors enabled:hover:bg-blue-100/60 disabled:cursor-default dark:border-blue-800/70 dark:enabled:hover:bg-blue-950/40"
                         >
                           <div class="font-medium">
-                            {artifact?.title || "Artifact"}
+                            {artifact?.title || t(msg("Artifact"))}
                           </div>
                           <div class="mt-1 font-mono text-muted-foreground">
-                            {artifact?.path || "No path returned"}
+                            {artifact?.path || t(msg("No path returned"))}
                           </div>
                         </button>
                         <Show when={parsedOutput.content}>
@@ -1276,11 +1336,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                             <div class="flex-1 text-left">
                               <div class="text-sm font-medium text-green-700 dark:text-green-300">
                                 {queryData.query ||
-                                  (resultType === "subject" ? "Subjects" : "")}
+                                  (resultType === "subject"
+                                    ? t(msg("Subjects"))
+                                    : "")}
                               </div>
                               <div class="text-xs text-muted-foreground">
-                                {resultCount}{" "}
-                                {resultCount === 1 ? "result" : "results"}
+                                <Plural
+                                  n={resultCount}
+                                  one="1 result"
+                                  other="{n} results"
+                                />
                               </div>
                             </div>
                             <Show
@@ -1347,11 +1412,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     />
                     <div class="flex-1 text-left">
                       <div class="text-sm font-medium text-green-700 dark:text-green-300">
-                        Fetched Memories
+                        <T>Fetched Memories</T>
                       </div>
                       <div class="text-xs text-muted-foreground">
-                        {memoryCount}{" "}
-                        {memoryCount === 1 ? "memory" : "memories"}
+                        <Plural
+                          n={memoryCount}
+                          one="1 memory"
+                          other="{n} memories"
+                        />
                       </div>
                     </div>
                     <Show
@@ -1412,10 +1480,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     />
                     <div class="flex-1 text-left">
                       <div class="text-sm font-medium text-green-700 dark:text-green-300">
-                        Pages Read
+                        <T>Pages Read</T>
                       </div>
                       <div class="text-xs text-muted-foreground">
-                        {resultCount} {resultCount === 1 ? "page" : "pages"}
+                        <Plural
+                          n={resultCount}
+                          one="1 page"
+                          other="{n} pages"
+                        />
                       </div>
                     </div>
                     <Show
@@ -1479,7 +1551,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     <Terminal size={16} class="text-muted-foreground" />
                     <div class="flex-1">
                       <span class="text-sm font-medium text-muted-foreground">
-                        Output
+                        <T>Output</T>
                       </span>
                     </div>
                     <Show
@@ -1495,14 +1567,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 <CollapsibleContent class="px-3 pb-3 space-y-2">
                   <Show when={runErr}>
                     <div class="text-xs text-destructive">
-                      <span class="font-medium">Error: </span>
+                      <span class="font-medium">
+                        <T>Error:</T>{" "}
+                      </span>
                       {runErr}
                     </div>
                   </Show>
                   <Show when={hasReturn}>
                     <div class="space-y-1">
                       <div class="text-xs font-medium text-muted-foreground">
-                        Result
+                        <T>Result</T>
                       </div>
                       <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
                         {retText}
@@ -1512,7 +1586,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <Show when={consoleText}>
                     <div class="space-y-1">
                       <div class="text-xs font-medium text-muted-foreground">
-                        Console
+                        <T>Console</T>
                       </div>
                       <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
                         {consoleText}
@@ -1521,7 +1595,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   </Show>
                   <Show when={!hasReturn && !consoleText && !runErr}>
                     <div class="text-xs text-muted-foreground italic">
-                      No output.
+                      <T>No output.</T>
                     </div>
                   </Show>
                 </CollapsibleContent>
@@ -1533,11 +1607,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         // Fallback for old formats, plain text, or MCP tool results
         const isXML = isStringFallback && output.trim().startsWith("<")
         const isMCPTool = originToolName && !(originToolName in TOOL_META)
-        const toolName = isMCPTool
-          ? formatToolName(originToolName)
-          : isXML
-            ? "Memory Search"
-            : "Research"
+        const toolName = isMCPTool ? formatToolName(originToolName) : ""
         const ResultIcon = isMCPTool ? Plug : FileText
         // Use getter function to maintain reactivity when accessing signal
         const getResultOpen = () => collapsedStates()[toolResultKey] ?? false
@@ -1556,8 +1626,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   />
                   <div class="flex-1">
                     <span class="text-sm font-medium text-green-700 dark:text-green-300">
-                      {toolName}
-                      {isMCPTool ? "" : " Results"}
+                      {isMCPTool
+                        ? toolName
+                        : isXML
+                          ? t(msg("Memory Search Results"))
+                          : t(msg("Research Results"))}
                     </span>
                   </div>
                   <Show
@@ -1690,9 +1763,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   />
                   <div class="flex-1">
                     <span class="text-sm font-medium text-blue-700 dark:text-blue-300">
-                      {isReasoningStreaming()
-                        ? "Thinking..."
-                        : "Thought process"}
+                      {isReasoningStreaming() ? (
+                        <T>Thinking...</T>
+                      ) : (
+                        <T>Thought process</T>
+                      )}
                     </span>
                   </div>
                   <Show
@@ -1749,16 +1824,25 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 handleImageClick(part.content)
               }
             }}
-            aria-label={`Open ${isMarkdownDocument ? "Markdown file" : isCsvDocument ? "CSV file" : "PDF"}: ${part.originalFilename || fallbackFilename}`}
+            aria-label={t(msg("Open {{kind}}: {{name}}"), {
+              kind: isMarkdownDocument
+                ? t(msg("Markdown file"))
+                : isCsvDocument
+                  ? t(msg("CSV file"))
+                  : t(msg("PDF")),
+              name: part.originalFilename || fallbackFilename,
+            })}
           >
             <FileText size={20} class="text-muted-foreground shrink-0" />
             <div class="flex-1 min-w-0">
               <p class="text-sm font-medium">
-                {isMarkdownDocument
-                  ? "Markdown File"
-                  : isCsvDocument
-                    ? "CSV File"
-                    : "PDF Document"}
+                {isMarkdownDocument ? (
+                  <T>Markdown File</T>
+                ) : isCsvDocument ? (
+                  <T>CSV File</T>
+                ) : (
+                  <T>PDF Document</T>
+                )}
               </p>
               <p class="text-xs text-muted-foreground truncate">
                 {part.originalFilename ||
@@ -1794,7 +1878,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     >
       <img
         src={image.content}
-        alt={image.alt || `${props.keyPrefix} image`}
+        alt={
+          image.alt || t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
+        }
         loading="lazy"
         class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
         draggable={false}
@@ -1854,35 +1940,41 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         actionCount > 0 &&
         toolNames.length > 0 &&
         toolNames.every((name) => name === "artifacts")
-          ? "artifact work"
+          ? t(msg("artifact work"))
           : actionCount
-            ? `${actionCount} ${actionCount === 1 ? "action" : "actions"}`
+            ? actionCount === 1
+              ? t(msg("1 action"))
+              : t(msg("{{count}} actions"), { count: actionCount })
             : ""
-      const title = isActive ? "Working" : "Worked"
+      const title = isActive ? t(msg("Working")) : t(msg("Worked"))
       const label = activeTool?.part.toolCall
         ? getToolCallLabel(activeTool.part)
         : hasStreamingReasoning
-          ? "Thinking..."
+          ? t(msg("Thinking..."))
           : latestTool?.part.toolCall
             ? getToolCallLabel(latestTool.part)
             : reasoningCount
-              ? "Thought process"
+              ? t(msg("Thought process"))
               : seedMemoryCount
-                ? "Recalled memories"
-                : "Complete"
+                ? t(msg("Recalled memories"))
+                : t(msg("Complete"))
 
       const details = [
         seedMemoryCount
-          ? `${seedMemoryCount} ${seedMemoryCount === 1 ? "memory" : "memories"}`
+          ? seedMemoryCount === 1
+            ? t(msg("1 memory"))
+            : t(msg("{{count}} memories"), { count: seedMemoryCount })
           : "",
-        reasoningCount ? "reasoning" : "",
+        reasoningCount ? t(msg("reasoning")) : "",
         actionDetail,
       ].filter(Boolean)
 
       return {
         detail:
           details.join(" + ") ||
-          `${groupProps.items.length} ${groupProps.items.length === 1 ? "event" : "events"}`,
+          (groupProps.items.length === 1
+            ? t(msg("1 event"))
+            : t(msg("{{count}} events"), { count: groupProps.items.length })),
         isActive,
         label,
         title,

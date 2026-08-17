@@ -8,9 +8,16 @@ import {
   onMount,
   Show,
 } from "solid-js"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import { useThreads } from "@/hooks/useThreads"
+import {
+  groupConnectorSessions,
+  loadCollapsedConnectorFolders,
+  persistCollapsedConnectorFolders,
+  ungroupedConnectorSessions,
+} from "@/lib/connectorFolders"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 
@@ -33,11 +40,34 @@ export default function V2ThreadList(props: {
       (session) => session.id !== "main" && session.type !== "external"
     )
   )
-  const connectedSources = createMemo(() =>
+  const externalSessions = createMemo(() =>
     sessions().filter(
       (session) => session.id !== "main" && session.type === "external"
     )
   )
+  // Connector-backed threads (metadata.provider set — Telegram, Slack, …)
+  // fold into one section per service; sources with no connector origin keep
+  // the loose chip row below.
+  const connectorFolders = createMemo(() =>
+    groupConnectorSessions(externalSessions())
+  )
+  const connectedSources = createMemo(() =>
+    ungroupedConnectorSessions(externalSessions())
+  )
+  const [collapsedFolders, setCollapsedFolders] = createSignal<Set<string>>(
+    loadCollapsedConnectorFolders()
+  )
+  const isFolderOpen = (key: string): boolean => !collapsedFolders().has(key)
+  const toggleFolder = (key: string): void => {
+    const next = new Set(collapsedFolders())
+    if (next.has(key)) {
+      next.delete(key)
+    } else {
+      next.add(key)
+    }
+    setCollapsedFolders(next)
+    persistCollapsedConnectorFolders(next)
+  }
 
   const readSourceScroll = (): void => {
     if (!sourceFilters) return
@@ -121,32 +151,95 @@ export default function V2ThreadList(props: {
         </Show>
       </header>
 
-      <Show when={connectedSources().length > 0}>
+      <Show
+        when={connectorFolders().length > 0 || connectedSources().length > 0}
+      >
         <section class="v2-connected-sources" aria-label="Connections">
           <p>Connections</p>
-          <div
-            ref={(element) => {
-              sourceFilters = element
-            }}
-            class="v2-source-filters"
-            classList={{ "has-overflow": sourceScrollOverflow() }}
-            onWheel={handleSourceWheel}
-          >
-            <For each={connectedSources()}>
-              {(session) => (
+          <For each={connectorFolders()}>
+            {(folder) => (
+              <div class="v2-connector-folder">
                 <button
                   type="button"
-                  classList={{ "is-selected": activeThreadId() === session.id }}
-                  aria-pressed={activeThreadId() === session.id}
-                  title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
-                  onClick={() => openConnectedSource(session.id)}
+                  class="v2-connector-folder-header"
+                  onClick={() => toggleFolder(folder.key)}
+                  aria-expanded={isFolderOpen(folder.key)}
+                  aria-controls={`v2-connector-folder-${folder.key}`}
                 >
-                  <V2SourceIcon title={session.title} />
-                  <span>{session.title || "Connected source"}</span>
+                  <ConnectorLogo logoKey={folder.logoKey} size={16} />
+                  <span class="v2-connector-folder-label">{folder.label}</span>
+                  <span class="v2-connector-folder-count">
+                    {folder.sessions.length}
+                  </span>
+                  <span
+                    class="v2-connector-folder-chevron"
+                    classList={{ "is-open": isFolderOpen(folder.key) }}
+                    aria-hidden="true"
+                  >
+                    <V2Icon name="forward" />
+                  </span>
                 </button>
-              )}
-            </For>
-          </div>
+                <Show when={isFolderOpen(folder.key)}>
+                  <div
+                    id={`v2-connector-folder-${folder.key}`}
+                    class="v2-connector-folder-list"
+                  >
+                    <For each={folder.sessions}>
+                      {(session) => (
+                        <button
+                          type="button"
+                          class="v2-thread-row is-connector-thread"
+                          classList={{
+                            "is-selected":
+                              mainSurface() === "chat" &&
+                              activeThreadId() === session.id,
+                          }}
+                          onClick={() => openSession(session.id)}
+                        >
+                          <span class="v2-thread-mark">
+                            <ConnectorLogo logoKey={folder.logoKey} size={14} />
+                          </span>
+                          <span>
+                            <strong>{session.title || "Untitled chat"}</strong>
+                            <small>
+                              {formatThreadUpdatedAt(session.updatedAt)}
+                            </small>
+                          </span>
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </div>
+            )}
+          </For>
+          <Show when={connectedSources().length > 0}>
+            <div
+              ref={(element) => {
+                sourceFilters = element
+              }}
+              class="v2-source-filters"
+              classList={{ "has-overflow": sourceScrollOverflow() }}
+              onWheel={handleSourceWheel}
+            >
+              <For each={connectedSources()}>
+                {(session) => (
+                  <button
+                    type="button"
+                    classList={{
+                      "is-selected": activeThreadId() === session.id,
+                    }}
+                    aria-pressed={activeThreadId() === session.id}
+                    title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
+                    onClick={() => openConnectedSource(session.id)}
+                  >
+                    <V2SourceIcon title={session.title} />
+                    <span>{session.title || "Connected source"}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
         </section>
       </Show>
 

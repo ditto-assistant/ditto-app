@@ -18,6 +18,8 @@ export type AgentJobStatus = z.infer<typeof AgentJobStatusSchema>
 export const AgentJobSchema = z.object({
   id: z.string(),
   userId: z.string(),
+  // Agent/session workspace that requested the task and owns its outputs.
+  agentId: z.string().optional(),
   // Persisted canonical execution scope. Personal Main is the explicit empty
   // string sentinel; company/group jobs carry their exact non-empty KG.
   kgId: z.string(),
@@ -103,6 +105,8 @@ export type AgentJobScope = z.infer<typeof AgentJobScopeSchema>
 
 export interface CreateDocxEditProposalInput {
   prompt: string
+  agentId: string
+  jobId?: string
   title?: string
   artifactId: string
   path: string

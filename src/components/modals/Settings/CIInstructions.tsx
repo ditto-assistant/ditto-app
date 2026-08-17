@@ -4,12 +4,14 @@ import type { GitHubRepo } from "@/api/github"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
+import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
 import { cn } from "@/lib/utils"
 
 // CopyBlock — a one-line/multi-line command with a copy button (2s success state).
 const CopyBlock: Component<{ text: string; label?: string }> = (props) => {
+  const t = useT()
   const [copied, setCopied] = createSignal(false)
   const copy = async () => {
     if (!(await copyTextToClipboard(props.text))) return
@@ -30,7 +32,7 @@ const CopyBlock: Component<{ text: string; label?: string }> = (props) => {
           size="sm"
           class="shrink-0"
           onClick={copy}
-          aria-label="Copy command"
+          aria-label={t(msg("Copy command"))}
         >
           <Show when={copied()} fallback={<Copy class="h-3.5 w-3.5" />}>
             <Check class="h-3.5 w-3.5 text-primary" />
@@ -57,6 +59,7 @@ const PLATFORMS: { id: Platform; label: string }[] = [
 const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
   props
 ) => {
+  const t = useT()
   const [platform, setPlatform] = createSignal<Platform>("github")
   const [secretName, setSecretName] = createSignal("DITTO_API_KEY")
   const name = () => secretName().trim() || "DITTO_API_KEY"
@@ -115,7 +118,7 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
   return (
     <div class="space-y-3">
       <p class="text-xs text-muted-foreground">
-        Drop this key into your pipeline. Pick your platform:
+        <T>Drop this key into your pipeline. Pick your platform:</T>
       </p>
 
       <div class="flex flex-wrap gap-1.5">
@@ -147,12 +150,14 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
         }
       >
         <label class="block space-y-1">
-          <span class="text-[11px] text-muted-foreground">Secret name</span>
+          <span class="text-[11px] text-muted-foreground">
+            <T>Secret name</T>
+          </span>
           <Input
             value={secretName()}
             onInput={(e) => setSecretName(e.currentTarget.value)}
             class="h-7 font-mono text-xs"
-            aria-label="Secret name"
+            aria-label={t(msg("Secret name"))}
           />
         </label>
       </Show>
@@ -163,8 +168,8 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
             when={ghConnected()}
             fallback={
               <p class="text-[11px] text-muted-foreground">
-                Connect GitHub in Settings → Apps to pick a repo, or type{" "}
-                <code class="font-mono">owner/repo</code> below.
+                <T>Connect GitHub in Settings → Apps to pick a repo, or type</T>{" "}
+                <code class="font-mono">owner/repo</code> <T>below.</T>
               </p>
             }
           >
@@ -173,9 +178,9 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
               <Input
                 value={repoQuery()}
                 onInput={(e) => setRepoQuery(e.currentTarget.value)}
-                placeholder="Search your repos…"
+                placeholder={t(msg("Search your repos…"))}
                 class="h-7 pl-7 text-xs"
-                aria-label="Search repositories"
+                aria-label={t(msg("Search repositories"))}
               />
             </div>
             <div class="flex flex-wrap gap-1.5">
@@ -204,7 +209,7 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
               onInput={(e) => setRepo(e.currentTarget.value)}
               placeholder="owner/repo"
               class="h-7 font-mono text-xs"
-              aria-label="Repository"
+              aria-label={t(msg("Repository"))}
             />
           </Show>
           <CopyBlock text={ghCmd()} />
@@ -213,9 +218,9 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
 
       <Show when={platform() === "aws"}>
         <div class="space-y-2">
-          <CopyBlock label="Create the secret" text={awsCmd()} />
+          <CopyBlock label={t(msg("Create the secret"))} text={awsCmd()} />
           <CopyBlock
-            label="Or update an existing secret"
+            label={t(msg("Or update an existing secret"))}
             text={`aws secretsmanager put-secret-value --secret-id ${shq(name())} --secret-string ${shq(key())}`}
           />
         </div>
@@ -223,9 +228,9 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
 
       <Show when={platform() === "gcloud"}>
         <div class="space-y-2">
-          <CopyBlock label="Create the secret" text={gcloudCmd()} />
+          <CopyBlock label={t(msg("Create the secret"))} text={gcloudCmd()} />
           <CopyBlock
-            label="Or add a new version"
+            label={t(msg("Or add a new version"))}
             text={`printf '%s' ${shq(key())} | gcloud secrets versions add ${shq(name())} --data-file=-`}
           />
         </div>
@@ -234,23 +239,29 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
       <Show when={platform() === "mcp"}>
         <div class="space-y-2">
           <p class="text-[11px] text-muted-foreground">
-            Point any MCP client at Ditto with bearer auth. This key is scoped
-            to this workspace only.
+            <T>
+              Point any MCP client at Ditto with bearer auth. This key is scoped
+              to this workspace only.
+            </T>
           </p>
-          <CopyBlock label="Server URL" text={mcpURL} />
+          <CopyBlock label={t(msg("Server URL"))} text={mcpURL} />
           <CopyBlock
-            label="Authorization header"
+            label={t(msg("Authorization header"))}
             text={`Authorization: Bearer ${key()}`}
           />
-          <CopyBlock label="Client config (mcp.json)" text={mcpConfig()} />
+          <CopyBlock
+            label={t(msg("Client config (mcp.json)"))}
+            text={mcpConfig()}
+          />
         </div>
       </Show>
 
       <Show when={platform() === "cli"}>
         <div class="space-y-2">
           <p class="text-[11px] text-muted-foreground">
-            Install with <code class="font-mono">npm i -g @heyditto/cli</code>,
-            then:
+            <T>Install with</T>{" "}
+            <code class="font-mono">npm i -g @heyditto/cli</code>
+            <T>, then:</T>
           </p>
           <CopyBlock text={cliCmd()} />
         </div>

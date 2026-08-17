@@ -1,5 +1,6 @@
 import { Component, createEffect, For, Show } from "solid-js"
 import { createStore } from "solid-js/store"
+import { msg, T, useT } from "@/i18n"
 
 /**
  * CronBuilder is a non-technical schedule editor: pick a frequency
@@ -19,7 +20,15 @@ export interface BuilderState {
   dom: number // day of month, 1-31
 }
 
-export const DOW_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+export const DOW_LABELS = [
+  msg("Sun"),
+  msg("Mon"),
+  msg("Tue"),
+  msg("Wed"),
+  msg("Thu"),
+  msg("Fri"),
+  msg("Sat"),
+]
 const pad = (n: number) => String(n).padStart(2, "0")
 const isNum = (s: string) => /^\d+$/.test(s)
 const clamp = (n: number, lo: number, hi: number) =>
@@ -89,6 +98,7 @@ export const CronBuilder: Component<{
   value: string
   onChange: (cron: string) => void
 }> = (props) => {
+  const t = useT()
   const [b, setB] = createStore<BuilderState>(parseCron(props.value))
   // Track the last expression we emitted so an external change (e.g. a template
   // or the Advanced field) re-seeds the builder, but our own emits don't loop.
@@ -139,25 +149,25 @@ export const CronBuilder: Component<{
         onChange={(e) => patch({ freq: e.currentTarget.value as Freq })}
       >
         <option class={optionClass} value="hourly">
-          Hourly
+          {t(msg("Hourly"))}
         </option>
         <option class={optionClass} value="daily">
-          Daily
+          {t(msg("Daily"))}
         </option>
         <option class={optionClass} value="weekly">
-          Weekly
+          {t(msg("Weekly"))}
         </option>
         <option class={optionClass} value="monthly">
-          Monthly
+          {t(msg("Monthly"))}
         </option>
         <option class={optionClass} value="custom">
-          Custom…
+          {t(msg("Custom…"))}
         </option>
       </select>
 
       <Show when={b.freq === "hourly"}>
         <label class="flex items-center gap-2 text-sm text-muted-foreground">
-          at minute
+          <T>at minute</T>
           <input
             type="number"
             min="0"
@@ -173,7 +183,7 @@ export const CronBuilder: Component<{
 
       <Show when={b.freq === "daily" || b.freq === "monthly"}>
         <label class="flex items-center gap-2 text-sm text-muted-foreground">
-          at
+          <T>at</T>
           <input
             type="time"
             class={inputClass}
@@ -185,7 +195,7 @@ export const CronBuilder: Component<{
 
       <Show when={b.freq === "monthly"}>
         <label class="flex items-center gap-2 text-sm text-muted-foreground">
-          on day
+          <T>on day</T>
           <input
             type="number"
             min="1"
@@ -196,7 +206,7 @@ export const CronBuilder: Component<{
               patch({ dom: clamp(+e.currentTarget.value, 1, 31) })
             }
           />
-          of the month
+          <T>of the month</T>
         </label>
       </Show>
 
@@ -214,13 +224,13 @@ export const CronBuilder: Component<{
                 }`}
                 onClick={() => toggleDay(i())}
               >
-                {label}
+                {t(label)}
               </button>
             )}
           </For>
         </div>
         <label class="flex items-center gap-2 text-sm text-muted-foreground">
-          at
+          <T>at</T>
           <input
             type="time"
             class={inputClass}
@@ -236,11 +246,13 @@ export const CronBuilder: Component<{
           class={`${inputClass} w-full font-mono`}
           value={props.value}
           onInput={(e) => onCustomInput(e.currentTarget.value)}
-          placeholder="0 9 * * *  or  @daily"
+          placeholder={t(msg("0 9 * * *  or  @daily"))}
         />
         <p class="text-xs text-muted-foreground">
-          A 5-field cron expression, or a shortcut like @daily / @hourly /
-          @weekly.
+          <T>
+            A 5-field cron expression, or a shortcut like @daily / @hourly /
+            @weekly.
+          </T>
         </p>
       </Show>
     </div>
