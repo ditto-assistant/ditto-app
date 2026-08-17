@@ -202,9 +202,16 @@ describe("V2Shell desktop sidebar", () => {
     expect(sidebar).toHaveAttribute("data-sidebar-state", "unified")
     expect(within(sidebar).getByText("Menu")).toBeInTheDocument()
     expect(within(sidebar).getByText("Memory selector")).toBeInTheDocument()
+    // Desktop's left pane belongs to the active destination (Chats -> thread
+    // list), not to Settings. The inline settings directory is the narrow-view
+    // affordance only; surfacing it on a wide Chats view was the #2226
+    // regression.
     expect(
-      within(sidebar).getByRole("region", { name: "Settings sections" })
+      within(sidebar).getByRole("region", { name: "Sidebar context" })
     ).toBeInTheDocument()
+    expect(
+      within(sidebar).queryByRole("region", { name: "Settings sections" })
+    ).toBeNull()
     expect(
       within(sidebar).getByRole("button", { name: "Create" })
     ).toBeVisible()
@@ -488,6 +495,46 @@ describe("V2Shell desktop sidebar", () => {
       drawerQueries.getByRole("navigation", { name: "Primary navigation" })
     ).toBeInTheDocument()
     expect(drawerQueries.queryByRole("region", { name: "Chats" })).toBeNull()
+  })
+
+  // The settings directory in the left pane is a NARROW-view affordance: on a
+  // phone the drawer is the only route into settings. On desktop the pane
+  // follows the active destination, so a wide Chats view must show the thread
+  // list. #2226 unified the two sidebars and dragged the mobile behavior onto
+  // desktop, listing Account/Billing/Connections while Chats was active.
+  it("keeps the desktop left pane on the destination, not Settings", () => {
+    mocks.isDesktop = true
+
+    for (const surface of ["new-chat", "chat"] as const) {
+      mocks.mainSurface = surface
+      const { unmount } = render(() => (
+        <V2Shell chatFeed={<div>Chat canvas</div>} />
+      ))
+      const sidebar = screen.getByRole("complementary", {
+        name: "Ditto navigation",
+      })
+      expect(
+        within(sidebar).getByRole("region", { name: "Sidebar context" })
+      ).toBeInTheDocument()
+      expect(
+        within(sidebar).queryByRole("region", { name: "Settings sections" })
+      ).toBeNull()
+      unmount()
+    }
+  })
+
+  it("still shows the Settings directory in the desktop pane on Settings", () => {
+    mocks.isDesktop = true
+    mocks.mainSurface = "settings"
+
+    render(() => <V2Shell chatFeed={<div>Settings canvas</div>} />)
+
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    expect(
+      within(sidebar).getByRole("region", { name: "Settings sections" })
+    ).toBeInTheDocument()
   })
 
   it("renders one shared Ditto activity control on non-chat mobile surfaces", () => {
