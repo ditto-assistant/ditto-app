@@ -113,6 +113,18 @@ export default function V2SearchSurface() {
     }
   )
 
+  // The artifact filter below runs client-side over whatever pages are already
+  // in cache, so any unfetched page is invisible to it: a user with more than
+  // one page of files was told "no results" for anything older than page one.
+  // Walk the rest of the pages while a search is active. Reads here are in an
+  // effect, so they never suspend.
+  createEffect(() => {
+    if (normalizedQuery().length < 2) return
+    if (!artifactsQuery.hasNextPage) return
+    if (artifactsQuery.isFetching || artifactsQuery.isFetchingNextPage) return
+    void artifactsQuery.fetchNextPage()
+  })
+
   createEffect(() => {
     const value = query().trim()
     clearTimeout(memorySearchTimer)

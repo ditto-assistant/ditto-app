@@ -336,6 +336,14 @@ function V2MobileSidebar(props: { onClose: () => void }) {
 type V2MobileUtilitySection = "menu" | "settings"
 
 function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
+  // #2226 promoted this drawer to be the desktop sidebar too, which dragged the
+  // mobile-only "settings directory in the menu" behavior onto wide screens:
+  // the left pane listed Account/Billing/Connections while the active
+  // destination was Chats. On desktop the pane belongs to the destination —
+  // V2SidebarContext resolves that (chats -> thread list, friends -> directory,
+  // settings surface -> settings nav). The inline settings directory stays
+  // narrow-only, where the drawer is the sole route into settings.
+  const isDesktop = useMediaQuery("(min-width: 960px)")
   const [section, setSection] = createSignal<V2MobileUtilitySection>("menu")
   const [selectedSettingsTab, setSelectedSettingsTab] =
     createSignal<SettingsSurfaceTab>("general")
@@ -399,10 +407,17 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
           <V2CreateControl />
 
           <div class="v2-mobile-utility-directory">
-            <V2SettingsSidebarContext
-              onSelectTab={openSettingsTab}
-              showActiveState={false}
-            />
+            <Show
+              when={isDesktop()}
+              fallback={
+                <V2SettingsSidebarContext
+                  onSelectTab={openSettingsTab}
+                  showActiveState={false}
+                />
+              }
+            >
+              <V2SidebarContext desktop onNavigate={props.onClose} />
+            </Show>
           </div>
           <V2UnifiedSidebarNavigation onNavigate={props.onClose} />
         </Match>

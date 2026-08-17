@@ -13,6 +13,7 @@ import {
   type Friendship,
   friendshipCounterpart,
   type FriendUser,
+  type SendFriendRequestInput,
 } from "@/api/friends"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
@@ -511,6 +512,22 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
     debounceTimer = setTimeout(() => setTerm(value.trim()), SEARCH_DEBOUNCE_MS)
   }
 
+  // The field invites an exact-email search, and the search schema maps a
+  // missing username to "". Keying Connect solely off `username` therefore let
+  // users find an email-only profile and then be unable to add it. The friend
+  // API takes `{ email }` too, so fall back to the term that surfaced the row.
+  const searchedEmail = (): string => {
+    const value = term()
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? value : ""
+  }
+  const requestTargetFor = (
+    profile: FriendUser
+  ): SendFriendRequestInput | null => {
+    if (profile.username) return { username: profile.username }
+    const email = searchedEmail()
+    return email ? { email } : null
+  }
+
   return (
     <div
       id={props.id}
@@ -570,11 +587,10 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
                   type="button"
                   class="v2-request-action is-accept"
                   classList={{ "is-pending": sendRequest.isPending }}
-                  disabled={sendRequest.isPending || !profile.username}
+                  disabled={sendRequest.isPending || !requestTargetFor(profile)}
                   onClick={() => {
-                    if (profile.username) {
-                      sendRequest.mutate({ username: profile.username })
-                    }
+                    const target = requestTargetFor(profile)
+                    if (target) sendRequest.mutate(target)
                   }}
                 >
                   Connect
