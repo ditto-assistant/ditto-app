@@ -18,18 +18,15 @@ export default function V2ThreadList(props: {
   onNavigate?: () => void
   /**
    * Mobile renders this directory as the Chats surface itself, with no sidebar
-   * in sight, so it carries its own Create button. The sidebars already have
-   * one in their command area and must not show a second.
+   * in sight, so it carries its own Create button. The desktop sidebar exposes
+   * New chat instead, while other creation remains with the owning surface.
    */
   showCreate?: boolean
 }) {
   const { activeThreadId, isError, isPending, sessions } = useThreads()
   const surfaces = useSurfaceCoordinator()
-  const [sourceScrollActive, setSourceScrollActive] = createSignal(false)
   const [sourceScrollOverflow, setSourceScrollOverflow] = createSignal(false)
-  const [sourceScrollProgress, setSourceScrollProgress] = createSignal(0.5)
   let sourceFilters: HTMLDivElement | undefined
-  let sourceScrollIdleTimer: number | undefined
   let sourceResizeObserver: ResizeObserver | undefined
   const visibleSessions = createMemo(() =>
     sessions().filter(
@@ -42,7 +39,7 @@ export default function V2ThreadList(props: {
     )
   )
 
-  const readSourceScroll = (active: boolean): void => {
+  const readSourceScroll = (): void => {
     if (!sourceFilters) return
     const maxScroll = Math.max(
       0,
@@ -50,28 +47,6 @@ export default function V2ThreadList(props: {
     )
     const hasOverflow = maxScroll > 1
     setSourceScrollOverflow(hasOverflow)
-
-    if (!hasOverflow) {
-      setSourceScrollActive(false)
-      setSourceScrollProgress(0.5)
-      return
-    }
-
-    if (active) {
-      setSourceScrollActive(true)
-      setSourceScrollProgress(
-        Math.min(1, Math.max(0, sourceFilters.scrollLeft / maxScroll))
-      )
-    }
-  }
-
-  const handleSourceScroll = (): void => {
-    readSourceScroll(true)
-    window.clearTimeout(sourceScrollIdleTimer)
-    sourceScrollIdleTimer = window.setTimeout(() => {
-      setSourceScrollActive(false)
-      setSourceScrollProgress(0.5)
-    }, 480)
   }
 
   const handleSourceWheel = (event: WheelEvent): void => {
@@ -100,29 +75,25 @@ export default function V2ThreadList(props: {
 
     event.preventDefault()
     sourceFilters.scrollLeft = nextScrollLeft
-    handleSourceScroll()
   }
 
   createEffect(() => {
     if (connectedSources().length === 0) {
-      setSourceScrollActive(false)
       setSourceScrollOverflow(false)
-      setSourceScrollProgress(0.5)
       return
     }
-    queueMicrotask(() => readSourceScroll(false))
+    queueMicrotask(readSourceScroll)
   })
 
   onMount(() => {
-    readSourceScroll(false)
+    readSourceScroll()
     if (typeof ResizeObserver !== "undefined") {
-      sourceResizeObserver = new ResizeObserver(() => readSourceScroll(false))
+      sourceResizeObserver = new ResizeObserver(readSourceScroll)
       if (sourceFilters) sourceResizeObserver.observe(sourceFilters)
     }
   })
 
   onCleanup(() => {
-    window.clearTimeout(sourceScrollIdleTimer)
     sourceResizeObserver?.disconnect()
   })
 
@@ -158,7 +129,7 @@ export default function V2ThreadList(props: {
               sourceFilters = element
             }}
             class="v2-source-filters"
-            onScroll={handleSourceScroll}
+            classList={{ "has-overflow": sourceScrollOverflow() }}
             onWheel={handleSourceWheel}
           >
             <For each={connectedSources()}>
@@ -176,16 +147,6 @@ export default function V2ThreadList(props: {
               )}
             </For>
           </div>
-          <Show when={sourceScrollOverflow()}>
-            <span
-              class="v2-source-scroll-indicator"
-              classList={{ "is-active": sourceScrollActive() }}
-              style={`--v2-source-scroll-progress: ${sourceScrollProgress()}`}
-              aria-hidden="true"
-            >
-              <span />
-            </span>
-          </Show>
         </section>
       </Show>
 
@@ -234,7 +195,7 @@ export default function V2ThreadList(props: {
             </span>
             <span>
               <strong>{session.title || "Untitled chat"}</strong>
-              <small>Ditto conversation</small>
+              <small>{formatThreadUpdatedAt(session.updatedAt)}</small>
             </span>
           </button>
         )}
@@ -290,4 +251,19 @@ function formatSourceSync(value: string): string {
     hour: "numeric",
     minute: "2-digit",
   })
+}
+
+function formatThreadUpdatedAt(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return "Conversation"
+  const elapsed = Date.now() - date.getTime()
+  if (elapsed < 60_000) return "Updated just now"
+  if (elapsed < 3_600_000) {
+    return `Updated ${Math.max(1, Math.floor(elapsed / 60_000))} min ago`
+  }
+  if (elapsed < 86_400_000) return "Updated today"
+  return `Updated ${date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  })}`
 }

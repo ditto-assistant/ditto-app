@@ -6,11 +6,13 @@ const mocks = vi.hoisted(() => ({
   selectedFriendshipId: null as number | null,
   isDesktop: false,
   friendsView: "contacts" as "contacts" | "explore",
+  friendsSearchQuery: "",
   openFriend: vi.fn(),
   openFriends: vi.fn(),
   openSearch: vi.fn(),
   clearFriendSelection: vi.fn(),
   openSettings: vi.fn(),
+  setFriendsSearchQuery: vi.fn(),
   friendRequests: [] as unknown[],
   acceptMutate: vi.fn(),
   removeMutate: vi.fn(),
@@ -58,12 +60,14 @@ vi.mock("@/components/v2/V2ProfileMenu", () => ({
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     friendsView: () => mocks.friendsView,
+    friendsSearchQuery: () => mocks.friendsSearchQuery,
     selectedFriendshipId: () => mocks.selectedFriendshipId,
     openFriend: mocks.openFriend,
     openFriends: mocks.openFriends,
     openSearch: mocks.openSearch,
     clearFriendSelection: mocks.clearFriendSelection,
     openSettings: mocks.openSettings,
+    setFriendsSearchQuery: mocks.setFriendsSearchQuery,
   }),
 }))
 
@@ -100,11 +104,12 @@ describe("V2FriendsSurface", () => {
     mocks.selectedFriendshipId = null
     mocks.isDesktop = false
     mocks.friendsView = "contacts"
+    mocks.friendsSearchQuery = ""
     mocks.friendRequests = []
     vi.clearAllMocks()
   })
 
-  it("keeps the Friends directory and routes discovery through Search", async () => {
+  it("keeps discovery inside the Friends surface", async () => {
     render(() => <V2FriendsSurface />)
 
     expect(screen.getByRole("heading", { name: "My Card" })).toBeInTheDocument()
@@ -112,24 +117,21 @@ describe("V2FriendsSurface", () => {
       screen.getByRole("button", { name: /Alan Gothard/ })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("navigation", { name: "Friends views" })
+      screen.getByRole("tablist", { name: "Friends views" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Friends" })).toHaveAttribute(
-      "aria-current",
-      "page"
+    expect(screen.getByRole("tab", { name: "Friends" })).toHaveAttribute(
+      "aria-selected",
+      "true"
     )
-    expect(screen.getByRole("button", { name: "For You" })).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "For You" })).toBeInTheDocument()
     expect(
       screen
         .getByRole("button", { name: "Sort descending" })
         .querySelector('[data-v2-icon="sliders"]')
     ).toBeInTheDocument()
 
-    await fireEvent.click(screen.getByRole("button", { name: "For You" }))
-    expect(mocks.openSearch).toHaveBeenCalledWith({
-      filter: "people",
-      focus: true,
-    })
+    await fireEvent.click(screen.getByRole("tab", { name: "For You" }))
+    expect(mocks.openFriends).toHaveBeenCalledWith("explore")
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Open Alan Gothard profile" })
@@ -145,10 +147,7 @@ describe("V2FriendsSurface", () => {
 
     expect(screen.getByText("People you know")).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "Find friends" }))
-    expect(mocks.openSearch).toHaveBeenCalledWith({
-      filter: "people",
-      focus: true,
-    })
+    expect(mocks.openFriends).toHaveBeenCalledWith("explore")
   })
 
   it("opens a real friend detail surface instead of dead action buttons", () => {
@@ -249,9 +248,6 @@ describe("V2FriendsSurface", () => {
     })
 
     await fireEvent.click(screen.getByRole("button", { name: "Add friend" }))
-    expect(mocks.openSearch).toHaveBeenCalledWith({
-      filter: "people",
-      focus: true,
-    })
+    expect(mocks.openFriends).toHaveBeenCalledWith("explore")
   })
 })

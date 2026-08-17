@@ -49,36 +49,32 @@ export function v2DestinationForSurface(
   }
 }
 
-/**
- * Only surfaces with a genuine master-detail relationship earn the full
- * desktop sidebar. Browser-style surfaces already own their directory and
- * controls in the main pane, so they use the compact global rail instead.
- */
-export function shouldShowV2MasterSidebar(surface: MainSurface): boolean {
-  switch (surface) {
-    case "new-chat":
-    case "chat":
-    case "friends":
-    case "settings":
-      return true
-    case "files":
-    case "memories":
-    case "search":
-    case "agent-tasks":
-      return false
-  }
-}
-
 export function shouldShowV2Dock(_surface: MainSurface): boolean {
   return true
 }
 
 /**
- * The command composer is part of the persistent V2 shell. Ditto remains
- * available without making the user leave the current primary surface.
+ * List and discovery surfaces keep their full height for browsing. The
+ * composer belongs to conversations, conversational settings, and the Files
+ * editor where it can act on the open document.
  */
-export function shouldShowV2Composer(_surface: MainSurface): boolean {
-  return true
+export function shouldShowV2Composer(
+  surface: MainSurface,
+  filesView: "list" | "create" | "editor" = "list"
+): boolean {
+  switch (surface) {
+    case "new-chat":
+    case "chat":
+    case "settings":
+      return true
+    case "files":
+      return filesView === "editor"
+    case "friends":
+    case "search":
+    case "memories":
+    case "agent-tasks":
+      return false
+  }
 }
 
 // The V2 shell is the only shell. The `?shell=` selector, its `ditto.appShell`
