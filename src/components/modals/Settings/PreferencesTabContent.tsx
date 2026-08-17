@@ -14,7 +14,7 @@ import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
-import { msg, T, useAppLocale, useT } from "@/i18n"
+import { localeEndonym, msg, T, useAppLocale, useT } from "@/i18n"
 import {
   ChatFont,
   CUSTOM_PALETTE_KEYS,
@@ -509,16 +509,6 @@ const enterKeyChoices: Choice<EnterKeyBehavior>[] = [
 function LanguagePicker() {
   const { t, locale, setLocale, availableLocales } = useAppLocale()
 
-  const endonym = (code: string): string => {
-    try {
-      const name = new Intl.DisplayNames([code], { type: "language" }).of(code)
-      if (!name) return code
-      return name.charAt(0).toLocaleUpperCase(code) + name.slice(1)
-    } catch {
-      return code
-    }
-  }
-
   return (
     <select
       class="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -527,7 +517,7 @@ function LanguagePicker() {
       aria-label={t(msg("App language"))}
     >
       <For each={availableLocales()}>
-        {(code) => <option value={code}>{endonym(code)}</option>}
+        {(code) => <option value={code}>{localeEndonym(code)}</option>}
       </For>
     </select>
   )
