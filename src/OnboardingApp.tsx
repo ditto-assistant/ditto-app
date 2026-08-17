@@ -10,6 +10,9 @@ const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const SlackLinkScreen = lazy(() => import("@/screens/SlackLinkScreen"))
+const ConnectorOAuthCallback = lazy(
+  () => import("@/screens/ConnectorOAuthCallback")
+)
 const DiscordLinkScreen = lazy(() => import("@/screens/DiscordLinkScreen"))
 
 /**
@@ -91,6 +94,21 @@ const OnboardingApp = () => (
         <Suspense fallback={<FullScreenSpinner />}>
           <AuthenticatedRoute>
             <SlackLinkScreen />
+          </AuthenticatedRoute>
+        </Suspense>
+      )}
+    />
+    {/* Chat-connector OAuth callback (Slack sync et al): the provider redirects
+     * here from OUTSIDE the app, so like the link routes above it must resolve
+     * in this shell or /connect/* falls through to HardReloadFallback and
+     * loops. AuthenticatedRoute so a session-expired callback round-trips
+     * through /login and still completes the exchange. */}
+    <Route
+      path="/connect/oauth/:provider"
+      component={() => (
+        <Suspense fallback={<FullScreenSpinner />}>
+          <AuthenticatedRoute>
+            <ConnectorOAuthCallback />
           </AuthenticatedRoute>
         </Suspense>
       )}

@@ -23,6 +23,7 @@ import {
   createMemo,
   createSignal,
   For,
+  type ParentComponent,
   Show,
 } from "solid-js"
 import {
@@ -586,10 +587,8 @@ const AppsTabContent: Component = () => {
       <CodeModeSection />
       {/* GitHub */}
       <GitHubSection />
-      {/* Slack */}
-      <SlackSection />
-      {/* Discord */}
-      <DiscordSection />
+      {/* Slack and Discord render under Settings → Connections, alongside the
+          sync-only connectors, so every chat app lives in one place. */}
     </div>
   )
 }
@@ -1839,7 +1838,7 @@ const SlackMCPGuide: Component = () => {
   )
 }
 
-const DiscordSection: Component = () => {
+export const DiscordSection: Component = () => {
   const t = useT()
   const discordEnabled = useFeature(FLAG_DISCORD)
   const status = useDiscordStatus()
@@ -1989,7 +1988,7 @@ const DiscordSection: Component = () => {
   )
 }
 
-const SlackSection: Component = () => {
+export const SlackSection: ParentComponent = (props) => {
   const t = useT()
   const slackEnabled = useFeature(FLAG_SLACK)
   const status = useSlackStatus()
@@ -2117,6 +2116,11 @@ const SlackSection: Component = () => {
               </div>
             </Show>
           </Show>
+
+          {/* History sync (chat connector) for this same Slack app — the
+              other half of the integration, nested here so Slack reads as one
+              thing rather than a bot card plus an unrelated connector card. */}
+          {props.children}
 
           <SlackMCPGuide />
         </CardContent>

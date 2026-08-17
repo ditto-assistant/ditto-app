@@ -34,6 +34,7 @@ import {
 } from "@/api/connectors"
 import { FLAG_CHAT_CONNECTORS } from "@/api/features"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { DiscordSection, SlackSection } from "./AppsTabContent"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -41,6 +42,10 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useFeatures } from "@/hooks/useFeatures"
 import { track } from "@/lib/analytics"
+import {
+  connectorOAuthRedirectUri,
+  savePendingConnectorOAuth,
+} from "@/lib/connectorOAuth"
 import { cn } from "@/lib/utils"
 import { formatRelative } from "./passport/formatters"
 
@@ -86,6 +91,19 @@ function ConnectionsTabPanel() {
     }
     return map
   })
+
+  // Providers whose Ditto bot lives inside the chat app itself. Their panel
+  // owns the card (install, workspace settings, disconnect) and nests the sync
+  // connector inside, so the catalog grid must not list them a second time.
+  const BOT_PROVIDERS = new Set(["slack", "discord"])
+  const allConnectors = createMemo<Connector[]>(() =>
+    connectorsResource.loading ? [] : (connectorsResource() ?? [])
+  )
+  const connectorById = (id: string): Connector | undefined =>
+    allConnectors().find((c) => c.id === id)
+  const syncOnlyConnectors = createMemo(() =>
+    allConnectors().filter((c) => !BOT_PROVIDERS.has(c.id))
+  )
 
   const setRowSyncing = (id: string, on: boolean) => {
     setSyncing((prev) => {
@@ -191,6 +209,28 @@ function ConnectionsTabPanel() {
         </div>
       </header>
 
+      {/* Chat apps that host a Ditto bot. Slack and Discord are two-sided —
+          Ditto lives IN the app (mentions, DMs, slash commands) and can also
+          sync history back — so their bot panel owns the card and the matching
+          connector is nested inside it as "History sync". A service must not
+          appear twice in this tab, so these providers are excluded from the
+          catalog grid below. */}
+      <SlackSection>
+        <SlackSyncBlock
+          connector={connectorById("slack")}
+          connection={connectionByProvider().get("slack")}
+          formOpen={openForm() === "slack"}
+          onToggleForm={() =>
+            setOpenForm((cur) => (cur === "slack" ? null : "slack"))
+          }
+          onConnect={handleConnect}
+          onSync={handleSync}
+          onDisconnect={handleDisconnect}
+          syncing={syncing().has(connectionByProvider().get("slack")?.id ?? "")}
+        />
+      </SlackSection>
+      <DiscordSection />
+
       <Card>
         <CardHeader>
           <CardTitle class="text-base">Available connections</CardTitle>
@@ -206,7 +246,7 @@ function ConnectionsTabPanel() {
             }
           >
             <Show
-              when={(connectorsResource() ?? []).length > 0}
+              when={syncOnlyConnectors().length > 0}
               fallback={
                 <p class="text-sm text-muted-foreground">
                   No connectors are available yet. Check back soon.
@@ -214,7 +254,7 @@ function ConnectionsTabPanel() {
               }
             >
               <div class="grid gap-3 sm:grid-cols-2">
-                <For each={connectorsResource()}>
+                <For each={syncOnlyConnectors()}>
                   {(connector) => (
                     <ConnectorCard
                       connector={connector}
@@ -311,6 +351,111 @@ const StatusBadge: Component<{ status: Connection["status"] }> = (props) => {
     >
       {props.status}
     </span>
+  )
+}
+
+/**
+ * History sync for a chat app that also hosts a Ditto bot.
+ *
+ * Same actions as a ConnectorCard (connect / sync / disconnect) with the card
+ * chrome stripped, because it renders INSIDE the bot panel — a nested card
+ * would read as a second, competing integration. Renders nothing at all when
+ * the backend hasn't enabled the connector (no operator credentials), so the
+ * bot panel degrades to exactly what it was before this feature existed.
+ */
+const SlackSyncBlock: Component<{
+  connector?: Connector
+  connection?: Connection
+  formOpen: boolean
+  syncing: boolean
+  onToggleForm: () => void
+  onConnect: (
+    provider: string,
+    creds: ConnectorCredentials
+  ) => Promise<ConnectStep>
+  onSync: (conn: Connection) => void
+  onDisconnect: (conn: Connection) => void
+}> = (props) => {
+  return (
+    <Show when={props.connector?.enabled ? props.connector : null}>
+      {(connector) => (
+        <div class="space-y-2 rounded-lg border bg-muted/30 p-3">
+          <div class="flex items-start justify-between gap-3">
+            <div class="space-y-0.5">
+              <p class="text-sm font-medium">History sync</p>
+              <p class="text-xs text-muted-foreground">
+                Bring your Slack conversations into Ditto's memory. Read-only —
+                separate from the bot above, and you choose when to sync.
+              </p>
+            </div>
+            <Show
+              when={props.connection}
+              fallback={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="shrink-0"
+                  onClick={props.onToggleForm}
+                >
+                  <Plus class="h-3.5 w-3.5" aria-hidden="true" />
+                  {props.formOpen ? "Cancel" : "Set up"}
+                </Button>
+              }
+            >
+              {(conn) => (
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <StatusBadge status={conn().status} />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => props.onSync(conn())}
+                    disabled={props.syncing}
+                  >
+                    <Show
+                      when={props.syncing}
+                      fallback={
+                        <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+                      }
+                    >
+                      <Loader2
+                        class="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                    </Show>
+                    Sync
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => props.onDisconnect(conn())}
+                    aria-label="Disconnect Slack history sync"
+                  >
+                    <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
+            </Show>
+          </div>
+          <Show when={props.connection}>
+            {(conn) => (
+              <p class="text-xs text-muted-foreground">
+                {conn().messageCount} messages
+                <Show when={conn().lastSyncedAt}>
+                  {(ts) => <> · last synced {formatRelative(ts())}</>}
+                </Show>
+              </p>
+            )}
+          </Show>
+          <Show when={props.formOpen && !props.connection}>
+            <ConnectForm
+              connector={connector()}
+              onCancel={props.onToggleForm}
+              onConnect={props.onConnect}
+            />
+          </Show>
+        </div>
+      )}
+    </Show>
   )
 }
 
@@ -498,6 +643,9 @@ const ConnectForm: Component<{
         return handle().trim() !== "" && appPassword().trim() !== ""
       case "phone":
         return phone().trim() !== ""
+      case "oauth":
+        // No fields — the provider's authorize page collects everything.
+        return true
       default:
         return false
     }
@@ -511,6 +659,10 @@ const ConnectForm: Component<{
         return { handle: handle().trim(), appPassword: appPassword().trim() }
       case "phone":
         return { phone: phone().trim() }
+      case "oauth":
+        // The backend builds the authorize URL around this exact redirect URI;
+        // the same URI must be registered in the provider's app config.
+        return { redirectUri: connectorOAuthRedirectUri(props.connector.id) }
       default:
         return null
     }
@@ -521,15 +673,30 @@ const ConnectForm: Component<{
     const creds = buildCreds()
     if (!creds || !canSubmit()) return
     setSubmitting(true)
+    let redirecting = false
     try {
       const step = await props.onConnect(props.connector.id, creds)
       if (step.kind === "challenge") {
+        // An "oauth" challenge is a redirect, not an input: stash the encrypted
+        // state for the callback screen, then leave for the authorize page.
+        // Same-tab on purpose — popups are unreliable on mobile, and the
+        // callback lands the user back on this tab's Connections view.
+        if (step.challenge.kind === "oauth") {
+          savePendingConnectorOAuth(props.connector.id, {
+            state: step.challenge.state,
+          })
+          redirecting = true
+          window.location.href = step.challenge.prompt
+          return
+        }
         setChallenge(step.challenge)
         setAnswer("")
       }
       // "done" — parent closes the form; "error" — toast shown, stay for retry.
     } finally {
-      setSubmitting(false)
+      // Keep the button disabled while the browser navigates to the authorize
+      // page — re-enabling mid-redirect invites a double connect.
+      if (!redirecting) setSubmitting(false)
     }
   }
 
@@ -595,6 +762,13 @@ const ConnectForm: Component<{
           <p class="text-xs text-muted-foreground">
             Telegram will send a login code to this number. Ditto reads your
             chats server-side, so there's nothing to install.
+          </p>
+        </Match>
+
+        <Match when={!challenge() && props.connector.authKind === "oauth"}>
+          <p class="text-xs text-muted-foreground">
+            You'll be sent to {props.connector.name} to authorize read-only
+            access, then brought straight back here.
           </p>
         </Match>
       </Switch>
