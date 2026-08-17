@@ -3,6 +3,7 @@ import { Check, ChevronRight, Network } from "lucide-solid"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { showIngestingSubjects } from "@/hooks/useHomeScreen"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 /**
@@ -13,6 +14,7 @@ import { cn } from "@/lib/utils"
  * catches up it settles to "Synced".
  */
 const AtlasPipeline: Component<{ v2?: boolean }> = (props) => {
+  const t = useT()
   const atlas = useAtlasStatus()
 
   // Nothing meaningful to show for a brand-new user with no subjects and no
@@ -44,7 +46,7 @@ const AtlasPipeline: Component<{ v2?: boolean }> = (props) => {
                 "flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-600 dark:text-emerald-400",
                 props.v2 && "v2-atlas-state is-synced"
               )}
-              title="Atlas is up to date with your latest memories"
+              title={t(msg("Atlas is up to date with your latest memories"))}
             >
               <Show
                 when={props.v2}
@@ -58,14 +60,30 @@ const AtlasPipeline: Component<{ v2?: boolean }> = (props) => {
                 <V2Icon name="graph" />
                 <V2Icon name="check" />
               </Show>
-              <span>Atlas synced</span>
+              <span>
+                <T>Atlas synced</T>
+              </span>
             </span>
           }
         >
           <button
             type="button"
             onClick={showIngestingSubjects}
-            title={`${atlas.pendingCount()} subject${atlas.pendingCount() === 1 ? "" : "s"} waiting to connect into your atlas — finishes on your next message. Click to view.`}
+            title={
+              atlas.pendingCount() === 1
+                ? t(
+                    msg(
+                      "{{n}} subject waiting to connect into your atlas — finishes on your next message. Click to view."
+                    ),
+                    { n: atlas.pendingCount() }
+                  )
+                : t(
+                    msg(
+                      "{{n}} subjects waiting to connect into your atlas — finishes on your next message. Click to view."
+                    ),
+                    { n: atlas.pendingCount() }
+                  )
+            }
             class={cn(
               "flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 font-medium text-amber-600 transition-colors hover:bg-amber-500/20 focus:outline-none focus:ring-2 focus:ring-amber-500/40 dark:text-amber-400",
               props.v2 && "v2-atlas-state is-pending"
@@ -78,7 +96,11 @@ const AtlasPipeline: Component<{ v2?: boolean }> = (props) => {
               class="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500"
               aria-hidden="true"
             />
-            <span>{atlas.pendingCount()} waiting to connect</span>
+            <span>
+              <T>
+                <Var>{atlas.pendingCount()}</Var> waiting to connect
+              </T>
+            </span>
             <Show when={props.v2} fallback={<ChevronRight class="h-3 w-3" />}>
               <V2Icon name="forward" />
             </Show>

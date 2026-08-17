@@ -33,6 +33,7 @@ import {
   X,
 } from "lucide-solid"
 import { getKGGraph, type GraphNode, type KGGraph } from "@/api/kg"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -239,6 +240,7 @@ interface MemoryMapViewProps {
 }
 
 const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
+  const t = useT()
   // Keyed on the RESOLVED kg_id (not the short ?graph= alias) so the atlas reads
   // the active graph's OWNER namespace — a transferred/company graph's pairs live
   // under the original owner's kg_id, so the alias would resolve to the caller's
@@ -1609,7 +1611,9 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                       )}
                     >
                       <Orbit class="h-3 w-3" />
-                      <span class="v2-memory-layout-label">Clustered</span>
+                      <span class="v2-memory-layout-label">
+                        <T>Clustered</T>
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -1625,7 +1629,9 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                       )}
                     >
                       <Workflow class="h-3 w-3" />
-                      <span class="v2-memory-layout-label">Organic</span>
+                      <span class="v2-memory-layout-label">
+                        <T>Organic</T>
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -1634,12 +1640,16 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                           current === "radial" ? "force" : "radial"
                         )
                       }
-                      aria-label={`Switch to ${
-                        layoutMode() === "radial" ? "organic" : "clustered"
-                      } layout`}
-                      title={`Switch to ${
-                        layoutMode() === "radial" ? "organic" : "clustered"
-                      } layout`}
+                      aria-label={
+                        layoutMode() === "radial"
+                          ? t(msg("Switch to organic layout"))
+                          : t(msg("Switch to clustered layout"))
+                      }
+                      title={
+                        layoutMode() === "radial"
+                          ? t(msg("Switch to organic layout"))
+                          : t(msg("Switch to clustered layout"))
+                      }
                       class="v2-memory-layout-cycle min-h-11 items-center justify-center gap-1.5 rounded px-2 text-foreground transition-colors hover:bg-muted"
                     >
                       <Show
@@ -1649,7 +1659,9 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                         <Orbit class="h-3.5 w-3.5" />
                       </Show>
                       <span>
-                        {layoutMode() === "radial" ? "Clustered" : "Organic"}
+                        {layoutMode() === "radial"
+                          ? t(msg("Clustered"))
+                          : t(msg("Organic"))}
                       </span>
                     </button>
                   </div>
@@ -1834,7 +1846,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                       <button
                         type="button"
                         onClick={() => setSelected(null)}
-                        aria-label="Close details"
+                        aria-label={t(msg("Close details"))}
                         class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                       >
                         <X class="h-4 w-4" />
@@ -1861,8 +1873,12 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                             <T>Connected</T>
                           </h4>
                           <p class="mb-2 text-[11px] leading-snug text-muted-foreground">
-                            Higher similarity and shared-memory counts mean a
-                            stronger connection.
+                            <T>
+                              Relevance is each link's strength — semantic
+                              similarity (how close two subjects' meanings are),
+                              or shared memories (how often they're tagged
+                              together). Higher means more related.
+                            </T>
                           </p>
                           <ul class="flex flex-col gap-0.5">
                             <For each={selectedNeighbors()}>

@@ -204,7 +204,9 @@ const BucketConnectionRow: Component<{
             cardControlsDisabled() ||
             (reconnectRequired() && !props.bucket.enabled)
           }
-          aria-label={`Enable ${props.bucket.bucket}`}
+          aria-label={t(msg("Enable {{bucket}}"), {
+            bucket: props.bucket.bucket,
+          })}
         />
       </div>
 
@@ -214,7 +216,9 @@ const BucketConnectionRow: Component<{
             checked={props.defaultSelected}
             onChange={props.onDefaultToggle}
             disabled={cardControlsDisabled() || reconnectRequired()}
-            aria-label={`Default for new files for ${props.bucket.bucket}`}
+            aria-label={t(msg("Default for new files for {{bucket}}"), {
+              bucket: props.bucket.bucket,
+            })}
           />
           <span>
             <T>Default for new files</T>
@@ -246,8 +250,8 @@ const BucketConnectionRow: Component<{
           disabled={cardControlsDisabled()}
         >
           <Pencil class="h-4 w-4" />
-          <Show when={reconnectRequired()} fallback="Edit">
-            Reconnect
+          <Show when={reconnectRequired()} fallback={<T>Edit</T>}>
+            <T>Reconnect</T>
           </Show>
         </Button>
         <Button
@@ -319,19 +323,31 @@ const StorageTabContent: Component = () => {
   const formOpen = createMemo(() => isAdding() || isEditing())
   const accessKeyDescription = createMemo(() => {
     if (editingRequiresReconnect()) {
-      return "Required because the stored token was encrypted in a different environment."
+      return t(
+        msg(
+          "Required because the stored token was encrypted in a different environment."
+        )
+      )
     }
     return isEditing()
-      ? "Leave both key fields blank to keep the stored token."
+      ? t(msg("Leave both key fields blank to keep the stored token."))
       : ""
   })
   const secretKeyDescription = createMemo(() => {
     if (editingRequiresReconnect()) {
-      return "Enter a new key pair. It will be encrypted for the current environment."
+      return t(
+        msg(
+          "Enter a new key pair. It will be encrypted for the current environment."
+        )
+      )
     }
     return isEditing()
-      ? "Enter a new key pair only when rotating the token. Saving a new pair replaces the stored token."
-      : "The secret is encrypted by Ditto and never shown again."
+      ? t(
+          msg(
+            "Enter a new key pair only when rotating the token. Saving a new pair replaces the stored token."
+          )
+        )
+      : t(msg("The secret is encrypted by Ditto and never shown again."))
   })
   const bucketDefaultSelected = (bucket: HippiusStorageBucket) => {
     const editing = editingBucket()
@@ -486,19 +502,23 @@ const StorageTabContent: Component = () => {
     ) {
       if (!accessKeyID().trim()) {
         errors.accessKeyID = editingRequiresReconnect()
-          ? "Access key ID is required to reconnect"
-          : "Access key ID is required when rotating a token"
+          ? t(msg("Access key ID is required to reconnect"))
+          : t(msg("Access key ID is required when rotating a token"))
       }
       if (!secretAccessKey().trim()) {
         errors.secretAccessKey = editingRequiresReconnect()
-          ? "Secret access key is required to reconnect"
-          : "Secret access key is required when rotating a token"
+          ? t(msg("Secret access key is required to reconnect"))
+          : t(msg("Secret access key is required when rotating a token"))
       }
       applyFieldErrors(
         errors,
         editingRequiresReconnect()
-          ? "Enter both keys to reconnect this bucket"
-          : "Enter both access key ID and secret access key, or leave both blank"
+          ? t(msg("Enter both keys to reconnect this bucket"))
+          : t(
+              msg(
+                "Enter both access key ID and secret access key, or leave both blank"
+              )
+            )
       )
       return false
     }
@@ -910,12 +930,15 @@ const StorageTabContent: Component = () => {
                       id="hippius-storage-form-title"
                       class="text-base font-semibold"
                     >
-                      <Show when={isEditing()} fallback="Add Hippius S3 bucket">
+                      <Show
+                        when={isEditing()}
+                        fallback={<T>Add Hippius S3 bucket</T>}
+                      >
                         <Show
                           when={editingRequiresReconnect()}
-                          fallback="Edit Hippius S3 bucket"
+                          fallback={<T>Edit Hippius S3 bucket</T>}
                         >
-                          Reconnect Hippius S3 bucket
+                          <T>Reconnect Hippius S3 bucket</T>
                         </Show>
                       </Show>
                     </h3>

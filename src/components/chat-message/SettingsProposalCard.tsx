@@ -223,8 +223,8 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
         </Show>
         <Show when={status() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 size={14} />
-            Applying...
+            <Loader2 size={14} class="animate-spin" />
+            <T>Applying...</T>
           </span>
         </Show>
         <Show when={status() === "applied"}>

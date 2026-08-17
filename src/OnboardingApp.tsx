@@ -106,7 +106,7 @@ const OnboardingApp = () => (
     <Route
       path="/connect/oauth/:provider"
       component={() => (
-        <Suspense fallback={<FullScreenSpinner />}>
+        <Suspense fallback={<PageLoader />}>
           <AuthenticatedRoute>
             <ConnectorOAuthCallback />
           </AuthenticatedRoute>

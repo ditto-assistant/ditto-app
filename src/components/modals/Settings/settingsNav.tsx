@@ -293,12 +293,15 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "connections",
-    label: "Connections",
+    label: msg("Connections"),
     icon: <Plug size={16} />,
-    section: "Integrations & Developer",
+    // main groups this under its "Integrations & Developer" section; v2's
+    // section taxonomy calls that group "Connections".
+    section: "Connections",
     aliases: [
       "connect",
       "chat apps",
+      "bluesky",
       "telegram",
       "whatsapp",
       "slack",

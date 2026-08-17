@@ -7699,6 +7699,70 @@ button.v2-search-result {
   font-weight: 700;
 }
 
+/* Connector-thread folders: one collapsible group per connected service
+   (Telegram, Slack, …), mirroring the legacy sidebar's connector folders so a
+   many-conversation connector doesn't flood the Chats pane. */
+.v2-connector-folder {
+  display: grid;
+}
+
+.v2-connector-folder-header {
+  display: flex;
+  min-height: var(--v2-directory-row-min);
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 12px;
+  padding: 6px 9px;
+  background: transparent;
+  color: var(--v2-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.v2-connector-folder-header:hover {
+  background: var(--v2-raised);
+}
+
+.v2-connector-folder-label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--v2-font-body);
+  font-weight: 600;
+}
+
+.v2-connector-folder-count {
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-connector-folder-chevron {
+  display: grid;
+  place-items: center;
+  color: var(--v2-muted);
+  transition: transform 150ms ease;
+}
+
+.v2-connector-folder-chevron .v2-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.v2-connector-folder-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.v2-connector-folder-list {
+  display: grid;
+  margin-left: 13px;
+  border-left: 1px solid var(--v2-line);
+  padding-left: 4px;
+}
+
 .v2-source-filters {
   display: flex;
   gap: 6px;

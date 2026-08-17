@@ -370,8 +370,9 @@ export const AutomationApprovalCard: Component<{
                     onClick={onApply}
                     disabled={state() === "applying"}
                   >
-                    <Show when={state() === "applying"} fallback={<>Apply</>}>
-                      <Loader2 size={14} /> Applying…
+                    <Show when={state() === "applying"} fallback={<T>Apply</T>}>
+                      <Loader2 size={14} class="animate-spin" />{" "}
+                      <T>Applying…</T>
                     </Show>
                   </Button>
                   <Button
@@ -399,7 +400,7 @@ export const AutomationApprovalCard: Component<{
                 >
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
                     <Check size={14} />
-                    Workflow scheduled
+                    <T>Workflow scheduled</T>
                   </span>
                   <Button
                     size="sm"
@@ -415,7 +416,8 @@ export const AutomationApprovalCard: Component<{
                         </>
                       }
                     >
-                      <Loader2 size={14} /> Canceling…
+                      <Loader2 size={14} class="animate-spin" />{" "}
+                      <T>Canceling…</T>
                     </Show>
                   </Button>
                 </Match>

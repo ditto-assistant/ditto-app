@@ -169,21 +169,108 @@ const TOOL_META: Record<
     activeLabel: "Preparing the next screen...",
     doneLabel: "Prepared the next screen",
   },
-  set_theme: settingsToolMeta("Theme"),
-  set_main_model: settingsToolMeta("Model"),
-  set_read_aloud_voice: settingsToolMeta("Voice"),
-  set_reasoning_effort: settingsToolMeta("Reasoning"),
-  set_enter_key_behavior: settingsToolMeta("Enter key"),
-  set_chat_tool_preferences: settingsToolMeta("Capabilities"),
-  set_accent_color: settingsToolMeta("Accent color"),
-  set_interface_font: settingsToolMeta("Interface font"),
-  set_font_size: settingsToolMeta("Font size"),
-  set_text_spacing: settingsToolMeta("Text spacing"),
-  set_layout_density: settingsToolMeta("Density"),
-  set_corner_radius: settingsToolMeta("Corner radius"),
-  set_chat_font: settingsToolMeta("Chat font"),
-  set_custom_theme: settingsToolMeta("Custom theme"),
-  set_theme_color: settingsToolMeta("Theme color"),
+  // Workflow tools. Without these the generic renderer treats a built-in as an
+  // MCP tool and shows formatToolName() with a plug icon — which surfaced the
+  // retired vocabulary verbatim ("List Automations") and mislabelled the tool's
+  // origin. The schedule reader keeps its wire name for chat history; only the
+  // label the user reads is Workflows vocabulary.
+  create_workflow: {
+    icon: Waypoints,
+    activeLabel: msg("Designing a workflow..."),
+    doneLabel: msg("Workflow ready to review"),
+  },
+  list_workflows: {
+    icon: Waypoints,
+    activeLabel: msg("Checking your workflows..."),
+    doneLabel: msg("Checked your workflows"),
+  },
+  get_workflow: {
+    icon: Waypoints,
+    activeLabel: msg("Reading the workflow..."),
+    doneLabel: msg("Read the workflow"),
+  },
+  update_workflow: {
+    icon: Waypoints,
+    activeLabel: msg("Revising the workflow..."),
+    doneLabel: msg("Workflow changes ready to review"),
+  },
+  run_workflow: {
+    icon: Play,
+    activeLabel: msg("Preparing to run a workflow..."),
+    doneLabel: msg("Workflow ready to run"),
+  },
+  list_schedules: {
+    icon: Waypoints,
+    activeLabel: msg("Checking workflow schedules..."),
+    doneLabel: msg("Checked workflow schedules"),
+  },
+  // Retired tool name; kept so historical tool calls in a thread still render
+  // with Workflows vocabulary instead of falling through to "List Automations".
+  list_automations: {
+    icon: Waypoints,
+    activeLabel: msg("Checking workflow schedules..."),
+    doneLabel: msg("Checked workflow schedules"),
+  },
+  set_theme: settingsToolMeta(
+    msg("Preparing theme change..."),
+    msg("Theme change ready")
+  ),
+  set_main_model: settingsToolMeta(
+    msg("Preparing model change..."),
+    msg("Model change ready")
+  ),
+  set_read_aloud_voice: settingsToolMeta(
+    msg("Preparing voice change..."),
+    msg("Voice change ready")
+  ),
+  set_reasoning_effort: settingsToolMeta(
+    msg("Preparing reasoning change..."),
+    msg("Reasoning change ready")
+  ),
+  set_enter_key_behavior: settingsToolMeta(
+    msg("Preparing enter key change..."),
+    msg("Enter key change ready")
+  ),
+  set_chat_tool_preferences: settingsToolMeta(
+    msg("Preparing capabilities change..."),
+    msg("Capabilities change ready")
+  ),
+  set_accent_color: settingsToolMeta(
+    msg("Preparing accent color change..."),
+    msg("Accent color change ready")
+  ),
+  set_interface_font: settingsToolMeta(
+    msg("Preparing interface font change..."),
+    msg("Interface font change ready")
+  ),
+  set_font_size: settingsToolMeta(
+    msg("Preparing font size change..."),
+    msg("Font size change ready")
+  ),
+  set_text_spacing: settingsToolMeta(
+    msg("Preparing text spacing change..."),
+    msg("Text spacing change ready")
+  ),
+  set_layout_density: settingsToolMeta(
+    msg("Preparing density change..."),
+    msg("Density change ready")
+  ),
+  set_corner_radius: settingsToolMeta(
+    msg("Preparing corner radius change..."),
+    msg("Corner radius change ready")
+  ),
+  set_chat_font: settingsToolMeta(
+    msg("Preparing chat font change..."),
+    msg("Chat font change ready")
+  ),
+  set_custom_theme: settingsToolMeta(
+    msg("Preparing custom theme change..."),
+    msg("Custom theme change ready")
+  ),
+  set_theme_color: settingsToolMeta(
+    msg("Preparing theme color change..."),
+    msg("Theme color change ready")
+  ),
 }
 
 /** Shared metadata for the natural-language settings tools (set_*). */
@@ -773,7 +860,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               value={duration() ? (currentTime() / duration()) * 100 : 0}
               onInput={handleSeek}
               class="flex-1 h-2 cursor-pointer accent-foreground"
-              aria-label="Audio progress"
+              aria-label={t(msg("Audio progress"))}
             />
             <span class="text-xs text-muted-foreground w-10">
               {formatMediaTime(duration())}

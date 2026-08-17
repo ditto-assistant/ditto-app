@@ -684,12 +684,12 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
 }
 
 const intentMeta: Record<string, { label: string; icon: DittoAppIcon }> = {
-  semantic: { label: "By meaning", icon: Sparkles },
-  topic_match: { label: "By topic", icon: Target },
-  temporal: { label: "By recency", icon: Clock },
-  conversation: { label: "Same thread", icon: MessageSquare },
-  frequency: { label: "By frequency", icon: Repeat },
-  cluster: { label: "By topic cluster", icon: GitBranch },
+  semantic: { label: msg("By meaning"), icon: Sparkles },
+  topic_match: { label: msg("By topic"), icon: Target },
+  temporal: { label: msg("By recency"), icon: Clock },
+  conversation: { label: msg("Same thread"), icon: MessageSquare },
+  frequency: { label: msg("By frequency"), icon: Repeat },
+  cluster: { label: msg("By topic cluster"), icon: GitBranch },
 }
 
 export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {

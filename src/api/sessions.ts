@@ -2,7 +2,6 @@ import { z } from "zod"
 
 const SessionMetadataSchema = z.object({
   thought_train_id: z.number().optional(),
-  allowed_tools: z.array(z.string()).optional(),
   // Connector-backed external threads (chatconnect) carry their origin so the
   // sidebar can render the service's brand mark instead of the generic external
   // glyph. Unknown keys are stripped by Zod, so these must be declared to survive.
