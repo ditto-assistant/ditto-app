@@ -1625,9 +1625,11 @@ async function main() {
           const activityToggle = message.getByRole("button", {
             name: /Worked/i,
           })
-          if ((await activityToggle.getAttribute("aria-expanded")) !== "true") {
+          if (
+            (await activityToggle.getAttribute("aria-expanded")) !== "false"
+          ) {
             throw new Error(
-              "automation proposal rendered inside a collapsed activity group"
+              "automation proposal did not remain actionable outside the collapsed activity group"
             )
           }
           const dismissButton = message.getByRole("button", {
@@ -1704,7 +1706,7 @@ async function main() {
           }
           return {
             cardVisible: true,
-            activityExpanded: true,
+            activityExpanded: false,
             pendingLayout,
             appliedLayout: layout,
           }

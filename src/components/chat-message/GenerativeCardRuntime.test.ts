@@ -142,7 +142,7 @@ describe("GenerativeCardRuntime", () => {
     expect(shouldQueueGenerativeCard(inline!)).toBe(false)
   })
 
-  // The deck is stricter than the in-chat receipt. Only gen_ui forwards
+  // The deck is stricter than the general presentation eligibility. Only gen_ui forwards
   // onResponseSubmitted, so only gen_ui can tell the deck it is finished; a
   // legacy approval card resolves itself internally and would hold a live
   // badge forever. And the payload has to satisfy its adapter, because
@@ -154,9 +154,9 @@ describe("GenerativeCardRuntime", () => {
       title: "Nightly digest",
     })
     expect(legacyApproval).not.toBeNull()
-    // Still gets its compact in-chat receipt...
+    // Still matches the broader presentation eligibility...
     expect(shouldQueueGenerativeCard(legacyApproval!)).toBe(true)
-    // ...but never a deck slot it could not resolve.
+    // ...but never a receipt or deck slot it could not resolve.
     expect(canOwnAttentionDeckSlot(legacyApproval!)).toBe(false)
 
     const malformed = matchGenerativeCard({
