@@ -38,6 +38,7 @@ import {
   SiClaude,
   SiCursor,
   SiGemini,
+  SiGrok,
   SiOpenai,
   SiOpencode,
 } from "@/lib/brand-icons"
@@ -158,7 +159,7 @@ function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
     // Apply other syntax highlighting
     processed = processed
       .replace(
-        /(claude|codex|opencode|printf|touch|grep|source|export|mcp|add|list|login|auth|remove|--transport|--url|http|--header|--bearer-token-env-var)/g,
+        /(claude|codex|grok|opencode|printf|touch|grep|source|export|mcp|add|list|login|auth|remove|doctor|--transport|--url|http|--header|--bearer-token-env-var)/g,
         '<span class="text-blue-400">$1</span>'
       ) // Commands and flags
       .replace(
@@ -311,6 +312,11 @@ interface SetupIntegration {
   codeLabel?: string
   code?: string
   lang?: "json" | "bash" | "toml"
+  /** External action, e.g. "Open Grok connectors". */
+  cta?: {
+    label: string
+    url: string
+  }
   /** Show a "Create an API key" CTA on the primary view (for non-OAuth flows). */
   needsApiKey?: boolean
   /**
@@ -341,6 +347,8 @@ interface SetupProvider {
   surfaces: SetupIntegration[]
 }
 
+const GROK_CONNECTORS_URL = "https://grok.com/connectors"
+
 const SetupInstructions: Component<{
   apiKey?: string
   newlyCreatedKey?: string | null
@@ -350,6 +358,7 @@ const SetupInstructions: Component<{
   isCreatingKey?: boolean
 }> = (props) => {
   const t = useT()
+  const auth = useAuth()
   const [activeProviderId, setActiveProviderId] = createSignal("claude")
   // Remember which surface was last viewed per provider so switching providers
   // and coming back keeps your place (e.g. you picked "Claude Code" under Claude).
@@ -427,6 +436,24 @@ opencode mcp list`
 # Type: Remote (SSE)
 # URL: ${getCurrentMCPURL()}
 # Add header: Authorization = Bearer ${apiKeyPlaceholder()}`
+
+  // OAuth-first: Grok CLI opens a browser flow on first use.
+  const grokCliCommand = () =>
+    `grok mcp add --transport http ditto ${getCurrentMCPURL()}`
+
+  // Advanced fallback: static bearer header (repeatable --header).
+  const grokCliTokenCommand = () =>
+    `grok mcp add --transport http ditto ${getCurrentMCPURL()} --header "Authorization: Bearer ${apiKeyPlaceholder()}"`
+
+  // X login is how Ditto users typically share an identity with grok.com.
+  // We cannot mint their Grok teamId; /mcps in Grok CLI opens this same page
+  // with the team already selected.
+  const hasXAccount = () =>
+    auth
+      .user()
+      ?.providerData?.some(
+        (provider) => provider.providerId === "twitter.com"
+      ) ?? false
 
   // Integrations grouped by provider. Multi-surface providers (Claude, Codex)
   // render a secondary segmented control; single-surface providers show the
@@ -662,6 +689,114 @@ opencode mcp list`
             lang: "toml",
             needsApiKey: true,
             suggestedKeyName: "codex-app",
+          },
+        },
+      ],
+    },
+    {
+      id: "grok",
+      label: "Grok",
+      icon: SiGrok,
+      surfaces: [
+        {
+          id: "grok-cloud",
+          surfaceLabel: t(msg("Cloud")),
+          label: "Grok Cloud",
+          description: hasXAccount()
+            ? t(
+                msg(
+                  "You're signed in with X. Open Grok connectors to add Ditto as a custom MCP connector, or manage the connectors already on your Grok account. OAuth handles sign-in, so no API key is required."
+                )
+              )
+            : t(
+                msg(
+                  "Add Ditto as a custom connector on grok.com so Grok web and the Grok app can use your memory. OAuth handles sign-in, so no API key is required. Grok CLI's /mcps command opens this same page."
+                )
+              ),
+          docsUrl: "https://docs.x.ai/grok/connectors",
+          fields: [{ label: t(msg("URL")), value: getCurrentMCPURL() }],
+          guidance: [
+            {
+              label: t(msg("Connector name")),
+              value: "Ditto",
+              copyable: false,
+            },
+            {
+              label: t(msg("Type")),
+              value: t(msg("Custom")),
+              copyable: false,
+            },
+            { label: t(msg("Auth")), value: "OAuth", copyable: false },
+          ],
+          steps: [
+            t(
+              msg(
+                "Open grok.com/connectors — the same page Grok CLI opens from /mcps."
+              )
+            ),
+            t(msg("Choose New Connector, then Custom.")),
+            t(
+              msg(
+                "Name it Ditto, paste the MCP URL, and complete the OAuth sign-in flow."
+              )
+            ),
+          ],
+          cta: {
+            label: hasXAccount()
+              ? t(msg("Manage Grok connectors"))
+              : t(msg("Open Grok connectors")),
+            url: GROK_CONNECTORS_URL,
+          },
+        },
+        {
+          id: "grok-cli",
+          surfaceLabel: t(msg("CLI")),
+          label: "Grok CLI",
+          description: t(
+            msg(
+              "Register Ditto in Grok CLI over streamable HTTP. Grok opens a browser OAuth flow on first use, then stores the token locally."
+            )
+          ),
+          docsUrl: "https://docs.x.ai/build/features/mcp-servers",
+          fields: [],
+          guidance: [
+            { label: t(msg("Server name")), value: "ditto", copyable: false },
+            {
+              label: t(msg("Transport")),
+              value: "http",
+              copyable: false,
+            },
+            {
+              label: t(msg("URL")),
+              value: getCurrentMCPURL(),
+              copyable: false,
+            },
+            { label: t(msg("Auth")), value: "OAuth", copyable: false },
+          ],
+          steps: [
+            t(msg("Run the command below in a terminal.")),
+            t(msg("Complete the browser OAuth flow on first use.")),
+            t(
+              msg(
+                "Confirm Ditto appears in grok mcp list, or open /mcps in the TUI."
+              )
+            ),
+          ],
+          codeLabel: t(msg("Copy Grok CLI command")),
+          code: grokCliCommand(),
+          lang: "bash",
+          advanced: {
+            title: t(msg("Advanced: bearer-token fallback")),
+            description: t(
+              msg(
+                "Use this only if OAuth is unavailable or you need a long-lived service token. Grok accepts a repeatable --header flag."
+              )
+            ),
+            codeLabel: t(msg("Copy Grok CLI token command")),
+            code: grokCliTokenCommand(),
+            lang: "bash",
+            needsApiKey: true,
+            suggestedKeyName: "grok-cli",
           },
         },
       ],
@@ -1028,6 +1163,23 @@ opencode mcp list`
                 </For>
               </div>
             </div>
+          </Show>
+
+          <Show when={activeIntegration().cta}>
+            {(cta) => (
+              <Button
+                as="a"
+                href={cta().url}
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="outline"
+                size="sm"
+                class="h-11 w-full justify-center px-3 text-xs sm:h-8 sm:w-auto"
+              >
+                {cta().label}
+                <ExternalLink class="h-3.5 w-3.5" />
+              </Button>
+            )}
           </Show>
 
           <Show when={activeIntegration().code}>
