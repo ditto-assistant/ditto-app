@@ -193,14 +193,16 @@ export function syncConnection(id: string): Promise<Result<SyncResult>> {
 }
 
 /**
- * Disconnects (deletes) a connection. The backend returns 200 with no body, so
- * a void Result on success is the contract.
+ * Disconnects (deletes) a connection. The backend acknowledges with a small
+ * JSON body ({"ok": true}); callers only care about success, so the schema
+ * accepts any body and the Result narrows to void. (z.void() here rejected
+ * the real response and made every disconnect toast a validation error.)
  */
 export function disconnectConnection(id: string): Promise<Result<void>> {
   return fetchDittoAPI(
     (uid) =>
       `/api/v5/users/${encodeURIComponent(uid)}/connections/${encodeURIComponent(id)}`,
-    z.void(),
+    z.unknown().transform((): void => undefined),
     { method: "DELETE" }
   )
 }
