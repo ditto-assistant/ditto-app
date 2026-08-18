@@ -1,6 +1,7 @@
-// Agent-execution harnesses (#1962). Ditto Code (OpenHands) is the platform
-// default; the BYO harnesses run the user's own connected account. Keep this in
-// sync with the backend agentjobs harness constants + keystorage providers.
+// Agent-execution harnesses (#1962). Pi is the platform default; OpenHands
+// (ditto-code) is temporarily disabled. BYO harnesses run the user's own
+// connected account. Keep this in sync with the backend agentjobs harness
+// constants + keystorage providers.
 
 export const HARNESS_DITTO_CODE = "ditto-code"
 export const HARNESS_PI = "pi"
@@ -44,19 +45,10 @@ export interface HarnessOption {
 
 export const HARNESSES: HarnessOption[] = [
   {
-    id: HARNESS_DITTO_CODE,
-    label: "Ditto Code",
-    description: "Included with Ditto — no account needed",
-    keyProvider: null,
-    keyDocsUrl: null,
-    billingLabel: null,
-  },
-  {
-    // Platform-billed like Ditto Code (same models + billing modes), but runs
-    // the pi coding agent (pi.dev) on the slim runner image — faster startup.
+    // Platform default. OpenHands (ditto-code) is temporarily disabled.
     id: HARNESS_PI,
     label: "Pi",
-    description: "Included with Ditto — faster startup",
+    description: "Included with Ditto — pi.dev coding agent",
     keyProvider: null,
     keyDocsUrl: null,
     billingLabel: null,
@@ -97,9 +89,12 @@ export const HARNESSES: HarnessOption[] = [
 
 const HARNESS_BY_ID = new Map(HARNESSES.map((h) => [h.id as string, h]))
 
-/** Normalize a raw/empty harness id to a known option (defaults to Ditto Code). */
+/** Normalize a raw/empty harness id to a known option (defaults to Pi). */
 export function harnessOption(id: string | undefined | null): HarnessOption {
-  return (id && HARNESS_BY_ID.get(id)) || HARNESSES[0]
+  if (!id || id === HARNESS_DITTO_CODE) {
+    return HARNESS_BY_ID.get(HARNESS_PI) ?? HARNESSES[0]
+  }
+  return HARNESS_BY_ID.get(id) ?? HARNESS_BY_ID.get(HARNESS_PI) ?? HARNESSES[0]
 }
 
 export function harnessLabel(id: string | undefined | null): string {

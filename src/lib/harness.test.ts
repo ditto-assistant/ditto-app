@@ -7,6 +7,7 @@ import {
   HARNESS_CODEX,
   HARNESS_CURSOR,
   HARNESS_DITTO_CODE,
+  HARNESS_PI,
   HARNESSES,
   harnessLabel,
   harnessNeedsKey,
@@ -14,20 +15,22 @@ import {
 } from "./harness"
 
 describe("harness catalog", () => {
-  it("defaults unknown/empty ids to Ditto Code", () => {
-    expect(harnessOption(undefined).id).toBe(HARNESS_DITTO_CODE)
-    expect(harnessOption(null).id).toBe(HARNESS_DITTO_CODE)
-    expect(harnessOption("").id).toBe(HARNESS_DITTO_CODE)
-    expect(harnessOption("nonsense").id).toBe(HARNESS_DITTO_CODE)
+  it("defaults unknown/empty/disabled-OpenHands ids to Pi", () => {
+    expect(harnessOption(undefined).id).toBe(HARNESS_PI)
+    expect(harnessOption(null).id).toBe(HARNESS_PI)
+    expect(harnessOption("").id).toBe(HARNESS_PI)
+    expect(harnessOption("nonsense").id).toBe(HARNESS_PI)
+    expect(harnessOption(HARNESS_DITTO_CODE).id).toBe(HARNESS_PI)
   })
 
   it("resolves known harnesses", () => {
+    expect(harnessLabel(HARNESS_PI)).toBe("Pi")
     expect(harnessLabel(HARNESS_CLAUDE_CODE)).toBe("Claude Code")
     expect(harnessLabel(HARNESS_CURSOR)).toBe("Cursor")
   })
 
-  it("only Ditto Code needs no connected account", () => {
-    expect(harnessNeedsKey(HARNESS_DITTO_CODE)).toBe(false)
+  it("only Pi needs no connected account", () => {
+    expect(harnessNeedsKey(HARNESS_PI)).toBe(false)
     expect(harnessNeedsKey(HARNESS_CLAUDE_CODE)).toBe(true)
     expect(harnessNeedsKey(HARNESS_CURSOR)).toBe(true)
   })
@@ -36,7 +39,7 @@ describe("harness catalog", () => {
     const byProvider = Object.fromEntries(
       HARNESSES.map((h) => [h.id, h.keyProvider])
     )
-    expect(byProvider[HARNESS_DITTO_CODE]).toBeNull()
+    expect(byProvider[HARNESS_PI]).toBeNull()
     expect(byProvider["claude-code"]).toBe("claude")
     expect(byProvider["codex"]).toBe("openai")
     expect(byProvider["cursor"]).toBe("cursor")
@@ -94,11 +97,14 @@ describe("billingLabelForHarness", () => {
     )
   })
 
-  it("humanizes the billingMode for Ditto Code / unknown / absent harness", () => {
+  it("humanizes the billingMode for Pi / unknown / absent harness", () => {
+    expect(billingLabelForHarness(HARNESS_PI, "ditto_tokens")).toBe(
+      "Ditto tokens"
+    )
     expect(billingLabelForHarness(HARNESS_DITTO_CODE, "ditto_tokens")).toBe(
       "Ditto tokens"
     )
-    expect(billingLabelForHarness(HARNESS_DITTO_CODE, "byok_openrouter")).toBe(
+    expect(billingLabelForHarness(HARNESS_PI, "byok_openrouter")).toBe(
       "Your OpenRouter key"
     )
     expect(billingLabelForHarness(undefined, "ditto_tokens")).toBe(

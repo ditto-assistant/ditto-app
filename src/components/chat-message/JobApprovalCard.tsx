@@ -28,6 +28,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import {
   billingLabelForHarness,
   HARNESS_DITTO_CODE,
+  HARNESS_PI,
   HARNESSES,
   type HarnessId,
   harnessOption,
@@ -467,9 +468,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
                       {(h) => (
                         <option value={h.id}>
                           {h.label}
-                          {h.id === HARNESS_DITTO_CODE
-                            ? ` ${t(msg("(free)"))}`
-                            : ""}
+                          {h.id === HARNESS_PI ? ` ${t(msg("(free)"))}` : ""}
                           {!harnessAvailable(h.id)
                             ? ` ${t(msg("— needs setup"))}`
                             : ""}
@@ -487,13 +486,15 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             <span class="font-mono text-foreground">{agentLabel()}</span>
           </span>
         </Show>
-        {/* The model field only applies to Ditto Code (or DOCX Studio) — BYO
-            harnesses use their own account's model, so showing the Ditto Code
-            default is misleading; hide it for a non-ditto-code harness. */}
+        {/* The model field applies to platform-billed harnesses (Pi, and
+            legacy Ditto Code) or DOCX Studio. BYO harnesses use their own
+            account's model. */}
         <Show
           when={
             props.proposal.model &&
-            (isDocx() || effectiveHarness() === HARNESS_DITTO_CODE)
+            (isDocx() ||
+              effectiveHarness() === HARNESS_PI ||
+              effectiveHarness() === HARNESS_DITTO_CODE)
           }
         >
           <span>

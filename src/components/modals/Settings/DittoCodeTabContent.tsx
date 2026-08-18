@@ -34,7 +34,7 @@ import {
   userEnabledProviderCatalogs,
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
-import { HARNESS_DITTO_CODE, HARNESSES } from "@/lib/harness"
+import { HARNESS_PI, HARNESSES } from "@/lib/harness"
 import { useFeature } from "@/hooks/useFeatures"
 import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
@@ -368,7 +368,7 @@ const DittoCodeTabContent: Component = () => {
                       h.keyProvider === null ||
                       enabledKeyProviders().has(h.keyProvider)
                     const active = () =>
-                      (dittoCode.harness || HARNESS_DITTO_CODE) === h.id
+                      (dittoCode.harness || HARNESS_PI) === h.id
                     return (
                       <div
                         class={cn(
@@ -386,7 +386,7 @@ const DittoCodeTabContent: Component = () => {
                           disabled={dittoCode.isPending || !connected()}
                           onClick={() =>
                             dittoCode.save({
-                              harness: h.id === HARNESS_DITTO_CODE ? "" : h.id,
+                              harness: h.id === HARNESS_PI ? "" : h.id,
                             })
                           }
                           class={cn(
@@ -397,7 +397,7 @@ const DittoCodeTabContent: Component = () => {
                           <div class="min-w-0">
                             <div class="flex items-center gap-2 text-sm font-medium text-foreground">
                               {h.label}
-                              <Show when={h.id === HARNESS_DITTO_CODE}>
+                              <Show when={h.id === HARNESS_PI}>
                                 <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                                   <T>Free</T>
                                 </span>
