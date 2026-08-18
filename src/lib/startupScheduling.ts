@@ -17,10 +17,19 @@ export function schedulePostInteractiveWork(
 ): () => void {
   const timeoutMs = options.timeoutMs ?? 3_000
   const fallbackDelayMs = options.fallbackDelayMs ?? 1_200
+  const idleWindow = window as unknown as {
+    requestIdleCallback?: (
+      callback: IdleRequestCallback,
+      options?: IdleRequestOptions
+    ) => number
+    cancelIdleCallback?: (handle: number) => void
+  }
 
-  if ("requestIdleCallback" in window) {
-    const requestID = window.requestIdleCallback(work, { timeout: timeoutMs })
-    return () => window.cancelIdleCallback(requestID)
+  if (idleWindow.requestIdleCallback) {
+    const requestID = idleWindow.requestIdleCallback(work, {
+      timeout: timeoutMs,
+    })
+    return () => idleWindow.cancelIdleCallback?.(requestID)
   }
 
   const timeoutID = window.setTimeout(work, fallbackDelayMs)

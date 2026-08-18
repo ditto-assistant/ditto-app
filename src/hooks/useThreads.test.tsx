@@ -14,7 +14,9 @@ const authMocks = vi.hoisted(() => ({
 const threadMocks = vi.hoisted(() => ({
   activeKgID: vi.fn<() => string | undefined>(() => ""),
   fetchWithDittoHeaders: vi.fn(),
-  fetchDittoAPIOrThrow: vi.fn(async () => ({ items: [], nextCursor: "" })),
+  fetchDittoAPIOrThrow: vi.fn<
+    () => Promise<{ items: Session[]; nextCursor: string }>
+  >(async () => ({ items: [], nextCursor: "" })),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
