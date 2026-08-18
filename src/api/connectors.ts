@@ -4,18 +4,11 @@ import { Result } from "@/types/common"
 
 // How a connector authenticates. Drives which credential form the Connections
 // tab renders for a given provider.
-//   app_password → handle + app password (e.g. Bluesky)
 //   token        → a bearer/user token (e.g. Discord)
 //   phone        → phone number (Telegram; scaffolded server-side)
 //   oauth        → server-driven redirect flow (Slack; no inline form)
 //   qr           → scan a QR to link a device (WhatsApp, Google Messages)
-export const ConnectorAuthKindSchema = z.enum([
-  "app_password",
-  "token",
-  "phone",
-  "oauth",
-  "qr",
-])
+export const ConnectorAuthKindSchema = z.enum(["token", "phone", "oauth", "qr"])
 export type ConnectorAuthKind = z.infer<typeof ConnectorAuthKindSchema>
 
 // ToS/ban exposure of linking an account, surfaced as a badge on scaffolds.
@@ -129,17 +122,10 @@ export type SyncResult = z.infer<typeof SyncResultSchema>
 
 // Credential shapes by authKind. The Connections tab builds the matching one
 // from its inline form before calling connectProvider.
-export interface BlueskyCredentials {
-  handle: string
-  appPassword: string
-}
 export interface TelegramCredentials {
   phone: string
 }
-export type ConnectorCredentials =
-  | BlueskyCredentials
-  | TelegramCredentials
-  | Record<string, string>
+export type ConnectorCredentials = TelegramCredentials | Record<string, string>
 
 /**
  * Lists the connector catalog — the chat apps Ditto can connect to. Rendered as

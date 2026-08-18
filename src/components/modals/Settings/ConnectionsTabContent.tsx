@@ -654,8 +654,6 @@ const ConnectForm: Component<{
   const [submitting, setSubmitting] = createSignal(false)
 
   // Initial inputs.
-  const [handle, setHandle] = createSignal("") // app_password (Bluesky)
-  const [appPassword, setAppPassword] = createSignal("")
   const [phone, setPhone] = createSignal("") // phone (Telegram)
 
   // Active interactive challenge (code / 2FA password) + its answer.
@@ -665,8 +663,6 @@ const ConnectForm: Component<{
   const canSubmit = (): boolean => {
     if (challenge()) return answer().trim() !== ""
     switch (props.connector.authKind) {
-      case "app_password":
-        return handle().trim() !== "" && appPassword().trim() !== ""
       case "phone":
         return phone().trim() !== ""
       case "oauth":
@@ -681,8 +677,6 @@ const ConnectForm: Component<{
     const ch = challenge()
     if (ch) return { [ch.field]: answer().trim(), _state: ch.state }
     switch (props.connector.authKind) {
-      case "app_password":
-        return { handle: handle().trim(), appPassword: appPassword().trim() }
       case "phone":
         return { phone: phone().trim() }
       case "oauth":
@@ -746,34 +740,6 @@ const ConnectForm: Component<{
           )}
         </Match>
 
-        <Match
-          when={!challenge() && props.connector.authKind === "app_password"}
-        >
-          <Field label="Handle">
-            <Input
-              value={handle()}
-              onInput={(e) => setHandle(e.currentTarget.value)}
-              placeholder="you.bsky.social"
-              autocapitalize="none"
-              autocomplete="username"
-              disabled={submitting()}
-            />
-          </Field>
-          <Field label="App password">
-            <Input
-              type="password"
-              value={appPassword()}
-              onInput={(e) => setAppPassword(e.currentTarget.value)}
-              placeholder="xxxx-xxxx-xxxx-xxxx"
-              autocomplete="off"
-              disabled={submitting()}
-            />
-          </Field>
-          <HelperLink href="https://bsky.app/settings/app-passwords">
-            Create an app password at bsky.app/settings/app-passwords
-          </HelperLink>
-        </Match>
-
         <Match when={!challenge() && props.connector.authKind === "phone"}>
           <Field label="Phone number">
             <Input
@@ -834,20 +800,6 @@ const Field: Component<{ label: string; children: JSX.Element }> = (props) => (
     {props.label}
     {props.children}
   </label>
-)
-
-const HelperLink: Component<{ href: string; children: JSX.Element }> = (
-  props
-) => (
-  <a
-    href={props.href}
-    target="_blank"
-    rel="noreferrer"
-    class="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
-  >
-    {props.children}
-    <ExternalLink class="h-3 w-3" aria-hidden="true" />
-  </a>
 )
 
 /**
