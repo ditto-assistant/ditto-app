@@ -1,6 +1,7 @@
 import { Eye, Hash } from "@/components/v2/V2AppIcons"
 import { Show } from "solid-js"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
+import { msg, T, useT } from "@/i18n"
 
 interface SubjectResultCardProps {
   result: {
@@ -20,6 +21,7 @@ interface SubjectResultCardProps {
 // (GET /api/v5/users/{uid}/kg/subjects/{id}) — NOT the memory/conversation
 // endpoint (which 404s for a subject id, the bug this fixes).
 export function SubjectResultCard(props: SubjectResultCardProps) {
+  const t = useT()
   const name = () => props.result.name || props.result.subjectText || ""
 
   const handleViewSubject = () => {
@@ -42,15 +44,18 @@ export function SubjectResultCard(props: SubjectResultCardProps) {
           onClick={handleViewSubject}
           disabled={!props.result.id}
           class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
-          aria-label={`View subject ${name()}`}
+          aria-label={t(msg("View subject {{name}}"), { name: name() })}
         >
           <Eye size={14} />
-          View
+          <T>View</T>
         </button>
         <div class="flex-1 min-w-0 flex flex-col gap-0.5">
           <span class="text-sm text-foreground flex items-center gap-1 truncate">
             <Hash size={12} class="text-muted-foreground flex-shrink-0" />
-            {name() || `Subject ${props.result.id?.slice(-8)}`}
+            {name() ||
+              t(msg("Subject {{id}}"), {
+                id: String(props.result.id?.slice(-8)),
+              })}
           </span>
           <Show when={props.result.description}>
             <span class="text-xs text-muted-foreground truncate">

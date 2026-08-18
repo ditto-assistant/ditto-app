@@ -1,12 +1,19 @@
 import { useQuery } from "@tanstack/solid-query"
-import { Bot, Home, LoaderCircle, Plus } from "@/components/v2/V2AppIcons"
-import { type Accessor, createMemo, For, Show } from "solid-js"
+import {
+  Bot,
+  ChevronRight,
+  Home,
+  LoaderCircle,
+  Plus,
+} from "@/components/v2/V2AppIcons"
+import { type Accessor, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   chatSocketRoutesAvailable,
   listChatMessagesREST,
 } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { AgentIconBadge, agentStreamSubtitle, ThreadItem } from "./ThreadItem"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
@@ -43,6 +50,46 @@ interface ThreadSidebarContentProps {
   searchFilter?: string
   compact?: boolean
   persistent?: boolean
+}
+
+/** One service's conversations, grouped under a collapsible sidebar folder. */
+interface ConnectorFolder {
+  key: string
+  label: string
+  logoKey: string
+  sessions: Session[]
+}
+
+const COLLAPSED_FOLDERS_KEY = "ditto:sidebar:collapsed-connector-folders"
+
+/**
+ * Collapsed folder keys, persisted across reloads.
+ *
+ * We store the COLLAPSED set rather than the expanded one so a service the user
+ * has never seen defaults to open — connecting Telegram should show its chats,
+ * not hide them behind a chevron the user has to discover.
+ */
+function loadCollapsedFolders(): Set<string> {
+  try {
+    const raw = localStorage.getItem(COLLAPSED_FOLDERS_KEY)
+    if (!raw) return new Set()
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((k): k is string => typeof k === "string"))
+      : new Set()
+  } catch {
+    // Private mode / disabled storage / corrupt value: folder state is a
+    // convenience, never a correctness requirement.
+    return new Set()
+  }
+}
+
+function persistCollapsedFolders(keys: Set<string>) {
+  try {
+    localStorage.setItem(COLLAPSED_FOLDERS_KEY, JSON.stringify([...keys]))
+  } catch {
+    // Ignore: the sidebar still works, it just won't remember on next load.
+  }
 }
 
 export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
@@ -93,6 +140,61 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const externalSessions = createMemo(() =>
     filteredSessions().filter((s) => s.type === "external")
   )
+
+  // Connector-backed threads (Telegram, Slack, …) are grouped into a folder per
+  // service: one connector can contribute many conversations, which would
+  // otherwise bury the rest of the sidebar in a flat list. External threads with
+  // no connector origin (claude.ai, cursor — one thread per source) stay loose,
+  // since foldering them would only add a chevron to a single row.
+  const externalGroups = createMemo<ConnectorFolder[]>(() => {
+    const groups = new Map<string, ConnectorFolder>()
+    for (const session of externalSessions()) {
+      const key = session.metadata?.provider
+      if (!key) continue
+      let group = groups.get(key)
+      if (!group) {
+        group = {
+          key,
+          label:
+            session.metadata?.connector ||
+            key.charAt(0).toUpperCase() + key.slice(1),
+          logoKey: session.metadata?.logoKey || key,
+          sessions: [],
+        }
+        groups.set(key, group)
+      }
+      group.sessions.push(session)
+    }
+    // Insertion order follows the already-sorted session list, so the folder
+    // holding the most recently active conversation lands on top.
+    return [...groups.values()]
+  })
+
+  const ungroupedExternal = createMemo(() =>
+    externalSessions().filter((s) => !s.metadata?.provider)
+  )
+
+  // Collapsed (not expanded) keys are persisted, so a newly connected service
+  // shows its conversations without the user hunting for a chevron.
+  const [collapsedFolders, setCollapsedFolders] = createSignal<Set<string>>(
+    loadCollapsedFolders()
+  )
+  const isFolderOpen = (key: string) =>
+    // While searching, force every folder open: a match hidden inside a
+    // collapsed folder reads as "search is broken".
+    !!props.searchFilter?.trim() || !collapsedFolders().has(key)
+
+  const toggleFolder = (key: string) => {
+    const next = new Set(collapsedFolders())
+    if (next.has(key)) {
+      next.delete(key)
+    } else {
+      next.add(key)
+    }
+    setCollapsedFolders(next)
+    persistCollapsedFolders(next)
+    track("threads", { action: "toggle_connector_folder", entry: "sidebar" })
+  }
 
   const focusMenuTrigger = () => {
     document
@@ -341,17 +443,37 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               </div>
             </Show>
           </div>
-          <ThreadList
-            sessions={externalSessions()}
-            variant="external"
-            compact={props.compact}
-            activeThreadId={activeThreadId()}
-            chatSurfaceIsSelected={chatSurfaceIsSelected()}
-            readOnly={!isGraphWritable()}
-            onSwitch={handleSwitch}
-            onTogglePinned={handleTogglePinned}
-            onArchive={handleArchive}
-          />
+          {/* One folder per connected service, then any external threads with no
+              connector origin (claude.ai, cursor) as loose rows beneath. */}
+          <For each={externalGroups()}>
+            {(group) => (
+              <ConnectorFolderSection
+                group={group}
+                open={isFolderOpen(group.key)}
+                compact={props.compact}
+                activeThreadId={activeThreadId()}
+                chatSurfaceIsSelected={chatSurfaceIsSelected()}
+                readOnly={!isGraphWritable()}
+                onToggle={() => toggleFolder(group.key)}
+                onSwitch={handleSwitch}
+                onTogglePinned={handleTogglePinned}
+                onArchive={handleArchive}
+              />
+            )}
+          </For>
+          <Show when={ungroupedExternal().length > 0}>
+            <ThreadList
+              sessions={ungroupedExternal()}
+              variant="external"
+              compact={props.compact}
+              activeThreadId={activeThreadId()}
+              chatSurfaceIsSelected={chatSurfaceIsSelected()}
+              readOnly={!isGraphWritable()}
+              onSwitch={handleSwitch}
+              onTogglePinned={handleTogglePinned}
+              onArchive={handleArchive}
+            />
+          </Show>
         </Show>
 
         <Show when={hasNextPage()}>
@@ -378,6 +500,97 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           </div>
         </Show>
       </div>
+    </div>
+  )
+}
+
+/**
+ * A collapsible folder holding one service's conversations.
+ *
+ * A single connector can contribute dozens of threads (a Telegram account with
+ * 38 chats), so they collapse under one header rather than flooding the sidebar.
+ * The header is a real <button> so it is keyboard- and screen-reader-navigable,
+ * and it carries aria-expanded/aria-controls describing the list it owns.
+ */
+function ConnectorFolderSection(props: {
+  group: ConnectorFolder
+  open: boolean
+  compact?: boolean
+  activeThreadId: string | null
+  chatSurfaceIsSelected: boolean
+  readOnly: boolean
+  onToggle: () => void
+  onSwitch: (sessionId: string | null) => void
+  onTogglePinned: (session: Session) => void
+  onArchive: (session: Session) => void
+}) {
+  const listId = () => `connector-folder-${props.group.key}`
+  const count = () => props.group.sessions.length
+  // A collapsed folder still surfaces the active conversation, so switching
+  // threads from elsewhere never leaves the sidebar pointing at nothing.
+  const holdsActiveThread = () =>
+    props.chatSurfaceIsSelected &&
+    props.group.sessions.some((s) => s.id === props.activeThreadId)
+
+  return (
+    <div class="mb-0.5">
+      <button
+        type="button"
+        onClick={props.onToggle}
+        aria-expanded={props.open}
+        aria-controls={listId()}
+        title={props.compact ? `${props.group.label} (${count()})` : undefined}
+        class={cn(
+          "flex w-full items-center gap-2 rounded-md text-left transition-colors",
+          "hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          props.compact ? "justify-center px-1 py-1.5" : "px-2 py-1.5",
+          holdsActiveThread() && !props.open && "bg-accent/30"
+        )}
+      >
+        <Show when={!props.compact}>
+          <ChevronRight
+            class={cn(
+              "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150",
+              props.open && "rotate-90"
+            )}
+          />
+        </Show>
+        <ConnectorLogo
+          logoKey={props.group.logoKey}
+          size={props.compact ? 18 : 14}
+          aria-label={`${props.group.label} logo`}
+        />
+        <Show when={!props.compact}>
+          <span class="flex-1 truncate text-xs font-medium text-foreground/90">
+            {props.group.label}
+          </span>
+          <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+            {count()}
+          </span>
+        </Show>
+      </button>
+      <Show when={props.open}>
+        <div
+          id={listId()}
+          class={cn(
+            // Indent + rule so nested conversations read as belonging to the
+            // folder above them rather than as more top-level threads.
+            !props.compact && "ml-[13px] border-l border-border/40 pl-1"
+          )}
+        >
+          <ThreadList
+            sessions={props.group.sessions}
+            variant="external"
+            compact={props.compact}
+            activeThreadId={props.activeThreadId}
+            chatSurfaceIsSelected={props.chatSurfaceIsSelected}
+            readOnly={props.readOnly}
+            onSwitch={props.onSwitch}
+            onTogglePinned={props.onTogglePinned}
+            onArchive={props.onArchive}
+          />
+        </div>
+      </Show>
     </div>
   )
 }

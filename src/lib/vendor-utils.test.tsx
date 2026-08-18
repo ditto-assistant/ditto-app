@@ -23,6 +23,8 @@ describe("VENDOR_COLORS", () => {
     "inception",
     "zhipu",
     "gm",
+    "chutes",
+    "engy",
     "google-ai",
   ]
 
@@ -103,6 +105,10 @@ describe("VENDOR_COLORS", () => {
   it("maps google-ai to #4285F4", () => {
     expect(VENDOR_COLORS["google-ai"]).toBe("#4285F4")
   })
+
+  it("maps engy to #F5511E", () => {
+    expect(VENDOR_COLORS.engy).toBe("#F5511E")
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -167,6 +173,8 @@ describe("getModelIcon", () => {
       "inception",
       "zhipu",
       "google-ai",
+      "chutes",
+      "engy",
     ]
 
     it.each(vendors)("returns an icon when vendor=%s is provided", (vendor) => {
@@ -235,6 +243,10 @@ describe("getModelIcon", () => {
 
     it("strips Google AI Studio prefix and resolves model-specific icon", () => {
       expect(getModelIcon("google-ai/gemini-2.5-flash")).not.toBeNull()
+    })
+
+    it("strips Engy prefix and resolves vendor icon", () => {
+      expect(getModelIcon("engy/glm-5.2")).not.toBeNull()
     })
 
     it("strips provider prefix and infers vendor", () => {

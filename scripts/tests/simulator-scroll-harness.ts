@@ -815,7 +815,7 @@ async function main() {
         },
       },
       {
-        id: "v2-primary-dock-follows-persistent-composer",
+        id: "v2-primary-dock-respects-surface-composer-contract",
         run: async () => {
           if (viewport.id === "desktop") {
             return {
@@ -826,27 +826,25 @@ async function main() {
             return { skipped: "V2-only command ordering" }
           }
 
-          await page.evaluate(() => {
-            ;(
-              window as Window & { __v2PersistentComposer?: Element | null }
-            ).__v2PersistentComposer = document.querySelector(
-              '[data-testid="chat-composer-textarea"]'
-            )
-          })
-
-          const destinations = ["Files", "Friends", "Search", "Chats"]
+          const destinations = [
+            { label: "Files", expectsComposer: false },
+            { label: "Friends", expectsComposer: false },
+            { label: "Search", expectsComposer: false },
+            { label: "Chats", expectsComposer: true },
+          ]
           const surfaceMetrics: Record<
             string,
-            { composerBottom: number; dockTop: number; gap: number }
+            { composerCount: number; dockTop: number; gap: number | null }
           > = {}
 
           for (const destination of destinations) {
             await page
-              .getByRole("button", { name: destination, exact: true })
+              .getByRole("button", { name: destination.label, exact: true })
               .last()
               .click()
-            const textarea = page.getByTestId("chat-composer-textarea")
-            await textarea.waitFor({ state: "visible", timeout: 45_000 })
+            await page
+              .locator(".v2-tab-bar")
+              .waitFor({ state: "visible", timeout: 45_000 })
             await page.waitForTimeout(250)
 
             const metrics = await page.evaluate(() => {
@@ -858,52 +856,56 @@ async function main() {
               const textarea = document.querySelector(
                 '[data-testid="chat-composer-textarea"]'
               )
-              if (!commandRegion || !form || !dock || !textarea) {
-                throw new Error("primary command stack is incomplete")
+              if (!commandRegion || !dock) {
+                throw new Error("primary dock owner is incomplete")
               }
-              const formBox = form.getBoundingClientRect()
               const dockBox = dock.getBoundingClientRect()
-              const original = (
-                window as Window & {
-                  __v2PersistentComposer?: Element | null
-                }
-              ).__v2PersistentComposer
+              const formBox = form?.getBoundingClientRect()
               return {
-                composerBottom: formBox.bottom,
                 dockTop: dockBox.top,
-                gap: dockBox.top - formBox.bottom,
-                sameComposer: textarea === original,
+                gap: formBox ? dockBox.top - formBox.bottom : null,
                 composerCount: document.querySelectorAll(
                   '[data-testid="chat-composer-textarea"]'
                 ).length,
+                formPresent: !!form,
+                textareaPresent: !!textarea,
                 sameOwner:
-                  commandRegion.contains(form) && commandRegion.contains(dock),
+                  commandRegion.contains(dock) &&
+                  (!form || commandRegion.contains(form)),
               }
             })
 
-            if (!metrics.sameComposer) {
+            const expectedCount = destination.expectsComposer ? 1 : 0
+            if (metrics.composerCount !== expectedCount) {
               throw new Error(
-                `composer remounted while navigating to ${destination}`
+                `${destination.label} rendered ${metrics.composerCount} composers; expected ${expectedCount}`
               )
             }
-            if (metrics.composerCount !== 1) {
+            if (
+              metrics.formPresent !== destination.expectsComposer ||
+              metrics.textareaPresent !== destination.expectsComposer
+            ) {
               throw new Error(
-                `${destination} rendered ${metrics.composerCount} composers`
+                `${destination.label} composer shell does not match its surface contract`
               )
             }
             if (!metrics.sameOwner) {
               throw new Error(
-                `${destination} split the composer and dock across separate owners`
+                `${destination.label} split its command controls across separate owners`
               )
             }
-            if (metrics.gap < -1 || metrics.gap > 14) {
+            if (
+              destination.expectsComposer &&
+              metrics.gap !== null &&
+              (metrics.gap < -1 || metrics.gap > 14)
+            ) {
               throw new Error(
-                `${destination} dock is ${metrics.gap.toFixed(1)}px from the composer instead of directly below it`
+                `${destination.label} dock is ${metrics.gap.toFixed(1)}px from the composer instead of directly below it`
               )
             }
 
-            surfaceMetrics[destination] = {
-              composerBottom: metrics.composerBottom,
+            surfaceMetrics[destination.label] = {
+              composerCount: metrics.composerCount,
               dockTop: metrics.dockTop,
               gap: metrics.gap,
             }
@@ -1286,7 +1288,7 @@ async function main() {
           if ((await page.locator('[data-app-shell="v2"]').count()) > 0) {
             return {
               skipped:
-                "V2 uses one contextual Chats sidebar instead of the legacy Agents virtual list",
+                "V2 uses one shared sidebar instead of the legacy Agents virtual list",
             }
           }
 

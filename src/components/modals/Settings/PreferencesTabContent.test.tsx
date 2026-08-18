@@ -9,9 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import PreferencesTabContent from "./PreferencesTabContent"
 
 const mocks = vi.hoisted(() => ({
+  isDesktop: true,
   setAppearance: vi.fn(),
   resetAppearance: vi.fn(),
   setEnterKeyBehavior: vi.fn(),
+}))
+
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => mocks.isDesktop,
 }))
 
 vi.mock("@/components/appearance-provider", async () => {
@@ -50,6 +55,7 @@ vi.mock("@/hooks/useEnterKeyBehavior", () => ({
 
 describe("PreferencesTabContent", () => {
   beforeEach(() => {
+    mocks.isDesktop = true
     mocks.setAppearance.mockClear()
     mocks.resetAppearance.mockClear()
     mocks.setEnterKeyBehavior.mockClear()
@@ -83,5 +89,15 @@ describe("PreferencesTabContent", () => {
     const themes = within(screen.getByRole("radiogroup", { name: "Theme" }))
     await fireEvent.click(themes.getByRole("radio", { name: "Sepia" }))
     expect(mocks.setAppearance).toHaveBeenLastCalledWith({ theme: "sepia" })
+  })
+
+  it("collapses the live preview behind one control on mobile", () => {
+    mocks.isDesktop = false
+    const { container } = render(() => <PreferencesTabContent />)
+
+    expect(screen.getByText("Preview changes")).toBeVisible()
+    expect(
+      container.querySelector(".v2-interface-preview-details")
+    ).not.toHaveAttribute("open")
   })
 })

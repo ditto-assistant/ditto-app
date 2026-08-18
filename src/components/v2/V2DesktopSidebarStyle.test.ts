@@ -3,28 +3,37 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const shellSource = readFileSync(
+  resolve("src/components/v2/V2Shell.tsx"),
+  "utf8"
+)
+const finalDesktopStyles = styles.slice(
+  styles.lastIndexOf("@media (min-width: 960px)")
+)
 
 describe("V2 desktop sidebar style contract", () => {
   it("uses flat theme surfaces instead of decorative gradients", () => {
-    const desktop = styles.slice(
-      styles.lastIndexOf("@media (min-width: 960px)")
-    )
-
-    expect(desktop).toContain("background: var(--v2-canvas)")
-    expect(desktop).toContain("background: var(--v2-surface)")
-    expect(desktop).toContain("background-image: none")
-    expect(desktop).toContain("box-shadow: none !important")
-    expect(desktop).toContain("backdrop-filter: none")
-    expect(desktop).not.toContain("linear-gradient(")
-    expect(desktop).not.toContain("radial-gradient(")
+    expect(finalDesktopStyles).toContain("background: var(--v2-canvas)")
+    expect(finalDesktopStyles).toContain("background: var(--v2-surface)")
+    expect(finalDesktopStyles).toContain("background-image: none")
+    expect(finalDesktopStyles).toContain("box-shadow: none !important")
+    expect(finalDesktopStyles).toContain("backdrop-filter: none")
+    expect(finalDesktopStyles).not.toContain("linear-gradient(")
+    expect(finalDesktopStyles).not.toContain("radial-gradient(")
   })
 
-  it("keeps the memory dropdown compact in the rail", () => {
-    expect(styles).toMatch(
-      /\.v2-global-rail-workspace \.v2-workspace-trigger \{[\s\S]*?min-height: 44px;/
+  it("uses one shared sidebar implementation instead of desktop rail states", () => {
+    expect(shellSource).toContain("<V2UnifiedSidebarBoundary />")
+    expect(shellSource).toContain(
+      "<V2UnifiedSidebarBoundary onClose={props.onClose} />"
     )
-    expect(styles).toMatch(
-      /\.v2-workspace-context\.is-compact[\s\S]*?:is\(\.v2-workspace-trigger-label, \.v2-workspace-trigger-caret\) \{[\s\S]*?display: none;/
+    expect(shellSource).toContain(
+      "function V2UnifiedSidebarBoundary(props: { onClose?: () => void })"
     )
+    expect(shellSource).not.toContain("V2GlobalRail")
+    expect(shellSource).not.toContain("has-desktop-global-rail")
+    expect(shellSource).not.toContain("shouldShowV2MasterSidebar")
+    expect(finalDesktopStyles).not.toContain("has-desktop-global-rail")
+    expect(finalDesktopStyles).not.toContain("v2-desktop-global-rail")
   })
 })

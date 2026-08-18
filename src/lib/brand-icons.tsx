@@ -47,6 +47,9 @@ const gmSvg = `<svg viewBox="0 0 72.029 49.5" xmlns="http://www.w3.org/2000/svg"
 // Chutes logo from the official chutes.ai header SVG.
 const chutesSvg = `<svg viewBox="0 0 62 41" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M38.01 39.6943C37.1263 41.1364 35.2525 41.4057 34.0442 40.2642L28.6738 35.1904C27.4656 34.049 27.4843 32.0273 28.7133 30.9115L34.1258 25.9979C40.1431 20.5352 48.069 18.406 55.6129 20.2255L59.6853 21.2078C59.8306 21.2428 59.9654 21.3165 60.0771 21.422C60.6663 21.9787 60.3364 23.0194 59.552 23.078L59.465 23.0845C52.0153 23.6409 45.1812 27.9913 40.9759 34.8542L38.01 39.6943Z" fill="currentColor"></path><path d="M15.296 36.5912C14.1726 37.8368 12.2763 37.7221 11.2913 36.349L0.547139 21.3709C-0.432786 20.0048 -0.0547272 18.0273 1.34794 17.1822L22.7709 4.27482C29.6029 0.158495 37.7319 -0.277291 44.8086 3.0934L60.3492 10.4956C60.5897 10.6101 60.7997 10.7872 60.9599 11.0106C61.8149 12.2025 60.8991 13.9056 59.5058 13.7148L50.2478 12.4467C42.8554 11.4342 35.4143 14.2848 30.1165 20.1587L15.296 36.5912Z" fill="currentColor"></path></svg>`
 
+// Engy logo from the official engy.ai mark (three staggered bars).
+const engySvg = `<svg viewBox="205 246 614 533" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="205" y="246" width="472" height="132" rx="66" fill="currentColor"/><rect x="347" y="444" width="472" height="134" rx="67" fill="currentColor"/><rect x="205" y="647" width="472" height="132" rx="66" fill="currentColor"/></svg>`
+
 interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
   size?: number | string
 }
@@ -106,6 +109,7 @@ export const SiAnthropic = createLobeIcon(anthropicSvg, "Anthropic")
 export const SiClaude = createLobeIcon(claudeSvg, "Claude")
 export const SiGM = createLobeIcon(gmSvg, "GM")
 export const SiChutes = createLobeIcon(chutesSvg, "Chutes")
+export const SiEngy = createLobeIcon(engySvg, "Engy")
 export const SiCursor = createLobeIcon(cursorSvg, "Cursor")
 export const SiGoogle = createLobeIcon(googleSvg, "Google")
 export const SiGoogleColor = createLobeIcon(googleColorSvg, "Google")

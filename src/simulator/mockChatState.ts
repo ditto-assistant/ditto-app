@@ -241,6 +241,42 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-30T01:25:00.000Z",
     updatedAt: "2026-04-30T01:25:00.000Z",
   },
+  // Connector-backed external threads (chatconnect). These carry provider/logoKey
+  // metadata, so the sidebar groups them under a collapsible per-service folder
+  // with the brand logo — several here because the grouping only earns its keep
+  // once one service contributes more than a couple of conversations. Kept ahead
+  // of the 96 filler agents so they land on the first page of the paginated
+  // session list (a freshly synced connector is recent anyway).
+  ...["Ditto Execs", "Ditto Board", "omar peyton jared", "Jared <> Ditto"].map(
+    (chat, index): Session => ({
+      id: `external:telegram-sim-${index + 1}`,
+      type: "external",
+      title: chat,
+      status: "active",
+      pinned: false,
+      metadata: {
+        source: "telegram",
+        provider: "telegram",
+        logoKey: "telegram",
+        connector: "Telegram",
+        chat,
+      },
+      createdAt: "2026-04-30T09:00:00.000Z",
+      updatedAt: `2026-04-30T1${index}:30:00.000Z`,
+    })
+  ),
+  // An external thread with NO connector origin (an MCP-saved source): stays a
+  // loose row beneath the folders, since foldering a single thread adds nothing.
+  {
+    id: "external:claude-ai-sim",
+    type: "external",
+    title: "claude.ai",
+    status: "active",
+    pinned: false,
+    metadata: { source: "claude.ai" },
+    createdAt: "2026-04-30T08:00:00.000Z",
+    updatedAt: "2026-04-30T08:30:00.000Z",
+  },
   ...Array.from(
     { length: 96 },
     (_, index): Session => ({

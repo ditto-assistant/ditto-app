@@ -15,6 +15,9 @@ import {
   validateCodeModeScript,
 } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, Plural, T, useT } from "@/i18n"
+
+type TranslateFn = ReturnType<typeof useT>
 
 /**
  * CodeModeValidator statically checks a Code Mode script and surfaces problems
@@ -28,6 +31,7 @@ export const CodeModeValidator: Component<{
   script: string
   catalog: AutomationTool[]
 }> = (props) => {
+  const t = useT()
   const { user } = useAuth()
   const [serverIssues, setServerIssues] = createSignal<CodeModeIssue[]>([])
   const [checking, setChecking] = createSignal(false)
@@ -47,7 +51,7 @@ export const CodeModeValidator: Component<{
   // Local checks: referenced tools that aren't in the user's catalog (typos).
   const localIssues = createMemo<CodeModeIssue[]>(() => {
     if (!props.script.trim() || catalogNames().size === 0) return []
-    return unknownToolIssues(props.script, catalogNames())
+    return unknownToolIssues(props.script, catalogNames(), t)
   })
 
   const allIssues = createMemo(() => [...serverIssues(), ...localIssues()])
@@ -69,7 +73,7 @@ export const CodeModeValidator: Component<{
     }
     // First pass: instant client-side check (syntax + sandbox lints) so the user
     // gets immediate feedback and it works even if the backend is unavailable.
-    const clientIssues = clientSideIssues(script)
+    const clientIssues = clientSideIssues(script, t)
     // If we already validated this exact script, keep the authoritative server
     // issues we have — don't clobber them with the coarser client lints. Do this
     // before overwriting serverIssues so revisiting a validated script preserves
@@ -123,7 +127,7 @@ export const CodeModeValidator: Component<{
         <div class="flex items-center gap-2">
           <Show when={checking()}>
             <span class="flex items-center gap-1 text-muted-foreground">
-              <Loader2 size={13} class="animate-spin" /> Validating…
+              <Loader2 size={13} class="animate-spin" /> <T>Validating…</T>
             </span>
           </Show>
           <Show when={!checking() && ran()}>
@@ -131,19 +135,27 @@ export const CodeModeValidator: Component<{
               when={errors().length === 0}
               fallback={
                 <span class="flex items-center gap-1 font-medium text-destructive">
-                  <XCircle size={13} /> {errors().length} error
-                  {errors().length === 1 ? "" : "s"}
+                  <XCircle size={13} />{" "}
+                  <Plural
+                    n={errors().length}
+                    one="1 error"
+                    other="{n} errors"
+                  />
                 </span>
               }
             >
               <span class="flex items-center gap-1 font-medium text-emerald-500">
-                <CheckCircle2 size={13} /> Valid
+                <CheckCircle2 size={13} /> <T>Valid</T>
               </span>
             </Show>
             <Show when={warnings().length > 0}>
               <span class="flex items-center gap-1 text-amber-500">
-                <AlertTriangle size={13} /> {warnings().length} warning
-                {warnings().length === 1 ? "" : "s"}
+                <AlertTriangle size={13} />{" "}
+                <Plural
+                  n={warnings().length}
+                  one="1 warning"
+                  other="{n} warnings"
+                />
               </span>
             </Show>
           </Show>
@@ -192,51 +204,66 @@ export const CodeModeValidator: Component<{
 const CLIENT_LINTS: { re: RegExp; msg: string }[] = [
   {
     re: /\bawait\b/,
-    msg: '`await` is not supported — Code Mode is synchronous. Call tools directly, e.g. const r = tools.search_web({ queries: ["…"] }).',
+    msg: msg(
+      '`await` is not supported — Code Mode is synchronous. Call tools directly, e.g. const r = tools.search_web({ queries: ["…"] }).'
+    ),
   },
   {
     re: /\bnew\s+Promise\b|\bPromise\s*\./,
-    msg: "Promises are unavailable; tools return their result synchronously.",
+    msg: msg(
+      "Promises are unavailable; tools return their result synchronously."
+    ),
   },
   {
     re: /\bfetch\s*\(/,
-    msg: "`fetch`/network is unavailable; use tools (e.g. tools.search_web, tools.read_links) for I/O.",
+    msg: msg(
+      "`fetch`/network is unavailable; use tools (e.g. tools.search_web, tools.read_links) for I/O."
+    ),
   },
   {
     re: /(?:^|\n)\s*import\b|\brequire\s*\(/,
-    msg: "Imports are unavailable; only the injected `tools` bindings are accessible.",
+    msg: msg(
+      "Imports are unavailable; only the injected `tools` bindings are accessible."
+    ),
   },
   {
     re: /\bset(?:Timeout|Interval|Immediate)\s*\(/,
-    msg: "Timers are unavailable in the sandbox.",
+    msg: msg("Timers are unavailable in the sandbox."),
   },
   {
     re: /\b(?:process|XMLHttpRequest|WebAssembly|Worker)\b/,
-    msg: "That global is removed from the sandbox.",
+    msg: msg("That global is removed from the sandbox."),
   },
 ]
 
 // clientSideIssues validates a script without the backend: a JS syntax check via
 // the Function constructor (which compiles but never runs the body, and allows
 // top-level `return` like the runner's IIFE wrapper) plus the sandbox lints.
-function clientSideIssues(script: string): CodeModeIssue[] {
+function clientSideIssues(script: string, t: TranslateFn): CodeModeIssue[] {
   const issues: CodeModeIssue[] = []
   try {
     // eslint-disable-next-line no-new-func
     new Function(script)
   } catch (e) {
     if (e instanceof SyntaxError) {
-      issues.push({ severity: "error", message: `Syntax error: ${e.message}` })
+      issues.push({
+        severity: "error",
+        message: t(msg("Syntax error: {{message}}"), { message: e.message }),
+      })
     }
   }
   for (const l of CLIENT_LINTS) {
-    if (l.re.test(script)) issues.push({ severity: "warning", message: l.msg })
+    if (l.re.test(script))
+      issues.push({ severity: "warning", message: t(l.msg) })
   }
   if (!/\breturn\b/.test(script)) {
     issues.push({
       severity: "warning",
-      message:
-        "No `return` found — the run will have no output value (console.log output is still captured).",
+      message: t(
+        msg(
+          "No `return` found — the run will have no output value (console.log output is still captured)."
+        )
+      ),
     })
   }
   return issues
@@ -248,7 +275,8 @@ function clientSideIssues(script: string): CodeModeIssue[] {
 // `tools`, so both prefixes are scanned.
 function unknownToolIssues(
   script: string,
-  known: Set<string>
+  known: Set<string>,
+  t: TranslateFn
 ): CodeModeIssue[] {
   const unknown = new Set<string>()
 
@@ -283,7 +311,12 @@ function unknownToolIssues(
 
   return [...unknown].map((name) => ({
     severity: "warning" as const,
-    message: `Unknown tool "${name}" — not in your available tools. Check the Code Mode docs for the exact name.`,
+    message: t(
+      msg(
+        'Unknown tool "{{name}}" — not in your available tools. Check the Code Mode docs for the exact name.'
+      ),
+      { name }
+    ),
   }))
 }
 

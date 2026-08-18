@@ -23,6 +23,7 @@ import { CollapsibleSection } from "./CollapsibleSection"
 
 interface AgentJobArtifactsProps {
   jobId: string
+  executionKind?: "agent" | "docx"
   /** Defer the fetch until true (e.g. the job has reached a terminal state). */
   enabled?: () => boolean
 }
@@ -533,13 +534,24 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
             <div class="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/10 px-3 py-2 text-[10.5px] leading-relaxed text-muted-foreground">
               <Info class="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
-                <T>
-                  Files this run created are saved in{" "}
-                  <span class="font-medium text-foreground/80">Ditto</span> and
-                  open in Files. Repos connected to GitHub stay on GitHub (not
-                  copied here); a repo with no GitHub link is stored in Ditto.
-                  Build outputs and <code>.gitignore</code>d files are skipped.
-                </T>
+                <Show
+                  when={props.executionKind === "docx"}
+                  fallback={
+                    <T>
+                      Files this run created are saved in{" "}
+                      <span class="font-medium text-foreground/80">Ditto</span>{" "}
+                      and open in Files. Connected repositories remain on
+                      GitHub; unlinked repositories are stored in Ditto. Build
+                      outputs and ignored files are skipped.
+                    </T>
+                  }
+                >
+                  <T>
+                    This document revision is saved in{" "}
+                    <span class="font-medium text-foreground/80">Ditto</span>{" "}
+                    and opens in Files.
+                  </T>
+                </Show>
               </span>
             </div>
 

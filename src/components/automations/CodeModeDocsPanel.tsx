@@ -2,6 +2,7 @@ import { Code2, ExternalLink, XIcon } from "lucide-solid"
 import { Component, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import type { AutomationTool } from "@/api/automations"
+import { msg, T, useT } from "@/i18n"
 import { CodeModeReference } from "./CodeModeReference"
 
 /**
@@ -19,18 +20,19 @@ export const CodeModeDocsPanel: Component<{
   loading?: boolean
   error?: boolean
 }> = (props) => {
+  const t = useT()
   return (
     <Show when={props.open}>
       <Portal mount={document.getElementById("modal-root") ?? document.body}>
         <aside
           role="complementary"
-          aria-label="Code Mode reference"
+          aria-label={t(msg("Code Mode reference"))}
           class="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-background shadow-xl duration-200 animate-in slide-in-from-right sm:max-w-md"
         >
           <div class="flex items-center gap-2 border-b border-border px-4 py-3">
             <Code2 size={18} class="shrink-0 text-primary" />
             <h2 class="min-w-0 flex-1 truncate text-sm font-semibold">
-              Code Mode reference
+              <T>Code Mode reference</T>
             </h2>
             <a
               href="/settings/code-mode"
@@ -38,12 +40,12 @@ export const CodeModeDocsPanel: Component<{
               rel="noopener noreferrer"
               class="flex shrink-0 items-center gap-1 text-xs font-medium text-primary underline-offset-2 hover:underline"
             >
-              Open full page <ExternalLink size={12} />
+              <T>Open full page</T> <ExternalLink size={12} />
             </a>
             <button
               type="button"
               class="rounded-full p-1 transition-colors hover:bg-muted"
-              aria-label="Close Code Mode reference"
+              aria-label={t(msg("Close Code Mode reference"))}
               onClick={() => props.onClose()}
             >
               <XIcon class="h-5 w-5 text-muted-foreground" />

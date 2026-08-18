@@ -12,6 +12,7 @@ import { useQuery } from "@tanstack/solid-query"
 import {
   ArrowLeft,
   Check,
+  FileText,
   Hash,
   Loader2,
   MessageSquare,
@@ -25,11 +26,15 @@ import ErrorState from "@/components/ui/ErrorState"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { patchSubject } from "@/api/kg"
-import { fetchSubjectWithMemories } from "@/api/getSubjectWithMemories"
+import {
+  fetchSubjectWithMemories,
+  type SubjectFilePreview,
+} from "@/api/getSubjectWithMemories"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { useAuth } from "@/hooks/useAuth"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
@@ -55,6 +60,17 @@ interface SubjectMemoryItem {
   description: string
   timestamp: string | null
   timestampFormatted: string
+}
+
+/**
+ * One v5 subject read carries both halves of a subject's provenance. They ride
+ * in a single query because they come from a single request — splitting them
+ * into two queries would double the round-trips and let the two halves render
+ * out of sync.
+ */
+interface SubjectViewData {
+  memories: SubjectMemoryItem[]
+  files: SubjectFilePreview[]
 }
 
 function truncate(text: string, max = HEADLINE_MAX_LEN): string {
@@ -208,10 +224,13 @@ export const SubjectBrowser: Component<{
 // Subject List — shared between desktop sidebar and mobile view
 // ---------------------------------------------------------------------------
 
-export const V2SubjectDirectory: Component = () => <SubjectList sidebar v2 />
+export const V2SubjectDirectory: Component<{ fileTray?: boolean }> = (
+  props
+) => <SubjectList fileTray={props.fileTray} sidebar={!props.fileTray} v2 />
 
 const SubjectList: Component<{
   chrome?: JSX.Element
+  fileTray?: boolean
   sidebar?: boolean
   v2?: boolean
 }> = (props) => {
@@ -273,6 +292,7 @@ const SubjectList: Component<{
       class={cn(
         "flex h-full flex-col",
         props.v2 && "v2-memory-directory",
+        props.fileTray && "is-file-tray",
         props.sidebar && "is-sidebar"
       )}
     >
@@ -588,6 +608,7 @@ const SubjectDetail: Component<{
   const t = useT()
   const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
+  const { viewArtifact } = useArtifactViewer()
   const topSubjects = useTopSubjects()
   // A subscribed graph is read-only — hide the edit affordances (the backend
   // also rejects edits to a graph the caller doesn't own).
@@ -663,7 +684,7 @@ const SubjectDetail: Component<{
   // firestore_pair_ids that open without a 404 in subscribed/ACL graphs (replaces
   // the deprecated v4 getPairIdsBySubjectId + getComprehensivePairDetails chain).
   // Keyed by the concrete kg_id (matching the ?graph viewMemory uses).
-  const memoriesQuery = useQuery<SubjectMemoryItem[]>(() => ({
+  const memoriesQuery = useQuery<SubjectViewData>(() => ({
     queryKey: [
       "subject-memories",
       user()?.uid ?? "anon",
@@ -672,19 +693,22 @@ const SubjectDetail: Component<{
     ],
     queryFn: async () => {
       const kg = activeKgID()
-      if (kg === undefined) return []
+      if (kg === undefined) return { memories: [], files: [] }
       const res = await fetchSubjectWithMemories(props.subject.id, kg)
-      return res.memories.slice(0, MEMORY_LIMIT).map((m) => {
-        const headline = getMemoryHeadline(m)
-        const description = m.description.trim()
-        return {
-          pairId: m.pairId,
-          headline,
-          description: description === headline ? "" : description,
-          timestamp: m.timestamp || null,
-          timestampFormatted: formatTimestamp(m.timestamp),
-        }
-      })
+      return {
+        memories: res.memories.slice(0, MEMORY_LIMIT).map((m) => {
+          const headline = getMemoryHeadline(m)
+          const description = m.description.trim()
+          return {
+            pairId: m.pairId,
+            headline,
+            description: description === headline ? "" : description,
+            timestamp: m.timestamp || null,
+            timestampFormatted: formatTimestamp(m.timestamp),
+          }
+        }),
+        files: res.files,
+      }
     },
     enabled: activeKgID() !== undefined && !!user()?.uid && !!props.subject.id,
     staleTime: FIVE_MINUTES_MS,
@@ -694,7 +718,15 @@ const SubjectDetail: Component<{
   // blocking the entire layout (data-guard-suspense)
   const memories = createMemo((): SubjectMemoryItem[] => {
     if (memoriesQuery.isPending) return []
-    return memoriesQuery.data ?? []
+    return memoriesQuery.data?.memories ?? []
+  })
+
+  // Files that produced this subject. A subject extracted only from a document
+  // has no memory pairs, so this is the only thing that explains where it came
+  // from — without it the viewer just says "no memories" and looks broken.
+  const files = createMemo((): SubjectFilePreview[] => {
+    if (memoriesQuery.isPending) return []
+    return memoriesQuery.data?.files ?? []
   })
 
   return (
@@ -893,7 +925,17 @@ const SubjectDetail: Component<{
               }
             >
               <p class="py-8 text-sm italic text-muted-foreground">
-                <T>No memories tagged with this subject yet.</T>
+                <Show
+                  when={files().length === 0}
+                  fallback={
+                    <T>
+                      No conversations tagged with this subject — it came from
+                      your files.
+                    </T>
+                  }
+                >
+                  <T>No memories tagged with this subject yet.</T>
+                </Show>
               </p>
             </Show>
           }
@@ -954,6 +996,44 @@ const SubjectDetail: Component<{
             </For>
           </ul>
         </Show>
+      </Show>
+
+      {/* Files that produced this subject. Rendered as its own section rather
+          than mixed into Memories: a file and a conversation are different
+          kinds of evidence, and a subject can have only one of them. */}
+      <Show when={files().length > 0}>
+        <div class="mb-3 mt-6 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          Files ({files().length})
+        </div>
+        <ul class="space-y-2" role="list">
+          <For each={files()}>
+            {(file) => (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => viewArtifact(file.artifactId, file.agentId)}
+                  class={cn(
+                    "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
+                    "text-left transition-all hover:border-primary/30 hover:bg-muted"
+                  )}
+                  aria-label={`Open file: ${file.title || file.path}`}
+                >
+                  <div class="flex items-start gap-2">
+                    <FileText class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70 group-hover:text-primary" />
+                    <span class="line-clamp-2 text-sm font-medium text-foreground">
+                      {file.title || file.path}
+                    </span>
+                  </div>
+                  <Show when={file.title && file.path !== file.title}>
+                    <span class="line-clamp-1 pl-5.5 font-mono text-[10px] text-muted-foreground">
+                      {file.path}
+                    </span>
+                  </Show>
+                </button>
+              </li>
+            )}
+          </For>
+        </ul>
       </Show>
     </div>
   )

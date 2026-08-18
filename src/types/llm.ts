@@ -32,6 +32,7 @@ export type Vendor =
   | "zhipu"
   | "gm"
   | "chutes"
+  | "engy"
   | "openrouter"
 
 export type MemoryPreferences = {

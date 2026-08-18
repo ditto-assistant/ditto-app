@@ -1,5 +1,7 @@
 import { Component, For, Show } from "solid-js"
 
+import { ArtifactSubjectsSection } from "@/components/artifacts/ArtifactSubjectsSection"
+
 import {
   Dialog,
   DialogContent,
@@ -22,6 +24,13 @@ export type ArtifactDetailsData = {
   title: string
   subtitle?: string
   fields: ArtifactDetailField[]
+  /**
+   * Set for files so the dialog can show which knowledge-graph subjects this
+   * file produced. Folders and projects have no artifact row to extract from,
+   * so they leave these unset and the section is omitted entirely.
+   */
+  agentId?: string
+  artifactId?: string
 }
 
 /**
@@ -83,6 +92,18 @@ export const ArtifactDetailsDialog: Component<{
             )}
           </For>
         </dl>
+        <Show
+          when={
+            props.data?.kind === "file" &&
+            props.data?.agentId &&
+            props.data?.artifactId
+          }
+        >
+          <ArtifactSubjectsSection
+            agentId={props.data!.agentId!}
+            artifactId={props.data!.artifactId!}
+          />
+        </Show>
       </DialogContent>
     </Dialog>
   )

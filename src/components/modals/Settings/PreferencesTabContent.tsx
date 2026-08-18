@@ -13,6 +13,7 @@ import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import {
   CUSTOM_PALETTE_KEYS,
@@ -38,7 +39,7 @@ function SettingsGroup(props: { title: string; children: JSX.Element }) {
       <h2 class="v2-interface-settings-group-title mb-2 px-1 text-xs font-semibold text-muted-foreground">
         {props.title}
       </h2>
-      <Card class="v2-interface-settings-group-body overflow-hidden rounded-lg border bg-card/80 py-0 shadow-sm">
+      <Card class="v2-interface-settings-group-body overflow-hidden rounded-lg border bg-transparent py-0 shadow-none">
         <CardContent class="px-0">{props.children}</CardContent>
       </Card>
     </section>
@@ -292,6 +293,29 @@ function LivePreview() {
   )
 }
 
+function PreviewPanel(props: { onReset: () => void }) {
+  return (
+    <div class="v2-interface-preview-shell min-w-0 max-w-full rounded-lg border bg-card p-4 shadow-sm">
+      <div class="mb-3 flex items-center gap-2">
+        <Sun class="h-4 w-4 text-muted-foreground" />
+        <h2 class="text-sm font-semibold text-foreground">
+          <T>Live preview</T>
+        </h2>
+      </div>
+      <LivePreview />
+      <Button
+        variant="outline"
+        size="sm"
+        class="mt-3 w-full"
+        onClick={props.onReset}
+      >
+        <RotateCcw class="mr-2 h-4 w-4" />
+        <T>Reset to defaults</T>
+      </Button>
+    </div>
+  )
+}
+
 const fontSizeChoices: Choice<FontSize>[] = [
   { value: "small", label: msg("Small") },
   { value: "medium", label: msg("Medium") },
@@ -361,33 +385,32 @@ const PreferencesTabContent: Component = () => {
   const t = useT()
   const appearance = useAppearance()
   const enterKey = useEnterKeyBehavior()
+  const isDesktop = useMediaQuery("(min-width: 960px)")
   const current = () => appearance.appearance()
 
   return (
     <div class="v2-interface-settings mx-auto w-full max-w-5xl p-4 md:p-6">
       <div class="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-6">
-        {/* The preview stays in normal document flow on mobile so it cannot
-            cover the theme controls. Wide layouts pin it in the right rail. */}
-        <aside class="v2-interface-preview-column relative z-0 order-first min-w-0 max-w-full lg:sticky lg:top-4 lg:z-20 lg:order-last">
-          <div class="v2-interface-preview-shell min-w-0 max-w-full rounded-lg border bg-card p-4 shadow-sm">
-            <div class="mb-3 flex items-center gap-2">
-              <Sun class="h-4 w-4 text-muted-foreground" />
-              <h2 class="text-sm font-semibold text-foreground">
-                <T>Live preview</T>
-              </h2>
-            </div>
-            <LivePreview />
-            <Button
-              variant="outline"
-              size="sm"
-              class="mt-3 w-full"
-              onClick={() => appearance.resetAppearance()}
-            >
-              <RotateCcw class="mr-2 h-4 w-4" />
-              <T>Reset to defaults</T>
-            </Button>
-          </div>
-        </aside>
+        <Show
+          when={isDesktop()}
+          fallback={
+            <details class="v2-interface-preview-details order-first">
+              <summary>
+                <span>
+                  <T>Preview changes</T>
+                </span>
+                <small>
+                  <T>Expand</T>
+                </small>
+              </summary>
+              <PreviewPanel onReset={() => appearance.resetAppearance()} />
+            </details>
+          }
+        >
+          <aside class="v2-interface-preview-column relative z-0 order-last min-w-0 max-w-full lg:sticky lg:top-4 lg:z-20">
+            <PreviewPanel onReset={() => appearance.resetAppearance()} />
+          </aside>
+        </Show>
 
         <div class="v2-interface-settings-list flex min-w-0 max-w-full flex-col gap-5">
           <SettingsGroup title={t(msg("Language"))}>

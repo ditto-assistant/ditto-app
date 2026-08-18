@@ -6,6 +6,7 @@ import {
   useAgentArtifactExists,
   useDeleteAgentArtifact,
 } from "@/hooks/useAgentArtifacts"
+import { msg, T, useT } from "@/i18n"
 
 /**
  * ArtifactDeleteProposalSchema mirrors the backend artifactDeleteProposal
@@ -57,6 +58,7 @@ const formatSize = (bytes: number) => {
 export const ArtifactDeleteApprovalCard: Component<{
   proposal: ArtifactDeleteProposal
 }> = (props) => {
+  const t = useT()
   const mutation = useDeleteAgentArtifact()
   // Optimistic override for the in-flight click / dismiss; null = derive from
   // the self-heal query.
@@ -102,7 +104,9 @@ export const ArtifactDeleteApprovalCard: Component<{
       setOverride("deleted")
     } catch (e) {
       setOverride("error")
-      setErrorMsg(e instanceof Error ? e.message : "Failed to delete artifact")
+      setErrorMsg(
+        e instanceof Error ? e.message : t(msg("Failed to delete artifact"))
+      )
     }
   }
 
@@ -111,7 +115,9 @@ export const ArtifactDeleteApprovalCard: Component<{
       <div class="flex items-start gap-3">
         <Trash2 size={18} class="mt-0.5 text-muted-foreground" />
         <div class="min-w-0 flex-1">
-          <p class="text-xs text-muted-foreground">Delete artifact</p>
+          <p class="text-xs text-muted-foreground">
+            <T>Delete artifact</T>
+          </p>
           <h3 class="font-medium wrap-break-word">
             {spec().title || spec().path}
           </h3>
@@ -122,26 +128,34 @@ export const ArtifactDeleteApprovalCard: Component<{
           <dl class="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
             <Show when={spec().fileType}>
               <div class="flex gap-1">
-                <dt>Type:</dt>
+                <dt>
+                  <T>Type:</T>
+                </dt>
                 <dd class="uppercase">{spec().fileType}</dd>
               </div>
             </Show>
             <Show when={spec().revision}>
               <div class="flex gap-1">
-                <dt>Revision:</dt>
+                <dt>
+                  <T>Revision:</T>
+                </dt>
                 <dd>{spec().revision}</dd>
               </div>
             </Show>
             <Show when={spec().sizeBytes}>
               <div class="flex gap-1">
-                <dt>Size:</dt>
+                <dt>
+                  <T>Size:</T>
+                </dt>
                 <dd>{formatSize(spec().sizeBytes ?? 0)}</dd>
               </div>
             </Show>
           </dl>
 
           <p class="mt-2 text-xs text-muted-foreground">
-            Only tapping Delete removes this artifact from your workspace.
+            <T>
+              Only tapping Delete removes this artifact from your workspace.
+            </T>
           </p>
 
           <Show when={state() === "error"}>
@@ -156,9 +170,11 @@ export const ArtifactDeleteApprovalCard: Component<{
               fallback={
                 <span class="flex items-center gap-1 text-sm text-muted-foreground">
                   <Check size={14} />
-                  {state() === "deleted"
-                    ? "Deleted from your workspace"
-                    : "Dismissed — nothing was deleted"}
+                  {state() === "deleted" ? (
+                    <T>Deleted from your workspace</T>
+                  ) : (
+                    <T>Dismissed — nothing was deleted</T>
+                  )}
                 </span>
               }
             >
@@ -172,11 +188,11 @@ export const ArtifactDeleteApprovalCard: Component<{
                   when={state() === "deleting"}
                   fallback={
                     <>
-                      <Trash2 size={14} /> Delete
+                      <Trash2 size={14} /> <T>Delete</T>
                     </>
                   }
                 >
-                  <Loader2 size={14} class="animate-spin" /> Deleting…
+                  <Loader2 size={14} class="animate-spin" /> <T>Deleting…</T>
                 </Show>
               </Button>
               <Button
@@ -185,7 +201,7 @@ export const ArtifactDeleteApprovalCard: Component<{
                 onClick={() => setOverride("cancelled")}
                 disabled={state() === "deleting"}
               >
-                <X size={14} /> Keep
+                <X size={14} /> <T>Keep</T>
               </Button>
             </Show>
           </div>

@@ -9,7 +9,6 @@ import {
   LEGACY_APP_SHELL_STORAGE_KEY,
   shouldShowV2Composer,
   shouldShowV2Dock,
-  shouldShowV2MasterSidebar,
   V2_DOCK_DESTINATIONS,
   V2_PRIMARY_DESTINATIONS,
   V2_SEARCH_DESTINATION,
@@ -78,39 +77,24 @@ describe("V2 shell destination registry", () => {
     expect(shouldShowV2Dock("agent-tasks")).toBe(true)
   })
 
-  it("reserves the master sidebar for real master-detail surfaces", () => {
-    for (const surface of [
-      "new-chat",
-      "chat",
-      "friends",
-      "settings",
-    ] as const) {
-      expect(shouldShowV2MasterSidebar(surface)).toBe(true)
-    }
-
-    for (const surface of [
-      "files",
-      "search",
-      "memories",
-      "agent-tasks",
-    ] as const) {
-      expect(shouldShowV2MasterSidebar(surface)).toBe(false)
+  it("keeps the command composer on conversational surfaces", () => {
+    for (const surface of ["new-chat", "chat", "settings"] as const) {
+      expect(shouldShowV2Composer(surface)).toBe(true)
     }
   })
 
-  it("keeps the command composer available throughout every main surface", () => {
+  it("removes the composer from list surfaces while retaining Files editing", () => {
     for (const surface of [
-      "new-chat",
-      "chat",
-      "settings",
       "friends",
-      "files",
       "search",
       "memories",
       "agent-tasks",
     ] as const) {
-      expect(shouldShowV2Composer(surface)).toBe(true)
+      expect(shouldShowV2Composer(surface)).toBe(false)
     }
+    expect(shouldShowV2Composer("files", "list")).toBe(false)
+    expect(shouldShowV2Composer("files", "create")).toBe(false)
+    expect(shouldShowV2Composer("files", "editor")).toBe(true)
   })
 })
 

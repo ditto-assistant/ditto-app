@@ -1,5 +1,6 @@
 import { Component } from "solid-js"
 import { Badge } from "@/components/ui/badge"
+import { msg, useT } from "@/i18n"
 
 /** fmtCost renders millicents as dollars (100_000 millicents = $1). */
 export const fmtCost = (mc: number) =>
@@ -38,9 +39,27 @@ function variantForStatus(status: string): BadgeVariant {
   }
 }
 
+// Human-readable (translatable) labels for the known statuses; unknown statuses
+// fall back to the underscores-to-spaces form untranslated.
+const STATUS_LABELS: Record<string, string> = {
+  completed: msg("completed"),
+  failed: msg("failed"),
+  cancelled: msg("cancelled"),
+  awaiting_approval: msg("awaiting approval"),
+  applied: msg("applied"),
+  rejected: msg("rejected"),
+  expired: msg("expired"),
+  skipped: msg("skipped"),
+  running: msg("running"),
+  pending: msg("pending"),
+}
+
 /** StatusBadge renders a run/action/automation status as a colored pill. */
-export const StatusBadge: Component<{ status: string }> = (props) => (
-  <Badge variant={variantForStatus(props.status)}>
-    {props.status.replace(/_/g, " ")}
-  </Badge>
-)
+export const StatusBadge: Component<{ status: string }> = (props) => {
+  const t = useT()
+  return (
+    <Badge variant={variantForStatus(props.status)}>
+      {t(STATUS_LABELS[props.status] ?? props.status.replace(/_/g, " "))}
+    </Badge>
+  )
+}
