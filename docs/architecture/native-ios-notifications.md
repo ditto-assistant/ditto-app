@@ -25,9 +25,11 @@ The foreground liquid alert is WebView UI and is independent of ActivityKit.
 The native `DittoLiveActivity` bridge reports whether the current iPhone model
 has a physical Dynamic Island. The v2 shell then selects exactly one anchor:
 
-- Physical Dynamic Island: do not render Ditto's software capsule. Keep the
-  existing native job Live Activity in Apple's island and grow the shared alert
-  immediately below the cutout.
+- Physical Dynamic Island: ActivityKit owns the job presentation while Ditto is
+  not in use. While Ditto is foregrounded, show the compact in-app task control
+  below the safe area only when real work is active; never render an idle fake
+  island. A foreground liquid alert temporarily takes over that same anchor and
+  grows immediately below the cutout.
 - No physical Dynamic Island: keep Ditto's compact floating capsule below the
   device safe area. The same black surface grows downward to contain the alert,
   while the capsule continues to show job and generative card attention state.

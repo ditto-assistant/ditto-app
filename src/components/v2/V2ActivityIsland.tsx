@@ -46,12 +46,23 @@ export default function V2ActivityIsland() {
   const deviceContext = getActivityIslandDeviceContext()
   const presentationMode = activityIslandPresentationMode
   const showsSoftwareIsland = () => presentationMode() === "software"
+  const hasRunningActivity = () => runningJobCount() > 0
   const hasLiquidNotification = () =>
     presentationMode() !== "resolving" &&
     deviceContext.runtime === "native-ios" &&
     liquidActivityIslandAlertsEnabled() &&
     activityIslandNotifications().length > 0
-  const hasCardAttention = () => genUIEnabled() && v2CardAttentionCount() > 0
+  // Standard ActivityKit presentations leave the Dynamic Island while the
+  // owning app is foregrounded. Project only real running work into the WebView
+  // on those phones; the physical island stays idle when Ditto has no activity.
+  const showsPhysicalForegroundActivity = () =>
+    presentationMode() === "physical" &&
+    hasRunningActivity() &&
+    !hasLiquidNotification()
+  const showsActivityControl = () =>
+    showsSoftwareIsland() || showsPhysicalForegroundActivity()
+  const hasCardAttention = () =>
+    showsSoftwareIsland() && genUIEnabled() && v2CardAttentionCount() > 0
   const cardsActive = () =>
     hasCardAttention() && v2CardSurfaceView() === "cards"
   let rootRef: HTMLDivElement | undefined
@@ -92,9 +103,7 @@ export default function V2ActivityIsland() {
   }
 
   createEffect(() => {
-    if (showsSoftwareIsland() && hasLiquidNotification()) {
-      setExpanded(false)
-    }
+    if (hasLiquidNotification()) setExpanded(false)
   })
 
   onMount(() => {
@@ -123,6 +132,7 @@ export default function V2ActivityIsland() {
         "is-physical": presentationMode() === "physical",
         "is-software": presentationMode() === "software",
         "is-resolving": presentationMode() === "resolving",
+        "has-foreground-activity": showsPhysicalForegroundActivity(),
         "has-liquid-notification": hasLiquidNotification(),
       }}
       data-device-context={deviceContext.runtime}
@@ -130,7 +140,7 @@ export default function V2ActivityIsland() {
       data-safe-area-aware={deviceContext.safeAreaAware ? "true" : "false"}
       data-island-presentation={presentationMode()}
     >
-      <Show when={showsSoftwareIsland()}>
+      <Show when={showsActivityControl()}>
         <button
           type="button"
           class="v2-island-toggle"

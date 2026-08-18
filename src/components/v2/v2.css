@@ -580,6 +580,13 @@
   pointer-events: none;
 }
 
+/* A standard Live Activity moves out of the Dynamic Island while its owning
+   app is foregrounded. Keep real running work reachable from the WebView, but
+   leave the physical island idle when there is no active Ditto job. */
+.v2-island-anchor.is-physical.has-foreground-activity {
+  pointer-events: auto;
+}
+
 .v2-shell-header > .v2-island-anchor {
   grid-column: 2;
 }

@@ -88,9 +88,45 @@ describe("V2ActivityIsland", () => {
     expect(mocks.requestAgentTasks).not.toHaveBeenCalled()
   })
 
+  it("projects running work in-app on a physical-island iPhone", async () => {
+    mocks.runtime = "native-ios"
+    mocks.presentationMode = "physical"
+    mocks.count.mockReturnValue(1)
+    setV2CardAttentionCount(3)
+
+    const { container } = render(() => <V2ActivityIsland />)
+
+    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
+      "has-foreground-activity"
+    )
+    expect(screen.getByText("Working")).toBeInTheDocument()
+    expect(screen.queryByText("3")).not.toBeInTheDocument()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Ditto activity" })
+    )
+
+    expect(screen.getByText("1 task running")).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Open tasks" }))
+    expect(mocks.requestAgentTasks).toHaveBeenCalledOnce()
+  })
+
+  it("leaves the physical island idle when there is no running work", () => {
+    mocks.runtime = "native-ios"
+    mocks.presentationMode = "physical"
+
+    const { container } = render(() => <V2ActivityIsland />)
+
+    expect(container.querySelector(".v2-island-toggle")).toBeNull()
+    expect(container.querySelector(".v2-island-anchor")).not.toHaveClass(
+      "has-foreground-activity"
+    )
+  })
+
   it("reveals a native iOS notification and runs its contextual action", async () => {
     mocks.runtime = "native-ios"
     mocks.presentationMode = "physical"
+    mocks.count.mockReturnValue(1)
     const onAction = vi.fn()
     enqueueActivityIslandNotification({
       id: "notification-1",
@@ -106,6 +142,9 @@ describe("V2ActivityIsland", () => {
 
     expect(container.querySelector(".v2-island-anchor")).toHaveClass(
       "is-physical"
+    )
+    expect(container.querySelector(".v2-island-anchor")).not.toHaveClass(
+      "has-foreground-activity"
     )
     expect(container.querySelector(".v2-island-toggle")).toBeNull()
     expect(container.querySelector(".v2-island-panel")).toBeNull()
