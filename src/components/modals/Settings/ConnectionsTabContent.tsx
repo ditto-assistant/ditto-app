@@ -82,11 +82,18 @@ function ConnectionsTabPanel() {
     connectionsResource.loading ? [] : (connectionsResource() ?? [])
   )
 
-  // Map provider id -> its live connection (if any), so a catalog card knows
-  // whether to show "Connect" or the connected state.
+  // Map provider id -> its LIVE connection, so a card knows whether to offer
+  // "Connect" or the connected state.
+  //
+  // Disconnecting is a soft delete server-side (status='disconnected',
+  // credentials cleared) so ingested memories and the message-count history
+  // survive — but the row keeps coming back from the list endpoint. Treating
+  // any row as live left a disconnected connector showing Sync/Disconnect
+  // instead of reverting to "Connect", making disconnect look like a no-op.
   const connectionByProvider = createMemo(() => {
     const map = new Map<string, Connection>()
     for (const conn of connections()) {
+      if (conn.status === "disconnected") continue
       if (!map.has(conn.provider)) map.set(conn.provider, conn)
     }
     return map
