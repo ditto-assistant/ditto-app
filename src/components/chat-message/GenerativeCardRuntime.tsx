@@ -425,7 +425,7 @@ export function renderGenerativeCard(
   if (
     context.placement === "chat" &&
     context.attentionDeckEnabled === true &&
-    shouldQueueGenerativeCard(match)
+    canOwnAttentionDeckSlot(match)
   ) {
     const metadata = generativeCardMetadata(match)
     return (
