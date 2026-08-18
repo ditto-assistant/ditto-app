@@ -3,6 +3,7 @@ import { CalendarRange, History, Loader2, Tags } from "lucide-solid"
 import { type InsightReport, scopeSummary } from "@/api/insights"
 import { useInsightHistory } from "@/hooks/useInsightHistory"
 import ErrorState from "@/components/ui/ErrorState"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 interface InsightHistoryListProps {
@@ -34,6 +35,7 @@ function scopeIcon(report: InsightReport) {
  * one report, so a brand-new user with a single report sees no empty history.
  */
 const InsightHistoryList: Component<InsightHistoryListProps> = (props) => {
+  const t = useT()
   const history = useInsightHistory()
   const reports = createMemo(() => history.reports())
 
@@ -46,7 +48,7 @@ const InsightHistoryList: Component<InsightHistoryListProps> = (props) => {
             <div class="flex items-center gap-2 text-muted-foreground">
               <History class="h-3.5 w-3.5 text-primary/80" aria-hidden="true" />
               <h3 class="text-[11px] font-semibold uppercase tracking-wide">
-                Past reports
+                <T>Past reports</T>
               </h3>
             </div>
             <ul class="space-y-1.5">
@@ -86,7 +88,10 @@ const InsightHistoryList: Component<InsightHistoryListProps> = (props) => {
                             <Show when={report.highlights.stats.memories > 0}>
                               <span aria-hidden="true">·</span>
                               <span>
-                                {report.highlights.stats.memories} memories
+                                <T>
+                                  <Var>{report.highlights.stats.memories}</Var>{" "}
+                                  memories
+                                </T>
                               </span>
                             </Show>
                             <Show when={formatCreatedAt(report.createdAt)}>
@@ -110,13 +115,17 @@ const InsightHistoryList: Component<InsightHistoryListProps> = (props) => {
               >
                 <Show
                   when={history.isFetchingNextPage()}
-                  fallback={<span>Load older reports</span>}
+                  fallback={
+                    <span>
+                      <T>Load older reports</T>
+                    </span>
+                  }
                 >
                   <Loader2
                     class="h-3.5 w-3.5 animate-spin"
                     aria-hidden="true"
                   />
-                  Loading…
+                  <T>Loading…</T>
                 </Show>
               </button>
             </Show>
@@ -128,12 +137,16 @@ const InsightHistoryList: Component<InsightHistoryListProps> = (props) => {
         <div class="flex items-center gap-2 text-muted-foreground">
           <History class="h-3.5 w-3.5 text-primary/80" aria-hidden="true" />
           <h3 class="text-[11px] font-semibold uppercase tracking-wide">
-            Past reports
+            <T>Past reports</T>
           </h3>
         </div>
         <ErrorState
-          title="Couldn't load past reports"
-          message="Something went wrong fetching your report history. Check your connection and try again."
+          title={t(msg("Couldn't load past reports"))}
+          message={t(
+            msg(
+              "Something went wrong fetching your report history. Check your connection and try again."
+            )
+          )}
           onRetry={() => history.refetch()}
         />
       </section>

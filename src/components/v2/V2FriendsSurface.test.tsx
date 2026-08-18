@@ -6,11 +6,13 @@ const mocks = vi.hoisted(() => ({
   selectedFriendshipId: null as number | null,
   isDesktop: false,
   friendsView: "contacts" as "contacts" | "explore",
+  friendsSearchQuery: "",
   openFriend: vi.fn(),
   openFriends: vi.fn(),
   openSearch: vi.fn(),
   clearFriendSelection: vi.fn(),
   openSettings: vi.fn(),
+  setFriendsSearchQuery: vi.fn(),
   friendRequests: [] as unknown[],
   acceptMutate: vi.fn(),
   removeMutate: vi.fn(),
@@ -64,12 +66,14 @@ vi.mock("@/components/v2/V2ProfileMenu", () => ({
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     friendsView: () => mocks.friendsView,
+    friendsSearchQuery: () => mocks.friendsSearchQuery,
     selectedFriendshipId: () => mocks.selectedFriendshipId,
     openFriend: mocks.openFriend,
     openFriends: mocks.openFriends,
     openSearch: mocks.openSearch,
     clearFriendSelection: mocks.clearFriendSelection,
     openSettings: mocks.openSettings,
+    setFriendsSearchQuery: mocks.setFriendsSearchQuery,
   }),
 }))
 
@@ -94,6 +98,7 @@ vi.mock("@/hooks/useFriends", () => ({
   }),
   useSendFriendRequest: () => ({
     isPending: false,
+    mutate: vi.fn(),
     mutateAsync: mocks.sendRequestMutateAsync,
   }),
   useUserSearch: () => ({
@@ -109,13 +114,14 @@ describe("V2FriendsSurface", () => {
     mocks.selectedFriendshipId = null
     mocks.isDesktop = false
     mocks.friendsView = "contacts"
+    mocks.friendsSearchQuery = ""
     mocks.friendRequests = []
     mocks.userSearchResults = []
     mocks.sendRequestMutateAsync.mockResolvedValue(undefined)
     vi.clearAllMocks()
   })
 
-  it("keeps friend discovery inside the Friends surface", async () => {
+  it("keeps discovery inside the Friends surface", async () => {
     render(() => <V2FriendsSurface />)
 
     expect(screen.getByRole("heading", { name: "My Card" })).toBeInTheDocument()
@@ -123,22 +129,21 @@ describe("V2FriendsSurface", () => {
       screen.getByRole("button", { name: /Alan Gothard/ })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("navigation", { name: "Friends views" })
+      screen.getByRole("tablist", { name: "Friends views" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Friends" })).toHaveAttribute(
-      "aria-current",
-      "page"
+    expect(screen.getByRole("tab", { name: "Friends" })).toHaveAttribute(
+      "aria-selected",
+      "true"
     )
-    expect(screen.getByRole("button", { name: "For You" })).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "For You" })).toBeInTheDocument()
     expect(
       screen
         .getByRole("button", { name: "Sort descending" })
         .querySelector('[data-v2-icon="sliders"]')
     ).toBeInTheDocument()
 
-    await fireEvent.click(screen.getByRole("button", { name: "For You" }))
+    await fireEvent.click(screen.getByRole("tab", { name: "For You" }))
     expect(mocks.openFriends).toHaveBeenCalledWith("explore")
-    expect(mocks.openSearch).not.toHaveBeenCalled()
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Open Alan Gothard profile" })
@@ -155,98 +160,17 @@ describe("V2FriendsSurface", () => {
     expect(screen.getByText("People you know")).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "Find friends" }))
     expect(mocks.openFriends).toHaveBeenCalledWith("explore")
-    expect(mocks.openSearch).not.toHaveBeenCalled()
   })
 
-  it("does not offer to add the signed-in user", async () => {
+  it("guards friend-search actions and marks successful requests sent", async () => {
     mocks.friendsView = "explore"
-    mocks.userSearchResults = [
-      {
-        uid: "me",
-        username: "alan",
-        firstName: "Alan",
-        lastName: "Gothard",
-      },
-      {
-        uid: "river",
-        username: "rivertan",
-        firstName: "River",
-        lastName: "Tan",
-      },
-    ]
-
-    render(() => <V2FriendsSidebarDirectory />)
-
-    expect(
-      screen.getByRole("heading", { name: "Find friends" })
-    ).toBeInTheDocument()
-    const search = screen.getByRole("searchbox", { name: "Search friends" })
-    await fireEvent.input(search, { target: { value: "river" } })
-
-    expect(
-      screen.queryByRole("button", {
-        name: "Send friend request to Alan Gothard",
-      })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("button", {
-        name: "Send friend request to River Tan",
-      })
-    ).toBeInTheDocument()
-  })
-
-  it("changes Add to Sent after a friend request succeeds", async () => {
-    mocks.friendsView = "explore"
-    mocks.userSearchResults = [
-      {
-        uid: "river",
-        username: "rivertan",
-        firstName: "River",
-        lastName: "Tan",
-      },
-    ]
-
-    render(() => <V2FriendsSidebarDirectory />)
-
-    const search = screen.getByRole("searchbox", { name: "Search friends" })
-    await fireEvent.input(search, { target: { value: "river" } })
-
-    await fireEvent.click(
-      screen.getByRole("button", {
-        name: "Send friend request to River Tan",
-      })
-    )
-
-    expect(mocks.sendRequestMutateAsync).toHaveBeenCalledWith({
-      username: "rivertan",
-    })
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", {
-          name: "Friend request sent to River Tan",
-        })
-      ).toHaveTextContent("Sent")
-    )
-    expect(
-      screen.getByRole("button", {
-        name: "Friend request sent to River Tan",
-      })
-    ).toBeDisabled()
-  })
-
-  it("shows existing outgoing friend requests as Sent", async () => {
-    mocks.friendsView = "explore"
+    mocks.friendsSearchQuery = "people"
     mocks.friendRequests = [
       {
         id: 12,
         status: "pending",
         direction: "outgoing",
-        requester: {
-          uid: "me",
-          username: "alan",
-          firstName: "Alan",
-          lastName: "Gothard",
-        },
+        requester: friendship.requester,
         friend: {
           uid: "river",
           username: "rivertan",
@@ -256,24 +180,52 @@ describe("V2FriendsSurface", () => {
       },
     ]
     mocks.userSearchResults = [
+      friendship.requester,
+      friendship.friend,
       {
         uid: "river",
         username: "rivertan",
         firstName: "River",
         lastName: "Tan",
       },
+      {
+        uid: "jordan",
+        username: "jordankim",
+        firstName: "Jordan",
+        lastName: "Kim",
+      },
     ]
 
     render(() => <V2FriendsSidebarDirectory />)
 
-    const search = screen.getByRole("searchbox", { name: "Search friends" })
-    await fireEvent.input(search, { target: { value: "river" } })
-
+    expect(
+      screen.queryByText("@alan", { selector: "small" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Maya Rivera is already your friend" })
+    ).toBeDisabled()
     expect(
       screen.getByRole("button", {
         name: "Friend request sent to River Tan",
       })
-    ).toHaveTextContent("Sent")
+    ).toBeDisabled()
+
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "Send friend request to Jordan Kim",
+      })
+    )
+
+    expect(mocks.sendRequestMutateAsync).toHaveBeenCalledWith({
+      username: "jordankim",
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", {
+          name: "Friend request sent to Jordan Kim",
+        })
+      ).toHaveTextContent("Sent")
+    )
   })
 
   it("opens a real friend detail surface instead of dead action buttons", () => {
@@ -375,6 +327,5 @@ describe("V2FriendsSurface", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Add friend" }))
     expect(mocks.openFriends).toHaveBeenCalledWith("explore")
-    expect(mocks.openSearch).not.toHaveBeenCalled()
   })
 })

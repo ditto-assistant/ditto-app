@@ -25,6 +25,7 @@ import {
   useCreateAutomation,
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
+import { msg, T, useT, Var } from "@/i18n"
 
 /**
  * AutomationApprovalProposalSchema mirrors the backend automationProposal
@@ -112,6 +113,7 @@ export const AutomationApprovalCard: Component<{
   // no-op, and used to self-heal the card to its terminal state on reload.
   idempotencyKey?: string
 }> = (props) => {
+  const t = useT()
   const mutation = useCreateAutomation()
   const setEnabled = useSetAutomationEnabled()
   // The proposal seed is inert on reload (the backend never persists an applied
@@ -191,16 +193,31 @@ export const AutomationApprovalCard: Component<{
     const s = spec()
     const lines: string[] = []
     if (s.budgetMillicents)
-      lines.push(`Lifetime budget ${fmtCost(s.budgetMillicents)}`)
+      lines.push(
+        t(msg("Lifetime budget {{cost}}"), {
+          cost: fmtCost(s.budgetMillicents),
+        })
+      )
     if (s.maxCostMillicents)
-      lines.push(`Per-run cap ${fmtCost(s.maxCostMillicents)}`)
-    if (s.maxRuns) lines.push(`Stops after ${s.maxRuns} runs`)
+      lines.push(
+        t(msg("Per-run cap {{cost}}"), { cost: fmtCost(s.maxCostMillicents) })
+      )
+    if (s.maxRuns)
+      lines.push(t(msg("Stops after {{n}} runs"), { n: s.maxRuns }))
     if (s.disableOnFailureCount)
-      lines.push(`Pauses after ${s.disableOnFailureCount} consecutive failures`)
-    if (s.startAt) lines.push(`Starts ${fmtDate(s.startAt)}`)
-    if (s.expiresAt) lines.push(`Expires ${fmtDate(s.expiresAt)}`)
-    if (s.concurrencyPolicy === "allow") lines.push("Allows overlapping runs")
-    if (s.timeoutSeconds) lines.push(`Timeout ${s.timeoutSeconds}s`)
+      lines.push(
+        t(msg("Pauses after {{n}} consecutive failures"), {
+          n: s.disableOnFailureCount,
+        })
+      )
+    if (s.startAt)
+      lines.push(t(msg("Starts {{date}}"), { date: fmtDate(s.startAt) }))
+    if (s.expiresAt)
+      lines.push(t(msg("Expires {{date}}"), { date: fmtDate(s.expiresAt) }))
+    if (s.concurrencyPolicy === "allow")
+      lines.push(t(msg("Allows overlapping runs")))
+    if (s.timeoutSeconds)
+      lines.push(t(msg("Timeout {{s}}s"), { s: s.timeoutSeconds }))
     return lines
   })
 
@@ -217,7 +234,7 @@ export const AutomationApprovalCard: Component<{
     } catch (e) {
       setState("error")
       setErrorMsg(
-        e instanceof Error ? e.message : "Failed to schedule workflow"
+        e instanceof Error ? e.message : t(msg("Failed to schedule workflow"))
       )
     }
   }
@@ -236,7 +253,9 @@ export const AutomationApprovalCard: Component<{
       setPersistedAutomation(cancelled)
       setState(null)
     } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : "Failed to cancel workflow")
+      setErrorMsg(
+        e instanceof Error ? e.message : t(msg("Failed to cancel workflow"))
+      )
       // Keep the entity applied so the user can retry cancellation.
       setState(null)
     }
@@ -282,7 +301,9 @@ export const AutomationApprovalCard: Component<{
             <p class="mt-1 text-xs text-muted-foreground">{scheduleText()}</p>
 
             <div class="mt-2 text-sm">
-              <span class="text-muted-foreground">Mode: </span>
+              <span class="text-muted-foreground">
+                <T>Mode:</T>{" "}
+              </span>
               {spec().executionMode}
             </div>
             <Show when={spec().executionMode === "agentic" && spec().goal}>
@@ -291,7 +312,9 @@ export const AutomationApprovalCard: Component<{
 
             <Show when={(spec().allowedTools ?? []).length > 0}>
               <p class="mt-2 text-xs text-muted-foreground">
-                Tools: {(spec().allowedTools ?? []).join(", ")}
+                <T>
+                  Tools: <Var>{(spec().allowedTools ?? []).join(", ")}</Var>
+                </T>
               </p>
             </Show>
 
@@ -304,7 +327,9 @@ export const AutomationApprovalCard: Component<{
             {/* Non-main workspace binding: every run stays scoped to it. */}
             <Show when={spec().kgId}>
               <p class="mt-2 text-xs text-muted-foreground">
-                Workspace-scoped: runs inside the workspace it was created in.
+                <T>
+                  Workspace-scoped: runs inside the workspace it was created in.
+                </T>
               </p>
             </Show>
 
@@ -314,7 +339,7 @@ export const AutomationApprovalCard: Component<{
               <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
                 <div class="flex items-center gap-1.5 text-sm font-medium text-amber-600 dark:text-amber-400">
                   <AlertTriangle size={14} />
-                  Runs destructive actions automatically
+                  <T>Runs destructive actions automatically</T>
                 </div>
                 <ul class="mt-1 space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
                   <For each={implications()}>{(line) => <li>{line}</li>}</For>
@@ -345,8 +370,9 @@ export const AutomationApprovalCard: Component<{
                     onClick={onApply}
                     disabled={state() === "applying"}
                   >
-                    <Show when={state() === "applying"} fallback={<>Apply</>}>
-                      <Loader2 size={14} /> Applying…
+                    <Show when={state() === "applying"} fallback={<T>Apply</T>}>
+                      <Loader2 size={14} class="animate-spin" />{" "}
+                      <T>Applying…</T>
                     </Show>
                   </Button>
                   <Button
@@ -355,7 +381,7 @@ export const AutomationApprovalCard: Component<{
                     onClick={() => setEditing(true)}
                     disabled={state() === "applying"}
                   >
-                    <Pencil size={14} /> Edit
+                    <Pencil size={14} /> <T>Edit</T>
                   </Button>
                   <Button
                     size="sm"
@@ -363,7 +389,7 @@ export const AutomationApprovalCard: Component<{
                     onClick={() => setState("dismissed")}
                     disabled={state() === "applying"}
                   >
-                    <X size={14} /> Dismiss
+                    <X size={14} /> <T>Dismiss</T>
                   </Button>
                 </Match>
                 <Match
@@ -374,7 +400,7 @@ export const AutomationApprovalCard: Component<{
                 >
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
                     <Check size={14} />
-                    Workflow scheduled
+                    <T>Workflow scheduled</T>
                   </span>
                   <Button
                     size="sm"
@@ -386,27 +412,28 @@ export const AutomationApprovalCard: Component<{
                       when={state() === "cancelling"}
                       fallback={
                         <>
-                          <X size={14} /> Cancel workflow
+                          <X size={14} /> <T>Cancel workflow</T>
                         </>
                       }
                     >
-                      <Loader2 size={14} /> Canceling…
+                      <Loader2 size={14} class="animate-spin" />{" "}
+                      <T>Canceling…</T>
                     </Show>
                   </Button>
                 </Match>
                 <Match when={state() === "applied"}>
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                    <Check size={14} /> Workflow scheduled
+                    <Check size={14} /> <T>Workflow scheduled</T>
                   </span>
                 </Match>
                 <Match when={state() === "cancelled"}>
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                    <Check size={14} /> Workflow cancelled
+                    <Check size={14} /> <T>Workflow cancelled</T>
                   </span>
                 </Match>
                 <Match when={state() === "dismissed"}>
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                    <X size={14} /> Dismissed
+                    <X size={14} /> <T>Dismissed</T>
                   </span>
                 </Match>
               </Switch>

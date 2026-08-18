@@ -67,6 +67,9 @@ const DiscordOAuthCallback = lazy(
 )
 const DiscordLinkScreen = lazy(() => import("@/screens/DiscordLinkScreen"))
 const SlackLinkScreen = lazy(() => import("@/screens/SlackLinkScreen"))
+const ConnectorOAuthCallback = lazy(
+  () => import("@/screens/ConnectorOAuthCallback")
+)
 const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
@@ -311,6 +314,16 @@ const FullApp = () => {
                                     <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <SlackLinkScreen />
+                                      </AuthenticatedRoute>
+                                    </Suspense>
+                                  )}
+                                />
+                                <Route
+                                  path="/connect/oauth/:provider"
+                                  component={() => (
+                                    <Suspense fallback={<PageLoader />}>
+                                      <AuthenticatedRoute>
+                                        <ConnectorOAuthCallback />
                                       </AuthenticatedRoute>
                                     </Suspense>
                                   )}

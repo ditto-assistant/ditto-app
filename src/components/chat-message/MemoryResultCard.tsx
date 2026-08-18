@@ -7,6 +7,7 @@ import {
 import { createSignal, Show } from "solid-js"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { msg, T, useT, Var } from "@/i18n"
 
 interface MemoryResultCardProps {
   result: {
@@ -24,6 +25,7 @@ interface MemoryResultCardProps {
 }
 
 export function MemoryResultCard(props: MemoryResultCardProps) {
+  const t = useT()
   const { viewMemory, isLoading } = useMemoryViewer()
   const [isExpanded, setIsExpanded] = createSignal(false)
 
@@ -54,19 +56,21 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
             onClick={handleViewMemory}
             disabled={isMemoryLoading()}
             class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
-            aria-label="View memory details"
+            aria-label={t(msg("View memory details"))}
           >
             <Show when={isMemoryLoading()} fallback={<Eye size={14} />}>
               <Loader2 size={14} />
             </Show>
-            {isMemoryLoading() ? "Loading..." : "View"}
+            {isMemoryLoading() ? <T>Loading...</T> : <T>View</T>}
           </button>
           <div class="flex-1 min-w-0 flex flex-col gap-0.5">
             <Show
               when={preview}
               fallback={
                 <span class="text-xs text-muted-foreground">
-                  Memory {props.result.id?.slice(-8)}
+                  <T>
+                    Memory <Var>{props.result.id?.slice(-8)}</Var>
+                  </T>
                 </span>
               }
             >
@@ -108,18 +112,22 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
             <button
               onClick={() => setIsExpanded(!isExpanded())}
               class="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 flex-shrink-0"
-              aria-label={isExpanded() ? "Hide content" : "View content"}
+              aria-label={
+                isExpanded() ? t(msg("Hide content")) : t(msg("View content"))
+              }
               aria-expanded={isExpanded()}
             >
               <FileText size={12} />
-              {isExpanded() ? "Hide" : "View"} Content
+              {isExpanded() ? <T>Hide Content</T> : <T>View Content</T>}
             </button>
           </Show>
         </div>
 
         <Show when={props.result.error}>
           <div class="text-xs text-red-600 dark:text-red-400 mt-1">
-            Error: {props.result.error}
+            <T>
+              Error: <Var>{props.result.error}</Var>
+            </T>
           </div>
         </Show>
 

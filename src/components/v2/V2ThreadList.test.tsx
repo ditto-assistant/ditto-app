@@ -2,32 +2,36 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import V2ThreadList from "./V2ThreadList"
 
+const BASE_SESSIONS = [
+  {
+    id: "chat-1",
+    type: "chat",
+    title: "Roadmap",
+    status: "active",
+    updatedAt: "2026-07-20T12:00:00Z",
+  },
+  {
+    id: "source-1",
+    type: "external",
+    title: "Telegram",
+    status: "connected",
+    updatedAt: "2026-07-20T12:00:00Z",
+  },
+]
+
 const mocks = vi.hoisted(() => ({
   openMainAgent: vi.fn(),
   openThread: vi.fn(),
+  sessions: [] as unknown[],
 }))
+mocks.sessions = BASE_SESSIONS
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => null,
     isError: () => false,
     isPending: () => false,
-    sessions: () => [
-      {
-        id: "chat-1",
-        type: "chat",
-        title: "Roadmap",
-        status: "active",
-        updatedAt: "2026-07-20T12:00:00Z",
-      },
-      {
-        id: "source-1",
-        type: "external",
-        title: "Telegram",
-        status: "connected",
-        updatedAt: "2026-07-20T12:00:00Z",
-      },
-    ],
+    sessions: () => mocks.sessions,
   }),
 }))
 
@@ -55,8 +59,8 @@ describe("V2ThreadList", () => {
     expect(screen.getByText("Chats")).toBeInTheDocument()
     expect(screen.queryByLabelText("New agent")).not.toBeInTheDocument()
     expect(screen.queryByText("Agents")).not.toBeInTheDocument()
-    // Inside a sidebar the command area already owns Create, so the directory
-    // must not add a second one.
+    // The desktop sidebar owns New chat; generic creation stays out of its
+    // directory and with the surface that owns the object being created.
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
   })
 
@@ -78,7 +82,7 @@ describe("V2ThreadList", () => {
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Telegram" })).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: /Roadmap.*Ditto conversation/ })
+      screen.getByRole("button", { name: /Roadmap.*Updated/ })
     ).toBeInTheDocument()
 
     const telegram = screen.getByRole("button", { name: "Telegram" })
@@ -89,37 +93,63 @@ describe("V2ThreadList", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("source-1")
   })
 
-  it("expands and tracks the connected-source scroll indicator before settling", () => {
-    vi.useFakeTimers()
+  it("folds connector-backed threads into one folder per service", () => {
+    // Connector threads carry metadata.provider (from #2185/#2236); one
+    // Telegram account can contribute dozens of chats, so they group under a
+    // collapsible folder instead of flooding the pane. Sources with no
+    // provider stay in the loose chip row.
+    mocks.sessions = [
+      ...BASE_SESSIONS,
+      {
+        id: "tg-1",
+        type: "external",
+        title: "Mom",
+        status: "connected",
+        updatedAt: "2026-07-21T12:00:00Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+      {
+        id: "tg-2",
+        type: "external",
+        title: "Design group",
+        status: "connected",
+        updatedAt: "2026-07-20T09:00:00Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+    ]
+    try {
+      localStorage.removeItem("ditto:sidebar:collapsed-connector-folders")
+      render(() => <V2ThreadList />)
+
+      const folder = screen.getByRole("button", {
+        name: (accessibleName) =>
+          accessibleName.includes("Telegram") && accessibleName.includes("2"),
+      })
+      expect(folder).toHaveAttribute("aria-expanded", "true")
+      expect(screen.getByRole("button", { name: /Mom/ })).toBeInTheDocument()
+
+      // Collapsing hides the folder's threads and persists across renders.
+      fireEvent.click(folder)
+      expect(folder).toHaveAttribute("aria-expanded", "false")
+      expect(screen.queryByRole("button", { name: /Mom/ })).toBeNull()
+
+      // Opening a folder thread routes like any other conversation.
+      fireEvent.click(folder)
+      fireEvent.click(screen.getByRole("button", { name: /Mom/ }))
+      expect(mocks.openThread).toHaveBeenCalledWith("tg-1")
+
+      // The connector threads do NOT leak into the loose chip row or the
+      // regular conversation list.
+      expect(screen.queryByRole("button", { name: "Mom" })).toBeNull()
+    } finally {
+      mocks.sessions = BASE_SESSIONS
+      localStorage.removeItem("ditto:sidebar:collapsed-connector-folders")
+    }
+  })
+
+  it("does not add a stray scrollbar marker below connected sources", () => {
     const { container } = render(() => <V2ThreadList />)
-    const sourceFilters =
-      container.querySelector<HTMLDivElement>(".v2-source-filters")
-    expect(sourceFilters).not.toBeNull()
-
-    Object.defineProperties(sourceFilters!, {
-      clientWidth: { configurable: true, value: 200 },
-      scrollLeft: { configurable: true, value: 50, writable: true },
-      scrollWidth: { configurable: true, value: 400 },
-    })
-
-    fireEvent.scroll(sourceFilters!)
-
-    const indicator = container.querySelector<HTMLElement>(
-      ".v2-source-scroll-indicator"
-    )
-    expect(indicator).not.toBeNull()
-    expect(indicator).toHaveClass("is-active")
-    expect(
-      indicator?.style.getPropertyValue("--v2-source-scroll-progress")
-    ).toBe("0.25")
-
-    vi.advanceTimersByTime(480)
-
-    expect(indicator).not.toHaveClass("is-active")
-    expect(
-      indicator?.style.getPropertyValue("--v2-source-scroll-progress")
-    ).toBe("0.5")
-    vi.useRealTimers()
+    expect(container.querySelector(".v2-source-scroll-indicator")).toBeNull()
   })
 
   it("maps a vertical mouse wheel to the horizontal source rail", () => {

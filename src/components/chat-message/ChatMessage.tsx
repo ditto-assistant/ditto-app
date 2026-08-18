@@ -17,6 +17,7 @@ import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { msg, T, useT, Var } from "@/i18n"
 import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -111,6 +112,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const senderIdentity = createMemo(() =>
     props.isUser ? (props.senderTag ?? null) : null
   )
+  const t = useT()
   const { confirmMemoryDeletion } = createMemoryDeletion()
   const compose = useComposeContext()
 
@@ -216,7 +218,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   // "mcp" is the save_memory default when the client sent no name; anything
   // else is the saving client/agent (e.g. "claude-code", "cursor", "chatgpt").
   const agentMemorySourceLabel = () =>
-    props.source && props.source !== "mcp" ? props.source : "an agent"
+    props.source && props.source !== "mcp" ? props.source : t(msg("an agent"))
   const isAndroidExplicitContentHidden = () =>
     isNativePlatform() &&
     getPlatformInfo().isAndroid &&
@@ -288,7 +290,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           class="shrink-0 text-sky-600 dark:text-sky-400"
                         />
                         <span class="text-xs font-medium text-sky-600 dark:text-sky-400">
-                          Saved to memory by {agentMemorySourceLabel()}
+                          <T>
+                            Saved to memory by{" "}
+                            <Var>{agentMemorySourceLabel()}</Var>
+                          </T>
                         </span>
                       </div>
                     </Show>
@@ -372,9 +377,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
                     <Pencil size={14} class="text-muted-foreground" />
                     <span class="text-xs font-medium text-muted-foreground">
-                      {props.isUser
-                        ? "File edit request"
-                        : "File edit response"}
+                      {props.isUser ? (
+                        <T>File edit request</T>
+                      ) : (
+                        <T>File edit response</T>
+                      )}
                     </span>
                   </div>
                   <div
@@ -431,8 +438,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             <V2ActivitySummary
               open={summaryOpen()}
               onOpenChange={setSummaryOpen}
-              title="Voice session summary"
-              metadata={props.isOptimistic ? "Finalizing" : "Session complete"}
+              title={t(msg("Voice session summary"))}
+              metadata={
+                props.isOptimistic
+                  ? t(msg("Finalizing"))
+                  : t(msg("Session complete"))
+              }
             >
               <div
                 class={cn(
@@ -473,10 +484,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           role="img"
           aria-label={
             !props.isUser
-              ? "Ditto assistant message"
+              ? t(msg("Ditto assistant message"))
               : senderIdentity()?.resolved
-                ? `Message from ${senderIdentity()!.label}`
-                : "User message"
+                ? t(msg("Message from {{name}}"), {
+                    name: senderIdentity()!.label,
+                  })
+                : t(msg("User message"))
           }
         >
           <Show
@@ -487,7 +500,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   <Show when={!!props.userAvatarSrc}>
                     <AvatarImage
                       src={props.isUser ? avatar() : DITTO_AVATAR}
-                      alt={props.isUser ? "User Avatar" : "Ditto Avatar"}
+                      alt={
+                        props.isUser
+                          ? t(msg("User Avatar"))
+                          : t(msg("Ditto Avatar"))
+                      }
                       class="object-cover"
                       draggable={false}
                     />
@@ -559,7 +576,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     if (textToCopy) {
                       const success = await copyTextToClipboard(textToCopy)
                       if (!success) {
-                        toast.error("Failed to copy to clipboard")
+                        toast.error(t(msg("Failed to copy to clipboard")))
                       }
                       return success
                     }

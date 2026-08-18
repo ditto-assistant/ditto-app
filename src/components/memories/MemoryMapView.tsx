@@ -32,6 +32,7 @@ import {
   X,
 } from "lucide-solid"
 import { getKGGraph, type GraphNode, type KGGraph } from "@/api/kg"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -59,9 +60,9 @@ type LayoutMode = "force" | "radial"
 type EdgeFilter = "all" | "semantic" | "cooccur"
 
 const EDGE_FILTERS: { id: EdgeFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "semantic", label: "Similar" },
-  { id: "cooccur", label: "Shared" },
+  { id: "all", label: msg("All") },
+  { id: "semantic", label: msg("Similar") },
+  { id: "cooccur", label: msg("Shared") },
 ]
 
 const DEFAULT_NODE_COLOR = "#6366f1"
@@ -238,6 +239,7 @@ interface MemoryMapViewProps {
 }
 
 const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
+  const t = useT()
   // Keyed on the RESOLVED kg_id (not the short ?graph= alias) so the atlas reads
   // the active graph's OWNER namespace — a transferred/company graph's pairs live
   // under the original owner's kg_id, so the alias would resolve to the caller's
@@ -1373,18 +1375,27 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
         <Show when={(data()?.nodes.length ?? 0) > 0}>
           <span class="hidden items-center gap-2 whitespace-nowrap text-xs text-muted-foreground md:flex">
             <span>
-              {data()!.nodes.length} subjects · {renderedEdgeCount()} links
+              <T>
+                <Var>{data()!.nodes.length}</Var> subjects ·{" "}
+                <Var>{renderedEdgeCount()}</Var> links
+              </T>
             </span>
             <Show when={pendingNodeCount() > 0}>
               <span
                 class="flex items-center gap-1 rounded-full bg-sky-500/10 px-1.5 py-0.5 font-medium text-sky-600 dark:text-sky-400"
-                title="Subjects whose connections are still being built into your atlas"
+                title={t(
+                  msg(
+                    "Subjects whose connections are still being built into your atlas"
+                  )
+                )}
               >
                 <span
                   class="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500"
                   aria-hidden="true"
                 />
-                {pendingNodeCount()} ingesting
+                <T>
+                  <Var>{pendingNodeCount()}</Var> ingesting
+                </T>
               </span>
             </Show>
           </span>
@@ -1401,7 +1412,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
 
           <Match when={data.error}>
             <div class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
-              Couldn't load your memory atlas.
+              <T>Couldn't load your memory atlas.</T>
             </div>
           </Match>
 
@@ -1409,9 +1420,11 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
             <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
               <Network class="h-10 w-10 text-primary/60" />
               <p class="max-w-sm text-sm text-muted-foreground">
-                Your memory atlas is empty for now. As you chat with Ditto or
-                import memories, subjects and their connections will appear
-                here.
+                <T>
+                  Your memory atlas is empty for now. As you chat with Ditto or
+                  import memories, subjects and their connections will appear
+                  here.
+                </T>
               </p>
             </div>
           </Match>
@@ -1492,7 +1505,11 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                 <div
                   ref={setContainerEl}
                   role="application"
-                  aria-label="Interactive memory graph grouped into topic regions. The most-connected subjects show first; zoom in to reveal more. Use the Subjects tab for an accessible, keyboard-navigable list."
+                  aria-label={t(
+                    msg(
+                      "Interactive memory graph grouped into topic regions. The most-connected subjects show first; zoom in to reveal more. Use the Subjects tab for an accessible, keyboard-navigable list."
+                    )
+                  )}
                   class="relative h-full w-full"
                 />
                 {/* Floating region names (cluster labels), tracking the camera.
@@ -1518,7 +1535,9 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                             top: `${r.y}px`,
                             color: r.color,
                           }}
-                          title={r.tentative ? "Emerging topic" : undefined}
+                          title={
+                            r.tentative ? t(msg("Emerging topic")) : undefined
+                          }
                         >
                           {r.label}
                         </span>
@@ -1530,7 +1549,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                 <div class="v2-memory-map-controls absolute left-3 top-3 flex flex-col gap-1.5">
                   <div
                     role="group"
-                    aria-label="Filter connections"
+                    aria-label={t(msg("Filter connections"))}
                     class="flex items-center gap-0.5 rounded-md border border-border bg-background/90 p-0.5 text-xs shadow-sm backdrop-blur"
                   >
                     <For each={EDGE_FILTERS}>
@@ -1541,10 +1560,18 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                           aria-pressed={edgeFilter() === f.id}
                           title={
                             f.id === "semantic"
-                              ? "Links between subjects with similar meaning"
+                              ? t(
+                                  msg(
+                                    "Links between subjects with similar meaning"
+                                  )
+                                )
                               : f.id === "cooccur"
-                                ? "Links between subjects that share memories"
-                                : "Show all connections"
+                                ? t(
+                                    msg(
+                                      "Links between subjects that share memories"
+                                    )
+                                  )
+                                : t(msg("Show all connections"))
                           }
                           class={cn(
                             "flex min-h-11 items-center justify-center rounded px-3 py-1 transition-colors",
@@ -1553,21 +1580,23 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                               : "text-muted-foreground hover:text-foreground"
                           )}
                         >
-                          {f.label}
+                          {t(f.label)}
                         </button>
                       )}
                     </For>
                   </div>
                   <div
                     role="group"
-                    aria-label="Layout"
+                    aria-label={t(msg("Layout"))}
                     class="flex items-center gap-0.5 rounded-md border border-border bg-background/90 p-0.5 text-xs shadow-sm backdrop-blur"
                   >
                     <button
                       type="button"
                       onClick={() => setLayoutMode("radial")}
                       aria-pressed={layoutMode() === "radial"}
-                      title="Clustered layout, grouped by topic region"
+                      title={t(
+                        msg("Clustered layout, grouped by topic region")
+                      )}
                       class={cn(
                         "v2-memory-layout-option",
                         "flex min-h-11 items-center gap-1 rounded px-3 py-1 transition-colors",
@@ -1577,13 +1606,15 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                       )}
                     >
                       <Orbit class="h-3 w-3" />
-                      <span class="v2-memory-layout-label">Clustered</span>
+                      <span class="v2-memory-layout-label">
+                        <T>Clustered</T>
+                      </span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setLayoutMode("force")}
                       aria-pressed={layoutMode() === "force"}
-                      title="Organic (force-directed) layout"
+                      title={t(msg("Organic (force-directed) layout"))}
                       class={cn(
                         "v2-memory-layout-option",
                         "flex min-h-11 items-center gap-1 rounded px-3 py-1 transition-colors",
@@ -1593,7 +1624,9 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                       )}
                     >
                       <Workflow class="h-3 w-3" />
-                      <span class="v2-memory-layout-label">Organic</span>
+                      <span class="v2-memory-layout-label">
+                        <T>Organic</T>
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -1602,12 +1635,16 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                           current === "radial" ? "force" : "radial"
                         )
                       }
-                      aria-label={`Switch to ${
-                        layoutMode() === "radial" ? "organic" : "clustered"
-                      } layout`}
-                      title={`Switch to ${
-                        layoutMode() === "radial" ? "organic" : "clustered"
-                      } layout`}
+                      aria-label={
+                        layoutMode() === "radial"
+                          ? t(msg("Switch to organic layout"))
+                          : t(msg("Switch to clustered layout"))
+                      }
+                      title={
+                        layoutMode() === "radial"
+                          ? t(msg("Switch to organic layout"))
+                          : t(msg("Switch to clustered layout"))
+                      }
                       class="v2-memory-layout-cycle min-h-11 items-center justify-center gap-1.5 rounded px-2 text-foreground transition-colors hover:bg-muted"
                     >
                       <Show
@@ -1617,7 +1654,9 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                         <Orbit class="h-3.5 w-3.5" />
                       </Show>
                       <span>
-                        {layoutMode() === "radial" ? "Clustered" : "Organic"}
+                        {layoutMode() === "radial"
+                          ? t(msg("Clustered"))
+                          : t(msg("Organic"))}
                       </span>
                     </button>
                   </div>
@@ -1629,8 +1668,11 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                     aria-live="polite"
                     class="pointer-events-none absolute right-3 top-3 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur"
                   >
-                    Showing top {visibleNodes().toLocaleString()} of{" "}
-                    {data()!.nodes.length.toLocaleString()} · zoom in for more
+                    <T>
+                      Showing top <Var>{visibleNodes().toLocaleString()}</Var>{" "}
+                      of <Var>{data()!.nodes.length.toLocaleString()}</Var> ·
+                      zoom in for more
+                    </T>
                   </div>
                 </Show>
 
@@ -1647,7 +1689,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                     class="pointer-events-auto flex items-center gap-1.5 rounded-md border border-border bg-background/90 px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-sm backdrop-blur md:hidden"
                   >
                     <Info class="h-3.5 w-3.5" aria-hidden="true" />
-                    Legend
+                    <T>Legend</T>
                   </button>
 
                   <div
@@ -1659,36 +1701,40 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                   >
                     <div class="flex items-center gap-1.5">
                       <span class="inline-block h-2.5 w-2.5 rounded-full bg-primary/70 ring-2 ring-amber-400" />
-                      Key subject
+                      <T>Key subject</T>
                     </div>
                     <div class="flex items-center gap-1.5">
                       <span
                         class="inline-block h-[2px] w-4 rounded"
                         style={{ "background-color": SEMANTIC_SWATCH }}
                       />
-                      Similar meaning{" "}
-                      <span class="opacity-70">(on select)</span>
+                      <T>Similar meaning</T>{" "}
+                      <span class="opacity-70">
+                        <T>(on select)</T>
+                      </span>
                     </div>
                     <div class="flex items-center gap-1.5">
                       <span
                         class="inline-block h-[2px] w-4 rounded"
                         style={{ "background-color": COOCCUR_SWATCH }}
                       />
-                      Shared memories{" "}
-                      <span class="opacity-70">(on select)</span>
+                      <T>Shared memories</T>{" "}
+                      <span class="opacity-70">
+                        <T>(on select)</T>
+                      </span>
                     </div>
                     <Show
                       when={(graphModel()?.regions.length ?? 0) > 0}
                       fallback={
                         <div class="flex items-center gap-1.5">
                           <span class="inline-block h-2 w-2 rounded-full bg-muted-foreground/70" />
-                          Color = topic region · size = connections
+                          <T>Color = topic region · size = connections</T>
                         </div>
                       }
                     >
                       <ul class="pointer-events-auto mt-0.5 flex max-h-[40vh] max-w-[200px] flex-col gap-0.5 overflow-y-auto border-t border-border/60 pt-1">
                         <li class="text-[9px] font-semibold uppercase tracking-wide opacity-70">
-                          Topic regions · size = connections
+                          <T>Topic regions · size = connections</T>
                         </li>
                         <For each={graphModel()!.regions}>
                           {(r) => (
@@ -1700,7 +1746,10 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                                 onFocus={() => spotlightRegion(r.rank)}
                                 onBlur={() => spotlightRegion(undefined)}
                                 onClick={() => focusRegion(r)}
-                                title={`Highlight the “${r.label}” cluster`}
+                                title={t(
+                                  msg("Highlight the “{{label}}” cluster"),
+                                  { label: r.label }
+                                )}
                                 class="pointer-events-auto flex w-full items-center gap-1.5 rounded px-1 py-0.5 text-left transition-colors hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary/40"
                               >
                                 <span
@@ -1723,7 +1772,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                   <button
                     type="button"
                     onClick={() => zoom("in")}
-                    aria-label="Zoom in"
+                    aria-label={t(msg("Zoom in"))}
                     class="flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
                   >
                     <Plus class="h-4 w-4" />
@@ -1731,7 +1780,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                   <button
                     type="button"
                     onClick={() => zoom("out")}
-                    aria-label="Zoom out"
+                    aria-label={t(msg("Zoom out"))}
                     class="flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
                   >
                     <Minus class="h-4 w-4" />
@@ -1739,7 +1788,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                   <button
                     type="button"
                     onClick={() => zoom("reset")}
-                    aria-label="Reset view"
+                    aria-label={t(msg("Reset view"))}
                     class="flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
                   >
                     <Maximize2 class="h-4 w-4" />
@@ -1752,7 +1801,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
               <Show when={selected()}>
                 {(s) => (
                   <aside
-                    aria-label="Subject details"
+                    aria-label={t(msg("Subject details"))}
                     tabindex="-1"
                     onKeyDown={(e) => {
                       if (e.key === "Escape") setSelected(null)
@@ -1772,16 +1821,22 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                             {s().title}
                           </h3>
                           <p class="mt-0.5 text-xs text-muted-foreground">
-                            {s().pairCount.toLocaleString()}{" "}
-                            {s().pairCount === 1 ? "memory" : "memories"}
-                            <Show when={s().isKey}> · key subject</Show>
+                            <Plural
+                              n={s().pairCount}
+                              one="1 memory"
+                              other="{n} memories"
+                            />
+                            <Show when={s().isKey}>
+                              {" · "}
+                              <T>key subject</T>
+                            </Show>
                           </p>
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => setSelected(null)}
-                        aria-label="Close details"
+                        aria-label={t(msg("Close details"))}
                         class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                       >
                         <X class="h-4 w-4" />
@@ -1793,7 +1848,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                         when={s().description}
                         fallback={
                           <p class="text-sm italic text-muted-foreground">
-                            No description yet.
+                            <T>No description yet.</T>
                           </p>
                         }
                       >
@@ -1805,11 +1860,15 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                       <Show when={selectedNeighbors().length > 0}>
                         <div class="mt-4">
                           <h4 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            Connected
+                            <T>Connected</T>
                           </h4>
                           <p class="mb-2 text-[11px] leading-snug text-muted-foreground">
-                            Higher similarity and shared-memory counts mean a
-                            stronger connection.
+                            <T>
+                              Relevance is each link's strength — semantic
+                              similarity (how close two subjects' meanings are),
+                              or shared memories (how often they're tagged
+                              together). Higher means more related.
+                            </T>
                           </p>
                           <ul class="flex flex-col gap-0.5">
                             <For each={selectedNeighbors()}>
@@ -1837,7 +1896,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                                         <span
                                           class="rounded bg-muted px-1 py-0.5 text-[10px] tabular-nums"
                                           style={{ color: SEMANTIC_SWATCH }}
-                                          title="Semantic similarity"
+                                          title={t(msg("Semantic similarity"))}
                                         >
                                           {Math.round(link.semantic! * 100)}%
                                         </span>
@@ -1846,9 +1905,11 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                                         <span
                                           class="rounded bg-muted px-1 py-0.5 text-[10px] tabular-nums"
                                           style={{ color: COOCCUR_SWATCH }}
-                                          title="Shared memories"
+                                          title={t(msg("Shared memories"))}
                                         >
-                                          {link.shared} shared
+                                          <T>
+                                            <Var>{link.shared}</Var> shared
+                                          </T>
                                         </span>
                                       </Show>
                                     </span>
@@ -1867,7 +1928,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                         onClick={() => openFullSubject(s())}
                         class="flex w-full items-center justify-center gap-1.5 rounded-md bg-muted px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted/80 focus:outline-none focus:ring-2 focus:ring-primary/35"
                       >
-                        View full subject
+                        <T>View full subject</T>
                         <ArrowRight class="h-3.5 w-3.5" />
                       </button>
                     </div>

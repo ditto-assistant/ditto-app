@@ -8,6 +8,7 @@ import {
   useAutomationRunDetail,
   useResolveAutomationAction,
 } from "@/hooks/useAutomations"
+import { msg, T, useT, Var } from "@/i18n"
 import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
 
 /**
@@ -20,6 +21,7 @@ export const AutomationRunDetail: Component<{
   runId: string
   onBack: () => void
 }> = (props) => {
+  const t = useT()
   const detail = useAutomationRunDetail(() => props.runId)
   const resolve = useResolveAutomationAction()
   // The action currently being resolved, so only its buttons disable (not all).
@@ -62,7 +64,7 @@ export const AutomationRunDetail: Component<{
         class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         onClick={props.onBack}
       >
-        <ArrowLeft size={14} /> Back to workflow
+        <ArrowLeft size={14} /> <T>Back to workflow</T>
       </button>
 
       <Show
@@ -73,19 +75,21 @@ export const AutomationRunDetail: Component<{
             fallback={
               <Show when={detail.isLoading}>
                 <div class="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Spinner /> Loading run…
+                  <Spinner /> <T>Loading run…</T>
                 </div>
               </Show>
             }
           >
             <div class="flex flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-              <span>Couldn't load this run.</span>
+              <span>
+                <T>Couldn't load this run.</T>
+              </span>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => detail.refetch()}
               >
-                Retry
+                <T>Retry</T>
               </Button>
             </div>
           </Show>
@@ -95,30 +99,40 @@ export const AutomationRunDetail: Component<{
         <div class="flex flex-wrap items-center gap-2">
           <StatusBadge status={run()!.status} />
           <span class="text-xs text-muted-foreground">
-            {run()!.trigger} · started {fmtDateTime(run()!.startedAt)}
+            <T>
+              <Var>{run()!.trigger}</Var> · started{" "}
+              <Var>{fmtDateTime(run()!.startedAt)}</Var>
+            </T>
             <Show when={run()!.finishedAt}>
-              {" · finished "}
-              {fmtDateTime(run()!.finishedAt)}
+              {" · "}
+              <T>
+                finished <Var>{fmtDateTime(run()!.finishedAt)}</Var>
+              </T>
             </Show>
           </span>
         </div>
 
         {/* Usage metrics */}
         <div class="grid grid-cols-3 gap-2 text-sm">
-          <Metric label="Cost" value={fmtCost(run()!.costMillicents)} />
           <Metric
-            label="Input tokens"
+            label={t(msg("Cost"))}
+            value={fmtCost(run()!.costMillicents)}
+          />
+          <Metric
+            label={t(msg("Input tokens"))}
             value={run()!.inputTokens.toLocaleString()}
           />
           <Metric
-            label="Output tokens"
+            label={t(msg("Output tokens"))}
             value={run()!.outputTokens.toLocaleString()}
           />
         </div>
 
         <Show when={run()!.errorMessage}>
           <div class="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-sm text-destructive">
-            <span class="font-medium">{run()!.errorCode || "error"}:</span>{" "}
+            <span class="font-medium">
+              {run()!.errorCode || t(msg("error"))}:
+            </span>{" "}
             {run()!.errorMessage}
           </div>
         </Show>
@@ -126,7 +140,9 @@ export const AutomationRunDetail: Component<{
         {/* Parked actions awaiting approval */}
         <Show when={pending().length > 0}>
           <section>
-            <h4 class="mb-1 text-sm font-medium">Awaiting your approval</h4>
+            <h4 class="mb-1 text-sm font-medium">
+              <T>Awaiting your approval</T>
+            </h4>
             <div class="flex flex-col gap-2">
               <For each={pending()}>
                 {(a) => (
@@ -143,7 +159,7 @@ export const AutomationRunDetail: Component<{
                         onClick={() => act(a, true)}
                         disabled={resolvingId() === a.id}
                       >
-                        <Check size={14} /> Apply
+                        <Check size={14} /> <T>Apply</T>
                       </Button>
                       <Button
                         size="sm"
@@ -151,7 +167,7 @@ export const AutomationRunDetail: Component<{
                         onClick={() => act(a, false)}
                         disabled={resolvingId() === a.id}
                       >
-                        <X size={14} /> Reject
+                        <X size={14} /> <T>Reject</T>
                       </Button>
                     </div>
                   </div>
@@ -171,7 +187,9 @@ export const AutomationRunDetail: Component<{
           fallback={
             <Show when={run()!.output}>
               <section>
-                <h4 class="mb-1 text-sm font-medium">Output</h4>
+                <h4 class="mb-1 text-sm font-medium">
+                  <T>Output</T>
+                </h4>
                 <pre class="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-sm">
                   {run()!.output}
                 </pre>
@@ -180,7 +198,9 @@ export const AutomationRunDetail: Component<{
           }
         >
           <section>
-            <h4 class="mb-1 text-sm font-medium">Workflow run</h4>
+            <h4 class="mb-1 text-sm font-medium">
+              <T>Workflow run</T>
+            </h4>
             <RecipeRunDetail runId={dispatchedRunId()!} />
           </section>
         </Show>
@@ -188,7 +208,9 @@ export const AutomationRunDetail: Component<{
         {/* Resolved actions (audit) */}
         <Show when={resolved().length > 0}>
           <section>
-            <h4 class="mb-1 text-sm font-medium">Resolved actions</h4>
+            <h4 class="mb-1 text-sm font-medium">
+              <T>Resolved actions</T>
+            </h4>
             <div class="flex flex-col gap-1">
               <For each={resolved()}>
                 {(a) => (
@@ -204,11 +226,15 @@ export const AutomationRunDetail: Component<{
 
         {/* Event timeline */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">Timeline</h4>
+          <h4 class="mb-1 text-sm font-medium">
+            <T>Timeline</T>
+          </h4>
           <Show
             when={events().length > 0}
             fallback={
-              <p class="text-xs text-muted-foreground">No events recorded.</p>
+              <p class="text-xs text-muted-foreground">
+                <T>No events recorded.</T>
+              </p>
             }
           >
             <ul class="flex flex-col gap-1.5">
@@ -275,15 +301,16 @@ interface AgentTurnPayload {
 
 // A short, color-neutral label per input role so the transcript reads clearly.
 const ROLE_LABEL: Record<string, string> = {
-  system: "System",
-  user: "Goal",
-  assistant: "Assistant",
-  tool: "Tool result",
+  system: msg("System"),
+  user: msg("Goal"),
+  assistant: msg("Assistant"),
+  tool: msg("Tool result"),
 }
 
 const AgentTurnEvent: Component<{ createdAt: string; payload: unknown }> = (
   props
 ) => {
+  const t = useT()
   const p = (): AgentTurnPayload =>
     (props.payload as AgentTurnPayload | undefined) ?? {}
   const tools = () => p().toolCalls ?? []
@@ -295,13 +322,21 @@ const AgentTurnEvent: Component<{ createdAt: string; payload: unknown }> = (
         <span class="shrink-0 tabular-nums text-muted-foreground">
           {new Date(props.createdAt).toLocaleTimeString()}
         </span>
-        <span class="font-medium">Model call</span>
+        <span class="font-medium">
+          <T>Model call</T>
+        </span>
         <Show when={typeof p().turn === "number"}>
-          <span class="text-muted-foreground">turn {p().turn! + 1}</span>
+          <span class="text-muted-foreground">
+            <T>
+              turn <Var>{p().turn! + 1}</Var>
+            </T>
+          </span>
         </Show>
         <span class="text-muted-foreground">
-          {(p().inputTokens ?? 0).toLocaleString()} in ·{" "}
-          {(p().outputTokens ?? 0).toLocaleString()} out
+          <T>
+            <Var>{(p().inputTokens ?? 0).toLocaleString()}</Var> in ·{" "}
+            <Var>{(p().outputTokens ?? 0).toLocaleString()}</Var> out
+          </T>
         </span>
         <Show when={p().finishReason}>
           <span class="rounded bg-muted px-1 text-[10px] text-muted-foreground">
@@ -318,7 +353,15 @@ const AgentTurnEvent: Component<{ createdAt: string; payload: unknown }> = (
           class="mt-1 text-[11px] font-medium text-primary hover:underline"
           onClick={() => setShowInput((v) => !v)}
         >
-          {showInput() ? "Hide" : "Show"} input context ({input().length})
+          {showInput() ? (
+            <T>
+              Hide input context (<Var>{input().length}</Var>)
+            </T>
+          ) : (
+            <T>
+              Show input context (<Var>{input().length}</Var>)
+            </T>
+          )}
         </button>
         <Show when={showInput()}>
           <div class="mt-1 flex flex-col gap-1 rounded border border-border bg-background/60 p-1.5">
@@ -326,7 +369,9 @@ const AgentTurnEvent: Component<{ createdAt: string; payload: unknown }> = (
               {(m) => (
                 <div>
                   <span class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    {ROLE_LABEL[m.role ?? ""] ?? m.role}
+                    {ROLE_LABEL[m.role ?? ""]
+                      ? t(ROLE_LABEL[m.role ?? ""])
+                      : m.role}
                     <Show when={m.name}>
                       {" · "}
                       <span class="font-mono normal-case">{m.name}</span>
@@ -335,7 +380,10 @@ const AgentTurnEvent: Component<{ createdAt: string; payload: unknown }> = (
                   <p class="whitespace-pre-wrap wrap-break-word text-foreground/90">
                     {m.content}
                     <Show when={m.truncated}>
-                      <span class="text-muted-foreground"> …(truncated)</span>
+                      <span class="text-muted-foreground">
+                        {" "}
+                        <T>…(truncated)</T>
+                      </span>
                     </Show>
                   </p>
                 </div>

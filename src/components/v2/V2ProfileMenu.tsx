@@ -11,9 +11,9 @@ interface V2ProfileMenuProps {
 }
 
 /**
- * The sidebar glyph is the single mobile entry point into V2 navigation.
- * Account identity and actions live inside the drawer instead of overloading
- * the trigger with a second profile-menu interaction.
+ * The sidebar glyph opens the shared V2 navigation on narrow screens. Desktop
+ * keeps that same sidebar body visible, so there is no separate rail or
+ * profile-menu interaction model to learn.
  */
 export default function V2ProfileMenu(props: V2ProfileMenuProps) {
   const navigation = useV2ShellNavigation()

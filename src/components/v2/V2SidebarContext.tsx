@@ -1,5 +1,16 @@
-import { createMemo, For, Match, onMount, Show, Switch } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  on,
+  onMount,
+  Show,
+  Switch,
+} from "solid-js"
 import { V2FriendsSidebarDirectory } from "@/components/v2/V2FriendsSurface"
+import { V2Icon } from "@/components/v2/V2Brand"
 import V2ThreadList from "@/components/v2/V2ThreadList"
 import {
   FLAG_APPS,
@@ -9,6 +20,7 @@ import {
 import {
   SETTINGS_SECTION_ORDER,
   settingsNavItems,
+  type SettingsSection,
 } from "@/components/modals/Settings/settingsNav"
 import { useFeatures } from "@/hooks/useFeatures"
 import {
@@ -76,6 +88,16 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
       return features.data?.features?.[flag] === true
     })
   )
+  const activeSection = createMemo<SettingsSection>(() => {
+    const active = visibleItems().find(
+      (item) => item.id === settingsSurfaceTab()
+    )
+    return active?.section ?? "Account"
+  })
+  const [expandedSection, setExpandedSection] =
+    createSignal<SettingsSection>(activeSection())
+
+  createEffect(on(activeSection, (section) => setExpandedSection(section)))
 
   const selectSettingsTab = (
     tab: ReturnType<typeof settingsNavItems>[number]["id"]
@@ -101,7 +123,7 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
       <header class="v2-sidebar-section-header">
         <span>
           <strong>Settings</strong>
-          <small>Account, preferences, and connections</small>
+          <small>Account, organizations, and connections</small>
         </span>
       </header>
 
@@ -115,27 +137,48 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
           {(section) => {
             const items = () =>
               visibleItems().filter((item) => item.section === section)
+            const expanded = () => expandedSection() === section
+            const sectionId = `v2-settings-section-${section
+              .toLowerCase()
+              .replaceAll(" ", "-")}`
             return (
               <Show when={items().length > 0}>
                 <div class="v2-sidebar-settings-group">
-                  <span class="v2-sidebar-settings-label">{section}</span>
-                  <For each={items()}>
-                    {(item) => (
-                      <button
-                        type="button"
-                        class="v2-sidebar-settings-link"
-                        classList={{
-                          "is-active": isActiveTab(item.id),
-                          "is-danger": item.customClass === "danger",
-                        }}
-                        aria-current={isActiveTab(item.id) ? "page" : undefined}
-                        onClick={() => selectSettingsTab(item.id)}
-                      >
-                        <span aria-hidden="true">{item.icon}</span>
-                        <strong>{item.label}</strong>
-                      </button>
-                    )}
-                  </For>
+                  <button
+                    type="button"
+                    class="v2-sidebar-settings-group-trigger"
+                    aria-label={section}
+                    aria-expanded={expanded()}
+                    aria-controls={sectionId}
+                    onClick={() => setExpandedSection(section)}
+                  >
+                    <span>{section}</span>
+                    <small aria-hidden="true">{items().length}</small>
+                    <V2Icon name={expanded() ? "up" : "down"} />
+                  </button>
+                  <Show when={expanded()}>
+                    <div id={sectionId} class="v2-sidebar-settings-group-items">
+                      <For each={items()}>
+                        {(item) => (
+                          <button
+                            type="button"
+                            class="v2-sidebar-settings-link"
+                            classList={{
+                              "is-active": isActiveTab(item.id),
+                              "is-danger": item.customClass === "danger",
+                            }}
+                            aria-current={
+                              isActiveTab(item.id) ? "page" : undefined
+                            }
+                            onClick={() => selectSettingsTab(item.id)}
+                          >
+                            <span aria-hidden="true">{item.icon}</span>
+                            <strong>{item.label}</strong>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
                 </div>
               </Show>
             )

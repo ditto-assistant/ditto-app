@@ -285,6 +285,7 @@ describe("V2SidebarContext", () => {
       "page"
     )
 
+    await fireEvent.click(screen.getByRole("button", { name: /^Account/ }))
     await fireEvent.click(screen.getByRole("button", { name: "Interface" }))
 
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
@@ -311,7 +312,7 @@ describe("V2SidebarContext", () => {
     })
   })
 
-  it("exposes every settings destination to an overlay without changing the main surface", async () => {
+  it("progressively discloses settings groups without changing the main surface", async () => {
     mocks.surface = "new-chat"
     render(() => (
       <V2SettingsSidebarContext
@@ -320,14 +321,15 @@ describe("V2SidebarContext", () => {
       />
     ))
 
-    expect(screen.getByRole("button", { name: "Account" })).toBeVisible()
     expect(screen.getByRole("button", { name: "Storage" })).not.toHaveAttribute(
       "aria-current"
     )
-    expect(screen.getByRole("button", { name: "Memory" })).toBeVisible()
     expect(screen.getByRole("button", { name: "Apps" })).toBeVisible()
-    expect(screen.getByRole("button", { name: "Danger Zone" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Memory" })).toBeNull()
 
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Organizations/ })
+    )
     await fireEvent.click(screen.getByRole("button", { name: "Memory" }))
 
     expect(mocks.selectInlineSettingsTab).toHaveBeenCalledWith("memory")

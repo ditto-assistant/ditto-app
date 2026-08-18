@@ -542,7 +542,10 @@ function modelBadges(model: LLMModel) {
   }
   if (model.catalogProvider === "chutes") {
     badges.push("TEE")
-  } else if (model.zeroDataRetentionSupported === true) {
+  } else if (
+    model.catalogProvider === "engy" ||
+    model.zeroDataRetentionSupported === true
+  ) {
     badges.push("ZDR")
   }
   if (reasoningLevelsForModel(model).length > 0) badges.push(msg("Reasoning"))
