@@ -98,9 +98,13 @@ export const ConnectionEnvelopeSchema = z.object({
 // back under creds["_state"] on the next connect call.
 export const ChallengeSchema = z.object({
   field: z.string(),
-  kind: z.string(), // "code" | "password" | "text"
+  kind: z.string(), // "code" | "password" | "text" | "oauth" | "select"
   prompt: z.string(),
   state: z.string(),
+  // Present for kind "select" (e.g. Discord's choose-your-servers step). The
+  // picked option ids go back under `field` as a comma-separated string.
+  options: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
+  multiSelect: z.boolean().optional(),
 })
 export type Challenge = z.infer<typeof ChallengeSchema>
 
