@@ -5,7 +5,7 @@ import {
   Trash,
   Volume2,
 } from "@/components/v2/V2AppIcons"
-import { Component, createSignal, Show } from "solid-js"
+import { Component, createSignal, onCleanup, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
@@ -66,7 +66,10 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const isWritable = useSelectedKgWritable()
   const [copied, setCopied] = createSignal(false)
   const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
+  let copiedResetTimer: ReturnType<typeof setTimeout> | undefined
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
+
+  onCleanup(() => clearTimeout(copiedResetTimer))
 
   // Show toast with option to add comment after feedback is submitted
   const showFeedbackToast = (type: FeedbackType) => {
@@ -131,7 +134,9 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     const success = await props.onCopy()
     if (success) {
       setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      toast.success(t(msg("Copied!")))
+      clearTimeout(copiedResetTimer)
+      copiedResetTimer = setTimeout(() => setCopied(false), 2000)
     }
   }
 
@@ -263,6 +268,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             variant="ghost"
             size="icon"
             class="h-11 w-11 text-foreground/70 hover:bg-background/20"
+            data-v2-response-actions-overflow-trigger
             disabled={props.isOptimistic}
             aria-label={t(msg("More actions"))}
           >
@@ -276,7 +282,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             <Show when={readAloud.isSupported()}>
               <DropdownMenuItem
                 class="gap-2"
-                closeOnSelect={false}
                 disabled={isThisLoading() || props.isOptimistic}
                 onSelect={handleReadAloud}
               >

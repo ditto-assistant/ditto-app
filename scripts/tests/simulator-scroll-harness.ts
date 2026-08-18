@@ -553,6 +553,112 @@ async function main() {
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
+        id: "v2-mobile-message-actions-dismiss",
+        run: async () => {
+          if (viewport.id !== "mobile") {
+            return { skipped: "mobile touch interaction" }
+          }
+
+          const touchPage = await browser.newPage({
+            viewport: { width: viewport.width, height: viewport.height },
+            hasTouch: true,
+            isMobile: true,
+          })
+          try {
+            await touchPage
+              .context()
+              .grantPermissions(["clipboard-read", "clipboard-write"])
+            await waitForSimulator(touchPage)
+            await openLongThread(touchPage)
+
+            const message = touchPage.locator('[data-message-id="sim-long-40"]')
+            await message.scrollIntoViewIfNeeded()
+            const actionGroup = message
+              .getByRole("group", { name: "Message actions" })
+              .first()
+            const trigger = actionGroup.locator(".v2-response-actions-toggle")
+            await trigger.waitFor({ state: "visible", timeout: 15_000 })
+
+            const restingBackground = await trigger.evaluate(
+              (button) => getComputedStyle(button).backgroundColor
+            )
+            await trigger.tap()
+            // Let the 190ms pressed-state transition fully return to rest. A
+            // sticky iOS :hover state remains raised indefinitely instead.
+            await touchPage.waitForTimeout(500)
+            const releasedState = await trigger.evaluate((button) => ({
+              background: getComputedStyle(button).backgroundColor,
+              active: button.matches(":active"),
+              focus: button.matches(":focus"),
+              focusVisible: button.matches(":focus-visible"),
+              hover: button.matches(":hover"),
+              hoverFine: window.matchMedia("(hover: hover) and (pointer: fine)")
+                .matches,
+              touchCoarse: window.matchMedia(
+                "(hover: none) and (pointer: coarse)"
+              ).matches,
+            }))
+            if (releasedState.background !== restingBackground) {
+              throw new Error(
+                `message action trigger retained a touch background (${restingBackground} -> ${releasedState.background}; ${JSON.stringify(releasedState)})`
+              )
+            }
+
+            const copyButton = actionGroup.getByRole("button", {
+              name: "Copy message",
+            })
+            await copyButton.tap()
+            if ((await trigger.getAttribute("aria-expanded")) !== "false") {
+              throw new Error("copy did not dismiss the message action rail")
+            }
+            await touchPage
+              .getByText("Copied!", { exact: true })
+              .waitFor({ state: "visible", timeout: 5_000 })
+
+            await trigger.tap()
+            await touchPage.locator(".messages-scroll-view").tap({
+              position: { x: 8, y: 8 },
+            })
+            if ((await trigger.getAttribute("aria-expanded")) !== "false") {
+              throw new Error(
+                "outside touch did not dismiss the message action rail"
+              )
+            }
+
+            await trigger.tap()
+            const moreTrigger = actionGroup.getByRole("button", {
+              name: "More actions",
+            })
+            await moreTrigger.tap()
+            if ((await trigger.getAttribute("aria-expanded")) !== "true") {
+              throw new Error(
+                "nested More trigger dismissed the message action rail"
+              )
+            }
+            const bookmarkAction = touchPage.getByText("Bookmark", {
+              exact: true,
+            })
+            await bookmarkAction.waitFor({ state: "visible", timeout: 5_000 })
+            await bookmarkAction.tap()
+            if ((await trigger.getAttribute("aria-expanded")) !== "false") {
+              throw new Error(
+                "nested menu action did not dismiss the message action rail"
+              )
+            }
+
+            return {
+              restingBackground,
+              releasedBackground: releasedState.background,
+              copiedFeedback: true,
+              outsideDismissed: true,
+              nestedActionDismissed: true,
+            }
+          } finally {
+            await touchPage.close()
+          }
+        },
+      },
+      {
         // The mobile command drawer: one full-bleed surface holding the
         // composer row above the primary dock. This scenario pins the geometry
         // that reads as a single object — shared left edge and width between

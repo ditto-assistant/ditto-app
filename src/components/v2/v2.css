@@ -9711,13 +9711,22 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
   min-height: var(--v2-target-min) !important;
   border-radius: 50% !important;
   color: var(--v2-muted) !important;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
-.v2-product-shell .v2-response-actions button:hover,
 .v2-product-shell .v2-response-actions button:focus-visible,
-.v2-product-shell .v2-response-actions button[aria-pressed="true"] {
+.v2-product-shell .v2-response-actions button[aria-pressed="true"],
+.v2-product-shell .v2-response-actions button:active {
   background: var(--v2-raised) !important;
   color: var(--v2-ink) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .v2-product-shell .v2-response-actions button:hover {
+    background: var(--v2-raised) !important;
+    color: var(--v2-ink) !important;
+  }
 }
 
 .v2-message-glyph-avatar {

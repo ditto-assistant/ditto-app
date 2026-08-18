@@ -6,14 +6,29 @@
  * knowledge graph is writable, and clicking it must trigger haptic feedback,
  * analytics tracking, and the caller's onEdit callback.
  */
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import MessageActions from "./MessageActions"
 
-const { triggerHapticMock, trackMock, isWritableMock } = vi.hoisted(() => ({
-  triggerHapticMock: vi.fn(),
-  trackMock: vi.fn(),
-  isWritableMock: vi.fn(() => true),
+const { triggerHapticMock, trackMock, isWritableMock, toastSuccessMock } =
+  vi.hoisted(() => ({
+    triggerHapticMock: vi.fn(),
+    trackMock: vi.fn(),
+    isWritableMock: vi.fn(() => true),
+    toastSuccessMock: vi.fn(),
+  }))
+
+vi.mock("sonner-solid", () => ({
+  toast: {
+    dismiss: vi.fn(),
+    success: toastSuccessMock,
+  },
 }))
 
 vi.mock("@/lib/haptics", () => ({
@@ -183,10 +198,54 @@ describe("MessageActions - Edit button", () => {
       <MessageActions {...baseProps} canEdit={true} onEdit={onEdit} />
     ))
 
+    const railTrigger = screen.getByRole("button", {
+      name: "Show message actions",
+    })
+    fireEvent.click(railTrigger)
     screen.getByRole("button", { name: "Edit message" }).click()
 
     expect(triggerHapticMock).toHaveBeenCalledWith("light")
     expect(trackMock).toHaveBeenCalledWith("conversation", { action: "edit" })
     expect(onEdit).toHaveBeenCalledTimes(1)
+    expect(railTrigger).toHaveAttribute("aria-expanded", "false")
+  })
+})
+
+describe("MessageActions - Copy feedback", () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+    isWritableMock.mockReturnValue(true)
+  })
+
+  it("confirms a successful copy with visible feedback", async () => {
+    const onCopy = vi.fn(async () => true)
+    render(() => <MessageActions {...baseProps} onCopy={onCopy} />)
+
+    const railTrigger = screen.getByRole("button", {
+      name: "Show message actions",
+    })
+    fireEvent.click(railTrigger)
+    fireEvent.click(screen.getByRole("button", { name: "Copy message" }))
+
+    expect(railTrigger).toHaveAttribute("aria-expanded", "false")
+    await waitFor(() => expect(onCopy).toHaveBeenCalledTimes(1))
+    expect(toastSuccessMock).toHaveBeenCalledWith("Copied!")
+  })
+
+  it("keeps the rail open for its nested More trigger", () => {
+    render(() => <MessageActions {...baseProps} />)
+
+    const railTrigger = screen.getByRole("button", {
+      name: "Show message actions",
+    })
+    fireEvent.click(railTrigger)
+    const moreTrigger = screen.getByRole("button", { name: "More actions" })
+
+    expect(moreTrigger).toHaveAttribute(
+      "data-v2-response-actions-overflow-trigger"
+    )
+    fireEvent.click(moreTrigger)
+    expect(railTrigger).toHaveAttribute("aria-expanded", "true")
   })
 })
