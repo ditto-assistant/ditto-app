@@ -5,6 +5,7 @@ import {
   SiBytedance,
   SiChutes,
   SiDeepseek,
+  SiEngy,
   SiGemini,
   SiGM,
   SiGoogle,
@@ -42,6 +43,7 @@ export const VENDOR_COLORS: Record<string, string> = {
   zhipu: "#3B82F6",
   gm: "#0F8A7A",
   chutes: "#63D297",
+  engy: "#F5511E",
   openrouter: "#7C6F64",
 }
 
@@ -73,6 +75,7 @@ const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
     zhipu: (p) => <SiZhipu {...p} />,
     gm: (p) => <SiGM {...p} />,
     chutes: (p) => <SiChutes {...p} />,
+    engy: (p) => <SiEngy {...p} />,
     openrouter: (p) => <SiOpenrouter {...p} />,
   }
 
@@ -106,6 +109,7 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["chatglm", "zhipu"],
   ["gm/", "gm"],
   ["chutes/", "chutes"],
+  ["engy/", "engy"],
   ["openrouter/", "openrouter"],
 ]
 

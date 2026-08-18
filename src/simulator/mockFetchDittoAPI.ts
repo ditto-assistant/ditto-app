@@ -437,6 +437,11 @@ const simulatorUser = {
     enabled: true,
     keyHint: "cpk_...demo",
   },
+  engyKey: {
+    configured: true,
+    enabled: true,
+    keyHint: "sk-engy-...demo",
+  },
   preferences: {
     preferredModels: {
       mainModel: "openai/gpt-5.6-luna",
@@ -678,6 +683,13 @@ const simulatorKeyStorageProviders = [
     category: "llm",
     keyType: "bearer",
     docsUrl: "https://chutes.ai/app/api",
+  },
+  {
+    id: "engy",
+    displayName: "Engy",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://engy.ai/docs",
   },
   {
     id: "google-ai",
@@ -948,6 +960,41 @@ const simulatorNativeProviderModels = {
       free: false,
       recommended: false,
       zeroDataRetentionSupported: false,
+    },
+  ],
+  engy: [
+    {
+      id: "engy/glm-5.2",
+      canonicalSlug: "glm-5.2",
+      name: "GLM 5.2",
+      created: 1800000000,
+      description:
+        "Engy simulator model available through Ditto billing or BYOK.",
+      contextLength: 208192,
+      maxCompletionTokens: 32000,
+      inputModalities: ["text"],
+      outputModalities: ["text"],
+      supportedParameters: ["tools", "reasoning_effort"],
+      pricing: { prompt: "0.00000068", completion: "0.0000015", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: true,
+    },
+    {
+      id: "engy/qwen3.8-27b",
+      canonicalSlug: "qwen3.8-27b",
+      name: "Qwen3.8 27B",
+      created: 1800000000,
+      description: "Engy vision-capable simulator model.",
+      contextLength: 1000000,
+      maxCompletionTokens: 32000,
+      inputModalities: ["text", "image"],
+      outputModalities: ["text"],
+      supportedParameters: ["tools", "reasoning_effort"],
+      pricing: { prompt: "0.000000045", completion: "0.00000032", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: true,
     },
   ],
   "google-ai": [
@@ -1940,13 +1987,14 @@ const handleSimulatorRequest = (
   }
 
   const nativeProviderMatch = path.match(
-    /^\/api\/v5\/models\/(openai|anthropic|chutes|google-ai)(?:\?|$)/
+    /^\/api\/v5\/models\/(openai|anthropic|chutes|engy|google-ai)(?:\?|$)/
   )
   if (method === "GET" && nativeProviderMatch) {
     const provider = nativeProviderMatch[1] as
       | "openai"
       | "anthropic"
       | "chutes"
+      | "engy"
       | "google-ai"
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     const query = params.get("q")?.toLowerCase() ?? ""
@@ -1980,7 +2028,9 @@ const handleSimulatorRequest = (
           ? "Anthropic"
           : provider === "google-ai"
             ? "Google AI Studio"
-            : "Chutes"
+            : provider === "engy"
+              ? "Engy"
+              : "Chutes"
     return {
       handled: true,
       status: 200,
@@ -3644,6 +3694,77 @@ const handleSimulatorRequest = (
         ...(nextPage ? { nextPage } : {}),
         pageSize,
         total: filteredArtifacts.length,
+      },
+    }
+  }
+
+  // Artifact subjects (knowledge-graph subjects extracted from a file). Must be
+  // matched BEFORE the generic /artifacts/{id} handler below, which would
+  // otherwise swallow this path and return an artifact body.
+  const artifactSubjectsMatch = path.match(
+    /^\/api\/v5\/agents\/([^/]+)\/artifacts\/([^/?]+)\/subjects(?:\?|$)/
+  )
+  if (artifactSubjectsMatch) {
+    const artifactId = decodeURIComponent(artifactSubjectsMatch[2])
+    // Distinct fixtures per artifact so the simulator exercises the states the
+    // panel exists to distinguish, not just the happy path.
+    if (artifactId === "sim-artifact-short") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          artifactId,
+          status: "pending",
+          revision: 1,
+          attempts: 0,
+          subjects: [],
+        },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        artifactId,
+        status: "extracted",
+        summary:
+          "Staged plan for Google Drive access, favoring user-selected files over workspace-wide scopes.",
+        revision: 1,
+        attempts: 0,
+        extractedAt: "2026-08-01T12:00:00Z",
+        subjects: [
+          {
+            id: "sim-subject-drive-rollout",
+            subjectText: "Google Drive access rollout",
+            description:
+              "Staged trust approach: selected files first, broader scopes only when partners require them.",
+            subjectType: "project",
+            originKind: "artifact",
+            isKeySubject: true,
+            sources: ["artifact"],
+            linkedAt: "2026-08-01T12:00:00Z",
+          },
+          {
+            id: "sim-subject-artifacts",
+            subjectText: "Artifacts",
+            description: "Durable file trail attached to the right agent.",
+            subjectType: "topic",
+            // Reached from a conversation too — this is the convergence badge.
+            originKind: "mixed",
+            isKeySubject: true,
+            sources: ["artifact", "ditto"],
+            linkedAt: "2026-08-01T12:00:00Z",
+          },
+          {
+            id: "sim-subject-launch-partners",
+            subjectText: "Launch partners",
+            subjectType: "topic",
+            originKind: "artifact",
+            isKeySubject: false,
+            sources: ["artifact"],
+            linkedAt: "2026-08-01T12:00:00Z",
+          },
+        ],
       },
     }
   }

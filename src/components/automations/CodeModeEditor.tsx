@@ -13,14 +13,17 @@ import { tags } from "@lezer/highlight"
 import { basicSetup } from "codemirror"
 import { Component, createEffect, onCleanup, onMount } from "solid-js"
 import type { AutomationTool, JSONSchema } from "@/api/automations"
+import { msg, useT } from "@/i18n"
 import { ghostText, type GhostTextFetcher } from "./ghostText"
+
+type TranslateFn = ReturnType<typeof useT>
 
 // JS globals that exist in the Code Mode goja sandbox (the dangerous ones —
 // fetch/Promise/setTimeout/require/process — are deleted and intentionally
 // absent from autocomplete).
 const SANDBOX_GLOBALS: Completion[] = [
-  { label: "tools", type: "namespace", detail: "tool bindings" },
-  { label: "mcp", type: "namespace", detail: "alias of tools" },
+  { label: "tools", type: "namespace", detail: msg("tool bindings") },
+  { label: "mcp", type: "namespace", detail: msg("alias of tools") },
   { label: "console", type: "namespace" },
   { label: "JSON", type: "namespace" },
   { label: "Math", type: "namespace" },
@@ -29,7 +32,7 @@ const SANDBOX_GLOBALS: Completion[] = [
   { label: "String", type: "class" },
   { label: "Number", type: "class" },
   { label: "Date", type: "class" },
-  { label: "return ", type: "keyword", detail: "set the run's output" },
+  { label: "return ", type: "keyword", detail: msg("set the run's output") },
   { label: "const ", type: "keyword" },
   { label: "let ", type: "keyword" },
 ]
@@ -104,7 +107,11 @@ function splitCatalog(catalog: AutomationTool[]): ToolSplit {
   return { builtins, servers }
 }
 
-function toolCompletion(local: string, t: AutomationTool): Completion {
+function toolCompletion(
+  local: string,
+  t: AutomationTool,
+  tr: TranslateFn
+): Completion {
   return {
     label: local,
     type: "function",
@@ -132,7 +139,7 @@ function toolCompletion(local: string, t: AutomationTool): Completion {
         const header = document.createElement("div")
         header.style.marginTop = "4px"
         header.style.opacity = "0.7"
-        header.textContent = "Inputs:"
+        header.textContent = tr(msg("Inputs:"))
         el.appendChild(header)
 
         const ul = document.createElement("ul")
@@ -145,7 +152,7 @@ function toolCompletion(local: string, t: AutomationTool): Completion {
           li.appendChild(code)
           li.appendChild(
             document.createTextNode(
-              `: ${p.type}${p.required ? " (required)" : ""}`
+              `: ${p.type}${p.required ? ` (${tr(msg("required"))})` : ""}`
             )
           )
           if (p.description) {
@@ -164,7 +171,7 @@ function toolCompletion(local: string, t: AutomationTool): Completion {
         r.style.marginTop = "4px"
         const label = document.createElement("span")
         label.style.opacity = "0.7"
-        label.textContent = "Returns: "
+        label.textContent = tr(msg("Returns:")) + " "
         r.appendChild(label)
         r.appendChild(document.createTextNode(t.returns))
         el.appendChild(r)
@@ -177,8 +184,11 @@ function toolCompletion(local: string, t: AutomationTool): Completion {
 
 // codeModeCompletions is the autocomplete source: it understands `tools.<x>`,
 // `tools.<server>.<x>`, `console.`, `JSON.`, `Math.`, and top-level globals.
-function codeModeCompletions(catalog: AutomationTool[]) {
+function codeModeCompletions(catalog: AutomationTool[], tr: TranslateFn) {
   const { builtins, servers } = splitCatalog(catalog)
+  const globals = SANDBOX_GLOBALS.map((o) =>
+    o.detail ? { ...o, detail: tr(o.detail) } : o
+  )
   return (ctx: CompletionContext): CompletionResult | null => {
     const before = ctx.matchBefore(/[\w$.]*/)
     if (!before) return null
@@ -194,17 +204,19 @@ function codeModeCompletions(catalog: AutomationTool[]) {
     }
 
     if (!before.text && !ctx.explicit) return null
-    return { from: before.from, options: SANDBOX_GLOBALS, validFor: /^[\w$]*$/ }
+    return { from: before.from, options: globals, validFor: /^[\w$]*$/ }
   }
 
   function memberOptions(path: string): Completion[] | null {
     if (path === "tools" || path === "mcp") {
-      const opts: Completion[] = builtins.map((t) => toolCompletion(t.name, t))
+      const opts: Completion[] = builtins.map((t) =>
+        toolCompletion(t.name, t, tr)
+      )
       for (const server of servers.keys()) {
         opts.push({
           label: server,
           type: "namespace",
-          detail: "MCP server",
+          detail: tr(msg("MCP server")),
         })
       }
       opts.push({
@@ -219,7 +231,7 @@ function codeModeCompletions(catalog: AutomationTool[]) {
     if ((parts[0] === "tools" || parts[0] === "mcp") && parts.length === 2) {
       const entries = servers.get(parts[1])
       if (!entries) return null
-      return entries.map((e) => toolCompletion(e.local, e.tool))
+      return entries.map((e) => toolCompletion(e.local, e.tool, tr))
     }
     if (path === "console")
       return CONSOLE_METHODS.map((m) => ({
@@ -337,6 +349,7 @@ export const CodeModeEditor: Component<{
    */
   onRequestCompletion?: GhostTextFetcher
 }> = (props) => {
+  const t = useT()
   let host: HTMLDivElement | undefined
   let view: EditorView | undefined
   // Tracks the value we last pushed out, to ignore the echo from onChange.
@@ -357,7 +370,7 @@ export const CodeModeEditor: Component<{
           syntaxHighlighting(codeHighlight),
           completions.of(
             javascriptLanguage.data.of({
-              autocomplete: codeModeCompletions(props.catalog),
+              autocomplete: codeModeCompletions(props.catalog, t),
             })
           ),
           autocompletion({ activateOnTyping: true }),
@@ -400,7 +413,9 @@ export const CodeModeEditor: Component<{
     if (!view) return
     view.dispatch({
       effects: completions.reconfigure(
-        javascriptLanguage.data.of({ autocomplete: codeModeCompletions(cat) })
+        javascriptLanguage.data.of({
+          autocomplete: codeModeCompletions(cat, t),
+        })
       ),
     })
   })

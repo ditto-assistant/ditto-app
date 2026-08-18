@@ -7,7 +7,7 @@ describe("V2ThreadEmptyState", () => {
     render(() => <V2ThreadEmptyState />)
 
     expect(
-      screen.getByRole("heading", { name: "What should Ditto work on?" })
+      screen.getByRole("heading", { name: "Start with what you need" })
     ).toBeInTheDocument()
     expect(
       screen.queryByTestId("ditto-pixel-water-grid")

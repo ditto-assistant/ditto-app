@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest"
 import {
+  advanceCriticallyDampedCarousel,
   assignCircularLoopLayers,
   centeredCircularScrollLeft,
   circularLoopPosition,
   nearestCircularSnapOffset,
   nonOvershootingSettleProgress,
+  projectedCarouselTarget,
+  smoothCircularOrbitPosition,
   wrapCircularScrollLeft,
 } from "./circular-scroll"
 
@@ -141,6 +144,116 @@ describe("circularLoopPosition", () => {
       layer: "hidden",
       opacity: 0,
     })
+  })
+})
+
+describe("smoothCircularOrbitPosition", () => {
+  it("keeps velocity continuous as folders cross every orbit boundary", () => {
+    const epsilon = 0.001
+    const derivative = (
+      key: "xPercent" | "z" | "scale" | "opacity",
+      boundary: number,
+      side: "before" | "after"
+    ): number => {
+      const edge = smoothCircularOrbitPosition(boundary)[key]
+      return side === "before"
+        ? (edge - smoothCircularOrbitPosition(boundary - epsilon)[key]) /
+            epsilon
+        : (smoothCircularOrbitPosition(boundary + epsilon)[key] - edge) /
+            epsilon
+    }
+
+    for (const boundary of [-2, -1, 0, 1, 2]) {
+      for (const key of ["xPercent", "z", "scale", "opacity"] as const) {
+        expect(
+          Math.abs(
+            derivative(key, boundary, "before") -
+              derivative(key, boundary, "after")
+          )
+        ).toBeLessThan(0.5)
+      }
+    }
+  })
+
+  it("keeps the three front folders stable while the rear arc fades", () => {
+    expect(smoothCircularOrbitPosition(0)).toMatchObject({
+      xPercent: 0,
+      z: 0,
+      scale: 1,
+      opacity: 1,
+    })
+    expect(smoothCircularOrbitPosition(1)).toMatchObject({
+      xPercent: 110,
+      z: 0,
+      scale: 1,
+      opacity: 1,
+    })
+
+    const rear = smoothCircularOrbitPosition(2)
+    expect(rear.xPercent).toBeCloseTo(53)
+    expect(rear.z).toBeLessThan(0)
+    expect(rear.scale).toBeLessThan(1)
+    expect(rear.opacity).toBeLessThan(0.1)
+    expect(rear.labelOpacity).toBe(0)
+    expect(rear.rotationY).toBe(0)
+
+    const enteringRear = smoothCircularOrbitPosition(1.5)
+    expect(enteringRear.labelOpacity).toBeLessThan(0.15)
+  })
+
+  it("moves around the orbit without overshooting or reversing near the sides", () => {
+    const outgoing = Array.from(
+      { length: 21 },
+      (_, index) => smoothCircularOrbitPosition(index / 20).xPercent
+    )
+    const receding = Array.from(
+      { length: 41 },
+      (_, index) => smoothCircularOrbitPosition(1 + index / 20).xPercent
+    )
+
+    outgoing.slice(1).forEach((position, index) => {
+      expect(position).toBeGreaterThanOrEqual(outgoing[index])
+      expect(position).toBeLessThanOrEqual(110)
+    })
+    receding.slice(1).forEach((position, index) => {
+      expect(position).toBeLessThanOrEqual(receding[index])
+      expect(position).toBeGreaterThanOrEqual(0)
+    })
+  })
+})
+
+describe("carousel release motion", () => {
+  it("projects a hard fling forward by multiple folders", () => {
+    expect(projectedCarouselTarget(1.25, 0.011)).toBe(4)
+    expect(projectedCarouselTarget(4.75, -0.011)).toBe(2)
+  })
+
+  it("preserves release velocity while converging smoothly", () => {
+    const target = projectedCarouselTarget(1.25, 0.011)
+    let position = 1.25
+    let velocity = 11
+    const samples = [position]
+
+    for (let frame = 0; frame < 90; frame += 1) {
+      const next = advanceCriticallyDampedCarousel(
+        position,
+        velocity,
+        target,
+        1000 / 60
+      )
+      position = next.position
+      velocity = next.velocity
+      samples.push(position)
+    }
+
+    const firstFrameVelocity = (samples[1] - samples[0]) * 60
+    expect(firstFrameVelocity).toBeGreaterThan(8)
+    samples.slice(1).forEach((sample, index) => {
+      expect(sample).toBeGreaterThanOrEqual(samples[index])
+      expect(sample).toBeLessThanOrEqual(target)
+    })
+    expect(position).toBeCloseTo(target, 4)
+    expect(Math.abs(velocity)).toBeLessThan(0.01)
   })
 })
 

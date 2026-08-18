@@ -8,9 +8,16 @@ import {
   onMount,
   Show,
 } from "solid-js"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import { useThreads } from "@/hooks/useThreads"
+import {
+  groupConnectorSessions,
+  loadCollapsedConnectorFolders,
+  persistCollapsedConnectorFolders,
+  ungroupedConnectorSessions,
+} from "@/lib/connectorFolders"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 
@@ -18,31 +25,51 @@ export default function V2ThreadList(props: {
   onNavigate?: () => void
   /**
    * Mobile renders this directory as the Chats surface itself, with no sidebar
-   * in sight, so it carries its own Create button. The sidebars already have
-   * one in their command area and must not show a second.
+   * in sight, so it carries its own Create button. The desktop sidebar exposes
+   * New chat instead, while other creation remains with the owning surface.
    */
   showCreate?: boolean
 }) {
   const { activeThreadId, isError, isPending, sessions } = useThreads()
   const surfaces = useSurfaceCoordinator()
-  const [sourceScrollActive, setSourceScrollActive] = createSignal(false)
   const [sourceScrollOverflow, setSourceScrollOverflow] = createSignal(false)
-  const [sourceScrollProgress, setSourceScrollProgress] = createSignal(0.5)
   let sourceFilters: HTMLDivElement | undefined
-  let sourceScrollIdleTimer: number | undefined
   let sourceResizeObserver: ResizeObserver | undefined
   const visibleSessions = createMemo(() =>
     sessions().filter(
       (session) => session.id !== "main" && session.type !== "external"
     )
   )
-  const connectedSources = createMemo(() =>
+  const externalSessions = createMemo(() =>
     sessions().filter(
       (session) => session.id !== "main" && session.type === "external"
     )
   )
+  // Connector-backed threads (metadata.provider set — Telegram, Slack, …)
+  // fold into one section per service; sources with no connector origin keep
+  // the loose chip row below.
+  const connectorFolders = createMemo(() =>
+    groupConnectorSessions(externalSessions())
+  )
+  const connectedSources = createMemo(() =>
+    ungroupedConnectorSessions(externalSessions())
+  )
+  const [collapsedFolders, setCollapsedFolders] = createSignal<Set<string>>(
+    loadCollapsedConnectorFolders()
+  )
+  const isFolderOpen = (key: string): boolean => !collapsedFolders().has(key)
+  const toggleFolder = (key: string): void => {
+    const next = new Set(collapsedFolders())
+    if (next.has(key)) {
+      next.delete(key)
+    } else {
+      next.add(key)
+    }
+    setCollapsedFolders(next)
+    persistCollapsedConnectorFolders(next)
+  }
 
-  const readSourceScroll = (active: boolean): void => {
+  const readSourceScroll = (): void => {
     if (!sourceFilters) return
     const maxScroll = Math.max(
       0,
@@ -50,28 +77,6 @@ export default function V2ThreadList(props: {
     )
     const hasOverflow = maxScroll > 1
     setSourceScrollOverflow(hasOverflow)
-
-    if (!hasOverflow) {
-      setSourceScrollActive(false)
-      setSourceScrollProgress(0.5)
-      return
-    }
-
-    if (active) {
-      setSourceScrollActive(true)
-      setSourceScrollProgress(
-        Math.min(1, Math.max(0, sourceFilters.scrollLeft / maxScroll))
-      )
-    }
-  }
-
-  const handleSourceScroll = (): void => {
-    readSourceScroll(true)
-    window.clearTimeout(sourceScrollIdleTimer)
-    sourceScrollIdleTimer = window.setTimeout(() => {
-      setSourceScrollActive(false)
-      setSourceScrollProgress(0.5)
-    }, 480)
   }
 
   const handleSourceWheel = (event: WheelEvent): void => {
@@ -100,29 +105,25 @@ export default function V2ThreadList(props: {
 
     event.preventDefault()
     sourceFilters.scrollLeft = nextScrollLeft
-    handleSourceScroll()
   }
 
   createEffect(() => {
     if (connectedSources().length === 0) {
-      setSourceScrollActive(false)
       setSourceScrollOverflow(false)
-      setSourceScrollProgress(0.5)
       return
     }
-    queueMicrotask(() => readSourceScroll(false))
+    queueMicrotask(readSourceScroll)
   })
 
   onMount(() => {
-    readSourceScroll(false)
+    readSourceScroll()
     if (typeof ResizeObserver !== "undefined") {
-      sourceResizeObserver = new ResizeObserver(() => readSourceScroll(false))
+      sourceResizeObserver = new ResizeObserver(readSourceScroll)
       if (sourceFilters) sourceResizeObserver.observe(sourceFilters)
     }
   })
 
   onCleanup(() => {
-    window.clearTimeout(sourceScrollIdleTimer)
     sourceResizeObserver?.disconnect()
   })
 
@@ -150,41 +151,94 @@ export default function V2ThreadList(props: {
         </Show>
       </header>
 
-      <Show when={connectedSources().length > 0}>
+      <Show
+        when={connectorFolders().length > 0 || connectedSources().length > 0}
+      >
         <section class="v2-connected-sources" aria-label="Connections">
           <p>Connections</p>
-          <div
-            ref={(element) => {
-              sourceFilters = element
-            }}
-            class="v2-source-filters"
-            onScroll={handleSourceScroll}
-            onWheel={handleSourceWheel}
-          >
-            <For each={connectedSources()}>
-              {(session) => (
+          <For each={connectorFolders()}>
+            {(folder) => (
+              <div class="v2-connector-folder">
                 <button
                   type="button"
-                  classList={{ "is-selected": activeThreadId() === session.id }}
-                  aria-pressed={activeThreadId() === session.id}
-                  title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
-                  onClick={() => openConnectedSource(session.id)}
+                  class="v2-connector-folder-header"
+                  onClick={() => toggleFolder(folder.key)}
+                  aria-expanded={isFolderOpen(folder.key)}
+                  aria-controls={`v2-connector-folder-${folder.key}`}
                 >
-                  <V2SourceIcon title={session.title} />
-                  <span>{session.title || "Connected source"}</span>
+                  <ConnectorLogo logoKey={folder.logoKey} size={16} />
+                  <span class="v2-connector-folder-label">{folder.label}</span>
+                  <span class="v2-connector-folder-count">
+                    {folder.sessions.length}
+                  </span>
+                  <span
+                    class="v2-connector-folder-chevron"
+                    classList={{ "is-open": isFolderOpen(folder.key) }}
+                    aria-hidden="true"
+                  >
+                    <V2Icon name="forward" />
+                  </span>
                 </button>
-              )}
-            </For>
-          </div>
-          <Show when={sourceScrollOverflow()}>
-            <span
-              class="v2-source-scroll-indicator"
-              classList={{ "is-active": sourceScrollActive() }}
-              style={`--v2-source-scroll-progress: ${sourceScrollProgress()}`}
-              aria-hidden="true"
+                <Show when={isFolderOpen(folder.key)}>
+                  <div
+                    id={`v2-connector-folder-${folder.key}`}
+                    class="v2-connector-folder-list"
+                  >
+                    <For each={folder.sessions}>
+                      {(session) => (
+                        <button
+                          type="button"
+                          class="v2-thread-row is-connector-thread"
+                          classList={{
+                            "is-selected":
+                              mainSurface() === "chat" &&
+                              activeThreadId() === session.id,
+                          }}
+                          onClick={() => openSession(session.id)}
+                        >
+                          <span class="v2-thread-mark">
+                            <ConnectorLogo logoKey={folder.logoKey} size={14} />
+                          </span>
+                          <span>
+                            <strong>{session.title || "Untitled chat"}</strong>
+                            <small>
+                              {formatThreadUpdatedAt(session.updatedAt)}
+                            </small>
+                          </span>
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </div>
+            )}
+          </For>
+          <Show when={connectedSources().length > 0}>
+            <div
+              ref={(element) => {
+                sourceFilters = element
+              }}
+              class="v2-source-filters"
+              classList={{ "has-overflow": sourceScrollOverflow() }}
+              onWheel={handleSourceWheel}
             >
-              <span />
-            </span>
+              <For each={connectedSources()}>
+                {(session) => (
+                  <button
+                    type="button"
+                    classList={{
+                      "is-selected": activeThreadId() === session.id,
+                    }}
+                    aria-pressed={activeThreadId() === session.id}
+                    title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
+                    onClick={() => openConnectedSource(session.id)}
+                  >
+                    <V2SourceIcon title={session.title} />
+                    <span>{session.title || "Connected source"}</span>
+                  </button>
+                )}
+              </For>
+            </div>
           </Show>
         </section>
       </Show>
@@ -234,7 +288,7 @@ export default function V2ThreadList(props: {
             </span>
             <span>
               <strong>{session.title || "Untitled chat"}</strong>
-              <small>Ditto conversation</small>
+              <small>{formatThreadUpdatedAt(session.updatedAt)}</small>
             </span>
           </button>
         )}
@@ -290,4 +344,19 @@ function formatSourceSync(value: string): string {
     hour: "numeric",
     minute: "2-digit",
   })
+}
+
+function formatThreadUpdatedAt(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return "Conversation"
+  const elapsed = Date.now() - date.getTime()
+  if (elapsed < 60_000) return "Updated just now"
+  if (elapsed < 3_600_000) {
+    return `Updated ${Math.max(1, Math.floor(elapsed / 60_000))} min ago`
+  }
+  if (elapsed < 86_400_000) return "Updated today"
+  return `Updated ${date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  })}`
 }

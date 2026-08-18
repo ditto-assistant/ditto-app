@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => {
     openAIModelsQuery: makeQuery(),
     anthropicModelsQuery: makeQuery(),
     chutesModelsQuery: makeQuery(),
+    engyModelsQuery: makeQuery(),
     googleAIModelsQuery: makeQuery(),
   }
 })
@@ -71,6 +72,8 @@ vi.mock("./useProviderModels", () => ({
         return mocks.anthropicModelsQuery
       case "chutes":
         return mocks.chutesModelsQuery
+      case "engy":
+        return mocks.engyModelsQuery
       case "google-ai":
         return mocks.googleAIModelsQuery
       default:

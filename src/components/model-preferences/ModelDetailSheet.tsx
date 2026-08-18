@@ -3,6 +3,7 @@ import { ChevronRight, ImageIcon, Sparkles, XIcon } from "lucide-solid"
 import { Component, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Badge } from "@/components/ui/badge"
+import { msg, T, useT, Var } from "@/i18n"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { VENDOR_COLORS } from "@/lib/vendor-utils"
 import { cn } from "@/lib/utils"
@@ -19,6 +20,7 @@ interface ModelDetailSheetProps {
 }
 
 export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
+  const t = useT()
   const provider = () =>
     props.model ? (props.model.provider.toLowerCase() as Vendor) : "openai"
   const vendorColor = () => VENDOR_COLORS[provider()] || "var(--primary)"
@@ -68,7 +70,9 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
                       {model().displayName}
                     </DialogPrimitive.Title>
                     <DialogPrimitive.Description class="sr-only">
-                      Quick details for {model().displayName}
+                      <T>
+                        Quick details for <Var>{model().displayName}</Var>
+                      </T>
                     </DialogPrimitive.Description>
                     <p class="text-sm text-muted-foreground">
                       {model().provider} • {model().modelFlavor}
@@ -76,7 +80,9 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
                   </div>
                   <DialogPrimitive.CloseButton
                     class="p-1 rounded-full hover:bg-muted transition-colors"
-                    aria-label={`Close ${model().displayName} details`}
+                    aria-label={t(msg("Close {{name}} details"), {
+                      name: model().displayName,
+                    })}
                   >
                     <XIcon class="w-5 h-5 text-muted-foreground" />
                   </DialogPrimitive.CloseButton>
@@ -97,7 +103,9 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
                   <Show when={imageCount() > 0}>
                     <div
                       class="flex items-center gap-1.5 text-sm text-muted-foreground"
-                      title={`Supports up to ${imageCount()} image attachments`}
+                      title={t(msg("Supports up to {{n}} image attachments"), {
+                        n: imageCount(),
+                      })}
                     >
                       <ImageIcon class="w-4 h-4" />
                       <span class="font-mono">x{imageCount()}</span>
@@ -126,7 +134,9 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
                     "text-sm font-medium transition-colors"
                   )}
                 >
-                  <span>View Full Details</span>
+                  <span>
+                    <T>View Full Details</T>
+                  </span>
                   <ChevronRight class="w-5 h-5" />
                 </button>
               </div>

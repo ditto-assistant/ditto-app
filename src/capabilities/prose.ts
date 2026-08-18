@@ -389,6 +389,34 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     keywords: ["backup", "export", "download", "portable"],
   },
   {
+    tab: "connections",
+    category: "integrations",
+    summary:
+      "Connect your own chat apps (Bluesky, Telegram, Slack, WhatsApp, Google Messages, Discord) so Ditto can read them. Each connected app becomes its own agent with its own memory graph you can search alongside Ditto. Read-only: Ditto never sends messages.",
+    exampleQueries: [
+      "connect my Bluesky",
+      "let Ditto read my Telegram",
+      "how do I connect a chat app",
+      "import my messages into Ditto",
+    ],
+    howTo: [
+      "Open Settings → Connections",
+      "Pick a chat app and follow its sign-in (Bluesky uses a handle + app password)",
+      "Ditto reads your recent messages and files them into a per-app memory graph",
+      "Ask Ditto about something you said there to confirm it recalls it",
+    ],
+    keywords: [
+      "connectors",
+      "chat apps",
+      "bluesky",
+      "telegram",
+      "whatsapp",
+      "slack",
+      "discord",
+      "google messages",
+    ],
+  },
+  {
     tab: "dev",
     category: "account",
     summary:
@@ -1186,6 +1214,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "use my own API key",
       "bring my own key",
       "connect OpenRouter",
+      "connect Engy",
       "byok",
     ],
     howTo: [
@@ -1199,6 +1228,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "byok",
       "api key",
       "openrouter",
+      "engy",
       "own key",
       "provider",
       "precedence",

@@ -86,6 +86,7 @@ import {
 } from "./skeletons/SurfaceSkeletons"
 import V2FriendsSurface from "@/components/v2/V2FriendsSurface"
 import V2FilesSurface from "@/components/v2/V2FilesSurface"
+import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import V2AccountSurface from "@/components/v2/V2AccountSurface"
 import { V2Glyph } from "@/components/v2/V2Brand"
 import V2HomeSurface, {
@@ -137,6 +138,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const hasGenUICardSurface = () => genUIEnabled()
   const { activeThreadId } = useThreads()
+  const filesDirectory = useV2FilesDirectory()
+  const showComposer = () =>
+    shouldShowV2Composer(mainSurface(), filesDirectory.view())
   const attentionCardCache = new Map<
     string,
     { fingerprint: string; card: V2AttentionCard }
@@ -849,11 +853,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         </Switch>
       </div>
 
-      <Show
-        when={
-          shouldShowV2Composer(mainSurface()) || shouldShowV2Dock(mainSurface())
-        }
-      >
+      <Show when={showComposer() || shouldShowV2Dock(mainSurface())}>
         {/* One stable command-region owner keeps the composer and primary dock
             mounted together. The controls remain independent; the surrounding
             surface is the single monolithic footer shown in the V2 reference. */}
@@ -861,7 +861,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           class="v2-mobile-command-region"
           aria-label={t(msg("Ditto commands"))}
         >
-          <Show when={shouldShowV2Composer(mainSurface())}>
+          <Show when={showComposer()}>
             <div class="v2-primary-compose-shell">
               <Suspense
                 fallback={

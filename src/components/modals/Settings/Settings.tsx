@@ -21,6 +21,7 @@ import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentInteg
 import WorkflowsSurface from "@/components/workflows/WorkflowsSurface"
 import { CodeModeDocsSurface } from "@/components/automations/CodeModeDocsSurface"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
+import ConnectionsTabContent from "@/components/modals/Settings/ConnectionsTabContent"
 import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabContent"
@@ -59,6 +60,7 @@ import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/useFeatures"
 import {
   FLAG_APPS,
+  FLAG_CHAT_CONNECTORS,
   FLAG_COMPANIES,
   FLAG_DEDICATED_GRAPHS,
 } from "@/api/features"
@@ -238,6 +240,8 @@ function useSettingsContent() {
         return <ImportTabContent />
       case "passport":
         return <PassportTabContent />
+      case "connections":
+        return <ConnectionsTabContent />
       case "dev":
         return <DevTabContent />
       case "about":
@@ -279,7 +283,9 @@ export function SettingsSurfaceContent(props: {
         ? FLAG_DEDICATED_GRAPHS
         : id === "apps" || id === "developer"
           ? FLAG_APPS
-          : undefined
+          : id === "connections"
+            ? FLAG_CHAT_CONNECTORS
+            : undefined
   const featureOn = (flag: string): boolean =>
     features.isLoading || features.isPending
       ? false
@@ -491,6 +497,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={activeTab() === "passport"}>
               {content.tabContent("passport")}
+            </Match>
+            <Match when={activeTab() === "connections"}>
+              {content.tabContent("connections")}
             </Match>
             <Match when={activeTab() === "dev" && isDevSettingsTabVisible()}>
               {content.tabContent("dev")}

@@ -30,6 +30,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
 import {
@@ -74,6 +75,7 @@ function formatMonthlyPrice(tier?: SubscriptionTier) {
 }
 
 const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
+  const t = useT()
   const { user: authUser } = useAuth()
   const userQuery = useUser()
   const tiersQuery = useQuery(() => ({
@@ -171,7 +173,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     const tier = selectedTier()
     const price = monthlyPriceForTier(tier)
     if (!tier || !price) {
-      toast.error("Subscription tiers are unavailable")
+      toast.error(t(msg("Subscription tiers are unavailable")))
       return
     }
     setBillingAction("checkout")
@@ -186,7 +188,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
       toast.error(
         error instanceof Error
           ? error.message
-          : "Unable to start subscription checkout"
+          : t(msg("Unable to start subscription checkout"))
       )
       setBillingAction(null)
     }
@@ -203,7 +205,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
       toast.error(
         error instanceof Error
           ? error.message
-          : "Unable to open subscription portal"
+          : t(msg("Unable to open subscription portal"))
       )
       setBillingAction(null)
     }
@@ -222,18 +224,20 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
         <CardHeader class="pb-3">
           <CardTitle class="flex items-center gap-2 text-base">
             <CreditCard class="h-4 w-4 text-muted-foreground" />
-            Ditto billing
+            <T>Ditto billing</T>
           </CardTitle>
           <CardDescription>
-            Set up Ditto-managed provider access when you do not want to bring
-            your own keys.
+            <T>
+              Set up Ditto-managed provider access when you do not want to bring
+              your own keys.
+            </T>
           </CardDescription>
         </CardHeader>
         <CardContent class="space-y-5">
           <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div class="rounded-md border bg-background/60 p-3">
               <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Status
+                <T>Status</T>
               </div>
               <div class="mt-1 text-sm font-medium">
                 {formatSubscriptionStatus(user()?.subscriptionStatus)}
@@ -241,7 +245,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
             </div>
             <div class="rounded-md border bg-background/60 p-3">
               <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Balance
+                <T>Balance</T>
               </div>
               <div class="mt-1 text-sm font-medium">
                 {formatDollarBalance(user()?.balance)}
@@ -250,7 +254,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
             <Show when={showTestFlightFields()}>
               <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
                 <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                  Status - TestFlight
+                  <T>Status - TestFlight</T>
                 </div>
                 <div class="mt-1 text-sm font-medium">
                   {testFlightStatusLabel()}
@@ -260,7 +264,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
             <Show when={showTestFlightBalance()}>
               <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
                 <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                  Test Balance
+                  <T>Test Balance</T>
                 </div>
                 <div class="mt-1 text-sm font-medium">
                   {formatDollarBalance(user()?.testBalance)}
@@ -287,7 +291,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                     when={paidTiers().length > 0}
                     fallback={
                       <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
-                        Subscription tiers are not available right now.
+                        <T>Subscription tiers are not available right now.</T>
                       </div>
                     }
                   >
@@ -320,7 +324,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                                 <Show when={tier.mostPopular}>
                                   <span class="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
                                     <Sparkles class="h-3 w-3" />
-                                    Recommended
+                                    <T>Recommended</T>
                                   </span>
                                 </Show>
                               </div>
@@ -330,9 +334,11 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                               <Show when={isSelected()}>
                                 <span class="mt-auto flex items-center gap-1 pt-4 text-xs font-medium text-primary">
                                   <Check class="h-3.5 w-3.5" />
-                                  {currentPlanTier() === tier.planTier
-                                    ? "Current plan"
-                                    : "Selected"}
+                                  {currentPlanTier() === tier.planTier ? (
+                                    <T>Current plan</T>
+                                  ) : (
+                                    <T>Selected</T>
+                                  )}
                                 </span>
                               </Show>
                             </button>
@@ -360,13 +366,15 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                         fallback={
                           <>
                             <CreditCard class="h-4 w-4" />
-                            Set up Ditto billing for{" "}
-                            {formatMonthlyPrice(selectedTier())}
+                            <T>
+                              Set up Ditto billing for{" "}
+                              <Var>{formatMonthlyPrice(selectedTier())}</Var>
+                            </T>
                           </>
                         }
                       >
                         <Loader2 class="h-4 w-4 animate-spin" />
-                        Opening checkout
+                        <T>Opening checkout</T>
                       </Show>
                     </Button>
                   }
@@ -382,12 +390,12 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                       fallback={
                         <>
                           <ExternalLink class="h-4 w-4" />
-                          Manage subscription
+                          <T>Manage subscription</T>
                         </>
                       }
                     >
                       <Loader2 class="h-4 w-4 animate-spin" />
-                      Opening portal
+                      <T>Opening portal</T>
                     </Show>
                   </Button>
                 </Show>
@@ -399,11 +407,13 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
               role="status"
             >
               <div class="font-medium text-foreground">
-                Managed through Apple
+                <T>Managed through Apple</T>
               </div>
               <p class="mt-1">
-                You chose to manage billing through Apple. Open Ditto on iOS or
-                Apple Subscriptions to make changes to this plan.
+                <T>
+                  You chose to manage billing through Apple. Open Ditto on iOS
+                  or Apple Subscriptions to make changes to this plan.
+                </T>
               </p>
             </div>
           </Show>

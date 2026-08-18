@@ -43,6 +43,7 @@ import {
   SplitSquareHorizontal,
   Trash2,
   Undo2,
+  UploadCloud,
   Volume2,
   Wand2,
   X,
@@ -84,6 +85,8 @@ import type {
   HippiusStorageObjectRead,
 } from "@/api/hippiusStorage"
 import {
+  type AgentJobEvent,
+  approveAgentJob,
   createDocxEditProposal,
   deleteAgentApp,
   deleteAgentSnapshot,
@@ -97,10 +100,6 @@ import {
   type ToolCallInfo,
 } from "@/api/LLM"
 import MessagePartsRenderer from "@/components/chat-message/MessagePartsRenderer"
-import {
-  JobApprovalCard,
-  type JobApprovalProposal,
-} from "@/components/chat-message/JobApprovalCard"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import type {
   AgentArtifactShareState,
@@ -112,9 +111,7 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
 import DocxArtifactViewer from "@/components/DocxArtifactViewer"
-import DocxImportButton, {
-  type DocxImportPayload,
-} from "@/components/DocxImportButton"
+import { AgentEventLog } from "@/components/agent-tasks/AgentEventLog"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -189,6 +186,15 @@ import {
   activeShareOwnerHandle,
   requiresPersonalShareHandle,
 } from "@/components/artifacts/artifactShareScope"
+import {
+  ARTIFACT_MOVE_MIME,
+  artifactMoveDestinationPath,
+  type ArtifactMovePayload,
+  artifactPathAfterFolderMove,
+  decodeArtifactMovePayload,
+  encodeArtifactMovePayload,
+  invalidFolderMoveReason,
+} from "@/lib/artifactMove"
 
 export function artifactProjectActionAvailability(
   graph: Pick<ActiveGraphState, "ready" | "canWrite">
@@ -226,7 +232,27 @@ export function resolvedArtifactReadKG(kgID: string | undefined): string {
   }
   return kgID
 }
+
+export function selectedDocxTaskID(
+  selectedArtifactID: string | null,
+  artifact: AgentArtifact | null
+): string | undefined {
+  if (
+    !selectedArtifactID ||
+    !artifact ||
+    artifact.id !== selectedArtifactID ||
+    !isDocxArtifact(artifact)
+  ) {
+    return undefined
+  }
+  return artifact.jobID?.trim() || undefined
+}
 import { useAuth } from "@/hooks/useAuth"
+import {
+  invalidateAgentJobScope,
+  useAgentJobDetail,
+  useAgentJobEvents,
+} from "@/hooks/useAgentJobs"
 import { useFeature } from "@/hooks/useFeatures"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
@@ -238,6 +264,7 @@ import { FolderMergeSuggestionsBanner } from "@/components/FolderMergeSuggestion
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
+import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
@@ -307,6 +334,12 @@ import {
 } from "@/lib/artifactWorkspaceState"
 import { parseDittoLink } from "@/lib/ditto-links"
 import {
+  artifactFileType,
+  collectDroppedArtifactFiles,
+  fileToBase64,
+} from "@/lib/artifactDrop"
+import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
+import {
   decodeEscapedSafeMarkdownHtml,
   renderDittoLinkButton,
   renderLinkText,
@@ -337,6 +370,8 @@ type ArtifactFolderTarget = {
   path: string
   agentId?: string | null
 }
+const dataTransferHasArtifactMoveType = (transfer: DataTransfer | null) =>
+  Array.from(transfer?.types ?? []).includes(ARTIFACT_MOVE_MIME)
 type NewDocumentPathSuggestion = {
   path: string
   label: string
@@ -827,7 +862,10 @@ export const shouldShowArtifactInDocsTab = (artifact: AgentArtifact) =>
   (isMarkdownArtifact(artifact) ||
     isHtmlArtifact(artifact) ||
     isPdfArtifact(artifact) ||
-    isDocxArtifact(artifact))
+    isDocxArtifact(artifact) ||
+    (artifact.artifactType === "attachment" &&
+      !isImageArtifact(artifact) &&
+      !isAudioArtifact(artifact)))
 
 const appProjectName = (artifact: AgentArtifact) => {
   const meta = artifact.metadata as Record<string, unknown> | undefined
@@ -2485,6 +2523,8 @@ const ArtifactChatBox: Component<{
   toggleComposerIcon?: JSX.Element
   toggleComposerLabel?: string
   toggleComposerTooltip?: string
+  selectedText?: string
+  onClearSelectedText?: () => void
   captureSubmissionContext: () => ArtifactAssistantSubmissionContext | null
   submissionContextStillActive: (
     context: ArtifactAssistantSubmissionContext
@@ -2773,6 +2813,26 @@ const ArtifactChatBox: Component<{
         void submitInstruction()
       }}
     >
+      <Show when={props.selectedText?.trim()}>
+        {(selectedText) => (
+          <div class="mb-2 flex items-start gap-2 rounded-lg border border-primary/25 bg-primary/10 px-3 py-2 text-xs text-foreground shadow-sm">
+            <span class="min-w-0 flex-1">
+              <span class="font-medium text-primary">Using selection:</span>{" "}
+              <span class="line-clamp-2 whitespace-pre-wrap">
+                {selectedText()}
+              </span>
+            </span>
+            <button
+              type="button"
+              class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+              aria-label="Remove selected document text"
+              onClick={() => props.onClearSelectedText?.()}
+            >
+              <X class="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+      </Show>
       <div
         class={cn(
           "flex w-full items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 shadow-surface backdrop-blur",
@@ -3144,11 +3204,25 @@ const ArtifactAssistantPanel: Component<{
   streamingParts: ContentV2[]
   streamingArgs: Accessor<Map<string, string>>
   isApplying: boolean
-  jobProposal: JobApprovalProposal | null
+  docxEvents: AgentJobEvent[]
+  docxJobId?: string
+  docxJobCreatedAt?: string
+  docxJobRunning: boolean
   onApply: () => Promise<void>
   onDiscard: () => void
 }> = (props) => (
   <div class="w-full overflow-auto p-1">
+    <Show when={props.docxJobId}>
+      <div class="mb-3">
+        <AgentEventLog
+          events={props.docxEvents}
+          isRunning={props.docxJobRunning}
+          jobId={props.docxJobId}
+          jobCreatedAt={props.docxJobCreatedAt}
+          executionKind="docx"
+        />
+      </div>
+    </Show>
     <div class="space-y-3">
       <For each={props.messages}>
         {(message) => (
@@ -3193,13 +3267,6 @@ const ArtifactAssistantPanel: Component<{
         </div>
       )}
     </Show>
-    <Show when={props.jobProposal}>
-      {(proposal) => (
-        <div class="mt-3">
-          <JobApprovalCard proposal={proposal()} />
-        </div>
-      )}
-    </Show>
   </div>
 )
 
@@ -3212,7 +3279,7 @@ const ArtifactFloatingAssistant: Component<{
   streamingParts: ContentV2[]
   streamingArgs: Accessor<Map<string, string>>
   isApplying: boolean
-  jobProposal: JobApprovalProposal | null
+  selectedText?: string
   hasUnread: boolean
   lastAssistantMessage: string
   onOpenChange: (open: boolean) => void
@@ -3220,6 +3287,7 @@ const ArtifactFloatingAssistant: Component<{
   onDismissUnread: () => void
   onApply: () => Promise<void>
   onDiscard: () => void
+  onClearSelectedText: () => void
   captureSubmissionContext: () => ArtifactAssistantSubmissionContext | null
   submissionContextStillActive: (
     context: ArtifactAssistantSubmissionContext
@@ -3300,13 +3368,6 @@ const ArtifactFloatingAssistant: Component<{
               </div>
             )}
           </Show>
-          <Show when={props.jobProposal}>
-            {(proposal) => (
-              <div class="mb-2">
-                <JobApprovalCard proposal={proposal()} />
-              </div>
-            )}
-          </Show>
           <Show when={props.isBusy && !props.pending}>
             <div class="mx-auto mb-2 w-full max-w-md">
               <MessagePartsRenderer
@@ -3324,6 +3385,8 @@ const ArtifactFloatingAssistant: Component<{
                 isBusy={props.isBusy}
                 writeScopeKey={props.writeScopeKey}
                 hasUnread={props.hasUnread}
+                selectedText={props.selectedText}
+                onClearSelectedText={props.onClearSelectedText}
                 onOpenHistory={props.onOpenHistory}
                 onToggleComposer={() => props.onOpenChange(false)}
                 captureSubmissionContext={props.captureSubmissionContext}
@@ -5381,6 +5444,8 @@ export const ArtifactsWorkspace: Component<{
   const modal = useModal()
   const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
   const shortcuts = shortcutLabels()
+  const [docxCommandContainer, setDocxCommandContainer] =
+    createSignal<HTMLElement>()
   const agentId = () =>
     props.agentId === undefined
       ? (activeThreadId() ?? "main")
@@ -5560,8 +5625,30 @@ export const ArtifactsWorkspace: Component<{
     createSignal<Map<string, string>>(new Map())
   const [artifactAssistantMessages, setArtifactAssistantMessages] =
     createSignal<ArtifactAssistantMessage[]>([])
-  const [artifactAssistantJobProposal, setArtifactAssistantJobProposal] =
-    createSignal<JobApprovalProposal | null>(null)
+  const [artifactAssistantDocxJobId, setArtifactAssistantDocxJobId] =
+    createSignal<string>()
+  const [artifactAssistantDocxJobKgID, setArtifactAssistantDocxJobKgID] =
+    createSignal<string>()
+  const [artifactAssistantSelectedText, setArtifactAssistantSelectedText] =
+    createSignal("")
+  const artifactAssistantDocxJobQuery = useAgentJobDetail(
+    artifactAssistantDocxJobId
+  )
+  const artifactAssistantDocxJob = () =>
+    loadedQueryDataOrNull(artifactAssistantDocxJobQuery)
+  const artifactAssistantDocxJobRunning = () => {
+    const status = artifactAssistantDocxJob()?.status
+    return (
+      status === "awaiting_approval" ||
+      status === "pending" ||
+      status === "running"
+    )
+  }
+  const artifactAssistantDocxEvents = useAgentJobEvents(
+    artifactAssistantDocxJobId,
+    artifactAssistantDocxJobKgID,
+    artifactAssistantDocxJobRunning
+  )
   const [pendingArtifactAssistantEdit, setPendingArtifactAssistantEdit] =
     createSignal<PendingArtifactAssistantEdit | null>(null)
   const [imageEditVersions, setImageEditVersions] = createSignal<
@@ -5809,6 +5896,56 @@ export const ArtifactsWorkspace: Component<{
     }
     return listArtifact
   })
+  let handledDocxCompletion = ""
+  createEffect(
+    on(
+      () => [selectedArtifactId(), selectedArtifact()] as const,
+      ([selectedID, artifact], previous) => {
+        const selectionChanged = previous?.[0] !== selectedID
+        const jobID = selectedDocxTaskID(selectedID, artifact)
+
+        // A job is the durable conversation for exactly one Word document.
+        // Clear the previous document's task immediately while the next
+        // artifact hydrates, then bind only the task carried by that artifact.
+        // Otherwise a fast A -> B switch leaves A's job in this signal and B's
+        // first edit is proposed as another turn in A's history.
+        setArtifactAssistantDocxJobId(jobID)
+        setArtifactAssistantDocxJobKgID(
+          jobID && artifact ? activeGraph().kgID : undefined
+        )
+
+        if (selectionChanged) {
+          handledDocxCompletion = ""
+          setArtifactAssistantSelectedText("")
+          setArtifactAssistantMessages([])
+          setPendingArtifactAssistantEdit(null)
+        }
+      }
+    )
+  )
+
+  createEffect(() => {
+    const artifact = selectedArtifact()
+    const completed = [...artifactAssistantDocxEvents.events()]
+      .reverse()
+      .find((event) => event.eventType === "docx_completed")
+    if (!artifact || !isDocxArtifact(artifact) || !completed) return
+    const payload = completed.payload as Record<string, unknown>
+    if (
+      typeof payload.artifactId === "string" &&
+      payload.artifactId !== artifact.id
+    ) {
+      return
+    }
+    const completionKey = `${artifactAssistantDocxJobId()}:${completed.id}`
+    if (completionKey === handledDocxCompletion) return
+    handledDocxCompletion = completionKey
+    void (async () => {
+      await queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+      await readQuery.refetch()
+      await artifactsQuery.refetch()
+    })()
+  })
   const captureArtifactAssistantSubmissionContext =
     (): ArtifactAssistantSubmissionContext | null => {
       const user = authUser()
@@ -6030,8 +6167,15 @@ export const ArtifactsWorkspace: Component<{
       (currentId, previousId) => {
         if (!currentId || currentId === previousId) return
         setPendingArtifactAssistantEdit(null)
-        setArtifactAssistantJobProposal(null)
         setArtifactAssistantMessages([])
+        setArtifactAssistantSelectedText("")
+        const artifact = selectedArtifact()
+        setArtifactAssistantDocxJobId(
+          artifact && isDocxArtifact(artifact) ? artifact.jobID : undefined
+        )
+        setArtifactAssistantDocxJobKgID(
+          artifact && isDocxArtifact(artifact) ? activeGraph().kgID : undefined
+        )
       },
       { defer: true }
     )
@@ -6089,6 +6233,14 @@ export const ArtifactsWorkspace: Component<{
   })
 
   const createArtifact = useCreateAgentArtifact()
+  const [fileDropActive, setFileDropActive] = createSignal(false)
+  const [fileDropUploading, setFileDropUploading] = createSignal(false)
+  const [artifactMoveTarget, setArtifactMoveTarget] = createSignal<
+    string | null
+  >(null)
+  const [artifactMovePending, setArtifactMovePending] = createSignal(false)
+  let fileDropDepth = 0
+  let fileDropController: AbortController | undefined
   const updateContent = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
@@ -6113,6 +6265,8 @@ export const ArtifactsWorkspace: Component<{
   })
   const canPublishHere = (artifact: AgentArtifact) =>
     canPublishArtifact(artifact) && isGraphWritable()
+
+  onCleanup(() => fileDropController?.abort())
 
   const listScrollKey = () =>
     `${workspaceStateKey()}::${filter()}::${searchQuery().trim()}`
@@ -6344,27 +6498,113 @@ export const ArtifactsWorkspace: Component<{
     setEditorFocusToken((token) => token + 1)
   }
 
-  const importDocx = async (payload: DocxImportPayload) => {
-    if (!isGraphWritable()) {
-      throw new Error("You do not have permission to add files to this graph.")
+  const dataTransferHasFiles = (transfer: DataTransfer | null) =>
+    Array.from(transfer?.types ?? []).includes("Files")
+
+  const uploadDroppedFiles = async (transfer: DataTransfer) => {
+    if (fileDropUploading()) return
+    if (!isGraphWritable() || isHippiusWorkspace()) {
+      toast.error("You do not have permission to add files here.")
+      return
     }
-    if (pathExists(payload.path)) {
-      throw new Error("A document already exists at that path.")
+
+    setFileDropUploading(true)
+    fileDropController = new AbortController()
+    let uploaded = 0
+    let skipped = 0
+    try {
+      const dropped = await collectDroppedArtifactFiles(transfer)
+      if (dropped.length === 0) return
+      if (dropped.length > 500) {
+        toast.error("Drop up to 500 files at a time.")
+        return
+      }
+
+      for (const item of dropped) {
+        if (fileDropController.signal.aborted) break
+        if (item.file.size > 25 * 1024 * 1024 || pathExists(item.path)) {
+          skipped += 1
+          continue
+        }
+        try {
+          const contentBase64 = item.path.toLowerCase().endsWith(".docx")
+            ? await encodeValidatedDocxFileInWorker(
+                item.file,
+                fileDropController.signal
+              )
+            : await fileToBase64(item.file, fileDropController.signal)
+          await createArtifact.mutateAsync({
+            agentId: newDocumentWriteAgentId(),
+            path: item.path,
+            title: titleFromPath(item.path),
+            artifactType: "attachment",
+            fileType: artifactFileType(item.file, item.path),
+            contentType: item.file.type || "application/octet-stream",
+            originalFilename: item.file.name,
+            contentBase64,
+            metadata: {
+              source: "ditto-app",
+              imported: true,
+              relativePath: item.path,
+            },
+            suppressErrorToast: true,
+          })
+          uploaded += 1
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") {
+            break
+          }
+          console.error("Failed to upload dropped file:", item.path, error)
+          skipped += 1
+        }
+      }
+      if (uploaded > 0) {
+        track("artifacts", { action: "drop_upload", count: uploaded })
+        toast.success(
+          `${uploaded} file${uploaded === 1 ? "" : "s"} uploaded${skipped ? `; ${skipped} skipped` : ""}`
+        )
+      } else if (skipped > 0) {
+        toast.error("No files uploaded. Check size limits and duplicate paths.")
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        console.error("Failed to read dropped files:", error)
+        toast.error("Could not read the dropped files.")
+      }
+    } finally {
+      fileDropController = undefined
+      setFileDropUploading(false)
     }
-    const artifact = await createArtifact.mutateAsync({
-      agentId: newDocumentWriteAgentId(),
-      ...payload,
-      artifactType: "attachment",
-      metadata: { source: "ditto-app", imported: true },
-      suppressErrorToast: true,
-    })
-    track("artifacts", { action: "import", type: "docx" })
-    setFilter("markdown")
-    setSelectedArtifactId(artifact.id, artifact.agentId)
-    setConfirmDeleteId(null)
-    setViewMode("preview")
-    setWorkspaceScreen("viewer")
-    toast.success(t(msg("Word document imported")))
+  }
+
+  const handleBrowserDragEnter: JSX.EventHandlerUnion<
+    HTMLElement,
+    DragEvent
+  > = (event) => {
+    if (!dataTransferHasFiles(event.dataTransfer)) return
+    event.preventDefault()
+    fileDropDepth += 1
+    setFileDropActive(true)
+  }
+
+  const handleBrowserDragLeave: JSX.EventHandlerUnion<
+    HTMLElement,
+    DragEvent
+  > = (event) => {
+    if (!dataTransferHasFiles(event.dataTransfer)) return
+    fileDropDepth = Math.max(0, fileDropDepth - 1)
+    if (fileDropDepth === 0) setFileDropActive(false)
+  }
+
+  const handleBrowserDrop: JSX.EventHandlerUnion<HTMLElement, DragEvent> = (
+    event
+  ) => {
+    if (!dataTransferHasFiles(event.dataTransfer)) return
+    event.preventDefault()
+    event.stopPropagation()
+    fileDropDepth = 0
+    setFileDropActive(false)
+    if (event.dataTransfer) void uploadDroppedFiles(event.dataTransfer)
   }
 
   const currentEditSnapshot = (): ArtifactEditSnapshot | null => {
@@ -7840,7 +8080,6 @@ ${instruction}`
     if (!artifactAssistantSubmissionContextStillActive(context)) return
 
     setArtifactAssistantComposerOpen(true)
-    setArtifactAssistantJobProposal(null)
     setPendingArtifactAssistantEdit(null)
     const conversation = artifactAssistantMessages()
     appendArtifactAssistantMessage("user", instruction)
@@ -7917,13 +8156,20 @@ ${instruction}`
       return
     }
     if (!artifactAssistantSubmissionContextStillActive(context)) return
-    setArtifactAssistantComposerOpen(true)
-    setArtifactAssistantJobProposal(null)
-    appendArtifactAssistantMessage("user", instruction)
+    const selectedText = artifactAssistantSelectedText().trim()
+    const promptWithSelection = selectedText
+      ? `${instruction}\n\nUse this selected document text as the edit context:\n${selectedText}`
+      : instruction
+    // Submission is scoped from the immutable selected-artifact snapshot, not
+    // the sidebar's reactive job signal. The signal may still be clearing
+    // during a fast document switch; the artifact itself is authoritative.
+    const existingJobId = selectedDocxTaskID(artifact.id, artifact)
     setArtifactAssistantBusy(true)
     try {
       const proposal = await createDocxEditProposal(user.uid, {
-        prompt: instruction,
+        prompt: promptWithSelection,
+        agentId: artifact.agentId || "main",
+        ...(existingJobId ? { jobId: existingJobId } : {}),
         title: artifact.title,
         artifactId: artifact.id,
         path: artifact.path,
@@ -7931,15 +8177,30 @@ ${instruction}`
         kgID: target.kgID,
       })
       if (!artifactAssistantSubmissionContextStillActive(context)) return
-      setArtifactAssistantJobProposal(proposal)
+      setArtifactAssistantDocxJobId(proposal.jobId)
+      setArtifactAssistantDocxJobKgID(target.kgID)
+      setArtifactAssistantSelectedText("")
+      setArtifactAssistantOpen(true)
+      setArtifactAssistantComposerOpen(false)
+      // The document already shows this job's live activity beside the exact
+      // Word render. Keep that context visible instead of letting the desktop
+      // shell's generic 0 -> running task behavior switch Files to Tasks.
+      suppressNextAgentTaskAutoOpen()
+      try {
+        await approveAgentJob(user.uid, proposal.jobId)
+      } finally {
+        invalidateAgentJobScope(user.uid, target.kgID, proposal.jobId)
+      }
+      await artifactAssistantDocxJobQuery.refetch()
+      track("artifacts", { action: "assistant_docx_edit_dispatched" })
+    } catch (error) {
+      console.error("Failed to start Word artifact edit:", error)
+      toast.error(getErrorMessage(error))
       appendArtifactAssistantMessage(
         "assistant",
-        t(msg("Review and approve the DOCX Studio task to apply this edit."))
+        t(msg("I couldn't start that Word edit. Please try sending it again.")),
+        false
       )
-      track("artifacts", { action: "assistant_docx_edit_proposed" })
-    } catch (error) {
-      console.error("Failed to prepare Word artifact edit:", error)
-      toast.error(getErrorMessage(error))
     } finally {
       setArtifactAssistantBusy(false)
     }
@@ -8408,6 +8669,213 @@ ${instruction}`
       (a) => (a.metadata as Record<string, unknown> | undefined)?.projectDir
     )
 
+  const artifactMovePayloadFromTransfer = (transfer: DataTransfer | null) =>
+    transfer
+      ? decodeArtifactMovePayload(transfer.getData(ARTIFACT_MOVE_MIME))
+      : null
+
+  const dataTransferHasArtifactMove = (transfer: DataTransfer | null) =>
+    Array.from(transfer?.types ?? []).includes(ARTIFACT_MOVE_MIME)
+
+  const startArtifactMove = (
+    event: DragEvent,
+    payload: ArtifactMovePayload
+  ) => {
+    if (!event.dataTransfer || artifactMovePending()) return
+    event.dataTransfer.effectAllowed = "move"
+    event.dataTransfer.setData(
+      ARTIFACT_MOVE_MIME,
+      encodeArtifactMovePayload(payload)
+    )
+    // Firefox will not start a drag unless a text flavor is also present.
+    event.dataTransfer.setData("text/plain", payload.path)
+  }
+
+  const destinationCollides = (
+    artifacts: AgentArtifact[],
+    path: string,
+    agentId: string,
+    movingArtifactIds: ReadonlySet<string>
+  ) =>
+    artifacts.some(
+      (artifact) =>
+        !movingArtifactIds.has(artifact.id) &&
+        normalizeArtifactAgentId(artifact.agentId) === agentId &&
+        artifact.path.toLowerCase() === path.toLowerCase()
+    )
+
+  const loadAllArtifactsForMove = async (agentId: string, kg: string) => {
+    const artifacts: AgentArtifact[] = []
+    let page = 1
+    for (let safety = 0; safety < 100; safety += 1) {
+      const result = await listAgentArtifactsPage(agentId, {
+        page,
+        pageSize: 1000,
+        compact: true,
+        kg,
+      })
+      artifacts.push(...result.items)
+      if (!result.nextPage || result.nextPage <= page) break
+      page = result.nextPage
+    }
+    return artifacts
+  }
+
+  const moveArtifactPayload = async (
+    payload: ArtifactMovePayload,
+    targetFolderPath: string
+  ) => {
+    if (artifactMovePending() || !isGraphWritable()) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
+
+    setArtifactMovePending(true)
+    try {
+      if (payload.kind === "file") {
+        const artifact = loadedArtifacts().find(
+          (candidate) =>
+            candidate.id === payload.artifactId &&
+            normalizeArtifactAgentId(candidate.agentId) === payload.agentId
+        )
+        if (!artifact) {
+          toast.error("That file is no longer available")
+          return
+        }
+        const destination = artifactMoveDestinationPath(
+          artifact.path,
+          targetFolderPath
+        )
+        if (destination.toLowerCase() === artifact.path.toLowerCase()) return
+        const destinationPage = await listAgentArtifactsPage(payload.agentId, {
+          path: destination,
+          pageSize: 2,
+          compact: true,
+          kg: target.kgID,
+        })
+        if (
+          destinationCollides(
+            destinationPage.items,
+            destination,
+            payload.agentId,
+            new Set([artifact.id])
+          )
+        ) {
+          toast.error("A file with that name already exists there")
+          return
+        }
+        await renameArtifact.mutateAsync({
+          agentId: artifact.agentId || agentId(),
+          artifactId: artifact.id,
+          path: destination,
+          silent: true,
+        })
+        if (!artifactWriteTargetStillActive(target)) return
+        invalidateAllArtifactQueries()
+        track("artifacts", { action: "move_file" })
+        toast.success(`Moved ${stripMdWrapper(artifact.title)}`)
+        return
+      }
+
+      const source = {
+        path: payload.path,
+        agentId: payload.agentId,
+      }
+      const invalidReason = invalidFolderMoveReason(
+        source.path,
+        targetFolderPath
+      )
+      if (invalidReason === "descendant") {
+        toast.error("A folder cannot be moved inside itself")
+        return
+      }
+      if (invalidReason === "same") return
+      const agentArtifacts = await loadAllArtifactsForMove(
+        payload.agentId,
+        target.kgID
+      )
+      const artifacts = agentArtifacts.filter((artifact) =>
+        artifact.path.startsWith(`${source.path}/`)
+      )
+      if (artifacts.length === 0) {
+        toast.error("That folder is no longer available")
+        return
+      }
+      if (
+        artifacts.some(
+          (artifact) =>
+            (artifact.metadata as Record<string, unknown> | undefined)
+              ?.projectDir
+        )
+      ) {
+        toast.error("Project folders cannot be moved from Files")
+        return
+      }
+      const movingIds = new Set(artifacts.map((artifact) => artifact.id))
+      const moves = artifacts.map((artifact) => ({
+        artifact,
+        path: artifactPathAfterFolderMove(
+          artifact.path,
+          source.path,
+          targetFolderPath
+        ),
+      }))
+      if (
+        moves.every(
+          ({ artifact, path }) =>
+            path.toLowerCase() === artifact.path.toLowerCase()
+        )
+      )
+        return
+      if (
+        moves.some(({ artifact, path }) =>
+          destinationCollides(
+            agentArtifacts,
+            path,
+            normalizeArtifactAgentId(artifact.agentId),
+            movingIds
+          )
+        )
+      ) {
+        toast.error("That folder conflicts with files already there")
+        return
+      }
+
+      for (const move of moves) {
+        await renameArtifact.mutateAsync({
+          agentId: move.artifact.agentId || agentId(),
+          artifactId: move.artifact.id,
+          path: move.path,
+          silent: true,
+        })
+      }
+      if (!artifactWriteTargetStillActive(target)) return
+      invalidateAllArtifactQueries()
+      track("artifacts", {
+        action: "move_folder",
+        folder: source.path,
+      })
+      toast.success(`Moved ${artifactMoveDestinationPath(source.path, "")}`)
+    } catch (error) {
+      console.error("Failed to move artifact:", error)
+      invalidateAllArtifactQueries()
+      toast.error("Could not move that item")
+    } finally {
+      setArtifactMovePending(false)
+      setArtifactMoveTarget(null)
+    }
+  }
+
+  const dropArtifactOnFolder = (
+    event: DragEvent,
+    target: ArtifactFolderTarget
+  ) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const payload = artifactMovePayloadFromTransfer(event.dataTransfer)
+    setArtifactMoveTarget(null)
+    if (payload) void moveArtifactPayload(payload, target.path)
+  }
+
   const handleRenameFolder = async (
     target: ArtifactFolderTarget,
     newName: string
@@ -8526,6 +8994,9 @@ ${instruction}`
       kind: "file",
       title: stripMdWrapper(artifact.title || artifact.path),
       fields,
+      // Lets the dialog load this file's knowledge-graph subjects.
+      agentId: artifact.agentId,
+      artifactId: artifact.id,
     })
   }
 
@@ -8814,7 +9285,41 @@ ${instruction}`
         "relative flex min-h-0 flex-col overflow-hidden border-border",
         className
       )}
+      onDragEnter={handleBrowserDragEnter}
+      onDragOver={(event) => {
+        if (!dataTransferHasFiles(event.dataTransfer)) return
+        event.preventDefault()
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy"
+      }}
+      onDragLeave={handleBrowserDragLeave}
+      onDrop={handleBrowserDrop}
     >
+      <Show when={fileDropActive() || fileDropUploading()}>
+        <div
+          class="pointer-events-none absolute inset-3 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/95 p-6 text-center text-foreground shadow-paper"
+          role="status"
+          aria-live="polite"
+        >
+          <div class="flex max-w-sm flex-col items-center gap-2">
+            <Show
+              when={!fileDropUploading()}
+              fallback={<Loader2 class="h-7 w-7 animate-spin text-primary" />}
+            >
+              <UploadCloud class="h-7 w-7 text-primary" />
+            </Show>
+            <span class="text-sm font-semibold">
+              {fileDropUploading()
+                ? "Uploading files…"
+                : "Drop files or folders here"}
+            </span>
+            <Show when={!fileDropUploading()}>
+              <span class="text-xs text-muted-foreground">
+                Folder structure will be preserved in this agent’s Files.
+              </span>
+            </Show>
+          </div>
+        </div>
+      </Show>
       <div class="artifact-browser-layout flex min-h-0 flex-1 overflow-hidden">
         <div class="artifact-file-column flex min-w-0 flex-1 flex-col overflow-hidden">
           <div class={cn("shrink-0 border-b border-border px-3 py-2.5")}>
@@ -8832,13 +9337,6 @@ ${instruction}`
                     <T>New doc</T>
                   </span>
                 </button>
-              </Show>
-              <Show when={docxEnabled() && !isHippiusWorkspace()}>
-                <DocxImportButton
-                  disabled={!isGraphWritable() || createArtifact.isPending}
-                  pathExists={pathExists}
-                  onImport={importDocx}
-                />
               </Show>
               <Show when={!props.hideSearchInput}>
                 <div class="relative min-w-0 flex-1">
@@ -8894,9 +9392,28 @@ ${instruction}`
               scheduleListScrollRestore()
             }}
             onScroll={handleListScroll}
+            onDragOver={(event) => {
+              if (!dataTransferHasArtifactMove(event.dataTransfer)) return
+              event.preventDefault()
+              if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+              setArtifactMoveTarget(hiddenTreeRootSegment())
+            }}
+            onDrop={(event) => {
+              if (!dataTransferHasArtifactMove(event.dataTransfer)) return
+              event.preventDefault()
+              event.stopPropagation()
+              const payload = artifactMovePayloadFromTransfer(
+                event.dataTransfer
+              )
+              setArtifactMoveTarget(null)
+              if (payload)
+                void moveArtifactPayload(payload, hiddenTreeRootSegment())
+            }}
             class={cn(
               "min-h-0 flex-1 select-none overflow-auto p-2",
-              nativeBottomReachabilityClass()
+              nativeBottomReachabilityClass(),
+              artifactMoveTarget() === hiddenTreeRootSegment() &&
+                "ring-2 ring-inset ring-primary/40"
             )}
           >
             <Show when={listHasError()}>
@@ -9021,6 +9538,15 @@ ${instruction}`
                         isGraphWritable() ? openRenameFile : undefined
                       }
                       onFileDetails={openFileDetails}
+                      onMoveStart={
+                        isGraphWritable() ? startArtifactMove : undefined
+                      }
+                      onMoveEnd={() => setArtifactMoveTarget(null)}
+                      onDropOnFolder={dropArtifactOnFolder}
+                      onMoveOverFolder={(_event, path) =>
+                        setArtifactMoveTarget(path)
+                      }
+                      moveTargetPath={artifactMoveTarget()}
                       showAgentBadge={isAllConversationsList()}
                     />
                   </Show>
@@ -9298,6 +9824,9 @@ ${instruction}`
                 isSaving() ||
                 artifactAssistantApplying()
             )
+          const artifactAssistantBusyForUI = () =>
+            artifactAssistantBusy() ||
+            (isDocxArtifact(artifact) && artifactAssistantDocxJobRunning())
           const artifactBodyReadLoading = () =>
             readQuery.isLoading || (readQuery.isFetching && !selectedRead())
           const artifactAssistantEmptyText = () =>
@@ -9886,6 +10415,7 @@ ${instruction}`
                           when={
                             !isReaderMode() &&
                             artifact.editable &&
+                            !isDocxArtifact(artifact) &&
                             !(artifact.metadata as Record<string, unknown>)
                               ?.projectDir
                           }
@@ -9904,6 +10434,13 @@ ${instruction}`
                           >
                             <Redo2 class="h-4 w-4" />
                           </ArtifactHeaderAction>
+                        </Show>
+                        <Show when={isDocxArtifact(artifact)}>
+                          <span
+                            ref={setDocxCommandContainer}
+                            class="contents"
+                            aria-label="Word document commands"
+                          />
                         </Show>
                         <Show
                           when={canCopyArtifactValue(artifact, draftContent())}
@@ -10547,6 +11084,8 @@ ${instruction}`
                         !isReaderMode() &&
                         isGraphWritable()
                       }
+                      docxCommandContainer={docxCommandContainer()}
+                      onDocxSelectionChange={setArtifactAssistantSelectedText}
                       twoPane={!usesSinglePaneFlow()}
                       readerMode={isReaderMode()}
                       nativeBottomReachability={props.nativeBottomReachability}
@@ -10561,10 +11100,10 @@ ${instruction}`
                       <ArtifactFloatingAssistant
                         open={artifactAssistantComposerOpen()}
                         disabled={artifactAssistantDisabled()}
-                        isBusy={artifactAssistantBusy()}
+                        isBusy={artifactAssistantBusyForUI()}
                         writeScopeKey={artifactAssistantWriteScopeKey()}
                         pending={pendingArtifactAssistantEdit()}
-                        jobProposal={artifactAssistantJobProposal()}
+                        selectedText={artifactAssistantSelectedText()}
                         streamingParts={artifactAssistantStreamingParts()}
                         streamingArgs={artifactAssistantStreamingArgs}
                         isApplying={artifactAssistantApplying()}
@@ -10585,6 +11124,9 @@ ${instruction}`
                         }
                         onApply={applyPendingArtifactAssistantEdit}
                         onDiscard={discardPendingArtifactAssistantEdit}
+                        onClearSelectedText={() =>
+                          setArtifactAssistantSelectedText("")
+                        }
                         captureSubmissionContext={
                           captureArtifactAssistantSubmissionContext
                         }
@@ -10665,7 +11207,8 @@ ${instruction}`
                           when={
                             artifactAssistantMessages().length > 0 ||
                             pendingArtifactAssistantEdit() ||
-                            artifactAssistantBusy()
+                            artifactAssistantBusy() ||
+                            artifactAssistantDocxJobId()
                           }
                           fallback={
                             <div class="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
@@ -10679,7 +11222,12 @@ ${instruction}`
                           <ArtifactAssistantPanel
                             messages={artifactAssistantMessages()}
                             pending={pendingArtifactAssistantEdit()}
-                            jobProposal={artifactAssistantJobProposal()}
+                            docxEvents={artifactAssistantDocxEvents.events()}
+                            docxJobId={artifactAssistantDocxJobId()}
+                            docxJobCreatedAt={
+                              artifactAssistantDocxJob()?.createdAt
+                            }
+                            docxJobRunning={artifactAssistantDocxJobRunning()}
                             isBusy={artifactAssistantBusy()}
                             streamingParts={artifactAssistantStreamingParts()}
                             streamingArgs={artifactAssistantStreamingArgs}
@@ -10692,8 +11240,12 @@ ${instruction}`
                       <div class="shrink-0 border-t border-border/40 px-3 pb-3 pt-3">
                         <ArtifactChatBox
                           disabled={artifactAssistantDisabled()}
-                          isBusy={artifactAssistantBusy()}
+                          isBusy={artifactAssistantBusyForUI()}
                           writeScopeKey={artifactAssistantWriteScopeKey()}
+                          selectedText={artifactAssistantSelectedText()}
+                          onClearSelectedText={() =>
+                            setArtifactAssistantSelectedText("")
+                          }
                           onToggleComposer={
                             !isWideViewport()
                               ? () => setArtifactAssistantOpen(false)
@@ -11268,19 +11820,39 @@ const ArtifactTreeList: Component<{
   onRequestDeleteFile?: (artifact: AgentArtifact) => void
   onRenameFile?: (artifact: AgentArtifact) => void
   onFileDetails?: (artifact: AgentArtifact) => void
+  onMoveStart?: (event: DragEvent, payload: ArtifactMovePayload) => void
+  onMoveEnd?: () => void
+  onDropOnFolder?: (event: DragEvent, target: ArtifactFolderTarget) => void
+  onMoveOverFolder?: (event: DragEvent, path: string) => void
+  moveTargetPath?: string | null
   showAgentBadge?: boolean
 }> = (props) => {
   const t = useT()
   const depth = () => props.depth ?? 0
+  const folderAgentIdsFor = (
+    folder: Extract<ArtifactTreeNode, { type: "folder" }>
+  ) => {
+    const agentIds = new Set<string>()
+    const visit = (nodes: ArtifactTreeNode[]) => {
+      for (const node of nodes) {
+        if (node.type === "folder") visit(node.children)
+        else agentIds.add(normalizeArtifactAgentId(node.item.artifact.agentId))
+      }
+    }
+    visit(folder.children)
+    return [...agentIds]
+  }
   const folderTargetFor = (
     folder: Extract<ArtifactTreeNode, { type: "folder" }>
-  ): ArtifactFolderTarget => ({
-    // A merged folder spans several agents — act unscoped so every agent's
-    // files under the path are affected; single-agent folders stay scoped.
-    path: folder.canonicalPath,
-    agentId:
-      folder.agentIds?.length === 1 ? folder.agentIds[0] : folder.agentId,
-  })
+  ): ArtifactFolderTarget => {
+    const agentIds = folder.agentIds ?? folderAgentIdsFor(folder)
+    return {
+      // A merged folder spans several agents — act unscoped so every agent's
+      // files under the path are affected; single-agent folders stay scoped.
+      path: folder.canonicalPath,
+      agentId: agentIds.length === 1 ? agentIds[0] : folder.agentId,
+    }
+  }
 
   return (
     <div class="space-y-1">
@@ -11307,6 +11879,8 @@ const ArtifactTreeList: Component<{
                 onRename={props.onRenameFile}
                 onDetails={props.onFileDetails}
                 onDelete={props.onRequestDeleteFile}
+                onMoveStart={props.onMoveStart}
+                onMoveEnd={props.onMoveEnd}
               />
             }
           >
@@ -11319,13 +11893,45 @@ const ArtifactTreeList: Component<{
               return (
                 <div>
                   <div
-                    class="group/folder flex w-full select-none items-center gap-1 text-sm font-medium text-foreground"
+                    class={cn(
+                      "group/folder flex w-full select-none items-center gap-1 rounded-md text-sm font-medium text-foreground",
+                      props.moveTargetPath === folder.canonicalPath &&
+                        "bg-primary/10 ring-2 ring-primary/50"
+                    )}
                     style={{
                       "padding-left": `${0.5 + depth() * 0.75}rem`,
+                    }}
+                    onDragOver={(event) => {
+                      if (!dataTransferHasArtifactMoveType(event.dataTransfer))
+                        return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      if (event.dataTransfer)
+                        event.dataTransfer.dropEffect = "move"
+                      props.onMoveOverFolder?.(event, folder.canonicalPath)
+                    }}
+                    onDrop={(event) => {
+                      if (!dataTransferHasArtifactMoveType(event.dataTransfer))
+                        return
+                      props.onDropOnFolder?.(event, folderTargetFor(folder))
                     }}
                   >
                     <button
                       type="button"
+                      draggable={
+                        !!props.onMoveStart &&
+                        folderAgentIdsFor(folder).length === 1
+                      }
+                      onDragStart={(event) => {
+                        const agentId = folderTargetFor(folder).agentId
+                        if (!agentId) return
+                        props.onMoveStart?.(event, {
+                          kind: "folder",
+                          agentId: normalizeArtifactAgentId(agentId),
+                          path: folder.canonicalPath,
+                        })
+                      }}
+                      onDragEnd={() => props.onMoveEnd?.()}
                       class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       aria-expanded={expanded()}
                       onClick={() => props.onToggle(folder.id)}
@@ -11417,6 +12023,11 @@ const ArtifactTreeList: Component<{
                       onRequestDeleteFile={props.onRequestDeleteFile}
                       onRenameFile={props.onRenameFile}
                       onFileDetails={props.onFileDetails}
+                      onMoveStart={props.onMoveStart}
+                      onMoveEnd={props.onMoveEnd}
+                      onDropOnFolder={props.onDropOnFolder}
+                      onMoveOverFolder={props.onMoveOverFolder}
+                      moveTargetPath={props.moveTargetPath}
                       showAgentBadge={props.showAgentBadge}
                     />
                   </Show>
@@ -11439,6 +12050,8 @@ const SavedItemListItem: Component<{
   onRename?: (artifact: AgentArtifact) => void
   onDetails?: (artifact: AgentArtifact) => void
   onDelete?: (artifact: AgentArtifact) => void
+  onMoveStart?: (event: DragEvent, payload: ArtifactMovePayload) => void
+  onMoveEnd?: () => void
 }> = (props) => {
   const t = useT()
   const artifact = () => props.item.artifact
@@ -11459,6 +12072,16 @@ const SavedItemListItem: Component<{
     <div class="group/file relative flex items-stretch">
       <button
         type="button"
+        draggable={!!props.onMoveStart}
+        onDragStart={(event) =>
+          props.onMoveStart?.(event, {
+            kind: "file",
+            artifactId: artifact().id,
+            agentId: normalizeArtifactAgentId(artifact().agentId),
+            path: artifact().path,
+          })
+        }
+        onDragEnd={() => props.onMoveEnd?.()}
         onClick={props.onSelect}
         class={cn(
           "w-full min-w-0 select-none overflow-hidden rounded-md border px-3 py-2.5 text-left transition-colors",
@@ -12218,6 +12841,8 @@ const ArtifactBody: Component<{
   twoPane: boolean
   readerMode?: boolean
   nativeBottomReachability?: boolean
+  docxCommandContainer?: HTMLElement
+  onDocxSelectionChange?: (text: string) => void
 }> = (props) => {
   const t = useT()
   const { handleImageClick } = useImageViewerHandler()
@@ -12264,8 +12889,8 @@ const ArtifactBody: Component<{
       <Match when={displayKind() === "document" && docxEnabled()}>
         <DocxArtifactViewer
           artifact={props.artifact}
-          attachment={props.attachment}
-          canEdit={props.canEdit}
+          commandContainer={props.docxCommandContainer}
+          onSelectionChange={props.onDocxSelectionChange}
         />
       </Match>
       <Match when={displayKind() === "document"}>
