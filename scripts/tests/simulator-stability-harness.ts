@@ -970,6 +970,43 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   }
 }
 
+async function runV2IOSNativeSafeAreaLayout(page: Page) {
+  const safeAreaTop = 59
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", {
+    insets: { top: safeAreaTop, right: 0, bottom: 34, left: 0 },
+  })
+  await page.evaluate(() => {
+    document.body.classList.add("platform-ios", "platform-native")
+  })
+
+  await page.evaluate(() => window.__dittoSimulator!.openAgentTasksSurface())
+  const tasksHeading = page.getByRole("heading", { name: "Tasks" })
+  await tasksHeading.waitFor({ state: "visible", timeout: 30_000 })
+  const tasksBox = await tasksHeading.boundingBox()
+  if (!tasksBox || tasksBox.y < safeAreaTop) {
+    throw new Error(
+      `Tasks heading entered the iOS status area: y=${tasksBox?.y ?? "missing"}, safeAreaTop=${safeAreaTop}`
+    )
+  }
+
+  await page.getByRole("button", { name: "Search" }).click()
+  const searchHeading = page.getByRole("heading", { name: "Find anything" })
+  await searchHeading.waitFor({ state: "visible", timeout: 30_000 })
+  const searchBox = await searchHeading.boundingBox()
+  if (!searchBox || searchBox.y < safeAreaTop) {
+    throw new Error(
+      `Search heading entered the iOS status area: y=${searchBox?.y ?? "missing"}, safeAreaTop=${safeAreaTop}`
+    )
+  }
+
+  return {
+    safeAreaTop,
+    tasksHeadingTop: tasksBox.y,
+    searchHeadingTop: searchBox.y,
+  }
+}
+
 async function runScenario(
   page: Page,
   id: string,
@@ -1091,6 +1128,12 @@ async function main() {
         "not a cold-query suspension. Must be fixed before V2 ships — it is " +
         "the scroll+focus-loss regression class AGENTS.md is built around.",
       run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
+    },
+    {
+      id: "v2-ios-native-safe-area-keeps-headings-below-status-bar",
+      page: compactIOSPage,
+      shell: "v2",
+      run: () => runV2IOSNativeSafeAreaLayout(compactIOSPage),
     },
   ].filter((scenario) => selected(scenario.id))
 

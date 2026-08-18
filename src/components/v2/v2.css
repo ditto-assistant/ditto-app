@@ -2114,6 +2114,13 @@
   scrollbar-width: none;
 }
 
+/* Search has no separate depth header: its visible heading is the first child
+   of this scroller. On native iOS, extend that existing top spacing by the
+   status-area inset so the heading never renders beneath system chrome. */
+body.platform-ios.platform-native .v2-search-surface > .v2-depth-scroll {
+  padding-top: calc(12px + env(safe-area-inset-top, 0px));
+}
+
 .v2-depth-scroll::-webkit-scrollbar {
   display: none;
 }

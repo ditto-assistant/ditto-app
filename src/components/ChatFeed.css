@@ -658,6 +658,17 @@ body.platform-native .top-bar {
   -webkit-backface-visibility: hidden;
 }
 
+/* V2 does not render its mobile shell header on standalone surfaces such as
+   Tasks. Those surfaces therefore own the top edge themselves. Keep the
+   loaded and Suspense-fallback Tasks headers below the native iOS status area
+   instead of letting their title begin at the WebView's y=0 edge. */
+body.platform-ios.platform-native
+  .main-surface-shell[data-main-surface="agent-tasks"]
+  > .main-surface-header {
+  min-height: calc(56px + env(safe-area-inset-top, 0px));
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+}
+
 body.platform-native .main-surface-shell[data-main-surface="settings"],
 body.platform-native
   .main-surface-shell[data-main-surface="settings"]

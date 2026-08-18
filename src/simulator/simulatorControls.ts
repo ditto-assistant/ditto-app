@@ -5,6 +5,7 @@ import {
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import {
+  requestAgentTasks,
   requestFiles,
   requestMainAgent,
   requestNewChat,
@@ -42,6 +43,7 @@ declare global {
       openMainThread: () => void
       openNewChat: () => void
       openFilesSurface: () => void
+      openAgentTasksSurface: () => void
       openFilesSurfacePreservingThread: () => void
       openFilesPreview: () => void
       openSettingsTab: (tab: SettingsSurfaceTab) => void
@@ -130,6 +132,11 @@ export function installSimulatorControls(
     openFilesSurface: () => {
       setRightSidebarOpen(false)
       requestFiles()
+      threads.setActiveThreadId(null, { invalidateConversations: false })
+    },
+    openAgentTasksSurface: () => {
+      setRightSidebarOpen(false)
+      requestAgentTasks()
       threads.setActiveThreadId(null, { invalidateConversations: false })
     },
     openFilesSurfacePreservingThread: () => {

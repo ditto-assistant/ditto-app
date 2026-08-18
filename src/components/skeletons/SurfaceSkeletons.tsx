@@ -72,6 +72,7 @@ export const AgentTasksSkeleton: Component = () => {
       class="main-surface-shell"
       aria-label={t(msg("Loading tasks"))}
       aria-busy="true"
+      data-main-surface="agent-tasks"
     >
       <div class="main-surface-header flex items-center gap-2.5">
         <Block class="h-4 w-4 rounded" />
