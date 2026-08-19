@@ -10683,6 +10683,13 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     background: transparent;
   }
 
+  /* The V2 command drawer owns the bottom inset for both composer and dock.
+     SendMessage's inner safe-area wrapper remains for legacy shells, but must
+     not reserve the same iOS inset a second time inside this shared drawer. */
+  .v2-product-shell .v2-mobile-command-region .composer-safe-area-wrapper {
+    padding-bottom: 0 !important;
+  }
+
   .v2-product-shell .v2-mobile-command-region .composer-form-body {
     width: 100% !important;
     min-height: 48px;
@@ -10716,6 +10723,53 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     grid-template-rows: 52px auto;
     row-gap: 8px;
     transition-delay: 0ms;
+  }
+
+  /* Message editing adds a real third row instead of relying on grid auto-
+     placement. Auto-placement put this full-width status/action into the 48px
+     Add column, which framed only the pencil while the Cancel label overflowed. */
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body[data-editing-message="true"] {
+    min-height: 148px !important;
+    grid-template-rows: 44px auto 44px;
+    row-gap: 6px;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body[data-editing-message="true"]
+    #message-edit-status {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin: 0 !important;
+    border-color: var(--v2-line);
+    border-radius: 22px;
+    padding: 0 4px 0 12px;
+    background: color-mix(in srgb, var(--v2-raised) 58%, transparent);
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body[data-editing-message="true"]
+    #message-edit-status
+    > div {
+    overflow: hidden;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body[data-editing-message="true"]
+    #message-edit-status
+    button {
+    height: 44px;
+    min-height: 44px;
+    border-radius: 22px;
+    padding-inline: 14px;
+    background: var(--v2-raised);
   }
 
   .v2-product-shell .v2-mobile-command-region .v2-composer-context-deck {
@@ -10834,6 +10888,53 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     box-shadow: 0 -1px 0 rgb(255 255 255 / 0.035);
     -webkit-backdrop-filter: blur(22px) saturate(1.06);
     backdrop-filter: blur(22px) saturate(1.06);
+  }
+
+  /* Native iPhones only need a small home-indicator buffer beneath the 52px
+     dock. The full CSS environment inset made the drawer look detached from
+     the screen edge, especially when the keyboard had already resized the
+     WebView. Installed PWAs keep the environment inset contract above. */
+  body.platform-ios.platform-native
+    .v2-product-shell
+    .v2-mobile-command-region {
+    padding-bottom: 8px;
+  }
+
+  /* Once iOS has reduced the visual viewport, compact the drawer around its
+     still-44px context targets and remove the duplicate breathing room. */
+  body.platform-ios.platform-native.ios-keyboard-open
+    .v2-product-shell
+    .v2-mobile-command-region {
+    row-gap: 4px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  body.platform-ios.platform-native.ios-keyboard-open
+    .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body[data-v2-composer-layout="context"] {
+    min-height: 96px !important;
+    grid-template-rows: 44px auto;
+    row-gap: 4px;
+  }
+
+  body.platform-ios.platform-native.ios-keyboard-open
+    .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body[data-editing-message="true"] {
+    min-height: 144px !important;
+    grid-template-rows: 44px auto 44px;
+    row-gap: 4px;
+  }
+
+  /* The jump control is useful while reading, but obscures the active input and
+     edit controls in constrained composer states. It returns automatically as
+     soon as the keyboard closes or editing ends. */
+  body.platform-ios.ios-keyboard-open .v2-product-shell .follow-button,
+  .v2-product-shell:has(.composer-form-body[data-editing-message="true"])
+    .follow-button {
+    display: none !important;
   }
 }
 

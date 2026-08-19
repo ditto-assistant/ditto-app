@@ -4794,6 +4794,7 @@ export default function SendMessage(props: SendMessageProps) {
       />
       {/* Inner wrapper with safe-area padding. */}
       <div
+        class="composer-safe-area-wrapper"
         style={{
           "padding-bottom":
             isPWA || isIOS
@@ -4811,6 +4812,7 @@ export default function SendMessage(props: SendMessageProps) {
           class="composer-form-body px-3 py-2 relative w-full"
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={v2ComposerLayout()}
+          data-editing-message={editingMessage() ? "true" : undefined}
         >
           <Show when={isDragOver()}>
             <div class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10">

@@ -659,6 +659,205 @@ async function main() {
         },
       },
       {
+        id: "v2-ios-native-composer-insets-and-edit-layout",
+        run: async () => {
+          if (viewport.id !== "mobile") {
+            return { skipped: "native iOS mobile composer geometry" }
+          }
+
+          const iosPage = await browser.newPage({
+            viewport: { width: viewport.width, height: viewport.height },
+            hasTouch: true,
+            isMobile: true,
+          })
+          try {
+            await waitForSimulator(iosPage)
+            await openLongThread(iosPage)
+            await iosPage.evaluate(() => {
+              document.body.classList.add("platform-ios", "platform-native")
+            })
+
+            const textarea = iosPage.getByTestId("chat-composer-textarea")
+            await textarea.waitFor({ state: "visible", timeout: 45_000 })
+
+            const readGeometry = () =>
+              iosPage.evaluate(() => {
+                const box = (selector: string) => {
+                  const element = document.querySelector(selector)
+                  if (!element) throw new Error(`${selector} is missing`)
+                  const rect = element.getBoundingClientRect()
+                  return {
+                    left: rect.left,
+                    top: rect.top,
+                    right: rect.right,
+                    bottom: rect.bottom,
+                    width: rect.width,
+                    height: rect.height,
+                  }
+                }
+                const command = box(".v2-mobile-command-region")
+                const form = box(".composer-form-body")
+                const dock = box(".v2-tab-bar")
+                return {
+                  command,
+                  form,
+                  dock,
+                  topPadding: form.top - command.top,
+                  dockGap: dock.top - form.bottom,
+                  bottomPadding: command.bottom - dock.bottom,
+                }
+              })
+
+            const resting = await readGeometry()
+            if (Math.abs(resting.bottomPadding - 8) > 1) {
+              throw new Error(
+                `native iOS bottom clearance is ${resting.bottomPadding.toFixed(1)}px; expected 8px`
+              )
+            }
+
+            await setScrollFraction(iosPage, 0.45)
+            const followButton = iosPage.locator(".follow-button")
+            await followButton.waitFor({ state: "visible", timeout: 5_000 })
+            await textarea.fill("Keyboard geometry check")
+            await textarea.focus()
+            await iosPage.evaluate(() => {
+              document.body.classList.add("ios-keyboard-open", "kb-open")
+            })
+            await iosPage.waitForTimeout(250)
+
+            const keyboard = await readGeometry()
+            const followDisplayWithKeyboard = await followButton.evaluate(
+              (button) => getComputedStyle(button).display
+            )
+            if (Math.abs(keyboard.topPadding - 4) > 1) {
+              throw new Error(
+                `keyboard-open composer top padding is ${keyboard.topPadding.toFixed(1)}px; expected 4px`
+              )
+            }
+            if (Math.abs(keyboard.dockGap - 4) > 1) {
+              throw new Error(
+                `keyboard-open composer-to-dock gap is ${keyboard.dockGap.toFixed(1)}px; expected 4px`
+              )
+            }
+            if (Math.abs(keyboard.bottomPadding - 4) > 1) {
+              throw new Error(
+                `keyboard-open bottom clearance is ${keyboard.bottomPadding.toFixed(1)}px; expected 4px`
+              )
+            }
+            if (keyboard.form.height > 100) {
+              throw new Error(
+                `keyboard-open composer is ${keyboard.form.height.toFixed(1)}px tall; expected no more than 100px`
+              )
+            }
+            if (followDisplayWithKeyboard !== "none") {
+              throw new Error(
+                `scroll-to-bottom remained ${followDisplayWithKeyboard} while the iOS keyboard was open`
+              )
+            }
+
+            await iosPage.evaluate(() => {
+              document.body.classList.remove("ios-keyboard-open", "kb-open")
+            })
+            await textarea.fill("")
+            await textarea.blur()
+
+            const message = iosPage.locator('[data-message-id="sim-long-40"]')
+            await message.scrollIntoViewIfNeeded()
+            const actionGroup = message
+              .getByRole("group", { name: "Message actions" })
+              .first()
+            await actionGroup.locator(".v2-response-actions-toggle").tap()
+            await actionGroup
+              .getByRole("button", { name: "Edit message" })
+              .tap()
+            const editStatus = iosPage.locator("#message-edit-status")
+            await editStatus.waitFor({ state: "visible", timeout: 5_000 })
+            await setScrollFraction(iosPage, 0.45)
+            await iosPage.waitForTimeout(250)
+
+            const editing = await iosPage.evaluate(() => {
+              const form = document.querySelector<HTMLElement>(
+                ".composer-form-body"
+              )
+              const status = document.querySelector<HTMLElement>(
+                "#message-edit-status"
+              )
+              const cancel = document.querySelector<HTMLElement>(
+                '#message-edit-status button[aria-label="Cancel message edit"]'
+              )
+              const dock = document.querySelector<HTMLElement>(".v2-tab-bar")
+              const command = document.querySelector<HTMLElement>(
+                ".v2-mobile-command-region"
+              )
+              const follow =
+                document.querySelector<HTMLElement>(".follow-button")
+              if (!form || !status || !cancel || !dock || !command) {
+                throw new Error("message-edit composer geometry is incomplete")
+              }
+              const formBox = form.getBoundingClientRect()
+              const statusBox = status.getBoundingClientRect()
+              const cancelBox = cancel.getBoundingClientRect()
+              const dockBox = dock.getBoundingClientRect()
+              const commandBox = command.getBoundingClientRect()
+              return {
+                formWidth: formBox.width,
+                statusWidth: statusBox.width,
+                statusLeft: statusBox.left,
+                statusRight: statusBox.right,
+                formLeft: formBox.left,
+                formRight: formBox.right,
+                cancelHeight: cancelBox.height,
+                cancelInside:
+                  cancelBox.left >= statusBox.left - 1 &&
+                  cancelBox.right <= statusBox.right + 1 &&
+                  cancelBox.top >= statusBox.top - 1 &&
+                  cancelBox.bottom <= statusBox.bottom + 1,
+                bottomPadding: commandBox.bottom - dockBox.bottom,
+                editingAttribute: form.dataset.editingMessage,
+                followDisplay: follow ? getComputedStyle(follow).display : null,
+              }
+            })
+
+            if (
+              Math.abs(editing.statusLeft - editing.formLeft) > 1 ||
+              Math.abs(editing.statusRight - editing.formRight) > 1 ||
+              Math.abs(editing.statusWidth - editing.formWidth) > 1
+            ) {
+              throw new Error(
+                `edit status is ${editing.statusWidth.toFixed(1)}px wide inside a ${editing.formWidth.toFixed(1)}px composer`
+              )
+            }
+            if (!editing.cancelInside || editing.cancelHeight < 44) {
+              throw new Error(
+                `Cancel is not framed as a complete touch target (${editing.cancelHeight.toFixed(1)}px high, inside=${editing.cancelInside})`
+              )
+            }
+            if (editing.editingAttribute !== "true") {
+              throw new Error("composer did not expose its message-edit state")
+            }
+            if (editing.followDisplay !== "none") {
+              throw new Error(
+                `scroll-to-bottom remained ${editing.followDisplay} during message editing`
+              )
+            }
+            if (Math.abs(editing.bottomPadding - 8) > 1) {
+              throw new Error(
+                `edit-mode bottom clearance is ${editing.bottomPadding.toFixed(1)}px; expected 8px`
+              )
+            }
+
+            await iosPage
+              .getByRole("button", { name: "Cancel message edit" })
+              .tap()
+            await editStatus.waitFor({ state: "detached", timeout: 5_000 })
+
+            return { resting, keyboard, editing }
+          } finally {
+            await iosPage.close()
+          }
+        },
+      },
+      {
         // The mobile command drawer: one full-bleed surface holding the
         // composer row above the primary dock. This scenario pins the geometry
         // that reads as a single object — shared left edge and width between
