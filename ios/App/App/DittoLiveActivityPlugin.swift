@@ -279,7 +279,8 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
             await activity.update(
                 ActivityContent(
                     state: state,
-                    staleDate: Date().addingTimeInterval(15 * 60)
+                    staleDate: Date().addingTimeInterval(15 * 60),
+                    relevanceScore: isForegroundActivity(activity) ? 100 : 0
                 )
             )
         } else {
@@ -340,7 +341,8 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
             attributes: attributes,
             content: ActivityContent(
                 state: job.foregroundContentState,
-                staleDate: Date().addingTimeInterval(15 * 60)
+                staleDate: Date().addingTimeInterval(15 * 60),
+                relevanceScore: 100
             ),
             pushType: nil,
             style: .transient

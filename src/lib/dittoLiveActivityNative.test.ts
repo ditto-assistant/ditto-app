@@ -32,8 +32,13 @@ describe("Ditto Live Activity native contract", () => {
       /if job\.presentForegroundActivity,[\s\S]*?dynamicIslandCapability\.capable,[\s\S]*?#available\(iOS 18\.0, \*\)[\s\S]*?style: \.transient/
     )
     expect(plugin).toContain('detail: "Task started. Tap to view in Tasks."')
+    expect(plugin).toMatch(
+      /job\.foregroundContentState,[\s\S]*?relevanceScore: 100/
+    )
     expect(controller).toContain("shouldPresentDittoJobStart(")
-    expect(controller).toContain("presentForegroundActivity:")
+    expect(controller).toContain("presentForegroundActivity,")
+    expect(controller).toContain("listenForDittoJobStarts(")
+    expect(controller).toContain("foregroundJobStarts.get(queriedJob.id)")
   })
 
   it("keeps standard and transient activities independently addressable", () => {

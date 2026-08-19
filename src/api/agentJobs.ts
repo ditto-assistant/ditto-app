@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import { getAPIBaseURL } from "@/lib/apiBase"
+import { announceDittoJobStart } from "@/lib/dittoLiveActivityLifecycle"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 // --- Schemas ---
@@ -245,11 +246,13 @@ export async function createAgentJob(
   userId: string,
   payload: CreateAgentJobPayload
 ): Promise<AgentJob> {
-  return fetchDittoAPIOrThrow(
+  const job = await fetchDittoAPIOrThrow(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs`,
     AgentJobSchema,
     { method: "POST", body: payload }
   )
+  announceDittoJobStart(job.id, job.status, job)
+  return job
 }
 
 export async function deleteAgentJob(
@@ -340,11 +343,13 @@ export async function approveAgentJob(
   jobId: string,
   harness?: string
 ): Promise<ApproveAgentJobResponse> {
-  return fetchDittoAPIOrThrow(
+  const response = await fetchDittoAPIOrThrow(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/approve`,
     ApproveAgentJobResponseSchema,
     { method: "POST", body: harness ? { harness } : undefined }
   )
+  announceDittoJobStart(response.jobId, response.status)
+  return response
 }
 
 /** Hard-routed DOCX edit proposal. This endpoint can only plan DOCX Studio. */

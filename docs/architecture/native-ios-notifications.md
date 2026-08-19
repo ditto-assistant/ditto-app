@@ -48,7 +48,11 @@ The transient job-start presentation is distinct from the standard,
 push-enabled job activity. The standard activity remains registered for
 background, Lock Screen, and remote updates. Both carry the same `/agents`
 universal link with `job` and `kg` query parameters, but only the standard
-activity registers an APNs update token.
+activity registers an APNs update token. Direct task creation and approval
+announce the transition to the native notifications controller immediately;
+the polling query remains a fallback for tasks started on another device. The
+transient activity uses a higher relevance score than the standard activity so
+iOS selects the task-start presentation while both are active.
 
 In iPhone landscape, the software capsule and shared alert remain top-centred.
 Physical-island alerts omit their liquid neck in landscape. These custom
