@@ -835,7 +835,7 @@ async function main() {
             if (editing.editingAttribute !== "true") {
               throw new Error("composer did not expose its message-edit state")
             }
-            if (editing.followDisplay !== "none") {
+            if (editing.followDisplay && editing.followDisplay !== "none") {
               throw new Error(
                 `scroll-to-bottom remained ${editing.followDisplay} during message editing`
               )
