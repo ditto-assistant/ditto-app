@@ -17,13 +17,11 @@ describe("V2 activity island styles", () => {
     expect(styles).not.toContain("is-notch")
   })
 
-  it("keeps an active physical-island foreground projection interactive", () => {
+  it("keeps physical and resolving island anchors non-interactive", () => {
     expect(styles).toMatch(
       /\.v2-island-anchor\.is-physical,[\s\S]*?\.v2-island-anchor\.is-resolving \{[\s\S]*?pointer-events: none;/
     )
-    expect(styles).toMatch(
-      /\.v2-island-anchor\.is-physical\.has-foreground-activity \{[\s\S]*?pointer-events: auto;/
-    )
+    expect(styles).not.toContain("has-foreground-activity")
   })
 
   it("grows a compact rippling preview from the software island", () => {
