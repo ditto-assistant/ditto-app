@@ -97,22 +97,25 @@ describe("V2 activity island styles", () => {
     expect(activityIsland).toContain("<V2IslandLiquidShoulders")
   })
 
-  it("matches the system pill and removes compact task shoulders", () => {
+  it("matches the system pill and molds compact task shoulders behind it", () => {
     expect(styles).toMatch(
       /\.v2-island-anchor\.is-physical \{[\s\S]*?--v2-island: #000;/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulder \{[\s\S]*?display: none;/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulders \{[\s\S]*?z-index: 0;/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-task-activity:not\(\.is-expanded\)\s+\.v2-island-liquid-shoulder-outline \{[\s\S]*?display: none;/
     )
     expect(styles).toMatch(
       /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?margin-top: -8px;[\s\S]*?border-color: transparent;/
     )
+    expect(styles).toMatch(
+      /\.v2-island-task-preview \{[\s\S]*?width: min\(178px, 100%\);[\s\S]*?min-height: 48px;/
+    )
   })
 
   it("expands physical task activity without changing its approved geometry", () => {
-    expect(styles).toMatch(
-      /\.v2-island-task-preview \{[\s\S]*?width: min\(190px, 100%\);[\s\S]*?min-height: 52px;/
-    )
     expect(styles).toMatch(
       /\.v2-island-task-detail \{[\s\S]*?width: 100%;[\s\S]*?animation: v2-island-notification-expand/
     )

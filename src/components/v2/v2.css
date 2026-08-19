@@ -697,7 +697,7 @@
 .v2-island-task-activity {
   --v2-island-arrival-duration: 240ms;
   --v2-island-expand-duration: 260ms;
-  --v2-island-compact-shoulder-inset: max(0px, calc((100% - 190px) / 2));
+  --v2-island-compact-shoulder-inset: max(0px, calc((100% - 178px) / 2));
   --v2-island-neck-width: calc(var(--v2-island-capsule-width) - 8px);
   position: absolute;
   z-index: 2;
@@ -723,8 +723,8 @@
   position: relative;
   z-index: 1;
   display: flex;
-  width: min(190px, 100%);
-  min-height: 52px;
+  width: min(178px, 100%);
+  min-height: 48px;
   align-items: center;
   justify-content: center;
   gap: 7px;
@@ -742,11 +742,14 @@
     var(--v2-ease-out-expo) both;
 }
 
-/* The compact state needs only the centre bridge into the physical pill. The
-   lateral shoulders belong to the wide detail surface and read as shelves on
-   the smaller Working capsule. Lift the capsule into the bridge so the two
-   black surfaces resolve as one continuous system shape. */
-.v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulder {
+/* Tuck the compact shoulder fill behind the Working capsule so only its upper
+   concave curve remains visible. This rounds the bridge-to-capsule junction
+   without exposing the shelf or outline used by the expanded detail surface. */
+.v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulders {
+  z-index: 0;
+}
+
+.v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulder-outline {
   display: none;
 }
 
