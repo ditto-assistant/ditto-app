@@ -24,6 +24,46 @@ interface V2LiquidNotificationOverlayProps {
   presentationMode: ActivityIslandPresentationMode
 }
 
+export function V2IslandLiquidShoulders(
+  props: Pick<V2LiquidNotificationOverlayProps, "presentationMode">
+) {
+  return (
+    <span class="v2-island-liquid-shoulders" aria-hidden="true">
+      <svg
+        class="v2-island-liquid-shoulder is-left"
+        viewBox="0 0 100 28"
+        preserveAspectRatio="none"
+      >
+        <path
+          class="v2-island-liquid-shoulder-body"
+          d="M46 24C78 24 100 20 100 0V28H46Z"
+        />
+        <path
+          class="v2-island-liquid-shoulder-outline"
+          d="M46 24C78 24 100 20 100 0"
+        />
+      </svg>
+      <Show when={props.presentationMode === "physical"}>
+        <span class="v2-island-physical-bridge" />
+      </Show>
+      <svg
+        class="v2-island-liquid-shoulder is-right"
+        viewBox="0 0 100 28"
+        preserveAspectRatio="none"
+      >
+        <path
+          class="v2-island-liquid-shoulder-body"
+          d="M0 0C0 20 22 24 54 24V28H0Z"
+        />
+        <path
+          class="v2-island-liquid-shoulder-outline"
+          d="M0 0C0 20 22 24 54 24"
+        />
+      </svg>
+    </span>
+  )
+}
+
 export default function V2LiquidNotificationOverlay(
   props: V2LiquidNotificationOverlayProps
 ) {
@@ -118,39 +158,7 @@ export default function V2LiquidNotificationOverlay(
             }
           }}
         >
-          <span class="v2-island-liquid-shoulders" aria-hidden="true">
-            <svg
-              class="v2-island-liquid-shoulder is-left"
-              viewBox="0 0 100 28"
-              preserveAspectRatio="none"
-            >
-              <path
-                class="v2-island-liquid-shoulder-body"
-                d="M46 24C78 24 100 20 100 0V28H46Z"
-              />
-              <path
-                class="v2-island-liquid-shoulder-outline"
-                d="M46 24C78 24 100 20 100 0"
-              />
-            </svg>
-            <Show when={props.presentationMode === "physical"}>
-              <span class="v2-island-physical-bridge" />
-            </Show>
-            <svg
-              class="v2-island-liquid-shoulder is-right"
-              viewBox="0 0 100 28"
-              preserveAspectRatio="none"
-            >
-              <path
-                class="v2-island-liquid-shoulder-body"
-                d="M0 0C0 20 22 24 54 24V28H0Z"
-              />
-              <path
-                class="v2-island-liquid-shoulder-outline"
-                d="M0 0C0 20 22 24 54 24"
-              />
-            </svg>
-          </span>
+          <V2IslandLiquidShoulders presentationMode={props.presentationMode} />
           <Show
             when={phase() === "expanded"}
             fallback={

@@ -20,7 +20,9 @@ import {
   getActivityIslandDeviceContext,
 } from "@/lib/activityIslandDevice"
 import { V2Icon } from "@/components/v2/V2Brand"
-import V2LiquidNotificationOverlay from "@/components/v2/V2LiquidNotificationOverlay"
+import V2LiquidNotificationOverlay, {
+  V2IslandLiquidShoulders,
+} from "@/components/v2/V2LiquidNotificationOverlay"
 import {
   toggleV2CardSurface,
   v2CardAttentionCount,
@@ -51,6 +53,10 @@ export default function V2ActivityIsland() {
     deviceContext.runtime === "native-ios" &&
     liquidActivityIslandAlertsEnabled() &&
     activityIslandNotifications().length > 0
+  const hasPhysicalActivity = () =>
+    presentationMode() === "physical" &&
+    runningJobCount() > 0 &&
+    !hasLiquidNotification()
   const hasCardAttention = () =>
     showsSoftwareIsland() && genUIEnabled() && v2CardAttentionCount() > 0
   const cardsActive = () =>
@@ -123,6 +129,7 @@ export default function V2ActivityIsland() {
         "is-software": presentationMode() === "software",
         "is-resolving": presentationMode() === "resolving",
         "has-liquid-notification": hasLiquidNotification(),
+        "has-foreground-activity": hasPhysicalActivity(),
       }}
       data-device-context={deviceContext.runtime}
       data-native-runtime={deviceContext.isNative ? "true" : "false"}
@@ -197,6 +204,66 @@ export default function V2ActivityIsland() {
             <span>{context().action}</span>
             <V2Icon name="forward" />
           </button>
+        </section>
+      </Show>
+
+      <Show when={hasPhysicalActivity()}>
+        <section
+          class="v2-island-task-activity"
+          classList={{ "is-expanded": expanded() }}
+          data-island-presentation="physical"
+          aria-live="polite"
+        >
+          <V2IslandLiquidShoulders presentationMode="physical" />
+          <Show
+            when={expanded()}
+            fallback={
+              <button
+                type="button"
+                class="v2-island-task-preview"
+                aria-label={`Open activity for ${runningJobCount()} ${runningJobCount() === 1 ? "running task" : "running tasks"}`}
+                aria-expanded="false"
+                aria-controls="v2-island-task-detail"
+                onClick={() => setExpanded(true)}
+              >
+                <span class="v2-island-mark" aria-hidden="true">
+                  <V2Icon name="bolt" />
+                </span>
+                <span class="v2-island-summary">
+                  {runningJobCount() === 1
+                    ? "Working"
+                    : `${runningJobCount()} working`}
+                </span>
+                <span class="v2-island-live-dot" aria-hidden="true" />
+              </button>
+            }
+          >
+            <div id="v2-island-task-detail" class="v2-island-task-detail">
+              <div class="v2-island-panel-heading">
+                <span>
+                  <small>{context().kicker}</small>
+                  <strong>{context().title}</strong>
+                </span>
+                <button
+                  type="button"
+                  class="v2-island-notification-close"
+                  aria-label="Collapse task activity"
+                  onClick={() => setExpanded(false)}
+                >
+                  <V2Icon name="close" />
+                </button>
+              </div>
+              <p>{context().detail}</p>
+              <button
+                type="button"
+                class="v2-island-action"
+                onClick={runAction}
+              >
+                <span>{context().action}</span>
+                <V2Icon name="forward" />
+              </button>
+            </div>
+          </Show>
         </section>
       </Show>
 

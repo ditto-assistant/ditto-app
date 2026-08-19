@@ -7,6 +7,10 @@ const overlay = readFileSync(
   resolve("src/components/v2/V2LiquidNotificationOverlay.tsx"),
   "utf8"
 )
+const activityIsland = readFileSync(
+  resolve("src/components/v2/V2ActivityIsland.tsx"),
+  "utf8"
+)
 
 describe("V2 activity island styles", () => {
   it("keeps the capsule detached below the device safe area", () => {
@@ -17,11 +21,13 @@ describe("V2 activity island styles", () => {
     expect(styles).not.toContain("is-notch")
   })
 
-  it("keeps physical and resolving island anchors non-interactive", () => {
+  it("keeps unresolved and idle physical island anchors non-interactive", () => {
     expect(styles).toMatch(
-      /\.v2-island-anchor\.is-physical,[\s\S]*?\.v2-island-anchor\.is-resolving \{[\s\S]*?pointer-events: none;/
+      /\.v2-island-anchor\.is-resolving,[\s\S]*?\.v2-island-anchor\.is-physical:not\(\.has-foreground-activity\):not\(\s*\.has-liquid-notification\s*\) \{[\s\S]*?pointer-events: none;/
     )
-    expect(styles).not.toContain("has-foreground-activity")
+    expect(styles).toMatch(
+      /\.v2-island-anchor\.has-foreground-activity \{[\s\S]*?pointer-events: auto;/
+    )
   })
 
   it("grows a compact rippling preview from the software island", () => {
@@ -84,6 +90,19 @@ describe("V2 activity island styles", () => {
     )
     expect(styles).toMatch(
       /\.v2-island-anchor\.is-physical \.v2-island-notification \{[^}]*?top: -10px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-task-activity \{[\s\S]*?top: -10px;[\s\S]*?pointer-events: auto;/
+    )
+    expect(activityIsland).toContain("<V2IslandLiquidShoulders")
+  })
+
+  it("expands physical task activity without drawing a second capsule", () => {
+    expect(styles).toMatch(
+      /\.v2-island-task-preview \{[\s\S]*?width: min\(190px, 100%\);[\s\S]*?min-height: 52px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-task-detail \{[\s\S]*?width: 100%;[\s\S]*?animation: v2-island-notification-expand/
     )
   })
 
