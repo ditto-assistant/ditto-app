@@ -41,6 +41,27 @@ describe("Ditto Live Activity native contract", () => {
     expect(controller).toContain("foregroundJobStarts.get(queriedJob.id)")
   })
 
+  it("requests the transient presentation before starting durable activity work", () => {
+    const upsertStart = plugin.indexOf(
+      "@objc func upsertJob(_ call: CAPPluginCall)"
+    )
+    const upsertEnd = plugin.indexOf(
+      "@objc func endJob(_ call: CAPPluginCall)",
+      upsertStart
+    )
+    const upsert = plugin.slice(upsertStart, upsertEnd)
+
+    expect(
+      upsert.indexOf("requestForegroundActivity(for: job)")
+    ).toBeGreaterThan(-1)
+    expect(upsert.indexOf("requestForegroundActivity(for: job)")).toBeLessThan(
+      upsert.indexOf("Task {")
+    )
+    expect(upsert.indexOf("requestForegroundActivity(for: job)")).toBeLessThan(
+      upsert.indexOf("requestStandardActivity(for: job)")
+    )
+  })
+
   it("keeps standard and transient activities independently addressable", () => {
     expect(appAttributes).toContain("let presentation: String?")
     expect(extensionAttributes).toContain("let presentation: String?")

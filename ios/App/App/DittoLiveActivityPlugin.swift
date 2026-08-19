@@ -56,6 +56,21 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         guard let job = parseJob(call) else { return }
 
+        var foregroundActivity: Activity<DittoJobActivityAttributes>?
+        if job.presentForegroundActivity,
+           dynamicIslandCapability.capable,
+           #available(iOS 18.0, *),
+           ActivityAuthorizationInfo().areActivitiesEnabled {
+            do {
+                foregroundActivity = try requestForegroundActivity(for: job)
+            } catch {
+                CAPLog.print(
+                    "[live-activity] Unable to start foreground activity:",
+                    error.localizedDescription
+                )
+            }
+        }
+
         Task {
             do {
                 let standardActivity: Activity<DittoJobActivityAttributes>
@@ -73,20 +88,8 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
 
                 var response = JSObject()
                 response["activityID"] = standardActivity.id
-                if job.presentForegroundActivity,
-                   dynamicIslandCapability.capable,
-                   #available(iOS 18.0, *) {
-                    do {
-                        let foregroundActivity = try await upsertForegroundActivity(
-                            for: job
-                        )
-                        response["foregroundActivityID"] = foregroundActivity.id
-                    } catch {
-                        CAPLog.print(
-                            "[live-activity] Unable to start foreground activity:",
-                            error.localizedDescription
-                        )
-                    }
+                if let foregroundActivity {
+                    response["foregroundActivityID"] = foregroundActivity.id
                 }
                 call.resolve(response)
             } catch {
@@ -315,9 +318,9 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @available(iOS 18.0, *)
-    private func upsertForegroundActivity(
+    private func requestForegroundActivity(
         for job: ParsedJob
-    ) async throws -> Activity<DittoJobActivityAttributes> {
+    ) throws -> Activity<DittoJobActivityAttributes> {
         let foregroundActivities =
             Activity<DittoJobActivityAttributes>.activities.filter {
                 isForegroundActivity($0)
@@ -325,11 +328,10 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
         if let activity = foregroundActivities.first(where: {
             $0.attributes.jobID == job.jobID
         }) {
-            await updateActivity(activity, with: job.foregroundContentState)
+            Task {
+                await updateActivity(activity, with: job.foregroundContentState)
+            }
             return activity
-        }
-        for activity in foregroundActivities {
-            await activity.end(nil, dismissalPolicy: .immediate)
         }
         let attributes = DittoJobActivityAttributes(
             jobID: job.jobID,
@@ -337,7 +339,7 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
             kgID: job.kgID,
             presentation: "foreground-transient"
         )
-        return try Activity.request(
+        let foregroundActivity = try Activity.request(
             attributes: attributes,
             content: ActivityContent(
                 state: job.foregroundContentState,
@@ -347,6 +349,12 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
             pushType: nil,
             style: .transient
         )
+        Task {
+            for activity in foregroundActivities {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+        return foregroundActivity
     }
 
     @available(iOS 16.1, *)
