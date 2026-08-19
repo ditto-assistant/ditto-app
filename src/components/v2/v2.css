@@ -575,6 +575,13 @@
   padding-top: 3px;
 }
 
+/* SpringBoard renders the physical Dynamic Island as OLED black in every app
+   theme. Match that system-owned material only for surfaces that underlap the
+   real pill; Ditto's standalone software island keeps its themed token. */
+.v2-island-anchor.is-physical {
+  --v2-island: #000;
+}
+
 .v2-island-anchor.is-resolving,
 .v2-island-anchor.is-physical:not(.has-foreground-activity):not(
     .has-liquid-notification
@@ -733,6 +740,20 @@
   transform-origin: 50% 0;
   animation: v2-island-ink-grow var(--v2-island-arrival-duration)
     var(--v2-ease-out-expo) both;
+}
+
+/* The compact state needs only the centre bridge into the physical pill. The
+   lateral shoulders belong to the wide detail surface and read as shelves on
+   the smaller Working capsule. Lift the capsule into the bridge so the two
+   black surfaces resolve as one continuous system shape. */
+.v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulder {
+  display: none;
+}
+
+.v2-island-task-activity:not(.is-expanded) .v2-island-task-preview {
+  margin-top: -8px;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .v2-island-task-detail {

@@ -97,7 +97,19 @@ describe("V2 activity island styles", () => {
     expect(activityIsland).toContain("<V2IslandLiquidShoulders")
   })
 
-  it("expands physical task activity without drawing a second capsule", () => {
+  it("matches the system pill and removes compact task shoulders", () => {
+    expect(styles).toMatch(
+      /\.v2-island-anchor\.is-physical \{[\s\S]*?--v2-island: #000;/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulder \{[\s\S]*?display: none;/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?margin-top: -8px;[\s\S]*?border-color: transparent;/
+    )
+  })
+
+  it("expands physical task activity without changing its approved geometry", () => {
     expect(styles).toMatch(
       /\.v2-island-task-preview \{[\s\S]*?width: min\(190px, 100%\);[\s\S]*?min-height: 52px;/
     )
