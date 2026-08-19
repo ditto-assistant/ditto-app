@@ -28,8 +28,12 @@ has a physical Dynamic Island. The v2 shell then selects exactly one anchor:
 - Physical Dynamic Island: ActivityKit owns the job presentation while Ditto is
   not in use. While Ditto is foregrounded, do not mirror that presentation with
   a second WebView task capsule; ongoing work remains available on the Tasks
-  surface. A foreground liquid alert may still use the physical-island anchor
-  and grow immediately below the cutout.
+  surface. On iOS 18+, a newly executing task may request one system-managed
+  transient Live Activity, which appears expanded in the physical island and
+  ends automatically when the person collapses it, taps elsewhere, locks the
+  phone, or leaves Ditto. Tapping the transient activity opens the matching job
+  on the Tasks surface. A foreground liquid alert may still use the
+  physical-island anchor and grow immediately below the cutout.
 - No physical Dynamic Island: keep Ditto's compact floating capsule below the
   device safe area. The same black surface grows downward to contain the alert,
   while the capsule continues to show job and generative card attention state.
@@ -39,6 +43,12 @@ Dynamic Island phone never flashes a second pill during startup. ActivityKit
 authorization does not affect this choice: disabling Live Activities stops job
 content in Apple's island, but it does not create a fake island around the
 physical cutout.
+
+The transient job-start presentation is distinct from the standard,
+push-enabled job activity. The standard activity remains registered for
+background, Lock Screen, and remote updates. Both carry the same `/agents`
+universal link with `job` and `kg` query parameters, but only the standard
+activity registers an APNs update token.
 
 In iPhone landscape, the software capsule and shared alert remain top-centred.
 Physical-island alerts omit their liquid neck in landscape. These custom

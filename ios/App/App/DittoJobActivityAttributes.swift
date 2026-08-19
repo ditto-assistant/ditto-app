@@ -14,5 +14,18 @@ struct DittoJobActivityAttributes: ActivityAttributes {
     let jobID: String
     let userID: String
     let kgID: String
+    let presentation: String?
+
+    init(
+        jobID: String,
+        userID: String,
+        kgID: String,
+        presentation: String? = nil
+    ) {
+        self.jobID = jobID
+        self.userID = userID
+        self.kgID = kgID
+        self.presentation = presentation
+    }
 }
 #endif

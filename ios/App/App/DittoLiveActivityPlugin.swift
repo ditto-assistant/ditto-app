@@ -57,50 +57,38 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let job = parseJob(call) else { return }
 
         Task {
-            if let activity = activity(for: job.jobID) {
-                if #available(iOS 16.2, *) {
-                    await activity.update(
-                        ActivityContent(
-                            state: job.contentState,
-                            staleDate: Date().addingTimeInterval(15 * 60)
-                        )
-                    )
-                } else {
-                    await activity.update(using: job.contentState)
-                }
-                call.resolve(["activityID": activity.id])
-                return
-            }
-
-            guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-                call.resolve()
-                return
-            }
             do {
-                let attributes = DittoJobActivityAttributes(
-                    jobID: job.jobID,
-                    userID: job.userID,
-                    kgID: job.kgID
-                )
-                let activity: Activity<DittoJobActivityAttributes>
-                if #available(iOS 16.2, *) {
-                    activity = try Activity.request(
-                        attributes: attributes,
-                        content: ActivityContent(
-                            state: job.contentState,
-                            staleDate: Date().addingTimeInterval(15 * 60)
-                        ),
-                        pushType: .token
-                    )
+                let standardActivity: Activity<DittoJobActivityAttributes>
+                if let activity = activity(for: job.jobID, foreground: false) {
+                    await updateActivity(activity, with: job.contentState)
+                    standardActivity = activity
                 } else {
-                    activity = try Activity.request(
-                        attributes: attributes,
-                        contentState: job.contentState,
-                        pushType: .token
-                    )
+                    guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+                        call.resolve()
+                        return
+                    }
+                    standardActivity = try requestStandardActivity(for: job)
+                    observeUpdateTokens(for: standardActivity)
                 }
-                observeUpdateTokens(for: activity)
-                call.resolve(["activityID": activity.id])
+
+                var response = JSObject()
+                response["activityID"] = standardActivity.id
+                if job.presentForegroundActivity,
+                   dynamicIslandCapability.capable,
+                   #available(iOS 18.0, *) {
+                    do {
+                        let foregroundActivity = try await upsertForegroundActivity(
+                            for: job
+                        )
+                        response["foregroundActivityID"] = foregroundActivity.id
+                    } catch {
+                        CAPLog.print(
+                            "[live-activity] Unable to start foreground activity:",
+                            error.localizedDescription
+                        )
+                    }
+                }
+                call.resolve(response)
             } catch {
                 call.reject("Unable to start Live Activity", nil, error)
             }
@@ -119,23 +107,29 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let job = parseJob(call) else { return }
 
         Task {
-            guard let activity = activity(for: job.jobID) else {
+            let activities = Activity<DittoJobActivityAttributes>.activities.filter {
+                $0.attributes.jobID == job.jobID
+            }
+            guard !activities.isEmpty else {
                 call.resolve()
                 return
             }
-            let dismissalPolicy = ActivityUIDismissalPolicy.after(
-                Date().addingTimeInterval(15 * 60)
-            )
-            if #available(iOS 16.2, *) {
-                await activity.end(
-                    ActivityContent(state: job.contentState, staleDate: nil),
-                    dismissalPolicy: dismissalPolicy
-                )
-            } else {
-                await activity.end(
-                    using: job.contentState,
-                    dismissalPolicy: dismissalPolicy
-                )
+            for activity in activities {
+                let dismissalPolicy: ActivityUIDismissalPolicy =
+                    isForegroundActivity(activity)
+                    ? .immediate
+                    : .after(Date().addingTimeInterval(15 * 60))
+                if #available(iOS 16.2, *) {
+                    await activity.end(
+                        ActivityContent(state: job.contentState, staleDate: nil),
+                        dismissalPolicy: dismissalPolicy
+                    )
+                } else {
+                    await activity.end(
+                        using: job.contentState,
+                        dismissalPolicy: dismissalPolicy
+                    )
+                }
             }
             call.resolve()
         }
@@ -259,10 +253,98 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
 
     #if canImport(ActivityKit)
     @available(iOS 16.1, *)
-    private func activity(for jobID: String) -> Activity<DittoJobActivityAttributes>? {
+    private func activity(
+        for jobID: String,
+        foreground: Bool
+    ) -> Activity<DittoJobActivityAttributes>? {
         Activity<DittoJobActivityAttributes>.activities.first {
-            $0.attributes.jobID == jobID
+            $0.attributes.jobID == jobID &&
+                isForegroundActivity($0) == foreground
         }
+    }
+
+    @available(iOS 16.1, *)
+    private func isForegroundActivity(
+        _ activity: Activity<DittoJobActivityAttributes>
+    ) -> Bool {
+        activity.attributes.presentation == "foreground-transient"
+    }
+
+    @available(iOS 16.1, *)
+    private func updateActivity(
+        _ activity: Activity<DittoJobActivityAttributes>,
+        with state: DittoJobActivityAttributes.ContentState
+    ) async {
+        if #available(iOS 16.2, *) {
+            await activity.update(
+                ActivityContent(
+                    state: state,
+                    staleDate: Date().addingTimeInterval(15 * 60)
+                )
+            )
+        } else {
+            await activity.update(using: state)
+        }
+    }
+
+    @available(iOS 16.1, *)
+    private func requestStandardActivity(
+        for job: ParsedJob
+    ) throws -> Activity<DittoJobActivityAttributes> {
+        let attributes = DittoJobActivityAttributes(
+            jobID: job.jobID,
+            userID: job.userID,
+            kgID: job.kgID
+        )
+        if #available(iOS 16.2, *) {
+            return try Activity.request(
+                attributes: attributes,
+                content: ActivityContent(
+                    state: job.contentState,
+                    staleDate: Date().addingTimeInterval(15 * 60)
+                ),
+                pushType: .token
+            )
+        }
+        return try Activity.request(
+            attributes: attributes,
+            contentState: job.contentState,
+            pushType: .token
+        )
+    }
+
+    @available(iOS 18.0, *)
+    private func upsertForegroundActivity(
+        for job: ParsedJob
+    ) async throws -> Activity<DittoJobActivityAttributes> {
+        let foregroundActivities =
+            Activity<DittoJobActivityAttributes>.activities.filter {
+                isForegroundActivity($0)
+            }
+        if let activity = foregroundActivities.first(where: {
+            $0.attributes.jobID == job.jobID
+        }) {
+            await updateActivity(activity, with: job.foregroundContentState)
+            return activity
+        }
+        for activity in foregroundActivities {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+        let attributes = DittoJobActivityAttributes(
+            jobID: job.jobID,
+            userID: job.userID,
+            kgID: job.kgID,
+            presentation: "foreground-transient"
+        )
+        return try Activity.request(
+            attributes: attributes,
+            content: ActivityContent(
+                state: job.foregroundContentState,
+                staleDate: Date().addingTimeInterval(15 * 60)
+            ),
+            pushType: nil,
+            style: .transient
+        )
     }
 
     @available(iOS 16.1, *)
@@ -289,12 +371,21 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
         let status: String
         let title: String
         let detail: String
+        let presentForegroundActivity: Bool
 
         var contentState: DittoJobActivityAttributes.ContentState {
             DittoJobActivityAttributes.ContentState(
                 status: status,
                 title: title,
                 detail: detail
+            )
+        }
+
+        var foregroundContentState: DittoJobActivityAttributes.ContentState {
+            DittoJobActivityAttributes.ContentState(
+                status: status,
+                title: title,
+                detail: "Task started. Tap to view in Tasks."
             )
         }
     }
@@ -315,7 +406,9 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
             kgID: call.getString("kgID") ?? "",
             status: status,
             title: call.getString("title") ?? "Ditto task",
-            detail: call.getString("detail") ?? "Working in the background"
+            detail: call.getString("detail") ?? "Working in the background",
+            presentForegroundActivity:
+                call.getBool("presentForegroundActivity") ?? false
         )
     }
     #endif

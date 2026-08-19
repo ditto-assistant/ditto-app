@@ -38,6 +38,7 @@ import {
   UNAVAILABLE_LIVE_ACTIVITY_CAPABILITIES,
   upsertDittoJobLiveActivity,
 } from "@/lib/dittoLiveActivity"
+import { shouldPresentDittoJobStart } from "@/lib/dittoLiveActivityLifecycle"
 import { isNativeIOSPlatform } from "@/lib/platform"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -184,6 +185,8 @@ export default function NativeNotificationsController() {
     staleTime: 10_000,
   })
   const syncedJobStatuses = new Map<string, AgentJobStatus>()
+  const [appIsActive, setAppIsActive] = createSignal(true)
+  let hasHydratedJobStatuses = false
   const listenerHandles: PluginListenerHandle[] = []
   let liveActivityListener: PluginListenerHandle | undefined
   let registeredToken = ""
@@ -297,9 +300,11 @@ export default function NativeNotificationsController() {
     void (async () => {
       await refreshNativeNotificationPermission()
       await refreshDittoLiveActivityCapabilities()
+      setAppIsActive((await CapacitorApp.getState()).isActive)
 
       retainListener(
         await CapacitorApp.addListener("appStateChange", ({ isActive }) => {
+          setAppIsActive(isActive)
           if (!isActive) return
           void refreshNativeNotificationPermission()
           void refreshDittoLiveActivityCapabilities()
@@ -415,6 +420,7 @@ export default function NativeNotificationsController() {
           registeredToken = ""
           setRegistrationState("idle")
           syncedJobStatuses.clear()
+          hasHydratedJobStatuses = false
           void endAllDittoLiveActivities()
 
           const resetToken = FirebaseMessaging.deleteToken().catch(
@@ -440,6 +446,7 @@ export default function NativeNotificationsController() {
 
         if (!uid) {
           setRegistrationState("idle")
+          hasHydratedJobStatuses = false
           void FirebaseMessaging.deleteToken().catch(() => undefined)
           void endAllDittoLiveActivities()
           return
@@ -479,18 +486,31 @@ export default function NativeNotificationsController() {
     if (!jobsQuery.isSuccess) return
     const userID = auth.user()?.uid ?? ""
     if (!userID) return
+    const capabilities = dittoLiveActivityCapabilities()
+    const hasHydratedJobs = hasHydratedJobStatuses
 
     for (const job of jobsQuery.data?.jobs ?? []) {
       const previousStatus = syncedJobStatuses.get(job.id)
       if (previousStatus === job.status) continue
       syncedJobStatuses.set(job.id, job.status)
-      const activity = jobActivity(job, userID)
+      const activity = {
+        ...jobActivity(job, userID),
+        presentForegroundActivity:
+          appIsActive() &&
+          capabilities.dynamicIslandCapable &&
+          shouldPresentDittoJobStart(
+            previousStatus,
+            job.status,
+            hasHydratedJobs
+          ),
+      }
       if (ACTIVE_JOB_STATUSES.has(job.status)) {
         void upsertDittoJobLiveActivity(activity)
       } else if (previousStatus && ACTIVE_JOB_STATUSES.has(previousStatus)) {
         void endDittoJobLiveActivity(activity)
       }
     }
+    hasHydratedJobStatuses = true
   })
 
   onCleanup(() => {

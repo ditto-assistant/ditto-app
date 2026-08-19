@@ -18,6 +18,7 @@ export interface DittoLiveActivityJob {
   title: string
   detail: string
   status: AgentJobStatus
+  presentForegroundActivity?: boolean
 }
 
 export interface DittoLiveActivityTokenEvent {
@@ -30,7 +31,10 @@ export interface DittoLiveActivityTokenEvent {
 
 interface DittoLiveActivityPlugin {
   getCapabilities(): Promise<DittoLiveActivityCapabilities>
-  upsertJob(options: DittoLiveActivityJob): Promise<{ activityID?: string }>
+  upsertJob(options: DittoLiveActivityJob): Promise<{
+    activityID?: string
+    foregroundActivityID?: string
+  }>
   endJob(options: DittoLiveActivityJob): Promise<void>
   endAll(): Promise<void>
   addListener(
