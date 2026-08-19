@@ -88,7 +88,7 @@ describe("V2ActivityIsland", () => {
     expect(mocks.requestAgentTasks).not.toHaveBeenCalled()
   })
 
-  it("does not mirror running work below a physical Dynamic Island", () => {
+  it("extends running work below a physical Dynamic Island", async () => {
     mocks.runtime = "native-ios"
     mocks.presentationMode = "physical"
     mocks.count.mockReturnValue(1)
@@ -97,11 +97,27 @@ describe("V2ActivityIsland", () => {
     const { container } = render(() => <V2ActivityIsland />)
 
     expect(container.querySelector(".v2-island-toggle")).toBeNull()
-    expect(container.querySelector(".v2-island-anchor")).not.toHaveClass(
+    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
       "has-foreground-activity"
     )
-    expect(screen.queryByText("Working")).not.toBeInTheDocument()
+    expect(container.querySelector(".v2-island-task-activity")).toHaveAttribute(
+      "data-island-presentation",
+      "physical"
+    )
+    expect(
+      container.querySelector(".v2-island-physical-bridge")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Working")).toBeInTheDocument()
     expect(screen.queryByText("3")).not.toBeInTheDocument()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open activity for 1 running task" })
+    )
+
+    expect(screen.getByText("1 task running")).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Open tasks" }))
+
+    expect(mocks.requestAgentTasks).toHaveBeenCalledOnce()
   })
 
   it("leaves the physical island idle when there is no running work", () => {
@@ -114,6 +130,7 @@ describe("V2ActivityIsland", () => {
     expect(container.querySelector(".v2-island-anchor")).not.toHaveClass(
       "has-foreground-activity"
     )
+    expect(container.querySelector(".v2-island-task-activity")).toBeNull()
   })
 
   it("reveals a native iOS notification and runs its contextual action", async () => {
@@ -141,6 +158,7 @@ describe("V2ActivityIsland", () => {
     )
     expect(container.querySelector(".v2-island-toggle")).toBeNull()
     expect(container.querySelector(".v2-island-panel")).toBeNull()
+    expect(container.querySelector(".v2-island-task-activity")).toBeNull()
     expect(container.querySelector(".v2-island-notification")).toHaveAttribute(
       "data-island-presentation",
       "physical"
@@ -156,6 +174,13 @@ describe("V2ActivityIsland", () => {
 
     expect(onAction).toHaveBeenCalledOnce()
     expect(screen.queryByText("Project notes")).not.toBeInTheDocument()
+    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
+      "has-foreground-activity"
+    )
+    expect(
+      container.querySelector(".v2-island-task-activity")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Working")).toBeInTheDocument()
   })
 
   it("shows the notification preview while the ink grows, then stabilizes", async () => {

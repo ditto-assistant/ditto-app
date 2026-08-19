@@ -575,9 +575,22 @@
   padding-top: 3px;
 }
 
-.v2-island-anchor.is-physical,
-.v2-island-anchor.is-resolving {
+/* SpringBoard renders the physical Dynamic Island as OLED black in every app
+   theme. Match that system-owned material only for surfaces that underlap the
+   real pill; Ditto's standalone software island keeps its themed token. */
+.v2-island-anchor.is-physical {
+  --v2-island: #000;
+}
+
+.v2-island-anchor.is-resolving,
+.v2-island-anchor.is-physical:not(.has-foreground-activity):not(
+    .has-liquid-notification
+  ) {
   pointer-events: none;
+}
+
+.v2-island-anchor.has-foreground-activity {
+  pointer-events: auto;
 }
 
 .v2-shell-header > .v2-island-anchor {
@@ -679,6 +692,101 @@
   pointer-events: auto;
   transform: translate3d(-50%, 0, 0) scale(1);
   transition-delay: 0s;
+}
+
+.v2-island-task-activity {
+  --v2-island-arrival-duration: 240ms;
+  --v2-island-expand-duration: 260ms;
+  --v2-island-compact-shoulder-inset: max(0px, calc((100% - 160px) / 2));
+  --v2-island-neck-width: calc(var(--v2-island-capsule-width) - 8px);
+  position: absolute;
+  z-index: 2;
+  top: -10px;
+  left: 50%;
+  width: min(292px, calc(100vw - 40px));
+  color: var(--v2-island-ink);
+  pointer-events: auto;
+  transform: translateX(-50%);
+  transform-origin: 50% 0;
+}
+
+.v2-island-task-activity .v2-island-liquid-shoulders {
+  animation: v2-island-liquid-shoulders-grow var(--v2-island-arrival-duration)
+    var(--v2-ease-out-expo) both;
+}
+
+.v2-island-task-activity.is-expanded .v2-island-liquid-shoulders {
+  clip-path: inset(0);
+}
+
+.v2-island-task-activity:not(.is-expanded) {
+  --v2-island-neck-width: var(--v2-island-capsule-width);
+}
+
+.v2-island-task-preview {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: min(178px, 100%);
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-radius: 999px;
+  padding: 8px 28px 8px 16px;
+  background: var(--v2-island);
+  color: var(--v2-island-ink);
+  box-shadow: 0 14px 34px rgb(0 0 0 / 0.3);
+  cursor: pointer;
+  transform-origin: 50% 0;
+  animation: v2-island-ink-grow var(--v2-island-arrival-duration)
+    var(--v2-ease-out-expo) both;
+}
+
+/* Tuck the compact shoulder fill inside the Working capsule's rounded ends so
+   only its upper concave curve remains visible. A flush-width neck meets the
+   physical pill without exposing the shelf used by the expanded surface. */
+.v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulders {
+  z-index: 0;
+}
+
+.v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulder-outline {
+  display: none;
+}
+
+.v2-island-task-activity:not(.is-expanded) .v2-island-task-preview {
+  margin-top: -10px;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.v2-island-task-detail {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: 100%;
+  gap: 10px;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-radius: 18px 18px 24px 24px;
+  padding: 14px;
+  background: var(--v2-island);
+  color: var(--v2-island-ink);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.38);
+  transform-origin: 50% 0;
+  animation: v2-island-notification-expand var(--v2-island-expand-duration)
+    var(--v2-ease-out-expo) both;
+}
+
+.v2-island-task-detail > p {
+  min-height: 30px;
+  margin: 0;
+  color: var(--v2-island-muted);
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .v2-island-notification {
@@ -967,6 +1075,14 @@
 }
 
 @media (orientation: landscape) {
+  .v2-island-task-activity {
+    top: 0;
+  }
+
+  .v2-island-task-activity .v2-island-liquid-shoulders {
+    display: none;
+  }
+
   .v2-island-notification[data-island-presentation="physical"] {
     top: 0;
   }
@@ -978,6 +1094,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .v2-island-task-preview,
+  .v2-island-task-detail,
   .v2-island-notification-preview,
   .v2-island-notification-detail,
   .v2-island-liquid-shoulders {
@@ -1074,6 +1192,7 @@
 }
 
 .v2-island-notification-preview:focus-visible,
+.v2-island-task-preview:focus-visible,
 .v2-island-notification-close:focus-visible,
 .v2-island-notification-action:focus-visible {
   outline: 2px solid currentColor;

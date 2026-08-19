@@ -26,10 +26,11 @@ The native `DittoLiveActivity` bridge reports whether the current iPhone model
 has a physical Dynamic Island. The v2 shell then selects exactly one anchor:
 
 - Physical Dynamic Island: ActivityKit owns the job presentation while Ditto is
-  not in use. While Ditto is foregrounded, do not mirror that presentation with
-  a second WebView task capsule; ongoing work remains available on the Tasks
-  surface. A foreground liquid alert may still use the physical-island anchor
-  and grow immediately below the cutout.
+  not in use. While Ditto is foregrounded, an in-app black surface underlaps the
+  system pill and grows downward from it. Running tasks use a compact `Working`
+  state that expands to task details and an `Open tasks` action. One-off liquid
+  alerts such as file shares use the same attachment and temporarily take
+  priority over the persistent task state. Ditto never draws a second capsule.
 - No physical Dynamic Island: keep Ditto's compact floating capsule below the
   device safe area. The same black surface grows downward to contain the alert,
   while the capsule continues to show job and generative card attention state.
@@ -39,6 +40,24 @@ Dynamic Island phone never flashes a second pill during startup. ActivityKit
 authorization does not affect this choice: disabling Live Activities stops job
 content in Apple's island, but it does not create a fake island around the
 physical cutout.
+
+The native foreground limitation is intentional platform ownership, not a
+Capacitor limitation. ActivityKit can start and update the standard job Live
+Activity while Ditto is open, but SpringBoard suppresses that activity's alert
+and compact Dynamic Island content over its own foreground host application.
+The same activity becomes visible as soon as Ditto leaves the foreground. A
+WKWebView cannot draw into or over the hardware cutout because the Dynamic
+Island is system UI outside Ditto's view hierarchy.
+
+We also evaluated the iOS 18 transient ActivityKit request style intended for a
+momentary foreground expansion. The system accepted and resolved the request,
+but did not present it on the supported simulator runtimes or physical-device
+testing; system diagnostics continued to report that alerts on the foreground
+host app were disallowed. Because that path is not reliable for Ditto's
+supported environments, the client does not request a second transient
+activity. The in-app attached surface is the deterministic foreground
+presentation; the standard push-enabled Live Activity remains the background,
+Lock Screen, and cross-app presentation.
 
 In iPhone landscape, the software capsule and shared alert remain top-centred.
 Physical-island alerts omit their liquid neck in landscape. These custom
