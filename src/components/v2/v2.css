@@ -697,7 +697,7 @@
 .v2-island-task-activity {
   --v2-island-arrival-duration: 240ms;
   --v2-island-expand-duration: 260ms;
-  --v2-island-compact-shoulder-inset: max(0px, calc((100% - 178px) / 2));
+  --v2-island-compact-shoulder-inset: max(0px, calc((100% - 160px) / 2));
   --v2-island-neck-width: calc(var(--v2-island-capsule-width) - 8px);
   position: absolute;
   z-index: 2;
@@ -719,12 +719,16 @@
   clip-path: inset(0);
 }
 
+.v2-island-task-activity:not(.is-expanded) {
+  --v2-island-neck-width: var(--v2-island-capsule-width);
+}
+
 .v2-island-task-preview {
   position: relative;
   z-index: 1;
   display: flex;
   width: min(178px, 100%);
-  min-height: 48px;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
   gap: 7px;
@@ -742,9 +746,9 @@
     var(--v2-ease-out-expo) both;
 }
 
-/* Tuck the compact shoulder fill behind the Working capsule so only its upper
-   concave curve remains visible. This rounds the bridge-to-capsule junction
-   without exposing the shelf or outline used by the expanded detail surface. */
+/* Tuck the compact shoulder fill inside the Working capsule's rounded ends so
+   only its upper concave curve remains visible. A flush-width neck meets the
+   physical pill without exposing the shelf used by the expanded surface. */
 .v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulders {
   z-index: 0;
 }
@@ -754,7 +758,7 @@
 }
 
 .v2-island-task-activity:not(.is-expanded) .v2-island-task-preview {
-  margin-top: -8px;
+  margin-top: -10px;
   border-color: transparent;
   box-shadow: none;
 }
