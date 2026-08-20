@@ -28,8 +28,6 @@ import {
 import V2FileDirectoryList from "@/components/v2/V2FileDirectoryList"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import V2MemoryGraphFiles from "@/components/v2/V2MemoryGraphFiles"
-import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
-import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import {
   useAgentArtifactRead,
   useAgentArtifactShare,
@@ -58,6 +56,7 @@ import {
   smoothCircularOrbitPosition,
 } from "@/lib/circular-scroll"
 import { parseCsv } from "@/lib/csvUtils"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import {
   v2ArtifactMatchesCategory,
   type V2FileCategory,
@@ -66,7 +65,7 @@ import {
 const MemoryMapView = lazy(() => import("@/components/memories/MemoryMapView"))
 
 export default function V2FilesSurface() {
-  const isDesktop = useMediaQuery("(min-width: 960px)")
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const directory = useV2FilesDirectory()
   const workspaces = useWorkspaceDirectory()
   const memoriesSelected = () => filesMemoryView() !== "closed"
@@ -102,27 +101,7 @@ export default function V2FilesSurface() {
               />
             }
           >
-            <header class="v2-depth-header">
-              <V2ProfileMenu class="v2-file-avatar" label="Open profile menu" />
-              <button
-                type="button"
-                class="v2-icon-action"
-                onClick={directory.showCreate}
-                aria-label="Add file"
-              >
-                <V2Icon name="doc-plus" size={24} />
-              </button>
-            </header>
-
             <div class="v2-depth-scroll">
-              <Suspense
-                fallback={
-                  <div class="v2-workspace-skeleton" aria-hidden="true" />
-                }
-              >
-                <V2WorkspaceStrip />
-              </Suspense>
-
               <V2StorageFolders
                 layout="carousel"
                 activeCategory={directory.category()}
@@ -144,6 +123,7 @@ export default function V2FilesSurface() {
                 }
                 onSelect={selectFileCategory}
                 onOpenMemories={selectMemories}
+                onCreate={directory.showCreate}
               />
 
               <V2SelectedFilesTray
@@ -195,6 +175,9 @@ function V2SelectedFilesTray(props: {
   return (
     <section
       class="v2-storage-files-tray"
+      classList={{
+        "is-memory-graph-open": props.memoriesSelected && props.memoryGraphOpen,
+      }}
       aria-labelledby="v2-storage-file-heading"
     >
       <header class="v2-storage-file-heading">
@@ -220,7 +203,7 @@ function V2SelectedFilesTray(props: {
         </div>
         <Show when={!props.memoriesSelected}>
           <div class="v2-storage-file-heading-actions">
-            <V2FileFilterMenu showLabel />
+            <V2FileFilterMenu />
           </div>
         </Show>
       </header>
@@ -275,7 +258,13 @@ function V2FilesDesktopLanding(props: {
   onCloseMemoryGraph: () => void
 }) {
   return (
-    <div class="v2-storage-overview" aria-label="Files workspace">
+    <div
+      class="v2-storage-overview"
+      classList={{
+        "is-memory-graph-open": props.memoriesSelected && props.memoryGraphOpen,
+      }}
+      aria-label="Files workspace"
+    >
       <header class="v2-storage-overview-header">
         <div>
           <h1>Files</h1>
@@ -321,8 +310,8 @@ const V2_STORAGE_FOLDERS: ReadonlyArray<{
     id: "memories",
     label: "Memories",
     detail: "Knowledge graphs",
-    icon: "folder",
-    artIcon: "graph",
+    icon: "memory-folder",
+    artIcon: "memory-folder",
   },
   {
     id: "images",
@@ -336,12 +325,17 @@ const V2_STORAGE_FOLDERS: ReadonlyArray<{
     detail: "Recordings and clips",
     icon: "mic",
   },
-  { id: "docs", label: "Docs", detail: "Notes and documents", icon: "doc" },
+  {
+    id: "docs",
+    label: "Docs",
+    detail: "Notes and documents",
+    icon: "docs-folder",
+  },
   {
     id: "projects",
     label: "Projects",
     detail: "Apps and sites",
-    icon: "folder",
+    icon: "projects-folder",
   },
 ]
 
@@ -539,6 +533,7 @@ function V2StorageFolders(props: {
   memoryPreviewLabel: string
   onSelect: (category: V2FileCategory) => void
   onOpenMemories: () => void
+  onCreate: () => void
 }) {
   const isCarousel = (): boolean => props.layout === "carousel"
   const [carouselPosition, setCarouselPosition] = createSignal(
@@ -936,11 +931,14 @@ function V2StorageFolders(props: {
     <section class="v2-storage-folders" aria-labelledby="v2-storage-folders">
       <header>
         <h2 id="v2-storage-folders">Folders</h2>
-        <small>
-          <span class="v2-storage-folders-desktop-hint">
-            Choose a collection
-          </span>
-        </small>
+        <button
+          type="button"
+          class="v2-icon-action"
+          onClick={props.onCreate}
+          aria-label="Add file"
+        >
+          <V2Icon name="doc-plus" size={24} />
+        </button>
       </header>
       <Show
         when={isCarousel()}

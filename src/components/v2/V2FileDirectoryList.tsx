@@ -12,7 +12,11 @@ import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import type { V2FileCategory } from "@/components/v2/v2FilesState"
 import V2FileRowMenu from "@/components/v2/V2FileRowMenu"
 import { useThreads } from "@/hooks/useThreads"
-import { isAudioArtifact, isImageArtifact } from "@/lib/artifactTypes"
+import {
+  artifactExtension,
+  isAudioArtifact,
+  isImageArtifact,
+} from "@/lib/artifactTypes"
 
 /**
  * Artifact paths carry their folder in the path itself ("notes/q3/plan.md").
@@ -76,19 +80,54 @@ type V2FileDirectoryListProps = {
 
 function categoryIcon(category: V2FileCategory): V2IconName {
   if (category === "recents") return "clock"
-  if (category === "projects") return "folder"
+  if (category === "projects") return "projects-folder"
   if (category === "images") return "image"
   if (category === "audio") return "mic"
-  return "doc"
+  return "docs-folder"
 }
 
-function artifactIcon(
+export function v2ArtifactIcon(
   artifact: AgentArtifact,
   category: V2FileCategory
 ): V2IconName {
-  if (category !== "recents") return categoryIcon(category)
   if (isImageArtifact(artifact)) return "image"
   if (isAudioArtifact(artifact)) return "mic"
+
+  const extension = artifactExtension(artifact)
+  const fileType = artifact.fileType.toLowerCase()
+  const contentType = artifact.contentType.toLowerCase().split(";")[0]?.trim()
+  if (
+    extension === "html" ||
+    extension === "htm" ||
+    fileType === "html" ||
+    contentType === "text/html"
+  ) {
+    return "file-html"
+  }
+  if (
+    extension === "md" ||
+    extension === "markdown" ||
+    fileType === "md" ||
+    fileType === "markdown" ||
+    contentType === "text/markdown"
+  ) {
+    return "file-md"
+  }
+  if (
+    extension === "doc" ||
+    extension === "docx" ||
+    fileType === "doc" ||
+    fileType === "docx" ||
+    contentType === "application/msword" ||
+    contentType ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  ) {
+    return "file-doc"
+  }
+
+  if (category !== "recents" && category !== "docs") {
+    return categoryIcon(category)
+  }
   return "doc"
 }
 
@@ -197,7 +236,7 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
         <V2FileDirectoryRow
           class={isSidebar() ? "is-sidebar" : undefined}
           depth={depth}
-          icon={artifactIcon(artifact, directory.category())}
+          icon={v2ArtifactIcon(artifact, directory.category())}
           kind={v2FileKind(artifact)}
           previewURL={isSidebar() ? undefined : artifactPreviewURL(artifact)}
           title={artifactLabel(artifact)}

@@ -5,7 +5,7 @@ import {
   useV2FilesDirectory,
   V2FilesDirectoryProvider,
 } from "./V2FilesDirectory"
-import V2FileDirectoryList from "./V2FileDirectoryList"
+import V2FileDirectoryList, { v2ArtifactIcon } from "./V2FileDirectoryList"
 
 const artifact = {
   id: "artifact-1",
@@ -178,6 +178,44 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
+  it("maps visible document types into the supplied DOC, HTML, and MD icon family", () => {
+    expect(v2ArtifactIcon(artifact, "docs")).toBe("file-md")
+    expect(
+      v2ArtifactIcon(
+        {
+          ...artifact,
+          path: "prototype.html",
+          fileType: "html",
+          contentType: "text/html; charset=utf-8",
+        },
+        "docs"
+      )
+    ).toBe("file-html")
+    expect(
+      v2ArtifactIcon(
+        {
+          ...artifact,
+          path: "launch-plan.docx",
+          fileType: "docx",
+          contentType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        },
+        "docs"
+      )
+    ).toBe("file-doc")
+    expect(
+      v2ArtifactIcon(
+        {
+          ...artifact,
+          path: "launch-plan.pdf",
+          fileType: "pdf",
+          contentType: "application/pdf",
+        },
+        "docs"
+      )
+    ).toBe("doc")
+  })
+
   afterEach(() => {
     mocks.storageStatus = {
       configured: false,
@@ -297,6 +335,12 @@ describe("V2FilesDirectory", () => {
     expect(
       screen.getAllByRole("button", { name: "Open Meeting notes" })
     ).toHaveLength(2)
+    expect(document.querySelectorAll('[data-v2-icon="file-md"]')).toHaveLength(
+      6
+    )
+    expect(
+      document.querySelector(".v2-file-kind.has-type-icon small")
+    ).toBeNull()
   })
 
   it("treats disabled Hippius storage as paused even with stale credentials", () => {

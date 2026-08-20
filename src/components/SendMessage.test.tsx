@@ -1887,7 +1887,7 @@ describe("SendMessage", () => {
       expect(mediaBtn).toBeInTheDocument()
     })
 
-    it("uses the exact dock plus and rounded utility send icon", () => {
+    it("uses the selected icon sources for the add and send controls", () => {
       renderSendMessage()
 
       const addControl = screen.getByLabelText("Add context or action")
@@ -1900,13 +1900,29 @@ describe("SendMessage", () => {
       expect(addControl).toHaveTextContent("Add")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
       expect(mediaIcon).toHaveClass("v2-icon")
-      expect(mediaIcon?.querySelector("path")).toHaveAttribute(
-        "d",
-        "M37.4375 755.483H52.5625"
+      expect(mediaIcon).toHaveAttribute("data-v2-utility-icon", "chat-plus")
+      expect(mediaIcon).toHaveAttribute("data-v2-icon-source", "provided")
+      expect(mediaIcon).toHaveAttribute(
+        "data-v2-provided-icon",
+        "chat-plus-bubble"
+      )
+      expect(mediaIcon).not.toHaveAttribute("data-hugeicon-icon")
+      expect(mediaIcon?.querySelector("g")).toHaveAttribute(
+        "stroke-width",
+        "1.5"
       )
       expect(sendIcon).toHaveClass("v2-icon")
       expect(sendIcon).toHaveAttribute("data-v2-utility-icon", "send")
-      expect(sendIcon).toHaveAttribute("stroke-width", "1.75")
+      expect(sendIcon).toHaveAttribute("data-v2-icon-source", "provided")
+      expect(sendIcon).toHaveAttribute(
+        "data-v2-provided-icon",
+        "send-message-bubble"
+      )
+      expect(sendIcon).not.toHaveAttribute("data-hugeicon-icon")
+      expect(sendIcon?.querySelector("g")).toHaveAttribute(
+        "stroke-width",
+        "1.5"
+      )
     })
 
     it("opens the V2 composer directly into live context", () => {
@@ -2379,8 +2395,8 @@ describe("SendMessage", () => {
         "phone"
       )
       expect(audioMessage.firstElementChild).toHaveAttribute(
-        "data-v2-kitchen-icon",
-        "mic"
+        "data-hugeicon-icon",
+        "Mic01Icon"
       )
       expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
     })

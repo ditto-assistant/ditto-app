@@ -3,18 +3,24 @@ import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
 
 export type V2PrimaryDestination = PrimarySurfaceDestination
 
+// Keep every V2 responsive branch aligned with Tailwind's `lg` breakpoint.
+// A shared query prevents the shell and its nested surfaces from disagreeing
+// about whether a 960-1023px tablet is in desktop mode.
+export const V2_DESKTOP_MEDIA_QUERY = "(min-width: 1024px)"
+
 export interface V2DestinationDefinition {
   id: V2PrimaryDestination
   label: string
   path: "/" | "/friends" | "/files" | "/search"
 }
 
-// Product-language invariant: the primary destination is Files. "Storage" is
-// reserved for provider, connection, quota, and Settings terminology.
+// Keep route ids stable while presenting the approved navigation language.
+// "Storage" remains reserved for provider, connection, quota, and Settings
+// terminology.
 export const V2_DOCK_DESTINATIONS: readonly V2DestinationDefinition[] = [
   { id: "chats", label: "Chats", path: "/" },
-  { id: "files", label: "Files", path: "/files" },
-  { id: "friends", label: "Friends", path: "/friends" },
+  { id: "files", label: "Folders", path: "/files" },
+  { id: "friends", label: "Social", path: "/friends" },
 ]
 
 export const V2_SEARCH_DESTINATION: V2DestinationDefinition = {

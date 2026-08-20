@@ -1,10 +1,6 @@
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js"
-import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import { Show } from "solid-js"
 import { FLAG_GEN_UI } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
-import { mainSurface } from "@/hooks/useHomeScreen"
-import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { getActivityIslandDeviceContext } from "@/lib/activityIslandDevice"
 import { V2Icon } from "@/components/v2/V2Brand"
 import {
   toggleV2CardSurface,
@@ -12,156 +8,39 @@ import {
   v2CardSurfaceView,
 } from "@/components/v2/v2CardSurfaceState"
 
-const surfaceNames = {
-  "agent-tasks": "Tasks",
-  chat: "Chat",
-  files: "Files",
-  friends: "Friends",
-  memories: "Memories",
-  "new-chat": "Chats",
-  search: "Search",
-  settings: "Account",
-} as const
-
 export default function V2ActivityIsland() {
-  const [expanded, setExpanded] = createSignal(false)
-  const { count: runningJobCount } = useRunningJobCount()
   const genUIEnabled = useFeature(FLAG_GEN_UI)
-  const surfaces = useSurfaceCoordinator()
-  const deviceContext = getActivityIslandDeviceContext()
-  const hasCardAttention = () => genUIEnabled() && v2CardAttentionCount() > 0
-  const cardsActive = () =>
-    hasCardAttention() && v2CardSurfaceView() === "cards"
-  let rootRef: HTMLDivElement | undefined
-  const setRootRef = (element: HTMLDivElement): void => {
-    rootRef = element
-  }
-
-  const context = createMemo(() => {
-    const count = runningJobCount()
-    if (count > 0) {
-      return {
-        kicker: "Background work",
-        title: `${count} ${count === 1 ? "task" : "tasks"} running`,
-        detail: "Ditto is continuing the work without displacing this screen.",
-        action: "Open tasks",
-        live: "Live",
-      }
-    }
-
-    const surface = surfaceNames[mainSurface()]
-    return {
-      kicker: "Ready",
-      title: `${surface} is up to date`,
-      detail: "Ditto will surface relevant work here when something changes.",
-      action:
-        mainSurface() === "new-chat" ? "Message Ditto" : `Stay in ${surface}`,
-      live: "Ready",
-    }
-  })
-
-  const runAction = (): void => {
-    if (runningJobCount() > 0) {
-      surfaces.openAgentTasks()
-    } else if (mainSurface() === "new-chat") {
-      surfaces.openMainAgent()
-    }
-    setExpanded(false)
-  }
-
-  onMount(() => {
-    const handlePointerDown = (event: PointerEvent): void => {
-      if (expanded() && rootRef && !rootRef.contains(event.target as Node)) {
-        setExpanded(false)
-      }
-    }
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape" && expanded()) setExpanded(false)
-    }
-    document.addEventListener("pointerdown", handlePointerDown)
-    document.addEventListener("keydown", handleKeyDown)
-    onCleanup(() => {
-      document.removeEventListener("pointerdown", handlePointerDown)
-      document.removeEventListener("keydown", handleKeyDown)
-    })
-  })
+  const cardCount = () => (genUIEnabled() ? v2CardAttentionCount() : 0)
+  const hasCards = () => cardCount() > 0
+  const cardsActive = () => hasCards() && v2CardSurfaceView() === "cards"
 
   return (
-    <div
-      ref={setRootRef}
-      class="v2-island-anchor"
-      classList={{ "is-expanded": expanded() }}
-      data-device-context={deviceContext.runtime}
-      data-native-runtime={deviceContext.isNative ? "true" : "false"}
-      data-safe-area-aware={deviceContext.safeAreaAware ? "true" : "false"}
-      data-hardware-replica="false"
-    >
+    <div class="v2-card-indicator-anchor">
       <button
         type="button"
-        class="v2-island-toggle"
-        classList={{ "is-cards-active": cardsActive() }}
-        aria-expanded={hasCardAttention() ? cardsActive() : expanded()}
-        aria-controls={
-          hasCardAttention() ? "v2-attention-card-surface" : "v2-island-panel"
-        }
+        class="v2-card-indicator-toggle"
+        classList={{ "has-count": hasCards(), "is-active": cardsActive() }}
+        aria-expanded={hasCards() ? cardsActive() : undefined}
+        aria-controls={hasCards() ? "v2-attention-card-surface" : undefined}
         aria-label={
-          hasCardAttention()
+          hasCards()
             ? cardsActive()
               ? "Show chat"
-              : `Show ${v2CardAttentionCount()} ${v2CardAttentionCount() === 1 ? "card" : "cards"} needing attention`
-            : expanded()
-              ? "Close Ditto activity"
-              : "Open Ditto activity"
+              : `Show ${cardCount()} ${cardCount() === 1 ? "card" : "cards"} available`
+            : "No cards available"
         }
+        disabled={!hasCards()}
         onClick={() => {
-          if (hasCardAttention()) {
-            setExpanded(false)
-            toggleV2CardSurface()
-            return
-          }
-          setExpanded((value) => !value)
+          if (hasCards()) toggleV2CardSurface()
         }}
       >
-        <span class="v2-island-mark" aria-hidden="true">
-          <V2Icon name="bolt" />
-        </span>
-        <span class="v2-island-summary">
-          {hasCardAttention()
-            ? "@ditto"
-            : runningJobCount() > 0
-              ? `${runningJobCount()} active`
-              : "@ditto"}
-        </span>
-        <Show when={hasCardAttention()}>
-          <span class="v2-island-card-count" aria-hidden="true">
-            {v2CardAttentionCount()}
+        <V2Icon name="card-stack-check" />
+        <Show when={hasCards()}>
+          <span class="v2-card-indicator-count" aria-hidden="true">
+            {cardCount()}
           </span>
-        </Show>
-        <Show when={runningJobCount() > 0 && !hasCardAttention()}>
-          <span class="v2-island-live-dot" aria-hidden="true" />
         </Show>
       </button>
-
-      <section
-        id="v2-island-panel"
-        class="v2-island-panel"
-        aria-hidden={!expanded() || hasCardAttention()}
-        inert={!expanded() || hasCardAttention() ? true : undefined}
-        aria-live="polite"
-      >
-        <div class="v2-island-panel-heading">
-          <span>
-            <small>{context().kicker}</small>
-            <strong>{context().title}</strong>
-          </span>
-          <b>{context().live}</b>
-        </div>
-        <p>{context().detail}</p>
-        <button type="button" class="v2-island-action" onClick={runAction}>
-          <span>{context().action}</span>
-          <V2Icon name="forward" />
-        </button>
-      </section>
     </div>
   )
 }

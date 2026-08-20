@@ -209,22 +209,12 @@
   background: var(--v2-surface);
 }
 
-.v2-persistent-island {
-  position: absolute;
-  z-index: 40;
-  top: calc(10px + env(safe-area-inset-top));
-  left: 50%;
-  width: 126px;
-  height: 44px;
-  transform: translateX(-50%);
-}
-
 .v2-shell-header {
   grid-row: 1;
   position: relative;
   z-index: 30;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   min-height: calc(64px + env(safe-area-inset-top));
@@ -240,8 +230,55 @@
   clip: rect(0 0 0 0);
 }
 
-.v2-shell-header > .v2-profile-menu-trigger,
-.v2-live-header-action {
+.v2-shell-header > .v2-workspace-context {
+  grid-column: 2;
+  width: 100%;
+  align-self: center;
+}
+
+.v2-shell-header .v2-workspace-trigger {
+  min-height: var(--v2-target-min);
+  justify-content: center;
+  gap: 6px;
+  border-color: transparent;
+  padding-inline: 6px;
+  background: transparent;
+  text-align: center;
+  font-size: 13px;
+}
+
+.v2-shell-header .v2-workspace-trigger-icon {
+  width: 28px;
+  height: 28px;
+  background: transparent;
+}
+
+.v2-shell-header .v2-workspace-trigger-icon .v2-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.v2-shell-header .v2-workspace-trigger-label {
+  max-width: min(28vw, 148px);
+  flex: 0 1 auto;
+}
+
+.v2-shell-header .v2-workspace-trigger-caret {
+  width: 14px;
+  height: 14px;
+}
+
+.v2-header-workspace-skeleton {
+  grid-column: 2;
+  width: min(132px, 100%);
+  height: var(--v2-target-min);
+  justify-self: center;
+  border-radius: var(--v2-radius-pill);
+  background: var(--v2-raised);
+  opacity: 0.42;
+}
+
+.v2-shell-header > .v2-profile-menu-trigger {
   display: grid;
   width: var(--v2-target-min);
   height: var(--v2-target-min);
@@ -264,23 +301,7 @@
   font-weight: 760;
 }
 
-.v2-live-header-action {
-  grid-column: 3;
-  justify-self: end;
-}
-
-.v2-live-header-action .v2-icon {
-  width: 21px;
-  height: 21px;
-}
-
-.v2-live-header-action.is-active {
-  background: var(--v2-ink);
-  color: var(--v2-surface);
-}
-
-.v2-shell-header > .v2-profile-menu-trigger:focus-visible,
-.v2-live-header-action:focus-visible {
+.v2-shell-header > .v2-profile-menu-trigger:focus-visible {
   outline: 0;
   box-shadow: var(--v2-focus-ring);
 }
@@ -432,7 +453,7 @@
   padding: 0;
   background: transparent;
   color: currentColor;
-  stroke-width: 1.75;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -507,11 +528,11 @@
   stroke-linejoin: round;
 }
 
-/* Utility icons inherit the same rounded, lightweight drawing language as the
-   exact mobile-kitchen artwork used by the primary bottom bar. */
+/* Legacy Lucide icons inherit the rounded, lightweight drawing language of the
+   Hugeicons-backed V2 utility set until those screens migrate to V2AppIcons. */
 .v2-product-shell svg.lucide,
 .v2-portal-scope svg.lucide {
-  stroke-width: 1.75;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -523,178 +544,81 @@
   color: currentColor;
 }
 
-.v2-island-anchor {
+.v2-card-indicator-anchor {
   position: relative;
   z-index: 40;
-  align-self: center;
-  justify-self: center;
-  width: 126px;
-  height: 44px;
-  padding-top: 3px;
-}
-
-.v2-shell-header > .v2-island-anchor {
-  grid-column: 2;
-}
-
-.v2-island-toggle {
-  position: relative;
   display: flex;
-  width: 126px;
-  height: 38px;
+  min-width: var(--v2-target-min);
+  height: var(--v2-target-min);
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.v2-shell-header > .v2-card-indicator-anchor {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.v2-card-indicator-toggle {
+  display: inline-flex;
+  width: var(--v2-target-min);
+  min-width: var(--v2-target-min);
+  height: var(--v2-target-min);
   align-items: center;
   justify-content: center;
   gap: 7px;
-  overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 0.04);
-  border-radius: 22px;
+  border: 1px solid transparent;
+  border-radius: var(--v2-radius-pill);
   padding: 0;
-  background: var(--v2-island);
-  box-shadow:
-    0 1px 0 rgb(255 255 255 / 0.04) inset,
-    0 5px 14px rgb(0 0 0 / 0.12);
+  background: transparent;
+  color: var(--v2-ink);
   cursor: pointer;
-}
-
-.v2-island-mark {
-  display: grid;
-  width: 20px;
-  height: 20px;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--v2-island-raised);
-  color: var(--v2-island-ink);
-}
-
-.v2-island-mark .v2-icon {
-  width: 13px;
-  height: 13px;
-  stroke-width: 1.75;
-}
-
-.v2-island-summary {
-  max-width: 76px;
-  overflow: hidden;
-  color: var(--v2-island-ink);
-  font-size: 12px;
-  font-weight: 720;
-  letter-spacing: -0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.v2-island-live-dot {
-  position: absolute;
-  right: 10px;
-  top: 15px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--v2-island-ink);
-  animation: v2-live-pulse 1.8s ease-out infinite;
-}
-
-@keyframes v2-live-pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-.v2-island-panel {
-  position: absolute;
-  z-index: 1;
-  top: 48px;
-  left: 50%;
-  display: grid;
-  width: min(292px, calc(100vw - 40px));
-  gap: 10px;
-  visibility: hidden;
-  overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 0.08);
-  border-radius: 22px;
-  padding: 14px;
-  background: var(--v2-island);
-  color: var(--v2-island-ink);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 0.38);
-  opacity: 0;
-  pointer-events: none;
-  transform: translate3d(-50%, -10px, 0) scale(0.96);
-  transform-origin: 50% 0;
   transition:
-    opacity var(--v2-motion-state) var(--v2-ease-out-quart),
-    transform var(--v2-motion-surface) var(--v2-ease-out-expo),
-    visibility 0s linear var(--v2-motion-state);
+    width var(--v2-motion-state) var(--v2-ease-out-quart),
+    padding var(--v2-motion-state) var(--v2-ease-out-quart),
+    background var(--v2-motion-state) ease,
+    border-color var(--v2-motion-state) ease,
+    transform var(--v2-motion-state) var(--v2-ease-out-quart);
 }
 
-.v2-island-anchor.is-expanded .v2-island-panel {
-  visibility: visible;
+.v2-card-indicator-toggle:disabled {
+  cursor: default;
   opacity: 1;
-  pointer-events: auto;
-  transform: translate3d(-50%, 0, 0) scale(1);
-  transition-delay: 0s;
 }
 
-.v2-island-panel-heading {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 12px;
+.v2-card-indicator-toggle.has-count {
+  width: auto;
+  min-width: 68px;
+  padding-inline: 10px 12px;
+  border-color: var(--v2-line);
+  background: var(--v2-raised);
 }
 
-.v2-island-panel-heading > span {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
+.v2-card-indicator-toggle.is-active {
+  border-color: var(--v2-line);
+  background: var(--v2-selection);
 }
 
-.v2-island-panel-heading small {
-  color: var(--v2-island-muted);
-  font-size: var(--v2-font-meta);
-  font-weight: 760;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.v2-card-indicator-toggle .v2-icon {
+  width: 26px;
+  height: 26px;
+  flex: none;
 }
 
-.v2-island-panel-heading strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
+.v2-card-indicator-count {
+  min-width: 1ch;
+  font-size: 13px;
+  font-weight: 780;
+  line-height: 1;
 }
 
-.v2-island-panel-heading b {
-  color: var(--v2-island-muted);
-  font-size: var(--v2-font-meta);
-  font-weight: 720;
+.v2-card-indicator-toggle:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
 }
 
-.v2-island-panel p {
-  min-height: 30px;
-  margin: 0;
-  color: var(--v2-island-muted);
-  font-size: 11px;
-  line-height: 1.35;
-}
-
-.v2-island-action {
-  display: flex;
-  min-height: 38px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  border-radius: 13px;
-  padding: 0 12px;
-  background: var(--v2-island-raised);
-  color: var(--v2-island-ink);
-  cursor: pointer;
-  font-size: 11px;
-  font-weight: 720;
-}
-
-.v2-island-action .v2-icon {
-  width: 16px;
-  height: 16px;
+.v2-card-indicator-toggle:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .v2-workspace-context {
@@ -2378,7 +2302,7 @@ button.v2-search-result {
   text-transform: uppercase;
 }
 
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .v2-surface-landing {
     align-items: start;
     padding: var(--v2-space-6) var(--v2-space-4) var(--v2-space-8);
@@ -2993,7 +2917,7 @@ button.v2-search-result {
   text-align: right;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-files-surface:has(.v2-storage-overview) {
     width: 100%;
   }
@@ -3069,7 +2993,7 @@ button.v2-search-result {
   transform: translateX(-50%);
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-attention-surface {
     padding-top: 72px;
   }
@@ -3246,10 +3170,8 @@ button.v2-search-result {
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--v2-chat-card-ink) 16%, transparent);
   border-radius: 16px;
-  background: color-mix(in srgb, var(--v2-chat-card-surface) 88%, transparent);
-  box-shadow: 0 18px 44px rgb(17 17 19 / 20%);
-  -webkit-backdrop-filter: blur(24px) saturate(1.18);
-  backdrop-filter: blur(24px) saturate(1.18);
+  background: var(--v2-chat-card-surface);
+  box-shadow: 0 12px 32px rgb(17 17 19 / 18%);
 }
 
 .v2-attention-menu button {
@@ -3600,30 +3522,6 @@ button.v2-search-result {
 .v2-attention-empty > span:last-child {
   max-width: 32ch;
   font-size: 13px;
-}
-
-.v2-island-card-count {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  display: inline-grid;
-  min-width: 20px;
-  height: 20px;
-  place-items: center;
-  border: 2px solid var(--v2-surface);
-  border-radius: var(--v2-radius-pill);
-  padding: 0 5px;
-  background: var(--v2-island);
-  color: var(--v2-island-ink);
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1;
-}
-
-.v2-island-toggle.is-cards-active {
-  box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--v2-island) 14%, transparent),
-    0 5px 14px rgb(0 0 0 / 0.12);
 }
 
 .v2-card-chat-receipt,
@@ -4296,6 +4194,11 @@ button.v2-search-result {
   background: var(--v2-raised);
 }
 
+.v2-memory-file-thumbnail > .v2-knowledge-graph-icon {
+  width: 42px;
+  height: 42px;
+}
+
 .v2-memory-file-thumbnail .v2-graph-file-orbit.is-wide {
   width: 32px;
   height: 15px;
@@ -4407,6 +4310,11 @@ button.v2-search-result {
   text-align: center;
 }
 
+.v2-memory-folder-empty > .v2-knowledge-graph-icon {
+  width: 38px;
+  height: 38px;
+}
+
 .v2-memory-folder-empty button {
   min-height: var(--v2-target-min);
   border: 1px solid var(--v2-line);
@@ -4417,7 +4325,7 @@ button.v2-search-result {
   cursor: pointer;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-memory-folder-surface {
     width: min(100%, 1080px);
   }
@@ -4588,22 +4496,6 @@ button.v2-search-result {
   height: 19px;
 }
 
-.v2-file-filter-trigger.is-labelled {
-  width: auto;
-  grid-template-columns: minmax(0, auto) 19px;
-  gap: 8px;
-  padding-inline: 10px 2px;
-  color: var(--v2-muted);
-  font-size: 11px;
-  font-weight: 680;
-}
-
-.v2-file-filter-trigger.is-labelled > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .v2-file-filter-popover {
   z-index: 180;
   width: min(360px, calc(100vw - 32px));
@@ -4681,7 +4573,7 @@ button.v2-search-result {
 .v2-file-filter-sort-list button:focus-visible {
   background: var(--v2-raised);
   color: var(--v2-ink);
-  box-shadow: inset 0 0 0 1px var(--v2-glass-line);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
 }
 
 .v2-file-filter-source-list,
@@ -4747,6 +4639,32 @@ button.v2-search-result {
 
 .v2-files-surface .v2-storage-overview > .v2-storage-files-tray {
   margin-top: 0;
+}
+
+.v2-memory-files-graph {
+  height: clamp(520px, 72dvh, 760px);
+  min-height: 520px;
+}
+
+@media (min-width: 1024px) {
+  .v2-storage-overview.is-memory-graph-open {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .v2-storage-overview.is-memory-graph-open > .v2-storage-files-tray {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .v2-storage-overview.is-memory-graph-open .v2-memory-files-graph {
+    height: auto;
+    min-height: 0;
+    flex: 1;
+  }
 }
 
 .v2-files-zero > span {
@@ -4982,6 +4900,19 @@ button.v2-search-result {
 
 .v2-memory-subject-list > li:not(:last-child) .v2-memory-subject-row {
   border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-subject-kind {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  color: var(--v2-ink);
+}
+
+.v2-subject-kind .v2-icon {
+  width: 32px;
+  height: 32px;
 }
 
 .v2-memory-subject-row.is-selected {
@@ -5392,7 +5323,7 @@ button.v2-search-result {
   background: var(--v2-surface);
 }
 
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .v2-memory-graph-header {
     min-height: 56px;
     padding: 6px 10px;
@@ -5604,6 +5535,10 @@ button.v2-search-result {
   overflow: hidden;
   border: 1px solid var(--v2-line);
   padding: 5px 4px 4px;
+}
+
+.v2-file-kind.has-type-icon {
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .v2-file-kind .v2-icon {
@@ -6471,7 +6406,7 @@ button.v2-search-result {
   white-space: nowrap;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-settings-nav-trigger {
     display: none;
   }
@@ -6704,6 +6639,42 @@ button.v2-search-result {
   border-radius: 15px;
   font-size: 13px;
   font-weight: 720;
+}
+
+/* Desktop has enough sidebar depth for Create to read as a primary tool,
+   rather than another directory row. Keep the mobile drawer compact, but use
+   a stacked, full-width target here so the supplied glyph can carry the
+   action visually. */
+@media (min-width: 1024px) {
+  .v2-create-control.is-labelled {
+    min-height: 96px;
+    flex-direction: column;
+    gap: 5px;
+    border: 1px solid var(--v2-line);
+    border-radius: var(--v2-panel-radius);
+    padding: 10px 14px 9px;
+    background: var(--v2-raised);
+    color: var(--v2-ink);
+    cursor: pointer;
+    transition:
+      border-color var(--v2-motion-fast) var(--v2-ease-out-quart),
+      background-color var(--v2-motion-fast) var(--v2-ease-out-quart);
+  }
+
+  .v2-create-control.is-labelled > .v2-icon {
+    width: 48px;
+    height: 48px;
+  }
+
+  .v2-create-control.is-labelled:is(:hover, :active) {
+    border-color: var(--v2-strong-line);
+    background: color-mix(in oklch, var(--v2-raised) 86%, var(--v2-ink));
+  }
+
+  .v2-create-control.is-labelled:focus-visible {
+    outline: 0;
+    box-shadow: var(--v2-focus-ring);
+  }
 }
 
 /* Icon-only Create, for headers that already carry their own title. */
@@ -7674,7 +7645,7 @@ button.v2-search-result {
   min-height: 64px;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-file-filter-popover {
     width: 320px;
   }
@@ -7949,10 +7920,8 @@ button.v2-search-result {
   width: min(72vw, 288px);
   overflow: hidden;
   border-radius: 0 22px 22px 0;
-  background: color-mix(in srgb, var(--v2-surface) 96%, transparent);
-  box-shadow: 18px 0 48px rgb(0 0 0 / 0.3);
-  -webkit-backdrop-filter: blur(24px) saturate(1.03);
-  backdrop-filter: blur(24px) saturate(1.03);
+  background: var(--v2-surface);
+  box-shadow: 18px 0 40px rgb(0 0 0 / 0.22);
 }
 
 .v2-mobile-sidebar.is-utility-sidebar:has(
@@ -9496,8 +9465,8 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
     [data-composer-mode="queue"]
   )
   button {
-  background: var(--v2-ink) !important;
-  color: var(--v2-surface) !important;
+  background: var(--v2-raised) !important;
+  color: var(--v2-ink) !important;
 }
 
 html:not(.dark)
@@ -9507,8 +9476,8 @@ html:not(.dark)
     [data-composer-mode="queue"]
   )
   button {
-  background: var(--v2-action) !important;
-  color: var(--v2-action-ink) !important;
+  background: var(--v2-raised) !important;
+  color: var(--v2-ink) !important;
 }
 
 .v2-product-shell .v2-composer-send-slot[data-composer-mode="idle"] button {
@@ -9521,7 +9490,9 @@ html:not(.dark)
   color: var(--v2-surface) !important;
 }
 
-.v2-product-shell .v2-composer-plus-slot button > .v2-icon {
+.v2-product-shell .v2-composer-plus-slot button > .v2-icon .v2-chat-plus-mark {
+  transform-box: view-box;
+  transform-origin: center;
   transition: transform var(--v2-motion-surface) var(--v2-ease-out-expo);
 }
 
@@ -9529,7 +9500,11 @@ html:not(.dark)
   display: none;
 }
 
-.v2-product-shell .v2-composer-plus-slot button[data-expanded] > .v2-icon {
+.v2-product-shell
+  .v2-composer-plus-slot
+  button[data-expanded]
+  > .v2-icon
+  .v2-chat-plus-mark {
   transform: rotate(45deg);
 }
 
@@ -9585,7 +9560,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
 /* The card's actions are `size="sm"` — 32px, under the touch minimum. They are
    the only way out of this state on a phone, so they get a real target. */
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .v2-product-shell
     .composer-form-body[data-v2-composer-layout="blocked"]
     button {
@@ -9606,16 +9581,12 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   max-width: none;
   min-height: 48px;
   overflow: hidden;
-  border: 1px solid var(--v2-glass-line);
+  border: 1px solid var(--v2-line);
   border-bottom: 0;
   border-radius: 18px 18px 0 0;
   padding: 2px 5px 7px;
-  background: var(--v2-glass-surface);
-  box-shadow:
-    var(--v2-glass-highlight),
-    0 -8px 24px rgb(0 0 0 / 0.08);
-  -webkit-backdrop-filter: blur(18px) saturate(1.12);
-  backdrop-filter: blur(18px) saturate(1.12);
+  background: var(--v2-surface);
+  box-shadow: none;
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
   transform-origin: bottom center;
@@ -9733,6 +9704,15 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   text-transform: uppercase;
 }
 
+@media (min-width: 1024px) {
+  /* Desktop context keeps its full-width shelf geometry; only the outline is
+     rounded. Mobile keeps its inline treatment below. */
+  .v2-composer-context-deck {
+    border-bottom: 1px solid var(--v2-line);
+    border-radius: var(--v2-radius-pill);
+  }
+}
+
 .v2-composer-context-menu,
 .v2-composer-context-submenu {
   min-width: min(276px, calc(100vw - 24px)) !important;
@@ -9829,15 +9809,11 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   transform-origin: var(--kb-menu-content-transform-origin);
 }
 
-/* V2 floating menus share one dense, milky glass material. This is deliberately
-   opt-in: cards, page panels, drawers, and full-screen sheets keep their own
-   surface hierarchy instead of becoming transparent by association. */
+/* Floating menus use a solid surface and restrained elevation. */
 .v2-floating-menu {
   border: 1px solid var(--v2-floating-menu-line) !important;
   background: var(--v2-floating-menu-surface) !important;
   box-shadow: var(--v2-floating-menu-shadow) !important;
-  -webkit-backdrop-filter: blur(var(--v2-floating-menu-blur)) saturate(1.34);
-  backdrop-filter: blur(var(--v2-floating-menu-blur)) saturate(1.34);
   isolation: isolate;
 }
 
@@ -9931,7 +9907,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   color: var(--v2-ink, var(--foreground));
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-product-shell {
     grid-template-columns: clamp(292px, 24vw, 310px) minmax(0, 1fr);
     gap: 10px;
@@ -10119,9 +10095,9 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-product-shell .v2-composer-send-slot[data-composer-mode="idle"] button {
-    background: var(--v2-ink) !important;
-    color: var(--v2-canvas) !important;
-    opacity: 0.58;
+    background: var(--v2-raised) !important;
+    color: var(--v2-muted) !important;
+    opacity: 1;
   }
 
   .v2-product-shell .chat-message-row {
@@ -10205,12 +10181,13 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 /* Monolithic mobile command region ---------------------------------------
    The Figma shell has one outer bottom surface. The composer controls and
    navigation pills are internal controls, not separately owned footer bands. */
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .v2-product-shell .v2-mobile-command-region {
     position: relative;
     z-index: 26;
     display: grid;
     --v2-composer-control: 48px;
+    --v2-composer-plus-control: 44px;
     width: 100%;
     flex: 0 0 auto;
     grid-template-rows: auto var(--v2-mobile-dock-height);
@@ -10239,7 +10216,9 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     width: 100% !important;
     min-height: 48px;
     align-items: end;
-    grid-template-columns: 48px minmax(0, 1fr) 48px;
+    grid-template-columns: var(--v2-composer-plus-control) minmax(0, 1fr) var(
+        --v2-composer-control
+      );
     grid-template-rows: 0 auto;
     column-gap: 8px;
     row-gap: 0;
@@ -10259,6 +10238,19 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   .v2-product-shell .v2-mobile-command-region .composer-form-body::before {
     display: none;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-composer-plus-slot {
+    display: grid !important;
+    width: var(--v2-composer-plus-control);
+    height: var(--v2-composer-control);
+    place-items: center;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-composer-plus-slot button {
+    width: var(--v2-composer-plus-control) !important;
+    height: var(--v2-composer-plus-control) !important;
+    min-height: var(--v2-composer-plus-control) !important;
   }
 
   .v2-product-shell
@@ -10344,8 +10336,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     overflow: hidden;
     border: 0;
     border-radius: calc(var(--v2-composer-control) / 2);
-    background: var(--v2-kitchen-surface);
-    box-shadow: var(--v2-kitchen-shadow);
+    background: var(--v2-raised);
+    box-shadow: none;
   }
 
   .v2-product-shell
@@ -10389,7 +10381,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 }
 
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .v2-product-shell {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -10677,7 +10669,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   .v2-product-shell .composer-form-body,
   html:not(.dark) .v2-product-shell .composer-form-body {
     width: 100% !important;
-    grid-template-columns: var(--v2-composer-control) minmax(0, 1fr) var(
+    grid-template-columns: var(--v2-composer-plus-control) minmax(0, 1fr) var(
         --v2-composer-control
       );
     min-height: 44px;
@@ -10741,9 +10733,9 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-product-shell .v2-composer-send-slot[data-composer-mode="idle"] button {
-    background: var(--v2-ink) !important;
-    color: var(--v2-canvas) !important;
-    opacity: 0.58;
+    background: var(--v2-raised) !important;
+    color: var(--v2-muted) !important;
+    opacity: 1;
   }
 }
 
@@ -10834,7 +10826,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
 }
 
 /* One mobile dock contract for every V2 destination. */
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   html:not(.dark) .v2-product-shell .v2-tab-bar {
     width: 100%;
     margin: 0;
@@ -10852,9 +10844,9 @@ html:has(.v2-product-shell) .solid-grab-badge {
     :is(.v2-dock-cluster, .v2-tab-button.is-detached-search) {
     border: 0;
     border-radius: 999px;
-    background: var(--v2-kitchen-surface);
+    background: var(--v2-raised);
     color: var(--v2-ink);
-    box-shadow: var(--v2-kitchen-shadow);
+    box-shadow: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -10884,11 +10876,9 @@ html:has(.v2-product-shell) .solid-grab-badge {
     .v2-product-shell
     .v2-dock-cluster
     .v2-tab-button.is-selected {
-    background: linear-gradient(180deg, rgb(242 242 242), rgb(218 218 218));
+    background: var(--v2-raised);
     color: var(--v2-ink);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.86),
-      inset 0 -1px 0 rgb(26 26 26 / 0.08);
+    box-shadow: none;
   }
 
   html:not(.dark)
@@ -10953,7 +10943,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
   }
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   html:not(.dark) .v2-product-shell .v2-desktop-sidebar,
   html:not(.dark) .v2-product-shell .v2-shell-stage {
     box-shadow: 0 14px 36px oklch(18% 0.006 265 / 5%);
@@ -10969,7 +10959,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
    Files renderer retain their established behavior and artwork. */
 .v2-friends-header {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-columns: minmax(0, 1fr) 44px;
   gap: 8px;
 }
 
@@ -10977,7 +10967,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
   display: flex;
   min-width: 0;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 8px;
 }
 
@@ -11535,7 +11525,7 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   }
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-search-filters {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -11648,9 +11638,9 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-share-options > button
   ):is(.is-selected, .is-active, [aria-current="page"], [aria-pressed="true"]) {
   border-color: transparent;
-  background: var(--v2-kitchen-selected-surface) !important;
+  background: var(--v2-control-selected) !important;
   color: var(--v2-control-selected-ink) !important;
-  box-shadow: var(--v2-selected-shadow) !important;
+  box-shadow: none !important;
 }
 
 /* The same destination control is rendered in the mobile dock and the desktop
@@ -11661,19 +11651,19 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-dock-cluster .v2-tab-button.is-selected,
     .v2-tab-button.is-detached-search.is-selected
   ) {
-  background: var(--v2-kitchen-selected-surface) !important;
+  background: var(--v2-control-selected) !important;
   color: var(--v2-control-selected-ink) !important;
-  box-shadow: var(--v2-selected-shadow) !important;
+  box-shadow: none !important;
 }
 
 /* The selected folder label is a selector, not a primary action. */
 :is(.v2-product-shell, .v2-portal-scope)
   .v2-storage-folder.is-selected
   .v2-storage-folder-label {
-  border-color: var(--v2-kitchen-line);
-  background: var(--v2-kitchen-selected-surface) !important;
+  border-color: var(--v2-line);
+  background: var(--v2-control-selected) !important;
   color: var(--v2-control-selected-ink) !important;
-  box-shadow: var(--v2-selected-lift-shadow);
+  box-shadow: none;
 }
 
 /* Dark selection needs the ring on the portrait, not a light-ink bevel. */
@@ -11682,9 +11672,7 @@ html.dark
   .v2-storage-folder.is-selected
   .v2-storage-folder-portrait {
   border-color: color-mix(in srgb, var(--v2-ink) 24%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.06),
-    0 10px 30px rgb(0 0 0 / 0.12);
+  box-shadow: none;
 }
 
 /* Standalone pills use the same border, radius, typography, and flat material
@@ -11801,10 +11789,9 @@ html.dark
   background: var(--v2-control-selected) !important;
 }
 
-/* Shared liquid-glass control material ------------------------------------
-   Ditto-owned controls use a thin translucent surface, a bright optical edge,
-   and restrained tonal selection. Conversation cards and third-party artwork
-   remain deliberately outside this material system. */
+/* Shared quiet control material -------------------------------------------
+   Ordinary navigation and actions use solid theme surfaces with tonal state.
+   Conversation cards and third-party artwork remain outside this system. */
 :is(.v2-product-shell, .v2-portal-scope)
   :is(
     .v2-dock-cluster,
@@ -11826,11 +11813,9 @@ html.dark
     .v2-sidebar-empty-action,
     .v2-search-idle-scope
   ) {
-  border-color: var(--v2-kitchen-line);
-  background: var(--v2-kitchen-surface);
-  box-shadow: var(--v2-kitchen-shadow);
-  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
-  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+  border-color: var(--v2-control-border);
+  background: var(--v2-surface);
+  box-shadow: none;
   transition:
     background var(--v2-motion-fast) var(--v2-ease-out-quart),
     box-shadow var(--v2-motion-fast) var(--v2-ease-out-quart),
@@ -11852,9 +11837,9 @@ html.dark
     button[aria-pressed="true"],
     button.is-active
   ) {
-  background: var(--v2-kitchen-selected-surface);
+  background: var(--v2-control-selected);
   color: var(--v2-control-selected-ink);
-  box-shadow: var(--v2-selected-shadow);
+  box-shadow: none;
 }
 
 :is(.v2-product-shell, .v2-portal-scope)
@@ -11870,7 +11855,7 @@ html.dark
     .v2-sidebar-empty-action,
     .v2-search-idle-scope
   ):is(:hover, :focus-visible) {
-  background: var(--v2-kitchen-hover-surface);
+  background: var(--v2-control-hover);
 }
 
 :is(.v2-product-shell, .v2-portal-scope)
@@ -11886,7 +11871,7 @@ html.dark
     .v2-sidebar-empty-action,
     .v2-search-idle-scope
   ):active {
-  background: var(--v2-kitchen-pressed-surface);
+  background: var(--v2-raised);
   transform: scale(0.97);
 }
 
@@ -11904,7 +11889,7 @@ html.dark
     .v2-search-idle-scope
   ):focus-visible {
   outline: 0;
-  box-shadow: var(--v2-kitchen-shadow), var(--v2-focus-ring);
+  box-shadow: var(--v2-focus-ring);
 }
 
 :is(.v2-product-shell, .v2-portal-scope)
@@ -11948,19 +11933,17 @@ html.dark
   height: 21px;
 }
 
-/* Files content keeps its circular preview and list geometry, but the neutral
-   shells share the same thin glass depth instead of opaque gray plastic. */
+/* Files content keeps its circular preview and list geometry while neutral
+   shells use the same solid surface as the rest of the explorer. */
 :is(.v2-product-shell, .v2-portal-scope)
   :is(
     .v2-storage-folder-portrait,
     .v2-storage-folder-label,
     .v2-storage-overview-status
   ) {
-  border-color: var(--v2-glass-line);
-  background: var(--v2-glass-surface);
-  box-shadow: var(--v2-glass-highlight), var(--v2-glass-shadow);
-  -webkit-backdrop-filter: blur(18px) saturate(1.16);
-  backdrop-filter: blur(18px) saturate(1.16);
+  border-color: var(--v2-line);
+  background: var(--v2-surface);
+  box-shadow: none;
 }
 
 :is(.v2-product-shell, .v2-portal-scope) .v2-storage-folder-art {
@@ -11994,31 +11977,20 @@ html.dark
 }
 
 .v2-shell-header {
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--v2-surface) 86%, transparent),
-    color-mix(in srgb, var(--v2-surface) 58%, transparent)
-  );
-  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.18);
-  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.18);
+  background: var(--v2-surface);
 }
 
-.v2-header-back::before,
-.v2-live-header-action {
-  border: 1px solid var(--v2-kitchen-line);
-  background: var(--v2-kitchen-surface);
-  box-shadow: var(--v2-kitchen-shadow);
-  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
-  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+.v2-header-back::before {
+  border: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+  box-shadow: none;
 }
 
-.v2-header-back:is(:hover, :focus-visible)::before,
-.v2-live-header-action:is(:hover, :focus-visible) {
-  background: var(--v2-kitchen-hover-surface);
+.v2-header-back:is(:hover, :focus-visible)::before {
+  background: var(--v2-control-hover);
 }
 
-.v2-header-back:active,
-.v2-live-header-action:active {
+.v2-header-back:active {
   transform: scale(0.97);
 }
 
@@ -12027,14 +11999,12 @@ html.dark
 }
 
 .v2-product-shell .v2-composer-plus-slot button {
-  border-color: var(--v2-kitchen-line) !important;
-  background: var(--v2-kitchen-surface) !important;
-  box-shadow: var(--v2-kitchen-shadow) !important;
-  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
-  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+  border-color: var(--v2-line) !important;
+  background: var(--v2-surface) !important;
+  box-shadow: none !important;
 }
 
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .v2-product-shell .composer-form-body {
     border-color: transparent;
     background: transparent !important;
@@ -12051,30 +12021,30 @@ html.dark
   .v2-product-shell .v2-mobile-command-region .v2-tab-button.is-detached-search,
   .v2-product-shell .v2-mobile-command-region .v2-composer-plus-slot button {
     border: 0 !important;
-    background: var(--v2-kitchen-surface) !important;
-    box-shadow: var(--v2-kitchen-shadow) !important;
+    background: var(--v2-raised) !important;
+    box-shadow: none !important;
   }
 
   .v2-product-shell
     .v2-mobile-command-region
     .v2-composer-plus-slot
-    svg[data-v2-kitchen-icon="plus"],
+    svg[data-v2-icon="chat-plus"],
   .v2-product-shell
     .v2-mobile-command-region
     .v2-composer-send-slot
-    svg[data-v2-kitchen-icon="mic"] {
+    svg[data-v2-icon="mic"] {
     width: 24px !important;
     height: 24px !important;
   }
 
-  /* Was a hardcoded near-black pill with a light-mode bevel — invisible
-     against the dark canvas. Both halves are theme tokens now. */
+  /* Keep Send on the same tonal control family as the rest of the composer.
+     Its state is carried by the icon color, not a black fill. */
   .v2-product-shell .v2-mobile-command-region .v2-composer-send-slot button {
     border: 0 !important;
-    background: var(--v2-action) !important;
-    color: var(--v2-action-ink) !important;
+    background: var(--v2-raised) !important;
+    color: var(--v2-ink) !important;
     opacity: 1 !important;
-    box-shadow: var(--v2-action-shadow) !important;
+    box-shadow: none !important;
   }
 
   /* Dark mobile chrome gets one glass parent and flat tonal children. This
@@ -12149,9 +12119,8 @@ html.dark
   }
 }
 
-@media (min-width: 960px) {
-  /* The canvas wash was authored as light ink over the canvas, which flattened
-     to near-black in dark. --v2-ambient-canvas carries a per-theme version. */
+@media (min-width: 1024px) {
+  /* Desktop uses one quiet split-pane canvas. */
   .v2-product-shell {
     grid-template-columns: clamp(272px, 22vw, 296px) minmax(0, 1fr);
     gap: 8px;
@@ -12478,10 +12447,8 @@ html.dark
   color: var(--v2-ink);
 }
 
-/* Dark mode is a quieter tonal hierarchy, not a stack of illuminated glass
-   pills. Light mode keeps the approved dimensional material; dark mode uses
-   flat translucent steps so the content remains dominant. Keep these rules at
-   the end of the sheet so they win over the shared light-first material. */
+/* Dark mode follows the same quiet tonal hierarchy as the light themes. Keep
+   these rules at the end of the sheet so selected states remain shadow-free. */
 html.dark
   :is(.v2-product-shell, .v2-portal-scope)
   :is(
@@ -12512,7 +12479,7 @@ html.dark
 }
 
 html.dark .v2-shell-header {
-  background: color-mix(in srgb, var(--v2-surface) 92%, transparent);
+  background: var(--v2-surface);
 }
 
 .v2-product-shell .v2-profile-menu-trigger {
@@ -12522,11 +12489,11 @@ html.dark .v2-shell-header {
   min-width: var(--v2-target-min);
   min-height: var(--v2-target-min);
   place-items: center;
-  border: 1px solid var(--v2-kitchen-line);
+  border: 1px solid var(--v2-line);
   border-radius: 50%;
-  background: var(--v2-kitchen-surface);
+  background: var(--v2-surface);
   color: var(--v2-ink);
-  box-shadow: var(--v2-kitchen-shadow);
+  box-shadow: none;
 }
 
 .v2-product-shell .v2-profile-menu-trigger .v2-icon {
@@ -12555,13 +12522,13 @@ html.dark
   .v2-mobile-command-region
   .v2-composer-send-slot
   button {
-  border: 1px solid var(--v2-kitchen-line) !important;
-  background: var(--v2-island) !important;
-  color: var(--v2-island-ink) !important;
-  box-shadow: var(--v2-kitchen-shadow) !important;
+  border: 1px solid var(--v2-line) !important;
+  background: var(--v2-raised) !important;
+  color: var(--v2-ink) !important;
+  box-shadow: none !important;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   html.dark .v2-product-shell {
     background: var(--v2-canvas);
     background-image: none;
@@ -12577,8 +12544,421 @@ html.dark
   }
 
   html.dark .v2-product-shell .composer-message-box-row textarea {
-    border-color: var(--v2-kitchen-line) !important;
-    background: var(--v2-kitchen-surface) !important;
+    border-color: var(--v2-line) !important;
+    background: var(--v2-surface) !important;
     box-shadow: none !important;
   }
 }
+
+/* App-wide icon controls use the icon itself as the visual affordance. Keep
+   the 44px interaction target for touch and keyboard users, but remove the
+   small grey tile/circle that visually padded each glyph. This lives at the
+   end of the sheet so route, mobile, and dark-mode rules resolve to the same
+   contract. */
+:is(.v2-product-shell, .v2-portal-scope) {
+  --v2-icon-control-size: 24px;
+  --v2-icon-control-emphasis-size: 28px;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-profile-menu-trigger,
+    .v2-icon-action,
+    .v2-tab-button.is-detached-search,
+    .v2-sidebar-close,
+    .v2-sidebar-action,
+    .v2-create-control.is-compact,
+    .v2-sidebar-settings-toggle,
+    .v2-mobile-utility-back,
+    .v2-settings-trigger,
+    .v2-file-row-menu,
+    .v2-memory-file-share,
+    .v2-response-actions button,
+    .v2-create-sheet > header button,
+    .v2-agent-sheet > header button
+  ),
+.v2-product-shell .v2-composer-plus-slot button,
+.v2-product-shell .v2-composer-send-slot button {
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-profile-menu-trigger,
+    .v2-icon-action,
+    .v2-tab-button.is-detached-search,
+    .v2-sidebar-close,
+    .v2-sidebar-action,
+    .v2-create-control.is-compact,
+    .v2-sidebar-settings-toggle,
+    .v2-mobile-utility-back,
+    .v2-settings-trigger,
+    .v2-file-row-menu,
+    .v2-memory-file-share,
+    .v2-response-actions button,
+    .v2-create-sheet > header button,
+    .v2-agent-sheet > header button
+  ):is(:hover, :focus-visible, :active, [aria-pressed="true"]),
+.v2-product-shell
+  .v2-composer-plus-slot
+  button:is(:hover, :focus-visible, :active),
+.v2-product-shell
+  .v2-composer-send-slot
+  button:is(:hover, :focus-visible, :active) {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-profile-menu-trigger,
+    .v2-icon-action,
+    .v2-tab-button.is-detached-search,
+    .v2-sidebar-close,
+    .v2-sidebar-action,
+    .v2-create-control.is-compact,
+    .v2-sidebar-settings-toggle,
+    .v2-mobile-utility-back,
+    .v2-settings-trigger,
+    .v2-file-row-menu,
+    .v2-memory-file-share,
+    .v2-response-actions button,
+    .v2-create-sheet > header button,
+    .v2-agent-sheet > header button
+  ):focus-visible,
+.v2-product-shell .v2-composer-plus-slot button:focus-visible,
+.v2-product-shell .v2-composer-send-slot button:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring) !important;
+}
+
+.v2-header-back::before {
+  display: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-profile-menu-trigger,
+    .v2-icon-action,
+    .v2-sidebar-close,
+    .v2-sidebar-action,
+    .v2-create-control.is-compact,
+    .v2-sidebar-settings-toggle,
+    .v2-mobile-utility-back,
+    .v2-settings-trigger,
+    .v2-file-row-menu,
+    .v2-memory-file-share,
+    .v2-response-actions button
+  )
+  > :is(.v2-icon, svg),
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(.v2-create-sheet, .v2-agent-sheet)
+  > header
+  button
+  > :is(.v2-icon, svg) {
+  width: var(--v2-icon-control-size) !important;
+  height: var(--v2-icon-control-size) !important;
+}
+
+.v2-product-shell
+  :is(.v2-composer-plus-slot, .v2-composer-send-slot)
+  button
+  > :is(.v2-icon, svg) {
+  width: 30px !important;
+  height: 30px !important;
+}
+
+/* Stopping an active response is a destructive state, not neutral button
+   chrome, so it keeps its danger fill. */
+.v2-product-shell .v2-composer-send-slot[data-composer-mode="stop"] button {
+  background: var(--v2-danger) !important;
+  color: var(--v2-surface) !important;
+}
+
+/* The dock no longer draws a grey capsule around navigation. Selection stays
+   legible through ink weight and the existing indicator dot. */
+:is(.v2-product-shell, .v2-portal-scope) .v2-dock-cluster {
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(.v2-dock-cluster, .v2-sidebar-navigation)
+  .v2-tab-button:is(
+    :hover,
+    :focus-visible,
+    .is-selected,
+    [aria-current="page"]
+  ) {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-dock-cluster,
+    .v2-sidebar-navigation,
+    .v2-tab-button.is-detached-search
+  )
+  svg.v2-navigation-icon {
+  width: 26px !important;
+  height: 26px !important;
+}
+
+/* Full-width selectors remain full-width, but their leading icons are no
+   longer miniatures inside a second grey control. */
+:is(.v2-product-shell, .v2-portal-scope) .v2-workspace-trigger {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  .v2-workspace-trigger:is(:hover, :focus-visible) {
+  background: transparent !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-workspace-trigger-icon,
+    .v2-surface-landing-actions button > span:first-child,
+    .v2-result-icon,
+    .v2-memory-file-thumbnail,
+    .v2-file-actions > button > span:first-child,
+    .v2-create-actions > button > span:first-child,
+    .v2-thread-mark,
+    .v2-interface-setting-icon
+  ) {
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope) .v2-file-kind:not(.has-preview) {
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope) .v2-workspace-trigger-icon {
+  width: var(--v2-icon-control-emphasis-size);
+  height: var(--v2-icon-control-emphasis-size);
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-workspace-trigger-icon,
+    .v2-surface-landing-actions button > span:first-child,
+    .v2-result-icon,
+    .v2-file-kind:not(.has-preview),
+    .v2-file-actions > button > span:first-child,
+    .v2-create-actions > button > span:first-child,
+    .v2-thread-mark,
+    .v2-interface-setting-icon
+  )
+  :is(.v2-icon, svg) {
+  width: var(--v2-icon-control-emphasis-size) !important;
+  height: var(--v2-icon-control-emphasis-size) !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  .v2-memory-file-thumbnail
+  > .v2-knowledge-graph-icon {
+  width: 48px !important;
+  height: 48px !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(.v2-sidebar-status-row > svg, .v2-sidebar-empty-action > svg) {
+  width: var(--v2-icon-control-emphasis-size) !important;
+  height: var(--v2-icon-control-emphasis-size) !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-sidebar-settings-link,
+    .v2-sidebar-nav-button,
+    .v2-files-sidebar-folder,
+    .v2-sidebar-settings-group-trigger
+  )
+  > .v2-icon:first-child {
+  width: var(--v2-icon-control-size) !important;
+  height: var(--v2-icon-control-size) !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope) .v2-search-idle-intro > .v2-icon {
+  width: 36px !important;
+  height: 36px !important;
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Theme and mobile rules carry additional selector weight. Repeat the flat
+   contract on their exact ownership path so they cannot reintroduce tonal
+   chrome after a route or theme change. */
+html:is(.dark, :not(.dark))
+  .v2-product-shell
+  .v2-mobile-command-region
+  :is(
+    .v2-dock-cluster,
+    .v2-tab-button.is-detached-search,
+    .v2-composer-plus-slot button
+  ) {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Shared primitives still produce icon-only buttons in Settings and a few
+   secondary surfaces without a V2-specific class. Match the semantic shape so
+   new icon controls inherit the same app-wide treatment automatically. */
+:is(.v2-product-shell, .v2-portal-scope)
+  button:has(> :is(.v2-icon, svg):only-child) {
+  min-width: var(--v2-target-min);
+  min-height: var(--v2-target-min);
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  button:has(> :is(.v2-icon, svg):only-child)
+  > :is(.v2-icon, svg) {
+  width: var(--v2-icon-control-size) !important;
+  height: var(--v2-icon-control-size) !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  button:has(> :is(.v2-icon, svg):only-child):focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring) !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope) .v2-sidebar-settings-link {
+  grid-template-columns: var(--v2-icon-control-emphasis-size) minmax(0, 1fr);
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  .v2-sidebar-settings-link
+  > span:first-child {
+  display: grid;
+  width: var(--v2-icon-control-emphasis-size);
+  height: var(--v2-icon-control-emphasis-size);
+  place-items: center;
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  .v2-sidebar-settings-link
+  > span:first-child
+  > :is(.v2-icon, svg) {
+  width: var(--v2-icon-control-size) !important;
+  height: var(--v2-icon-control-size) !important;
+}
+
+.v2-product-shell
+  :is(.v2-composer-plus-slot, .v2-composer-send-slot)
+  button
+  > :is(.v2-icon, svg) {
+  width: 30px !important;
+  height: 30px !important;
+}
+
+.v2-product-shell .v2-composer-send-slot[data-composer-mode="stop"] button {
+  background: var(--v2-danger) !important;
+  color: var(--v2-surface) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .v2-product-shell
+  .v2-mobile-command-region
+  .v2-composer-send-slot:is(
+    [data-composer-mode="idle"],
+    [data-composer-mode="ready"],
+    [data-composer-mode="queue"]
+  )
+  button {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Mobile navigation material exception. */
+@media (max-width: 1023px) {
+  /* Mobile primary navigation is the deliberate exception to flat icon chrome.
+     Its shared tonal bar keeps the destinations grouped, while desktop sidebar
+     navigation stays flat. */
+  html:is(.dark, :not(.dark))
+    .v2-product-shell.v2-product-shell
+    .v2-mobile-command-region
+    .v2-dock-cluster {
+    border: 1px solid var(--v2-line) !important;
+    padding: 2px 4px !important;
+    background: var(--v2-raised) !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .v2-product-shell.v2-product-shell
+    .v2-mobile-command-region
+    .v2-dock-cluster
+    .v2-tab-button:is(:hover, :focus-visible, .is-selected) {
+    background: var(--v2-control-selected) !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .v2-product-shell.v2-product-shell
+    .v2-mobile-command-region
+    .v2-tab-button.is-detached-search {
+    border: 1px solid var(--v2-line) !important;
+    background: var(--v2-raised) !important;
+    box-shadow: none !important;
+  }
+}
+/* End mobile navigation material exception. */
+
+/* Mobile composer material exception. */
+@media (max-width: 1023px) {
+  /* Add and Send flank the message field as one control family. Restore their
+     tonal circles on mobile while keeping the rest of the app's icon chrome
+     flat. The stop state retains its destructive fill. */
+  html:is(.dark, :not(.dark))
+    .v2-product-shell.v2-product-shell
+    .v2-mobile-command-region
+    :is(
+      .v2-composer-plus-slot button,
+      .v2-composer-send-slot:not([data-composer-mode="stop"]) button
+    ) {
+    border: 1px solid var(--v2-line) !important;
+    background: var(--v2-raised) !important;
+    background-image: none !important;
+  }
+
+  .v2-product-shell.v2-product-shell
+    .v2-mobile-command-region
+    :is(.v2-composer-plus-slot, .v2-composer-send-slot)
+    button
+    > svg {
+    width: 28px !important;
+    height: 28px !important;
+  }
+}
+/* End mobile composer material exception. */

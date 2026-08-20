@@ -695,10 +695,11 @@ async function main() {
             "command row width"
           )
 
-          // 48px controls clear the 44px touch-target minimum.
+          // Add uses the 44px touch minimum to preserve message-field width;
+          // the text and Send controls retain their 48px resting geometry.
           assertNear(metrics.form.height, 48, "composer height")
           assertNear(metrics.message.height, 48, "message field height")
-          assertNear(metrics.add.height, 48, "Add height")
+          assertNear(metrics.add.height, 44, "Add height")
           assertNear(metrics.send.height, 48, "Send height")
           assertNear(metrics.dock.height, 52, "dock height")
           if (metrics.search.width < 48 || metrics.search.width > 54) {
@@ -777,7 +778,13 @@ async function main() {
               `composer stayed ${grown.messageHeight.toFixed(1)}px tall across four lines instead of growing`
             )
           }
-          assertNear(grown.addBottom, grown.messageBottom, "grown Add bottom")
+          // Add remains centered in a 48px alignment slot, leaving its compact
+          // 44px circle inset by 2px while the grown field stays bottom-pinned.
+          assertNear(
+            grown.addBottom,
+            grown.messageBottom - 2,
+            "grown Add bottom"
+          )
           assertNear(grown.sendBottom, grown.messageBottom, "grown Send bottom")
           if (grown.dockTop < grown.messageBottom - 1) {
             throw new Error(
@@ -827,8 +834,8 @@ async function main() {
           }
 
           const destinations = [
-            { label: "Files", expectsComposer: false },
-            { label: "Friends", expectsComposer: false },
+            { label: "Folders", expectsComposer: false },
+            { label: "Social", expectsComposer: false },
             { label: "Search", expectsComposer: false },
             { label: "Chats", expectsComposer: true },
           ]
@@ -912,6 +919,123 @@ async function main() {
           }
 
           return surfaceMetrics
+        },
+      },
+      {
+        id: "v2-desktop-breakpoint-contract",
+        run: async () => {
+          if (viewport.id !== "tablet") {
+            return { skipped: "tablet-only responsive shell boundary" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only responsive shell boundary" }
+          }
+
+          const readShellMode = async () =>
+            page.evaluate(() => {
+              const desktopSidebar = document.querySelector(
+                ".v2-desktop-sidebar"
+              )
+              const mobileDock = document.querySelector(".v2-tab-bar")
+              return {
+                width: window.innerWidth,
+                desktopSidebarVisible:
+                  desktopSidebar !== null &&
+                  getComputedStyle(desktopSidebar).display !== "none",
+                mobileDockVisible:
+                  mobileDock !== null &&
+                  getComputedStyle(mobileDock).display !== "none",
+              }
+            })
+
+          await page.setViewportSize({ width: 1023, height: 900 })
+          await page.waitForTimeout(250)
+          const tablet = await readShellMode()
+          if (tablet.desktopSidebarVisible || !tablet.mobileDockVisible) {
+            throw new Error(
+              `1023px should keep the mobile shell: ${JSON.stringify(tablet)}`
+            )
+          }
+
+          await page.setViewportSize({ width: 1024, height: 900 })
+          await page
+            .locator(".v2-desktop-sidebar")
+            .waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(250)
+          const desktop = await readShellMode()
+          if (!desktop.desktopSidebarVisible || desktop.mobileDockVisible) {
+            throw new Error(
+              `1024px should enter the desktop shell: ${JSON.stringify(desktop)}`
+            )
+          }
+
+          return { tablet, desktop }
+        },
+      },
+      {
+        id: "v2-files-knowledge-graph-fills-tray",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only Files graph geometry" }
+          }
+
+          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          await page
+            .getByRole("button", { name: "Open Memories folder" })
+            .click()
+          await page.getByRole("button", { name: "Open Your Graph" }).click()
+          await page
+            .getByRole("application", {
+              name: /Interactive memory graph grouped into topic regions/,
+            })
+            .waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(250)
+
+          const geometry = await page.evaluate(() => {
+            const graph = document.querySelector<HTMLElement>(
+              ".v2-memory-files-graph"
+            )
+            const stage = document.querySelector<HTMLElement>(
+              ".v2-memory-canvas-stage"
+            )
+            const heading = document.querySelector<HTMLElement>(
+              ".v2-storage-file-heading"
+            )
+            if (!graph || !stage || !heading) {
+              throw new Error("Files knowledge graph layout is incomplete")
+            }
+            const graphRect = graph.getBoundingClientRect()
+            const stageRect = stage.getBoundingClientRect()
+            const headingRect = heading.getBoundingClientRect()
+            return {
+              graphTop: graphRect.top,
+              graphBottom: graphRect.bottom,
+              graphHeight: graphRect.height,
+              stageTop: stageRect.top,
+              stageBottom: stageRect.bottom,
+              stageHeight: stageRect.height,
+              headingBottom: headingRect.bottom,
+            }
+          })
+
+          if (geometry.stageHeight < 320) {
+            throw new Error(
+              `knowledge graph stage collapsed to ${geometry.stageHeight.toFixed(1)}px`
+            )
+          }
+          if (geometry.graphTop < geometry.headingBottom - 1) {
+            throw new Error("knowledge graph renders above its Files heading")
+          }
+          if (
+            geometry.stageTop < geometry.graphTop - 1 ||
+            geometry.stageBottom > geometry.graphBottom + 1
+          ) {
+            throw new Error(
+              `knowledge graph stage escaped its tray: ${JSON.stringify(geometry)}`
+            )
+          }
+
+          return geometry
         },
       },
       {

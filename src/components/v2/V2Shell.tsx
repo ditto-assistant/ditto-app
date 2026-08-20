@@ -25,7 +25,6 @@ import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationConte
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useLiveMode } from "@/contexts/LiveModeContext"
 import { mainSurface, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -35,7 +34,7 @@ import { track } from "@/lib/analytics"
 import { useThreads } from "@/hooks/useThreads"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
-import { V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
+import { V2_DESKTOP_MEDIA_QUERY, V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
 import "./v2.css"
 
 const V2MobileSettingsSurface = lazy(async () => {
@@ -48,7 +47,7 @@ interface V2ShellProps {
 }
 
 export default function V2Shell(props: V2ShellProps) {
-  const isDesktop = useMediaQuery("(min-width: 960px)")
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()
@@ -132,23 +131,7 @@ export default function V2Shell(props: V2ShellProps) {
               <V2ActivityIslandBoundary />
             </div>
           </Show>
-          <Show
-            when={
-              !isDesktop() &&
-              mainSurface() !== "new-chat" &&
-              mainSurface() !== "chat"
-            }
-          >
-            <div class="v2-persistent-island">
-              <V2ActivityIslandBoundary />
-            </div>
-          </Show>
-          <Show
-            when={
-              !isDesktop() &&
-              (mainSurface() === "new-chat" || mainSurface() === "chat")
-            }
-          >
+          <Show when={!isDesktop()}>
             <V2ShellHeader showSidebarTrigger={!isDesktop()} />
           </Show>
           <main id="main-content" class="v2-main-content">
@@ -168,8 +151,8 @@ function V2ActivityIslandBoundary() {
   return (
     <Suspense
       fallback={
-        <div class="v2-island-anchor" aria-hidden="true">
-          <div class="v2-island-toggle" />
+        <div class="v2-card-indicator-anchor" aria-hidden="true">
+          <div class="v2-card-indicator-toggle" />
         </div>
       }
     >
@@ -178,11 +161,33 @@ function V2ActivityIslandBoundary() {
   )
 }
 
+function V2HeaderWorkspaceBoundary() {
+  return (
+    <Suspense
+      fallback={<div class="v2-header-workspace-skeleton" aria-hidden="true" />}
+    >
+      <V2WorkspaceStrip compact />
+    </Suspense>
+  )
+}
+
 function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
   const { activeThreadId, sessions } = useThreads()
-  const liveMode = useLiveMode()
   const surfaces = useSurfaceCoordinator()
-  const threadTitle = createMemo(() => {
+  const headerTitle = createMemo(() => {
+    const surface = mainSurface()
+    if (surface !== "chat") {
+      return {
+        "agent-tasks": "Tasks",
+        files: "Folders",
+        friends: "Social",
+        memories: "Memories",
+        "new-chat": "Chats",
+        search: "Search",
+        settings: "Settings",
+      }[surface]
+    }
+
     const id = activeThreadId()
     if (!id) return "Chats"
     return sessions().find((session) => session.id === id)?.title || "Chat"
@@ -191,14 +196,6 @@ function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
 
   const backToChats = (): void => {
     surfaces.openNewChat()
-  }
-
-  const toggleLiveMode = (): void => {
-    if (liveMode.isActive()) {
-      liveMode.stopLiveMode()
-      return
-    }
-    void liveMode.startLiveMode()
   }
 
   return (
@@ -222,18 +219,9 @@ function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
         </button>
       </Show>
 
+      <V2HeaderWorkspaceBoundary />
+      <h1 class="v2-header-title">{headerTitle()}</h1>
       <V2ActivityIslandBoundary />
-      <h1 class="v2-header-title">{threadTitle()}</h1>
-      <button
-        type="button"
-        class="v2-live-header-action"
-        classList={{ "is-active": liveMode.isActive() }}
-        aria-label={liveMode.isActive() ? "End live mode" : "Start live mode"}
-        aria-pressed={liveMode.isActive()}
-        onClick={toggleLiveMode}
-      >
-        <V2Icon name="video" />
-      </button>
     </header>
   )
 }
@@ -343,7 +331,7 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
   // V2SidebarContext resolves that (chats -> thread list, friends -> directory,
   // settings surface -> settings nav). The inline settings directory stays
   // narrow-only, where the drawer is the sole route into settings.
-  const isDesktop = useMediaQuery("(min-width: 960px)")
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const [section, setSection] = createSignal<V2MobileUtilitySection>("menu")
   const [selectedSettingsTab, setSelectedSettingsTab] =
     createSignal<SettingsSurfaceTab>("general")
@@ -439,14 +427,18 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
               <V2SidebarContext desktop onNavigate={props.onClose} />
             </Show>
           </div>
-          <V2UnifiedSidebarNavigation onNavigate={props.onClose} />
+          <Show when={!props.onClose}>
+            <V2UnifiedSidebarNavigation />
+          </Show>
         </Match>
 
         <Match when={section() === "settings-directory"}>
           <div class="v2-mobile-utility-directory is-sidebar-settings">
             <V2SettingsSidebarContext showActiveState={false} />
           </div>
-          <V2UnifiedSidebarNavigation onNavigate={props.onClose} />
+          <Show when={!props.onClose}>
+            <V2UnifiedSidebarNavigation />
+          </Show>
         </Match>
 
         <Match when={section() === "settings"}>
@@ -521,7 +513,9 @@ function V2MobileSettingsDirectory(props: { onClose?: () => void }) {
           <V2SidebarContext onNavigate={props.onClose} />
         </Suspense>
       </div>
-      <V2UnifiedSidebarNavigation onNavigate={props.onClose} />
+      <Show when={!props.onClose}>
+        <V2UnifiedSidebarNavigation />
+      </Show>
     </div>
   )
 }

@@ -30,6 +30,15 @@ function workspaceDetail(graph: AccessibleKnowledgeGraph): string {
   return graph.alias.startsWith("@") ? graph.alias : ""
 }
 
+function workspaceIcon(
+  graph: AccessibleKnowledgeGraph | undefined
+): "memory-dropdown" | "memory-dropdown-graph" | "memory-dropdown-nested" {
+  if (!graph || graph.isMain) return "memory-dropdown"
+  return companyGraphParentPath(graph)
+    ? "memory-dropdown-nested"
+    : "memory-dropdown-graph"
+}
+
 /**
  * The sidebar's graph selector. Same model and same switching path as the prod
  * GraphSwitcher (it writes ?graph= through the shared active-graph param), but
@@ -93,7 +102,9 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
               class="v2-workspace-trigger-icon"
               data-readonly={activeIsReadOnly()}
             >
-              <V2Icon name={activeIsReadOnly() ? "eye" : "graph"} />
+              <Show keyed when={workspaceIcon(directory.activeWorkspace())}>
+                {(icon) => <V2Icon name={icon} />}
+              </Show>
             </span>
             <span class="v2-workspace-trigger-label">{activeLabel()}</span>
             <V2Icon name="down" class="v2-workspace-trigger-caret" />
@@ -120,11 +131,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
                         }}
                         onSelect={() => choose(graph)}
                       >
-                        <V2Icon
-                          name={
-                            !graph.isMain && !graph.canWrite ? "eye" : "graph"
-                          }
-                        />
+                        <V2Icon name={workspaceIcon(graph)} />
                         <span class="v2-workspace-menu-text">
                           <span class="v2-workspace-menu-name">
                             {workspaceLabel(graph)}

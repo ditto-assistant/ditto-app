@@ -15,6 +15,7 @@ import {
   type V2FileSort,
 } from "@/components/v2/v2FilesState"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 export type {
   V2FileCategory,
@@ -64,12 +65,9 @@ export function formatV2FileSize(sizeBytes: number): string {
   return `${value >= 10 || unitIndex === 0 ? Math.round(value) : value.toFixed(1)} ${units[unitIndex]}`
 }
 
-export function V2FileFilterMenu(props: {
-  class?: string
-  showLabel?: boolean
-}) {
+export function V2FileFilterMenu(props: { class?: string }) {
   const directory = useV2FilesDirectory()
-  const isDesktop = useMediaQuery("(min-width: 960px)")
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const sourceLabel = () =>
     V2_FILE_SOURCE_FILTERS.find(
       (source) => source.id === directory.sourceFilter()
@@ -91,18 +89,13 @@ export function V2FileFilterMenu(props: {
   return (
     <Popover gutter={8} placement={isDesktop() ? "right-start" : "bottom-end"}>
       <PopoverTrigger
-        class={`v2-file-filter-trigger ${props.showLabel ? "is-labelled" : ""} ${props.class ?? ""}`}
+        class={`v2-file-filter-trigger ${props.class ?? ""}`}
         aria-label={`Filter and sort files. Source: ${sourceLabel()}. Sort: ${sortLabel()}`}
         aria-pressed={
           directory.sourceFilter() !== "all" || directory.sort() !== "date"
         }
       >
-        <Show when={props.showLabel}>
-          <span>
-            {sourceLabel()} · {sortLabel()}
-          </span>
-        </Show>
-        <V2Icon name="sliders" />
+        <V2Icon name="file-filter" />
       </PopoverTrigger>
       <PopoverPortal>
         <PopoverContent class="v2-file-filter-popover v2-floating-menu v2-portal-scope">
@@ -188,6 +181,10 @@ export function V2FileDirectoryRow(props: {
   /** Indent depth for rows nested under a folder. */
   depth?: number
 }) {
+  const hasTypeIcon = () =>
+    props.icon === "file-doc" ||
+    props.icon === "file-html" ||
+    props.icon === "file-md"
   const row = (
     <button
       type="button"
@@ -202,7 +199,10 @@ export function V2FileDirectoryRow(props: {
     >
       <span
         class="v2-file-kind"
-        classList={{ "has-preview": Boolean(props.previewURL) }}
+        classList={{
+          "has-preview": Boolean(props.previewURL),
+          "has-type-icon": hasTypeIcon(),
+        }}
         aria-hidden="true"
       >
         <Show
@@ -210,7 +210,9 @@ export function V2FileDirectoryRow(props: {
           fallback={
             <>
               <V2Icon name={props.icon ?? "doc"} />
-              <small>{props.kind}</small>
+              <Show when={!hasTypeIcon()}>
+                <small>{props.kind}</small>
+              </Show>
             </>
           }
         >

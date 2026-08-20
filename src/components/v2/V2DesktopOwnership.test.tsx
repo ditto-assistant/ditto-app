@@ -62,6 +62,7 @@ vi.mock("@/hooks/useUser", () => ({
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
+    activeThreadId: () => null,
     sessions: () => [],
     setActiveThreadId: mocks.setActiveThreadId,
   }),
@@ -379,15 +380,33 @@ describe("V2 desktop content ownership", () => {
     expect(
       sidebarQueries.getByRole("button", { name: "Open Recents folder" })
     ).toBeInTheDocument()
+    const memoriesFolder = sidebarQueries.getByRole("button", {
+      name: "Open Memories folder",
+    })
+    expect(memoriesFolder).toBeInTheDocument()
     expect(
-      sidebarQueries.getByRole("button", { name: "Open Memories folder" })
+      memoriesFolder.querySelector(
+        '[data-v2-icon="memory-folder"][data-v2-provided-icon="memory-folder-brain"]'
+      )
     ).toBeInTheDocument()
+    const docsFolder = sidebarQueries.getByRole("button", {
+      name: "Open Docs folder",
+    })
+    expect(docsFolder).toHaveAttribute("aria-pressed", "true")
+    expect(docsFolder).toHaveAttribute("aria-current", "page")
     expect(
-      sidebarQueries.getByRole("button", { name: "Open Docs folder" })
-    ).toHaveAttribute("aria-pressed", "true")
+      docsFolder.querySelector(
+        '[data-v2-icon="docs-folder"][data-v2-provided-icon="docs-folder-documents"]'
+      )
+    ).toBeInTheDocument()
+    const projectsFolder = sidebarQueries.getByRole("button", {
+      name: "Open Projects folder",
+    })
     expect(
-      sidebarQueries.getByRole("button", { name: "Open Docs folder" })
-    ).toHaveAttribute("aria-current", "page")
+      projectsFolder.querySelector(
+        '[data-v2-icon="projects-folder"][data-v2-provided-icon="projects-folder-briefcase"]'
+      )
+    ).toBeInTheDocument()
     expect(
       sidebarQueries.getByRole("button", { name: "Open Memories folder" })
     ).not.toHaveAttribute("aria-current")
@@ -405,6 +424,11 @@ describe("V2 desktop content ownership", () => {
       name: "Open Project brief",
     })
     expect(fileButton).toBeInTheDocument()
+    expect(
+      fileButton.querySelector(
+        '[data-v2-icon="file-md"][data-v2-provided-icon="file-type-md"]'
+      )
+    ).toBeInTheDocument()
     await fireEvent.click(fileButton)
     expect(mocks.openFileArtifact).toHaveBeenCalledWith(
       expect.objectContaining({ id: "artifact-1" })
@@ -489,6 +513,13 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.getByRole("button", { name: "Open Your Graph" })
     ).toBeInTheDocument()
+    expect(
+      screen
+        .getByRole("button", { name: "Open Your Graph" })
+        .querySelector(
+          '[data-v2-icon="knowledge-graph"][data-v2-provided-icon="knowledge-graph-brain-network"]'
+        )
+    ).toHaveClass("v2-knowledge-graph-icon")
     expect(screen.getByLabelText("Subjects")).toHaveTextContent(
       "Launch planning"
     )
@@ -573,9 +604,20 @@ describe("V2 desktop content ownership", () => {
     expect(filesHeading.parentElement?.querySelector("small")).toBeNull()
     expect(screen.queryByText("All files")).not.toBeInTheDocument()
     expect(
-      filterButton.querySelector('[data-v2-icon="sliders"]')
+      filterButton.querySelector('[data-v2-icon="file-filter"]')
     ).toBeInTheDocument()
-    expect(filterButton).toHaveTextContent("All files · Date")
+    expect(filterButton.querySelector("span")).toBeNull()
+    await fireEvent.click(filterButton)
+    const sourceFilter = screen.getByRole("region", { name: "Source" })
+    expect(within(sourceFilter).getByText("All files")).toBeInTheDocument()
+    expect(
+      within(sourceFilter).getByRole("button", { name: "All files" })
+    ).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("radio", { name: "Date" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    await fireEvent.click(filterButton)
 
     const profileTrigger = screen.getByRole("button", {
       name: "Open profile menu",
@@ -842,5 +884,14 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.queryByText("Start with the work, not setup")
     ).not.toBeInTheDocument()
+  })
+
+  it("lets the mobile shell own the workspace selector above Chats", () => {
+    mocks.isDesktop.mockReturnValue(false)
+
+    render(() => <V2HomeSurface />)
+
+    expect(screen.queryByText("Workspace switcher")).not.toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Chats" })).toBeInTheDocument()
   })
 })

@@ -16,7 +16,6 @@ import {
   type SendFriendRequestInput,
 } from "@/api/friends"
 import { V2Icon } from "@/components/v2/V2Brand"
-import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
 import {
   useAcceptFriendRequest,
   useFriendRequests,
@@ -29,6 +28,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
 import { v2DisplayName, v2Initials } from "@/components/v2/v2DisplayIdentity"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { toast } from "sonner-solid"
 
 type SortDirection = "ascending" | "descending"
@@ -55,7 +55,7 @@ function compareFriendships(
 }
 
 export default function V2FriendsSurface() {
-  const isDesktop = useMediaQuery("(min-width: 960px)")
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const friendsQuery = useFriends()
   const surfaces = useSurfaceCoordinator()
   const selectedFriendship = createMemo(() => {
@@ -186,7 +186,6 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
       </Show>
       <Show when={!props.sidebar}>
         <header class="v2-depth-header v2-friends-header">
-          <V2ProfileMenu />
           <div class="v2-friends-header-title">
             <V2Icon name="people" />
             <h1>Friends</h1>

@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js"
-import { V2KitchenNavigationIcon } from "@/components/v2/V2KitchenIcons"
+import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
@@ -64,8 +64,8 @@ export function V2DestinationButton(props: {
       title={props.compact ? definition().label : undefined}
       onClick={navigate}
     >
-      <V2KitchenNavigationIcon
-        name={props.destination}
+      <V2Icon
+        name={destinationIcon(props.destination)}
         class="v2-navigation-icon"
         data-v2-navigation-icon={props.destination}
         aria-hidden="true"
@@ -78,6 +78,19 @@ export function V2DestinationButton(props: {
       </span>
     </button>
   )
+}
+
+function destinationIcon(destination: V2PrimaryDestination): V2IconName {
+  switch (destination) {
+    case "chats":
+      return "chats"
+    case "files":
+      return "doc"
+    case "friends":
+      return "people"
+    case "search":
+      return "search"
+  }
 }
 
 function destinationDescription(destination: V2PrimaryDestination): string {

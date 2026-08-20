@@ -24,6 +24,7 @@ import {
   Theme,
 } from "@/lib/appearance"
 import { cn } from "@/lib/utils"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 interface Choice<T extends string> {
   value: T
@@ -385,7 +386,7 @@ const PreferencesTabContent: Component = () => {
   const t = useT()
   const appearance = useAppearance()
   const enterKey = useEnterKeyBehavior()
-  const isDesktop = useMediaQuery("(min-width: 960px)")
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const current = () => appearance.appearance()
 
   return (

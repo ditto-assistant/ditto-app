@@ -8,37 +8,11 @@ import {
 } from "./v2CardSurfaceState"
 
 const mocks = vi.hoisted(() => ({
-  count: vi.fn(() => 0),
   genUIEnabled: vi.fn(() => true),
-  requestAgentTasks: vi.fn(),
-}))
-
-vi.mock("@/hooks/useAgentJobs", () => ({
-  useRunningJobCount: () => ({ count: mocks.count }),
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => mocks.genUIEnabled,
-}))
-
-vi.mock("@/hooks/useHomeScreen", () => ({
-  mainSurface: () => "new-chat",
-}))
-
-vi.mock("@/hooks/useSurfaceCoordinator", () => ({
-  useSurfaceCoordinator: () => ({
-    openAgentTasks: mocks.requestAgentTasks,
-    openMainAgent: vi.fn(),
-  }),
-}))
-
-vi.mock("@/lib/activityIslandDevice", () => ({
-  getActivityIslandDeviceContext: () => ({
-    runtime: "web",
-    isNative: false,
-    safeAreaAware: false,
-    hardwareReplica: false,
-  }),
 }))
 
 afterEach(() => {
@@ -48,57 +22,48 @@ afterEach(() => {
 })
 
 describe("V2ActivityIsland", () => {
-  it("renders a software activity pill without camera or sensor hardware", () => {
+  it("renders the checked card stack as a quiet icon when no cards exist", () => {
     const { container } = render(() => <V2ActivityIsland />)
 
-    const anchor = container.querySelector(".v2-island-anchor")
-    expect(anchor).toHaveAttribute("data-device-context", "web")
-    expect(anchor).toHaveAttribute("data-hardware-replica", "false")
-    expect(container.querySelector(".v2-island-camera")).toBeNull()
-    expect(container.querySelector(".v2-island-sensor")).toBeNull()
-    expect(screen.getByText("@ditto")).toBeInTheDocument()
-  })
-
-  it("opens real activity content without invoking camera behavior", async () => {
-    render(() => <V2ActivityIsland />)
-
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Open Ditto activity" })
-    )
-
-    expect(screen.getByText("Chats is up to date")).toBeInTheDocument()
+    const toggle = screen.getByRole("button", { name: "No cards available" })
+    expect(toggle).toBeDisabled()
+    expect(toggle).not.toHaveClass("has-count")
     expect(
-      screen.getByRole("button", { name: "Message Ditto" })
-    ).toBeInTheDocument()
-    expect(mocks.requestAgentTasks).not.toHaveBeenCalled()
+      container.querySelector('[data-v2-icon="card-stack-check"]')
+    ).toHaveAttribute("data-v2-provided-icon", "cards-folder-stack-check")
+    expect(screen.queryByText("@ditto")).not.toBeInTheDocument()
+    expect(container.querySelector(".v2-island-toggle")).toBeNull()
+    expect(container.querySelector(".v2-island-panel")).toBeNull()
   })
 
-  it("uses @ditto to toggle the card queue without replacing the shell", async () => {
+  it("grows into a count pill and toggles the real card surface", async () => {
     setV2CardAttentionCount(3)
     render(() => <V2ActivityIsland />)
 
     const toggle = screen.getByRole("button", {
-      name: "Show 3 cards needing attention",
+      name: "Show 3 cards available",
     })
+    expect(toggle).toHaveClass("has-count")
     expect(screen.getByText("3")).toBeInTheDocument()
 
     await fireEvent.click(toggle)
     expect(v2CardSurfaceView()).toBe("cards")
     expect(toggle).toHaveAccessibleName("Show chat")
+    expect(toggle).toHaveClass("is-active")
 
     await fireEvent.click(toggle)
     expect(v2CardSurfaceView()).toBe("chat")
   })
 
-  it("ignores card attention state when the Gen UI flag is off", () => {
+  it("stays in the icon-only state when Gen UI is disabled", () => {
     mocks.genUIEnabled.mockReturnValue(false)
     setV2CardAttentionCount(3)
 
     render(() => <V2ActivityIsland />)
 
     expect(
-      screen.getByRole("button", { name: "Open Ditto activity" })
-    ).toBeInTheDocument()
+      screen.getByRole("button", { name: "No cards available" })
+    ).toBeDisabled()
     expect(screen.queryByText("3")).not.toBeInTheDocument()
   })
 })

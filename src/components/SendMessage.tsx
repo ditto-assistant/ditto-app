@@ -71,7 +71,6 @@ import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialo
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
 import { V2Icon } from "@/components/v2/V2Brand"
-import { V2KitchenPlusIcon } from "@/components/v2/V2KitchenIcons"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -5517,7 +5516,7 @@ export default function SendMessage(props: SendMessageProps) {
                             class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                             onPointerDown={vibrateLight}
                           >
-                            <V2KitchenPlusIcon class="v2-icon" />
+                            <V2Icon name="chat-plus" />
                             <span class="v2-composer-plus-label">Add</span>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent

@@ -49,14 +49,6 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
-vi.mock("@/components/v2/V2ProfileMenu", () => ({
-  default: (props: { label?: string }) => (
-    <button type="button" aria-label={props.label ?? "Open sidebar"}>
-      Sidebar
-    </button>
-  ),
-}))
-
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     friendsView: () => mocks.friendsView,
@@ -214,9 +206,7 @@ describe("V2FriendsSurface", () => {
     const { container } = render(() => <V2FriendsSurface />)
 
     expect(screen.getByRole("heading", { name: "Friends" })).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Open sidebar" })
-    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Open sidebar" })).toBeNull()
     expect(screen.getAllByRole("button", { name: "Add friend" })).toHaveLength(
       1
     )
