@@ -5,6 +5,7 @@ import { type Challenge, connectProvider } from "@/api/connectors"
 import { Button } from "@/components/ui/button"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { takePendingConnectorOAuth } from "@/lib/connectorOAuth"
+import { nextConnectorChallengeSelection } from "@/lib/connectorChallengeSelection"
 import { track } from "@/lib/analytics"
 
 type Phase = "working" | "choose" | "done" | "error"
@@ -62,15 +63,13 @@ export default function ConnectorOAuthCallback() {
   }
 
   const togglePick = (id: string) => {
-    setPicked((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) {
-        next.delete(id)
-      } else {
-        next.add(id)
-      }
-      return next
-    })
+    setPicked((prev) =>
+      nextConnectorChallengeSelection(
+        prev,
+        id,
+        selectChallenge()?.multiSelect !== false
+      )
+    )
   }
 
   // Submits the "select" challenge answer (e.g. chosen Discord servers) as the
@@ -168,7 +167,16 @@ export default function ConnectorOAuthCallback() {
                   {(opt) => (
                     <label class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent/50">
                       <input
-                        type="checkbox"
+                        type={
+                          selectChallenge()?.multiSelect === false
+                            ? "radio"
+                            : "checkbox"
+                        }
+                        name={
+                          selectChallenge()?.multiSelect === false
+                            ? selectChallenge()?.field
+                            : undefined
+                        }
                         class="h-4 w-4 accent-primary"
                         checked={picked().has(opt.id)}
                         onChange={() => togglePick(opt.id)}
