@@ -1,12 +1,17 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { CheckCircle, ShieldCheck } from "lucide-solid"
-import { createEffect, createSignal, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, Show } from "solid-js"
 import { createOAuthAuthorize } from "@/api/oauth"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import {
+  AuthorizationDurationPreset,
+  AuthorizationDurationUnit,
+  getAuthorizationDurationSeconds,
+} from "@/lib/oauthAuthorizationDuration"
 import { getErrorMessage } from "@/types/errors"
 
 type ConsentState = "idle" | "authorizing" | "success" | "error"
@@ -37,6 +42,21 @@ export default function OAuthConsent() {
   const { user, isLoading } = useAuth()
   const [consentState, setConsentState] = createSignal<ConsentState>("idle")
   const [errorMessage, setErrorMessage] = createSignal("")
+  const [durationPreset, setDurationPreset] =
+    createSignal<AuthorizationDurationPreset>("7-days")
+  const [customDuration, setCustomDuration] = createSignal(14)
+  const [customDurationUnit, setCustomDurationUnit] =
+    createSignal<AuthorizationDurationUnit>("days")
+
+  const authorizationDurationSeconds = createMemo(() =>
+    getAuthorizationDurationSeconds(
+      durationPreset(),
+      customDuration(),
+      customDurationUnit()
+    )
+  )
+  const customDurationIsInvalid = () =>
+    durationPreset() === "custom" && authorizationDurationSeconds() === null
 
   // Redirect to login if not authenticated, preserving OAuth params for return.
   // Use the shared canAccessAuthenticatedRoutes gate — the same one Login uses
@@ -82,12 +102,14 @@ export default function OAuthConsent() {
   }
 
   const handleAllow = async () => {
-    if (!hasValidParams()) return
+    const durationSeconds = authorizationDurationSeconds()
+    if (!hasValidParams() || durationSeconds === null) return
     setConsentState("authorizing")
     setErrorMessage("")
 
     const result = await createOAuthAuthorize(
       {
+        authorization_duration_seconds: durationSeconds,
         client_id: clientId(),
         redirect_uri: redirectUri(),
         code_challenge: codeChallenge(),
@@ -176,11 +198,129 @@ export default function OAuthConsent() {
                   <Show when={consentState() === "error"}>
                     <p class="text-sm text-destructive">{errorMessage()}</p>
                   </Show>
+                  <fieldset class="space-y-3">
+                    <legend class="text-sm font-medium text-foreground">
+                      <T>Keep this connection authorized for</T>
+                    </legend>
+                    <div class="grid grid-cols-2 gap-2">
+                      <label class="cursor-pointer">
+                        <input
+                          class="peer sr-only"
+                          type="radio"
+                          name="authorization-duration"
+                          value="24-hours"
+                          checked={durationPreset() === "24-hours"}
+                          onChange={() => setDurationPreset("24-hours")}
+                        />
+                        <span class="flex min-h-16 flex-col justify-center rounded-lg border border-border bg-background px-3 py-2 transition-colors peer-checked:border-primary peer-checked:bg-primary/5 peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2">
+                          <span class="text-sm font-medium">
+                            <T>24 hours</T>
+                          </span>
+                          <span class="text-xs text-muted-foreground">
+                            <T>One day</T>
+                          </span>
+                        </span>
+                      </label>
+                      <label class="cursor-pointer">
+                        <input
+                          class="peer sr-only"
+                          type="radio"
+                          name="authorization-duration"
+                          value="7-days"
+                          checked={durationPreset() === "7-days"}
+                          onChange={() => setDurationPreset("7-days")}
+                        />
+                        <span class="flex min-h-16 flex-col justify-center rounded-lg border border-border bg-background px-3 py-2 transition-colors peer-checked:border-primary peer-checked:bg-primary/5 peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2">
+                          <span class="text-sm font-medium">
+                            <T>7 days</T>
+                          </span>
+                          <span class="text-xs text-primary">
+                            <T>Recommended</T>
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                    <div class="rounded-lg border border-border bg-background px-3 py-3 has-[:checked]:border-primary has-[:checked]:bg-primary/5">
+                      <label class="flex cursor-pointer items-center gap-3">
+                        <input
+                          class="h-4 w-4 accent-primary"
+                          type="radio"
+                          name="authorization-duration"
+                          value="custom"
+                          checked={durationPreset() === "custom"}
+                          onChange={() => setDurationPreset("custom")}
+                        />
+                        <span class="text-sm font-medium">
+                          <T>Custom duration</T>
+                        </span>
+                      </label>
+                      <div class="ml-7 mt-2 space-y-2">
+                        <div class="flex gap-2">
+                          <input
+                            aria-label={t(msg("Custom duration"))}
+                            aria-describedby={
+                              customDurationIsInvalid()
+                                ? "custom-duration-help"
+                                : undefined
+                            }
+                            aria-invalid={customDurationIsInvalid()}
+                            class="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            type="number"
+                            min="1"
+                            max={
+                              customDurationUnit() === "hours" ? "720" : "30"
+                            }
+                            step="1"
+                            value={customDuration()}
+                            onFocus={() => setDurationPreset("custom")}
+                            onInput={(event) =>
+                              setCustomDuration(
+                                event.currentTarget.valueAsNumber
+                              )
+                            }
+                          />
+                          <select
+                            aria-label={t(msg("Custom duration unit"))}
+                            class="h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            value={customDurationUnit()}
+                            onFocus={() => setDurationPreset("custom")}
+                            onChange={(event) => {
+                              setDurationPreset("custom")
+                              setCustomDurationUnit(
+                                event.currentTarget
+                                  .value as AuthorizationDurationUnit
+                              )
+                            }}
+                          >
+                            <option value="hours">{t(msg("Hours"))}</option>
+                            <option value="days">{t(msg("Days"))}</option>
+                          </select>
+                        </div>
+                        <Show when={customDurationIsInvalid()}>
+                          <span
+                            id="custom-duration-help"
+                            class="block text-xs text-destructive"
+                          >
+                            <T>Choose between 1 hour and 30 days.</T>
+                          </span>
+                        </Show>
+                      </div>
+                    </div>
+                    <p class="text-xs leading-relaxed text-muted-foreground">
+                      <T>
+                        Ditto uses short-lived access tokens and can renew them
+                        during this period. You can revoke access at any time.
+                      </T>
+                    </p>
+                  </fieldset>
                   <div class="flex gap-3">
                     <Button
                       class="flex-1"
                       onClick={handleAllow}
-                      disabled={consentState() === "authorizing"}
+                      disabled={
+                        consentState() === "authorizing" ||
+                        authorizationDurationSeconds() === null
+                      }
                     >
                       {consentState() === "authorizing" ? (
                         <T>Authorizing...</T>
