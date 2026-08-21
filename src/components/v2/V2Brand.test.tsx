@@ -81,13 +81,21 @@ describe("V2Icon", () => {
     ).toHaveAttribute("d", "M9.25 15.75L11.25 17.75L15 14")
   })
 
-  it("renders the supplied Docs folder and typed document glyph family", () => {
+  it("renders typed files from the matching Hugeicons document family", () => {
     const { container } = render(() => (
       <>
         <V2Icon name="docs-folder" label="Docs folder" />
         <V2Icon name="file-doc" label="DOC file" />
         <V2Icon name="file-html" label="HTML file" />
         <V2Icon name="file-md" label="Markdown file" />
+        <V2Icon name="file-pdf" label="PDF file" />
+        <V2Icon name="file-csv" label="CSV file" />
+        <V2Icon name="file-xls" label="XLS file" />
+        <V2Icon name="file-ppt" label="PPT file" />
+        <V2Icon name="file-xml" label="XML file" />
+        <V2Icon name="file-css" label="CSS file" />
+        <V2Icon name="file-zip" label="ZIP file" />
+        <V2Icon name="file-rar" label="RAR file" />
       </>
     ))
 
@@ -95,18 +103,29 @@ describe("V2Icon", () => {
       Array.from(container.querySelectorAll("[data-v2-provided-icon]")).map(
         (icon) => icon.getAttribute("data-v2-provided-icon")
       )
+    ).toEqual(["docs-folder-documents", "file-type-md"])
+    expect(
+      Array.from(container.querySelectorAll("[data-hugeicon-icon]")).map(
+        (icon) => icon.getAttribute("data-hugeicon-icon")
+      )
     ).toEqual([
-      "docs-folder-documents",
-      "file-type-doc",
-      "file-type-html",
-      "file-type-md",
+      "Doc02Icon",
+      "HtmlFile02Icon",
+      "Pdf02Icon",
+      "Csv02Icon",
+      "Xls02Icon",
+      "Ppt02Icon",
+      "Xml02Icon",
+      "CssFile02Icon",
+      "Zip02Icon",
+      "Rar02Icon",
     ])
     expect(
       container.querySelector('[data-v2-icon="docs-folder"] path:last-child')
     ).toHaveAttribute("d", "M10.001 13L14.001 13M10.001 9L17.001 9")
     expect(
-      container.querySelector('[data-v2-icon="file-html"] path:last-child')
-    ).toHaveAttribute("d", expect.stringContaining("M5 14V16.5"))
+      container.querySelector('[data-v2-icon="file-pdf"] path:last-child')
+    ).toHaveAttribute("d", expect.stringContaining("M21 14H19"))
     expect(
       container.querySelectorAll('[data-v2-icon="file-md"] path')
     ).toHaveLength(3)

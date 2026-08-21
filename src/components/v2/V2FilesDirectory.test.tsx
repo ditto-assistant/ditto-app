@@ -178,7 +178,7 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
-  it("maps visible document types into the supplied DOC, HTML, and MD icon family", () => {
+  it("maps visible document types into the Hugeicons file family", () => {
     expect(v2ArtifactIcon(artifact, "docs")).toBe("file-md")
     expect(
       v2ArtifactIcon(
@@ -213,7 +213,57 @@ describe("V2FilesDirectory", () => {
         },
         "docs"
       )
-    ).toBe("doc")
+    ).toBe("file-pdf")
+  })
+
+  it("selects a semantic Hugeicons file glyph across common extensions", () => {
+    const cases: Array<
+      [path: string, fileType: string, contentType: string, expected: string]
+    > = [
+      ["budget.csv", "csv", "text/csv", "file-csv"],
+      [
+        "forecast.xlsx",
+        "xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "file-xls",
+      ],
+      [
+        "pitch.pptx",
+        "pptx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "file-ppt",
+      ],
+      ["feed.xml", "xml", "application/xml", "file-xml"],
+      ["theme.css", "css", "text/css", "file-css"],
+      ["bundle.zip", "zip", "application/zip", "file-zip"],
+      ["backup.rar", "rar", "application/vnd.rar", "file-rar"],
+      ["photo.png", "png", "image/png", "file-image"],
+      ["notes.wav", "wav", "audio/wav", "file-audio"],
+      ["clip.mp4", "mp4", "video/mp4", "file-video"],
+      ["data.json", "json", "application/json", "file-code"],
+      ["readme.txt", "txt", "text/plain", "file-text"],
+      ["binary.bin", "bin", "application/octet-stream", "file-unknown"],
+    ]
+
+    for (const [path, fileType, contentType, expected] of cases) {
+      expect(
+        v2ArtifactIcon({ ...artifact, path, fileType, contentType }, "docs")
+      ).toBe(expected)
+    }
+  })
+
+  it("uses the underlying file type for markdown-wrapped code artifacts", () => {
+    expect(
+      v2ArtifactIcon(
+        {
+          ...artifact,
+          path: "app/server.py.md",
+          fileType: "markdown",
+          contentType: "text/markdown",
+        },
+        "projects"
+      )
+    ).toBe("file-code")
   })
 
   afterEach(() => {

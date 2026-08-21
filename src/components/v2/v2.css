@@ -6627,54 +6627,44 @@ button.v2-search-result {
   cursor: pointer;
 }
 
-/* The labelled pill, in whichever sidebar is on screen — persistent on desktop,
-   drawer on mobile. Named for the presentation, not the breakpoint: only the
-   sheet below varies by layout. */
+/* The labelled Create control is a primary tool in either sidebar — persistent
+   on desktop or drawer on mobile. Keep it tall and stacked at every viewport so
+   the supplied glyph carries the action visually instead of collapsing into a
+   small directory row on phones. */
 .v2-create-control.is-labelled {
   display: flex;
   width: 100%;
+  min-height: 96px;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 9px;
-  border-radius: 15px;
+  gap: 5px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-panel-radius);
+  padding: 10px 14px 9px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  cursor: pointer;
   font-size: 13px;
   font-weight: 720;
+  transition:
+    border-color var(--v2-motion-fast) var(--v2-ease-out-quart),
+    background-color var(--v2-motion-fast) var(--v2-ease-out-quart);
 }
 
-/* Desktop has enough sidebar depth for Create to read as a primary tool,
-   rather than another directory row. Keep the mobile drawer compact, but use
-   a stacked, full-width target here so the supplied glyph can carry the
-   action visually. */
-@media (min-width: 1024px) {
-  .v2-create-control.is-labelled {
-    min-height: 96px;
-    flex-direction: column;
-    gap: 5px;
-    border: 1px solid var(--v2-line);
-    border-radius: var(--v2-panel-radius);
-    padding: 10px 14px 9px;
-    background: var(--v2-raised);
-    color: var(--v2-ink);
-    cursor: pointer;
-    transition:
-      border-color var(--v2-motion-fast) var(--v2-ease-out-quart),
-      background-color var(--v2-motion-fast) var(--v2-ease-out-quart);
-  }
+.v2-create-control.is-labelled > .v2-icon {
+  width: 48px;
+  height: 48px;
+}
 
-  .v2-create-control.is-labelled > .v2-icon {
-    width: 48px;
-    height: 48px;
-  }
+.v2-create-control.is-labelled:is(:hover, :active) {
+  border-color: var(--v2-strong-line);
+  background: color-mix(in oklch, var(--v2-raised) 86%, var(--v2-ink));
+}
 
-  .v2-create-control.is-labelled:is(:hover, :active) {
-    border-color: var(--v2-strong-line);
-    background: color-mix(in oklch, var(--v2-raised) 86%, var(--v2-ink));
-  }
-
-  .v2-create-control.is-labelled:focus-visible {
-    outline: 0;
-    box-shadow: var(--v2-focus-ring);
-  }
+.v2-create-control.is-labelled:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
 }
 
 /* Icon-only Create, for headers that already carry their own title. */

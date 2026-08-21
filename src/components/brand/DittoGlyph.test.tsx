@@ -66,6 +66,15 @@ describe("DittoGlyph", () => {
     expect(paperDittoAsset).toContain('class="pd-smile pd-ink"')
   })
 
+  it("neutralizes the warm Paper Ditto fill in dark mode", () => {
+    expect(brandStyles).toMatch(
+      /html\.dark \.ditto-paper-mark > image\s*\{\s*filter: saturate\(0\);\s*\}/
+    )
+    expect(brandStyles).not.toMatch(
+      /html:not\(\.dark\) \.ditto-paper-mark > image[\s\S]*?filter:/
+    )
+  })
+
   it("closes every visible eyelid top-to-bottom in screen space", () => {
     expect(brandStyles).not.toContain("ditto-wink-blink-x")
     expect(brandStyles).not.toMatch(

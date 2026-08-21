@@ -60,10 +60,22 @@ export default defineConfig({
               background_color: "#161618",
               icons: [
                 {
-                  src: "assets/v2-onboarding/ditto-glyph.svg",
-                  sizes: "any",
-                  type: "image/svg+xml",
+                  src: "icons/round/android-chrome-192x192.png?v=paperditto-1",
+                  sizes: "192x192",
+                  type: "image/png",
                   purpose: "any",
+                },
+                {
+                  src: "icons/round/ditto-icon-512x512.png?v=paperditto-1",
+                  sizes: "512x512",
+                  type: "image/png",
+                  purpose: "any",
+                },
+                {
+                  src: "icons/square/ditto-icon-maskable-512x512.png?v=paperditto-1",
+                  sizes: "512x512",
+                  type: "image/png",
+                  purpose: "maskable",
                 },
               ],
             },

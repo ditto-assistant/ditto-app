@@ -182,9 +182,7 @@ export function V2FileDirectoryRow(props: {
   depth?: number
 }) {
   const hasTypeIcon = () =>
-    props.icon === "file-doc" ||
-    props.icon === "file-html" ||
-    props.icon === "file-md"
+    props.icon?.startsWith("file-") && props.icon !== "file-filter"
   const row = (
     <button
       type="button"

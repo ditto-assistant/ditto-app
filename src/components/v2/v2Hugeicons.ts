@@ -12,16 +12,27 @@ import Camera01Icon from "@hugeicons/core-free-icons/Camera01Icon"
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon"
 import Clock01Icon from "@hugeicons/core-free-icons/Clock01Icon"
 import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon"
+import CssFile02Icon from "@hugeicons/core-free-icons/CssFile02Icon"
+import Csv02Icon from "@hugeicons/core-free-icons/Csv02Icon"
 import DashboardSquare01Icon from "@hugeicons/core-free-icons/DashboardSquare01Icon"
 import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon"
+import Doc02Icon from "@hugeicons/core-free-icons/Doc02Icon"
 import Edit02Icon from "@hugeicons/core-free-icons/Edit02Icon"
+import File01Icon from "@hugeicons/core-free-icons/File01Icon"
 import FileAddIcon from "@hugeicons/core-free-icons/FileAddIcon"
+import FileAudioIcon from "@hugeicons/core-free-icons/FileAudioIcon"
+import FileCodeIcon from "@hugeicons/core-free-icons/FileCodeIcon"
+import FileImageIcon from "@hugeicons/core-free-icons/FileImageIcon"
+import FileSpreadsheetIcon from "@hugeicons/core-free-icons/FileSpreadsheetIcon"
+import FileUnknownIcon from "@hugeicons/core-free-icons/FileUnknownIcon"
+import FileVideoIcon from "@hugeicons/core-free-icons/FileVideoIcon"
 import Flag01Icon from "@hugeicons/core-free-icons/Flag01Icon"
 import FlashIcon from "@hugeicons/core-free-icons/FlashIcon"
 import FlaskConicalIcon from "@hugeicons/core-free-icons/FlaskConicalIcon"
 import Folder01Icon from "@hugeicons/core-free-icons/Folder01Icon"
 import HashIcon from "@hugeicons/core-free-icons/HashIcon"
 import Home01Icon from "@hugeicons/core-free-icons/Home01Icon"
+import HtmlFile02Icon from "@hugeicons/core-free-icons/HtmlFile02Icon"
 import Image02Icon from "@hugeicons/core-free-icons/Image02Icon"
 import InformationCircleIcon from "@hugeicons/core-free-icons/InformationCircleIcon"
 import Link02Icon from "@hugeicons/core-free-icons/Link02Icon"
@@ -31,10 +42,13 @@ import MinusSignIcon from "@hugeicons/core-free-icons/MinusSignIcon"
 import MoreHorizontalIcon from "@hugeicons/core-free-icons/MoreHorizontalIcon"
 import Notification03Icon from "@hugeicons/core-free-icons/Notification03Icon"
 import PauseIcon from "@hugeicons/core-free-icons/PauseIcon"
+import Pdf02Icon from "@hugeicons/core-free-icons/Pdf02Icon"
 import Pin02Icon from "@hugeicons/core-free-icons/Pin02Icon"
 import PlayIcon from "@hugeicons/core-free-icons/PlayIcon"
 import Plug01Icon from "@hugeicons/core-free-icons/Plug01Icon"
 import PlusSignIcon from "@hugeicons/core-free-icons/PlusSignIcon"
+import Ppt02Icon from "@hugeicons/core-free-icons/Ppt02Icon"
+import Rar02Icon from "@hugeicons/core-free-icons/Rar02Icon"
 import RefreshIcon from "@hugeicons/core-free-icons/RefreshIcon"
 import Settings02Icon from "@hugeicons/core-free-icons/Settings02Icon"
 import Share03Icon from "@hugeicons/core-free-icons/Share03Icon"
@@ -48,6 +62,9 @@ import User02Icon from "@hugeicons/core-free-icons/User02Icon"
 import Video01Icon from "@hugeicons/core-free-icons/Video01Icon"
 import ViewIcon from "@hugeicons/core-free-icons/ViewIcon"
 import VolumeHighIcon from "@hugeicons/core-free-icons/VolumeHighIcon"
+import Xls02Icon from "@hugeicons/core-free-icons/Xls02Icon"
+import Xml02Icon from "@hugeicons/core-free-icons/Xml02Icon"
+import Zip02Icon from "@hugeicons/core-free-icons/Zip02Icon"
 import type { V2IconName } from "@/components/v2/V2Brand"
 
 /**
@@ -68,16 +85,27 @@ const hugeiconDataByName = {
   Cancel01Icon,
   Clock01Icon,
   Copy01Icon,
+  CssFile02Icon,
+  Csv02Icon,
   DashboardSquare01Icon,
   Delete02Icon,
+  Doc02Icon,
   Edit02Icon,
+  File01Icon,
   FileAddIcon,
+  FileAudioIcon,
+  FileCodeIcon,
+  FileImageIcon,
+  FileSpreadsheetIcon,
+  FileUnknownIcon,
+  FileVideoIcon,
   Flag01Icon,
   FlashIcon,
   FlaskConicalIcon,
   Folder01Icon,
   HashIcon,
   Home01Icon,
+  HtmlFile02Icon,
   Image02Icon,
   InformationCircleIcon,
   Link02Icon,
@@ -87,10 +115,13 @@ const hugeiconDataByName = {
   MoreHorizontalIcon,
   Notification03Icon,
   PauseIcon,
+  Pdf02Icon,
   Pin02Icon,
   PlayIcon,
   Plug01Icon,
   PlusSignIcon,
+  Ppt02Icon,
+  Rar02Icon,
   RefreshIcon,
   Settings02Icon,
   Share03Icon,
@@ -104,6 +135,9 @@ const hugeiconDataByName = {
   Video01Icon,
   ViewIcon,
   VolumeHighIcon,
+  Xls02Icon,
+  Xml02Icon,
+  Zip02Icon,
 } as const satisfies Record<string, IconSvgObject>
 
 export type V2HugeiconName = keyof typeof hugeiconDataByName
@@ -127,8 +161,6 @@ export type V2HugeiconSemanticName = Exclude<
   | "docs-folder"
   | "export-backup-settings"
   | "file-filter"
-  | "file-doc"
-  | "file-html"
   | "file-md"
   | "graph"
   | "import-settings"
@@ -171,6 +203,23 @@ export const V2_HUGEICON_SOURCE = {
   down: "ArrowDown01Icon",
   edit: "Edit02Icon",
   eye: "ViewIcon",
+  "file-audio": "FileAudioIcon",
+  "file-code": "FileCodeIcon",
+  "file-css": "CssFile02Icon",
+  "file-csv": "Csv02Icon",
+  "file-doc": "Doc02Icon",
+  "file-html": "HtmlFile02Icon",
+  "file-image": "FileImageIcon",
+  "file-pdf": "Pdf02Icon",
+  "file-ppt": "Ppt02Icon",
+  "file-rar": "Rar02Icon",
+  "file-spreadsheet": "FileSpreadsheetIcon",
+  "file-text": "File01Icon",
+  "file-unknown": "FileUnknownIcon",
+  "file-video": "FileVideoIcon",
+  "file-xls": "Xls02Icon",
+  "file-xml": "Xml02Icon",
+  "file-zip": "Zip02Icon",
   flag: "Flag01Icon",
   folder: "Folder01Icon",
   flask: "FlaskConicalIcon",

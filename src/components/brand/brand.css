@@ -17,6 +17,15 @@
   flex-shrink: 0;
 }
 
+/* The canonical Paper Ditto asset carries a warm paper fallback because it is
+   also used on the parchment brand surfaces. It is loaded as an external SVG,
+   so that internal fallback cannot inherit the app's explicit dark theme.
+   Remove only its chroma in dark mode: the body reads as porcelain white while
+   the black outline, eyes, and smile keep their authored contrast. */
+html.dark .ditto-paper-mark > image {
+  filter: saturate(0);
+}
+
 .ditto-glyph .ditto-dot,
 .ditto-glyph .ditto-foot {
   fill: var(--ditto-ink);
