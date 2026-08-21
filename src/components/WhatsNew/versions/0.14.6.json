@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Bug Fixes",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "iOS PWA Bottom Spacing",
+          "description": "Fixed excessive bottom spacing in the app when installed as a PWA on iPhone devices with home indicators"
+        }
+      ]
+    }
+  ]
+}
