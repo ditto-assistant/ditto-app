@@ -3,7 +3,6 @@ import {
   requestSettings,
   returnFromSettings,
   setMainSurface,
-  setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import {
   clearLegacyAppShellPreference,
@@ -19,7 +18,6 @@ import {
 
 describe("V2 shell destination registry", () => {
   afterEach(() => {
-    setSettingsSurfaceTab("general")
     setMainSurface("new-chat")
     requestSettings()
     returnFromSettings()
@@ -85,29 +83,14 @@ describe("V2 shell destination registry", () => {
   })
 
   it("keeps the command composer on conversational surfaces", () => {
-    for (const surface of ["new-chat", "chat", "settings"] as const) {
+    for (const surface of ["new-chat", "chat"] as const) {
       expect(shouldShowV2Composer(surface)).toBe(true)
     }
   })
 
-  it("removes the composer from My Card in Social only", () => {
-    setMainSurface("friends")
-    setSettingsSurfaceTab("general")
-    requestSettings()
-    expect(shouldShowV2Composer("settings")).toBe(false)
-
-    setSettingsSurfaceTab("preferences")
-    expect(shouldShowV2Composer("settings")).toBe(true)
-
-    returnFromSettings()
-    setMainSurface("files")
-    setSettingsSurfaceTab("general")
-    requestSettings()
-    expect(shouldShowV2Composer("settings")).toBe(true)
-  })
-
-  it("removes the composer from list surfaces while retaining Files editing", () => {
+  it("removes the composer from every non-chat surface", () => {
     for (const surface of [
+      "settings",
       "friends",
       "search",
       "memories",
@@ -117,7 +100,7 @@ describe("V2 shell destination registry", () => {
     }
     expect(shouldShowV2Composer("files", "list")).toBe(false)
     expect(shouldShowV2Composer("files", "create")).toBe(false)
-    expect(shouldShowV2Composer("files", "editor")).toBe(true)
+    expect(shouldShowV2Composer("files", "editor")).toBe(false)
   })
 })
 

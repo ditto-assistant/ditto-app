@@ -1,8 +1,4 @@
-import {
-  type MainSurface,
-  settingsReturnSurface,
-  settingsSurfaceTab,
-} from "@/hooks/useHomeScreen"
+import { type MainSurface, settingsReturnSurface } from "@/hooks/useHomeScreen"
 import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
 
 export type V2PrimaryDestination = PrimarySurfaceDestination
@@ -64,28 +60,20 @@ export function shouldShowV2Dock(_surface: MainSurface): boolean {
 }
 
 /**
- * List and discovery surfaces keep their full height for browsing. The
- * composer belongs to conversations, conversational settings, and the Files
- * editor where it can act on the open document.
+ * The composer belongs exclusively to chat. Every other surface keeps its full
+ * height for browsing and editing; generated interactions render in Gen UI
+ * cards instead of borrowing the chat composer.
  */
 export function shouldShowV2Composer(
   surface: MainSurface,
-  filesView: "list" | "create" | "editor" = "list"
+  _filesView: "list" | "create" | "editor" = "list"
 ): boolean {
   switch (surface) {
     case "new-chat":
     case "chat":
       return true
-    case "settings":
-      // Social's My Card reuses the Account landing, but it is still a list
-      // profile rather than a conversational Settings surface. Keep the
-      // composer on actual Settings tabs and Account opened from elsewhere.
-      return !(
-        settingsReturnSurface() === "friends" &&
-        settingsSurfaceTab() === "general"
-      )
     case "files":
-      return filesView === "editor"
+    case "settings":
     case "friends":
     case "search":
     case "memories":
