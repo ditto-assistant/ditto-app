@@ -11069,6 +11069,61 @@ html:has(.v2-product-shell) .solid-grab-badge {
   grid-template-columns: 46px minmax(0, 1fr) auto;
 }
 
+.v2-friend-requests-toggle {
+  display: flex;
+  width: 100%;
+  min-height: var(--v2-target-min);
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.v2-friend-requests-toggle > span {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-friend-requests-toggle strong {
+  font-size: 14px;
+  font-weight: 740;
+}
+
+.v2-friend-requests-toggle small {
+  display: grid;
+  min-width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: var(--v2-radius-pill);
+  background: var(--v2-raised);
+  color: var(--v2-muted);
+  font-size: 10px;
+  font-weight: 760;
+}
+
+.v2-friend-requests-toggle > .v2-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--v2-muted);
+  transform: rotate(-90deg);
+  transition: transform var(--v2-motion-state) var(--v2-ease-out-quart);
+}
+
+.v2-friend-requests-toggle > .v2-icon.is-open {
+  transform: rotate(0);
+}
+
+.v2-friend-request-list {
+  display: grid;
+}
+
 .v2-request-row .v2-inline-actions button {
   min-width: 58px;
 }
@@ -12503,8 +12558,79 @@ html.dark .v2-shell-header {
 html.dark .v2-product-shell .v2-mobile-chat-directory {
   border-color: transparent;
   border-radius: 0;
-  padding-inline: 2px;
+  padding-inline: 0;
   background: transparent;
+}
+
+/* Mobile destinations share one content-header rhythm beneath the persistent
+   shell header. Chats, Folders, and Social previously each added a different
+   top inset (and Social added a second 64px bar), which made tab changes jump
+   vertically. Keep the destination title row and its first content gap stable. */
+@media (max-width: 1023px) {
+  .v2-product-shell .v2-home-surface {
+    padding-block-start: 0;
+  }
+
+  .v2-product-shell .v2-mobile-chat-directory {
+    border-width: 0;
+    border-radius: 0;
+    padding-block-start: 0;
+    padding-inline: 0;
+    background: transparent;
+  }
+
+  .v2-product-shell
+    :is(
+      .v2-thread-directory > header,
+      .v2-files-surface .v2-storage-folders > header,
+      .v2-friends-header
+    ) {
+    min-height: var(--v2-mobile-surface-header);
+    align-items: center;
+  }
+
+  .v2-product-shell .v2-thread-directory > header {
+    padding: 6px 0;
+    border-bottom: 0;
+  }
+
+  .v2-product-shell .v2-friends-header {
+    padding: 1px 16px;
+  }
+
+  .v2-product-shell .v2-friends-header .v2-segmented {
+    width: 100%;
+    margin: 0;
+  }
+
+  .v2-product-shell
+    :is(
+      .v2-thread-directory > header > span,
+      .v2-storage-folders > header h2,
+      .v2-friends-header-title h1
+    ) {
+    color: var(--v2-ink);
+    font-size: 18px;
+    font-weight: 710;
+    letter-spacing: -0.02em;
+    text-transform: none;
+  }
+
+  .v2-product-shell .v2-files-surface .v2-depth-scroll {
+    padding-block-start: 0;
+  }
+
+  .v2-product-shell .v2-files-surface .v2-storage-folders {
+    margin-block-start: 0;
+  }
+
+  .v2-product-shell .v2-friends-surface > .v2-depth-scroll {
+    padding-block-start: var(--v2-space-2);
+  }
+
+  .v2-product-shell .v2-friends-surface .v2-segmented {
+    margin-block-start: 0;
+  }
 }
 
 html.dark

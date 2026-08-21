@@ -167,6 +167,26 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
     surfaces.openFriends("explore")
   }
 
+  const viewTabs = () => (
+    <div class="v2-segmented" role="tablist" aria-label="Friends views">
+      <For each={["contacts", "explore"] as const}>
+        {(view) => (
+          <button
+            id={`${directoryId}-${view}-tab`}
+            type="button"
+            role="tab"
+            aria-selected={surfaces.friendsView() === view}
+            aria-controls={`${directoryId}-${view}-panel`}
+            classList={{ "is-active": surfaces.friendsView() === view }}
+            onClick={() => surfaces.openFriends(view)}
+          >
+            {view === "contacts" ? "Friends" : "For You"}
+          </button>
+        )}
+      </For>
+    </div>
+  )
+
   return (
     <section
       class="v2-depth-surface v2-friends-surface"
@@ -186,10 +206,8 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
       </Show>
       <Show when={!props.sidebar}>
         <header class="v2-depth-header v2-friends-header">
-          <div class="v2-friends-header-title">
-            <V2Icon name="people" />
-            <h1>Friends</h1>
-          </div>
+          <h1 class="sr-only">Friends</h1>
+          {viewTabs()}
           <button
             type="button"
             class="v2-icon-action"
@@ -202,23 +220,7 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
       </Show>
 
       <div class="v2-depth-scroll">
-        <div class="v2-segmented" role="tablist" aria-label="Friends views">
-          <For each={["contacts", "explore"] as const}>
-            {(view) => (
-              <button
-                id={`${directoryId}-${view}-tab`}
-                type="button"
-                role="tab"
-                aria-selected={surfaces.friendsView() === view}
-                aria-controls={`${directoryId}-${view}-panel`}
-                classList={{ "is-active": surfaces.friendsView() === view }}
-                onClick={() => surfaces.openFriends(view)}
-              >
-                {view === "contacts" ? "Friends" : "For You"}
-              </button>
-            )}
-          </For>
-        </div>
+        <Show when={props.sidebar}>{viewTabs()}</Show>
 
         <Switch>
           <Match when={surfaces.friendsView() === "contacts"}>
@@ -289,6 +291,8 @@ function ContactsView(props: {
   onRemove: (id: number, message: string) => void
 }) {
   const surfaces = useSurfaceCoordinator()
+  const [requestsOpen, setRequestsOpen] = createSignal(false)
+  const requestsContentId = `${props.headingIdPrefix}-friend-requests-content`
 
   return (
     <div
@@ -327,66 +331,83 @@ function ContactsView(props: {
       <Show when={props.requests.length > 0}>
         <section
           class="v2-directory-section v2-friend-requests"
-          aria-labelledby={`${props.headingIdPrefix}-friend-requests-heading`}
+          aria-label="Friend Requests"
         >
-          <header class="v2-directory-section-header">
-            <h2 id={`${props.headingIdPrefix}-friend-requests-heading`}>
-              Friend Requests
-            </h2>
-          </header>
-          <For each={props.requests}>
-            {(friendship) => {
-              const person = () => friendshipCounterpart(friendship)
-              const incoming = () => friendship.direction === "incoming"
-              return (
-                <div class="v2-person-row v2-request-row">
-                  <span class="v2-person-avatar" aria-hidden="true">
-                    {initialsFor(person())}
-                  </span>
-                  <span class="v2-person-copy">
-                    <strong>
-                      {friendDisplayName(person()) || "Ditto user"}
-                    </strong>
-                    <small class="v2-person-meta">
-                      <span>
-                        {incoming() ? "Sent you a request" : "Request pending"}
+          <button
+            type="button"
+            class="v2-friend-requests-toggle"
+            aria-expanded={requestsOpen()}
+            aria-controls={requestsContentId}
+            aria-label={`Friend Requests, ${props.requests.length} pending`}
+            onClick={() => setRequestsOpen((open) => !open)}
+          >
+            <span>
+              <strong>Friend Requests</strong>
+              <small>{props.requests.length}</small>
+            </span>
+            <V2Icon name="down" class={requestsOpen() ? "is-open" : ""} />
+          </button>
+          <Show when={requestsOpen()}>
+            <div id={requestsContentId} class="v2-friend-request-list">
+              <For each={props.requests}>
+                {(friendship) => {
+                  const person = () => friendshipCounterpart(friendship)
+                  const incoming = () => friendship.direction === "incoming"
+                  return (
+                    <div class="v2-person-row v2-request-row">
+                      <span class="v2-person-avatar" aria-hidden="true">
+                        {initialsFor(person())}
                       </span>
-                      <span class="v2-person-source-badge">Ditto</span>
-                    </small>
-                  </span>
-                  <span class="v2-inline-actions">
-                    <Show when={incoming()}>
-                      <button
-                        type="button"
-                        class="v2-request-action is-accept"
-                        classList={{ "is-pending": props.acceptPending }}
-                        disabled={props.acceptPending || props.removePending}
-                        onClick={() => props.onAccept(friendship.id)}
-                      >
-                        Accept
-                      </button>
-                    </Show>
-                    <button
-                      type="button"
-                      class="v2-request-action is-dismiss"
-                      classList={{ "is-pending": props.removePending }}
-                      disabled={props.acceptPending || props.removePending}
-                      onClick={() =>
-                        props.onRemove(
-                          friendship.id,
-                          incoming()
-                            ? "Friend request declined"
-                            : "Friend request cancelled"
-                        )
-                      }
-                    >
-                      {incoming() ? "Decline" : "Cancel"}
-                    </button>
-                  </span>
-                </div>
-              )
-            }}
-          </For>
+                      <span class="v2-person-copy">
+                        <strong>
+                          {friendDisplayName(person()) || "Ditto user"}
+                        </strong>
+                        <small class="v2-person-meta">
+                          <span>
+                            {incoming()
+                              ? "Sent you a request"
+                              : "Request pending"}
+                          </span>
+                          <span class="v2-person-source-badge">Ditto</span>
+                        </small>
+                      </span>
+                      <span class="v2-inline-actions">
+                        <Show when={incoming()}>
+                          <button
+                            type="button"
+                            class="v2-request-action is-accept"
+                            classList={{ "is-pending": props.acceptPending }}
+                            disabled={
+                              props.acceptPending || props.removePending
+                            }
+                            onClick={() => props.onAccept(friendship.id)}
+                          >
+                            Accept
+                          </button>
+                        </Show>
+                        <button
+                          type="button"
+                          class="v2-request-action is-dismiss"
+                          classList={{ "is-pending": props.removePending }}
+                          disabled={props.acceptPending || props.removePending}
+                          onClick={() =>
+                            props.onRemove(
+                              friendship.id,
+                              incoming()
+                                ? "Friend request declined"
+                                : "Friend request cancelled"
+                            )
+                          }
+                        >
+                          {incoming() ? "Decline" : "Cancel"}
+                        </button>
+                      </span>
+                    </div>
+                  )
+                }}
+              </For>
+            </div>
+          </Show>
         </section>
       </Show>
 
@@ -404,7 +425,12 @@ function ContactsView(props: {
             aria-label={`Sort ${props.sortDirection === "ascending" ? "descending" : "ascending"}`}
             onClick={props.onToggleSort}
           >
-            <V2Icon name="sliders" />
+            <Show
+              when={props.sortDirection === "ascending"}
+              fallback={<V2Icon name="friends-sort-descending" />}
+            >
+              <V2Icon name="friends-sort-ascending" />
+            </Show>
           </button>
         </header>
 

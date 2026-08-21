@@ -162,6 +162,8 @@ export type V2HugeiconSemanticName = Exclude<
   | "export-backup-settings"
   | "file-filter"
   | "file-md"
+  | "friends-sort-ascending"
+  | "friends-sort-descending"
   | "graph"
   | "import-settings"
   | "interface-settings"

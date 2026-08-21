@@ -172,6 +172,32 @@ describe("V2Icon", () => {
     )
   })
 
+  it("renders both supplied Friends alphabetical sort states", () => {
+    const { container } = render(() => (
+      <>
+        <V2Icon name="friends-sort-ascending" label="A to Z" />
+        <V2Icon name="friends-sort-descending" label="Z to A" />
+      </>
+    ))
+
+    const ascending = screen.getByRole("img", { name: "A to Z" })
+    const descending = screen.getByRole("img", { name: "Z to A" })
+    expect(ascending).toHaveAttribute(
+      "data-v2-provided-icon",
+      "friends-sort-a-to-z"
+    )
+    expect(descending).toHaveAttribute(
+      "data-v2-provided-icon",
+      "friends-sort-z-to-a"
+    )
+    expect(
+      container.querySelector('[data-v2-friends-sort="ascending"]')
+    ).not.toBeNull()
+    expect(
+      container.querySelector('[data-v2-friends-sort="descending"]')
+    ).not.toBeNull()
+  })
+
   it("renders the provided Chat Plus glyph", () => {
     render(() => <V2Icon name="chat-plus" label="New chat" />)
 

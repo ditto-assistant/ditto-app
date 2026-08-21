@@ -89,6 +89,7 @@
   --v2-command-height: 56px;
   --v2-composer-control: 44px;
   --v2-mobile-control: 44px;
+  --v2-mobile-surface-header: 56px;
   --v2-mobile-dock-height: 52px;
   --v2-mobile-dock-search: 52px;
   --v2-mobile-bottom-clearance: calc(112px + env(safe-area-inset-bottom));

@@ -66,6 +66,8 @@ export type V2IconName =
   | "file-xml"
   | "file-zip"
   | "folder"
+  | "friends-sort-ascending"
+  | "friends-sort-descending"
   | "flask"
   | "forward"
   | "graph"

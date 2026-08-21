@@ -1639,7 +1639,7 @@ async function main() {
           if (isV2Shell) {
             await page.locator(".v2-header-back").click()
             await page
-              .getByRole("button", { name: "Files", exact: true })
+              .getByRole("button", { name: "Folders", exact: true })
               .last()
               .click()
           } else {
