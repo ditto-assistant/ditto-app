@@ -1,5 +1,6 @@
 import { createEffect, createSignal, onCleanup } from "solid-js"
 import { track } from "@/lib/analytics"
+import { isMinorOrLargerUpdate } from "@/lib/appVersion"
 import { getUpdateState } from "@/lib/updateService"
 import { ModalId, useModal } from "./useModal"
 import {
@@ -90,6 +91,18 @@ export default function useWhatsNew(): UseWhatsNewReturn {
   createEffect(() => {
     const updateState = getUpdateState()
     if (!updateState.justUpdated) return
+
+    // Modal-fatigue guard: with per-merge semantic-release bumps most deploys
+    // are patches. Only auto-open for minor-or-larger updates; patch bumps
+    // still update the About tab history and can be opened manually.
+    if (
+      !isMinorOrLargerUpdate(
+        updateState.lastCheckedVersion ?? "",
+        updateState.currentVersion
+      )
+    ) {
+      return
+    }
 
     // Wait a moment before showing What's New
     const timer = setTimeout(async () => {

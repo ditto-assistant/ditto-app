@@ -1,0 +1,29 @@
+# PR titles become the squash-merge commit headers on main, which
+# semantic-release parses to pick the next deployed app version
+# (feat → minor, fix/perf → patch, "!"/BREAKING CHANGE → major).
+# This validates every PR title against the exact same header pattern
+# used by release.config.js (scripts/release/commit-parser.mjs).
+name: PR Title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: [self-hosted]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          clean: true
+          persist-credentials: false
+
+      # Dependency-free: plain Node, no bun install, no marketplace action.
+      - name: Validate PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/release/check-pr-title.mjs "$PR_TITLE"

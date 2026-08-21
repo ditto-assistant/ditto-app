@@ -10,10 +10,67 @@ on:
     paths:
       - "src/**"
 jobs:
+  release:
+    # semantic-release calculates the version from conventional commits,
+    # updates package.json, commits the bump to main, and publishes the tag and
+    # GitHub Release. The release commit includes [skip ci], so it cannot loop
+    # back into this workflow. See release.config.js.
+    runs-on: [self-hosted]
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      # semantic-release needs full history + tags to find the previous release.
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+          fetch-depth: 0
+
+      # One-time migration safety: semantic-release derives from tags, not the
+      # package.json value. Refuse to release until v0.42.0 is established as
+      # the baseline, and thereafter catch any version/tag drift before it can
+      # downgrade package.json.
+      - name: Verify release baseline
+        run: |
+          set -euo pipefail
+          package_version="$(bun -p "require('./package.json').version")"
+          latest_tag="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+          if [ "$latest_tag" != "v$package_version" ]; then
+            echo "::error::package.json is $package_version but the latest release tag is ${latest_tag:-missing}. Push the v$package_version baseline tag before releasing."
+            exit 1
+          fi
+
+      - run: bun install --frozen-lockfile
+
+      # Exits 0 without releasing when no releasable commits landed since the
+      # last tag (e.g. chore/docs-only merges).
+      - name: Run semantic-release
+        run: bunx semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # @semantic-release/npm updates package.json before @semantic-release/git
+      # commits it. If this run had no releasable commits, the existing version
+      # remains in place.
+      - name: Resolve version to deploy
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(bun -p "require('./package.json').version")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "Deploying version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   build_and_deploy:
     # The deploy action is a Node action and does not require macOS. Keep deploys
     # on the healthy generic self-hosted pool rather than pinning them to macOS.
     runs-on: [self-hosted]
+    needs: release
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
@@ -26,6 +83,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
         env:
+          VITE_APP_VERSION: ${{ needs.release.outputs.version }}
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}

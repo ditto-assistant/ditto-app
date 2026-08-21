@@ -1,5 +1,5 @@
 import { registerSW } from "virtual:pwa-register"
-import { version as appVersion } from "../../package.json"
+import { APP_VERSION as appVersion } from "@/lib/appVersion"
 
 // Configure update check intervals and retry parameters
 const CONFIG = {
@@ -221,7 +221,7 @@ export const initUpdateService = () => {
     if (validateVersion(appVersion)) {
       safeLocalStorage.setItem("app-version", appVersion)
     } else {
-      logger.error("Invalid app version in package.json", appVersion)
+      logger.error("Invalid app version", appVersion)
     }
 
     // Register service worker with update detection

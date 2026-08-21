@@ -14,7 +14,9 @@
     "tw-animate-css",
     "vite-env",
     "@capacitor/ios",
-    "@faircopy/rules-nlp"
+    "@faircopy/rules-nlp",
+    "@semantic-release/git",
+    "conventional-changelog-conventionalcommits"
   ],
   "rules": {
     "files": "error",

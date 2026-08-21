@@ -47,6 +47,27 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
 - Format check: `bun run format:check` (oxfmt --check)
 - Create release notes: Use the `/release-notes` slash command
 
+## Versioning & Releases
+
+- **semantic-release**: every merge to main runs the `release` job in
+  `.github/workflows/firebase-hosting-merge.yml`, which calculates the next
+  version from conventional-commit headers (feat → minor, fix/perf → patch,
+  `!`/BREAKING CHANGE → major), updates `package.json`, commits the bump to
+  main, and publishes the `vX.Y.Z` tag + GitHub Release. The deploy build gets
+  the resolved version injected as `VITE_APP_VERSION`, read by
+  `src/lib/appVersion.ts`.
+- **PR-title convention**: PR titles become the squash-merge commit headers,
+  so CI (`.github/workflows/pr-title.yml`) requires
+  `<type>(<scope>)?: <subject>` with an optional leading `[backend:...]`
+  marker. The shared pattern lives in `scripts/release/commit-parser.mjs`.
+- **package.json `version` is authoritative** and is updated by
+  semantic-release. Dev/preview/simulator builds read it directly; production
+  also receives the same resolved version through `VITE_APP_VERSION` so the
+  deploy triggered by the pre-release merge builds with the new version.
+- What's New auto-opens only on minor-or-larger version changes
+  (`isMinorOrLargerUpdate` in `src/lib/appVersion.ts`); patch deploys skip the
+  modal.
+
 ## PR Preview Backend Pinning
 
 Firebase PR previews read the backend alias from the PR title. Add a bracketed

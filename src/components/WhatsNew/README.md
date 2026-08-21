@@ -22,7 +22,8 @@ rendering code in the system.
 
 ## How to Add a New Version
 
-1. Bump the version in `package.json`.
+1. Confirm semantic-release has already bumped `package.json` to the released
+   version. Do not change it as part of the release-notes PR.
 
 2. Run the generator:
 
@@ -64,8 +65,8 @@ rendering code in the system.
    CI.
 
 There is also an automated path: `.github/workflows/release-notes.yml` runs on
-merges to `main` and opens a release-notes PR (version bump + generated JSON)
-written by Claude.
+runs after the main release/deploy workflow and opens a release-notes PR for
+the version semantic-release wrote to `package.json`.
 
 ## Testing the What's New Dialog
 
