@@ -3,6 +3,7 @@ import {
   requestSettings,
   returnFromSettings,
   setMainSurface,
+  setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import {
   clearLegacyAppShellPreference,
@@ -18,6 +19,7 @@ import {
 
 describe("V2 shell destination registry", () => {
   afterEach(() => {
+    setSettingsSurfaceTab("general")
     setMainSurface("new-chat")
     requestSettings()
     returnFromSettings()
@@ -86,6 +88,22 @@ describe("V2 shell destination registry", () => {
     for (const surface of ["new-chat", "chat", "settings"] as const) {
       expect(shouldShowV2Composer(surface)).toBe(true)
     }
+  })
+
+  it("removes the composer from My Card in Social only", () => {
+    setMainSurface("friends")
+    setSettingsSurfaceTab("general")
+    requestSettings()
+    expect(shouldShowV2Composer("settings")).toBe(false)
+
+    setSettingsSurfaceTab("preferences")
+    expect(shouldShowV2Composer("settings")).toBe(true)
+
+    returnFromSettings()
+    setMainSurface("files")
+    setSettingsSurfaceTab("general")
+    requestSettings()
+    expect(shouldShowV2Composer("settings")).toBe(true)
   })
 
   it("removes the composer from list surfaces while retaining Files editing", () => {

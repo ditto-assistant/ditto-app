@@ -1,4 +1,8 @@
-import { type MainSurface, settingsReturnSurface } from "@/hooks/useHomeScreen"
+import {
+  type MainSurface,
+  settingsReturnSurface,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
 
 export type V2PrimaryDestination = PrimarySurfaceDestination
@@ -71,8 +75,15 @@ export function shouldShowV2Composer(
   switch (surface) {
     case "new-chat":
     case "chat":
-    case "settings":
       return true
+    case "settings":
+      // Social's My Card reuses the Account landing, but it is still a list
+      // profile rather than a conversational Settings surface. Keep the
+      // composer on actual Settings tabs and Account opened from elsewhere.
+      return !(
+        settingsReturnSurface() === "friends" &&
+        settingsSurfaceTab() === "general"
+      )
     case "files":
       return filesView === "editor"
     case "friends":
