@@ -183,6 +183,18 @@ const mockModalCreateOpenHandler = vi.fn(() => vi.fn())
 const mockIsReadAloudSupported = createSignal(false)
 const mockCurrentPairId = createSignal<string | null>(null)
 const mockActiveThreadId = createSignal<string | null>(null)
+const mockSessions = createSignal<
+  Array<{
+    id: string
+    type: "chat"
+    title: string
+    status: string
+    pinned: boolean
+    metadata: { searchCard?: { version: 1; state: "active" } } | null
+    createdAt: string
+    updatedAt: string
+  }>
+>([])
 const mockStreamingSessionId = createSignal<string | null>(null)
 const mockSetActiveThreadId = vi.fn((id: string | null) =>
   mockActiveThreadId[1](id)
@@ -749,6 +761,7 @@ vi.mock(import("@/types/errors"), async (importOriginal) => {
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: mockActiveThreadId[0],
+    sessions: mockSessions[0],
     setActiveThreadId: mockSetActiveThreadId,
   }),
 }))
@@ -1126,6 +1139,7 @@ vi.mock("lucide-solid", () => ({
 
 import { toast } from "sonner-solid"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
+import { requestGenUIResponse } from "@/lib/genUIEvents"
 import {
   DittoBackendError,
   ErrorPaymentRequired,
@@ -1233,6 +1247,7 @@ beforeEach(() => {
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
+  mockSessions[1]([])
   mockStreamingSessionId[1](null)
   mockSocketStatus[1]("degraded")
   mockCommandProtocolEnabled[1](false)
@@ -2652,6 +2667,82 @@ describe("SendMessage", () => {
   // Message Submission — Success Flow
   // --------------------------------------------------------------------------
   describe("handleSubmit — success", () => {
+    it("pins a typed Search-card turn to its stable session during consent", async () => {
+      const consent = createDeferred<boolean>()
+      mockEnsureAIDataConsent.mockReturnValueOnce(consent.promise)
+      mockActiveThreadId[1]("search-session-1")
+      mockSessions[1]([
+        {
+          id: "search-session-1",
+          type: "chat",
+          title: "Search",
+          status: "active",
+          pinned: false,
+          metadata: { searchCard: { version: 1, state: "active" } },
+          createdAt: "2026-08-21T00:00:00.000Z",
+          updatedAt: "2026-08-21T00:00:00.000Z",
+        },
+      ])
+      mockMessage[1]("Find the current launch plan")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() =>
+        expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce()
+      )
+      mockActiveThreadId[1]("regular-thread-2")
+      consent.resolve(true)
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          sessionId: "search-session-1",
+          surfaceContext: { kind: "search_card", version: 1 },
+        })
+      )
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "Find the current launch plan" }],
+        "search-session-1",
+        expect.any(String)
+      )
+    })
+
+    it("pins an A2UI response to the Search session that rendered the action", async () => {
+      mockActiveThreadId[1]("regular-thread-2")
+      renderSendMessage()
+      const a2uiAction = {
+        version: "v0.9" as const,
+        action: {
+          name: "respond" as const,
+          surfaceId: "ui_board",
+          sourceComponentId: "action-0",
+          timestamp: "2026-08-21T00:00:00.000Z",
+          context: {
+            actionId: "approve",
+            response: "Approve it.",
+          },
+        },
+      }
+
+      await requestGenUIResponse({
+        uiId: "ui_board",
+        actionId: "approve",
+        response: "Approve it.",
+        a2uiAction,
+        sessionId: "search-session-1",
+      })
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          sessionId: "search-session-1",
+          input: [{ type: "text", content: "Approve it." }],
+          a2uiAction,
+          surfaceContext: { kind: "search_card", version: 1 },
+        })
+      )
+    })
+
     it("deletes the original pair once before regenerating an edited message", async () => {
       mockMessage[1]("revised text")
       mockEditingMessage[1]({
@@ -3749,6 +3840,20 @@ describe("SendMessage", () => {
           a2uiAction
         )
       ).toMatchObject({ a2uiAction })
+    })
+
+    it("preserves Search-card surface context in queued turn metadata", () => {
+      expect(
+        queuedPromptMetadata(
+          [{ type: "text", content: "Find the latest plan." }],
+          "",
+          false,
+          undefined,
+          { kind: "search_card", version: 1 }
+        )
+      ).toMatchObject({
+        surfaceContext: { kind: "search_card", version: 1 },
+      })
     })
 
     it("does not enqueue when the thread changes during a same-workspace upload", async () => {

@@ -186,7 +186,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
       aria-label={t(msg("{{name}} model options"), { name: props.family.name })}
       data-keyboard-highlighted={props.keyboardHighlighted ? "true" : undefined}
       class={cn(
-        "rounded-lg border border-transparent transition-all",
+        "model-family-row rounded-lg border border-transparent transition-all",
         props.keyboardHighlighted
           ? "border-primary/60 bg-accent ring-2 ring-inset ring-primary/50"
           : isHighlighted()

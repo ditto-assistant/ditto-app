@@ -36,11 +36,18 @@ import { FLAG_CHAT_CONNECTORS } from "@/api/features"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { DiscordSection, SlackSection } from "./AppsTabContent"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  V2SettingsEmpty,
+  V2SettingsGroup,
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useFeatures } from "@/hooks/useFeatures"
+import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { T } from "@/i18n"
 import { track } from "@/lib/analytics"
 import {
   connectorOAuthRedirectUri,
@@ -194,20 +201,11 @@ function ConnectionsTabPanel() {
   }
 
   return (
-    <div class="space-y-4 p-4 sm:p-6">
-      <header class="flex items-start gap-3">
-        <div class="rounded-lg bg-primary/10 p-2 text-primary">
-          <Plug class="h-5 w-5" aria-hidden="true" />
-        </div>
-        <div class="space-y-1">
-          <h2 class="text-lg font-semibold tracking-tight">Connections</h2>
-          <p class="text-sm text-muted-foreground">
-            Connect your chat apps so Ditto can read them. Each connected app
-            becomes its own agent, with its own memory graph, that you can talk
-            to and search, right alongside Ditto.
-          </p>
-        </div>
-      </header>
+    <V2SettingsPage>
+      <V2SettingsIntro
+        title="Chat connections"
+        description="Connect chat apps to Ditto. Each connected app becomes an agent with its own memory graph."
+      />
 
       {/* Chat apps that host a Ditto bot. Slack and Discord are two-sided —
           Ditto lives IN the app (mentions, DMs, slash commands) and can also
@@ -231,72 +229,65 @@ function ConnectionsTabPanel() {
       </SlackSection>
       <DiscordSection />
 
-      <Card>
-        <CardHeader>
-          <CardTitle class="text-base">Available connections</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <V2SettingsGroup
+        title="Available connections"
+        description="Bring messages into Ditto from supported services."
+      >
+        <Show
+          when={!connectorsResource.loading}
+          fallback={
+            <div class="v2-settings-loading-list">
+              <Skeleton class="h-20 w-full rounded-none" />
+              <Skeleton class="h-20 w-full rounded-none" />
+            </div>
+          }
+        >
           <Show
-            when={!connectorsResource.loading}
+            when={syncOnlyConnectors().length > 0}
             fallback={
-              <div class="grid gap-3 sm:grid-cols-2">
-                <Skeleton class="h-28 w-full" />
-                <Skeleton class="h-28 w-full" />
-              </div>
+              <V2SettingsEmpty
+                title="No connections available"
+                description="Check back soon for supported services."
+              />
             }
           >
-            <Show
-              when={syncOnlyConnectors().length > 0}
-              fallback={
-                <p class="text-sm text-muted-foreground">
-                  No connectors are available yet. Check back soon.
-                </p>
-              }
-            >
-              <div class="grid gap-3 sm:grid-cols-2">
-                <For each={syncOnlyConnectors()}>
-                  {(connector) => (
-                    <ConnectorCard
-                      connector={connector}
-                      connection={connectionByProvider().get(connector.id)}
-                      formOpen={openForm() === connector.id}
-                      onToggleForm={() =>
-                        setOpenForm((cur) =>
-                          cur === connector.id ? null : connector.id
-                        )
-                      }
-                      onConnect={handleConnect}
-                      onSync={handleSync}
-                      onDisconnect={handleDisconnect}
-                      syncing={syncing().has(
-                        connectionByProvider().get(connector.id)?.id ?? ""
-                      )}
-                    />
-                  )}
-                </For>
-              </div>
-            </Show>
+            <div>
+              <For each={syncOnlyConnectors()}>
+                {(connector) => (
+                  <ConnectorCard
+                    connector={connector}
+                    connection={connectionByProvider().get(connector.id)}
+                    formOpen={openForm() === connector.id}
+                    onToggleForm={() =>
+                      setOpenForm((cur) =>
+                        cur === connector.id ? null : connector.id
+                      )
+                    }
+                    onConnect={handleConnect}
+                    onSync={handleSync}
+                    onDisconnect={handleDisconnect}
+                    syncing={syncing().has(
+                      connectionByProvider().get(connector.id)?.id ?? ""
+                    )}
+                  />
+                )}
+              </For>
+            </div>
           </Show>
-        </CardContent>
-      </Card>
+        </Show>
+      </V2SettingsGroup>
 
       <Show when={connections().length > 0}>
-        <Card>
-          <CardHeader>
-            <CardTitle class="text-base">Your app agents</CardTitle>
-          </CardHeader>
-          <CardContent class="space-y-2">
-            <p class="text-xs text-muted-foreground">
-              Each connection is a per-app agent with its own brand and memory
-              graph.
-            </p>
-            <For each={connections()}>
-              {(conn) => <AppAgentRow connection={conn} />}
-            </For>
-          </CardContent>
-        </Card>
+        <V2SettingsGroup
+          title="Your app agents"
+          description="Each connection keeps its own identity and memory graph."
+        >
+          <For each={connections()}>
+            {(conn) => <AppAgentRow connection={conn} />}
+          </For>
+        </V2SettingsGroup>
       </Show>
-    </div>
+    </V2SettingsPage>
   )
 }
 
@@ -305,7 +296,7 @@ function ConnectionsTabPanel() {
 // agents are listed/selected — see the TODO in KnowledgeGraphSelector for
 // hooking these into the chat graph picker.
 const AppAgentRow: Component<{ connection: Connection }> = (props) => (
-  <div class="flex items-center gap-3 rounded-md border bg-card px-3 py-2">
+  <div class="v2-settings-row">
     <ConnectorLogo
       avatar
       logoKey={props.connection.logoKey}
@@ -479,7 +470,7 @@ const ConnectorCard: Component<{
     props.connector.comingSoon || props.connector.enabled === false
 
   return (
-    <div class="flex flex-col gap-3 rounded-lg border bg-card p-4">
+    <div class="v2-settings-row v2-settings-row-expanded">
       <div class="flex items-start gap-3">
         <ConnectorLogo
           avatar
@@ -846,11 +837,29 @@ export default function ConnectionsTabContent() {
     <Show
       when={enabled()}
       fallback={
-        <div class="space-y-4 p-4 sm:p-6">
-          <p class="text-sm text-muted-foreground">
-            Connections aren't enabled for your account yet.
-          </p>
-        </div>
+        <V2SettingsPage>
+          <V2SettingsGroup>
+            <V2SettingsEmpty
+              icon={<Plug class="h-5 w-5" />}
+              title={<T>Connections unavailable</T>}
+              description={
+                <T>
+                  Direct chat connections aren't enabled for this account. You
+                  can still connect supported services from Apps.
+                </T>
+              }
+              action={
+                <Button
+                  variant="outline"
+                  onClick={() => setSettingsSurfaceTab("apps")}
+                >
+                  <Plug class="h-4 w-4" />
+                  <T>Browse available apps</T>
+                </Button>
+              }
+            />
+          </V2SettingsGroup>
+        </V2SettingsPage>
       }
     >
       <ConnectionsTabPanel />

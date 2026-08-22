@@ -93,6 +93,30 @@ describe("V2ThreadList", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("source-1")
   })
 
+  it("keeps Search-card sessions out of the ordinary Chats directory", () => {
+    mocks.sessions = [
+      ...BASE_SESSIONS,
+      {
+        id: "search-card-1",
+        type: "chat",
+        title: "Search",
+        status: "active",
+        updatedAt: "2026-08-21T12:00:00Z",
+        metadata: { searchCard: { version: 1, state: "active" } },
+      },
+    ]
+    try {
+      render(() => <V2ThreadList />)
+
+      expect(screen.queryByRole("button", { name: /Search/ })).toBeNull()
+      expect(
+        screen.getByRole("button", { name: /Roadmap.*Updated/ })
+      ).toBeInTheDocument()
+    } finally {
+      mocks.sessions = BASE_SESSIONS
+    }
+  })
+
   it("folds connector-backed threads into one folder per service", () => {
     // Connector threads carry metadata.provider (from #2185/#2236); one
     // Telegram account can contribute dozens of chats, so they group under a

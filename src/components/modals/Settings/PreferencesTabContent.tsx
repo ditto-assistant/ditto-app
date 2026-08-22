@@ -11,7 +11,6 @@ import { Component, For, JSX, Show } from "solid-js"
 import { EnterKeyBehavior } from "@/api/getUser"
 import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useAppLocale, useT } from "@/i18n"
@@ -40,9 +39,9 @@ function SettingsGroup(props: { title: string; children: JSX.Element }) {
       <h2 class="v2-interface-settings-group-title mb-2 px-1 text-xs font-semibold text-muted-foreground">
         {props.title}
       </h2>
-      <Card class="v2-interface-settings-group-body overflow-hidden rounded-lg border bg-transparent py-0 shadow-none">
-        <CardContent class="px-0">{props.children}</CardContent>
-      </Card>
+      <div class="v2-interface-settings-group-body overflow-hidden border-y border-border">
+        {props.children}
+      </div>
     </section>
   )
 }
@@ -274,7 +273,7 @@ function LivePreview() {
           </T>{" "}
           <a
             href="#"
-            class="text-link underline"
+            class="text-link inline-flex min-h-11 items-center underline"
             onClick={(e) => e.preventDefault()}
           >
             <T>sample link</T>
@@ -296,7 +295,7 @@ function LivePreview() {
 
 function PreviewPanel(props: { onReset: () => void }) {
   return (
-    <div class="v2-interface-preview-shell min-w-0 max-w-full rounded-lg border bg-card p-4 shadow-sm">
+    <div class="v2-interface-preview-shell min-w-0 max-w-full border-y border-border py-4">
       <div class="mb-3 flex items-center gap-2">
         <Sun class="h-4 w-4 text-muted-foreground" />
         <h2 class="text-sm font-semibold text-foreground">

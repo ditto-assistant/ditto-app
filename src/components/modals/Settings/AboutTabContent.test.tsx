@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { cleanup, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AboutTabContent from "./AboutTabContent"
 import { version as appVersion } from "../../../../package.json"
@@ -38,7 +38,10 @@ vi.mock("@/lib/analytics", () => ({
 }))
 
 vi.mock("@/components/WhatsNew/versionsList", () => ({
-  ALL_VERSIONS_NEWEST_FIRST: [],
+  ALL_VERSIONS_NEWEST_FIRST: Array.from({ length: 12 }, (_, index) => ({
+    version: `${12 - index}.0.0`,
+    Component: () => null,
+  })),
 }))
 
 describe("AboutTabContent", () => {
@@ -83,5 +86,27 @@ describe("AboutTabContent", () => {
     expect(await screen.findByText("App version")).toBeInTheDocument()
     expect(screen.getByText("v1.0.4")).toBeInTheDocument()
     expect(mocks.getInfo).toHaveBeenCalledTimes(1)
+  })
+
+  it("renders recent release notes first and expands the full history on demand", async () => {
+    render(() => <AboutTabContent />)
+
+    expect(
+      screen.getByRole("button", { name: "Release notes for v12.0.0" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Release notes for v4.0.0" })
+    ).toBeNull()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show all 12 versions" })
+    )
+
+    expect(
+      screen.getByRole("button", { name: "Release notes for v4.0.0" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Show recent versions" })
+    ).toHaveAttribute("aria-expanded", "true")
   })
 })

@@ -836,7 +836,7 @@ async function main() {
           const destinations = [
             { label: "Folders", expectsComposer: false },
             { label: "Social", expectsComposer: false },
-            { label: "Search", expectsComposer: false },
+            { label: "Search", expectsComposer: true },
             { label: "Chats", expectsComposer: true },
           ]
           const surfaceMetrics: Record<
@@ -1387,6 +1387,180 @@ async function main() {
         },
       },
       {
+        id: "v2-mobile-sidebar-stage-reveal-preserves-shell",
+        run: async () => {
+          if (viewport.id === "desktop") {
+            return { skipped: "mobile and tablet sidebar interaction" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only sidebar interaction" }
+          }
+
+          await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+          await page
+            .getByRole("button", { name: "Open profile menu" })
+            .waitFor({ state: "visible", timeout: 45_000 })
+
+          const mainContent = await page
+            .locator("#main-content")
+            .elementHandle()
+          const composer = await page
+            .getByTestId("chat-composer-textarea")
+            .elementHandle()
+          if (!mainContent || !composer) {
+            throw new Error("V2 shell identity nodes are missing")
+          }
+          await page.getByTestId("chat-composer-textarea").fill("Sidebar draft")
+
+          const trigger = page.getByRole("button", {
+            name: "Open profile menu",
+          })
+          await trigger.click()
+          await page
+            .getByRole("dialog", {
+              name: "Account and workspace sidebar",
+            })
+            .waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(300)
+
+          const openState = await page.evaluate((main) => {
+            const shell =
+              document.querySelector<HTMLElement>(".v2-product-shell")
+            const stage = document.querySelector<HTMLElement>(".v2-shell-stage")
+            const sidebar =
+              document.querySelector<HTMLElement>("#v2-mobile-sidebar")
+            if (!shell || !stage || !sidebar) {
+              throw new Error("mobile sidebar reveal nodes are missing")
+            }
+
+            const stageRect = stage.getBoundingClientRect()
+            const sidebarRect = sidebar.getBoundingClientRect()
+            return {
+              mainIdentity: document.querySelector("#main-content") === main,
+              shellOpen: shell.classList.contains("is-mobile-sidebar-open"),
+              stageHidden: stage.getAttribute("aria-hidden") === "true",
+              stageInert: stage.inert,
+              stageLeft: stageRect.left,
+              stageHeight: stageRect.height,
+              stageTop: stageRect.top,
+              stageWidth: stageRect.width,
+              sidebarLeft: sidebarRect.left,
+              sidebarWidth: sidebarRect.width,
+              viewportWidth: window.innerWidth,
+            }
+          }, mainContent)
+
+          if (!openState.mainIdentity || !openState.shellOpen) {
+            throw new Error(
+              `sidebar reveal replaced the shell: ${JSON.stringify(openState)}`
+            )
+          }
+          if (!openState.stageHidden || !openState.stageInert) {
+            throw new Error(
+              `foreground stage stayed interactive: ${JSON.stringify(openState)}`
+            )
+          }
+          if (Math.abs(openState.stageLeft - openState.sidebarWidth) > 2) {
+            throw new Error(
+              `stage and sidebar do not meet: ${JSON.stringify(openState)}`
+            )
+          }
+          if (
+            Math.abs(openState.stageWidth - openState.viewportWidth * 0.72) > 2
+          ) {
+            throw new Error(
+              `foreground stage did not use the reference scale: ${JSON.stringify(openState)}`
+            )
+          }
+          const viewportHeight = viewport.height
+          if (
+            Math.abs(openState.stageHeight - viewportHeight * 0.72) > 2 ||
+            Math.abs(openState.stageTop - viewportHeight * 0.14) > 2
+          ) {
+            throw new Error(
+              `foreground stage was not centered vertically: ${JSON.stringify(openState)}`
+            )
+          }
+          if (
+            openState.sidebarLeft !== 0 ||
+            Math.abs(
+              openState.sidebarWidth -
+                Math.min(openState.viewportWidth * 0.84, 720)
+            ) > 2
+          ) {
+            throw new Error(
+              `sidebar reveal geometry is outside its contract: ${JSON.stringify(openState)}`
+            )
+          }
+
+          await page.getByRole("button", { name: "Close sidebar" }).click()
+          await page
+            .getByRole("dialog", {
+              name: "Account and workspace sidebar",
+            })
+            .waitFor({ state: "detached", timeout: 45_000 })
+          // The menu unmount timer and foreground-sheet transition intentionally
+          // share a duration. Headless Chrome can defer the final transform
+          // frame until after the timer callback, so wait for the rendered
+          // stage to settle instead of sampling at an arbitrary 80 ms offset.
+          await page.waitForFunction(
+            () => {
+              const stage =
+                document.querySelector<HTMLElement>(".v2-shell-stage")
+              return stage && Math.abs(stage.getBoundingClientRect().left) <= 2
+            },
+            undefined,
+            { timeout: 2_000 }
+          )
+
+          const closedState = await page.evaluate(
+            ({ main, textarea }) => {
+              const stage =
+                document.querySelector<HTMLElement>(".v2-shell-stage")
+              const shell =
+                document.querySelector<HTMLElement>(".v2-product-shell")
+              return {
+                composerIdentity:
+                  document.querySelector(
+                    '[data-testid="chat-composer-textarea"]'
+                  ) === textarea,
+                draft: (textarea as HTMLTextAreaElement).value,
+                focusedLabel:
+                  document.activeElement?.getAttribute("aria-label"),
+                mainIdentity: document.querySelector("#main-content") === main,
+                shellOpen:
+                  shell?.classList.contains("is-mobile-sidebar-open") ?? true,
+                stageHidden: stage?.hasAttribute("aria-hidden") ?? true,
+                stageInert: stage?.inert ?? true,
+                stageLeft: stage?.getBoundingClientRect().left ?? -1,
+              }
+            },
+            { main: mainContent, textarea: composer }
+          )
+
+          if (
+            !closedState.mainIdentity ||
+            !closedState.composerIdentity ||
+            closedState.draft !== "Sidebar draft" ||
+            closedState.shellOpen ||
+            closedState.stageHidden ||
+            closedState.stageInert ||
+            Math.abs(closedState.stageLeft) > 2
+          ) {
+            throw new Error(
+              `sidebar close did not restore the same stage: ${JSON.stringify(closedState)}`
+            )
+          }
+          if (closedState.focusedLabel !== "Open profile menu") {
+            throw new Error(
+              `sidebar close did not restore trigger focus: ${JSON.stringify(closedState)}`
+            )
+          }
+
+          return { openState, closedState }
+        },
+      },
+      {
         id: "sidebar-open-mid-scroll",
         run: async () => {
           const before = await setScrollFraction(page, 0.45)
@@ -1749,7 +1923,10 @@ async function main() {
           const activityToggle = message.getByRole("button", {
             name: /Worked/i,
           })
-          if ((await activityToggle.getAttribute("aria-expanded")) !== "true") {
+          const approvalInsideActivity = await applyButton.evaluate(
+            (button) => !!button.closest('[data-chat-card="activity"]')
+          )
+          if (approvalInsideActivity) {
             throw new Error(
               "automation proposal rendered inside a collapsed activity group"
             )
@@ -1828,7 +2005,9 @@ async function main() {
           }
           return {
             cardVisible: true,
-            activityExpanded: true,
+            activityExpanded:
+              (await activityToggle.getAttribute("aria-expanded")) === "true",
+            approvalOutsideActivity: true,
             pendingLayout,
             appliedLayout: layout,
           }

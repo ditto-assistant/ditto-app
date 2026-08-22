@@ -96,8 +96,9 @@ describe("V2 material style contract", () => {
       /\.v2-file-kind:not\(\.has-preview\) \{[\s\S]*?padding: 0 !important;[\s\S]*?background: transparent !important;/
     )
     expect(styles).toMatch(
-      /button:has\(> :is\(\.v2-icon, svg\):only-child\) \{[\s\S]*?min-width: var\(--v2-target-min\);[\s\S]*?background: transparent !important;/
+      /\[data-button-size="icon"\],[\s\S]{0,120}\[data-icon-only="true"\][\s\S]{0,40}\) \{[\s\S]*?min-width: var\(--v2-target-min\);[\s\S]*?background: transparent !important;/
     )
+    expect(styles).not.toContain("button:has(> :is(.v2-icon, svg):only-child)")
     expect(styles).toMatch(
       /\.v2-sidebar-settings-link[\s\S]*?> span:first-child \{[\s\S]*?background: transparent !important;/
     )

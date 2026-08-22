@@ -19,6 +19,11 @@ import { useVoicePreference } from "@/hooks/useVoicePreference"
 import { useVoices } from "@/hooks/useVoices"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import {
+  V2SettingsGroup,
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 
 /** Friendly display names for Chirp 3 HD voices */
 const VOICE_META: Record<string, { label: string; description: string }> = {
@@ -173,15 +178,11 @@ const VoiceSettingsContent: Component = () => {
   })
 
   return (
-    <div class="p-4 space-y-6">
-      <div class="space-y-1">
-        <h3 class="text-sm font-medium text-foreground">
-          <T>Read Aloud Voice</T>
-        </h3>
-        <p class="text-xs text-muted-foreground">
-          <T>Pick a voice for Ditto to read messages aloud.</T>
-        </p>
-      </div>
+    <V2SettingsPage>
+      <V2SettingsIntro
+        title={<T>Read aloud voice</T>}
+        description={<T>Pick a voice for Ditto to read messages aloud.</T>}
+      />
 
       <Show
         when={!query.isLoading && !query.isPending}
@@ -202,124 +203,119 @@ const VoiceSettingsContent: Component = () => {
             </p>
           }
         >
-          <div class="space-y-5">
+          <div class="v2-settings-stack">
             <For each={Object.entries(voicesByGender())}>
               {([gender, genderVoices]) => (
                 <Show when={genderVoices.length > 0}>
-                  <div class="space-y-2">
-                    <h4 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                      {gender === "Male" ? (
+                  <V2SettingsGroup
+                    title={
+                      gender === "Male" ? (
                         <T>Male voices</T>
                       ) : (
                         <T>Female voices</T>
-                      )}
-                    </h4>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                      <For each={genderVoices}>
-                        {(v) => {
-                          const name = shortName(v.name)
-                          const meta = VOICE_META[name]
-                          const isSelected = () => selectedVoice() === v.name
-                          const isPreviewing = () =>
-                            previewingVoice() === v.name
-                          const isLoadingPreview = () =>
-                            previewLoading() === v.name
-                          return (
-                            <div
-                              class={cn(
-                                "flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-all",
-                                "hover:bg-accent/50",
-                                isSelected()
-                                  ? "border-primary bg-primary/5 shadow-sm"
-                                  : "border-border"
-                              )}
+                      )
+                    }
+                  >
+                    <For each={genderVoices}>
+                      {(v) => {
+                        const name = shortName(v.name)
+                        const meta = VOICE_META[name]
+                        const isSelected = () => selectedVoice() === v.name
+                        const isPreviewing = () => previewingVoice() === v.name
+                        const isLoadingPreview = () =>
+                          previewLoading() === v.name
+                        return (
+                          <div
+                            class={cn(
+                              "v2-settings-row text-left transition-colors",
+                              "hover:bg-accent/50",
+                              isSelected() ? "bg-primary/5" : "bg-transparent"
+                            )}
+                          >
+                            <button
+                              class="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
+                              onClick={() => setVoice(v.name)}
+                              aria-pressed={isSelected()}
                             >
-                              <button
-                                class="flex items-center gap-3 min-w-0 flex-1"
-                                onClick={() => setVoice(v.name)}
-                                aria-pressed={isSelected()}
-                              >
-                                <div
-                                  class={cn(
-                                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
-                                    isSelected()
-                                      ? "bg-primary text-primary-foreground"
-                                      : "bg-muted text-muted-foreground"
-                                  )}
-                                >
-                                  <Show
-                                    when={isSelected()}
-                                    fallback={<Volume2 class="h-4 w-4" />}
-                                  >
-                                    <Check class="h-4 w-4" />
-                                  </Show>
-                                </div>
-                                <div class="min-w-0">
-                                  <div class="text-sm font-medium truncate">
-                                    {meta?.label ?? name}
-                                  </div>
-                                  <div class="text-[11px] text-muted-foreground truncate">
-                                    {t(
-                                      meta?.description ??
-                                        genderLabel(v.ssmlGender)
-                                    )}
-                                  </div>
-                                </div>
-                              </button>
-                              <button
+                              <div
                                 class={cn(
-                                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors",
-                                  isPreviewing()
+                                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+                                  isSelected()
                                     ? "bg-primary text-primary-foreground"
-                                    : "hover:bg-accent text-muted-foreground hover:text-foreground"
+                                    : "bg-muted text-muted-foreground"
                                 )}
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  const label = meta?.label ?? name
-                                  const desc = t(
-                                    meta?.description ??
-                                      genderLabel(v.ssmlGender)
-                                  )
-                                  playPreview(v.name, label, desc)
-                                }}
-                                aria-label={
-                                  isPreviewing()
-                                    ? t(msg("Stop {{name}} preview"), {
-                                        name: meta?.label ?? name,
-                                      })
-                                    : t(msg("Preview {{name}} voice"), {
-                                        name: meta?.label ?? name,
-                                      })
-                                }
-                                disabled={isLoadingPreview()}
                               >
                                 <Show
-                                  when={!isLoadingPreview()}
-                                  fallback={
-                                    <Loader2 class="h-3.5 w-3.5 animate-spin" />
-                                  }
+                                  when={isSelected()}
+                                  fallback={<Volume2 class="h-4 w-4" />}
                                 >
-                                  <Show
-                                    when={!isPreviewing()}
-                                    fallback={<Pause class="h-3.5 w-3.5" />}
-                                  >
-                                    <Play class="h-3.5 w-3.5" />
-                                  </Show>
+                                  <Check class="h-4 w-4" />
                                 </Show>
-                              </button>
-                            </div>
-                          )
-                        }}
-                      </For>
-                    </div>
-                  </div>
+                              </div>
+                              <div class="min-w-0">
+                                <div class="text-sm font-medium truncate">
+                                  {meta?.label ?? name}
+                                </div>
+                                <div class="text-[11px] text-muted-foreground truncate">
+                                  {t(
+                                    meta?.description ??
+                                      genderLabel(v.ssmlGender)
+                                  )}
+                                </div>
+                              </div>
+                            </button>
+                            <button
+                              class={cn(
+                                "flex h-11 w-11 shrink-0 items-center justify-center rounded-md transition-colors",
+                                isPreviewing()
+                                  ? "bg-primary text-primary-foreground"
+                                  : "hover:bg-accent text-muted-foreground hover:text-foreground"
+                              )}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                const label = meta?.label ?? name
+                                const desc = t(
+                                  meta?.description ?? genderLabel(v.ssmlGender)
+                                )
+                                playPreview(v.name, label, desc)
+                              }}
+                              aria-label={
+                                isPreviewing()
+                                  ? t(msg("Stop {{name}} preview"), {
+                                      name: meta?.label ?? name,
+                                    })
+                                  : t(msg("Preview {{name}} voice"), {
+                                      name: meta?.label ?? name,
+                                    })
+                              }
+                              disabled={isLoadingPreview()}
+                            >
+                              <Show
+                                when={!isLoadingPreview()}
+                                fallback={
+                                  <Loader2 class="h-3.5 w-3.5 animate-spin" />
+                                }
+                              >
+                                <Show
+                                  when={!isPreviewing()}
+                                  fallback={<Pause class="h-3.5 w-3.5" />}
+                                >
+                                  <Play class="h-3.5 w-3.5" />
+                                </Show>
+                              </Show>
+                            </button>
+                          </div>
+                        )
+                      }}
+                    </For>
+                  </V2SettingsGroup>
                 </Show>
               )}
             </For>
           </div>
         </Show>
       </Show>
-    </div>
+    </V2SettingsPage>
   )
 }
 

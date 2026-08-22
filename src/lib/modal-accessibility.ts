@@ -219,6 +219,10 @@ export function restoreFocusAfterModalClose(
 
   const tryRestoreFocus = () => {
     if (currentToken !== pendingFocusRestoreToken) return
+    if (typeof document === "undefined" || typeof window === "undefined") {
+      pendingFocusRestoreTimer = null
+      return
+    }
     if (!target.isConnected) return
 
     if (isElementVisibleForFocus(target) && canRestoreFocusToTarget(target)) {

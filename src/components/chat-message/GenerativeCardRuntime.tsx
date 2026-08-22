@@ -1,10 +1,11 @@
 import type { JSX } from "solid-js"
 import type { ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
+import type { ContentV2 } from "@/types/memory"
 import { Check, ChevronRight } from "@/components/v2/V2AppIcons"
 import V2OnboardingDeck from "@/components/v2/V2OnboardingDeck"
 import { V2OnboardingSetupSchema } from "@/components/v2/v2OnboardingState"
-import { showV2Cards } from "@/components/v2/v2CardSurfaceState"
+import { showV2AttentionCards } from "@/components/v2/v2CardSurfaceState"
 import { UIActionSchema } from "@/lib/uiAction"
 import {
   findStructuredOutputRecord,
@@ -46,6 +47,8 @@ import { GenUICard, GenUICardTransportSchema } from "./GenUICard"
 export type GenerativeCardContext = {
   toolCallId?: string
   placement?: "chat" | "deck"
+  /** Stable backend session that owns an adaptive Search card action. */
+  conversationThreadID?: string
   /** Enables the V2 receipt -> attention-deck presentation for this render. */
   attentionDeckEnabled?: boolean
   onResponseSubmitted?: (result: {
@@ -101,6 +104,7 @@ const CARD_ADAPTERS = [
     <GenUICard
       value={value}
       showHeader={context.placement !== "deck"}
+      conversationThreadID={context.conversationThreadID}
       onSubmitted={context.onResponseSubmitted}
     />
   )),
@@ -187,6 +191,12 @@ export const GENERATIVE_CARD_KINDS = Object.freeze(
 export type GenerativeCardMatch = {
   kind: string
   record: Record<string, unknown>
+}
+
+export type GenerativeCardResult = {
+  match: GenerativeCardMatch
+  output: unknown
+  toolCallId?: string
 }
 
 export type GenerativeCardMetadata = {
@@ -372,16 +382,43 @@ export function isGenerativeCardOutput(value: unknown): boolean {
 }
 
 /**
+ * Find the newest complete generative result across chronological message-part
+ * groups. Search cards use the full output for rendering; metadata alone would
+ * reduce a real A2UI response to a static title and discard its controls.
+ */
+export function latestGenerativeCardResult(
+  groups: readonly (readonly ContentV2[])[]
+): GenerativeCardResult | null {
+  let latest: GenerativeCardResult | null = null
+  for (const parts of groups) {
+    for (const part of parts) {
+      if (part.type !== "tool_result") continue
+      const output = part.toolCallResponse?.output
+      const match = matchGenerativeCard(output)
+      if (!match) continue
+      latest = {
+        match,
+        output,
+        ...(part.toolCallResponse?.id
+          ? { toolCallId: part.toolCallResponse.id }
+          : {}),
+      }
+    }
+  }
+  return latest
+}
+
+/**
  * Whether a card is represented in chat by a compact Cards receipt rather than
- * its full inline body. Generic proposals already represent explicit approval
- * objects. `gen_ui` is broader, so it must opt into queue ownership and still
- * require an unresolved decision plus at least one real response action.
+ * its full inline body. Legacy approval/UI cards resolve themselves and stay
+ * inline. `gen_ui` can opt into queue ownership when it has an unresolved
+ * decision plus at least one real response action.
  *
  * This is the *chat presentation* question. Owning a slot in the attention
  * deck is stricter — see `canOwnAttentionDeckSlot`.
  */
 export function shouldQueueGenerativeCard(match: GenerativeCardMatch): boolean {
-  if (match.kind !== "gen_ui") return match.kind !== "onboarding_setup"
+  if (match.kind !== "gen_ui") return false
 
   const parsed = GenUICardTransportSchema.safeParse(match.record)
   if (!parsed.success) return false
@@ -433,7 +470,7 @@ export function renderGenerativeCard(
         type="button"
         class="v2-card-chat-receipt"
         data-generative-card-kind={match.kind}
-        onClick={showV2Cards}
+        onClick={() => showV2AttentionCards()}
         aria-label={`Open card: ${metadata.title}`}
       >
         <span class="v2-card-chat-receipt-mark" aria-hidden="true">

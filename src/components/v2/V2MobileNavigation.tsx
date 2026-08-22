@@ -1,7 +1,13 @@
 import { For, Show } from "solid-js"
+import { isActiveSearchCardSession } from "@/api/sessions"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
+import {
+  v2CardSurfaceView,
+  v2SelectedCardID,
+} from "@/components/v2/v2CardSurfaceState"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useThreads } from "@/hooks/useThreads"
 import {
   shouldShowV2Dock,
   V2_DOCK_DESTINATIONS,
@@ -39,8 +45,24 @@ export function V2DestinationButton(props: {
   onNavigate?: () => void
 }) {
   const surfaces = useSurfaceCoordinator()
+  const { activeThreadId, sessions } = useThreads()
+  const searchCardActive = () => {
+    if (v2CardSurfaceView() !== "cards") return false
+    const activeID = activeThreadId()
+    if (activeID && v2SelectedCardID() === activeID) return true
+    return (
+      !!activeID &&
+      sessions().some(
+        (session) =>
+          session.id === activeID && isActiveSearchCardSession(session)
+      )
+    )
+  }
   const selected = () =>
-    v2DestinationForSurface(mainSurface()) === props.destination
+    props.destination === "search"
+      ? searchCardActive()
+      : !searchCardActive() &&
+        v2DestinationForSurface(mainSurface()) === props.destination
   const definition = () =>
     V2_PRIMARY_DESTINATIONS.find((item) => item.id === props.destination)!
 
@@ -102,6 +124,6 @@ function destinationDescription(destination: V2PrimaryDestination): string {
     case "files":
       return "Files, memories, and graphs"
     case "search":
-      return "Find anything in this workspace"
+      return "Ask Ditto and shape an adaptive result"
   }
 }
