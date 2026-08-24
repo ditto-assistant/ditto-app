@@ -12,7 +12,7 @@ import {
   chatSocketRoutesAvailable,
   listChatMessagesREST,
 } from "@/api/chatSocket"
-import type { Session } from "@/api/sessions"
+import { isSearchCardSession, type Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { AgentIconBadge, agentStreamSubtitle, ThreadItem } from "./ThreadItem"
 import { Button } from "@/components/ui/button"
@@ -121,7 +121,10 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   // it drives the fixed Main Agent item below, so drop it from the named list to
   // avoid a duplicate row.
   const namedSessions = createMemo(() =>
-    sessions().filter((s) => s.id !== MAIN_SESSION_ID)
+    sessions().filter(
+      (session) =>
+        session.id !== MAIN_SESSION_ID && !isSearchCardSession(session)
+    )
   )
 
   const filteredSessions = createMemo(() => {

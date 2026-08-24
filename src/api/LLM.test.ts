@@ -386,6 +386,25 @@ describe("prompt", () => {
     expect(body).not.toHaveProperty("a2uiAction")
   })
 
+  it("serializes the typed Search-card surface context", async () => {
+    await promptFn({
+      input: [makeInput()],
+      surfaceContext: { kind: "search_card", version: 1 },
+    })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body.surfaceContext).toEqual({ kind: "search_card", version: 1 })
+  })
+
+  it("omits surface context from ordinary messages", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body).not.toHaveProperty("surfaceContext")
+  })
+
   it("sends correct headers with auth token", async () => {
     await promptFn({ input: [makeInput()] })
 

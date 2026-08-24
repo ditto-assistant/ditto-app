@@ -24,6 +24,8 @@ export default function V2ProfileMenu(props: V2ProfileMenuProps) {
       class={`v2-profile-menu-trigger ${props.class ?? ""}`}
       aria-label={props.label ?? "Open sidebar"}
       aria-haspopup="dialog"
+      aria-controls="v2-mobile-sidebar"
+      aria-expanded={navigation.sidebarOpen()}
       onClick={navigation.openSidebar}
     >
       <V2Icon name="sidebar" aria-hidden="true" />

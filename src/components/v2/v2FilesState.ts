@@ -37,9 +37,10 @@ export const V2_FILE_CATEGORIES: ReadonlyArray<{
 ]
 
 export const V2_FILE_SOURCE_FILTERS: ReadonlyArray<{
-  id: Exclude<V2FileSourceFilter, "all">
+  id: V2FileSourceFilter
   label: string
 }> = [
+  { id: "all", label: "All files" },
   { id: "generated", label: "Generated" },
   { id: "shared-with-ditto", label: "Shared with Ditto" },
   { id: "shared-with-me", label: "Shared with me" },

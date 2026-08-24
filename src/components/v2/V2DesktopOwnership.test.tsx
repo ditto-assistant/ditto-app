@@ -62,6 +62,7 @@ vi.mock("@/hooks/useUser", () => ({
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
+    activeThreadId: () => null,
     sessions: () => [],
     setActiveThreadId: mocks.setActiveThreadId,
   }),
@@ -358,6 +359,12 @@ describe("V2 desktop content ownership", () => {
     ]
     render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
 
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    const sidebarQueries = within(sidebar)
+    const main = screen.getByRole("main")
+
     expect(screen.getByRole("heading", { name: "Files" })).toBeInTheDocument()
     expect(
       within(screen.getByRole("main")).getAllByRole("button", {
@@ -365,42 +372,63 @@ describe("V2 desktop content ownership", () => {
       })
     ).toHaveLength(1)
     expect(
-      screen.getByRole("button", { name: "Open Images folder" })
+      sidebarQueries.getByRole("navigation", { name: "File folders" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Open Recents folder" })
+      sidebarQueries.getByRole("button", { name: "Open Images folder" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Open Memories folder" })
+      sidebarQueries.getByRole("button", { name: "Open Recents folder" })
+    ).toBeInTheDocument()
+    const memoriesFolder = sidebarQueries.getByRole("button", {
+      name: "Open Memories folder",
+    })
+    expect(memoriesFolder).toBeInTheDocument()
+    expect(
+      memoriesFolder.querySelector(
+        '[data-v2-icon="memory-folder"][data-v2-provided-icon="memory-folder-brain"]'
+      )
+    ).toBeInTheDocument()
+    const docsFolder = sidebarQueries.getByRole("button", {
+      name: "Open Docs folder",
+    })
+    expect(docsFolder).toHaveAttribute("aria-pressed", "true")
+    expect(docsFolder).toHaveAttribute("aria-current", "page")
+    expect(
+      docsFolder.querySelector(
+        '[data-v2-icon="docs-folder"][data-v2-provided-icon="docs-folder-documents"]'
+      )
+    ).toBeInTheDocument()
+    const projectsFolder = sidebarQueries.getByRole("button", {
+      name: "Open Projects folder",
+    })
+    expect(
+      projectsFolder.querySelector(
+        '[data-v2-icon="projects-folder"][data-v2-provided-icon="projects-folder-briefcase"]'
+      )
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Open Docs folder" })
-    ).toHaveAttribute("aria-pressed", "true")
-    expect(
-      screen.getByRole("button", { name: "Open Docs folder" })
-    ).toHaveAttribute("aria-current", "page")
-    expect(
-      screen.getByRole("button", { name: "Open Memories folder" })
+      sidebarQueries.getByRole("button", { name: "Open Memories folder" })
     ).not.toHaveAttribute("aria-current")
+    expect(
+      within(main).queryByRole("button", { name: "Open Images folder" })
+    ).toBeNull()
     expect(
       screen.queryByRole("region", { name: "Folders carousel" })
     ).not.toBeInTheDocument()
-    const folderGrid = screen.getByRole("group", { name: "File folders" })
-    expect(folderGrid).toHaveClass("v2-storage-folder-grid")
-    expect(folderGrid).toHaveAttribute("data-v2-folder-layout", "desktop-grid")
-    const desktopFolders = Array.from(
-      folderGrid.querySelectorAll<HTMLElement>("[data-v2-folder-index]")
-    )
-    expect(desktopFolders).toHaveLength(6)
-    expect(desktopFolders.every((folder) => folder.tabIndex === 0)).toBe(true)
-    expect(desktopFolders.every((folder) => !folder.dataset.v2FolderSlot)).toBe(
-      true
-    )
-    const main = screen.getByRole("main")
+    expect(within(main).queryByRole("heading", { name: "Folders" })).toBeNull()
+    expect(
+      sidebarQueries.getAllByRole("button", { name: /Open .+ folder/ })
+    ).toHaveLength(6)
     const fileButton = within(main).getByRole("button", {
       name: "Open Project brief",
     })
     expect(fileButton).toBeInTheDocument()
+    expect(
+      fileButton.querySelector(
+        '[data-v2-icon="file-md"][data-v2-provided-icon="file-type-md"]'
+      )
+    ).toBeInTheDocument()
     await fireEvent.click(fileButton)
     expect(mocks.openFileArtifact).toHaveBeenCalledWith(
       expect.objectContaining({ id: "artifact-1" })
@@ -425,12 +453,54 @@ describe("V2 desktop content ownership", () => {
     expect(within(main).queryByText("DittoStorage")).not.toBeInTheDocument()
   })
 
+  it("switches the desktop Files sidebar between folders and settings", async () => {
+    render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
+
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    const sidebarQueries = within(sidebar)
+    const main = screen.getByRole("main")
+
+    expect(
+      sidebar.querySelector(".v2-mobile-utility-header > span")
+    ).toHaveTextContent("Files")
+    expect(
+      sidebarQueries.getByRole("navigation", { name: "File folders" })
+    ).toBeInTheDocument()
+    expect(
+      sidebarQueries.queryByRole("region", { name: "Settings sections" })
+    ).toBeNull()
+
+    await fireEvent.click(
+      sidebarQueries.getByRole("button", { name: "Show settings" })
+    )
+
+    expect(
+      sidebarQueries.getByRole("region", { name: "Settings sections" })
+    ).toBeInTheDocument()
+    expect(
+      sidebarQueries.queryByRole("navigation", { name: "File folders" })
+    ).toBeNull()
+    expect(
+      within(screen.getByRole("main")).getByRole("heading", { name: "Files" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("main")).toBe(main)
+
+    await fireEvent.click(
+      sidebarQueries.getByRole("button", { name: "Back to Files" })
+    )
+
+    expect(
+      sidebarQueries.getByRole("navigation", { name: "File folders" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("main")).toBe(main)
+  })
+
   it("renders graphs above subjects in the Files tray", async () => {
     const view = render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
 
-    const folders = screen
-      .getByRole("heading", { name: "Folders" })
-      .closest("section")
+    const folders = screen.getByRole("navigation", { name: "File folders" })
     await fireEvent.click(
       screen.getByRole("button", { name: "Open Memories folder" })
     )
@@ -443,6 +513,13 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.getByRole("button", { name: "Open Your Graph" })
     ).toBeInTheDocument()
+    expect(
+      screen
+        .getByRole("button", { name: "Open Your Graph" })
+        .querySelector(
+          '[data-v2-icon="knowledge-graph"][data-v2-provided-icon="knowledge-graph-brain-network"]'
+        )
+    ).toHaveClass("v2-knowledge-graph-icon")
     expect(screen.getByLabelText("Subjects")).toHaveTextContent(
       "Launch planning"
     )
@@ -470,7 +547,9 @@ describe("V2 desktop content ownership", () => {
       })
     ).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Files" })).toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: "Folders" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("navigation", { name: "File folders" })
+    ).toBeInTheDocument()
   })
 
   it("restores the real workspace selector on the mobile Files surface", async () => {
@@ -525,9 +604,20 @@ describe("V2 desktop content ownership", () => {
     expect(filesHeading.parentElement?.querySelector("small")).toBeNull()
     expect(screen.queryByText("All files")).not.toBeInTheDocument()
     expect(
-      filterButton.querySelector('[data-v2-icon="sliders"]')
+      filterButton.querySelector('[data-v2-icon="file-filter"]')
     ).toBeInTheDocument()
-    expect(filterButton).toHaveTextContent("All files · Date")
+    expect(filterButton.querySelector("span")).toBeNull()
+    await fireEvent.click(filterButton)
+    const sourceFilter = screen.getByRole("region", { name: "Source" })
+    expect(within(sourceFilter).getByText("All files")).toBeInTheDocument()
+    expect(
+      within(sourceFilter).getByRole("button", { name: "All files" })
+    ).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("radio", { name: "Date" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    await fireEvent.click(filterButton)
 
     const profileTrigger = screen.getByRole("button", {
       name: "Open profile menu",
@@ -794,5 +884,14 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.queryByText("Start with the work, not setup")
     ).not.toBeInTheDocument()
+  })
+
+  it("lets the mobile shell own the workspace selector above Chats", () => {
+    mocks.isDesktop.mockReturnValue(false)
+
+    render(() => <V2HomeSurface />)
+
+    expect(screen.queryByText("Workspace switcher")).not.toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Chats" })).toBeInTheDocument()
   })
 })

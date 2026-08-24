@@ -8,6 +8,8 @@ export type GenUIResponseRequest = {
   actionId: string
   response: string
   a2uiAction: A2UIClientAction
+  /** Stable card-session target captured when the A2UI control was rendered. */
+  sessionId?: string
 }
 
 type GenUIResponseEventDetail = GenUIResponseRequest & {

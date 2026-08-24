@@ -163,7 +163,7 @@ describe("V2AccountSurface", () => {
   it("gives nested Settings screens a visible route back to Account", async () => {
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar }}
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
       >
         <V2AccountSurface settingsSurface={<div>Storage settings</div>} />
       </V2ShellNavigationContext.Provider>
@@ -171,7 +171,7 @@ describe("V2AccountSurface", () => {
 
     expect(
       screen.getByRole("heading", { name: "Private Storage" })
-    ).toBeInTheDocument()
+    ).toHaveClass("v2-settings-depth-title")
     await fireEvent.click(
       screen.getByRole("button", { name: "Open settings navigation" })
     )
@@ -185,12 +185,12 @@ describe("V2AccountSurface", () => {
     expect(mocks.requestSettings).toHaveBeenCalledOnce()
   })
 
-  it("renders comment-aligned usage bars without inventing missing totals", () => {
+  it("renders truthful usage summaries without inventing missing totals", () => {
     mocks.settingsTab = "usage"
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar }}
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
       >
         <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
       </V2ShellNavigationContext.Provider>
@@ -218,7 +218,7 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar }}
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
       >
         <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
       </V2ShellNavigationContext.Provider>
@@ -238,7 +238,7 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar }}
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
       >
         <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
       </V2ShellNavigationContext.Provider>
@@ -253,7 +253,7 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar }}
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
       </V2ShellNavigationContext.Provider>
@@ -272,7 +272,7 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar }}
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
       </V2ShellNavigationContext.Provider>
@@ -299,7 +299,7 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar }}
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
       </V2ShellNavigationContext.Provider>

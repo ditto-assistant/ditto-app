@@ -19,6 +19,10 @@ const wordmarkAsset = readFileSync(
   resolve("public/assets/v2-onboarding/ditto-wordmark.svg"),
   "utf8"
 )
+const paperDittoAsset = readFileSync(
+  resolve("public/assets/v2-onboarding/ditto-glyph.svg"),
+  "utf8"
+)
 
 afterEach(() => cleanup())
 
@@ -43,6 +47,34 @@ describe("DittoGlyph", () => {
     expect(svg?.classList.contains("ditto-wink")).toBe(true)
   })
 
+  it("renders the canonical Paper Ditto asset", () => {
+    const { container } = render(() => <DittoGlyph />)
+    const svg = container.querySelector("svg")
+    const image = svg?.querySelector("image")
+
+    expect(svg).toHaveAttribute("viewBox", "0 0 96 96")
+    expect(svg).toHaveAttribute("data-ditto-mark", "paperditto")
+    expect(svg).toHaveClass("ditto-paper-mark")
+    expect(image).toHaveAttribute(
+      "href",
+      "/assets/v2-onboarding/ditto-glyph.svg"
+    )
+    expect(image).toHaveAttribute("aria-hidden", "true")
+    expect(paperDittoAsset).toContain('class="paperditto"')
+    expect(paperDittoAsset).toContain('viewBox="0 0 96 96"')
+    expect(paperDittoAsset).toContain('class="pd-eye"')
+    expect(paperDittoAsset).toContain('class="pd-smile pd-ink"')
+  })
+
+  it("neutralizes the warm Paper Ditto fill in dark mode", () => {
+    expect(brandStyles).toMatch(
+      /html\.dark \.ditto-paper-mark > image\s*\{\s*filter: saturate\(0\);\s*\}/
+    )
+    expect(brandStyles).not.toMatch(
+      /html:not\(\.dark\) \.ditto-paper-mark > image[\s\S]*?filter:/
+    )
+  })
+
   it("closes every visible eyelid top-to-bottom in screen space", () => {
     expect(brandStyles).not.toContain("ditto-wink-blink-x")
     expect(brandStyles).not.toMatch(
@@ -62,11 +94,12 @@ describe("DittoGlyph", () => {
     )
   })
 
-  it("rotates into the smiley in face mode", () => {
+  it("marks face-mode uses without rotating Paper Ditto", () => {
     const { container } = render(() => <DittoGlyph face />)
     expect(
       container.querySelector("svg")?.classList.contains("ditto-smiley")
     ).toBe(true)
+    expect(brandStyles).toMatch(/\.ditto-smiley\s*\{\s*transform: none;/)
   })
 
   it("respects the size prop", () => {

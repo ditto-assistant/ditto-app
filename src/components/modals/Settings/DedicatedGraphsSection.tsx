@@ -96,13 +96,13 @@ const DedicatedGraphsSection: Component = () => {
     <section class="space-y-3">
       <div class="space-y-1">
         <h3 class="flex items-center gap-2 text-sm font-semibold">
-          <Database class="h-4 w-4" /> <T>Your groups</T>
+          <Database class="h-4 w-4" /> <T>Your Dittos</T>
         </h3>
         <p class="text-xs text-muted-foreground">
           <T>
-            Private knowledge spaces for a team, project, or agent. Each group
-            controls its own people and group access, and can contain nested
-            groups with separate keys.
+            Private knowledge spaces for a team, project, or agent. Each Ditto
+            controls its own access and can contain nested Dittos with separate
+            keys.
           </T>
         </p>
       </div>
@@ -113,6 +113,7 @@ const DedicatedGraphsSection: Component = () => {
       <form class="flex gap-2" onSubmit={onCreate}>
         <Input
           placeholder={t(msg("Ditto name (e.g. engineering)"))}
+          aria-label={t(msg("New Ditto name"))}
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           disabled={createGraph.isPending || graphsAtLimit()}

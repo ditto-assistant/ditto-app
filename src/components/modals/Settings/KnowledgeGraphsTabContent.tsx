@@ -38,6 +38,10 @@ import {
 import { UsernameAutocomplete } from "@/components/UsernameAutocomplete"
 import { msg, T, useT, Var } from "@/i18n"
 import { Badge } from "@/components/ui/badge"
+import {
+  V2SettingsGroup,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -621,7 +625,7 @@ const CompanyAccessManager: Component<{
                             <T>Owner</T>
                           </Badge>
                           <p class="mt-1 text-xs text-muted-foreground">
-                            <T>Owns this group</T>
+                            <T>Owns this Ditto</T>
                           </p>
                         </div>
                       </Show>
@@ -759,7 +763,7 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
           }
         >
           <p class="text-sm text-destructive">
-            <T>Could not load group access.</T>
+            <T>Could not load Ditto access.</T>
           </p>
         </Show>
       </div>
@@ -891,11 +895,11 @@ export function GraphSharingPanel(props: {
     <section aria-labelledby="kg-sharing-heading" class="space-y-3">
       <div>
         <h3 id="kg-sharing-heading" class="text-sm font-semibold">
-          {props.kg() === "" ? <T>Graph sharing</T> : <T>General access</T>}
+          {props.kg() === "" ? <T>Ditto sharing</T> : <T>General access</T>}
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
           {props.kg() === "" ? (
-            <T>Choose who can subscribe to your graph as read-only context.</T>
+            <T>Choose who can subscribe to your Ditto as read-only context.</T>
           ) : (
             <T>
               Set whether this group is restricted to people with access or
@@ -1059,6 +1063,7 @@ function SharedWithYouPanel() {
 }
 
 function SubscribePanel() {
+  const t = useT()
   const subscribe = useSubscribeKnowledgeGraph()
   const [username, setUsername] = createSignal("")
   const normalized = () => username().trim().replace(/^@/, "")
@@ -1074,16 +1079,17 @@ function SubscribePanel() {
     <section aria-labelledby="kg-subscribe-heading" class="space-y-3">
       <div>
         <h3 id="kg-subscribe-heading" class="text-sm font-semibold">
-          <T>Subscribe to a workspace</T>
+          <T>Subscribe to a Ditto</T>
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
-          <T>Subscribed workspaces are included in memory search and fetch.</T>
+          <T>Subscribed Dittos are included in memory search and fetch.</T>
         </p>
       </div>
       <div class="flex max-w-md gap-2">
         <UsernameAutocomplete
           value={username()}
           placeholder="@minos"
+          aria-label={t(msg("Ditto handle to subscribe to"))}
           onInput={setUsername}
           onSelect={setUsername}
           onEnter={submit}
@@ -1119,14 +1125,14 @@ function SubscriptionsList() {
   return (
     <section aria-labelledby="kg-subscriptions-heading" class="space-y-3">
       <h3 id="kg-subscriptions-heading" class="text-sm font-semibold">
-        <T>Subscribed workspaces</T>
+        <T>Subscribed Dittos</T>
       </h3>
       <MatchSwitch>
         <Match
           when={subscriptionsQuery.isError && subscriptions().length === 0}
         >
           <p class="text-sm text-destructive">
-            <T>Could not load workspace subscriptions.</T>
+            <T>Could not load Ditto subscriptions.</T>
           </p>
         </Match>
         <Match
@@ -1134,14 +1140,14 @@ function SubscriptionsList() {
         >
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
-            <T>Loading workspaces...</T>
+            <T>Loading Dittos...</T>
           </div>
         </Match>
         <Match when={subscriptions().length === 0}>
           <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center">
             <Network class="h-6 w-6 text-muted-foreground" />
             <p class="text-sm text-muted-foreground">
-              <T>No workspace subscriptions yet.</T>
+              <T>No Ditto subscriptions yet.</T>
             </p>
           </div>
         </Match>
@@ -1198,7 +1204,7 @@ function SubscribersList(props: { kg: Accessor<string> }) {
         </Match>
         <Match when={subscribers().length === 0}>
           <p class="text-sm text-muted-foreground">
-            <T>No one is subscribed to your workspace.</T>
+            <T>No one is subscribed to your Ditto.</T>
           </p>
         </Match>
         <Match when={subscribers().length > 0}>
@@ -1240,7 +1246,7 @@ function SlugRenameCard(props: { graph: AppResponse }) {
     <section class="space-y-3">
       <div>
         <h3 class="text-sm font-semibold">
-          <T>Workspace address</T>
+          <T>Ditto address</T>
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
           <T>
@@ -1253,7 +1259,7 @@ function SlugRenameCard(props: { graph: AppResponse }) {
         <Input
           value={draft()}
           onInput={(e) => setDraft(e.currentTarget.value)}
-          placeholder="workspace-slug"
+          placeholder="ditto-slug"
           class="h-8 font-mono text-xs"
           aria-label={t(msg("Workspace slug"))}
           onKeyDown={(e) => {
@@ -1319,7 +1325,7 @@ function AppGraphsPanel() {
       <section aria-labelledby="kg-app-graphs-heading" class="space-y-3">
         <div>
           <h3 id="kg-app-graphs-heading" class="text-sm font-semibold">
-            <T>App workspaces</T>
+            <T>App Dittos</T>
           </h3>
           <p class="mt-1 text-sm text-muted-foreground">
             <T>
@@ -1432,18 +1438,20 @@ export default function KnowledgeGraphsTabContent() {
   )
 
   return (
-    <div class="space-y-8 p-4">
-      <section class="space-y-2">
-        <label class="text-sm font-semibold">Ditto</label>
-        <GraphSwitcher />
-        <p class="text-xs text-muted-foreground">
+    <V2SettingsPage class="v2-settings-groups-page">
+      <V2SettingsGroup
+        title={<T>Active Ditto</T>}
+        description={
           <T>
             Configure addressing and sharing for your main memory or any group
-            you own. This follows the group you have active across the app.
+            you manage.
           </T>
-        </p>
+        }
+        bodyClass="v2-settings-form-body"
+      >
+        <GraphSwitcher />
         <Show when={activeAccessGraph()?.mode === "company"}>
-          <div class="flex items-center gap-3 rounded-lg border border-border/70 bg-muted/30 p-3">
+          <div class="v2-settings-context-note mt-3 flex items-center gap-3">
             <Building2 class="h-4 w-4 shrink-0 text-primary" />
             <div class="min-w-0 flex-1">
               <p class="truncate text-sm font-medium">
@@ -1462,11 +1470,11 @@ export default function KnowledgeGraphsTabContent() {
               </p>
             </div>
             <Badge variant="outline">
-              <T>Company group</T>
+              <T>Company Ditto</T>
             </Badge>
           </div>
         </Show>
-      </section>
+      </V2SettingsGroup>
 
       <Show
         when={!isForeignSelected()}
@@ -1485,7 +1493,7 @@ export default function KnowledgeGraphsTabContent() {
           fallback={
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
-              <T>Loading group settings...</T>
+              <T>Loading Ditto settings...</T>
             </div>
           }
         >
@@ -1539,6 +1547,6 @@ export default function KnowledgeGraphsTabContent() {
       <div class="border-t pt-6">
         <DedicatedGraphsSection />
       </div>
-    </div>
+    </V2SettingsPage>
   )
 }

@@ -9,6 +9,7 @@ import {
   LEGACY_APP_SHELL_STORAGE_KEY,
   shouldShowV2Composer,
   shouldShowV2Dock,
+  V2_DESKTOP_MEDIA_QUERY,
   V2_DOCK_DESTINATIONS,
   V2_PRIMARY_DESTINATIONS,
   V2_SEARCH_DESTINATION,
@@ -33,13 +34,17 @@ describe("V2 shell destination registry", () => {
     ])
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.label)
-    ).toEqual(["Chats", "Files", "Friends", "Search"])
+    ).toEqual(["Chats", "Folders", "Social", "Search"])
     expect(
       V2_PRIMARY_DESTINATIONS.some(
         (destination) => destination.label === "Storage"
       )
     ).toBe(false)
     expect(V2_SEARCH_DESTINATION.id).toBe("search")
+  })
+
+  it("starts desktop mode at the Tailwind lg boundary", () => {
+    expect(V2_DESKTOP_MEDIA_QUERY).toBe("(min-width: 1024px)")
   })
 
   it("maps both chat states to the Chats destination", () => {
@@ -78,13 +83,14 @@ describe("V2 shell destination registry", () => {
   })
 
   it("keeps the command composer on conversational surfaces", () => {
-    for (const surface of ["new-chat", "chat", "settings"] as const) {
+    for (const surface of ["new-chat", "chat"] as const) {
       expect(shouldShowV2Composer(surface)).toBe(true)
     }
   })
 
-  it("removes the composer from list surfaces while retaining Files editing", () => {
+  it("removes the composer from every non-chat surface", () => {
     for (const surface of [
+      "settings",
       "friends",
       "search",
       "memories",
@@ -94,7 +100,7 @@ describe("V2 shell destination registry", () => {
     }
     expect(shouldShowV2Composer("files", "list")).toBe(false)
     expect(shouldShowV2Composer("files", "create")).toBe(false)
-    expect(shouldShowV2Composer("files", "editor")).toBe(true)
+    expect(shouldShowV2Composer("files", "editor")).toBe(false)
   })
 })
 

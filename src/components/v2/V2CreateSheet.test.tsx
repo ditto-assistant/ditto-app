@@ -12,7 +12,9 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/components/v2/V2Brand", () => ({
-  V2Icon: () => <svg aria-hidden="true" />,
+  V2Icon: (props: { name: string }) => (
+    <svg aria-hidden="true" data-v2-icon={props.name} />
+  ),
 }))
 
 vi.mock("@/components/v2/V2NewAgentSheet", () => ({
@@ -62,6 +64,9 @@ describe("V2CreateControl", () => {
 
   it("offers New agent directly under New chat", () => {
     render(() => <V2CreateControl />)
+    expect(
+      screen.getByRole("button", { name: "Create" }).querySelector("svg")
+    ).toHaveAttribute("data-v2-icon", "sidebar-create")
     openCreateSheet()
 
     const labels = screen
@@ -70,6 +75,9 @@ describe("V2CreateControl", () => {
       .filter((text) => text.includes("New "))
     expect(labels[0]).toContain("New chat")
     expect(labels[1]).toContain("New agent")
+    expect(screen.getByText("New chat").closest("button")).toContainElement(
+      document.querySelector('[data-v2-icon="chat-plus"]')
+    )
   })
 
   it("opens the New agent sheet and closes the Create sheet behind it", async () => {
@@ -96,6 +104,10 @@ describe("V2CreateControl", () => {
     const trigger = screen.getByRole("button", { name: "Create" })
     expect(trigger).toHaveClass("is-compact")
     expect(trigger.textContent).toBe("")
+    expect(trigger.querySelector("svg")).toHaveAttribute(
+      "data-v2-icon",
+      "chat-plus"
+    )
 
     fireEvent.click(trigger)
     expect(screen.getByText("New agent")).toBeInTheDocument()

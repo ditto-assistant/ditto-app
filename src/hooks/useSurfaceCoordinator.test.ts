@@ -1,9 +1,20 @@
 import { createRoot } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  selectV2Card,
+  setV2CardSurfaceScope,
+  showV2Cards,
+  v2CardSurfaceView,
+  v2SearchCardRequest,
+  v2SelectedCardID,
+} from "@/components/v2/v2CardSurfaceState"
 
 const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
+  activeThreadID: null as string | null,
+  sessions: [] as Array<Record<string, unknown>>,
+  genUIEnabled: true,
   requestAgentTasks: vi.fn(),
   requestFiles: vi.fn(),
   requestFriends: vi.fn(),
@@ -13,13 +24,23 @@ const mocks = vi.hoisted(() => ({
   requestSearch: vi.fn(),
   requestSettings: vi.fn(),
   setMemoriesTab: vi.fn(),
+  setMainSurface: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
-    activeThreadId: () => null,
+    activeThreadId: () => mocks.activeThreadID,
+    sessions: () => mocks.sessions,
     setActiveThreadId: mocks.setActiveThreadId,
+  }),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeatures: () => ({
+    isLoading: false,
+    isPending: false,
+    data: { features: { gen_ui: mocks.genUIEnabled } },
   }),
 }))
 
@@ -35,12 +56,20 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestSearch: mocks.requestSearch,
   requestSettings: mocks.requestSettings,
   setMemoriesTab: mocks.setMemoriesTab,
+  setMainSurface: mocks.setMainSurface,
   setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
   settingsSurfaceTab: () => "general",
 }))
 
 describe("useSurfaceCoordinator", () => {
-  afterEach(() => vi.clearAllMocks())
+  afterEach(() => {
+    vi.clearAllMocks()
+    mocks.activeThreadID = null
+    mocks.sessions = []
+    mocks.genUIEnabled = true
+    sessionStorage.clear()
+    setV2CardSurfaceScope(`reset:${crypto.randomUUID()}`)
+  })
 
   it("opens a thread through one ordered command", () => {
     createRoot((dispose) => {
@@ -52,6 +81,61 @@ describe("useSurfaceCoordinator", () => {
       expect(mocks.setActiveThreadId.mock.invocationCallOrder[0]).toBeLessThan(
         mocks.requestMainAgent.mock.invocationCallOrder[0]
       )
+      dispose()
+    })
+  })
+
+  it("opens a persisted card session as the selected Cards target", () => {
+    mocks.activeThreadID = "regular-1"
+    mocks.sessions = [
+      {
+        id: "card-4",
+        type: "chat",
+        title: "Search",
+        status: "active",
+        pinned: false,
+        metadata: {
+          searchCard: { version: 1, state: "active" },
+        },
+        createdAt: "2026-08-21T00:00:00Z",
+        updatedAt: "2026-08-21T00:00:00Z",
+      },
+    ]
+
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.openThread("card-4")
+
+      expect(v2CardSurfaceView()).toBe("cards")
+      expect(v2SelectedCardID()).toBe("card-4")
+      expect(mocks.setActiveThreadId).toHaveBeenCalledWith("card-4")
+      dispose()
+    })
+  })
+
+  it("keeps an optimistic selected card open while its marker persists", () => {
+    mocks.sessions = [
+      {
+        id: "card-pending",
+        type: "chat",
+        title: "Search",
+        status: "active",
+        pinned: false,
+        metadata: null,
+        createdAt: "2026-08-21T00:00:00Z",
+        updatedAt: "2026-08-21T00:00:00Z",
+      },
+    ]
+    showV2Cards({ threadId: null, surface: "new-chat" })
+    selectV2Card("card-pending")
+
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.openThread("card-pending")
+
+      expect(v2CardSurfaceView()).toBe("cards")
+      expect(v2SelectedCardID()).toBe("card-pending")
+      expect(mocks.setActiveThreadId).toHaveBeenCalledWith("card-pending")
       dispose()
     })
   })
@@ -86,6 +170,34 @@ describe("useSurfaceCoordinator", () => {
       surfaces.openPrimary("files")
 
       expect(mocks.requestFiles).toHaveBeenCalledWith({ workspaceId: null })
+      dispose()
+    })
+  })
+
+  it("turns Search navigation into a new selected-card request", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      const before = v2SearchCardRequest()
+
+      surfaces.openPrimary("search")
+
+      expect(v2SearchCardRequest()).toBe(before + 1)
+      expect(v2CardSurfaceView()).toBe("cards")
+      expect(mocks.requestMainAgent).toHaveBeenCalledOnce()
+      expect(mocks.requestSearch).not.toHaveBeenCalled()
+      dispose()
+    })
+  })
+
+  it("keeps the legacy Search surface when Gen UI is unavailable", () => {
+    mocks.genUIEnabled = false
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+
+      surfaces.openPrimary("search")
+
+      expect(mocks.requestSearch).toHaveBeenCalledOnce()
+      expect(mocks.requestMainAgent).not.toHaveBeenCalled()
       dispose()
     })
   })

@@ -1,5 +1,5 @@
 import { Route, Router } from "@solidjs/router"
-import { Image, UserCheck } from "lucide-solid"
+import { Briefcase, Image, UserCheck } from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -21,7 +21,6 @@ import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import LiveMode from "@/components/LiveMode"
-import ArtifactsModal from "@/components/ArtifactsModal"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
@@ -120,6 +119,30 @@ const ImageViewerSkeletonModal = () => {
   )
 }
 
+const ArtifactsSkeletonModal = () => {
+  const t = useT()
+  return (
+    <Modal
+      id={ModalId.artifacts}
+      title={t(msg("Files"))}
+      icon={<Briefcase class="h-5 w-5 text-primary" />}
+      initialSize={{ width: 1120, height: 760 }}
+      fullScreen={true}
+    >
+      <div
+        class="flex h-full min-h-[400px] flex-col gap-4 p-4"
+        aria-hidden="true"
+      >
+        <div class="h-10 w-full animate-skeleton-pulse rounded bg-muted/60" />
+        <div class="grid min-h-0 flex-1 gap-4 md:grid-cols-[240px_minmax(0,1fr)]">
+          <div class="animate-skeleton-pulse rounded bg-muted/45" />
+          <div class="animate-skeleton-pulse rounded bg-muted/60" />
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 const modalRegistry: ModalRegistry = {
   [ModalId.imageViewer]: {
     component: () => (
@@ -153,7 +176,15 @@ const modalRegistry: ModalRegistry = {
     component: () => <WhatsNew />,
   },
   [ModalId.artifacts]: {
-    component: () => <ArtifactsModal />,
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/ArtifactsModal")}
+        fallback={<ArtifactsSkeletonModal />}
+        cacheKey="artifacts-modal"
+      >
+        {(ArtifactsModal) => <ArtifactsModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.newThread]: {
     component: () => <NewThreadModal />,
