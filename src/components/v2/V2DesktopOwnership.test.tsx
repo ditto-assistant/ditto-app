@@ -136,6 +136,7 @@ vi.mock("@/hooks/useFriends", () => {
 })
 
 vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => false,
   useFeatures: () => ({
     data: { features: {} },
     isLoading: false,
