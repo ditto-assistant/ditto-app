@@ -8,10 +8,32 @@ const shellSource = readFileSync(
   "utf8"
 )
 const finalDesktopStyles = styles.slice(
-  styles.lastIndexOf("@media (min-width: 960px)")
+  styles.lastIndexOf("@media (min-width: 1024px)")
 )
 
+const responsiveSources = [
+  "src/components/SubjectSurface.tsx",
+  "src/components/modals/Settings/PreferencesTabContent.tsx",
+  "src/components/v2/V2CreateSheet.tsx",
+  "src/components/v2/V2FileDirectoryControls.tsx",
+  "src/components/v2/V2FilesSurface.tsx",
+  "src/components/v2/V2FriendsSurface.tsx",
+  "src/components/v2/V2HomeSurface.tsx",
+  "src/components/v2/V2Shell.tsx",
+].map((path) => readFileSync(resolve(path), "utf8"))
+
 describe("V2 desktop sidebar style contract", () => {
+  it("uses one 1024px desktop boundary across the V2 shell", () => {
+    expect(styles).toContain("@media (min-width: 1024px)")
+    expect(styles).toContain("@media (max-width: 1023px)")
+    expect(styles).not.toContain("@media (min-width: 960px)")
+    expect(styles).not.toContain("@media (max-width: 959px)")
+    for (const source of responsiveSources) {
+      expect(source).toContain("V2_DESKTOP_MEDIA_QUERY")
+      expect(source).not.toContain("(min-width: 960px)")
+    }
+  })
+
   it("uses flat theme surfaces instead of decorative gradients", () => {
     expect(finalDesktopStyles).toContain("background: var(--v2-canvas)")
     expect(finalDesktopStyles).toContain("background: var(--v2-surface)")

@@ -9,6 +9,7 @@ export const OAuthAuthorizeResponseSchema = z.object({
 type OAuthAuthorizeResponse = z.infer<typeof OAuthAuthorizeResponseSchema>
 
 type OAuthAuthorizeRequest = {
+  authorization_duration_seconds: number
   client_id: string
   redirect_uri: string
   code_challenge: string

@@ -75,7 +75,6 @@ function V2SettingsDetail(props: {
       aria-label={`${title()} settings`}
       data-main-surface="settings"
     >
-      <h1 class="sr-only">{title()}</h1>
       <header class="v2-depth-header v2-settings-depth-header">
         <button
           type="button"
@@ -86,6 +85,7 @@ function V2SettingsDetail(props: {
           <V2Icon name="back" />
           <span class="v2-header-back-label">Account</span>
         </button>
+        <h1 class="v2-settings-depth-title">{title()}</h1>
         <button
           type="button"
           class="v2-icon-action v2-settings-nav-trigger"
@@ -115,10 +115,6 @@ function V2UsageOverview(props: { settingsSurface: JSX.Element }) {
       ? "—"
       : formatDollarBalance(profile.data?.balance)
   )
-  const inferenceState = createMemo(() => {
-    if (profile.isPending || profile.isLoading) return "loading"
-    return (profile.data?.balance ?? 0) > 0 ? "available" : "empty"
-  })
   const storageState = createMemo(() => {
     if (storage.isPending || storage.isLoading) return "loading"
     if (storage.isError) return "error"
@@ -144,14 +140,6 @@ function V2UsageOverview(props: { settingsSurface: JSX.Element }) {
         return storage.data?.bucket || "Connected"
     }
   })
-  const storageConnectionCount = createMemo(() =>
-    storage.isPending || storage.isLoading || storage.isError
-      ? "—"
-      : storage.data?.configured
-        ? "1"
-        : "0"
-  )
-
   return (
     <div class="v2-usage-page">
       <section class="v2-usage-overview" aria-labelledby="v2-usage-title">
@@ -163,7 +151,7 @@ function V2UsageOverview(props: { settingsSurface: JSX.Element }) {
           <span>Live account state</span>
         </header>
 
-        <article class="v2-usage-card">
+        <article class="v2-usage-summary-row">
           <div class="v2-usage-card-heading">
             <span>
               <strong>Inference</strong>
@@ -171,58 +159,16 @@ function V2UsageOverview(props: { settingsSurface: JSX.Element }) {
             </span>
             <b>{balance()}</b>
           </div>
-          <div
-            class="v2-usage-rail"
-            data-state={inferenceState()}
-            aria-label={`Inference balance ${balance()}`}
-          >
-            <span />
-          </div>
-          <div class="v2-usage-legend">
-            <span>
-              <strong>{balance()}</strong>
-              <small>Available</small>
-            </span>
-            <span>
-              <strong aria-label="Not available">n/a</strong>
-              <small>Used</small>
-            </span>
-            <span>
-              <strong>Open</strong>
-              <small>Limit</small>
-            </span>
-          </div>
           <p>Detailed usage history isn’t available yet.</p>
         </article>
 
-        <article class="v2-usage-card">
+        <article class="v2-usage-summary-row">
           <div class="v2-usage-card-heading">
             <span>
               <strong>Storage</strong>
               <small>Private DittoStorage connection</small>
             </span>
             <b>{storageLabel()}</b>
-          </div>
-          <div
-            class="v2-usage-rail"
-            data-state={storageState()}
-            aria-label={`Storage ${storageLabel()}`}
-          >
-            <span />
-          </div>
-          <div class="v2-usage-legend">
-            <span>
-              <strong>{storageConnectionCount()}</strong>
-              <small>Connected</small>
-            </span>
-            <span>
-              <strong aria-label="Not available">n/a</strong>
-              <small>Used</small>
-            </span>
-            <span>
-              <strong aria-label="Not available">n/a</strong>
-              <small>Quota</small>
-            </span>
           </div>
           <p>Storage totals aren’t available for this connection yet.</p>
         </article>

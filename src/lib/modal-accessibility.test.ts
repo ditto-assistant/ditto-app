@@ -125,6 +125,18 @@ describe("modal-accessibility", () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it("stops focus restoration after its document is torn down", () => {
+    const trigger = document.createElement("button")
+    document.body.appendChild(trigger)
+    setVisibleRect(trigger)
+
+    restoreFocusAfterModalClose(trigger)
+
+    vi.stubGlobal("document", undefined)
+    expect(() => vi.runAllTimers()).not.toThrow()
+    vi.unstubAllGlobals()
+  })
+
   it("waits to restore background focus until active modal roots are gone", () => {
     const trigger = document.createElement("button")
     document.body.appendChild(trigger)
