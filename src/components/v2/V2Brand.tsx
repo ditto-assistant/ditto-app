@@ -1,8 +1,9 @@
-import { type JSX, splitProps } from "solid-js"
+import { For, type JSX, splitProps } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import { DittoGlyph, type DittoIconProps, DittoLogo } from "@/components/brand"
 import {
   V2_HUGEICON_SOURCE,
-  v2HugeiconMarkup,
+  v2HugeiconPrimitives,
   type V2HugeiconSemanticName,
 } from "@/components/v2/v2Hugeicons"
 import {
@@ -155,7 +156,21 @@ function V2UtilityIcon(
       {providedIcon ? (
         <V2ProvidedGlyph name={providedIcon} />
       ) : (
-        <g innerHTML={v2HugeiconMarkup(hugeicon!)} />
+        // Rendered as real elements rather than an `innerHTML` string. The
+        // icon data is a bundled constant, so the string form was never
+        // actually reachable by untrusted input — but building DOM from
+        // markup is a sink CodeQL flags, and letting Solid create the nodes
+        // removes the pattern instead of arguing with it.
+        <g>
+          <For each={v2HugeiconPrimitives(hugeicon!)}>
+            {(primitive) => (
+              <Dynamic
+                component={primitive.element}
+                {...primitive.attributes}
+              />
+            )}
+          </For>
+        </g>
       )}
     </svg>
   )
