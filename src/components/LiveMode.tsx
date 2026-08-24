@@ -163,7 +163,10 @@ export default function LiveMode() {
 
         {/* Paper Ditto reflects the live voice state in the center. */}
         <div class="flex-1 flex items-center justify-center">
-          <LiveModeFace state={liveMode.state()} />
+          <LiveModeFace
+            state={liveMode.state()}
+            amplitude={liveMode.speechAmplitude()}
+          />
         </div>
 
         {/* Transcripts - scrolling at bottom */}
