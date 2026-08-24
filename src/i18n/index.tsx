@@ -56,6 +56,21 @@ const FALLBACK = {
   availableLocales: () => ["en"],
 }
 
+/**
+ * A locale's name in its own language ("es" → "Español", "ja" → "日本語"), so a
+ * user who can't read the current UI language can still recognize their own.
+ * Falls back to the raw code where `Intl.DisplayNames` has no entry.
+ */
+export function localeEndonym(code: string): string {
+  try {
+    const name = new Intl.DisplayNames([code], { type: "language" }).of(code)
+    if (!name) return code
+    return name.charAt(0).toLocaleUpperCase(code) + name.slice(1)
+  } catch {
+    return code
+  }
+}
+
 type AppLocaleContext = {
   t: TranslateFn
   locale: () => string

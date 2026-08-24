@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   track: vi.fn(),
   showConfirmationDialog: vi.fn(),
   createKey: vi.fn(),
+  providerData: [] as { providerId: string }[],
 }))
 
 vi.mock("lucide-solid", () => {
@@ -35,6 +36,7 @@ vi.mock("@/lib/brand-icons", () => {
     SiClaude: Icon,
     SiCursor: Icon,
     SiGemini: Icon,
+    SiGrok: Icon,
     SiOpenai: Icon,
     SiOpencode: Icon,
   }
@@ -52,7 +54,7 @@ vi.mock("@/lib/mcpUrls", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     isLoading: () => false,
-    user: () => ({ uid: "test-user" }),
+    user: () => ({ uid: "test-user", providerData: mocks.providerData }),
   }),
 }))
 
@@ -89,6 +91,7 @@ const renderTab = (props: { autoOpenCreate?: boolean } = {}) => {
 describe("MCPKeysTabContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.providerData = []
     mocks.createKey.mockResolvedValue({ key: "ditto_mcp_test_key" })
   })
 
@@ -264,6 +267,7 @@ describe("MCPKeysTabContent", () => {
     const providerLabels = [
       "Claude",
       "Codex",
+      "Grok",
       "OpenCode",
       "Cursor",
       "Antigravity",
@@ -298,6 +302,87 @@ describe("MCPKeysTabContent", () => {
       (btn) => btn.textContent?.trim() ?? ""
     )
     expect(surfaceLabels).toEqual(["CLI", "App"])
+  })
+
+  it("shows a two-prong surface selector for Grok (Cloud, CLI)", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "Grok" }))
+
+    const group = screen.getByRole("group", { name: /Grok surface/i })
+    const surfaceLabels = Array.from(group.querySelectorAll("button")).map(
+      (btn) => btn.textContent?.trim() ?? ""
+    )
+    expect(surfaceLabels).toEqual(["Cloud", "CLI"])
+  })
+
+  it("links the Grok Cloud surface to grok.com/connectors", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "Grok" }))
+
+    const openLink = screen.getByRole("link", { name: /Open Grok connectors/i })
+    expect(openLink).toHaveAttribute("href", "https://grok.com/connectors")
+
+    expect(screen.getByText("Custom")).toBeInTheDocument()
+    expect(
+      screen.getByText(/same page Grok CLI opens from \/mcps/i)
+    ).toBeInTheDocument()
+  })
+
+  it("renames the Grok Cloud CTA when the user signed in with X", () => {
+    mocks.providerData = [{ providerId: "twitter.com" }]
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "Grok" }))
+
+    const manageLink = screen.getByRole("link", {
+      name: /Manage Grok connectors/i,
+    })
+    expect(manageLink).toHaveAttribute("href", "https://grok.com/connectors")
+    expect(screen.getByText(/signed in with X/i)).toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: /Open Grok connectors/i })
+    ).not.toBeInTheDocument()
+  })
+
+  it("renders the OAuth-first Grok CLI command", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "Grok" }))
+    fireEvent.click(screen.getByRole("button", { name: "CLI" }))
+
+    const cliBlocks = Array.from(document.querySelectorAll("pre code")).filter(
+      (el) =>
+        (el.textContent ?? "").includes("grok mcp add --transport http ditto")
+    )
+    expect(cliBlocks.length).toBeGreaterThan(0)
+    const primaryCommand = cliBlocks[0].textContent ?? ""
+
+    expect(primaryCommand).toContain(
+      "grok mcp add --transport http ditto https://api.heyditto.ai/mcp"
+    )
+    expect(primaryCommand).not.toContain("--header")
+    expect(primaryCommand).not.toContain("YOUR_API_KEY")
+  })
+
+  it("renders the Grok CLI advanced token command with a bearer header", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "Grok" }))
+    fireEvent.click(screen.getByRole("button", { name: "CLI" }))
+    fireEvent.click(screen.getByText("Advanced: bearer-token fallback"))
+
+    const advancedBlock = Array.from(
+      document.querySelectorAll("pre code")
+    ).find((el) => (el.textContent ?? "").includes("Authorization: Bearer"))
+    expect(advancedBlock).toBeTruthy()
+    const advancedCommand = advancedBlock?.textContent ?? ""
+
+    expect(advancedCommand).toContain("grok mcp add --transport http ditto")
+    expect(advancedCommand).toContain(
+      '--header "Authorization: Bearer YOUR_API_KEY"'
+    )
   })
 
   it("renders no surface selector for single-surface providers", () => {
