@@ -1,5 +1,15 @@
-import { createEffect } from "solid-js"
+import { createEffect, onMount } from "solid-js"
 import paperDittoSvg from "@/assets/paperditto-live.svg?raw"
+
+// Parsed once from the build-time-inlined asset. Cloning a parsed node keeps
+// the runtime class rig (the effect below toggles classes on the live <svg>)
+// without handing a markup string to `innerHTML` — a sink CodeQL flags even
+// when, as here, the source is a static import that no user input can reach.
+const paperDittoTemplate = /* @__PURE__ */ ((): SVGSVGElement | null => {
+  if (typeof DOMParser === "undefined") return null
+  const parsed = new DOMParser().parseFromString(paperDittoSvg, "image/svg+xml")
+  return parsed.querySelector("svg")
+})()
 
 export type LiveModeFaceState =
   | "idle"
@@ -49,6 +59,11 @@ export default function LiveModeFace(props: LiveModeFaceProps) {
   const root = (): SVGSVGElement | null =>
     host?.querySelector<SVGSVGElement>(":scope > svg.paperditto") ?? null
 
+  onMount(() => {
+    if (!host || !paperDittoTemplate) return
+    host.replaceChildren(paperDittoTemplate.cloneNode(true))
+  })
+
   createEffect(() => {
     const svg = root()
     if (!svg) return
@@ -64,7 +79,6 @@ export default function LiveModeFace(props: LiveModeFaceProps) {
       data-testid="live-mode-face"
       class="size-[min(64vw,20rem)] shrink-0 [&>svg]:block [&>svg]:size-full"
       aria-hidden="true"
-      innerHTML={paperDittoSvg}
     />
   )
 }
