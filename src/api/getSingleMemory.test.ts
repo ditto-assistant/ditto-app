@@ -500,6 +500,33 @@ describe("SingleMemorySchema (via fetchSingleMemory)", () => {
     expect(result.success).toBe(false)
   })
 
+  it("schema parses tokenUsage when provided", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+    await fetchSingleMemory("pair-1")
+
+    const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    const data = {
+      id: "m1",
+      timestamp: "2026-01-15T10:30:00Z",
+      tokenUsage: {
+        model: "gpt-4o",
+        agentTurns: 1,
+        inputTokens: 100,
+        outputTokens: 50,
+        costCredits: 10,
+        billed: true,
+        costAvailable: true,
+        coveredByDitto: true,
+      },
+    }
+    const result = schema.safeParse(data)
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.tokenUsage?.coveredByDitto).toBe(true)
+      expect(result.data.tokenUsage?.model).toBe("gpt-4o")
+    }
+  })
+
   it("schema strips unknown properties", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
     await fetchSingleMemory("pair-1")
