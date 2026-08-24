@@ -22,11 +22,13 @@ import {
 } from "./mockProfileState"
 import { SIMULATOR_EMAIL, SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
+  createSimulatorSession,
   deleteSimulatorConversation,
   listSimulatorConversations,
   listSimulatorSessions,
   makeSimulatorMemory,
   simulatorTimestamp,
+  updateSimulatorSession,
 } from "./mockChatState"
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
@@ -3204,7 +3206,40 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (/^\/api\/v3\/users\/[^/]+\/sessions/.test(path)) {
+  const sessionMutationMatch = path.match(
+    /^\/api\/v3\/users\/[^/]+\/sessions(?:\/([^/?]+))?(?:\?|$)/
+  )
+  if (sessionMutationMatch && method === "POST" && !sessionMutationMatch[1]) {
+    const body = (options.body ?? {}) as {
+      title?: string
+      thoughtTrainItems?: unknown[]
+      metadata?: Record<string, unknown>
+      clientRequestID?: string
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: createSimulatorSession(body),
+    }
+  }
+  if (sessionMutationMatch && method === "PATCH" && sessionMutationMatch[1]) {
+    const body = (options.body ?? {}) as {
+      title?: string
+      status?: string
+      pinned?: boolean
+      metadata?: Record<string, unknown>
+    }
+    const updated = updateSimulatorSession(
+      decodeURIComponent(sessionMutationMatch[1]),
+      body
+    )
+    return {
+      handled: true,
+      status: updated ? 200 : 404,
+      body: updated ?? { error: "Session not found" },
+    }
+  }
+  if (sessionMutationMatch && method === "GET") {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     return {
       handled: true,

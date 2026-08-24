@@ -11,8 +11,8 @@ describe("V2 mobile dock geometry", () => {
     expect(tokens).toContain("--v2-mobile-dock-search: 52px")
   })
 
-  // The dock used to be written three times over: a generic mobile block, a
-  // light "kitchen" block, and the command-region block, each with its own
+  // The dock used to be written three times over: two legacy mobile blocks and
+  // the command-region block, each with its own
   // hardcoded pixels. They drifted (58 / 63 / 62), so the token was decorative
   // and shrinking the dock meant hunting every copy. Every rule reads the
   // token now.

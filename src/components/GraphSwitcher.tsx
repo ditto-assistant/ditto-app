@@ -461,6 +461,7 @@ export default function GraphSwitcher(props: {
                         }
                       }}
                       placeholder={t(msg("Ditto name (e.g. engineering)"))}
+                      aria-label={t(msg("New Ditto name"))}
                       class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                     />
                     <div class="mt-3 flex items-center justify-end gap-2">

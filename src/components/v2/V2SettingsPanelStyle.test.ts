@@ -3,17 +3,37 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const primitives = readFileSync(
+  resolve("src/components/v2/V2SettingsPrimitives.tsx"),
+  "utf8"
+)
 
 describe("V2 shared settings panel styles", () => {
-  it("adapts legacy cards into flat divided sections", () => {
+  it("uses explicit V2 page, group, row, and empty-state primitives", () => {
+    expect(primitives).toContain('cn("v2-settings-page"')
+    expect(primitives).toContain('cn("v2-settings-group"')
+    expect(primitives).toContain('cn("v2-settings-row"')
+    expect(primitives).toContain('cn("v2-settings-empty"')
     expect(styles).toMatch(
-      /\.v2-settings-panel-system[\s\S]*?\.settings-surface-scroll:not\(\[data-settings-tab="models"\]\)[\s\S]*?\[data-slot="card"\][\s\S]*?border-bottom: 1px solid var\(--v2-line\) !important;[\s\S]*?background: transparent !important;[\s\S]*?box-shadow: none !important;/
+      /\.v2-settings-page \{[\s\S]*?gap: 28px;[\s\S]*?padding: 22px var\(--v2-settings-panel-gutter\) 36px;/
     )
     expect(styles).toMatch(
-      /\[data-slot="card-header"\][\s\S]*?padding: 16px 0 8px !important;/
+      /\.v2-settings-group-body \{[\s\S]*?border: 1px solid var\(--v2-line\);[\s\S]*?border-radius: 14px;[\s\S]*?box-shadow/s
+    )
+  })
+
+  it("adapts remaining legacy cards into the same grouped-row material", () => {
+    expect(styles).toMatch(
+      /\.v2-settings-panel-system[\s\S]*?\.settings-surface-scroll:not\(\[data-settings-tab="models"\]\)[\s\S]*?\[data-slot="card"\][\s\S]*?border: 1px solid var\(--v2-line\) !important;[\s\S]*?border-radius: 14px !important;[\s\S]*?box-shadow: none !important;/
     )
     expect(styles).toMatch(
-      /\[data-slot="card-content"\][\s\S]*?padding: 0 0 16px !important;/
+      /\[data-slot="card-header"\][\s\S]*?padding: 15px 16px 11px !important;/
+    )
+    expect(styles).toMatch(
+      /\[data-slot="card-content"\][\s\S]*?padding: 16px !important;/
+    )
+    expect(styles).toMatch(
+      /\[data-slot="card"\][\s\S]*?\[data-slot="card"\] \{[\s\S]*?border-radius: 0 !important;[\s\S]*?background: transparent !important;/
     )
   })
 
@@ -50,6 +70,20 @@ describe("V2 shared settings panel styles", () => {
     )
     expect(styles).toMatch(
       /\.v2-settings-panel-system \.settings-surface-scroll \{[\s\S]*?overscroll-behavior-y: contain;[\s\S]*?scrollbar-width: thin;/
+    )
+    expect(styles).toContain(".v2-usage-summary-row")
+    expect(styles).not.toContain(".v2-usage-rail")
+  })
+
+  it("keeps mobile Settings controls and dock clearance reachable", () => {
+    expect(styles).toMatch(
+      /@media \(max-width: 1023px\) \{[\s\S]*?\.v2-settings-panel-system[\s\S]*?min-height: var\(--v2-target-min\) !important;/
+    )
+    expect(styles).toMatch(
+      /\.v2-settings-surface \.settings-surface-scroll \{[\s\S]*?padding-bottom: calc\(96px \+ env\(safe-area-inset-bottom\)\) !important;/
+    )
+    expect(styles).toMatch(
+      /\.v2-settings-panel-system \.settings-surface-scroll button \{[\s\S]*?min-width: var\(--v2-target-min\) !important;/
     )
   })
 })

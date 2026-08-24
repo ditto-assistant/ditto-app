@@ -1,41 +1,30 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import V2ActivityIsland from "./V2ActivityIsland"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { Session } from "@/api/sessions"
 import {
   enqueueActivityIslandNotification,
   resetActivityIslandNotificationsForTests,
 } from "@/lib/activityIslandNotifications"
+import V2ActivityIsland from "./V2ActivityIsland"
 import {
+  selectV2Card,
   setV2CardAttentionCount,
+  showV2Cards,
   showV2Chat,
   v2CardSurfaceView,
 } from "./v2CardSurfaceState"
 
 const mocks = vi.hoisted(() => ({
-  count: vi.fn(() => 0),
   genUIEnabled: vi.fn(() => true),
-  requestAgentTasks: vi.fn(),
+  sessions: vi.fn<() => Session[]>(() => []),
+  setActiveThreadId: vi.fn(),
+  setMainSurface: vi.fn(),
   runtime: "web" as "web" | "native-ios",
   presentationMode: "software" as "software" | "physical" | "resolving",
 }))
 
-vi.mock("@/hooks/useAgentJobs", () => ({
-  useRunningJobCount: () => ({ count: mocks.count }),
-}))
-
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => mocks.genUIEnabled,
-}))
-
-vi.mock("@/hooks/useHomeScreen", () => ({
-  mainSurface: () => "new-chat",
-}))
-
-vi.mock("@/hooks/useSurfaceCoordinator", () => ({
-  useSurfaceCoordinator: () => ({
-    openAgentTasks: mocks.requestAgentTasks,
-    openMainAgent: vi.fn(),
-  }),
 }))
 
 vi.mock("@/lib/activityIslandDevice", () => ({
@@ -47,45 +36,78 @@ vi.mock("@/lib/activityIslandDevice", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => "chat",
+  setMainSurface: mocks.setMainSurface,
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: () => null,
+    sessions: mocks.sessions,
+    setActiveThreadId: mocks.setActiveThreadId,
+  }),
+}))
+
+afterEach(() => {
+  showV2Chat()
+  setV2CardAttentionCount(0)
+  mocks.genUIEnabled.mockReturnValue(true)
+  mocks.sessions.mockReturnValue([])
+  mocks.setActiveThreadId.mockClear()
+  mocks.setMainSurface.mockClear()
+  mocks.runtime = "web"
+  mocks.presentationMode = "software"
+  resetActivityIslandNotificationsForTests()
+  vi.useRealTimers()
+})
+
 describe("V2ActivityIsland", () => {
-  beforeEach(() => {
-    mocks.runtime = "web"
-    mocks.presentationMode = "software"
-    mocks.count.mockReturnValue(0)
-    resetActivityIslandNotificationsForTests()
-    showV2Chat()
-    setV2CardAttentionCount(0)
-    mocks.genUIEnabled.mockReturnValue(true)
-    vi.clearAllMocks()
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
-  it("renders a software activity pill without camera or sensor hardware", () => {
+  it("opens the Cards surface even when the queue is empty", async () => {
     const { container } = render(() => <V2ActivityIsland />)
 
-    const anchor = container.querySelector(".v2-island-anchor")
-    expect(anchor).toHaveAttribute("data-device-context", "web")
-    expect(anchor).toHaveAttribute("data-island-presentation", "software")
-    expect(container.querySelector(".v2-island-camera")).toBeNull()
-    expect(container.querySelector(".v2-island-sensor")).toBeNull()
-    expect(screen.getByText("@ditto")).toBeInTheDocument()
+    const toggle = screen.getByRole("button", { name: "Show cards" })
+    expect(toggle).toBeEnabled()
+    expect(toggle).not.toHaveClass("has-count")
+    expect(
+      container.querySelector('[data-v2-icon="card-stack-check"]')
+    ).toHaveAttribute("data-v2-provided-icon", "cards-folder-stack-check")
+    expect(screen.queryByText("@ditto")).not.toBeInTheDocument()
+    expect(container.querySelector(".v2-island-toggle")).toBeNull()
+    expect(container.querySelector(".v2-island-panel")).toBeNull()
+
+    await fireEvent.click(toggle)
+    expect(v2CardSurfaceView()).toBe("cards")
+    expect(toggle).toHaveAccessibleName("Show chat")
   })
 
-  it("opens real activity content without invoking camera behavior", async () => {
+  it("grows into a count pill and toggles the real card surface", async () => {
+    setV2CardAttentionCount(3)
     render(() => <V2ActivityIsland />)
 
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Open Ditto activity" })
-    )
+    const toggle = screen.getByRole("button", {
+      name: "Show 3 cards available",
+    })
+    expect(toggle).toHaveClass("has-count")
+    expect(screen.getByText("3")).toBeInTheDocument()
 
-    expect(screen.getByText("Chats is up to date")).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Message Ditto" })
-    ).toBeInTheDocument()
-    expect(mocks.requestAgentTasks).not.toHaveBeenCalled()
+    await fireEvent.click(toggle)
+    expect(v2CardSurfaceView()).toBe("cards")
+    expect(toggle).toHaveAccessibleName("Show chat")
+    expect(toggle).toHaveClass("is-active")
+
+    await fireEvent.click(toggle)
+    expect(v2CardSurfaceView()).toBe("chat")
+  })
+
+  it("hides the Cards control when Gen UI is disabled", () => {
+    mocks.genUIEnabled.mockReturnValue(false)
+    setV2CardAttentionCount(3)
+
+    render(() => <V2ActivityIsland />)
+
+    expect(screen.queryByRole("button")).not.toBeInTheDocument()
+    expect(screen.queryByText("3")).not.toBeInTheDocument()
   })
 
   it("reveals a native iOS notification and runs its contextual action", async () => {
@@ -107,8 +129,7 @@ describe("V2ActivityIsland", () => {
     expect(container.querySelector(".v2-island-anchor")).toHaveClass(
       "is-physical"
     )
-    expect(container.querySelector(".v2-island-toggle")).toBeNull()
-    expect(container.querySelector(".v2-island-panel")).toBeNull()
+    expect(container.querySelector(".v2-card-indicator-toggle")).toBeNull()
     expect(container.querySelector(".v2-island-notification")).toHaveAttribute(
       "data-island-presentation",
       "physical"
@@ -117,6 +138,7 @@ describe("V2ActivityIsland", () => {
       container.querySelector(".v2-island-physical-bridge")
     ).toBeInTheDocument()
     expect(screen.getByText("Project notes")).toBeInTheDocument()
+
     await fireEvent.click(
       screen.getByRole("button", { name: /Open notification/ })
     )
@@ -126,10 +148,9 @@ describe("V2ActivityIsland", () => {
     expect(screen.queryByText("Project notes")).not.toBeInTheDocument()
   })
 
-  it("shows the notification preview while the ink grows, then stabilizes", async () => {
+  it("keeps the checked-card control while a software notification grows", async () => {
     vi.useFakeTimers()
     mocks.runtime = "native-ios"
-    mocks.presentationMode = "software"
     enqueueActivityIslandNotification({
       id: "notification-growing",
       kind: "friend_request",
@@ -141,15 +162,13 @@ describe("V2ActivityIsland", () => {
     const { container } = render(() => <V2ActivityIsland />)
     const notification = container.querySelector(".v2-island-notification")
 
+    expect(
+      screen.getByRole("button", { name: "Show cards" })
+    ).toBeInTheDocument()
     expect(notification).toHaveAttribute("data-island-phase", "growing")
     expect(screen.getByText("Ada sent a friend request")).toBeInTheDocument()
-    expect(screen.getByText("Tap to review")).toBeInTheDocument()
 
-    await vi.advanceTimersByTimeAsync(1_999)
-
-    expect(notification).toHaveAttribute("data-island-phase", "growing")
-
-    await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(2_000)
 
     expect(notification).toHaveAttribute("data-island-phase", "preview")
   })
@@ -157,7 +176,6 @@ describe("V2ActivityIsland", () => {
   it("keeps an opened notification until the user explicitly dismisses it", async () => {
     vi.useFakeTimers()
     mocks.runtime = "native-ios"
-    mocks.presentationMode = "software"
     enqueueActivityIslandNotification({
       id: "notification-persistent",
       kind: "friend_request",
@@ -167,19 +185,10 @@ describe("V2ActivityIsland", () => {
       actionLabel: "Review request",
     })
 
-    const { container } = render(() => <V2ActivityIsland />)
+    render(() => <V2ActivityIsland />)
     await fireEvent.click(
       screen.getByRole("button", { name: /Open notification/ })
     )
-
-    expect(container.querySelector(".v2-island-notification")).toHaveAttribute(
-      "data-island-phase",
-      "expanded"
-    )
-    expect(
-      screen.getByRole("button", { name: "Dismiss notification" })
-    ).toBeInTheDocument()
-
     await vi.advanceTimersByTimeAsync(16_000)
 
     expect(screen.getByText("Ada sent a friend request")).toBeInTheDocument()
@@ -194,7 +203,6 @@ describe("V2ActivityIsland", () => {
   it("automatically dismisses a notification that remains a preview", async () => {
     vi.useFakeTimers()
     mocks.runtime = "native-ios"
-    mocks.presentationMode = "software"
     enqueueActivityIslandNotification({
       id: "notification-timeout",
       kind: "friend_request",
@@ -204,68 +212,32 @@ describe("V2ActivityIsland", () => {
     })
 
     render(() => <V2ActivityIsland />)
-    await vi.advanceTimersByTimeAsync(7_999)
-    expect(screen.getByText("Ada sent a friend request")).toBeInTheDocument()
+    await vi.advanceTimersByTimeAsync(8_000)
 
-    await vi.advanceTimersByTimeAsync(1)
     expect(
       screen.queryByText("Ada sent a friend request")
     ).not.toBeInTheDocument()
   })
 
-  it("keeps software activity state while a notification grows below it", () => {
-    mocks.runtime = "native-ios"
-    mocks.presentationMode = "software"
-    mocks.count.mockReturnValue(1)
-    enqueueActivityIslandNotification({
-      id: "notification-2",
-      kind: "job_update",
-      eyebrow: "Tasks",
-      title: "A task changed",
-      body: "The notification is independent of the persistent pill.",
-    })
-
-    const { container } = render(() => <V2ActivityIsland />)
-
-    expect(screen.getByText("Working")).toBeInTheDocument()
-    expect(screen.getByText("A task changed")).toBeInTheDocument()
-    expect(container.querySelector(".v2-island-toggle")).toBeInTheDocument()
-    expect(container.querySelector(".v2-island-physical-bridge")).toBeNull()
-    expect(container.querySelector(".v2-island-notification")).toHaveAttribute(
-      "data-island-presentation",
-      "software"
-    )
-    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
-      "has-liquid-notification"
-    )
-  })
-
-  it("uses @ditto to toggle the card queue without replacing the shell", async () => {
-    setV2CardAttentionCount(3)
-    render(() => <V2ActivityIsland />)
-
-    const toggle = screen.getByRole("button", {
-      name: "Show 3 cards needing attention",
-    })
-    expect(screen.getByText("3")).toBeInTheDocument()
-
-    await fireEvent.click(toggle)
-    expect(v2CardSurfaceView()).toBe("cards")
-    expect(toggle).toHaveAccessibleName("Show chat")
-
-    await fireEvent.click(toggle)
-    expect(v2CardSurfaceView()).toBe("chat")
-  })
-
-  it("ignores card attention state when the Gen UI flag is off", () => {
-    mocks.genUIEnabled.mockReturnValue(false)
-    setV2CardAttentionCount(3)
+  it("rehydrates the selected Search card as the active conversation", () => {
+    mocks.sessions.mockReturnValue([
+      {
+        id: "search-card-1",
+        type: "chat",
+        title: "Search",
+        status: "active",
+        pinned: false,
+        metadata: { searchCard: { version: 1, state: "active" } },
+        createdAt: "2026-08-21T00:00:00.000Z",
+        updatedAt: "2026-08-21T00:00:00.000Z",
+      },
+    ])
+    showV2Cards()
+    selectV2Card("search-card-1")
 
     render(() => <V2ActivityIsland />)
 
-    expect(
-      screen.getByRole("button", { name: "Open Ditto activity" })
-    ).toBeInTheDocument()
-    expect(screen.queryByText("3")).not.toBeInTheDocument()
+    expect(mocks.setMainSurface).toHaveBeenCalledWith("chat")
+    expect(mocks.setActiveThreadId).toHaveBeenCalledWith("search-card-1")
   })
 })

@@ -429,40 +429,72 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                   </div>
 
                   <div class="space-y-4 p-4">
-                    <div class="rounded-md border bg-background/60 p-3">
-                      <label class="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    <div
+                      role="group"
+                      aria-labelledby="provider-api-key-label"
+                      class="rounded-md border bg-background/60 p-3"
+                    >
+                      <label
+                        id="provider-api-key-label"
+                        for="provider-api-key-input"
+                        class="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground"
+                      >
                         <T>API Key</T>
                       </label>
-                      <Input
-                        type="text"
-                        autocomplete="off"
-                        autocapitalize="off"
-                        autocorrect="off"
-                        spellcheck={false}
-                        data-1p-ignore="true"
-                        data-lpignore="true"
-                        aria-invalid={!!keyDraftValidationError()}
-                        aria-describedby={
-                          keyDraftValidationError()
-                            ? "api-key-validation-error"
-                            : undefined
-                        }
-                        class={cn(
-                          keyDraft() ? "[-webkit-text-security:disc]" : "",
-                          keyDraftValidationError()
-                            ? "border-destructive focus-visible:ring-destructive/30"
-                            : ""
-                        )}
-                        value={keyDraft()}
-                        placeholder={
-                          selectedStatus()?.configured
-                            ? t(msg("Paste a replacement key"))
-                            : t(msg("Paste API key"))
-                        }
-                        onInput={(event) =>
-                          setKeyDraft(event.currentTarget.value)
-                        }
-                      />
+                      <div class="flex flex-col gap-2 sm:flex-row sm:items-start">
+                        <Input
+                          id="provider-api-key-input"
+                          type="text"
+                          autocomplete="off"
+                          autocapitalize="off"
+                          autocorrect="off"
+                          spellcheck={false}
+                          data-1p-ignore="true"
+                          data-lpignore="true"
+                          aria-invalid={!!keyDraftValidationError()}
+                          aria-describedby={
+                            keyDraftValidationError()
+                              ? "api-key-validation-error"
+                              : undefined
+                          }
+                          class={cn(
+                            "flex-1",
+                            keyDraft() ? "[-webkit-text-security:disc]" : "",
+                            keyDraftValidationError()
+                              ? "border-destructive focus-visible:ring-destructive/30"
+                              : ""
+                          )}
+                          value={keyDraft()}
+                          placeholder={
+                            selectedStatus()?.configured
+                              ? t(msg("Paste a replacement key"))
+                              : t(msg("Paste API key"))
+                          }
+                          onInput={(event) =>
+                            setKeyDraft(event.currentTarget.value)
+                          }
+                        />
+                        <Button
+                          type="button"
+                          class="w-full sm:w-auto"
+                          onClick={saveSelectedProvider}
+                          disabled={isBusy() || !!keyDraftValidationError()}
+                        >
+                          <Show
+                            when={!isBusy()}
+                            fallback={
+                              <span aria-hidden="true" class="inline-flex">
+                                <Loader2 class="h-4 w-4 animate-spin" />
+                              </span>
+                            }
+                          >
+                            <span aria-hidden="true" class="inline-flex">
+                              <ShieldCheck class="h-4 w-4" />
+                            </span>
+                          </Show>
+                          <T>Save</T>
+                        </Button>
+                      </div>
                       <Show when={keyDraftValidationError()}>
                         {(errorMessage) => (
                           <p
@@ -487,35 +519,19 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                         />
                         <T>Enabled</T>
                       </label>
-                      <div class="flex gap-2">
-                        <Show when={selectedStatus()?.configured}>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            class="text-destructive hover:text-destructive"
-                            onClick={removeSelectedProvider}
-                            disabled={isBusy()}
-                          >
-                            <Trash2 class="h-4 w-4" />
-                            <T>Remove</T>
-                          </Button>
-                        </Show>
+                      <Show when={selectedStatus()?.configured}>
                         <Button
                           type="button"
+                          variant="ghost"
                           size="sm"
-                          onClick={saveSelectedProvider}
-                          disabled={isBusy() || !!keyDraftValidationError()}
+                          class="text-destructive hover:text-destructive"
+                          onClick={removeSelectedProvider}
+                          disabled={isBusy()}
                         >
-                          <Show
-                            when={!isBusy()}
-                            fallback={<Loader2 class="h-4 w-4 animate-spin" />}
-                          >
-                            <ShieldCheck class="h-4 w-4" />
-                          </Show>
-                          <T>Save</T>
+                          <Trash2 class="h-4 w-4" />
+                          <T>Remove</T>
                         </Button>
-                      </div>
+                      </Show>
                     </div>
                   </div>
                 </div>

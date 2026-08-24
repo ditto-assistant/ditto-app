@@ -61,6 +61,7 @@ vi.mock("lucide-solid", () => {
     MessageSquare: Icon,
     Network: Icon,
     Search: Icon,
+    Sparkles: Icon,
     X: Icon,
   }
 })
@@ -222,6 +223,29 @@ describe("QuickSearch keyboard navigation", () => {
     fireEvent.keyDown(input, { key: "Enter" })
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-2")
+  })
+
+  it("does not duplicate Search-card sessions in global agent results", async () => {
+    mockSessions.push({
+      id: "search-session-1",
+      title: "Hidden Search Card",
+      type: "chat",
+      updatedAt: "2026-08-21T12:00:00.000Z",
+      metadata: { searchCard: { version: 1, state: "active" } },
+    } as (typeof mockSessions)[number])
+    try {
+      render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+      await Promise.resolve()
+
+      const input = screen.getByLabelText(
+        "Search agents, settings, features, and memories"
+      )
+      fireEvent.input(input, { target: { value: "Hidden Search Card" } })
+
+      expect(screen.queryByText("Hidden Search Card")).toBeNull()
+    } finally {
+      mockSessions.pop()
+    }
   })
 
   it("navigates to a settings tab when a settings result is selected", async () => {

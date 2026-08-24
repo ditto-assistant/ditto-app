@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import {
   addV2CardReceipt,
+  consumeV2SearchCardRequest,
+  requestV2SearchCard,
+  selectV2Card,
   setV2CardAttentionCount,
   setV2CardSurfaceScope,
   showV2Cards,
@@ -8,8 +11,16 @@ import {
   toggleV2CardSurface,
   v2CardAttentionCount,
   v2CardReceiptList,
+  v2CardReturnTarget,
   v2CardSurfaceView,
+  v2SearchCardRequest,
+  v2SelectedCardID,
 } from "./v2CardSurfaceState"
+
+afterEach(() => {
+  sessionStorage.clear()
+  setV2CardSurfaceScope(`reset:${crypto.randomUUID()}`)
+})
 
 describe("v2CardSurfaceState", () => {
   it("switches the stable V2 stage between Chat and Cards", () => {
@@ -24,13 +35,45 @@ describe("v2CardSurfaceState", () => {
     setV2CardAttentionCount(0)
   })
 
-  it("returns to Chat when the attention queue clears", () => {
+  it("keeps an intentionally opened Cards surface available", () => {
     setV2CardAttentionCount(1)
     showV2Cards()
     setV2CardAttentionCount(0)
 
     expect(v2CardAttentionCount()).toBe(0)
-    expect(v2CardSurfaceView()).toBe("chat")
+    expect(v2CardSurfaceView()).toBe("cards")
+    showV2Chat()
+  })
+
+  it("requests a Search card while preserving the surface underneath", () => {
+    const before = v2SearchCardRequest()
+
+    requestV2SearchCard({ threadId: "regular-2", surface: "files" })
+
+    expect(v2SearchCardRequest()).toBe(before + 1)
+    expect(consumeV2SearchCardRequest(before + 1)).toBe(true)
+    expect(consumeV2SearchCardRequest(before + 1)).toBe(false)
+    expect(v2CardSurfaceView()).toBe("cards")
+    expect(v2CardReturnTarget()).toEqual({
+      threadId: "regular-2",
+      surface: "files",
+    })
+  })
+
+  it("preserves the selected card and regular conversation return target", () => {
+    setV2CardSurfaceScope("user-a::graph-main")
+    showV2Cards({ threadId: "regular-7", surface: "chat" })
+    selectV2Card("card-9")
+
+    expect(v2SelectedCardID()).toBe("card-9")
+    expect(showV2Chat()).toEqual({
+      threadId: "regular-7",
+      surface: "chat",
+    })
+    expect(v2CardReturnTarget()).toEqual({
+      threadId: "regular-7",
+      surface: "chat",
+    })
   })
 
   // This state is module-global, so it outlives a thread, a graph, and a
