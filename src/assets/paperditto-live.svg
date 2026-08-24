@@ -1,0 +1,516 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" class="paperditto" role="img" aria-labelledby="pd-title pd-desc">
+  <title id="pd-title">Ditto</title>
+  <desc id="pd-desc">A round chat bubble with a lumpy brain-like crown, two eyes, raised eyebrows and a smile.</desc>
+
+  <style>
+    /* ══ STATES ═══════════════════════════════════════════════════════════
+       Put ONE class on the root svg:
+
+         (none)        idle — blinks, eyes glance around
+         is-surprised  is-intrigued  is-sly
+         is-talking    is-speaking   is-loading
+
+       Expression and speech COMPOSE — "paperditto is-sly is-talking" is valid
+       and does what it says. Expression owns the brow slot, the eye pose, the
+       lids and the mouth slot; speech owns the mouth aperture and the brow
+       paths. They never write the same element, which is what makes the two
+       independent. is-loading is the exception: it takes the whole face.
+
+       Emotions are TRANSITIONS, not animations, so switching between any two
+       eases automatically and none of them fight the entrance. Only talking
+       and loading need keyframes.
+
+       NB: no bare left-angle-bracket anywhere in this block. It sits inside a
+       style element and one would make the whole file invalid XML.
+
+       ══ THE TRANSFORM RIG ═════════════════════════════════════════════════
+       Each animated part is wrapped so that no two transforms ever land on the
+       same element. This is not ceremony: a CSS transform REPLACES the SVG
+       transform attribute rather than composing with it, and a running
+       animation beats a plain declaration. Every layer has exactly one job —
+
+         pd-eyes         the pair, rotated as a unit     (loading)
+         pd-lid          the blink clip                  (idle / sly)
+         pd-eye-pose     squint and widen                (emotions)
+         pd-eyeset       the entrance pop                (once)
+         pd-glint-orbit  the catchlight's position       (glance / roll)
+         pd-glint        the catchlight's own size       (counter-scale)
+
+       Collapse any two and the later one silently wins. */
+
+    .paperditto {
+      --pd-paper: #f6f4ee;
+      --pd-ink:   #111111;
+      --pd-light: #ffffff;
+      /* The mouth's two dials. These defaults are load-bearing: an undefined
+         custom property makes scale(var(), var()) invalid at computed-value
+         time, the transform falls back to none, and the aperture renders at
+         full size — a black blob over the smile. */
+      --pd-mouth-open: 0;
+      --pd-mouth-wide: 1;
+    }
+    /* DARK MODE KEEPS A LIGHT INFILL, and goes pure white. The mark is a white
+       body with black features — that is the whole point of a monochrome face:
+       it works on either background with nothing swapped, and it is never
+       transparent. The paper is deliberately NOT wired to a host theme token,
+       because a token that flips in dark mode would turn the body dark and the
+       features would vanish into it. */
+    @media (prefers-color-scheme: dark) {
+      .paperditto:not([data-pd-theme="light"]) { --pd-paper: #ffffff; }
+    }
+    html.dark .paperditto,
+    [data-theme="dark"] .paperditto,
+    .paperditto[data-pd-theme="dark"] { --pd-paper: #ffffff; }
+
+    .paperditto .pd-body    { fill: var(--pd-paper); }
+    .paperditto .pd-ink     { stroke: var(--pd-ink); }
+    .paperditto .pd-eye     { fill: var(--pd-ink); }
+    .paperditto .pd-glint   { fill: var(--pd-light); }
+    .paperditto .pd-mouth-o { fill: var(--pd-ink); }
+
+    /* NOTE: the obvious move here is @property, to register these so keyframes
+       interpolate them. It is not available: its syntax descriptor needs a bare
+       left-angle-bracket, which breaks XML parsing inside a style element, and
+       neither escape works — an entity survives the XML read but arrives
+       literal when the file is inlined with innerHTML, and CDATA is the exact
+       reverse. So the canned loop animates TRANSFORM directly (natively
+       interpolable) and these variables exist purely as the driver's interface.
+       Transitions still smooth them, because a transition acts on the resolved
+       value, not on the variable. */
+
+    /* ══ ENTRANCE ═════════════════════════════════════════════════════════ */
+    .paperditto .pd-outline {
+      stroke-dasharray: 1;
+      animation: pd-draw .95s cubic-bezier(.22,1,.36,1) both;
+    }
+    .paperditto .pd-body { opacity: 0; animation: pd-fade .5s ease-out .5s both; }
+    .paperditto .pd-eyeset {
+      transform-box: fill-box; transform-origin: center;
+      animation: pd-pop .4s cubic-bezier(.22,1,.36,1) both;
+    }
+    .paperditto .pd-eyeset-l { animation-delay: .78s; }
+    .paperditto .pd-eyeset-r { animation-delay: .86s; }
+    .paperditto .pd-mouth {
+      stroke-dasharray: 1;
+      animation: pd-draw .45s cubic-bezier(.22,1,.36,1) 1.04s both;
+    }
+    /* Brows land AFTER the eyes — expression reads as a reaction to a face
+       that is already there. */
+    .paperditto .pd-brow {
+      stroke-dasharray: 1;
+      animation: pd-draw .38s cubic-bezier(.22,1,.36,1) both;
+    }
+    .paperditto .pd-brow-l { animation-delay: .94s; }
+    .paperditto .pd-brow-r { animation-delay: 1s; }
+
+    /* ══ IDLE ═════════════════════════════════════════════════════════════
+       BLINK. The lid is an ELLIPSE, not a rectangle: clipping to a big ellipse
+       sitting below the eye means the cutting edge is that ellipse's TOP arc,
+       so the crescent left behind is deepest at the centre and tapers at the
+       corners — a lens, i.e. a shut eye. A rect clip cuts a level line, which
+       is why it read as mechanical. One ellipse per eye, each centred on its
+       own eye, so both lids curve symmetrically instead of raking across.
+
+       Timing is asymmetric: the lid SLAMS down in ~95ms and peels back up in
+       ~120. Linear made close and open equal and it flickered like a shutter.
+       And it fires TWICE — a lone blink reads as a glitch. */
+    .paperditto .pd-lid {
+      animation: pd-blink-l 6.4s 2.6s infinite;
+      clip-path: ellipse(30px 26px at 33.09px 45.94px) view-box;
+    }
+    .paperditto .pd-lid-r {
+      animation-name: pd-blink-r;
+      clip-path: ellipse(30px 26px at 62.91px 45.94px) view-box;
+    }
+    /* GLANCE. The catchlight sits near the rim, so it ROTATES about the eye
+       centre rather than translating — its distance stays constant and it can
+       never cross the edge. Both share one rotation so the gaze stays
+       conjugate. Long holds, fast moves: a saccade. */
+    .paperditto .pd-glint-orbit {
+      transform-box: view-box;
+      animation: pd-glance 7.4s cubic-bezier(.7,0,.3,1) 2.2s infinite;
+    }
+    .paperditto .pd-glint-orbit-l { transform-origin: 33.09px 45.94px; }
+    .paperditto .pd-glint-orbit-r { transform-origin: 62.91px 45.94px; }
+    /* WHICH WAY IS DOWN. The eye pair rotates during loading, so anything
+       inside it inherits that rotation — the bead would pool at the SIDE of a
+       turned eye instead of the bottom, which is not gravity. This frame runs
+       the exact inverse of the grid rotation about its own eye's centre, so
+       the two cancel and the bead's world direction is unaffected by how the
+       pair is turned. The eye travels; down stays down.
+
+       It MUST use the same duration and easing as pd-grid — the cancellation
+       has to hold at every instant, not just at the corners. */
+    .paperditto .pd-gravity   { transform-box: view-box; }
+    .paperditto .pd-gravity-l { transform-origin: 33.09px 45.94px; }
+    .paperditto .pd-gravity-r { transform-origin: 62.91px 45.94px; }
+
+    /* ══ POSE LAYERS ══════════════════════════════════════════════════════ */
+    .paperditto .pd-brow-slot, .paperditto .pd-mouth-slot {
+      transform-box: fill-box;
+      transition: transform .32s cubic-bezier(.22,1,.36,1);
+    }
+    .paperditto .pd-brow-slot { transform-origin: center; }
+    /* Top-centre, so scaling Y deepens the smile downward from its corners
+       rather than inflating it in both directions. */
+    .paperditto .pd-mouth-slot { transform-origin: 50% 0%; }
+    .paperditto .pd-eye-pose {
+      transform-box: view-box;
+      transition: transform .32s cubic-bezier(.22,1,.36,1);
+    }
+    .paperditto .pd-eye-pose-l { transform-origin: 33.09px 45.94px; }
+    .paperditto .pd-eye-pose-r { transform-origin: 62.91px 45.94px; }
+    /* WIDTH is on the wrapper, so it spreads the lip line and the opening
+       together — an "oo" narrows the whole mouth rather than leaving a small
+       hole under an unchanged wide smile. */
+    .paperditto .pd-mouth-wide {
+      transform-box: fill-box; transform-origin: center;
+      transform: scaleX(var(--pd-mouth-wide));
+      transition: transform .16s linear;
+    }
+    /* OPENING is on the aperture, scaled from its TOP edge — the edge it shares
+       with the lip. So the jaw drops away from a lip that never moves, and at
+       0 the aperture collapses onto the lip and vanishes with nothing to fade. */
+    .paperditto .pd-mouth-o {
+      transform-box: fill-box; transform-origin: 50% 0%;
+      transform: scaleY(var(--pd-mouth-open));
+      transition: transform .16s linear;
+    }
+    .paperditto .pd-mouth { transform-box: fill-box; transform-origin: center; }
+
+    /* ══ EMOTIONS ═════════════════════════════════════════════════════════ */
+    .paperditto.is-surprised .pd-brow-slot { transform: translateY(-4.6px); }
+    .paperditto.is-surprised .pd-eye-pose  { transform: scale(1.1); }
+    .paperditto.is-surprised               { --pd-mouth-open: .88; --pd-mouth-wide: .62; }
+
+    .paperditto.is-intrigued .pd-brow-slot-l { transform: translateY(-3.8px) rotate(-11deg); }
+    .paperditto.is-intrigued .pd-brow-slot-r { transform: translateY(.8px) rotate(-7deg); }
+    .paperditto.is-intrigued .pd-mouth-slot  { transform: rotate(-10deg) scaleY(.72); }
+
+    /* SLY. Lids parked half shut, gaze held still, mouth drawn in — the look
+       comes from the lids stopping WHERE they stop, so the blink is switched
+       off rather than paused; a paused animation can resume mid-cycle and snap
+       the eye back open. */
+    .paperditto.is-sly .pd-lid {
+      animation: none;
+      clip-path: ellipse(30px 26px at 33.09px 64px) view-box;
+    }
+    .paperditto.is-sly .pd-lid-r {
+      clip-path: ellipse(30px 26px at 62.91px 64px) view-box;
+    }
+    .paperditto.is-sly .pd-brow-slot   { transform: translateY(1.8px); }
+    .paperditto.is-sly .pd-mouth-slot  { transform: scale(.7); }
+    .paperditto.is-sly .pd-glint-orbit { animation: none; }
+
+    /* ══ TALKING ══════════════════════════════════════════════════════════
+       The jaw, not the lips: an open mouth whose HEIGHT varies. The rhythm is
+       deliberately uneven — evenly spaced keyframes read as a machine, and
+       speech has stresses and gaps. */
+    /* is-talking runs the canned loop off a viseme track.
+       is-speaking is the LIVE mode: no keyframes at all, so a driver owns the
+       mouth outright by writing --pd-mouth-open / --pd-mouth-wide per audio
+       frame and nothing competes with it. */
+    .paperditto.is-talking .pd-mouth-o    { animation: pd-speak-open 2.9s linear infinite; }
+    .paperditto.is-talking .pd-mouth-wide { animation: pd-speak-wide 2.9s linear infinite; }
+    .paperditto.is-speaking .pd-mouth-o,
+    .paperditto.is-speaking .pd-mouth-wide { transition: transform .05s linear; }
+    /* The bob rides the brow PATH, not the slot. The slot carries expression,
+       and an animation beats a plain declaration on the same element — put the
+       bob there and every pose's brow position is silently overwritten the
+       moment Ditto speaks. Surprised would lose its raised brows entirely. Two
+       elements, two jobs, and the two compose. */
+    .paperditto.is-talking .pd-brow-l { animation: pd-draw .38s cubic-bezier(.22,1,.36,1) .94s both,
+                                                   pd-brow-bob 1.35s ease-in-out 1.32s infinite; }
+    .paperditto.is-talking .pd-brow-r { animation: pd-draw .38s cubic-bezier(.22,1,.36,1) 1s both,
+                                                   pd-brow-bob 1.35s ease-in-out 1.44s infinite; }
+
+    /* ══ LOADING ══════════════════════════════════════════════════════════
+       The eyes rotate as a pair about the face centre in four 90-degree steps
+       with a hold at each — a square circuit rather than a smooth spin, so it
+       reads as stepping around a grid. The catchlights roll continuously round
+       the inside of each rim. The brows and mouth leave their posts and ride a
+       figure-eight through the eye region.
+
+       Switching the blink clip OFF here is load-bearing, not tidiness: the lid
+       clip resolves in view-box coordinates, which do NOT rotate with pd-eyes,
+       so a live clip would slice the eyes along a stationary axis while they
+       orbit. */
+    .paperditto.is-loading .pd-lid {
+      clip-path: none;
+      animation: none;
+    }
+    .paperditto.is-loading .pd-eyes {
+      transform-box: view-box; transform-origin: 48px 45.94px;
+      animation: pd-grid 3.2s cubic-bezier(.66,0,.34,1) infinite;
+    }
+    /* Eyes stay FULL SIZE and the catchlights roll INSIDE them, keeping
+       0.25 units of paper between the light and the rim throughout.
+
+       The brows and mouth are hidden outright. Loading is the head and the eyes
+       and nothing else. */
+    .paperditto.is-loading                { --pd-mouth-open: 0; }
+    .paperditto.is-loading .pd-brow,
+    .paperditto.is-loading .pd-mouth,
+    .paperditto.is-loading .pd-mouth-o    { opacity: 0; }
+    .paperditto.is-loading .pd-gravity {
+      animation: pd-grid-back 3.2s cubic-bezier(.66,0,.34,1) infinite;
+    }
+    .paperditto.is-loading .pd-glint-orbit-l { animation: pd-roll 1.79s linear infinite; }
+    /* Negative delay so the pair never STARTS matched either — without it the
+       first frame of every loading state shows both lights at the same angle. */
+    .paperditto.is-loading .pd-glint-orbit-r {
+      animation: pd-roll-back 1.602s linear -0.52s infinite;
+    }
+    .paperditto.is-loading .pd-glint { transform: translate(-1.475px, -1.475px); }
+
+    /* ══ KEYFRAMES ════════════════════════════════════════════════════════ */
+    @keyframes pd-draw { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
+    @keyframes pd-fade { from { opacity: 0 } to { opacity: 1 } }
+    @keyframes pd-pop  { from { opacity: 0; transform: scale(.3) }
+                         to   { opacity: 1; transform: scale(1) } }
+
+    @keyframes pd-blink-l {
+      0%           { clip-path: ellipse(30px 26px at 33.09px 45.94px) view-box }
+      84%          { clip-path: ellipse(30px 26px at 33.09px 45.94px) view-box;
+                     animation-timing-function: cubic-bezier(.45,0,.75,.3) }
+      85.5%, 86.8% { clip-path: ellipse(30px 26px at 33.09px 81px) view-box;
+                     animation-timing-function: cubic-bezier(.2,.6,.35,1) }
+      88.6%        { clip-path: ellipse(30px 26px at 33.09px 45.94px) view-box;
+                     animation-timing-function: cubic-bezier(.45,0,.75,.3) }
+      90.4%, 91.3% { clip-path: ellipse(30px 26px at 33.09px 81px) view-box;
+                     animation-timing-function: cubic-bezier(.2,.6,.35,1) }
+      93.4%, 100%  { clip-path: ellipse(30px 26px at 33.09px 45.94px) view-box }
+    }
+    @keyframes pd-blink-r {
+      0%           { clip-path: ellipse(30px 26px at 62.91px 45.94px) view-box }
+      84%          { clip-path: ellipse(30px 26px at 62.91px 45.94px) view-box;
+                     animation-timing-function: cubic-bezier(.45,0,.75,.3) }
+      85.5%, 86.8% { clip-path: ellipse(30px 26px at 62.91px 81px) view-box;
+                     animation-timing-function: cubic-bezier(.2,.6,.35,1) }
+      88.6%        { clip-path: ellipse(30px 26px at 62.91px 45.94px) view-box;
+                     animation-timing-function: cubic-bezier(.45,0,.75,.3) }
+      90.4%, 91.3% { clip-path: ellipse(30px 26px at 62.91px 81px) view-box;
+                     animation-timing-function: cubic-bezier(.2,.6,.35,1) }
+      93.4%, 100%  { clip-path: ellipse(30px 26px at 62.91px 45.94px) view-box }
+    }
+    @keyframes pd-glance {
+      0%, 16%   { transform: rotate(0deg) }
+      20%, 38%  { transform: rotate(24deg) }
+      42%, 56%  { transform: rotate(-20deg) }
+      60%, 78%  { transform: rotate(10deg) }
+      82%, 100% { transform: rotate(0deg) }
+    }
+    @keyframes pd-speak-open {
+      0% { transform: scaleY(0.1) }
+      6.803% { transform: scaleY(0.9) }
+      14.966% { transform: scaleY(0.34) }
+      21.088% { transform: scaleY(0.02) }
+      25.85% { transform: scaleY(0.78) }
+      33.333% { transform: scaleY(0.9) }
+      38.776% { transform: scaleY(0.24) }
+      44.898% { transform: scaleY(0.44) }
+      51.701% { transform: scaleY(0.02) }
+      55.782% { transform: scaleY(0.34) }
+      63.265% { transform: scaleY(0.9) }
+      69.388% { transform: scaleY(0.52) }
+      74.83% { transform: scaleY(0.16) }
+      79.592% { transform: scaleY(0.1) }
+      100% { transform: scaleY(0.1) }
+    }
+    @keyframes pd-speak-wide {
+      0% { transform: scaleX(1) }
+      6.803% { transform: scaleX(0.92) }
+      14.966% { transform: scaleX(1.24) }
+      21.088% { transform: scaleX(1) }
+      25.85% { transform: scaleX(0.66) }
+      33.333% { transform: scaleX(0.92) }
+      38.776% { transform: scaleX(1.14) }
+      44.898% { transform: scaleX(0.5) }
+      51.701% { transform: scaleX(1) }
+      55.782% { transform: scaleX(1.24) }
+      63.265% { transform: scaleX(0.92) }
+      69.388% { transform: scaleX(0.88) }
+      74.83% { transform: scaleX(1.06) }
+      79.592% { transform: scaleX(1) }
+      100% { transform: scaleX(1) }
+    }
+    @keyframes pd-brow-bob {
+      0%, 100% { transform: translateY(0) }
+      40%      { transform: translateY(-1.6px) }
+      70%      { transform: translateY(.5px) }
+    }
+    /* Four 90-degree steps with a hold at each — a square circuit, not a spin.
+       Rotation only: the eyes keep their full size throughout. */
+    @keyframes pd-grid {
+      0%,   14% { transform: rotate(0deg) }
+      25%,  39% { transform: rotate(90deg) }
+      50%,  64% { transform: rotate(180deg) }
+      75%,  89% { transform: rotate(270deg) }
+      100%      { transform: rotate(360deg) }
+    }
+    @keyframes pd-grid-back {
+      0%,   14% { transform: rotate(0deg) }
+      25%,  39% { transform: rotate(-90deg) }
+      50%,  64% { transform: rotate(-180deg) }
+      75%,  89% { transform: rotate(-270deg) }
+      100%      { transform: rotate(-360deg) }
+    }
+    @keyframes pd-roll {
+      0% { transform: rotate(225deg) }
+      2.273% { transform: rotate(241.298deg) }
+      4.545% { transform: rotate(257.078deg) }
+      6.818% { transform: rotate(271.878deg) }
+      9.091% { transform: rotate(285.329deg) }
+      11.364% { transform: rotate(297.171deg) }
+      13.636% { transform: rotate(307.248deg) }
+      15.909% { transform: rotate(315.485deg) }
+      18.182% { transform: rotate(321.863deg) }
+      20.455% { transform: rotate(326.394deg) }
+      22.727% { transform: rotate(329.1deg) }
+      25% { transform: rotate(330deg) }
+      27.273% { transform: rotate(329.1deg) }
+      29.545% { transform: rotate(326.394deg) }
+      31.818% { transform: rotate(321.863deg) }
+      34.091% { transform: rotate(315.485deg) }
+      36.364% { transform: rotate(307.248deg) }
+      38.636% { transform: rotate(297.171deg) }
+      40.909% { transform: rotate(285.329deg) }
+      43.182% { transform: rotate(271.878deg) }
+      45.455% { transform: rotate(257.078deg) }
+      47.727% { transform: rotate(241.298deg) }
+      50% { transform: rotate(225deg) }
+      52.273% { transform: rotate(208.702deg) }
+      54.545% { transform: rotate(192.922deg) }
+      56.818% { transform: rotate(178.122deg) }
+      59.091% { transform: rotate(164.671deg) }
+      61.364% { transform: rotate(152.829deg) }
+      63.636% { transform: rotate(142.752deg) }
+      65.909% { transform: rotate(134.515deg) }
+      68.182% { transform: rotate(128.137deg) }
+      70.455% { transform: rotate(123.606deg) }
+      72.727% { transform: rotate(120.9deg) }
+      75% { transform: rotate(120deg) }
+      77.273% { transform: rotate(120.9deg) }
+      79.545% { transform: rotate(123.606deg) }
+      81.818% { transform: rotate(128.137deg) }
+      84.091% { transform: rotate(134.515deg) }
+      86.364% { transform: rotate(142.752deg) }
+      88.636% { transform: rotate(152.829deg) }
+      90.909% { transform: rotate(164.671deg) }
+      93.182% { transform: rotate(178.122deg) }
+      95.455% { transform: rotate(192.922deg) }
+      97.727% { transform: rotate(208.702deg) }
+      100% { transform: rotate(225deg) }
+    }
+    @keyframes pd-roll-back {
+      0% { transform: rotate(225deg) }
+      2.273% { transform: rotate(236.585deg) }
+      4.545% { transform: rotate(247.872deg) }
+      6.818% { transform: rotate(258.582deg) }
+      9.091% { transform: rotate(268.471deg) }
+      11.364% { transform: rotate(277.338deg) }
+      13.636% { transform: rotate(285.028deg) }
+      15.909% { transform: rotate(291.428deg) }
+      18.182% { transform: rotate(296.464deg) }
+      20.455% { transform: rotate(300.088deg) }
+      22.727% { transform: rotate(302.271deg) }
+      25% { transform: rotate(303deg) }
+      27.273% { transform: rotate(302.271deg) }
+      29.545% { transform: rotate(300.088deg) }
+      31.818% { transform: rotate(296.464deg) }
+      34.091% { transform: rotate(291.428deg) }
+      36.364% { transform: rotate(285.028deg) }
+      38.636% { transform: rotate(277.338deg) }
+      40.909% { transform: rotate(268.471deg) }
+      43.182% { transform: rotate(258.582deg) }
+      45.455% { transform: rotate(247.872deg) }
+      47.727% { transform: rotate(236.585deg) }
+      50% { transform: rotate(225deg) }
+      52.273% { transform: rotate(213.415deg) }
+      54.545% { transform: rotate(202.128deg) }
+      56.818% { transform: rotate(191.418deg) }
+      59.091% { transform: rotate(181.529deg) }
+      61.364% { transform: rotate(172.662deg) }
+      63.636% { transform: rotate(164.972deg) }
+      65.909% { transform: rotate(158.572deg) }
+      68.182% { transform: rotate(153.536deg) }
+      70.455% { transform: rotate(149.912deg) }
+      72.727% { transform: rotate(147.729deg) }
+      75% { transform: rotate(147deg) }
+      77.273% { transform: rotate(147.729deg) }
+      79.545% { transform: rotate(149.912deg) }
+      81.818% { transform: rotate(153.536deg) }
+      84.091% { transform: rotate(158.572deg) }
+      86.364% { transform: rotate(164.972deg) }
+      88.636% { transform: rotate(172.662deg) }
+      90.909% { transform: rotate(181.529deg) }
+      93.182% { transform: rotate(191.418deg) }
+      95.455% { transform: rotate(202.128deg) }
+      97.727% { transform: rotate(213.415deg) }
+      100% { transform: rotate(225deg) }
+    }
+
+    /* ══ RESTING STATE ════════════════════════════════════════════════════
+       A rasteriser samples this file at t=0, where the entrance still holds
+       everything at opacity 0 — an exporter must force these. */
+    @media (prefers-reduced-motion: reduce) {
+      .paperditto * { animation: none !important; transition: none !important }
+      .paperditto .pd-body { opacity: 1 }
+      .paperditto .pd-lid { clip-path: none }
+      .paperditto .pd-mouth, .paperditto .pd-outline, .paperditto .pd-brow {
+        stroke-dasharray: none; stroke-dashoffset: 0 }
+    }
+  </style>
+
+  <g transform="translate(48 48) scale(4.2) translate(-12 -11.69)">
+    <path class="pd-body" d="M21.5 12C21.5 17.2467 17.2467 21.5 12 21.5C10.3719 21.5 8.8394 21.0904 7.5 20.3687C5.63177 19.362 4.37462 20.2979 3.26592 20.4658C3.09774 20.4913 2.93024 20.4302 2.80997 20.31C2.62741 20.1274 2.59266 19.8451 2.6935 19.6074C3.12865 18.5818 3.5282 16.6382 2.98341 15C2.6698 14.057 2.5 13.0483 2.5 12C2.499 11.969 2.497 11.876 2.492 11.813C2.487 11.751 2.479 11.688 2.469 11.626C2.459 11.563 2.447 11.499 2.433 11.436C2.419 11.372 2.402 11.308 2.385 11.243C2.368 11.179 2.35 11.113 2.331 11.048C2.312 10.982 2.292 10.916 2.273 10.849C2.253 10.782 2.234 10.714 2.216 10.647C2.198 10.579 2.18 10.511 2.164 10.442C2.149 10.374 2.135 10.305 2.123 10.236C2.112 10.168 2.103 10.099 2.097 10.03C2.091 9.962 2.087 9.893 2.087 9.825C2.088 9.757 2.091 9.69 2.098 9.623C2.106 9.556 2.117 9.49 2.132 9.425C2.146 9.36 2.165 9.295 2.187 9.232C2.209 9.169 2.235 9.107 2.265 9.047C2.294 8.986 2.327 8.927 2.363 8.869C2.398 8.811 2.438 8.754 2.479 8.698C2.52 8.643 2.564 8.589 2.61 8.536C2.655 8.483 2.703 8.431 2.751 8.38C2.8 8.329 2.85 8.28 2.9 8.231C2.95 8.181 3.001 8.133 3.05 8.085C3.1 8.037 3.15 7.99 3.199 7.943C3.248 7.895 3.296 7.848 3.342 7.801C3.388 7.753 3.433 7.705 3.476 7.657C3.519 7.608 3.56 7.559 3.598 7.509C3.637 7.459 3.673 7.408 3.708 7.356C3.742 7.304 3.773 7.25 3.803 7.196C3.833 7.141 3.86 7.085 3.885 7.027C3.911 6.97 3.934 6.911 3.955 6.85C3.977 6.79 3.997 6.728 4.016 6.665C4.035 6.602 4.052 6.538 4.069 6.472C4.086 6.407 4.102 6.341 4.119 6.274C4.135 6.207 4.151 6.139 4.168 6.072C4.185 6.004 4.203 5.936 4.222 5.868C4.241 5.8 4.26 5.733 4.282 5.666C4.304 5.6 4.328 5.534 4.354 5.469C4.38 5.405 4.407 5.342 4.438 5.28C4.469 5.219 4.502 5.159 4.538 5.102C4.574 5.045 4.613 4.99 4.654 4.937C4.696 4.885 4.74 4.835 4.788 4.788C4.835 4.74 4.885 4.696 4.937 4.654C4.99 4.613 5.045 4.574 5.102 4.538C5.159 4.502 5.219 4.469 5.281 4.438C5.342 4.408 5.405 4.38 5.47 4.354C5.534 4.328 5.6 4.305 5.667 4.283C5.733 4.261 5.801 4.241 5.869 4.223C5.936 4.204 6.005 4.187 6.073 4.17C6.14 4.153 6.208 4.137 6.275 4.121C6.342 4.105 6.409 4.089 6.475 4.072C6.54 4.056 6.605 4.039 6.668 4.021C6.732 4.002 6.794 3.983 6.855 3.962C6.916 3.942 6.975 3.919 7.033 3.895C7.092 3.871 7.148 3.845 7.204 3.817C7.26 3.789 7.314 3.759 7.367 3.727C7.42 3.695 7.472 3.661 7.524 3.625C7.575 3.59 7.625 3.552 7.676 3.513C7.726 3.474 7.775 3.433 7.825 3.392C7.874 3.351 7.924 3.308 7.973 3.265C8.023 3.223 8.073 3.179 8.123 3.137C8.174 3.095 8.225 3.053 8.277 3.012C8.329 2.972 8.382 2.932 8.437 2.895C8.491 2.859 8.546 2.823 8.603 2.792C8.66 2.76 8.718 2.731 8.777 2.706C8.836 2.681 8.897 2.659 8.959 2.642C9.021 2.625 9.085 2.612 9.15 2.604C9.214 2.596 9.281 2.593 9.347 2.594C9.414 2.596 9.482 2.603 9.551 2.614C9.619 2.626 9.689 2.643 9.759 2.664C9.828 2.685 9.898 2.711 9.968 2.741C10.038 2.771 10.109 2.805 10.178 2.842C10.248 2.88 10.318 2.921 10.386 2.964C10.455 3.007 10.523 3.053 10.59 3.1C10.657 3.147 10.724 3.196 10.789 3.244C10.854 3.292 10.918 3.342 10.981 3.389C11.044 3.436 11.105 3.483 11.165 3.527C11.226 3.571 11.285 3.613 11.343 3.651C11.401 3.689 11.458 3.725 11.514 3.756C11.57 3.786 11.625 3.813 11.679 3.834C11.734 3.856 11.787 3.872 11.841 3.883C11.894 3.894 11.947 3.9 12 3.9C12.053 3.9 12.106 3.894 12.159 3.883C12.213 3.872 12.266 3.856 12.321 3.834C12.375 3.813 12.43 3.786 12.486 3.756C12.542 3.725 12.599 3.689 12.657 3.651C12.715 3.613 12.774 3.571 12.835 3.527C12.895 3.483 12.956 3.436 13.019 3.389C13.082 3.342 13.146 3.292 13.211 3.244C13.276 3.196 13.343 3.147 13.41 3.1C13.477 3.053 13.545 3.007 13.614 2.964C13.682 2.921 13.752 2.88 13.822 2.842C13.891 2.805 13.962 2.771 14.032 2.741C14.102 2.711 14.172 2.685 14.241 2.664C14.311 2.643 14.381 2.626 14.449 2.614C14.518 2.603 14.586 2.596 14.653 2.594C14.719 2.593 14.786 2.596 14.85 2.604C14.915 2.612 14.979 2.625 15.041 2.642C15.103 2.659 15.164 2.681 15.223 2.706C15.282 2.731 15.34 2.76 15.397 2.792C15.454 2.823 15.509 2.859 15.563 2.895C15.618 2.932 15.671 2.972 15.723 3.012C15.775 3.053 15.826 3.095 15.877 3.137C15.927 3.179 15.977 3.223 16.027 3.265C16.076 3.308 16.126 3.351 16.175 3.392C16.225 3.433 16.274 3.474 16.324 3.513C16.375 3.552 16.425 3.59 16.476 3.625C16.528 3.661 16.58 3.695 16.633 3.727C16.686 3.759 16.74 3.789 16.796 3.817C16.852 3.845 16.908 3.871 16.967 3.895C17.025 3.919 17.084 3.942 17.145 3.962C17.206 3.983 17.268 4.002 17.332 4.021C17.395 4.039 17.46 4.056 17.525 4.072C17.591 4.089 17.658 4.105 17.725 4.121C17.792 4.137 17.86 4.153 17.927 4.17C17.995 4.187 18.064 4.204 18.131 4.223C18.199 4.241 18.267 4.261 18.333 4.283C18.4 4.305 18.466 4.328 18.53 4.354C18.595 4.38 18.658 4.408 18.719 4.438C18.781 4.469 18.841 4.502 18.898 4.538C18.955 4.574 19.01 4.613 19.063 4.654C19.115 4.696 19.165 4.74 19.212 4.788C19.26 4.835 19.304 4.885 19.346 4.937C19.387 4.99 19.426 5.045 19.462 5.102C19.498 5.159 19.531 5.219 19.562 5.28C19.593 5.342 19.62 5.405 19.646 5.469C19.672 5.534 19.696 5.6 19.718 5.666C19.74 5.733 19.759 5.8 19.778 5.868C19.797 5.936 19.815 6.004 19.832 6.072C19.849 6.139 19.865 6.207 19.881 6.274C19.898 6.341 19.914 6.407 19.931 6.472C19.948 6.538 19.965 6.602 19.984 6.665C20.003 6.728 20.023 6.79 20.045 6.85C20.066 6.911 20.089 6.97 20.115 7.027C20.14 7.085 20.167 7.141 20.197 7.196C20.227 7.25 20.258 7.304 20.292 7.356C20.327 7.408 20.363 7.459 20.402 7.509C20.44 7.559 20.481 7.608 20.524 7.657C20.567 7.705 20.612 7.753 20.658 7.801C20.704 7.848 20.752 7.895 20.801 7.943C20.85 7.99 20.9 8.037 20.95 8.085C20.999 8.133 21.05 8.181 21.1 8.231C21.15 8.28 21.2 8.329 21.249 8.38C21.297 8.431 21.345 8.483 21.39 8.536C21.436 8.589 21.48 8.643 21.521 8.698C21.562 8.754 21.602 8.811 21.637 8.869C21.673 8.927 21.706 8.986 21.735 9.047C21.765 9.107 21.791 9.169 21.813 9.232C21.835 9.295 21.854 9.36 21.868 9.425C21.883 9.49 21.894 9.556 21.902 9.623C21.909 9.69 21.912 9.757 21.913 9.825C21.913 9.893 21.909 9.962 21.903 10.03C21.897 10.099 21.888 10.168 21.877 10.236C21.865 10.305 21.851 10.374 21.836 10.442C21.82 10.511 21.802 10.579 21.784 10.647C21.766 10.714 21.747 10.782 21.727 10.849C21.708 10.916 21.688 10.982 21.669 11.048C21.65 11.113 21.632 11.179 21.615 11.243C21.598 11.308 21.581 11.372 21.567 11.436C21.553 11.499 21.541 11.563 21.531 11.626C21.521 11.688 21.513 11.751 21.508 11.813C21.503 11.876 21.501 11.969 21.5 12Z"/>
+    <path class="pd-outline pd-ink" pathLength="1" fill="none" stroke="currentColor"
+          stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round" d="M21.5 12C21.5 17.2467 17.2467 21.5 12 21.5C10.3719 21.5 8.8394 21.0904 7.5 20.3687C5.63177 19.362 4.37462 20.2979 3.26592 20.4658C3.09774 20.4913 2.93024 20.4302 2.80997 20.31C2.62741 20.1274 2.59266 19.8451 2.6935 19.6074C3.12865 18.5818 3.5282 16.6382 2.98341 15C2.6698 14.057 2.5 13.0483 2.5 12C2.499 11.969 2.497 11.876 2.492 11.813C2.487 11.751 2.479 11.688 2.469 11.626C2.459 11.563 2.447 11.499 2.433 11.436C2.419 11.372 2.402 11.308 2.385 11.243C2.368 11.179 2.35 11.113 2.331 11.048C2.312 10.982 2.292 10.916 2.273 10.849C2.253 10.782 2.234 10.714 2.216 10.647C2.198 10.579 2.18 10.511 2.164 10.442C2.149 10.374 2.135 10.305 2.123 10.236C2.112 10.168 2.103 10.099 2.097 10.03C2.091 9.962 2.087 9.893 2.087 9.825C2.088 9.757 2.091 9.69 2.098 9.623C2.106 9.556 2.117 9.49 2.132 9.425C2.146 9.36 2.165 9.295 2.187 9.232C2.209 9.169 2.235 9.107 2.265 9.047C2.294 8.986 2.327 8.927 2.363 8.869C2.398 8.811 2.438 8.754 2.479 8.698C2.52 8.643 2.564 8.589 2.61 8.536C2.655 8.483 2.703 8.431 2.751 8.38C2.8 8.329 2.85 8.28 2.9 8.231C2.95 8.181 3.001 8.133 3.05 8.085C3.1 8.037 3.15 7.99 3.199 7.943C3.248 7.895 3.296 7.848 3.342 7.801C3.388 7.753 3.433 7.705 3.476 7.657C3.519 7.608 3.56 7.559 3.598 7.509C3.637 7.459 3.673 7.408 3.708 7.356C3.742 7.304 3.773 7.25 3.803 7.196C3.833 7.141 3.86 7.085 3.885 7.027C3.911 6.97 3.934 6.911 3.955 6.85C3.977 6.79 3.997 6.728 4.016 6.665C4.035 6.602 4.052 6.538 4.069 6.472C4.086 6.407 4.102 6.341 4.119 6.274C4.135 6.207 4.151 6.139 4.168 6.072C4.185 6.004 4.203 5.936 4.222 5.868C4.241 5.8 4.26 5.733 4.282 5.666C4.304 5.6 4.328 5.534 4.354 5.469C4.38 5.405 4.407 5.342 4.438 5.28C4.469 5.219 4.502 5.159 4.538 5.102C4.574 5.045 4.613 4.99 4.654 4.937C4.696 4.885 4.74 4.835 4.788 4.788C4.835 4.74 4.885 4.696 4.937 4.654C4.99 4.613 5.045 4.574 5.102 4.538C5.159 4.502 5.219 4.469 5.281 4.438C5.342 4.408 5.405 4.38 5.47 4.354C5.534 4.328 5.6 4.305 5.667 4.283C5.733 4.261 5.801 4.241 5.869 4.223C5.936 4.204 6.005 4.187 6.073 4.17C6.14 4.153 6.208 4.137 6.275 4.121C6.342 4.105 6.409 4.089 6.475 4.072C6.54 4.056 6.605 4.039 6.668 4.021C6.732 4.002 6.794 3.983 6.855 3.962C6.916 3.942 6.975 3.919 7.033 3.895C7.092 3.871 7.148 3.845 7.204 3.817C7.26 3.789 7.314 3.759 7.367 3.727C7.42 3.695 7.472 3.661 7.524 3.625C7.575 3.59 7.625 3.552 7.676 3.513C7.726 3.474 7.775 3.433 7.825 3.392C7.874 3.351 7.924 3.308 7.973 3.265C8.023 3.223 8.073 3.179 8.123 3.137C8.174 3.095 8.225 3.053 8.277 3.012C8.329 2.972 8.382 2.932 8.437 2.895C8.491 2.859 8.546 2.823 8.603 2.792C8.66 2.76 8.718 2.731 8.777 2.706C8.836 2.681 8.897 2.659 8.959 2.642C9.021 2.625 9.085 2.612 9.15 2.604C9.214 2.596 9.281 2.593 9.347 2.594C9.414 2.596 9.482 2.603 9.551 2.614C9.619 2.626 9.689 2.643 9.759 2.664C9.828 2.685 9.898 2.711 9.968 2.741C10.038 2.771 10.109 2.805 10.178 2.842C10.248 2.88 10.318 2.921 10.386 2.964C10.455 3.007 10.523 3.053 10.59 3.1C10.657 3.147 10.724 3.196 10.789 3.244C10.854 3.292 10.918 3.342 10.981 3.389C11.044 3.436 11.105 3.483 11.165 3.527C11.226 3.571 11.285 3.613 11.343 3.651C11.401 3.689 11.458 3.725 11.514 3.756C11.57 3.786 11.625 3.813 11.679 3.834C11.734 3.856 11.787 3.872 11.841 3.883C11.894 3.894 11.947 3.9 12 3.9C12.053 3.9 12.106 3.894 12.159 3.883C12.213 3.872 12.266 3.856 12.321 3.834C12.375 3.813 12.43 3.786 12.486 3.756C12.542 3.725 12.599 3.689 12.657 3.651C12.715 3.613 12.774 3.571 12.835 3.527C12.895 3.483 12.956 3.436 13.019 3.389C13.082 3.342 13.146 3.292 13.211 3.244C13.276 3.196 13.343 3.147 13.41 3.1C13.477 3.053 13.545 3.007 13.614 2.964C13.682 2.921 13.752 2.88 13.822 2.842C13.891 2.805 13.962 2.771 14.032 2.741C14.102 2.711 14.172 2.685 14.241 2.664C14.311 2.643 14.381 2.626 14.449 2.614C14.518 2.603 14.586 2.596 14.653 2.594C14.719 2.593 14.786 2.596 14.85 2.604C14.915 2.612 14.979 2.625 15.041 2.642C15.103 2.659 15.164 2.681 15.223 2.706C15.282 2.731 15.34 2.76 15.397 2.792C15.454 2.823 15.509 2.859 15.563 2.895C15.618 2.932 15.671 2.972 15.723 3.012C15.775 3.053 15.826 3.095 15.877 3.137C15.927 3.179 15.977 3.223 16.027 3.265C16.076 3.308 16.126 3.351 16.175 3.392C16.225 3.433 16.274 3.474 16.324 3.513C16.375 3.552 16.425 3.59 16.476 3.625C16.528 3.661 16.58 3.695 16.633 3.727C16.686 3.759 16.74 3.789 16.796 3.817C16.852 3.845 16.908 3.871 16.967 3.895C17.025 3.919 17.084 3.942 17.145 3.962C17.206 3.983 17.268 4.002 17.332 4.021C17.395 4.039 17.46 4.056 17.525 4.072C17.591 4.089 17.658 4.105 17.725 4.121C17.792 4.137 17.86 4.153 17.927 4.17C17.995 4.187 18.064 4.204 18.131 4.223C18.199 4.241 18.267 4.261 18.333 4.283C18.4 4.305 18.466 4.328 18.53 4.354C18.595 4.38 18.658 4.408 18.719 4.438C18.781 4.469 18.841 4.502 18.898 4.538C18.955 4.574 19.01 4.613 19.063 4.654C19.115 4.696 19.165 4.74 19.212 4.788C19.26 4.835 19.304 4.885 19.346 4.937C19.387 4.99 19.426 5.045 19.462 5.102C19.498 5.159 19.531 5.219 19.562 5.28C19.593 5.342 19.62 5.405 19.646 5.469C19.672 5.534 19.696 5.6 19.718 5.666C19.74 5.733 19.759 5.8 19.778 5.868C19.797 5.936 19.815 6.004 19.832 6.072C19.849 6.139 19.865 6.207 19.881 6.274C19.898 6.341 19.914 6.407 19.931 6.472C19.948 6.538 19.965 6.602 19.984 6.665C20.003 6.728 20.023 6.79 20.045 6.85C20.066 6.911 20.089 6.97 20.115 7.027C20.14 7.085 20.167 7.141 20.197 7.196C20.227 7.25 20.258 7.304 20.292 7.356C20.327 7.408 20.363 7.459 20.402 7.509C20.44 7.559 20.481 7.608 20.524 7.657C20.567 7.705 20.612 7.753 20.658 7.801C20.704 7.848 20.752 7.895 20.801 7.943C20.85 7.99 20.9 8.037 20.95 8.085C20.999 8.133 21.05 8.181 21.1 8.231C21.15 8.28 21.2 8.329 21.249 8.38C21.297 8.431 21.345 8.483 21.39 8.536C21.436 8.589 21.48 8.643 21.521 8.698C21.562 8.754 21.602 8.811 21.637 8.869C21.673 8.927 21.706 8.986 21.735 9.047C21.765 9.107 21.791 9.169 21.813 9.232C21.835 9.295 21.854 9.36 21.868 9.425C21.883 9.49 21.894 9.556 21.902 9.623C21.909 9.69 21.912 9.757 21.913 9.825C21.913 9.893 21.909 9.962 21.903 10.03C21.897 10.099 21.888 10.168 21.877 10.236C21.865 10.305 21.851 10.374 21.836 10.442C21.82 10.511 21.802 10.579 21.784 10.647C21.766 10.714 21.747 10.782 21.727 10.849C21.708 10.916 21.688 10.982 21.669 11.048C21.65 11.113 21.632 11.179 21.615 11.243C21.598 11.308 21.581 11.372 21.567 11.436C21.553 11.499 21.541 11.563 21.531 11.626C21.521 11.688 21.513 11.751 21.508 11.813C21.503 11.876 21.501 11.969 21.5 12Z"/>
+  </g>
+
+  <g class="pd-face">
+    <g class="pd-brow-slot pd-brow-slot-l">
+      <path class="pd-brow pd-brow-l pd-ink" pathLength="1" fill="none" stroke="currentColor"
+            stroke-width="4.62" stroke-linecap="round" d="M25.32 27.882Q33.72 22.422 42.12 25.782"/>
+    </g>
+    <g class="pd-brow-slot pd-brow-slot-r">
+      <path class="pd-brow pd-brow-r pd-ink" pathLength="1" fill="none" stroke="currentColor"
+            stroke-width="4.62" stroke-linecap="round" d="M70.68 27.882Q62.28 22.422 53.88 25.782"/>
+    </g>
+
+    <g class="pd-eyes">
+      <g class="pd-lid pd-lid-l">
+        <g class="pd-eye-pose pd-eye-pose-l">
+          <g class="pd-eyeset pd-eyeset-l">
+            <circle class="pd-eye" cx="33.09" cy="45.94" r="12.18"/>
+            <g class="pd-gravity pd-gravity-l">
+              <g class="pd-glint-orbit pd-glint-orbit-l">
+                <circle class="pd-glint" cx="28.71" cy="41.56" r="3.65"/>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+      <g class="pd-lid pd-lid-r">
+        <g class="pd-eye-pose pd-eye-pose-r">
+          <g class="pd-eyeset pd-eyeset-r">
+            <circle class="pd-eye" cx="62.91" cy="45.94" r="12.18"/>
+            <g class="pd-gravity pd-gravity-r">
+              <g class="pd-glint-orbit pd-glint-orbit-r">
+                <circle class="pd-glint" cx="58.53" cy="41.56" r="3.65"/>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+
+    <g class="pd-mouth-slot">
+      <g class="pd-mouth-wide">
+        <path class="pd-mouth-o" d="M40.02 66.1C43.17 70.86 52.83 70.86 55.98 66.1C58 79.5 38 79.5 40.02 66.1Z"/>
+        <path class="pd-mouth pd-ink" pathLength="1" fill="none" stroke="currentColor"
+              stroke-width="5.04" stroke-linecap="round" d="M40.02 66.1C43.17 70.86 52.83 70.86 55.98 66.1"/>
+      </g>
+    </g>
+  </g>
+</svg>

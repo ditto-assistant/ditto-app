@@ -1,5 +1,13 @@
 import { z } from "zod"
 
+export const SearchCardMetadataSchema = z.object({
+  version: z.literal(1),
+  state: z
+    .enum(["active", "completed", "dismissed"])
+    .optional()
+    .default("active"),
+})
+
 const SessionMetadataSchema = z.object({
   thought_train_id: z.number().optional(),
   // Connector-backed external threads (chatconnect) carry their origin so the
@@ -10,6 +18,10 @@ const SessionMetadataSchema = z.object({
   connector: z.string().optional(),
   source: z.string().optional(),
   chat: z.string().optional(),
+  // Search cards use the existing session as their stable chat target. Keeping
+  // the marker in backend-owned session metadata lets the Cards surface
+  // rehydrate without inventing a second message or persistence API.
+  searchCard: SearchCardMetadataSchema.optional(),
 })
 
 // Backend normalizes to "chat" | "external" (sessioncache/thread_types.go).
@@ -19,7 +31,7 @@ const SessionTypeSchema = z
   .optional()
   .default("chat")
 
-const SessionSchema = z.object({
+export const SessionSchema = z.object({
   id: z.string(),
   type: SessionTypeSchema,
   title: z.string(),
@@ -30,6 +42,17 @@ const SessionSchema = z.object({
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
 })
 export type Session = z.infer<typeof SessionSchema>
+export type SearchCardState = z.infer<typeof SearchCardMetadataSchema>["state"]
+export type ConversationSurfaceContext = {
+  kind: "search_card"
+  version: 1
+}
+
+export const SEARCH_CARD_SURFACE_CONTEXT: ConversationSurfaceContext =
+  Object.freeze({
+    kind: "search_card",
+    version: 1,
+  })
 
 export const SessionListSchema = z.object({
   items: z.array(SessionSchema),
@@ -46,6 +69,15 @@ export type ThoughtTrainSeedItem = {
 export type CreateSessionParams = {
   title?: string
   thoughtTrainItems?: ThoughtTrainSeedItem[]
+  /**
+   * Session metadata belongs in the create request so a Search card has its
+   * durable identity before the composer can target it. Older backends may
+   * ignore this field; callers can detect that from the parsed response and
+   * use the existing PATCH as a compatibility fallback.
+   */
+  metadata?: Record<string, unknown>
+  /** Client-generated idempotency key for double-click/retry-safe creation. */
+  clientRequestID?: string
 }
 
 export type UpdateSessionParams = {
@@ -53,4 +85,50 @@ export type UpdateSessionParams = {
   status?: string
   pinned?: boolean
   metadata?: Record<string, unknown>
+}
+
+export const isSearchCardSession = (session: Session): boolean =>
+  session.metadata?.searchCard?.version === 1
+
+export const isActiveSearchCardSession = (session: Session): boolean =>
+  isSearchCardSession(session) &&
+  session.metadata?.searchCard?.state === "active"
+
+export const withSearchCardMetadata = (
+  session: Session,
+  state: SearchCardState = "active"
+): Session => ({
+  ...session,
+  metadata: {
+    ...(session.metadata ?? {}),
+    searchCard: { version: 1, state },
+  },
+})
+
+export const searchCardSessionMetadata = (
+  session: Session,
+  state: SearchCardState = "active"
+): Record<string, unknown> =>
+  withSearchCardMetadata(session, state).metadata ?? {}
+
+export const reusableSearchCardSession = (
+  sessions: readonly Session[],
+  selectedCardID: string,
+  activeThreadID: string | null
+): Session | undefined => {
+  const activeSearchCards = sessions.filter(isActiveSearchCardSession)
+  const selected = activeSearchCards.find(
+    (session) => session.id === selectedCardID || session.id === activeThreadID
+  )
+  if (selected) return selected
+
+  // A fresh tab/device has no sessionStorage selection. Reuse the newest
+  // backend-owned active Search card instead of creating a second empty card.
+  // Users get a new card after the current one is completed or dismissed.
+  return activeSearchCards.reduce<Session | undefined>((newest, candidate) => {
+    if (!newest) return candidate
+    return Date.parse(candidate.updatedAt) > Date.parse(newest.updatedAt)
+      ? candidate
+      : newest
+  }, undefined)
 }

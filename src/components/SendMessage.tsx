@@ -46,6 +46,11 @@ import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import {
+  type ConversationSurfaceContext,
+  isSearchCardSession,
+  SEARCH_CARD_SURFACE_CONTEXT,
+} from "@/api/sessions"
+import {
   CHAT_COMMAND_CAPABILITY,
   CHAT_QUEUE_REORDER_CAPABILITY,
   type ChatSocketClient,
@@ -71,7 +76,10 @@ import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialo
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
 import { V2Icon } from "@/components/v2/V2Brand"
-import { V2KitchenPlusIcon } from "@/components/v2/V2KitchenIcons"
+import {
+  v2CardSurfaceView,
+  v2SelectedCardID,
+} from "@/components/v2/v2CardSurfaceState"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -164,7 +172,10 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { onGenUIResponse } from "@/lib/genUIEvents"
-import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
+import {
+  type A2UIClientAction,
+  A2UIClientActionSchema,
+} from "@/components/chat-message/genUIProtocol"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import {
   keyboardShortcut,
@@ -240,7 +251,8 @@ export const queuedPromptMetadata = (
   input: PromptV2Content[],
   kgID: string,
   skipMemories = false,
-  a2uiAction?: A2UIClientAction
+  a2uiAction?: A2UIClientAction,
+  surfaceContext?: ConversationSurfaceContext
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -250,6 +262,7 @@ export const queuedPromptMetadata = (
   requestContext: getPromptRequestContext(),
   ...(skipMemories ? { skipMemories: true } : {}),
   ...(a2uiAction ? { a2uiAction } : {}),
+  ...(surfaceContext ? { surfaceContext } : {}),
 })
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
@@ -876,7 +889,21 @@ export default function SendMessage(props: SendMessageProps) {
     clearRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
-  const { activeThreadId, setActiveThreadId } = useThreads()
+  const { activeThreadId, sessions, setActiveThreadId } = useThreads()
+  const surfaceContextForThread = (
+    threadID: string | null
+  ): ConversationSurfaceContext | undefined => {
+    if (!threadID) return
+    const session = sessions().find((candidate) => candidate.id === threadID)
+    const isSelectedOptimisticSearchCard =
+      v2CardSurfaceView() === "cards" && v2SelectedCardID() === threadID
+    if (
+      isSelectedOptimisticSearchCard ||
+      (session && isSearchCardSession(session))
+    ) {
+      return SEARCH_CARD_SURFACE_CONTEXT
+    }
+  }
   const { viewArtifact } = useArtifactViewer()
   const {
     message,
@@ -2509,7 +2536,8 @@ export default function SendMessage(props: SendMessageProps) {
   // so the queued turn replays exactly like a direct send.
   const queueFollowupMessage = async (
     messageText: string,
-    a2uiAction?: A2UIClientAction
+    a2uiAction?: A2UIClientAction,
+    pinnedThreadID?: string
   ): Promise<ComposeSubmitReceipt> => {
     const userID = authUser()?.uid
     if (!userID) {
@@ -2538,9 +2566,16 @@ export default function SendMessage(props: SendMessageProps) {
         reason: "This workspace isn't writable yet.",
       }
     }
-    const targetAgentID = activeAgentId()
-    const targetThreadID = activeThreadId()
-    const targetTopic = activeThreadTopic()
+    const targetThreadID = pinnedThreadID ?? activeThreadId()
+    const targetAgentID = targetThreadID ?? MAIN_SESSION_ID
+    const targetTopic = activeThreadChatTopicForGraph(
+      activeGraph(),
+      userID,
+      targetThreadID
+    )
+    const surfaceContext = pinnedThreadID
+      ? SEARCH_CARD_SURFACE_CONTEXT
+      : surfaceContextForThread(targetThreadID)
     if (!targetTopic) {
       toast.info(t(msg("Loading your workspace — try again in a moment.")))
       return {
@@ -2597,9 +2632,10 @@ export default function SendMessage(props: SendMessageProps) {
         input.find((item) => item.type === "text")?.content ?? messageText
       if (
         !activeGraphTargetMatches(target, activeGraph()) ||
-        activeAgentId() !== targetAgentID ||
-        activeThreadId() !== targetThreadID ||
-        activeThreadTopic() !== targetTopic
+        (!pinnedThreadID &&
+          (activeAgentId() !== targetAgentID ||
+            activeThreadId() !== targetThreadID ||
+            activeThreadTopic() !== targetTopic))
       ) {
         throw new WorkspaceChangedDuringSubmitError()
       }
@@ -2618,7 +2654,8 @@ export default function SendMessage(props: SendMessageProps) {
             input,
             target.kgID,
             !memoryRecallEnabled(),
-            a2uiAction
+            a2uiAction,
+            surfaceContext
           ),
         },
       })
@@ -2696,6 +2733,24 @@ export default function SendMessage(props: SendMessageProps) {
     return promptInput.length > 0
       ? promptInput
       : [{ type: "text", content: row.content }]
+  }
+
+  const queuedPromptRequestOptions = (row: ChatSocketEvent) => {
+    const metadata = queueEditMetadata(row, row.content)
+    const parsedAction = A2UIClientActionSchema.safeParse(metadata.a2uiAction)
+    const rawSurface = metadata.surfaceContext
+    const surfaceContext: ConversationSurfaceContext | undefined =
+      rawSurface &&
+      typeof rawSurface === "object" &&
+      (rawSurface as { kind?: unknown }).kind === "search_card" &&
+      (rawSurface as { version?: unknown }).version === 1
+        ? SEARCH_CARD_SURFACE_CONTEXT
+        : undefined
+    return {
+      skipMemories: metadata.skipMemories === true ? true : undefined,
+      a2uiAction: parsedAction.success ? parsedAction.data : undefined,
+      surfaceContext,
+    }
   }
 
   const releaseQueueEditLease = async (lease: QueueEditLease) => {
@@ -3009,6 +3064,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       const input = queuedPromptInput(claimedPromptRow)
+      const queuedOptions = queuedPromptRequestOptions(claimedPromptRow)
       const messageText =
         input.find((part) => part.type === "text")?.content ??
         claimedPromptRow.content
@@ -3036,6 +3092,9 @@ export default function SendMessage(props: SendMessageProps) {
         sessionId: targetThreadId,
         kgID: target.kgID,
         clientMessageID,
+        skipMemories: queuedOptions.skipMemories,
+        a2uiAction: queuedOptions.a2uiAction,
+        surfaceContext: queuedOptions.surfaceContext,
         textCallback: (chunk) => {
           updateOptimisticResponse(chunk)
         },
@@ -3233,10 +3292,23 @@ export default function SendMessage(props: SendMessageProps) {
     onCleanup(() => observer.disconnect())
   })
 
-  const handleSubmit = async (event?: Event): Promise<ComposeSubmitReceipt> => {
+  const handleSubmit = async (
+    event?: Event,
+    options: { targetThreadID?: string } = {}
+  ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
     const submittedMessageText = currentComposerMessage()
     const submittedGenUIAction = pendingGenUIAction
+    const submittedThreadID = activeThreadId()
+    // Search-card turns are pinned at click/submit time. Normal composer turns
+    // retain the existing navigation guards, while a card action carries its
+    // explicit owner even if the person switches surfaces during consent or an
+    // upload.
+    const pinnedSearchThreadID =
+      options.targetThreadID ??
+      (surfaceContextForThread(submittedThreadID)
+        ? submittedThreadID
+        : undefined)
     const messageEdit = editingMessage()
     let messageEditDeleted = false
     // While the active agent is streaming OR has queued backlog, Send becomes
@@ -3256,7 +3328,11 @@ export default function SendMessage(props: SendMessageProps) {
           reason: "Wait for the current response before saving this edit.",
         }
       }
-      return queueFollowupMessage(submittedMessageText, submittedGenUIAction)
+      return queueFollowupMessage(
+        submittedMessageText,
+        submittedGenUIAction,
+        pinnedSearchThreadID ?? undefined
+      )
     }
     if (submitInFlight) {
       return { status: "blocked", reason: "A message is already being sent." }
@@ -3372,11 +3448,15 @@ export default function SendMessage(props: SendMessageProps) {
       // cannot change what is sent; V2 renders that same text optimistically.
       const messageText = submittedMessageText
       const displayMessageText = messageText
-      const pendingThreadId = beforeSubmit()
+      const pendingThreadId = pinnedSearchThreadID ?? beforeSubmit()
       const targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
       const targetAgentID = targetThreadId ?? MAIN_SESSION_ID
-      const shouldActivateTargetThread = targetThreadId !== activeThreadId()
+      const surfaceContext = pinnedSearchThreadID
+        ? SEARCH_CARD_SURFACE_CONTEXT
+        : surfaceContextForThread(targetThreadId)
+      const shouldActivateTargetThread =
+        !pinnedSearchThreadID && targetThreadId !== activeThreadId()
       const commandDrivenSubmit = usesBackendQueueScheduler()
 
       if (!commandDrivenSubmit) {
@@ -3583,7 +3663,8 @@ export default function SendMessage(props: SendMessageProps) {
                 input,
                 target.kgID,
                 !memoryRecallEnabled(),
-                submittedGenUIAction
+                submittedGenUIAction,
+                surfaceContext
               ),
             },
           })
@@ -3634,6 +3715,7 @@ export default function SendMessage(props: SendMessageProps) {
           clientMessageID: interactiveClientMessageID,
           skipMemories: memoryRecallEnabled() ? undefined : true,
           a2uiAction: submittedGenUIAction,
+          surfaceContext,
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },
@@ -3956,34 +4038,39 @@ export default function SendMessage(props: SendMessageProps) {
   // optimistic rows, idempotency, and stream behavior instead of inventing a
   // second action transport for cards.
   onMount(() => {
-    const stopListening = onGenUIResponse(async ({ response, a2uiAction }) => {
-      pendingGenUIAction = a2uiAction
-      // The composer is shared with the person using it. Pressing a card
-      // button must send only that card's response — not whatever they had
-      // half-typed or attached — and must not consume it either: a successful
-      // submit clears the composer, so without this the draft and any pending
-      // images/documents/audio would be swallowed by a button they pressed for
-      // an unrelated reason, and the attachments would be uploaded and sent
-      // alongside the card response.
-      const draft = message()
-      const pendingImages = images()
-      const pendingDocuments = documents()
-      const pendingAudios = audios()
-      try {
-        setImages([])
-        setDocuments([])
-        setAudios([])
-        setMessage(response)
-        await Promise.resolve()
-        return await handleSubmit()
-      } finally {
-        pendingGenUIAction = undefined
-        setMessage(draft)
-        setImages(pendingImages)
-        setDocuments(pendingDocuments)
-        setAudios(pendingAudios)
+    const stopListening = onGenUIResponse(
+      async ({ response, a2uiAction, sessionId }) => {
+        pendingGenUIAction = a2uiAction
+        // The composer is shared with the person using it. Pressing a card
+        // button must send only that card's response — not whatever they had
+        // half-typed or attached — and must not consume it either: a successful
+        // submit clears the composer, so without this the draft and any pending
+        // images/documents/audio would be swallowed by a button they pressed for
+        // an unrelated reason, and the attachments would be uploaded and sent
+        // alongside the card response.
+        const draft = message()
+        const pendingImages = images()
+        const pendingDocuments = documents()
+        const pendingAudios = audios()
+        try {
+          setImages([])
+          setDocuments([])
+          setAudios([])
+          setMessage(response)
+          await Promise.resolve()
+          return await handleSubmit(
+            undefined,
+            sessionId ? { targetThreadID: sessionId } : undefined
+          )
+        } finally {
+          pendingGenUIAction = undefined
+          setMessage(draft)
+          setImages(pendingImages)
+          setDocuments(pendingDocuments)
+          setAudios(pendingAudios)
+        }
       }
-    })
+    )
     onCleanup(stopListening)
   })
 
@@ -5517,7 +5604,7 @@ export default function SendMessage(props: SendMessageProps) {
                             class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                             onPointerDown={vibrateLight}
                           >
-                            <V2KitchenPlusIcon class="v2-icon" />
+                            <V2Icon name="chat-plus" />
                             <span class="v2-composer-plus-label">Add</span>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent

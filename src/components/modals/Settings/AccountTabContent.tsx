@@ -10,7 +10,6 @@ import {
   Save,
   ShieldCheck,
   Trash2,
-  UserCircle,
   UserPlus,
   X,
 } from "@/components/v2/V2AppIcons"
@@ -31,11 +30,14 @@ import {
 import { updateUserName } from "@/api/updateUserName"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  V2SettingsGroup,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
@@ -725,15 +727,12 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   }
 
   return (
-    <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-6">
-      <Card class="gap-4 rounded-lg border bg-card/80 shadow-sm">
-        <CardHeader class="pb-0">
-          <CardTitle class="flex items-center gap-2 text-base">
-            <UserCircle class="h-4 w-4 text-muted-foreground" />
-            <T>Account</T>
-          </CardTitle>
-        </CardHeader>
-        <CardContent class="space-y-5">
+    <V2SettingsPage>
+      <V2SettingsGroup
+        title={<T>Profile and sign-in</T>}
+        bodyClass="v2-settings-account-body"
+      >
+        <div class="v2-settings-account-content">
           <Show
             when={editingProfile()}
             fallback={
@@ -987,9 +986,9 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
               </div>
             </div>
           </div>
-        </CardContent>
-      </Card>
-    </div>
+        </div>
+      </V2SettingsGroup>
+    </V2SettingsPage>
   )
 }
 

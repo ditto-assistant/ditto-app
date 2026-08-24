@@ -545,6 +545,8 @@ export const listSimulatorSessions = (params = new URLSearchParams()) => {
 export const createSimulatorSession = (params: {
   title?: string
   thoughtTrainItems?: unknown[]
+  metadata?: Record<string, unknown>
+  clientRequestID?: string
 }) => {
   const now = new Date().toISOString()
   const session: Session = {
@@ -553,7 +555,7 @@ export const createSimulatorSession = (params: {
     title: params.title || "Untitled Agent",
     status: "active",
     pinned: false,
-    metadata: null,
+    metadata: params.metadata ?? null,
     createdAt: now,
     updatedAt: now,
   }

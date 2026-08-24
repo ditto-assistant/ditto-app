@@ -18,7 +18,9 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/components/v2/V2Brand", () => ({
-  V2Icon: () => <svg aria-hidden="true" />,
+  V2Icon: (props: { name: string }) => (
+    <svg aria-hidden="true" data-v2-icon={props.name} />
+  ),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -121,6 +123,7 @@ describe("V2NewAgentSheet", () => {
       label: "Ship date is Sept 12",
       content: "Ship date is Sept 12",
     })
+    expect(document.querySelector('[data-v2-icon="subject"]')).not.toBeNull()
     expect(mocks.track).toHaveBeenCalledWith("threads", {
       action: "create",
       context: "seeded",

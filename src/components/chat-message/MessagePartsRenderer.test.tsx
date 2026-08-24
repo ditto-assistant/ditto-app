@@ -150,7 +150,7 @@ const openActivity = () => {
 }
 
 describe("MessagePartsRenderer activity grouping", () => {
-  it("renders validated Ditto UI actions as a compact Cards receipt", () => {
+  it("keeps validated Ditto UI actions inline", () => {
     const parts: ContentV2[] = [
       {
         type: "tool_call",
@@ -195,11 +195,8 @@ describe("MessagePartsRenderer activity grouping", () => {
         .getByRole("button", { name: /Worked/i })
         .closest('[data-chat-card="activity"]')
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Open card: Review theme" })
-    ).toBeInTheDocument()
-    expect(screen.getByText("Open in Cards")).toBeInTheDocument()
-    expect(screen.queryByTestId("ui-action-card")).not.toBeInTheDocument()
+    expect(screen.getByTestId("ui-action-card")).toBeInTheDocument()
+    expect(screen.queryByText("Open in Cards")).not.toBeInTheDocument()
   })
 
   it("renders explicitly queued gen_ui as a Cards receipt when the Backroom flag is on", () => {
@@ -496,14 +493,11 @@ describe("MessagePartsRenderer activity grouping", () => {
       "aria-expanded",
       "false"
     )
+    expect(screen.getByText(testCase.cardTitle)).toBeInTheDocument()
     expect(
-      screen.getByRole("button", {
-        name: `Open card: ${testCase.cardTitle}`,
-      })
+      screen.getByRole("button", { name: testCase.buttonName })
     ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: testCase.buttonName })
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText("Open in Cards")).not.toBeInTheDocument()
   })
 
   it.each([
@@ -527,7 +521,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       output: (proposal: Record<string, unknown>) =>
         proposal as unknown as string,
     },
-  ])("renders a compact automation receipt from $name", (testCase) => {
+  ])("renders an interactive automation card from $name", (testCase) => {
     const proposal = {
       kind: "automation_proposal",
       status: "awaiting_confirmation",
@@ -582,9 +576,8 @@ describe("MessagePartsRenderer activity grouping", () => {
       "aria-expanded",
       "false"
     )
-    expect(
-      screen.getByRole("button", { name: "Open card: Morning digest" })
-    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^apply$/i })).toBeInTheDocument()
+    expect(screen.queryByText("Open in Cards")).not.toBeInTheDocument()
   })
 
   it("renders the backend automation proposal when optional controls use zero values", () => {
@@ -651,11 +644,8 @@ describe("MessagePartsRenderer activity grouping", () => {
       />
     ))
 
-    expect(
-      screen.getByRole("button", {
-        name: "Open card: Hourly Market Prices Tracker",
-      })
-    ).toBeInTheDocument()
+    expect(screen.getByText("Hourly Market Prices Tracker")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^apply$/i })).toBeInTheDocument()
     expect(
       screen.queryByText(/"kind": "automation_proposal"/i)
     ).not.toBeInTheDocument()

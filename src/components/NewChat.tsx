@@ -11,6 +11,7 @@ import {
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { isSearchCardSession } from "@/api/sessions"
 import { msg, T, useT, Var } from "@/i18n"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -108,7 +109,10 @@ const NewChat: Component = () => {
   // Only show the "Send to <agent>" pill once the user has named threads to
   // route between — for a brand-new user it's noise, so we hide it.
   const hasNamedThreads = createMemo(() =>
-    sessions().some((session) => (session.title ?? "").trim().length > 0)
+    sessions().some(
+      (session) =>
+        !isSearchCardSession(session) && (session.title ?? "").trim().length > 0
+    )
   )
 
   onMount(() => {

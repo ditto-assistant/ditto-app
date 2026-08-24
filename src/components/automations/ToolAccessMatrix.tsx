@@ -196,6 +196,7 @@ export const ToolAccessMatrix: Component<{
 
       <Input
         placeholder={t(msg("Filter tools…"))}
+        aria-label={t(msg("Filter tools"))}
         value={query()}
         onInput={(e) => setQuery(e.currentTarget.value)}
       />

@@ -49,14 +49,6 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
-vi.mock("@/components/v2/V2ProfileMenu", () => ({
-  default: (props: { label?: string }) => (
-    <button type="button" aria-label={props.label ?? "Open sidebar"}>
-      Sidebar
-    </button>
-  ),
-}))
-
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     friendsView: () => mocks.friendsView,
@@ -110,7 +102,7 @@ describe("V2FriendsSurface", () => {
   })
 
   it("keeps discovery inside the Friends surface", async () => {
-    render(() => <V2FriendsSurface />)
+    const { container } = render(() => <V2FriendsSurface />)
 
     expect(screen.getByRole("heading", { name: "My Card" })).toBeInTheDocument()
     expect(
@@ -119,16 +111,34 @@ describe("V2FriendsSurface", () => {
     expect(
       screen.getByRole("tablist", { name: "Friends views" })
     ).toBeInTheDocument()
+    expect(
+      container
+        .querySelector(".v2-friends-header")
+        ?.querySelector('[role="tablist"]')
+    ).not.toBeNull()
+    expect(container.querySelector(".v2-friends-header-title")).toBeNull()
+    expect(
+      screen
+        .getByRole("button", { name: "Add friend" })
+        .querySelector('[data-v2-icon="plus"]')
+    ).not.toBeNull()
     expect(screen.getByRole("tab", { name: "Friends" })).toHaveAttribute(
       "aria-selected",
       "true"
     )
     expect(screen.getByRole("tab", { name: "For You" })).toBeInTheDocument()
+    const sortButton = screen.getByRole("button", { name: "Sort descending" })
     expect(
-      screen
-        .getByRole("button", { name: "Sort descending" })
-        .querySelector('[data-v2-icon="sliders"]')
-    ).toBeInTheDocument()
+      sortButton.querySelector('[data-v2-icon="friends-sort-ascending"]')
+    ).toHaveAttribute("data-v2-provided-icon", "friends-sort-a-to-z")
+
+    await fireEvent.click(sortButton)
+    expect(screen.getByRole("button", { name: "Sort ascending" })).toBe(
+      sortButton
+    )
+    expect(
+      sortButton.querySelector('[data-v2-icon="friends-sort-descending"]')
+    ).toHaveAttribute("data-v2-provided-icon", "friends-sort-z-to-a")
 
     await fireEvent.click(screen.getByRole("tab", { name: "For You" }))
     expect(mocks.openFriends).toHaveBeenCalledWith("explore")
@@ -214,15 +224,14 @@ describe("V2FriendsSurface", () => {
     const { container } = render(() => <V2FriendsSurface />)
 
     expect(screen.getByRole("heading", { name: "Friends" })).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Open sidebar" })
-    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Open sidebar" })).toBeNull()
     expect(screen.getAllByRole("button", { name: "Add friend" })).toHaveLength(
       1
     )
-    expect(
-      screen.getByRole("heading", { name: "Friend Requests" })
-    ).toBeInTheDocument()
+    const requestsToggle = screen.getByRole("button", {
+      name: "Friend Requests, 1 pending",
+    })
+    expect(requestsToggle).toHaveAttribute("aria-expanded", "false")
     expect(
       screen.getByRole("heading", { name: "All Friends" })
     ).toBeInTheDocument()
@@ -230,9 +239,23 @@ describe("V2FriendsSurface", () => {
       screen.queryByRole("searchbox", { name: "Search friends" })
     ).not.toBeInTheDocument()
     expect(container.querySelectorAll(".v2-person-source-badge")).toHaveLength(
+      1
+    )
+
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull()
+
+    await fireEvent.click(requestsToggle)
+    expect(requestsToggle).toHaveAttribute("aria-expanded", "true")
+    expect(container.querySelectorAll(".v2-person-source-badge")).toHaveLength(
       2
     )
 
+    await fireEvent.click(requestsToggle)
+    expect(requestsToggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull()
+
+    await fireEvent.click(requestsToggle)
+    expect(requestsToggle).toHaveAttribute("aria-expanded", "true")
     const accept = screen.getByRole("button", { name: "Accept" })
     const decline = screen.getByRole("button", { name: "Decline" })
     expect(accept).toHaveClass("is-accept")

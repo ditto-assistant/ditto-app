@@ -20,9 +20,12 @@ import {
 import type { LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  V2SettingsGroup,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
@@ -117,16 +120,7 @@ function isSelectedModel(model: LLMModel, selected: string): boolean {
 }
 
 function SettingsGroup(props: { title: string; children: JSX.Element }) {
-  return (
-    <section>
-      <h2 class="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        {props.title}
-      </h2>
-      <Card class="overflow-hidden rounded-lg border bg-card/80 py-0 shadow-sm">
-        <CardContent class="px-0">{props.children}</CardContent>
-      </Card>
-    </section>
-  )
+  return <V2SettingsGroup title={props.title}>{props.children}</V2SettingsGroup>
 }
 
 function SettingsSection(props: {
@@ -137,18 +131,14 @@ function SettingsSection(props: {
 }) {
   const Icon = props.icon
   return (
-    <div class="border-b px-4 py-4 last:border-b-0">
-      <div class="flex items-start gap-3">
-        <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-          <Icon class="h-4 w-4" />
-        </span>
-        <div class="min-w-0 flex-1">
-          <h3 class="text-sm font-semibold text-foreground">{props.title}</h3>
-          <p class="mt-0.5 text-sm text-muted-foreground">
-            {props.description}
-          </p>
-          <div class="mt-3">{props.children}</div>
-        </div>
+    <div class="v2-settings-row v2-settings-row-expanded">
+      <span class="v2-settings-row-icon">
+        <Icon class="h-4 w-4" />
+      </span>
+      <div class="v2-settings-row-content">
+        <h3 class="v2-settings-row-title">{props.title}</h3>
+        <p class="v2-settings-row-description">{props.description}</p>
+        <div class="v2-settings-row-controls">{props.children}</div>
       </div>
     </div>
   )
@@ -348,8 +338,8 @@ const DittoCodeTabContent: Component = () => {
     draftInstructions() !== dittoCode.customInstructions
 
   return (
-    <div class="mx-auto w-full max-w-3xl p-4 md:p-6">
-      <div class="flex flex-col gap-5">
+    <V2SettingsPage>
+      <div class="v2-settings-stack">
         <SettingsGroup title={t(msg("Ditto Code"))}>
           <Show when={multiHarness()}>
             <SettingsSection
@@ -418,7 +408,7 @@ const DittoCodeTabContent: Component = () => {
                                 href={h.keyDocsUrl!}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                class="rounded p-1 text-muted-foreground hover:text-foreground"
+                                class="inline-flex h-11 w-11 items-center justify-center rounded text-muted-foreground hover:text-foreground"
                                 title={t(msg("Get a {{label}} API key"), {
                                   label: h.label,
                                 })}
@@ -489,6 +479,7 @@ const DittoCodeTabContent: Component = () => {
                   value={search()}
                   onInput={(e) => setSearch(e.currentTarget.value)}
                   placeholder={t(msg("Search tool-capable models…"))}
+                  aria-label={t(msg("Search tool-capable models"))}
                   class="pl-9"
                 />
               </div>
@@ -572,6 +563,7 @@ const DittoCodeTabContent: Component = () => {
                 onInput={(e) => setDraftInstructions(e.currentTarget.value)}
                 maxLength={MAX_CUSTOM_INSTRUCTIONS}
                 rows={6}
+                aria-label={t(msg("Custom instructions"))}
                 placeholder={t(
                   msg(
                     "e.g. Always write tests. Prefer pnpm over npm. Keep commits small and descriptive."
@@ -618,7 +610,7 @@ const DittoCodeTabContent: Component = () => {
           </SettingsSection>
         </SettingsGroup>
       </div>
-    </div>
+    </V2SettingsPage>
   )
 }
 

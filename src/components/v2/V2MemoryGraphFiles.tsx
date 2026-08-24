@@ -1,6 +1,5 @@
 import { type Component, createMemo, For, Match, Switch } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import { DittoGlyph } from "@/components/brand"
 import ErrorState from "@/components/ui/ErrorState"
 import { Share2 } from "@/components/v2/V2AppIcons"
 import { V2Icon } from "@/components/v2/V2Brand"
@@ -69,7 +68,7 @@ const V2MemoryGraphFiles: Component<{
       </Match>
       <Match when={graphs().length === 0}>
         <div class="v2-memory-folder-empty">
-          <V2Icon name="graph" size={30} />
+          <V2Icon name="knowledge-graph" class="v2-knowledge-graph-icon" />
           <strong>No knowledge graphs yet.</strong>
         </div>
       </Match>
@@ -89,13 +88,10 @@ const V2MemoryGraphFiles: Component<{
                   aria-label={`Open ${graphFileTitle(graph)}`}
                 >
                   <span class="v2-memory-file-thumbnail" aria-hidden="true">
-                    <span class="v2-graph-file-orbit is-wide" />
-                    <span class="v2-graph-file-orbit is-tall" />
-                    <span class="v2-graph-file-node is-one" />
-                    <span class="v2-graph-file-node is-two" />
-                    <span class="v2-graph-file-mark">
-                      <DittoGlyph face size={22} label="" />
-                    </span>
+                    <V2Icon
+                      name="knowledge-graph"
+                      class="v2-knowledge-graph-icon"
+                    />
                   </span>
                   <span class="v2-memory-file-copy">
                     <strong>{graphFileTitle(graph)}</strong>
