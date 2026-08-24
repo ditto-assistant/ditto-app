@@ -6,7 +6,7 @@ const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
 const tokens = readFileSync(resolve("src/components/v2/v2-tokens.css"), "utf8")
 
 describe("V2 dark mode style contract", () => {
-  it("uses theme-aware transcript and primary-action materials", () => {
+  it("uses theme-aware transcripts and flat composer icon controls", () => {
     expect(tokens).toContain("--v2-message-received: oklch(")
     expect(tokens).toContain("--v2-message-received-ink: var(--v2-ink)")
     expect(styles).toContain("border: 1px solid var(--v2-message-line)")
@@ -16,7 +16,7 @@ describe("V2 dark mode style contract", () => {
       /html\.dark[\s\S]*?\[data-testid="agent-memory-banner"\][\s\S]*?color: var\(--v2-muted\) !important;/
     )
     expect(styles).toMatch(
-      /\.v2-mobile-command-region \.v2-composer-send-slot button \{[\s\S]*?background: var\(--v2-action\) !important;[\s\S]*?color: var\(--v2-action-ink\) !important;/
+      /\.v2-product-shell \.v2-composer-plus-slot button,[\s\S]*?\.v2-product-shell \.v2-composer-send-slot button \{[\s\S]*?background: transparent !important;/
     )
     expect(styles).not.toContain("background: #101010")
   })
@@ -72,12 +72,11 @@ describe("V2 dark mode style contract", () => {
     expect(lightnessOf(DARK, "--v2-paper-surface")).toBeGreaterThan(90)
   })
 
-  it("uses translucent dark chrome with distinct panel hairlines", () => {
-    expect(tokens).toContain("--v2-selected-shadow:")
-    expect(tokens).toContain("--v2-panel-surface:")
-    expect(tokens).toContain("--v2-panel-line: rgb(255 255 255 / 0.075)")
-    expect(tokens).toContain("--v2-ambient-canvas:")
-    expect(styles).toContain("box-shadow: var(--v2-selected-shadow)")
+  it("uses flat dark chrome with distinct panel hairlines", () => {
+    expect(tokens).toContain("--v2-selected-shadow: none")
+    expect(tokens).toContain("--v2-panel-surface: var(--v2-surface)")
+    expect(tokens).toContain("--v2-panel-line: var(--v2-line)")
+    expect(tokens).toContain("--v2-ambient-canvas: var(--v2-canvas)")
     expect(styles).toMatch(
       /html\.dark\s+:is\(\.v2-product-shell, \.v2-portal-scope\)[\s\S]*?box-shadow: none !important;/
     )

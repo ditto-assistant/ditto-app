@@ -15,6 +15,22 @@ afterEach(() => {
 })
 
 describe("V2AttentionDeck", () => {
+  it("points an empty queue back to Search without fabricating a count", () => {
+    render(() => <V2AttentionDeck cards={[]} />)
+    showV2Cards()
+
+    expect(screen.getByText("No Search cards yet")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Press Search to start an adaptive conversation with Ditto."
+      )
+    ).toBeInTheDocument()
+    expect(v2CardAttentionCount()).toBe(0)
+    expect(
+      screen.queryByRole("button", { name: "New card" })
+    ).not.toBeInTheDocument()
+  })
+
   it("uses the deck as the queue and preserves card state when reordered", async () => {
     render(() => <V2AttentionDeck cards={createV2GenerativeCardDemo()} />)
     showV2Cards()
@@ -55,6 +71,96 @@ describe("V2AttentionDeck", () => {
 
     await screen.findByRole("heading", { name: "Review three changes" })
     await waitFor(() => expect(v2CardAttentionCount()).toBe(2))
+  })
+
+  it("keeps the last Search card open when backend dismissal fails", async () => {
+    const onQueueEmpty = vi.fn()
+    const onDismissCard = vi.fn(async () => false)
+    render(() => (
+      <V2AttentionDeck
+        cards={[createV2GenerativeCardDemo()[0]]}
+        onDismissCard={onDismissCard}
+        onQueueEmpty={onQueueEmpty}
+      />
+    ))
+    showV2Cards()
+
+    await screen.findByRole("heading", { name: "Send the final deck" })
+    await fireEvent.click(screen.getByRole("button", { name: "Card actions" }))
+    await fireEvent.click(
+      screen.getByRole("menuitem", { name: "Dismiss card" })
+    )
+
+    await screen.findByRole("heading", { name: "Send the final deck" })
+    expect(onDismissCard).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "demo:send-board-deck" }),
+      "dismissed"
+    )
+    expect(onQueueEmpty).not.toHaveBeenCalled()
+    expect(v2CardAttentionCount()).toBe(1)
+  })
+
+  it("returns from Cards after the last card dismissal persists", async () => {
+    const onQueueEmpty = vi.fn()
+    const onDismissCard = vi.fn(async () => true)
+    render(() => (
+      <V2AttentionDeck
+        cards={[createV2GenerativeCardDemo()[0]]}
+        onDismissCard={onDismissCard}
+        onQueueEmpty={onQueueEmpty}
+      />
+    ))
+    showV2Cards()
+
+    await screen.findByRole("heading", { name: "Send the final deck" })
+    await fireEvent.click(screen.getByRole("button", { name: "Card actions" }))
+    await fireEvent.click(
+      screen.getByRole("menuitem", { name: "Dismiss card" })
+    )
+
+    await waitFor(() => expect(onQueueEmpty).toHaveBeenCalledOnce())
+    expect(onDismissCard).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "demo:send-board-deck" }),
+      "dismissed"
+    )
+    expect(v2CardAttentionCount()).toBe(0)
+  })
+
+  it("files a completed card with a truthful completed disposition", async () => {
+    const onDismissCard = vi.fn(async () => true)
+    render(() => (
+      <V2AttentionDeck
+        cards={[
+          {
+            id: "search-complete",
+            kind: "search_card",
+            conversationThreadID: "search-complete",
+            metadata: () => ({
+              eyebrow: "SEARCH",
+              title: "Launch plan",
+              status: "Complete",
+              complete: true,
+            }),
+            render: () => <div>Finished result</div>,
+          },
+        ]}
+        onDismissCard={onDismissCard}
+      />
+    ))
+    showV2Cards()
+
+    await screen.findByRole("heading", { name: "Launch plan" })
+    await fireEvent.click(screen.getByRole("button", { name: "Card actions" }))
+    await fireEvent.click(
+      screen.getByRole("menuitem", { name: "File receipt" })
+    )
+
+    await waitFor(() =>
+      expect(onDismissCard).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "search-complete" }),
+        "completed"
+      )
+    )
   })
 
   it("keeps active work in the background and reports completion", async () => {

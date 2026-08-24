@@ -10,6 +10,7 @@ import {
   Switch,
 } from "solid-js"
 import { V2FriendsSidebarDirectory } from "@/components/v2/V2FriendsSurface"
+import { V2FilesSidebarDirectory } from "@/components/v2/V2FilesSurface"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2ThreadList from "@/components/v2/V2ThreadList"
 import {
@@ -57,6 +58,11 @@ export default function V2SidebarContext(props: V2SidebarContextProps) {
             <section class="v2-sidebar-section" aria-label="Friends sidebar">
               <V2FriendsSidebarDirectory />
             </section>
+          </Show>
+        </Match>
+        <Match when={activeDestination() === "files"}>
+          <Show when={props.desktop}>
+            <V2FilesSidebarDirectory />
           </Show>
         </Match>
       </Switch>

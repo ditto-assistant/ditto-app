@@ -5,7 +5,7 @@ import {
   useV2FilesDirectory,
   V2FilesDirectoryProvider,
 } from "./V2FilesDirectory"
-import V2FileDirectoryList from "./V2FileDirectoryList"
+import V2FileDirectoryList, { v2ArtifactIcon } from "./V2FileDirectoryList"
 
 const artifact = {
   id: "artifact-1",
@@ -178,6 +178,94 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
+  it("maps visible document types into the Hugeicons file family", () => {
+    expect(v2ArtifactIcon(artifact, "docs")).toBe("file-md")
+    expect(
+      v2ArtifactIcon(
+        {
+          ...artifact,
+          path: "prototype.html",
+          fileType: "html",
+          contentType: "text/html; charset=utf-8",
+        },
+        "docs"
+      )
+    ).toBe("file-html")
+    expect(
+      v2ArtifactIcon(
+        {
+          ...artifact,
+          path: "launch-plan.docx",
+          fileType: "docx",
+          contentType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        },
+        "docs"
+      )
+    ).toBe("file-doc")
+    expect(
+      v2ArtifactIcon(
+        {
+          ...artifact,
+          path: "launch-plan.pdf",
+          fileType: "pdf",
+          contentType: "application/pdf",
+        },
+        "docs"
+      )
+    ).toBe("file-pdf")
+  })
+
+  it("selects a semantic Hugeicons file glyph across common extensions", () => {
+    const cases: Array<
+      [path: string, fileType: string, contentType: string, expected: string]
+    > = [
+      ["budget.csv", "csv", "text/csv", "file-csv"],
+      [
+        "forecast.xlsx",
+        "xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "file-xls",
+      ],
+      [
+        "pitch.pptx",
+        "pptx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "file-ppt",
+      ],
+      ["feed.xml", "xml", "application/xml", "file-xml"],
+      ["theme.css", "css", "text/css", "file-css"],
+      ["bundle.zip", "zip", "application/zip", "file-zip"],
+      ["backup.rar", "rar", "application/vnd.rar", "file-rar"],
+      ["photo.png", "png", "image/png", "file-image"],
+      ["notes.wav", "wav", "audio/wav", "file-audio"],
+      ["clip.mp4", "mp4", "video/mp4", "file-video"],
+      ["data.json", "json", "application/json", "file-code"],
+      ["readme.txt", "txt", "text/plain", "file-text"],
+      ["binary.bin", "bin", "application/octet-stream", "file-unknown"],
+    ]
+
+    for (const [path, fileType, contentType, expected] of cases) {
+      expect(
+        v2ArtifactIcon({ ...artifact, path, fileType, contentType }, "docs")
+      ).toBe(expected)
+    }
+  })
+
+  it("uses the underlying file type for markdown-wrapped code artifacts", () => {
+    expect(
+      v2ArtifactIcon(
+        {
+          ...artifact,
+          path: "app/server.py.md",
+          fileType: "markdown",
+          contentType: "text/markdown",
+        },
+        "projects"
+      )
+    ).toBe("file-code")
+  })
+
   afterEach(() => {
     mocks.storageStatus = {
       configured: false,
@@ -297,6 +385,12 @@ describe("V2FilesDirectory", () => {
     expect(
       screen.getAllByRole("button", { name: "Open Meeting notes" })
     ).toHaveLength(2)
+    expect(document.querySelectorAll('[data-v2-icon="file-md"]')).toHaveLength(
+      6
+    )
+    expect(
+      document.querySelector(".v2-file-kind.has-type-icon small")
+    ).toBeNull()
   })
 
   it("treats disabled Hippius storage as paused even with stale credentials", () => {

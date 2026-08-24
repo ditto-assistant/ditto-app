@@ -5,6 +5,11 @@ import { ComponentProps, splitProps } from "solid-js"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { cn } from "@/lib/utils"
 
+/**
+ * Pass-through root. Kobalte takes popper `placement` here (not on the
+ * content), e.g. "top-end" for a trigger anchored to the bottom of the
+ * viewport, alongside controlled `open` / `onOpenChange`.
+ */
 function DropdownMenu(props: ComponentProps<typeof DropdownMenuPrimitive>) {
   return <DropdownMenuPrimitive {...props} />
 }

@@ -26,6 +26,7 @@ function makeOAuthAuthorizeResponse(
 
 function makeOAuthAuthorizeRequest() {
   return {
+    authorization_duration_seconds: 7 * 24 * 60 * 60,
     client_id: "client-abc-123",
     redirect_uri: "https://myapp.com/callback",
     code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
@@ -291,6 +292,10 @@ describe("API functions", () => {
 
       const [, , options] = mockFetchDittoAPI.mock.calls[0]
       expect(options.body).toHaveProperty("client_id", "client-abc-123")
+      expect(options.body).toHaveProperty(
+        "authorization_duration_seconds",
+        604800
+      )
       expect(options.body).toHaveProperty(
         "redirect_uri",
         "https://myapp.com/callback"

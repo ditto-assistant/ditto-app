@@ -511,6 +511,7 @@ describe("MessagePartsRenderer activity grouping", () => {
           .getAllByRole("button", { name: testCase.buttonName })
           .some((button) => !button.hasAttribute("aria-expanded"))
       ).toBe(true)
+      expect(screen.queryByText("Open in Cards")).not.toBeInTheDocument()
     }
   )
 
@@ -597,6 +598,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       screen.getByRole("heading", { name: "Morning digest" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument()
+    expect(screen.queryByText("Open in Cards")).not.toBeInTheDocument()
   })
 
   it("renders the backend automation proposal when optional controls use zero values", () => {

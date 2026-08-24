@@ -1,6 +1,5 @@
 import {
   ExternalLink,
-  HardDrive,
   Loader2,
   Pencil,
   Plus,
@@ -35,6 +34,10 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
+import {
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDeleteHippiusStorage,
@@ -813,27 +816,20 @@ const StorageTabContent: Component = () => {
   }
 
   return (
-    <div class="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
-      <div class="rounded-lg border bg-card/80 p-5 shadow-sm">
-        <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-          <div>
-            <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight">
-              <HardDrive class="h-5 w-5 text-primary" />
-              <T>Private storage</T>
-            </h2>
-            <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
-              <T>
-                Store new uploads and generated files in your own Hippius S3
-                bucket, and access your existing files.
-              </T>
-            </p>
-          </div>
-        </div>
-      </div>
+    <V2SettingsPage class="v2-storage-settings-page">
+      <V2SettingsIntro
+        title={<T>Storage destination</T>}
+        description={
+          <T>
+            Store new uploads and generated files in your own Hippius S3 bucket,
+            and access your existing files.
+          </T>
+        }
+      />
 
       <SolidSwitch>
         <Match when={statusQuery.isLoading || statusQuery.isPending}>
-          <div class="grid gap-4 md:grid-cols-[320px_1fr]">
+          <div class="grid border-y border-border md:grid-cols-[320px_1fr] md:divide-x md:divide-border">
             <Skeleton class="h-64 rounded-lg" />
             <Skeleton class="h-[520px] rounded-lg" />
           </div>
@@ -841,7 +837,7 @@ const StorageTabContent: Component = () => {
         <Match when={statusQuery.isError}>
           <div
             role="alert"
-            class="rounded-lg border bg-card/80 p-6 text-sm text-muted-foreground"
+            class="border-y border-border p-6 text-sm text-muted-foreground"
           >
             <p>
               <T>Couldn't load storage settings.</T>
@@ -859,8 +855,8 @@ const StorageTabContent: Component = () => {
         </Match>
         <Match when={true}>
           <div class="space-y-4">
-            <div class="grid gap-4 md:grid-cols-[320px_1fr]">
-              <section class="rounded-lg border bg-card/80 p-4 shadow-sm">
+            <div class="grid border-y border-border md:grid-cols-[320px_1fr] md:divide-x md:divide-border">
+              <section class="border-b border-border p-4 md:border-b-0">
                 <div class="flex items-center justify-between gap-3">
                   <div class="flex items-center gap-2 text-sm font-semibold">
                     <ShieldCheck class="h-4 w-4 text-primary" />
@@ -886,7 +882,7 @@ const StorageTabContent: Component = () => {
                     <div
                       role="status"
                       aria-live="polite"
-                      class="mt-4 rounded-md border bg-background/70 p-4 text-sm text-muted-foreground"
+                      class="mt-4 py-3 text-sm text-muted-foreground"
                     >
                       <T>No Hippius buckets connected.</T>
                     </div>
@@ -920,7 +916,7 @@ const StorageTabContent: Component = () => {
               </section>
 
               <form
-                class="rounded-lg border bg-card/80 p-4 shadow-sm"
+                class="p-4"
                 onSubmit={handleSave}
                 aria-labelledby="hippius-storage-form-title"
               >
@@ -1223,7 +1219,7 @@ const StorageTabContent: Component = () => {
           </div>
         </Match>
       </SolidSwitch>
-    </div>
+    </V2SettingsPage>
   )
 }
 

@@ -13,6 +13,18 @@ describe("V2 mobile composer drawer styles", () => {
       /\.composer-form-body\[data-v2-composer-layout="context"\] \{[\s\S]*?min-height: 108px !important;[\s\S]*?grid-template-rows: 52px auto;/
     )
   })
+
+  it("keeps the Add control compact without dropping below 44px", () => {
+    expect(styles).toMatch(
+      /\.v2-mobile-command-region \{[\s\S]*?--v2-composer-plus-control: 44px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-command-region \.composer-form-body \{[\s\S]*?grid-template-columns: var\(--v2-composer-plus-control\) minmax\(0, 1fr\) var\(\s*--v2-composer-control\s*\);/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-command-region \.v2-composer-plus-slot button \{[\s\S]*?width: var\(--v2-composer-plus-control\) !important;[\s\S]*?min-height: var\(--v2-composer-plus-control\) !important;/
+    )
+  })
 })
 
 describe("V2 composer auto-grow", () => {

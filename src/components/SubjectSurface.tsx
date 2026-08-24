@@ -48,6 +48,7 @@ import {
 import { Subject } from "@/types/common"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const MEMORY_LIMIT = 25
@@ -112,7 +113,7 @@ export const SubjectBrowser: Component<{
   v2?: boolean
 }> = (props) => {
   const subject = activeSubjectData
-  const isV2Desktop = useMediaQuery("(min-width: 960px)")
+  const isV2Desktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const hasSelectedSubject = createMemo(() => {
     const s = subject()
     return s != null && s.id !== ""
@@ -564,7 +565,9 @@ const SubjectList: Component<{
                           aria-current={isSelected() ? "page" : undefined}
                           aria-label={`View memory subject: ${subject.subjectText}`}
                         >
-                          <span class="v2-file-kind">#</span>
+                          <span class="v2-subject-kind">
+                            <V2Icon name="subject" size={32} />
+                          </span>
                           <span class="v2-person-copy">
                             <strong>{subject.subjectText}</strong>
                             <small>{detail()}</small>

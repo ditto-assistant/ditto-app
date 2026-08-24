@@ -1,5 +1,5 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas"
-import { existsSync, mkdirSync, rmSync } from "fs"
+import { existsSync, mkdirSync, readFileSync, rmSync } from "fs"
 import { dirname } from "path"
 
 const baseIconsDir = "public/icons"
@@ -15,6 +15,7 @@ const iosSplashDir = "ios/App/App/Assets.xcassets/Splash.imageset"
 const dittoGlyphSource = "public/assets/v2-onboarding/ditto-glyph.svg"
 const userAvatarSource = "public/assets/v2-onboarding/user-avatar.svg"
 const neutralBackground = "#f7f7f8"
+const iconsOnly = process.argv.includes("--icons-only")
 
 for (const directory of [
   roundIconsDir,
@@ -32,8 +33,41 @@ for (const source of [dittoGlyphSource, userAvatarSource]) {
   }
 }
 
+// The canonical mark is animated and CSS-variable driven. Native rasterizers
+// sample it at t=0 and do not consistently apply its embedded stylesheet, so
+// freeze the same geometry in its documented resting state before exporting.
+const staticDittoGlyph = readFileSync(dittoGlyphSource, "utf8")
+  .replace(
+    '<path class="pd-body"',
+    '<path class="pd-body" style="fill:#f6f4ee;opacity:1;animation:none"'
+  )
+  .replace(
+    '<path class="pd-outline pd-ink"',
+    '<path class="pd-outline pd-ink" style="fill:none;stroke:#111111;stroke-dasharray:none;stroke-dashoffset:0;animation:none"'
+  )
+  .replaceAll(
+    '<g class="pd-lid',
+    '<g style="clip-path:none;animation:none" class="pd-lid'
+  )
+  .replaceAll(
+    '<g class="pd-eyeset',
+    '<g style="opacity:1;transform:none;animation:none" class="pd-eyeset'
+  )
+  .replaceAll(
+    '<circle class="pd-eye"',
+    '<circle class="pd-eye" style="fill:#111111;opacity:1;animation:none"'
+  )
+  .replaceAll(
+    '<circle class="pd-glint',
+    '<circle style="fill:#ffffff;transform:none;animation:none" class="pd-glint'
+  )
+  .replace(
+    '<path class="pd-smile pd-ink"',
+    '<path class="pd-smile pd-ink" style="fill:none;stroke:#111111;stroke-dasharray:none;stroke-dashoffset:0;animation:none"'
+  )
+
 const [dittoGlyph, userAvatar] = await Promise.all([
-  loadImage(dittoGlyphSource),
+  loadImage(Buffer.from(staticDittoGlyph)),
   loadImage(userAvatarSource),
 ])
 
@@ -172,19 +206,21 @@ if (hasAndroid) {
     )
   }
 
-  const splashSizes = [
-    { dir: "drawable", width: 480, height: 320 },
-    { dir: "drawable-port-mdpi", width: 320, height: 480 },
-    { dir: "drawable-port-hdpi", width: 480, height: 800 },
-    { dir: "drawable-port-xhdpi", width: 720, height: 1280 },
-    { dir: "drawable-port-xxhdpi", width: 960, height: 1600 },
-    { dir: "drawable-port-xxxhdpi", width: 1280, height: 1920 },
-    { dir: "drawable-land-mdpi", width: 480, height: 320 },
-    { dir: "drawable-land-hdpi", width: 800, height: 480 },
-    { dir: "drawable-land-xhdpi", width: 1280, height: 720 },
-    { dir: "drawable-land-xxhdpi", width: 1600, height: 960 },
-    { dir: "drawable-land-xxxhdpi", width: 1920, height: 1280 },
-  ]
+  const splashSizes = iconsOnly
+    ? []
+    : [
+        { dir: "drawable", width: 480, height: 320 },
+        { dir: "drawable-port-mdpi", width: 320, height: 480 },
+        { dir: "drawable-port-hdpi", width: 480, height: 800 },
+        { dir: "drawable-port-xhdpi", width: 720, height: 1280 },
+        { dir: "drawable-port-xxhdpi", width: 960, height: 1600 },
+        { dir: "drawable-port-xxxhdpi", width: 1280, height: 1920 },
+        { dir: "drawable-land-mdpi", width: 480, height: 320 },
+        { dir: "drawable-land-hdpi", width: 800, height: 480 },
+        { dir: "drawable-land-xhdpi", width: 1280, height: 720 },
+        { dir: "drawable-land-xxhdpi", width: 1600, height: 960 },
+        { dir: "drawable-land-xxxhdpi", width: 1920, height: 1280 },
+      ]
 
   for (const { dir, width, height } of splashSizes) {
     mobileJobs.push(
@@ -195,12 +231,14 @@ if (hasAndroid) {
 
 if (hasIos) {
   mobileJobs.push(neutralIcon(1024, `${iosAppIconDir}/AppIcon-512@2x.png`))
-  for (const filename of [
-    "splash-2732x2732.png",
-    "splash-2732x2732-1.png",
-    "splash-2732x2732-2.png",
-  ]) {
-    mobileJobs.push(splashScreen(2732, 2732, `${iosSplashDir}/${filename}`))
+  if (!iconsOnly) {
+    for (const filename of [
+      "splash-2732x2732.png",
+      "splash-2732x2732-1.png",
+      "splash-2732x2732-2.png",
+    ]) {
+      mobileJobs.push(splashScreen(2732, 2732, `${iosSplashDir}/${filename}`))
+    }
   }
 }
 
