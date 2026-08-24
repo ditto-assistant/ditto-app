@@ -37,6 +37,10 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import AppDataSharing from "@/components/modals/Settings/AppDataSharing"
 import CrossAppInterop from "@/components/modals/Settings/CrossAppInterop"
 import { GitHubLinkedAccounts } from "@/components/modals/Settings/GitHubLinkedAccounts"
@@ -398,7 +402,16 @@ const AppsTabContent: Component = () => {
   }
 
   return (
-    <div class="settings-apps-content space-y-6 p-4">
+    <V2SettingsPage class="settings-apps-content">
+      <V2SettingsIntro
+        title={<T>Apps and tools</T>}
+        description={
+          <T>
+            Connect services, choose what Ditto can access, and manage the tools
+            available in conversation.
+          </T>
+        }
+      />
       {/* App data sharing (Ditto memory access requests + grants) */}
       <Card>
         <CardContent class="pt-6">
@@ -589,7 +602,7 @@ const AppsTabContent: Component = () => {
       <GitHubSection />
       {/* Slack and Discord render under Settings → Connections, alongside the
           sync-only connectors, so every chat app lives in one place. */}
-    </div>
+    </V2SettingsPage>
   )
 }
 
@@ -1039,6 +1052,7 @@ const GitHubSection: Component = () => {
                             value={search()}
                             onInput={(e) => setSearch(e.currentTarget.value)}
                             placeholder={t(msg("Search repos..."))}
+                            aria-label={t(msg("Search repositories"))}
                             class="h-8 pl-8 text-xs"
                           />
                         </div>

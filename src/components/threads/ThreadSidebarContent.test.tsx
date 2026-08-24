@@ -19,6 +19,7 @@ const threadState = {
     type?: string
     updatedAt: string
     pinned?: boolean
+    metadata?: { searchCard?: { version: 1; state: "active" } }
   }>,
   isPending: false,
   isLoading: false,
@@ -430,6 +431,29 @@ describe("ThreadSidebarContent", () => {
     expect(
       screen.queryByRole("button", { name: "Main" })
     ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+  })
+
+  it("keeps Search-card sessions in Cards instead of duplicating them as agents", () => {
+    threadState.sessions = [
+      {
+        id: "search-session-1",
+        title: "Search",
+        type: "chat",
+        updatedAt: "2026-08-21T12:00:00.000Z",
+        metadata: { searchCard: { version: 1, state: "active" } },
+      },
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-08-20T12:00:00.000Z",
+      },
+    ]
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    expect(screen.queryByRole("button", { name: "Search" })).toBeNull()
     expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
   })
 })

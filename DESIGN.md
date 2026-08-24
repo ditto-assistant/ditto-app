@@ -24,7 +24,7 @@ Use sources in this order:
 5. Existing product behavior that must be preserved: chat history, composer drafts, swiping, approvals, receipts, deep links, scroll, focus, real connector state, and device-safe-area behavior.
 6. Current code only as a measurement and interaction reference, never as permission to preserve an obsolete visual or navigation rule.
 
-The visible Figma hierarchy captured for node `510:245` identifies the current mobile screen as `screen/chat`, with `status-bar`, `nav-header`, `message-list`, an incoming bubble, `card/onboarding/step-1`, `message-bar/collapsed`, and a dock containing Chat, Files, Friends, and Search. The supplied exact dock asset is `03 messagelist-bar-dock.svg` at 402 × 874.
+The visible Figma hierarchy captured for node `510:245` identifies the current mobile screen as `screen/chat`, with `status-bar`, `nav-header`, `message-list`, an incoming bubble, `card/onboarding/step-1`, `message-bar/collapsed`, and a dock containing Chat, Files, Friends, and Search.
 
 Direct live Figma context and live comments were not available during this pass: the Figma MCP endpoint reported the Starter-plan call limit, and the browser fallback returned HTTP 403. No unverified comment text is treated as fact here. The local hierarchy capture and exported PDFs are visual evidence, not a substitute for a comment transcript. If live comments become available later, reconcile them against the source order above and record any deliberate change rather than silently changing behavior.
 
@@ -205,7 +205,7 @@ The dock is a 58 px layout box directly beneath the composer. It contains:
 - A grouped capsule for **Chats**, **Files**, and **Friends**.
 - A detached 52 × 52 px circular **Search** control centered inside the 58 px dock row.
 
-Use the exact vector geometry from `03 messagelist-bar-dock.svg` or the already-transcribed `V2KitchenIcons` source. Do not substitute generic Lucide chat, folder, people, microphone, or search icons. The source icon language is rounded 1.75 px strokes with round caps and joins; the microphone uses a 1.5 px stroke. Keep the document icon labeled **Files** without redrawing it.
+Use the shared `V2AppIcons` semantic wrappers backed by Iconoir for chat, files, people, microphone, and search. Keep the rounded 1.75 px V2 stroke treatment and the document icon labeled **Files**. Do not add copied or hand-transcribed third-party SVG geometry directly to product components.
 
 The selected destination gets a neutral filled pill inside the grouped capsule. Icon and label are both present. Selection is communicated through fill, contrast, and accessible current-page state, never color alone. The Search circle is detached by the same visual gap as the reference and gains its own selected surface when active.
 

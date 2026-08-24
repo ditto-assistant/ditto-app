@@ -15,12 +15,16 @@ import {
   ChevronRight,
   FileText,
   Menu,
+  Search,
 } from "@/components/v2/V2AppIcons"
 import {
   addV2CardReceipt,
+  clearV2CardSelection,
+  selectV2Card,
   setV2CardAttentionCount,
   v2CardReceiptList,
   v2CardSurfaceView,
+  v2SelectedCardID,
 } from "@/components/v2/v2CardSurfaceState"
 
 export type V2AttentionCardControls = {
@@ -37,6 +41,7 @@ export type V2AttentionCardControls = {
 export type V2AttentionCard = {
   id: string
   kind: string
+  conversationThreadID?: string
   metadata: Accessor<{
     eyebrow: string
     title: string
@@ -55,9 +60,21 @@ type PointerSession = {
 
 const DRAG_COMMIT_PX = 82
 
-export const V2AttentionDeck: Component<{ cards: V2AttentionCard[] }> = (
-  props
-) => {
+export type V2AttentionCardDisposition = "dismissed" | "completed"
+
+type V2AttentionDeckProps = {
+  cards: V2AttentionCard[]
+  cardsPending?: boolean
+  startingSearch?: boolean
+  onActiveCardChange?: (card: V2AttentionCard | undefined) => void
+  onDismissCard?: (
+    card: V2AttentionCard,
+    disposition: V2AttentionCardDisposition
+  ) => boolean | void | Promise<boolean | void>
+  onQueueEmpty?: () => void
+}
+
+export const V2AttentionDeck: Component<V2AttentionDeckProps> = (props) => {
   const [queueIds, setQueueIds] = createSignal<string[]>([])
   const [dismissedIds, setDismissedIds] = createSignal<Set<string>>(new Set())
   const [menuOpen, setMenuOpen] = createSignal(false)
@@ -75,10 +92,27 @@ export const V2AttentionDeck: Component<{ cards: V2AttentionCard[] }> = (
       .map((card) => card.id)
       .filter((id) => !dismissedIds().has(id))
     setQueueIds((current) => {
-      const next = [
+      let next = [
         ...current.filter((id) => available.includes(id)),
         ...available.filter((id) => !current.includes(id)),
       ]
+      const selected = v2SelectedCardID()
+      if (selected && next.includes(selected) && next[0] !== selected) {
+        next = [selected, ...next.filter((id) => id !== selected)]
+      } else if (
+        selected &&
+        !props.cardsPending &&
+        !available.includes(selected)
+      ) {
+        clearV2CardSelection()
+      } else if (!selected && v2CardSurfaceView() === "cards") {
+        const attentionID = next.find(
+          (id) => !cardsById().get(id)?.conversationThreadID
+        )
+        if (attentionID && next[0] !== attentionID) {
+          next = [attentionID, ...next.filter((id) => id !== attentionID)]
+        }
+      }
       return next.length === current.length &&
         next.every((id, index) => id === current[index])
         ? current
@@ -89,18 +123,48 @@ export const V2AttentionDeck: Component<{ cards: V2AttentionCard[] }> = (
   createEffect(() => setV2CardAttentionCount(queueIds().length))
   onCleanup(() => setV2CardAttentionCount(0))
 
+  createEffect(() => {
+    if (v2CardSurfaceView() !== "cards") return
+    const card = cardsById().get(activeId())
+    if (card?.conversationThreadID) selectV2Card(card.id)
+    props.onActiveCardChange?.(card)
+  })
+
   const resetDrag = (): void => {
     pointerSession = null
     setDragging(false)
     setDragX(0)
   }
 
-  const dismiss = (id = activeId()): void => {
+  const dismiss = (
+    id = activeId(),
+    disposition: V2AttentionCardDisposition = "dismissed"
+  ): void => {
     if (!id) return
+    const card = cardsById().get(id)
+    const currentQueue = queueIds()
+    const emptiedQueue = currentQueue.length === 1 && currentQueue[0] === id
     setDismissedIds((current) => new Set([...current, id]))
     setQueueIds((current) => current.filter((candidate) => candidate !== id))
     setMenuOpen(false)
     resetDrag()
+    if (!card || !props.onDismissCard) {
+      if (emptiedQueue) props.onQueueEmpty?.()
+      return
+    }
+    void Promise.resolve(props.onDismissCard(card, disposition)).then(
+      (dismissed) => {
+        if (dismissed === false) {
+          setDismissedIds((current) => {
+            const next = new Set(current)
+            next.delete(id)
+            return next
+          })
+          return
+        }
+        if (emptiedQueue && queueIds().length === 0) props.onQueueEmpty?.()
+      }
+    )
   }
 
   const later = (id = activeId()): void => {
@@ -123,7 +187,7 @@ export const V2AttentionDeck: Component<{ cards: V2AttentionCard[] }> = (
         ...receipt,
       })
     }
-    dismiss(id)
+    dismiss(id, "completed")
   }
 
   const background = (
@@ -189,19 +253,36 @@ export const V2AttentionDeck: Component<{ cards: V2AttentionCard[] }> = (
       id="v2-attention-card-surface"
       class="v2-attention-surface"
       classList={{ "is-active": v2CardSurfaceView() === "cards" }}
-      aria-label="Cards needing attention"
+      aria-label="Cards"
       aria-hidden={v2CardSurfaceView() !== "cards"}
       inert={v2CardSurfaceView() !== "cards" ? true : undefined}
     >
+      <div class="v2-attention-toolbar">
+        <span aria-live="polite">
+          {queueIds().length} {queueIds().length === 1 ? "Card" : "Cards"}
+        </span>
+      </div>
       <Show
-        when={queueIds().length > 0}
+        when={!props.cardsPending && queueIds().length > 0}
         fallback={
           <div class="v2-attention-empty" role="status">
             <span class="v2-attention-empty-mark" aria-hidden="true">
-              <Check />
+              {props.cardsPending ? <Menu /> : <Search />}
             </span>
-            <strong>You’re all caught up</strong>
-            <span>New suggestions will appear here when Ditto needs you.</span>
+            <strong>
+              {props.startingSearch
+                ? "Starting Search"
+                : props.cardsPending
+                  ? "Loading cards"
+                  : "No Search cards yet"}
+            </strong>
+            <span>
+              {props.startingSearch
+                ? "Creating a stable place to ask Ditto."
+                : props.cardsPending
+                  ? "Restoring your Search conversations."
+                  : "Press Search to start an adaptive conversation with Ditto."}
+            </span>
           </div>
         }
       >
@@ -281,7 +362,11 @@ export const V2AttentionDeck: Component<{ cards: V2AttentionCard[] }> = (
                       <button
                         type="button"
                         role="menuitem"
-                        onClick={() => later(card.id)}
+                        onClick={() =>
+                          metadata().complete
+                            ? resolve(card.id)
+                            : later(card.id)
+                        }
                       >
                         {metadata().complete ? "File receipt" : "Send to back"}
                       </button>

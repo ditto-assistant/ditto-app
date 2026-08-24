@@ -25,34 +25,30 @@ export const CodeModeDocsSurface: Component = () => {
       aria-label={t(msg("Code Mode documentation"))}
       data-main-surface="code-mode"
     >
-      <div class="main-surface-header flex items-center gap-2">
-        <div class="main-surface-title flex min-w-0 items-center gap-2.5">
-          <Code2 class="h-4 w-4 shrink-0 text-primary" />
-          <h1 class="truncate font-serif text-lg font-bold leading-tight text-foreground">
-            <T>Code Mode scripting</T>
-          </h1>
-        </div>
-      </div>
-      <div class="main-surface-body">
-        <div class="native-bottom-reachability-scroll h-full overflow-y-auto px-4 py-4 sm:px-6">
-          <div class="mx-auto max-w-3xl space-y-4">
-            <p class="text-sm text-muted-foreground">
-              <T>
-                Code Mode calls your Ditto tools directly in JavaScript for
-                fast, deterministic execution without per-call model costs. It
-                powers script steps in workflows, and it&apos;s also how the
-                chat agent scales to many connected tools: discovering what it
-                needs and calling them in one script instead of being handed
-                every tool&apos;s schema. This page documents the runtime and
-                lists every tool available to you with its exact call signature.
-              </T>
-            </p>
-            <CodeModeReference
-              catalog={catalog()}
-              loading={toolsQuery.isLoading}
-              error={toolsQuery.isError}
-            />
+      <div class="native-bottom-reachability-scroll h-full overflow-y-auto px-4 py-4 sm:px-6">
+        <div class="mx-auto max-w-3xl space-y-4">
+          <div class="flex min-w-0 items-center gap-2.5">
+            <Code2 class="h-4 w-4 shrink-0 text-primary" />
+            <h2 class="truncate font-serif text-lg font-bold leading-tight text-foreground">
+              <T>Scripting reference</T>
+            </h2>
           </div>
+          <p class="text-sm text-muted-foreground">
+            <T>
+              Code Mode calls your Ditto tools directly in JavaScript for fast,
+              deterministic execution without per-call model costs. It powers
+              script steps in workflows, and it&apos;s also how the chat agent
+              scales to many connected tools: discovering what it needs and
+              calling them in one script instead of being handed every
+              tool&apos;s schema. This page documents the runtime and lists
+              every tool available to you with its exact call signature.
+            </T>
+          </p>
+          <CodeModeReference
+            catalog={catalog()}
+            loading={toolsQuery.isLoading}
+            error={toolsQuery.isError}
+          />
         </div>
       </div>
     </section>

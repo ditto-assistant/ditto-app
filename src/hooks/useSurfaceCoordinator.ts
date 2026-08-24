@@ -1,4 +1,14 @@
 import { type Accessor, createSignal } from "solid-js"
+import { FLAG_GEN_UI } from "@/api/features"
+import { isActiveSearchCardSession } from "@/api/sessions"
+import {
+  requestV2SearchCard,
+  selectV2Card,
+  showV2Cards,
+  showV2Chat,
+  v2CardSurfaceView,
+  v2SelectedCardID,
+} from "@/components/v2/v2CardSurfaceState"
 import {
   mainSurface,
   type MainSurface,
@@ -13,11 +23,13 @@ import {
   requestNewChat,
   requestSearch,
   requestSettings,
+  setMainSurface,
   setMemoriesTab,
   setSettingsSurfaceTab,
   settingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { useFeatures } from "@/hooks/useFeatures"
 import { useThreads } from "@/hooks/useThreads"
 import type { ParsedView } from "@/lib/viewRoutes"
 
@@ -81,34 +93,69 @@ export interface SurfaceCoordinator {
  * ThreadContext independently.
  */
 export function useSurfaceCoordinator(): SurfaceCoordinator {
-  const { activeThreadId, setActiveThreadId } = useThreads()
+  const { activeThreadId, sessions, setActiveThreadId } = useThreads()
+  const featuresQuery = useFeatures()
+  const searchCardsAvailable = (): boolean => {
+    if (featuresQuery.isLoading || featuresQuery.isPending) return true
+    return featuresQuery.data?.features?.[FLAG_GEN_UI] === true
+  }
+
+  const leaveCardSurface = (): void => {
+    if (v2CardSurfaceView() !== "cards") return
+    const target = showV2Chat()
+    if (target && target.threadId !== activeThreadId()) {
+      setActiveThreadId(target.threadId)
+    }
+    if (target) setMainSurface(target.surface)
+  }
 
   const openNewChat = (): void => {
+    showV2Chat()
     setActiveThreadId(null)
     requestNewChat()
   }
 
   const openMainAgent = (): void => {
+    showV2Chat()
     setActiveThreadId(null)
     requestMainAgent()
   }
 
   const openThread = (threadId: string): void => {
+    const session = sessions().find((candidate) => candidate.id === threadId)
+    const isOptimisticSelectedCard =
+      v2CardSurfaceView() === "cards" && v2SelectedCardID() === threadId
+    if (
+      isOptimisticSelectedCard ||
+      (session && isActiveSearchCardSession(session))
+    ) {
+      const surface = mainSurface()
+      showV2Cards({
+        threadId: activeThreadId(),
+        surface: surface === "search" ? "new-chat" : surface,
+      })
+      selectV2Card(threadId)
+    } else {
+      showV2Chat()
+    }
     setActiveThreadId(threadId)
     requestMainAgent()
   }
 
   const openFiles = (options: RequestFilesOptions = {}): void => {
+    leaveCardSurface()
     requestFiles(options)
   }
 
   const openFriends = (view?: V2FriendsView): void => {
+    leaveCardSurface()
     if (view) setFriendsView(view)
     if (view) setSelectedFriendshipId(null)
     requestFriends()
   }
 
   const openFriend = (friendshipId: number): void => {
+    leaveCardSurface()
     setSelectedFriendshipId(friendshipId)
     requestFriends()
   }
@@ -118,6 +165,21 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openSearch = (options: OpenSearchOptions = {}): void => {
+    if (searchCardsAvailable()) {
+      const surface = mainSurface()
+      requestV2SearchCard(
+        v2CardSurfaceView() === "cards"
+          ? undefined
+          : {
+              threadId: activeThreadId(),
+              surface: surface === "search" ? "new-chat" : surface,
+            }
+      )
+      requestMainAgent()
+      return
+    }
+
+    leaveCardSurface()
     if (options.filter) setSearchFilter(options.filter)
     if (options.focus) {
       setSearchFocusRequest((current) => current + 1)
@@ -126,20 +188,24 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openSettings = (tab?: SettingsSurfaceTab): void => {
+    leaveCardSurface()
     if (tab) setSettingsSurfaceTab(tab)
     requestSettings()
   }
 
   const openMemories = (tab?: MemoriesTab): void => {
+    leaveCardSurface()
     if (tab) setMemoriesTab(tab)
     requestMemories()
   }
 
   const openAgentTasks = (): void => {
+    leaveCardSurface()
     requestAgentTasks()
   }
 
   const openPrimary = (destination: PrimarySurfaceDestination): void => {
+    if (destination !== "search") leaveCardSurface()
     switch (destination) {
       case "chats":
         if (activeThreadId()) requestMainAgent()

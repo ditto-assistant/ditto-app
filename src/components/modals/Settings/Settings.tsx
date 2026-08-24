@@ -43,6 +43,11 @@ import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsCont
 import ModelPreferencesModal from "@/components/model-preferences/ModelPreferencesModal"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
 import {
+  V2SettingsGroup,
+  V2SettingsPage,
+  V2SettingsRow,
+} from "@/components/v2/V2SettingsPrimitives"
+import {
   setSettingsSurfaceTab,
   settingsSurfaceTab,
   type SettingsSurfaceTab,
@@ -159,33 +164,37 @@ function useSettingsContent() {
   )
 
   const mcpTabContent = (
-    <div class="min-h-full">
+    <V2SettingsPage class="v2-settings-mcp-page">
       <MCPKeysTabContent />
-      <div class="mx-4 border-t" />
       <MCPServersTabContent />
-    </div>
+    </V2SettingsPage>
   )
 
   // Create the tab content for the danger zone
   const dangerTabContent = (
-    <div class="v2-danger-settings p-4">
-      <div class="v2-danger-settings-row">
-        <div class="min-w-0">
-          <h2 class="text-sm font-semibold text-foreground">Delete account</h2>
-          <p class="mt-1 max-w-xl text-sm leading-5 text-muted-foreground">
-            Permanently remove your account and its data. This cannot be undone.
-          </p>
-        </div>
-        <ModalButton
-          variant="destructive"
-          onClick={openDeleteDialog}
-          fixedWidth
-          class="v2-danger-delete-action"
-        >
-          Delete account
-        </ModalButton>
-      </div>
-    </div>
+    <V2SettingsPage>
+      <V2SettingsGroup title={<T>Permanent actions</T>}>
+        <V2SettingsRow
+          title={<T>Delete account</T>}
+          description={
+            <T>
+              Permanently remove your account and its data. This cannot be
+              undone.
+            </T>
+          }
+          action={
+            <ModalButton
+              variant="destructive"
+              onClick={openDeleteDialog}
+              fixedWidth
+              class="v2-danger-delete-action"
+            >
+              <T>Delete account</T>
+            </ModalButton>
+          }
+        />
+      </V2SettingsGroup>
+    </V2SettingsPage>
   )
 
   const tabContent = (tabId: string) => {
@@ -423,83 +432,85 @@ export function SettingsSurfaceContent(props: {
           data-settings-tab={activeTab()}
           class="settings-surface-scroll native-bottom-reachability-scroll min-h-0 flex-1 overflow-auto"
         >
-          <Switch fallback={content.tabContent("general")}>
-            <Match when={activeTab() === "general"}>
-              {content.tabContent("general")}
-            </Match>
-            <Match when={activeTab() === "preferences"}>
-              {content.tabContent("preferences")}
-            </Match>
-            <Match when={activeTab() === "keyboard"}>
-              {content.tabContent("keyboard")}
-            </Match>
-            <Match when={activeTab() === "friends"}>
-              {content.tabContent("friends")}
-            </Match>
-            <Match when={activeTab() === "groups"}>
-              {content.tabContent("groups")}
-            </Match>
-            <Match when={activeTab() === "usage"}>
-              {content.tabContent("usage")}
-            </Match>
-            <Match when={activeTab() === "apps"}>
-              {content.tabContent("apps")}
-            </Match>
-            <Match when={activeTab() === "agents"}>
-              {content.tabContent("agents")}
-            </Match>
-            <Match when={activeTab() === "workflows"}>
-              {content.tabContent("workflows")}
-            </Match>
-            <Match when={activeTab() === "code-mode"}>
-              {content.tabContent("code-mode")}
-            </Match>
-            <Match when={activeTab() === "archived"}>
-              {content.tabContent("archived")}
-            </Match>
-            <Match when={activeTab() === "ditto-code"}>
-              {content.tabContent("ditto-code")}
-            </Match>
-            <Match when={activeTab() === "models"}>
-              {content.tabContent("models")}
-            </Match>
-            <Match when={activeTab() === "memory"}>
-              {content.tabContent("memory")}
-            </Match>
-            <Match when={activeTab() === "voice"}>
-              {content.tabContent("voice")}
-            </Match>
-            <Match when={activeTab() === "storage"}>
-              {content.tabContent("storage")}
-            </Match>
-            <Match when={activeTab() === "mcp"}>
-              {content.tabContent("mcp")}
-            </Match>
-            <Match when={activeTab() === "developer"}>
-              {content.tabContent("developer")}
-            </Match>
-            <Match when={activeTab() === "companies"}>
-              {content.tabContent("companies")}
-            </Match>
-            <Match when={activeTab() === "import"}>
-              {content.tabContent("import")}
-            </Match>
-            <Match when={activeTab() === "passport"}>
-              {content.tabContent("passport")}
-            </Match>
-            <Match when={activeTab() === "connections"}>
-              {content.tabContent("connections")}
-            </Match>
-            <Match when={activeTab() === "dev" && isDevSettingsTabVisible()}>
-              {content.tabContent("dev")}
-            </Match>
-            <Match when={activeTab() === "about"}>
-              {content.tabContent("about")}
-            </Match>
-            <Match when={activeTab() === "danger"}>
-              {content.tabContent("danger")}
-            </Match>
-          </Switch>
+          <div class="v2-settings-route">
+            <Switch fallback={content.tabContent("general")}>
+              <Match when={activeTab() === "general"}>
+                {content.tabContent("general")}
+              </Match>
+              <Match when={activeTab() === "preferences"}>
+                {content.tabContent("preferences")}
+              </Match>
+              <Match when={activeTab() === "keyboard"}>
+                {content.tabContent("keyboard")}
+              </Match>
+              <Match when={activeTab() === "friends"}>
+                {content.tabContent("friends")}
+              </Match>
+              <Match when={activeTab() === "groups"}>
+                {content.tabContent("groups")}
+              </Match>
+              <Match when={activeTab() === "usage"}>
+                {content.tabContent("usage")}
+              </Match>
+              <Match when={activeTab() === "apps"}>
+                {content.tabContent("apps")}
+              </Match>
+              <Match when={activeTab() === "agents"}>
+                {content.tabContent("agents")}
+              </Match>
+              <Match when={activeTab() === "workflows"}>
+                {content.tabContent("workflows")}
+              </Match>
+              <Match when={activeTab() === "code-mode"}>
+                {content.tabContent("code-mode")}
+              </Match>
+              <Match when={activeTab() === "archived"}>
+                {content.tabContent("archived")}
+              </Match>
+              <Match when={activeTab() === "ditto-code"}>
+                {content.tabContent("ditto-code")}
+              </Match>
+              <Match when={activeTab() === "models"}>
+                {content.tabContent("models")}
+              </Match>
+              <Match when={activeTab() === "memory"}>
+                {content.tabContent("memory")}
+              </Match>
+              <Match when={activeTab() === "voice"}>
+                {content.tabContent("voice")}
+              </Match>
+              <Match when={activeTab() === "storage"}>
+                {content.tabContent("storage")}
+              </Match>
+              <Match when={activeTab() === "mcp"}>
+                {content.tabContent("mcp")}
+              </Match>
+              <Match when={activeTab() === "developer"}>
+                {content.tabContent("developer")}
+              </Match>
+              <Match when={activeTab() === "companies"}>
+                {content.tabContent("companies")}
+              </Match>
+              <Match when={activeTab() === "import"}>
+                {content.tabContent("import")}
+              </Match>
+              <Match when={activeTab() === "passport"}>
+                {content.tabContent("passport")}
+              </Match>
+              <Match when={activeTab() === "connections"}>
+                {content.tabContent("connections")}
+              </Match>
+              <Match when={activeTab() === "dev" && isDevSettingsTabVisible()}>
+                {content.tabContent("dev")}
+              </Match>
+              <Match when={activeTab() === "about"}>
+                {content.tabContent("about")}
+              </Match>
+              <Match when={activeTab() === "danger"}>
+                {content.tabContent("danger")}
+              </Match>
+            </Switch>
+          </div>
         </div>
       </div>
     </div>

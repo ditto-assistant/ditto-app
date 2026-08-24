@@ -242,6 +242,7 @@ export const CodeModeReference: Component<{
           </h2>
           <Input
             placeholder={t(msg("Filter tools…"))}
+            aria-label={t(msg("Filter tools"))}
             value={query()}
             onInput={(e) => setQuery(e.currentTarget.value)}
             class="h-8 w-full max-w-xs sm:w-56"
@@ -249,8 +250,8 @@ export const CodeModeReference: Component<{
         </div>
         <p class="text-xs">
           <T>
-            Every tool below is callable from your script. Each card shows the
-            call path, its inputs, and what it returns.
+            Every tool below is callable from your script. Expand a row to see
+            its inputs and return value.
           </T>
         </p>
         <Show when={props.error}>
@@ -270,20 +271,9 @@ export const CodeModeReference: Component<{
                 {grp.label}{" "}
                 <span class="font-normal">({grp.items.length})</span>
               </p>
-              <Show
-                when={props.compact}
-                fallback={
-                  <div class="grid gap-2 sm:grid-cols-2">
-                    <For each={grp.items}>
-                      {(t) => <ToolSignature tool={t} />}
-                    </For>
-                  </div>
-                }
-              >
-                <div class="flex flex-col gap-1">
-                  <For each={grp.items}>{(t) => <ToolRow tool={t} />}</For>
-                </div>
-              </Show>
+              <div class="flex flex-col gap-1">
+                <For each={grp.items}>{(t) => <ToolRow tool={t} />}</For>
+              </div>
             </div>
           )}
         </For>
@@ -309,22 +299,7 @@ const Rule: Component<{ children: JSX.Element }> = (props) => (
   </li>
 )
 
-// ToolSignature renders one tool as a Code Mode call card: its call path, what
-// it does, its typed inputs, and what it returns.
-const ToolSignature: Component<{ tool: AutomationTool }> = (props) => {
-  const params = createMemo(() => paramRows(props.tool.parameters))
-  return (
-    <div class="flex flex-col gap-1.5 rounded-md border border-border bg-background/50 p-2.5">
-      <code class="break-all font-mono text-[11px] font-medium text-foreground">
-        {jsCallPath(props.tool.name)}({params().length ? "{ … }" : ""})
-      </code>
-      <ToolDetails tool={props.tool} params={params()} />
-    </div>
-  )
-}
-
-// ToolRow is the condensed variant for the docs side panel: a collapsed
-// one-line call path that expands in place to the same details as the card.
+// ToolRow keeps the large live catalog collapsed until a signature is needed.
 const ToolRow: Component<{ tool: AutomationTool }> = (props) => {
   const [open, setOpen] = createSignal(false)
   const params = createMemo(() => paramRows(props.tool.parameters))

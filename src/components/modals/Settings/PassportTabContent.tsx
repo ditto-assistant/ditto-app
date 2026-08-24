@@ -4,7 +4,6 @@ import {
   ExternalLink,
   FileJson,
   Loader2,
-  Luggage,
   ShieldCheck,
 } from "@/components/v2/V2AppIcons"
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
@@ -17,6 +16,10 @@ import {
   startPassportExport,
 } from "@/api/passport"
 import { Button } from "@/components/ui/button"
+import {
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
@@ -81,30 +84,23 @@ const PASSPORT_CONTENTS: { file: string; desc: string }[] = [
 
 export default function PassportTabContent() {
   return (
-    <div class="space-y-4 p-4 sm:p-6">
-      <header class="flex items-start gap-3">
-        <div class="rounded-lg bg-primary/10 p-2 text-primary">
-          <Luggage class="h-5 w-5" aria-hidden="true" />
-        </div>
-        <div class="space-y-1">
-          <h2 class="text-lg font-semibold tracking-tight">
-            <T>Passport</T>
-          </h2>
-          <p class="text-sm text-muted-foreground">
-            <T>
-              A Memory Passport is a signed, portable copy of your entire Ditto
-              memory graph. Download it, verify it independently, and carry it
-              to another account. It's proof you own your memory and aren't
-              locked in.
-            </T>
-          </p>
-        </div>
-      </header>
+    <V2SettingsPage class="v2-settings-passport-page">
+      <V2SettingsIntro
+        title={<T>Memory Passport</T>}
+        description={
+          <T>
+            A Memory Passport is a signed, portable copy of your entire Ditto
+            memory graph. Download it, verify it independently, and carry it to
+            another account. It's proof you own your memory and aren't locked
+            in.
+          </T>
+        }
+      />
 
       <ExportPassportCard />
 
       <PassportStructureCard />
-    </div>
+    </V2SettingsPage>
   )
 }
 
