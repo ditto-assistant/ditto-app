@@ -981,7 +981,9 @@ async function runV2IOSNativeSafeAreaLayout(page: Page) {
   })
 
   await page.evaluate(() => window.__dittoSimulator!.openAgentTasksSurface())
-  const tasksHeading = page.getByRole("heading", { name: "Tasks" })
+  const tasksHeading = page
+    .locator("#main-content")
+    .getByRole("heading", { name: "Tasks" })
   await tasksHeading.waitFor({ state: "visible", timeout: 30_000 })
   const tasksBox = await tasksHeading.boundingBox()
   if (!tasksBox || tasksBox.y < safeAreaTop) {
@@ -991,7 +993,9 @@ async function runV2IOSNativeSafeAreaLayout(page: Page) {
   }
 
   await page.getByRole("button", { name: "Search" }).click()
-  const searchHeading = page.getByRole("heading", { name: "Find anything" })
+  const searchHeading = page
+    .locator("#main-content")
+    .getByRole("heading", { name: "Search" })
   await searchHeading.waitFor({ state: "visible", timeout: 30_000 })
   const searchBox = await searchHeading.boundingBox()
   if (!searchBox || searchBox.y < safeAreaTop) {
