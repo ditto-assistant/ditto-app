@@ -163,6 +163,12 @@ vi.mock("./V2FriendsSurface", () => ({
   V2FriendsSidebarDirectory: () => <div>Full friends directory</div>,
 }))
 
+vi.mock("./V2FilesSurface", () => ({
+  V2FilesSidebarDirectory: () => (
+    <nav aria-label="File folders">Files folders</nav>
+  ),
+}))
+
 vi.mock("./v2FilesState", () => ({
   V2_FILE_CATEGORIES: [
     { id: "docs", label: "Docs" },
@@ -247,7 +253,7 @@ describe("V2SidebarContext", () => {
     vi.clearAllMocks()
   })
 
-  it.each(["files", "search", "memories", "agent-tasks"])(
+  it.each(["search", "memories", "agent-tasks"])(
     "does not duplicate the %s browser surface in a sidebar",
     (surface) => {
       mocks.surface = surface
@@ -261,6 +267,17 @@ describe("V2SidebarContext", () => {
       ).not.toBeInTheDocument()
     }
   )
+
+  it("puts the Files folder directory in the desktop sidebar", () => {
+    mocks.surface = "files"
+
+    render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
+
+    expect(
+      screen.getByRole("navigation", { name: "File folders" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Chats context")).not.toBeInTheDocument()
+  })
 
   it("puts the complete Friends directory in the desktop sidebar", () => {
     render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)

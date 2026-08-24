@@ -1,6 +1,7 @@
 import { z } from "zod"
 import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { getToken } from "@/api/auth"
+import type { ConversationSurfaceContext } from "@/api/sessions"
 import { routes } from "@/firebaseConfig"
 import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
@@ -479,6 +480,10 @@ export async function prompt(opts: {
   // Exact A2UI v0.9 event emitted by a fixed Ditto catalog component. The
   // backend validates it and supplies it to the agent as structured context.
   a2uiAction?: A2UIClientAction
+  // Declares that this turn belongs to an adaptive Search card. The backend
+  // must use this typed context to expose Gen UI tools/instructions; it is not
+  // a hidden user prompt and must not be inferred from the session title.
+  surfaceContext?: ConversationSurfaceContext
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
     opts.onOpen?.()
@@ -626,6 +631,9 @@ export async function prompt(opts: {
     }
     if (opts.a2uiAction) {
       body.a2uiAction = opts.a2uiAction
+    }
+    if (opts.surfaceContext) {
+      body.surfaceContext = opts.surfaceContext
     }
 
     const headers: Record<string, string> = {

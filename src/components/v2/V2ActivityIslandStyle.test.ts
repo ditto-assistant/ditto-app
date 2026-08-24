@@ -13,10 +13,14 @@ const activityIsland = readFileSync(
 )
 
 describe("V2 activity island styles", () => {
-  it("keeps the capsule detached below the device safe area", () => {
+  it("keeps the island attached to the checked-card header anchor", () => {
     expect(styles).toMatch(
-      /\.v2-persistent-island \{[\s\S]*?top: calc\(10px \+ env\(safe-area-inset-top, 0px\)\);[\s\S]*?width: var\(--v2-island-capsule-width\);[\s\S]*?height: 44px;/
+      /\.v2-card-indicator-anchor \{[\s\S]*?min-width: var\(--v2-target-min\);[\s\S]*?height: var\(--v2-target-min\);/
     )
+    expect(styles).toMatch(
+      /\.v2-shell-header > \.v2-card-indicator-anchor \{[\s\S]*?grid-column: 3;[\s\S]*?justify-self: end;/
+    )
+    expect(styles).not.toContain(".v2-persistent-island")
     expect(styles).not.toContain("is-notch-attached")
     expect(styles).not.toContain("is-notch")
   })
@@ -32,7 +36,7 @@ describe("V2 activity island styles", () => {
 
   it("grows a compact rippling preview from the software island", () => {
     expect(styles).toMatch(
-      /\.v2-island-anchor\.has-liquid-notification\.is-software \.v2-island-toggle \{[\s\S]*?border-color: transparent;[\s\S]*?border-radius: 22px 22px 12px 12px;/
+      /\.v2-island-anchor\.has-liquid-notification\.is-software[\s\S]*?\.v2-card-indicator-toggle \{[\s\S]*?border-color: transparent;[\s\S]*?border-radius: 22px 22px 12px 12px;/
     )
     expect(styles).toMatch(
       /\.v2-island-notification\[data-island-presentation="software"\] \{[\s\S]*?top: 36px;/

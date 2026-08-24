@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   respondToApproval: vi.fn(),
 }))
 
-vi.mock("@/components/AudioWaveVisualizer", () => ({ default: () => null }))
+vi.mock("@/components/LiveModeFace", () => ({ default: () => null }))
 vi.mock("@/components/VideoPreview", () => ({ default: () => null }))
 vi.mock("@/contexts/LiveModeContext", () => ({
   useLiveMode: () => ({

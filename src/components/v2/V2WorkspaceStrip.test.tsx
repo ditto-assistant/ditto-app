@@ -64,6 +64,18 @@ describe("V2WorkspaceStrip", () => {
     owned: false,
     mode: "company",
   })
+  const nested = graph({
+    alias: "acme/ditto/subnet",
+    kgID: "app_subnet_user",
+    isMain: false,
+    companyID: "company-1",
+    companyName: "Acme",
+    graphPath: "ditto/subnet",
+    graphSlug: "subnet",
+    name: "subnet",
+    owned: false,
+    mode: "company",
+  })
   const readOnly = graph({
     alias: "@ada",
     kgID: "app_ada_other",
@@ -80,8 +92,8 @@ describe("V2WorkspaceStrip", () => {
     mocks.activeWorkspace.mockImplementation(active)
     mocks.error.mockReturnValue(null)
     mocks.isPending.mockReturnValue(false)
-    mocks.sharedWorkspaces.mockReturnValue([company, readOnly])
-    mocks.workspaces.mockReturnValue([personal, company, readOnly])
+    mocks.sharedWorkspaces.mockReturnValue([company, nested, readOnly])
+    mocks.workspaces.mockReturnValue([personal, company, nested, readOnly])
     mocks.selectWorkspace.mockImplementation(setActive)
   })
 
@@ -118,8 +130,43 @@ describe("V2WorkspaceStrip", () => {
     // Shared memory keeps its company heading, the same hierarchy prod shows.
     expect(menu.getByText("Acme")).toBeVisible()
     expect(menu.getByText("Acme Ops")).toBeVisible()
+    expect(menu.getByText("subnet")).toBeVisible()
+    expect(menu.getByText("Inside ditto")).toBeVisible()
     expect(menu.getByText("Ada's notes")).toBeVisible()
     expect(menu.getByText("Read-only")).toBeVisible()
+
+    const iconFor = (label: string) =>
+      menu
+        .getByText(label)
+        .closest('[role="menuitem"]')
+        ?.querySelector("[data-v2-provided-icon]")
+
+    expect(iconFor("Main memory")).toHaveAttribute(
+      "data-v2-provided-icon",
+      "memory-dropdown-brain"
+    )
+    expect(iconFor("Acme Ops")).toHaveAttribute(
+      "data-v2-provided-icon",
+      "memory-dropdown-brain-chip"
+    )
+    expect(iconFor("Ada's notes")).toHaveAttribute(
+      "data-v2-provided-icon",
+      "memory-dropdown-brain-chip"
+    )
+    expect(iconFor("subnet")).toHaveAttribute(
+      "data-v2-provided-icon",
+      "memory-dropdown-brain-network"
+    )
+    expect(
+      document.querySelectorAll('[data-v2-icon="memory-dropdown"]')
+    ).toHaveLength(2)
+    expect(
+      document.querySelectorAll('[data-v2-icon="memory-dropdown-graph"]')
+    ).toHaveLength(2)
+    expect(
+      document.querySelectorAll('[data-v2-icon="memory-dropdown-nested"]')
+    ).toHaveLength(1)
+    expect(document.querySelectorAll('[data-v2-icon="eye"]')).toHaveLength(0)
   })
 
   it("switches through the real workspace selection interface", () => {
@@ -133,6 +180,11 @@ describe("V2WorkspaceStrip", () => {
     vi.runAllTimers()
 
     expect(mocks.selectWorkspace).toHaveBeenCalledWith(company)
+    expect(
+      screen
+        .getByRole("button", { name: /^Memory: Acme Ops/ })
+        .querySelector('[data-v2-icon="memory-dropdown-graph"]')
+    ).toHaveAttribute("data-v2-provided-icon", "memory-dropdown-brain-chip")
   })
 
   it("still renders when main memory is the only graph", () => {
@@ -166,5 +218,10 @@ describe("V2WorkspaceStrip", () => {
     expect(
       screen.getByRole("button", { name: /^Memory: Main memory/ })
     ).toBeVisible()
+    expect(
+      container.querySelector(
+        '.v2-workspace-trigger [data-v2-icon="memory-dropdown"]'
+      )
+    ).toHaveAttribute("data-v2-provided-icon", "memory-dropdown-brain")
   })
 })

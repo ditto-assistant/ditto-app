@@ -27,6 +27,8 @@ vi.mock("lucide-solid", () => {
     ArrowLeft: Icon,
     Brain: Icon,
     Briefcase: Icon,
+    Check: Icon,
+    Languages: Icon,
     PanelLeftClose: Icon,
     PanelLeftOpen: Icon,
     Search: Icon,

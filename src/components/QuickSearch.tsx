@@ -46,7 +46,7 @@ import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
 import type { Memory } from "@/api/memories"
-import type { Session } from "@/api/sessions"
+import { isSearchCardSession, type Session } from "@/api/sessions"
 import type { Subject } from "@/types/common"
 import { getMemoryText } from "@/lib/memory-utils"
 
@@ -193,15 +193,15 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       a: QuickSearchThreadResult,
       b: QuickSearchThreadResult
     ) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-    const sessionThreads = sessions().map<QuickSearchThreadResult>(
-      (session) => ({
+    const sessionThreads = sessions()
+      .filter((session) => !isSearchCardSession(session))
+      .map<QuickSearchThreadResult>((session) => ({
         id: session.id,
         title: session.title,
         type: session.type,
         updatedAt: session.updatedAt,
         pinned: session.pinned,
-      })
-    )
+      }))
     const pinnedThreads = sessionThreads.filter((t) => t.pinned).sort(byRecency)
     const recentThreads = sessionThreads
       .filter((t) => !t.pinned)

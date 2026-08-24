@@ -1,26 +1,18 @@
-import { Show, Suspense } from "solid-js"
+import { Show } from "solid-js"
 import { V2Glyph } from "@/components/v2/V2Brand"
 import V2ThreadList from "@/components/v2/V2ThreadList"
-import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 export default function V2HomeSurface() {
   const { count: runningJobCount } = useRunningJobCount()
-  const isDesktop = useMediaQuery("(min-width: 960px)")
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const surfaces = useSurfaceCoordinator()
 
   return (
     <section class="v2-home-surface" aria-label="Chats home">
-      <Show when={!isDesktop()}>
-        <Suspense
-          fallback={<div class="v2-workspace-skeleton" aria-hidden="true" />}
-        >
-          <V2WorkspaceStrip />
-        </Suspense>
-      </Show>
-
       <Show
         when={isDesktop()}
         fallback={

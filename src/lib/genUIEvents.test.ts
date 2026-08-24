@@ -28,11 +28,33 @@ describe("genUIEvents", () => {
         actionId: "approve",
         response: "Approve the board-call brief.",
         a2uiAction,
+        sessionId: "search-session-7",
       })
     ).resolves.toEqual({
       status: "queued",
       turnID: "ui_board:approve:Approve the board-call brief.",
     })
+    stop()
+  })
+
+  it("delivers the stable card session to the composer", async () => {
+    const handler = vi.fn(async () => ({
+      status: "started" as const,
+      turnID: "turn-search",
+    }))
+    const stop = onGenUIResponse(handler)
+
+    await requestGenUIResponse({
+      uiId: "ui_board",
+      actionId: "approve",
+      response: "Approve it.",
+      a2uiAction,
+      sessionId: "search-session-7",
+    })
+
+    expect(handler).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "search-session-7" })
+    )
     stop()
   })
 

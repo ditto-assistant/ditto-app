@@ -210,22 +210,12 @@
   background: var(--v2-surface);
 }
 
-.v2-persistent-island {
-  position: absolute;
-  z-index: 40;
-  top: calc(10px + env(safe-area-inset-top, 0px));
-  left: 50%;
-  width: var(--v2-island-capsule-width);
-  height: 44px;
-  transform: translateX(-50%);
-}
-
 .v2-shell-header {
   grid-row: 1;
   position: relative;
   z-index: 30;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   min-height: calc(64px + env(safe-area-inset-top));
@@ -241,8 +231,55 @@
   clip: rect(0 0 0 0);
 }
 
-.v2-shell-header > .v2-profile-menu-trigger,
-.v2-live-header-action {
+.v2-shell-header > .v2-workspace-context {
+  grid-column: 2;
+  width: 100%;
+  align-self: center;
+}
+
+.v2-shell-header .v2-workspace-trigger {
+  min-height: var(--v2-target-min);
+  justify-content: center;
+  gap: 6px;
+  border-color: transparent;
+  padding-inline: 6px;
+  background: transparent;
+  text-align: center;
+  font-size: 13px;
+}
+
+.v2-shell-header .v2-workspace-trigger-icon {
+  width: 28px;
+  height: 28px;
+  background: transparent;
+}
+
+.v2-shell-header .v2-workspace-trigger-icon .v2-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.v2-shell-header .v2-workspace-trigger-label {
+  max-width: min(28vw, 148px);
+  flex: 0 1 auto;
+}
+
+.v2-shell-header .v2-workspace-trigger-caret {
+  width: 14px;
+  height: 14px;
+}
+
+.v2-header-workspace-skeleton {
+  grid-column: 2;
+  width: min(132px, 100%);
+  height: var(--v2-target-min);
+  justify-self: center;
+  border-radius: var(--v2-radius-pill);
+  background: var(--v2-raised);
+  opacity: 0.42;
+}
+
+.v2-shell-header > .v2-profile-menu-trigger {
   display: grid;
   width: var(--v2-target-min);
   height: var(--v2-target-min);
@@ -263,11 +300,6 @@
   color: var(--v2-surface);
   font-size: 13px;
   font-weight: 760;
-}
-
-.v2-live-header-action {
-  grid-column: 3;
-  justify-self: end;
 }
 
 .v2-header-card-attention {
@@ -310,19 +342,8 @@
   line-height: 1;
 }
 
-.v2-live-header-action .v2-icon {
-  width: 21px;
-  height: 21px;
-}
-
-.v2-live-header-action.is-active {
-  background: var(--v2-ink);
-  color: var(--v2-surface);
-}
-
 .v2-shell-header > .v2-profile-menu-trigger:focus-visible,
-.v2-header-card-attention:focus-visible,
-.v2-live-header-action:focus-visible {
+.v2-header-card-attention:focus-visible {
   outline: 0;
   box-shadow: var(--v2-focus-ring);
 }
@@ -474,7 +495,7 @@
   padding: 0;
   background: transparent;
   color: currentColor;
-  stroke-width: 1.75;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -549,11 +570,11 @@
   stroke-linejoin: round;
 }
 
-/* Utility icons inherit the same rounded, lightweight drawing language as the
-   exact mobile-kitchen artwork used by the primary bottom bar. */
+/* Legacy Lucide icons inherit the rounded, lightweight drawing language of the
+   Hugeicons-backed V2 utility set until those screens migrate to V2AppIcons. */
 .v2-product-shell svg.lucide,
 .v2-portal-scope svg.lucide {
-  stroke-width: 1.75;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -565,14 +586,81 @@
   color: currentColor;
 }
 
-.v2-island-anchor {
+.v2-card-indicator-anchor {
   position: relative;
   z-index: 40;
-  align-self: center;
-  justify-self: center;
-  width: var(--v2-island-capsule-width);
-  height: 44px;
-  padding-top: 3px;
+  display: flex;
+  min-width: var(--v2-target-min);
+  height: var(--v2-target-min);
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.v2-shell-header > .v2-card-indicator-anchor {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.v2-card-indicator-toggle {
+  display: inline-flex;
+  width: var(--v2-target-min);
+  min-width: var(--v2-target-min);
+  height: var(--v2-target-min);
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: var(--v2-radius-pill);
+  padding: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  transition:
+    width var(--v2-motion-state) var(--v2-ease-out-quart),
+    padding var(--v2-motion-state) var(--v2-ease-out-quart),
+    background var(--v2-motion-state) ease,
+    border-color var(--v2-motion-state) ease,
+    transform var(--v2-motion-state) var(--v2-ease-out-quart);
+}
+
+.v2-card-indicator-toggle:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.v2-card-indicator-toggle.has-count {
+  width: auto;
+  min-width: 68px;
+  padding-inline: 10px 12px;
+  border-color: var(--v2-line);
+  background: var(--v2-raised);
+}
+
+.v2-card-indicator-toggle.is-active {
+  border-color: var(--v2-line);
+  background: var(--v2-selection);
+}
+
+.v2-card-indicator-toggle .v2-icon {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+.v2-card-indicator-count {
+  min-width: 1ch;
+  font-size: 13px;
+  font-weight: 780;
+  line-height: 1;
+}
+
+.v2-card-indicator-toggle:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-card-indicator-toggle:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 /* SpringBoard renders the physical Dynamic Island as OLED black in every app
@@ -591,29 +679,6 @@
 
 .v2-island-anchor.has-foreground-activity {
   pointer-events: auto;
-}
-
-.v2-shell-header > .v2-island-anchor {
-  grid-column: 2;
-}
-
-.v2-island-toggle {
-  position: relative;
-  display: flex;
-  width: var(--v2-island-capsule-width);
-  height: 38px;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 0.04);
-  border-radius: 22px;
-  padding: 0;
-  background: var(--v2-island);
-  box-shadow:
-    0 1px 0 rgb(255 255 255 / 0.04) inset,
-    0 5px 14px rgb(0 0 0 / 0.12);
-  cursor: pointer;
 }
 
 .v2-island-mark {
@@ -658,40 +723,6 @@
   50% {
     opacity: 0.35;
   }
-}
-
-.v2-island-panel {
-  position: absolute;
-  z-index: 1;
-  top: 48px;
-  left: 50%;
-  display: grid;
-  width: min(292px, calc(100vw - 40px));
-  gap: 10px;
-  visibility: hidden;
-  overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 0.08);
-  border-radius: 22px;
-  padding: 14px;
-  background: var(--v2-island);
-  color: var(--v2-island-ink);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 0.38);
-  opacity: 0;
-  pointer-events: none;
-  transform: translate3d(-50%, -10px, 0) scale(0.96);
-  transform-origin: 50% 0;
-  transition:
-    opacity var(--v2-motion-state) var(--v2-ease-out-quart),
-    transform var(--v2-motion-surface) var(--v2-ease-out-expo),
-    visibility 0s linear var(--v2-motion-state);
-}
-
-.v2-island-anchor.is-expanded .v2-island-panel {
-  visibility: visible;
-  opacity: 1;
-  pointer-events: auto;
-  transform: translate3d(-50%, 0, 0) scale(1);
-  transition-delay: 0s;
 }
 
 .v2-island-task-activity {
@@ -788,7 +819,6 @@
   font-size: 11px;
   line-height: 1.35;
 }
-
 .v2-island-notification {
   --v2-island-arrival-duration: 900ms;
   --v2-island-ripple-duration: 2s;
@@ -813,7 +843,8 @@
 /* On phones without Apple's physical island, the compact Ditto capsule is the
    top of the notification surface. Curved liquid shoulders keep every alert
    phase connected to that capsule as one continuous ink silhouette. */
-.v2-island-anchor.has-liquid-notification.is-software .v2-island-toggle {
+.v2-island-anchor.has-liquid-notification.is-software
+  .v2-card-indicator-toggle {
   z-index: 3;
   border-color: transparent;
   border-radius: 22px 22px 12px 12px;
@@ -1197,69 +1228,6 @@
 .v2-island-notification-action:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
-}
-
-.v2-island-panel-heading {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.v2-island-panel-heading > span {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
-
-.v2-island-panel-heading small {
-  color: var(--v2-island-muted);
-  font-size: var(--v2-font-meta);
-  font-weight: 760;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.v2-island-panel-heading strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-}
-
-.v2-island-panel-heading b {
-  color: var(--v2-island-muted);
-  font-size: var(--v2-font-meta);
-  font-weight: 720;
-}
-
-.v2-island-panel p {
-  min-height: 30px;
-  margin: 0;
-  color: var(--v2-island-muted);
-  font-size: 11px;
-  line-height: 1.35;
-}
-
-.v2-island-action {
-  display: flex;
-  min-height: 38px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  border-radius: 13px;
-  padding: 0 12px;
-  background: var(--v2-island-raised);
-  color: var(--v2-island-ink);
-  cursor: pointer;
-  font-size: 11px;
-  font-weight: 720;
-}
-
-.v2-island-action .v2-icon {
-  width: 16px;
-  height: 16px;
 }
 
 .v2-workspace-context {
@@ -2569,60 +2537,6 @@ body.platform-ios.platform-native .v2-search-surface > .v2-depth-scroll {
   align-content: start;
 }
 
-.v2-friend-discovery {
-  display: grid;
-  align-content: start;
-  gap: 14px;
-}
-
-.v2-friend-discovery-copy {
-  display: grid;
-  gap: 4px;
-}
-
-.v2-friend-discovery-copy h2,
-.v2-friend-discovery-copy p {
-  margin: 0;
-}
-
-.v2-friend-discovery-copy h2 {
-  font-size: 17px;
-  letter-spacing: -0.02em;
-}
-
-.v2-friend-discovery-copy p {
-  color: var(--v2-muted);
-  font-size: var(--v2-font-meta);
-  line-height: 1.45;
-}
-
-.v2-friend-search-results {
-  overflow: hidden;
-  border-top: 1px solid var(--v2-line);
-}
-
-.v2-friend-search-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.v2-friend-add-action {
-  display: grid;
-  min-width: 44px;
-  min-height: 36px;
-  place-items: center;
-  border-radius: var(--v2-radius-control);
-  background: var(--v2-ink);
-  color: var(--v2-surface);
-  font-size: var(--v2-font-meta);
-  font-weight: 720;
-}
-
-.v2-person-row:disabled .v2-friend-add-action {
-  opacity: 0.55;
-}
-
 .v2-person-row {
   display: grid;
   width: 100%;
@@ -3049,7 +2963,7 @@ button.v2-search-result {
   text-transform: uppercase;
 }
 
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .v2-surface-landing {
     align-items: start;
     padding: var(--v2-space-6) var(--v2-space-4) var(--v2-space-8);
@@ -3664,7 +3578,7 @@ button.v2-search-result {
   text-align: right;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-files-surface:has(.v2-storage-overview) {
     width: 100%;
   }
@@ -3722,7 +3636,7 @@ button.v2-search-result {
   display: grid;
   place-items: center;
   overflow: hidden;
-  padding: 12px clamp(10px, 3vw, 24px) 10px;
+  padding: 68px clamp(10px, 3vw, 24px) 10px;
   background:
     radial-gradient(
       circle at 50% 5%,
@@ -3730,6 +3644,28 @@ button.v2-search-result {
       transparent 45%
     ),
     var(--v2-surface);
+}
+
+.v2-attention-toolbar {
+  position: absolute;
+  z-index: 12;
+  top: 12px;
+  left: 50%;
+  display: flex;
+  width: min(calc(100% - 20px), 680px);
+  min-height: 44px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  transform: translateX(-50%);
+}
+
+.v2-attention-toolbar > span {
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .v2-desktop-attention-toggle {
@@ -3740,7 +3676,7 @@ button.v2-search-result {
   transform: translateX(-50%);
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-attention-surface {
     padding-top: 72px;
   }
@@ -3917,10 +3853,8 @@ button.v2-search-result {
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--v2-chat-card-ink) 16%, transparent);
   border-radius: 16px;
-  background: color-mix(in srgb, var(--v2-chat-card-surface) 88%, transparent);
-  box-shadow: 0 18px 44px rgb(17 17 19 / 20%);
-  -webkit-backdrop-filter: blur(24px) saturate(1.18);
-  backdrop-filter: blur(24px) saturate(1.18);
+  background: var(--v2-chat-card-surface);
+  box-shadow: 0 12px 32px rgb(17 17 19 / 18%);
 }
 
 .v2-attention-menu button {
@@ -3946,6 +3880,92 @@ button.v2-search-result {
   flex: 1;
   flex-direction: column;
   overflow: hidden;
+}
+
+.v2-card-conversation {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: text;
+}
+
+.v2-card-conversation-feed {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  background: transparent !important;
+}
+
+.v2-card-conversation-scroll-view {
+  background: transparent !important;
+}
+
+.v2-card-conversation .messages-list {
+  width: 100%;
+  padding: 14px clamp(10px, 3vw, 20px) 28px;
+}
+
+.v2-card-conversation-generated {
+  display: flex;
+  width: 100%;
+  padding: 0 clamp(10px, 3vw, 20px) 28px;
+}
+
+.v2-card-conversation-generated > .generative-card-runtime,
+.v2-card-conversation-generated > .generative-card-runtime > :first-child {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.v2-card-conversation-generated > .generative-card-runtime > :first-child {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.v2-card-conversation .message-pair {
+  padding-inline: 0;
+}
+
+.v2-card-conversation .follow-button {
+  position: absolute;
+  bottom: 14px;
+}
+
+.v2-card-conversation-state {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: 7px;
+  padding: 24px;
+  color: var(--v2-chat-card-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.v2-card-conversation-state strong {
+  color: var(--v2-chat-card-ink);
+  font-size: 18px;
+}
+
+.v2-card-conversation-state > .v2-icon {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 4px;
+  color: var(--v2-chat-card-ink);
+}
+
+.v2-card-conversation-state span {
+  max-width: 34ch;
+  line-height: 1.45;
 }
 
 .v2-attention-card-body > .generative-card-runtime,
@@ -4271,30 +4291,6 @@ button.v2-search-result {
 .v2-attention-empty > span:last-child {
   max-width: 32ch;
   font-size: 13px;
-}
-
-.v2-island-card-count {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  display: inline-grid;
-  min-width: 20px;
-  height: 20px;
-  place-items: center;
-  border: 2px solid var(--v2-surface);
-  border-radius: var(--v2-radius-pill);
-  padding: 0 5px;
-  background: var(--v2-island);
-  color: var(--v2-island-ink);
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1;
-}
-
-.v2-island-toggle.is-cards-active {
-  box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--v2-island) 14%, transparent),
-    0 5px 14px rgb(0 0 0 / 0.12);
 }
 
 .v2-card-chat-receipt,
@@ -4748,7 +4744,7 @@ button.v2-search-result {
 
 @media (max-width: 479px) {
   .v2-attention-surface {
-    padding: 8px 9px 6px;
+    padding: 48px 9px 6px;
   }
 
   .v2-attention-card-header {
@@ -4967,6 +4963,11 @@ button.v2-search-result {
   background: var(--v2-raised);
 }
 
+.v2-memory-file-thumbnail > .v2-knowledge-graph-icon {
+  width: 42px;
+  height: 42px;
+}
+
 .v2-memory-file-thumbnail .v2-graph-file-orbit.is-wide {
   width: 32px;
   height: 15px;
@@ -5078,6 +5079,11 @@ button.v2-search-result {
   text-align: center;
 }
 
+.v2-memory-folder-empty > .v2-knowledge-graph-icon {
+  width: 38px;
+  height: 38px;
+}
+
 .v2-memory-folder-empty button {
   min-height: var(--v2-target-min);
   border: 1px solid var(--v2-line);
@@ -5088,7 +5094,7 @@ button.v2-search-result {
   cursor: pointer;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-memory-folder-surface {
     width: min(100%, 1080px);
   }
@@ -5259,22 +5265,6 @@ button.v2-search-result {
   height: 19px;
 }
 
-.v2-file-filter-trigger.is-labelled {
-  width: auto;
-  grid-template-columns: minmax(0, auto) 19px;
-  gap: 8px;
-  padding-inline: 10px 2px;
-  color: var(--v2-muted);
-  font-size: 11px;
-  font-weight: 680;
-}
-
-.v2-file-filter-trigger.is-labelled > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .v2-file-filter-popover {
   z-index: 180;
   width: min(360px, calc(100vw - 32px));
@@ -5352,7 +5342,7 @@ button.v2-search-result {
 .v2-file-filter-sort-list button:focus-visible {
   background: var(--v2-raised);
   color: var(--v2-ink);
-  box-shadow: inset 0 0 0 1px var(--v2-glass-line);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
 }
 
 .v2-file-filter-source-list,
@@ -5418,6 +5408,32 @@ button.v2-search-result {
 
 .v2-files-surface .v2-storage-overview > .v2-storage-files-tray {
   margin-top: 0;
+}
+
+.v2-memory-files-graph {
+  height: clamp(520px, 72dvh, 760px);
+  min-height: 520px;
+}
+
+@media (min-width: 1024px) {
+  .v2-storage-overview.is-memory-graph-open {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .v2-storage-overview.is-memory-graph-open > .v2-storage-files-tray {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .v2-storage-overview.is-memory-graph-open .v2-memory-files-graph {
+    height: auto;
+    min-height: 0;
+    flex: 1;
+  }
 }
 
 .v2-files-zero > span {
@@ -5653,6 +5669,19 @@ button.v2-search-result {
 
 .v2-memory-subject-list > li:not(:last-child) .v2-memory-subject-row {
   border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-subject-kind {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  color: var(--v2-ink);
+}
+
+.v2-subject-kind .v2-icon {
+  width: 32px;
+  height: 32px;
 }
 
 .v2-memory-subject-row.is-selected {
@@ -6063,7 +6092,7 @@ button.v2-search-result {
   background: var(--v2-surface);
 }
 
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .v2-memory-graph-header {
     min-height: 56px;
     padding: 6px 10px;
@@ -6275,6 +6304,10 @@ button.v2-search-result {
   overflow: hidden;
   border: 1px solid var(--v2-line);
   padding: 5px 4px 4px;
+}
+
+.v2-file-kind.has-type-icon {
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .v2-file-kind .v2-icon {
@@ -6757,16 +6790,16 @@ button.v2-search-result {
   display: grid;
   width: min(100%, 760px);
   margin-inline: auto;
-  gap: 14px;
+  border-block: 1px solid var(--v2-line);
 }
 
 .v2-usage-overview > header {
   display: flex;
-  min-height: 70px;
+  min-height: 64px;
   align-items: flex-end;
   justify-content: space-between;
   gap: 18px;
-  padding: 6px 2px;
+  padding: 8px 2px 14px;
 }
 
 .v2-usage-overview > header div {
@@ -6776,7 +6809,7 @@ button.v2-search-result {
 
 .v2-usage-overview > header p,
 .v2-usage-overview > header h2,
-.v2-usage-card p {
+.v2-usage-summary-row p {
   margin: 0;
 }
 
@@ -6789,7 +6822,7 @@ button.v2-search-result {
 }
 
 .v2-usage-overview > header h2 {
-  font-size: 24px;
+  font-size: 21px;
   line-height: 1.08;
   letter-spacing: -0.03em;
 }
@@ -6799,13 +6832,11 @@ button.v2-search-result {
   font-size: 11px;
 }
 
-.v2-usage-card {
+.v2-usage-summary-row {
   display: grid;
-  gap: 16px;
-  border: 1px solid var(--v2-line);
-  border-radius: 22px;
-  padding: 18px;
-  background: var(--v2-surface);
+  gap: 8px;
+  padding: 16px 2px;
+  border-top: 1px solid var(--v2-line);
 }
 
 .v2-usage-card-heading {
@@ -6825,7 +6856,7 @@ button.v2-search-result {
 }
 
 .v2-usage-card-heading small,
-.v2-usage-card p {
+.v2-usage-summary-row p {
   color: var(--v2-muted);
   font-size: 11px;
 }
@@ -6836,77 +6867,6 @@ button.v2-search-result {
   font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.v2-usage-rail {
-  position: relative;
-  height: 12px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--v2-raised);
-}
-
-.v2-usage-rail > span {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 100%;
-  border-radius: inherit;
-  background: var(--v2-muted);
-  transform: scaleX(0.18);
-  transform-origin: left center;
-  transition:
-    transform var(--v2-motion-surface) var(--v2-ease-out-expo),
-    opacity var(--v2-motion-state) var(--v2-ease-out-quart);
-}
-
-.v2-usage-rail[data-state="available"] > span,
-.v2-usage-rail[data-state="connected"] > span {
-  background: var(--v2-ink);
-  transform: scaleX(1);
-}
-
-.v2-usage-rail[data-state="paused"] > span {
-  transform: scaleX(0.56);
-}
-
-.v2-usage-rail[data-state="empty"] > span,
-.v2-usage-rail[data-state="off"] > span,
-.v2-usage-rail[data-state="error"] > span {
-  opacity: 0;
-  transform: scaleX(0);
-}
-
-.v2-usage-rail[data-state="loading"] > span {
-  animation: v2-usage-loading 1.1s ease-in-out infinite alternate;
-}
-
-@keyframes v2-usage-loading {
-  to {
-    transform: scaleX(0.62);
-  }
-}
-
-.v2-usage-legend {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.v2-usage-legend > span {
-  display: grid;
-  gap: 2px;
-}
-
-.v2-usage-legend strong {
-  overflow: hidden;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.v2-usage-legend small {
-  color: var(--v2-muted);
-  font-size: 10px;
 }
 
 .v2-usage-settings {
@@ -6939,10 +6899,37 @@ button.v2-search-result {
   .v2-usage-overview > header {
     grid-column: 1 / -1;
   }
+
+  .v2-usage-summary-row + .v2-usage-summary-row {
+    border-left: 1px solid var(--v2-line);
+    padding-left: 18px;
+  }
+
+  .v2-usage-summary-row:first-of-type {
+    padding-right: 18px;
+  }
 }
 
 .v2-settings-depth-header {
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: var(--v2-target-min) minmax(0, 1fr) var(
+      --v2-target-min
+    );
+  gap: 8px;
+}
+
+.v2-settings-depth-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--v2-ink);
+  font-size: 17px;
+  font-weight: 720;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .v2-settings-nav-trigger .v2-icon {
@@ -7142,7 +7129,7 @@ button.v2-search-result {
   white-space: nowrap;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-settings-nav-trigger {
     display: none;
   }
@@ -7363,18 +7350,44 @@ button.v2-search-result {
   cursor: pointer;
 }
 
-/* The labelled pill, in whichever sidebar is on screen — persistent on desktop,
-   drawer on mobile. Named for the presentation, not the breakpoint: only the
-   sheet below varies by layout. */
+/* The labelled Create control is a primary tool in either sidebar — persistent
+   on desktop or drawer on mobile. Keep it tall and stacked at every viewport so
+   the supplied glyph carries the action visually instead of collapsing into a
+   small directory row on phones. */
 .v2-create-control.is-labelled {
   display: flex;
   width: 100%;
+  min-height: 96px;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 9px;
-  border-radius: 15px;
+  gap: 5px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-panel-radius);
+  padding: 10px 14px 9px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  cursor: pointer;
   font-size: 13px;
   font-weight: 720;
+  transition:
+    border-color var(--v2-motion-fast) var(--v2-ease-out-quart),
+    background-color var(--v2-motion-fast) var(--v2-ease-out-quart);
+}
+
+.v2-create-control.is-labelled > .v2-icon {
+  width: 48px;
+  height: 48px;
+}
+
+.v2-create-control.is-labelled:is(:hover, :active) {
+  border-color: var(--v2-strong-line);
+  background: color-mix(in oklch, var(--v2-raised) 86%, var(--v2-ink));
+}
+
+.v2-create-control.is-labelled:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
 }
 
 /* Icon-only Create, for headers that already carry their own title. */
@@ -8345,7 +8358,7 @@ button.v2-search-result {
   min-height: 64px;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-file-filter-popover {
     width: 320px;
   }
@@ -8620,10 +8633,8 @@ button.v2-search-result {
   width: min(72vw, 288px);
   overflow: hidden;
   border-radius: 0 22px 22px 0;
-  background: color-mix(in srgb, var(--v2-surface) 96%, transparent);
-  box-shadow: 18px 0 48px rgb(0 0 0 / 0.3);
-  -webkit-backdrop-filter: blur(24px) saturate(1.03);
-  backdrop-filter: blur(24px) saturate(1.03);
+  background: var(--v2-surface);
+  box-shadow: 18px 0 40px rgb(0 0 0 / 0.22);
 }
 
 .v2-mobile-sidebar.is-utility-sidebar:has(
@@ -8662,6 +8673,10 @@ button.v2-search-result {
   grid-column: 1 / -1;
 }
 
+.v2-mobile-utility-header.is-root.is-persistent.has-settings-toggle > span {
+  grid-column: 1 / 3;
+}
+
 .v2-mobile-utility-header > span {
   grid-column: 2;
   padding-inline: 4px;
@@ -8669,6 +8684,35 @@ button.v2-search-result {
 
 .v2-mobile-utility-header > .v2-sidebar-close {
   grid-column: 3;
+}
+
+.v2-sidebar-settings-toggle {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  grid-column: 3;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--v2-radius-control);
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.v2-sidebar-settings-toggle:is(:hover, :focus-visible) {
+  border-color: var(--v2-line);
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+  outline: none;
+}
+
+.v2-sidebar-settings-toggle:focus-visible {
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-sidebar-settings-toggle > .v2-icon {
+  width: 17px;
+  height: 17px;
 }
 
 .v2-mobile-settings-header {
@@ -8762,6 +8806,86 @@ button.v2-search-result {
   display: none;
 }
 
+.v2-files-sidebar-directory {
+  display: grid;
+  gap: 8px;
+}
+
+.v2-files-sidebar-eyebrow {
+  padding-inline: 10px;
+  color: var(--v2-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 20px;
+  text-transform: uppercase;
+}
+
+.v2-files-sidebar-list {
+  display: grid;
+  gap: 3px;
+}
+
+.v2-files-sidebar-folder {
+  display: grid;
+  min-height: 50px;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  border: 0;
+  border-radius: var(--v2-radius-control);
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.v2-files-sidebar-folder:is(:hover, :focus-visible) {
+  background: var(--v2-control-hover);
+  outline: none;
+}
+
+.v2-files-sidebar-folder:focus-visible {
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-files-sidebar-folder.is-selected {
+  background: var(--v2-raised);
+}
+
+.v2-files-sidebar-folder > .v2-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--v2-muted);
+}
+
+.v2-files-sidebar-folder.is-selected > .v2-icon {
+  color: var(--v2-ink);
+}
+
+.v2-files-sidebar-folder > span {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-files-sidebar-folder > small {
+  max-width: 88px;
+  overflow: hidden;
+  color: var(--v2-muted);
+  font-size: 10px;
+  font-weight: 520;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .v2-mobile-utility-directory .v2-sidebar-settings-list {
   gap: 12px;
 }
@@ -8834,7 +8958,7 @@ button.v2-search-result {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
   scrollbar-width: none;
 }
 
@@ -8857,6 +8981,432 @@ button.v2-search-result {
 .v2-settings-panel-system {
   --v2-settings-panel-gutter: 14px;
   background: transparent !important;
+}
+
+.v2-settings-route {
+  min-height: 100%;
+}
+
+.v2-settings-panel-system
+  .settings-surface-scroll:not([data-settings-tab="models"]):not(
+    [data-settings-tab="workflows"]
+  )
+  .v2-settings-route
+  > :first-child {
+  width: min(100%, 920px);
+  margin-inline: auto;
+}
+
+.v2-settings-page {
+  display: grid;
+  width: min(100%, 920px);
+  margin-inline: auto;
+  gap: 28px;
+  padding: 22px var(--v2-settings-panel-gutter) 36px;
+}
+
+.v2-settings-intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-settings-intro-copy {
+  min-width: 0;
+}
+
+.v2-settings-intro-copy h2 {
+  margin: 0;
+  color: var(--v2-ink);
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 24px;
+  letter-spacing: -0.025em;
+}
+
+.v2-settings-intro-copy p {
+  max-width: 62ch;
+  margin: 6px 0 0;
+  color: var(--v2-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.v2-settings-intro-action {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-settings-group {
+  display: grid;
+  gap: 10px;
+}
+
+.v2-settings-group-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-inline: 2px;
+}
+
+.v2-settings-group-heading h3 {
+  margin: 0;
+  color: var(--v2-ink);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 20px;
+  letter-spacing: -0.012em;
+}
+
+.v2-settings-group-heading p {
+  max-width: 64ch;
+  margin: 3px 0 0;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.v2-settings-group-action {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-settings-group-body {
+  overflow: hidden;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--v2-raised) 24%, transparent);
+  box-shadow: none;
+}
+
+.v2-settings-stack {
+  display: grid;
+  gap: 24px;
+}
+
+.v2-settings-form-body,
+.v2-settings-account-content {
+  padding: 16px;
+}
+
+.v2-settings-account-body {
+  overflow: visible;
+}
+
+.v2-settings-composed-body > .v2-settings-toolbar {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-settings-state {
+  padding: 22px 16px;
+}
+
+.v2-settings-shortcut-item {
+  padding: 14px 16px;
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-settings-shortcut-item:first-child {
+  border-top: 0;
+}
+
+.v2-settings-context-note {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--v2-line);
+  border-radius: 10px;
+  padding: 9px 11px;
+  background: color-mix(in srgb, var(--v2-raised) 36%, transparent);
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.v2-settings-footnote {
+  max-width: 68ch;
+  margin: 0;
+  padding-inline: 2px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.v2-settings-info-popover {
+  border-color: var(--v2-line);
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgb(0 0 0 / 0.14);
+}
+
+.v2-settings-release-list > * {
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-settings-release-list > :first-child {
+  border-top: 0;
+}
+
+.v2-settings-release-trigger {
+  border-radius: 0;
+  background: transparent;
+}
+
+.v2-settings-release-content {
+  background: color-mix(in srgb, var(--v2-surface) 44%, transparent);
+}
+
+.v2-settings-release-list > button:last-child {
+  margin: 12px 16px 16px;
+}
+
+.v2-settings-loading-list > * + * {
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-settings-row-expanded {
+  align-items: flex-start;
+  flex-direction: column;
+}
+
+.v2-settings-row-controls {
+  margin-top: 14px;
+}
+
+.v2-settings-group-body > ul + ul .v2-settings-row:first-child {
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-settings-mcp-page > :where(.p-4, .p-5, .p-6) {
+  padding: 0 !important;
+}
+
+.v2-settings-panel-system
+  .settings-surface-scroll:not([data-settings-tab="models"])
+  [data-slot="card"]
+  [data-slot="card"] {
+  border: 0 !important;
+  border-top: 1px solid var(--v2-line) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+
+.v2-settings-panel-system
+  .settings-surface-scroll:not([data-settings-tab="models"])
+  [data-slot="card"]
+  [data-slot="card"]:first-child {
+  border-top: 0 !important;
+}
+
+.v2-settings-row {
+  display: flex;
+  min-width: 0;
+  min-height: 68px;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-settings-row:first-child {
+  border-top: 0;
+}
+
+.v2-settings-row-icon {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--v2-line);
+  border-radius: 9px;
+  color: var(--v2-muted);
+}
+
+.v2-settings-row-icon :is(svg, .v2-icon) {
+  width: 16px;
+  height: 16px;
+}
+
+.v2-settings-row-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.v2-settings-row-title {
+  color: var(--v2-ink);
+  font-size: 14px;
+  font-weight: 620;
+  line-height: 19px;
+  letter-spacing: -0.008em;
+}
+
+.v2-settings-row-description {
+  max-width: 64ch;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.v2-settings-row-content {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.v2-settings-row-action {
+  display: flex;
+  min-width: 0;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-settings-empty {
+  display: flex;
+  min-height: 148px;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 26px;
+  text-align: left;
+}
+
+.v2-settings-empty-icon {
+  display: flex;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--v2-line);
+  border-radius: 12px;
+  color: var(--v2-muted);
+}
+
+.v2-settings-empty-copy {
+  min-width: 0;
+  max-width: 46ch;
+}
+
+.v2-settings-empty-title,
+.v2-settings-empty-description {
+  margin: 0;
+}
+
+.v2-settings-empty-title {
+  color: var(--v2-ink);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 20px;
+}
+
+.v2-settings-empty-description {
+  margin-top: 3px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.v2-settings-empty-action {
+  display: flex;
+  flex: none;
+}
+
+@media (max-width: 559px) {
+  .v2-settings-page {
+    gap: 24px;
+    padding-top: 18px;
+  }
+
+  .v2-settings-intro {
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .v2-settings-intro-action,
+  .v2-settings-intro-action > :is(button, a),
+  .v2-settings-empty-action,
+  .v2-settings-empty-action > :is(button, a) {
+    width: 100%;
+  }
+
+  .v2-settings-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    padding: 14px;
+  }
+
+  .v2-settings-row-action {
+    width: 100%;
+  }
+
+  .v2-settings-row-action > :is(button, a, [data-slot="select-trigger"]) {
+    width: 100%;
+  }
+
+  .v2-settings-empty {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+.v2-settings-panel-system
+  .settings-surface-scroll:not([data-settings-tab="models"])
+  p {
+  max-width: 72ch;
+}
+
+.v2-settings-panel-system .model-family-row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: 84px;
+}
+
+@media (max-width: 1023px) {
+  .v2-settings-surface .settings-surface-scroll {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
+  }
+
+  .v2-settings-panel-system
+    .settings-surface-scroll
+    :is(
+      button,
+      [data-slot="button"],
+      input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(
+          [type="file"]
+        ),
+      select
+    ) {
+    min-height: var(--v2-target-min) !important;
+  }
+
+  .v2-settings-panel-system .settings-surface-scroll button {
+    min-width: var(--v2-target-min) !important;
+  }
+
+  .v2-usage-page {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+
+  .v2-settings-surface
+    [data-main-surface="code-mode"]
+    > .native-bottom-reachability-scroll {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
+  }
 }
 
 /* Luma-style scroll areas stay native and visible: a transparent track, a
@@ -8919,10 +9469,10 @@ button.v2-search-result {
   :where([data-slot="card"]) {
   gap: 0 !important;
   padding: 0 !important;
-  border: 0 !important;
-  border-bottom: 1px solid var(--v2-line) !important;
-  border-radius: 0 !important;
-  background: transparent !important;
+  overflow: hidden;
+  border: 1px solid var(--v2-line) !important;
+  border-radius: 14px !important;
+  background: color-mix(in srgb, var(--v2-raised) 24%, transparent) !important;
   box-shadow: none !important;
 }
 
@@ -8930,15 +9480,16 @@ button.v2-search-result {
   .settings-surface-scroll:not([data-settings-tab="models"])
   :where([data-slot="card-header"]) {
   gap: 4px !important;
-  padding: 16px 0 8px !important;
+  padding: 15px 16px 11px !important;
+  border-bottom: 1px solid var(--v2-line);
 }
 
 .v2-settings-panel-system
   .settings-surface-scroll:not([data-settings-tab="models"])
   :where([data-slot="card-title"]) {
-  font-size: 14px !important;
+  font-size: 15px !important;
   line-height: 20px !important;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.012em;
 }
 
 .v2-settings-panel-system
@@ -8951,14 +9502,14 @@ button.v2-search-result {
 .v2-settings-panel-system
   .settings-surface-scroll:not([data-settings-tab="models"])
   :where([data-slot="card-content"]) {
-  padding: 0 0 16px !important;
+  padding: 16px !important;
 }
 
 .v2-settings-panel-system
   .settings-surface-scroll:not([data-settings-tab="models"])
   :where([data-slot="card-footer"]) {
   gap: 8px;
-  padding: 0 0 16px !important;
+  padding: 0 16px 16px !important;
 }
 
 .v2-settings-panel-system
@@ -9368,6 +9919,98 @@ html.dark
     transform: translate3d(-104%, 0, 0);
   }
 }
+
+/* Mobile sidebar reveal --------------------------------------------------
+   The reference interaction treats the current app as one continuous sheet:
+   the menu is the stationary layer beneath it, and the mounted shell stage
+   translates and scales down to reveal that layer. Transforming the stage
+   avoids width reflow, so chat rows, drafts, streaming state, and scroll
+   geometry stay untouched. */
+@media (max-width: 1023px) {
+  .v2-product-shell {
+    --v2-mobile-sidebar-stage-scale: 0.72;
+    --v2-mobile-sidebar-reveal-width: min(84vw, 720px);
+    --v2-mobile-sidebar-visible-edge: calc(
+      100vw - var(--v2-mobile-sidebar-reveal-width)
+    );
+  }
+
+  .v2-shell-stage {
+    z-index: 2;
+    width: 100%;
+    overflow: hidden;
+    transform: translate3d(0, 0, 0);
+    transform-origin: left center;
+    transition:
+      transform var(--v2-motion-surface) var(--v2-ease-out-expo),
+      border-radius var(--v2-motion-surface) var(--v2-ease-out-expo),
+      box-shadow var(--v2-motion-surface) var(--v2-ease-out-expo);
+    will-change: transform;
+  }
+
+  .v2-product-shell.is-mobile-sidebar-open .v2-shell-stage {
+    border-radius: 24px;
+    box-shadow: -8px 0 20px rgb(0 0 0 / 0.08);
+    transform: translate3d(
+        calc(
+          var(--v2-mobile-sidebar-reveal-width) +
+            var(--v2-mobile-sidebar-drag-offset, 0px)
+        ),
+        0,
+        0
+      )
+      scale(var(--v2-mobile-sidebar-stage-scale));
+  }
+
+  .v2-product-shell.is-mobile-sidebar-dragging .v2-shell-stage {
+    transition: none;
+  }
+
+  .v2-sidebar-overlay {
+    position: absolute;
+    z-index: 1;
+    width: var(--v2-mobile-sidebar-reveal-width);
+    overflow: hidden;
+    background: var(--v2-canvas);
+    pointer-events: auto;
+  }
+
+  .v2-sidebar-overlay.is-closing {
+    pointer-events: none;
+  }
+
+  .v2-sidebar-stage-dismiss {
+    position: absolute;
+    z-index: 3;
+    top: 14%;
+    bottom: 14%;
+    left: var(--v2-mobile-sidebar-reveal-width);
+    width: var(--v2-mobile-sidebar-visible-edge);
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+
+  .v2-sidebar-scrim {
+    display: none;
+  }
+
+  .v2-mobile-sidebar,
+  .v2-mobile-sidebar.is-utility-sidebar,
+  .v2-mobile-sidebar.is-utility-sidebar:has(
+      .v2-mobile-utility-sidebar.is-detail
+    ) {
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+    background: var(--v2-canvas);
+    box-shadow: none;
+    animation: none;
+  }
+}
+/* End mobile sidebar reveal. */
 
 /* The V2 shell owns presentation while existing chat controllers stay mounted. */
 .v2-product-shell .chat-feed-container,
@@ -10063,8 +10706,8 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
     [data-composer-mode="queue"]
   )
   button {
-  background: var(--v2-ink) !important;
-  color: var(--v2-surface) !important;
+  background: var(--v2-raised) !important;
+  color: var(--v2-ink) !important;
 }
 
 html:not(.dark)
@@ -10074,8 +10717,8 @@ html:not(.dark)
     [data-composer-mode="queue"]
   )
   button {
-  background: var(--v2-action) !important;
-  color: var(--v2-action-ink) !important;
+  background: var(--v2-raised) !important;
+  color: var(--v2-ink) !important;
 }
 
 .v2-product-shell .v2-composer-send-slot[data-composer-mode="idle"] button {
@@ -10088,7 +10731,9 @@ html:not(.dark)
   color: var(--v2-surface) !important;
 }
 
-.v2-product-shell .v2-composer-plus-slot button > .v2-icon {
+.v2-product-shell .v2-composer-plus-slot button > .v2-icon .v2-chat-plus-mark {
+  transform-box: view-box;
+  transform-origin: center;
   transition: transform var(--v2-motion-surface) var(--v2-ease-out-expo);
 }
 
@@ -10096,7 +10741,11 @@ html:not(.dark)
   display: none;
 }
 
-.v2-product-shell .v2-composer-plus-slot button[data-expanded] > .v2-icon {
+.v2-product-shell
+  .v2-composer-plus-slot
+  button[data-expanded]
+  > .v2-icon
+  .v2-chat-plus-mark {
   transform: rotate(45deg);
 }
 
@@ -10152,7 +10801,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
 /* The card's actions are `size="sm"` — 32px, under the touch minimum. They are
    the only way out of this state on a phone, so they get a real target. */
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .v2-product-shell
     .composer-form-body[data-v2-composer-layout="blocked"]
     button {
@@ -10173,16 +10822,12 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   max-width: none;
   min-height: 48px;
   overflow: hidden;
-  border: 1px solid var(--v2-glass-line);
+  border: 1px solid var(--v2-line);
   border-bottom: 0;
   border-radius: 18px 18px 0 0;
   padding: 2px 5px 7px;
-  background: var(--v2-glass-surface);
-  box-shadow:
-    var(--v2-glass-highlight),
-    0 -8px 24px rgb(0 0 0 / 0.08);
-  -webkit-backdrop-filter: blur(18px) saturate(1.12);
-  backdrop-filter: blur(18px) saturate(1.12);
+  background: var(--v2-surface);
+  box-shadow: none;
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
   transform-origin: bottom center;
@@ -10300,6 +10945,15 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   text-transform: uppercase;
 }
 
+@media (min-width: 1024px) {
+  /* Desktop context keeps its full-width shelf geometry; only the outline is
+     rounded. Mobile keeps its inline treatment below. */
+  .v2-composer-context-deck {
+    border-bottom: 1px solid var(--v2-line);
+    border-radius: var(--v2-radius-pill);
+  }
+}
+
 .v2-composer-context-menu,
 .v2-composer-context-submenu {
   min-width: min(276px, calc(100vw - 24px)) !important;
@@ -10396,15 +11050,11 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   transform-origin: var(--kb-menu-content-transform-origin);
 }
 
-/* V2 floating menus share one dense, milky glass material. This is deliberately
-   opt-in: cards, page panels, drawers, and full-screen sheets keep their own
-   surface hierarchy instead of becoming transparent by association. */
+/* Floating menus use a solid surface and restrained elevation. */
 .v2-floating-menu {
   border: 1px solid var(--v2-floating-menu-line) !important;
   background: var(--v2-floating-menu-surface) !important;
   box-shadow: var(--v2-floating-menu-shadow) !important;
-  -webkit-backdrop-filter: blur(var(--v2-floating-menu-blur)) saturate(1.34);
-  backdrop-filter: blur(var(--v2-floating-menu-blur)) saturate(1.34);
   isolation: isolate;
 }
 
@@ -10498,7 +11148,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   color: var(--v2-ink, var(--foreground));
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-product-shell {
     grid-template-columns: clamp(292px, 24vw, 310px) minmax(0, 1fr);
     gap: 10px;
@@ -10686,9 +11336,9 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-product-shell .v2-composer-send-slot[data-composer-mode="idle"] button {
-    background: var(--v2-ink) !important;
-    color: var(--v2-canvas) !important;
-    opacity: 0.58;
+    background: var(--v2-raised) !important;
+    color: var(--v2-muted) !important;
+    opacity: 1;
   }
 
   .v2-product-shell .chat-message-row {
@@ -10772,12 +11422,13 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 /* Monolithic mobile command region ---------------------------------------
    The Figma shell has one outer bottom surface. The composer controls and
    navigation pills are internal controls, not separately owned footer bands. */
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .v2-product-shell .v2-mobile-command-region {
     position: relative;
     z-index: 26;
     display: grid;
     --v2-composer-control: 48px;
+    --v2-composer-plus-control: 44px;
     width: 100%;
     flex: 0 0 auto;
     grid-template-rows: auto var(--v2-mobile-dock-height);
@@ -10806,7 +11457,9 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     width: 100% !important;
     min-height: 48px;
     align-items: end;
-    grid-template-columns: 48px minmax(0, 1fr) 48px;
+    grid-template-columns: var(--v2-composer-plus-control) minmax(0, 1fr) var(
+        --v2-composer-control
+      );
     grid-template-rows: 0 auto;
     column-gap: 8px;
     row-gap: 0;
@@ -10826,6 +11479,19 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   .v2-product-shell .v2-mobile-command-region .composer-form-body::before {
     display: none;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-composer-plus-slot {
+    display: grid !important;
+    width: var(--v2-composer-plus-control);
+    height: var(--v2-composer-control);
+    place-items: center;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-composer-plus-slot button {
+    width: var(--v2-composer-plus-control) !important;
+    height: var(--v2-composer-plus-control) !important;
+    min-height: var(--v2-composer-plus-control) !important;
   }
 
   .v2-product-shell
@@ -10911,8 +11577,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     overflow: hidden;
     border: 0;
     border-radius: calc(var(--v2-composer-control) / 2);
-    background: var(--v2-kitchen-surface);
-    box-shadow: var(--v2-kitchen-shadow);
+    background: var(--v2-raised);
+    box-shadow: none;
   }
 
   .v2-product-shell
@@ -10956,7 +11622,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 }
 
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .v2-product-shell {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -11244,7 +11910,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   .v2-product-shell .composer-form-body,
   html:not(.dark) .v2-product-shell .composer-form-body {
     width: 100% !important;
-    grid-template-columns: var(--v2-composer-control) minmax(0, 1fr) var(
+    grid-template-columns: var(--v2-composer-plus-control) minmax(0, 1fr) var(
         --v2-composer-control
       );
     min-height: 44px;
@@ -11308,9 +11974,9 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-product-shell .v2-composer-send-slot[data-composer-mode="idle"] button {
-    background: var(--v2-ink) !important;
-    color: var(--v2-canvas) !important;
-    opacity: 0.58;
+    background: var(--v2-raised) !important;
+    color: var(--v2-muted) !important;
+    opacity: 1;
   }
 }
 
@@ -11401,7 +12067,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
 }
 
 /* One mobile dock contract for every V2 destination. */
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   html:not(.dark) .v2-product-shell .v2-tab-bar {
     width: 100%;
     margin: 0;
@@ -11419,9 +12085,9 @@ html:has(.v2-product-shell) .solid-grab-badge {
     :is(.v2-dock-cluster, .v2-tab-button.is-detached-search) {
     border: 0;
     border-radius: 999px;
-    background: var(--v2-kitchen-surface);
+    background: var(--v2-raised);
     color: var(--v2-ink);
-    box-shadow: var(--v2-kitchen-shadow);
+    box-shadow: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -11451,11 +12117,9 @@ html:has(.v2-product-shell) .solid-grab-badge {
     .v2-product-shell
     .v2-dock-cluster
     .v2-tab-button.is-selected {
-    background: linear-gradient(180deg, rgb(242 242 242), rgb(218 218 218));
+    background: var(--v2-raised);
     color: var(--v2-ink);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.86),
-      inset 0 -1px 0 rgb(26 26 26 / 0.08);
+    box-shadow: none;
   }
 
   html:not(.dark)
@@ -11520,7 +12184,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
   }
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   html:not(.dark) .v2-product-shell .v2-desktop-sidebar,
   html:not(.dark) .v2-product-shell .v2-shell-stage {
     box-shadow: 0 14px 36px oklch(18% 0.006 265 / 5%);
@@ -11536,7 +12200,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
    Files renderer retain their established behavior and artwork. */
 .v2-friends-header {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-columns: minmax(0, 1fr) 44px;
   gap: 8px;
 }
 
@@ -11544,7 +12208,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
   display: flex;
   min-width: 0;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 8px;
 }
 
@@ -11654,6 +12318,61 @@ html:has(.v2-product-shell) .solid-grab-badge {
 
 .v2-request-row {
   grid-template-columns: 46px minmax(0, 1fr) auto;
+}
+
+.v2-friend-requests-toggle {
+  display: flex;
+  width: 100%;
+  min-height: var(--v2-target-min);
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.v2-friend-requests-toggle > span {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-friend-requests-toggle strong {
+  font-size: 14px;
+  font-weight: 740;
+}
+
+.v2-friend-requests-toggle small {
+  display: grid;
+  min-width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: var(--v2-radius-pill);
+  background: var(--v2-raised);
+  color: var(--v2-muted);
+  font-size: 10px;
+  font-weight: 760;
+}
+
+.v2-friend-requests-toggle > .v2-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--v2-muted);
+  transform: rotate(-90deg);
+  transition: transform var(--v2-motion-state) var(--v2-ease-out-quart);
+}
+
+.v2-friend-requests-toggle > .v2-icon.is-open {
+  transform: rotate(0);
+}
+
+.v2-friend-request-list {
+  display: grid;
 }
 
 .v2-request-row .v2-inline-actions button {
@@ -11829,7 +12548,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
 }
 
 .v2-profile-card .v2-profile-cover {
-  height: 112px;
+  height: 84px;
   border-radius: 0;
 }
 
@@ -12102,7 +12821,7 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   }
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .v2-search-filters {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -12215,9 +12934,9 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-share-options > button
   ):is(.is-selected, .is-active, [aria-current="page"], [aria-pressed="true"]) {
   border-color: transparent;
-  background: var(--v2-kitchen-selected-surface) !important;
+  background: var(--v2-control-selected) !important;
   color: var(--v2-control-selected-ink) !important;
-  box-shadow: var(--v2-selected-shadow) !important;
+  box-shadow: none !important;
 }
 
 /* The same destination control is rendered in the mobile dock and the desktop
@@ -12228,19 +12947,19 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-dock-cluster .v2-tab-button.is-selected,
     .v2-tab-button.is-detached-search.is-selected
   ) {
-  background: var(--v2-kitchen-selected-surface) !important;
+  background: var(--v2-control-selected) !important;
   color: var(--v2-control-selected-ink) !important;
-  box-shadow: var(--v2-selected-shadow) !important;
+  box-shadow: none !important;
 }
 
 /* The selected folder label is a selector, not a primary action. */
 :is(.v2-product-shell, .v2-portal-scope)
   .v2-storage-folder.is-selected
   .v2-storage-folder-label {
-  border-color: var(--v2-kitchen-line);
-  background: var(--v2-kitchen-selected-surface) !important;
+  border-color: var(--v2-line);
+  background: var(--v2-control-selected) !important;
   color: var(--v2-control-selected-ink) !important;
-  box-shadow: var(--v2-selected-lift-shadow);
+  box-shadow: none;
 }
 
 /* Dark selection needs the ring on the portrait, not a light-ink bevel. */
@@ -12249,9 +12968,7 @@ html.dark
   .v2-storage-folder.is-selected
   .v2-storage-folder-portrait {
   border-color: color-mix(in srgb, var(--v2-ink) 24%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.06),
-    0 10px 30px rgb(0 0 0 / 0.12);
+  box-shadow: none;
 }
 
 /* Standalone pills use the same border, radius, typography, and flat material
@@ -12368,10 +13085,9 @@ html.dark
   background: var(--v2-control-selected) !important;
 }
 
-/* Shared liquid-glass control material ------------------------------------
-   Ditto-owned controls use a thin translucent surface, a bright optical edge,
-   and restrained tonal selection. Conversation cards and third-party artwork
-   remain deliberately outside this material system. */
+/* Shared quiet control material -------------------------------------------
+   Ordinary navigation and actions use solid theme surfaces with tonal state.
+   Conversation cards and third-party artwork remain outside this system. */
 :is(.v2-product-shell, .v2-portal-scope)
   :is(
     .v2-dock-cluster,
@@ -12393,11 +13109,9 @@ html.dark
     .v2-sidebar-empty-action,
     .v2-search-idle-scope
   ) {
-  border-color: var(--v2-kitchen-line);
-  background: var(--v2-kitchen-surface);
-  box-shadow: var(--v2-kitchen-shadow);
-  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
-  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+  border-color: var(--v2-control-border);
+  background: var(--v2-surface);
+  box-shadow: none;
   transition:
     background var(--v2-motion-fast) var(--v2-ease-out-quart),
     box-shadow var(--v2-motion-fast) var(--v2-ease-out-quart),
@@ -12419,9 +13133,9 @@ html.dark
     button[aria-pressed="true"],
     button.is-active
   ) {
-  background: var(--v2-kitchen-selected-surface);
+  background: var(--v2-control-selected);
   color: var(--v2-control-selected-ink);
-  box-shadow: var(--v2-selected-shadow);
+  box-shadow: none;
 }
 
 :is(.v2-product-shell, .v2-portal-scope)
@@ -12437,7 +13151,7 @@ html.dark
     .v2-sidebar-empty-action,
     .v2-search-idle-scope
   ):is(:hover, :focus-visible) {
-  background: var(--v2-kitchen-hover-surface);
+  background: var(--v2-control-hover);
 }
 
 :is(.v2-product-shell, .v2-portal-scope)
@@ -12453,7 +13167,7 @@ html.dark
     .v2-sidebar-empty-action,
     .v2-search-idle-scope
   ):active {
-  background: var(--v2-kitchen-pressed-surface);
+  background: var(--v2-raised);
   transform: scale(0.97);
 }
 
@@ -12471,7 +13185,7 @@ html.dark
     .v2-search-idle-scope
   ):focus-visible {
   outline: 0;
-  box-shadow: var(--v2-kitchen-shadow), var(--v2-focus-ring);
+  box-shadow: var(--v2-focus-ring);
 }
 
 :is(.v2-product-shell, .v2-portal-scope)
@@ -12515,19 +13229,17 @@ html.dark
   height: 21px;
 }
 
-/* Files content keeps its circular preview and list geometry, but the neutral
-   shells share the same thin glass depth instead of opaque gray plastic. */
+/* Files content keeps its circular preview and list geometry while neutral
+   shells use the same solid surface as the rest of the explorer. */
 :is(.v2-product-shell, .v2-portal-scope)
   :is(
     .v2-storage-folder-portrait,
     .v2-storage-folder-label,
     .v2-storage-overview-status
   ) {
-  border-color: var(--v2-glass-line);
-  background: var(--v2-glass-surface);
-  box-shadow: var(--v2-glass-highlight), var(--v2-glass-shadow);
-  -webkit-backdrop-filter: blur(18px) saturate(1.16);
-  backdrop-filter: blur(18px) saturate(1.16);
+  border-color: var(--v2-line);
+  background: var(--v2-surface);
+  box-shadow: none;
 }
 
 :is(.v2-product-shell, .v2-portal-scope) .v2-storage-folder-art {
@@ -12561,34 +13273,23 @@ html.dark
 }
 
 .v2-shell-header {
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--v2-surface) 86%, transparent),
-    color-mix(in srgb, var(--v2-surface) 58%, transparent)
-  );
-  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.18);
-  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.18);
+  background: var(--v2-surface);
 }
 
 .v2-header-back::before,
-.v2-header-card-attention,
-.v2-live-header-action {
-  border: 1px solid var(--v2-kitchen-line);
-  background: var(--v2-kitchen-surface);
-  box-shadow: var(--v2-kitchen-shadow);
-  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
-  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+.v2-header-card-attention {
+  border: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+  box-shadow: none;
 }
 
 .v2-header-back:is(:hover, :focus-visible)::before,
-.v2-header-card-attention:is(:hover, :focus-visible),
-.v2-live-header-action:is(:hover, :focus-visible) {
-  background: var(--v2-kitchen-hover-surface);
+.v2-header-card-attention:is(:hover, :focus-visible) {
+  background: var(--v2-control-hover);
 }
 
 .v2-header-back:active,
-.v2-header-card-attention:active,
-.v2-live-header-action:active {
+.v2-header-card-attention:active {
   transform: scale(0.97);
 }
 
@@ -12597,14 +13298,12 @@ html.dark
 }
 
 .v2-product-shell .v2-composer-plus-slot button {
-  border-color: var(--v2-kitchen-line) !important;
-  background: var(--v2-kitchen-surface) !important;
-  box-shadow: var(--v2-kitchen-shadow) !important;
-  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
-  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+  border-color: var(--v2-line) !important;
+  background: var(--v2-surface) !important;
+  box-shadow: none !important;
 }
 
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .v2-product-shell .composer-form-body {
     border-color: transparent;
     background: transparent !important;
@@ -12621,30 +13320,30 @@ html.dark
   .v2-product-shell .v2-mobile-command-region .v2-tab-button.is-detached-search,
   .v2-product-shell .v2-mobile-command-region .v2-composer-plus-slot button {
     border: 0 !important;
-    background: var(--v2-kitchen-surface) !important;
-    box-shadow: var(--v2-kitchen-shadow) !important;
+    background: var(--v2-raised) !important;
+    box-shadow: none !important;
   }
 
   .v2-product-shell
     .v2-mobile-command-region
     .v2-composer-plus-slot
-    svg[data-v2-kitchen-icon="plus"],
+    svg[data-v2-icon="chat-plus"],
   .v2-product-shell
     .v2-mobile-command-region
     .v2-composer-send-slot
-    svg[data-v2-kitchen-icon="mic"] {
+    svg[data-v2-icon="mic"] {
     width: 24px !important;
     height: 24px !important;
   }
 
-  /* Was a hardcoded near-black pill with a light-mode bevel — invisible
-     against the dark canvas. Both halves are theme tokens now. */
+  /* Keep Send on the same tonal control family as the rest of the composer.
+     Its state is carried by the icon color, not a black fill. */
   .v2-product-shell .v2-mobile-command-region .v2-composer-send-slot button {
     border: 0 !important;
-    background: var(--v2-action) !important;
-    color: var(--v2-action-ink) !important;
+    background: var(--v2-raised) !important;
+    color: var(--v2-ink) !important;
     opacity: 1 !important;
-    box-shadow: var(--v2-action-shadow) !important;
+    box-shadow: none !important;
   }
 
   /* Dark mobile chrome gets one glass parent and flat tonal children. This
@@ -12719,9 +13418,8 @@ html.dark
   }
 }
 
-@media (min-width: 960px) {
-  /* The canvas wash was authored as light ink over the canvas, which flattened
-     to near-black in dark. --v2-ambient-canvas carries a per-theme version. */
+@media (min-width: 1024px) {
+  /* Desktop uses one quiet split-pane canvas. */
   .v2-product-shell {
     grid-template-columns: clamp(272px, 22vw, 296px) minmax(0, 1fr);
     gap: 8px;
@@ -13048,10 +13746,8 @@ html.dark
   color: var(--v2-ink);
 }
 
-/* Dark mode is a quieter tonal hierarchy, not a stack of illuminated glass
-   pills. Light mode keeps the approved dimensional material; dark mode uses
-   flat translucent steps so the content remains dominant. Keep these rules at
-   the end of the sheet so they win over the shared light-first material. */
+/* Dark mode follows the same quiet tonal hierarchy as the light themes. Keep
+   these rules at the end of the sheet so selected states remain shadow-free. */
 html.dark
   :is(.v2-product-shell, .v2-portal-scope)
   :is(
@@ -13082,7 +13778,7 @@ html.dark
 }
 
 html.dark .v2-shell-header {
-  background: color-mix(in srgb, var(--v2-surface) 92%, transparent);
+  background: var(--v2-surface);
 }
 
 .v2-product-shell .v2-profile-menu-trigger {
@@ -13092,11 +13788,11 @@ html.dark .v2-shell-header {
   min-width: var(--v2-target-min);
   min-height: var(--v2-target-min);
   place-items: center;
-  border: 1px solid var(--v2-kitchen-line);
+  border: 1px solid var(--v2-line);
   border-radius: 50%;
-  background: var(--v2-kitchen-surface);
+  background: var(--v2-surface);
   color: var(--v2-ink);
-  box-shadow: var(--v2-kitchen-shadow);
+  box-shadow: none;
 }
 
 .v2-product-shell .v2-profile-menu-trigger .v2-icon {
@@ -13116,8 +13812,79 @@ html.dark .v2-shell-header {
 html.dark .v2-product-shell .v2-mobile-chat-directory {
   border-color: transparent;
   border-radius: 0;
-  padding-inline: 2px;
+  padding-inline: 0;
   background: transparent;
+}
+
+/* Mobile destinations share one content-header rhythm beneath the persistent
+   shell header. Chats, Folders, and Social previously each added a different
+   top inset (and Social added a second 64px bar), which made tab changes jump
+   vertically. Keep the destination title row and its first content gap stable. */
+@media (max-width: 1023px) {
+  .v2-product-shell .v2-home-surface {
+    padding-block-start: 0;
+  }
+
+  .v2-product-shell .v2-mobile-chat-directory {
+    border-width: 0;
+    border-radius: 0;
+    padding-block-start: 0;
+    padding-inline: 0;
+    background: transparent;
+  }
+
+  .v2-product-shell
+    :is(
+      .v2-thread-directory > header,
+      .v2-files-surface .v2-storage-folders > header,
+      .v2-friends-header
+    ) {
+    min-height: var(--v2-mobile-surface-header);
+    align-items: center;
+  }
+
+  .v2-product-shell .v2-thread-directory > header {
+    padding: 6px 0;
+    border-bottom: 0;
+  }
+
+  .v2-product-shell .v2-friends-header {
+    padding: 1px 16px;
+  }
+
+  .v2-product-shell .v2-friends-header .v2-segmented {
+    width: 100%;
+    margin: 0;
+  }
+
+  .v2-product-shell
+    :is(
+      .v2-thread-directory > header > span,
+      .v2-storage-folders > header h2,
+      .v2-friends-header-title h1
+    ) {
+    color: var(--v2-ink);
+    font-size: 18px;
+    font-weight: 710;
+    letter-spacing: -0.02em;
+    text-transform: none;
+  }
+
+  .v2-product-shell .v2-files-surface .v2-depth-scroll {
+    padding-block-start: 0;
+  }
+
+  .v2-product-shell .v2-files-surface .v2-storage-folders {
+    margin-block-start: 0;
+  }
+
+  .v2-product-shell .v2-friends-surface > .v2-depth-scroll {
+    padding-block-start: var(--v2-space-2);
+  }
+
+  .v2-product-shell .v2-friends-surface .v2-segmented {
+    margin-block-start: 0;
+  }
 }
 
 html.dark
@@ -13125,13 +13892,13 @@ html.dark
   .v2-mobile-command-region
   .v2-composer-send-slot
   button {
-  border: 1px solid var(--v2-kitchen-line) !important;
-  background: var(--v2-island) !important;
-  color: var(--v2-island-ink) !important;
-  box-shadow: var(--v2-kitchen-shadow) !important;
+  border: 1px solid var(--v2-line) !important;
+  background: var(--v2-raised) !important;
+  color: var(--v2-ink) !important;
+  box-shadow: none !important;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   html.dark .v2-product-shell {
     background: var(--v2-canvas);
     background-image: none;
@@ -13147,8 +13914,429 @@ html.dark
   }
 
   html.dark .v2-product-shell .composer-message-box-row textarea {
-    border-color: var(--v2-kitchen-line) !important;
-    background: var(--v2-kitchen-surface) !important;
+    border-color: var(--v2-line) !important;
+    background: var(--v2-surface) !important;
     box-shadow: none !important;
   }
 }
+
+/* App-wide icon controls use the icon itself as the visual affordance. Keep
+   the 44px interaction target for touch and keyboard users, but remove the
+   small grey tile/circle that visually padded each glyph. This lives at the
+   end of the sheet so route, mobile, and dark-mode rules resolve to the same
+   contract. */
+:is(.v2-product-shell, .v2-portal-scope) {
+  --v2-icon-control-size: 24px;
+  --v2-icon-control-emphasis-size: 28px;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-profile-menu-trigger,
+    .v2-icon-action,
+    .v2-tab-button.is-detached-search,
+    .v2-sidebar-close,
+    .v2-sidebar-action,
+    .v2-create-control.is-compact,
+    .v2-sidebar-settings-toggle,
+    .v2-mobile-utility-back,
+    .v2-settings-trigger,
+    .v2-file-row-menu,
+    .v2-memory-file-share,
+    .v2-response-actions button,
+    .v2-create-sheet > header button,
+    .v2-agent-sheet > header button
+  ),
+.v2-product-shell .v2-composer-plus-slot button,
+.v2-product-shell .v2-composer-send-slot button {
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-profile-menu-trigger,
+    .v2-icon-action,
+    .v2-tab-button.is-detached-search,
+    .v2-sidebar-close,
+    .v2-sidebar-action,
+    .v2-create-control.is-compact,
+    .v2-sidebar-settings-toggle,
+    .v2-mobile-utility-back,
+    .v2-settings-trigger,
+    .v2-file-row-menu,
+    .v2-memory-file-share,
+    .v2-response-actions button,
+    .v2-create-sheet > header button,
+    .v2-agent-sheet > header button
+  ):is(:hover, :focus-visible, :active, [aria-pressed="true"]),
+.v2-product-shell
+  .v2-composer-plus-slot
+  button:is(:hover, :focus-visible, :active),
+.v2-product-shell
+  .v2-composer-send-slot
+  button:is(:hover, :focus-visible, :active) {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-profile-menu-trigger,
+    .v2-icon-action,
+    .v2-tab-button.is-detached-search,
+    .v2-sidebar-close,
+    .v2-sidebar-action,
+    .v2-create-control.is-compact,
+    .v2-sidebar-settings-toggle,
+    .v2-mobile-utility-back,
+    .v2-settings-trigger,
+    .v2-file-row-menu,
+    .v2-memory-file-share,
+    .v2-response-actions button,
+    .v2-create-sheet > header button,
+    .v2-agent-sheet > header button
+  ):focus-visible,
+.v2-product-shell .v2-composer-plus-slot button:focus-visible,
+.v2-product-shell .v2-composer-send-slot button:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring) !important;
+}
+
+.v2-header-back::before {
+  display: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-profile-menu-trigger,
+    .v2-icon-action,
+    .v2-sidebar-close,
+    .v2-sidebar-action,
+    .v2-create-control.is-compact,
+    .v2-sidebar-settings-toggle,
+    .v2-mobile-utility-back,
+    .v2-settings-trigger,
+    .v2-file-row-menu,
+    .v2-memory-file-share,
+    .v2-response-actions button
+  )
+  > :is(.v2-icon, svg),
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(.v2-create-sheet, .v2-agent-sheet)
+  > header
+  button
+  > :is(.v2-icon, svg) {
+  width: var(--v2-icon-control-size) !important;
+  height: var(--v2-icon-control-size) !important;
+}
+
+.v2-product-shell
+  :is(.v2-composer-plus-slot, .v2-composer-send-slot)
+  button
+  > :is(.v2-icon, svg) {
+  width: 30px !important;
+  height: 30px !important;
+}
+
+/* Stopping an active response is a destructive state, not neutral button
+   chrome, so it keeps its danger fill. */
+.v2-product-shell .v2-composer-send-slot[data-composer-mode="stop"] button {
+  background: var(--v2-danger) !important;
+  color: var(--v2-surface) !important;
+}
+
+/* The dock no longer draws a grey capsule around navigation. Selection stays
+   legible through ink weight and the existing indicator dot. */
+:is(.v2-product-shell, .v2-portal-scope) .v2-dock-cluster {
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(.v2-dock-cluster, .v2-sidebar-navigation)
+  .v2-tab-button:is(
+    :hover,
+    :focus-visible,
+    .is-selected,
+    [aria-current="page"]
+  ) {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-dock-cluster,
+    .v2-sidebar-navigation,
+    .v2-tab-button.is-detached-search
+  )
+  svg.v2-navigation-icon {
+  width: 26px !important;
+  height: 26px !important;
+}
+
+/* Full-width selectors remain full-width, but their leading icons are no
+   longer miniatures inside a second grey control. */
+:is(.v2-product-shell, .v2-portal-scope) .v2-workspace-trigger {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  .v2-workspace-trigger:is(:hover, :focus-visible) {
+  background: transparent !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-workspace-trigger-icon,
+    .v2-surface-landing-actions button > span:first-child,
+    .v2-result-icon,
+    .v2-memory-file-thumbnail,
+    .v2-file-actions > button > span:first-child,
+    .v2-create-actions > button > span:first-child,
+    .v2-thread-mark,
+    .v2-interface-setting-icon
+  ) {
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope) .v2-file-kind:not(.has-preview) {
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope) .v2-workspace-trigger-icon {
+  width: var(--v2-icon-control-emphasis-size);
+  height: var(--v2-icon-control-emphasis-size);
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-workspace-trigger-icon,
+    .v2-surface-landing-actions button > span:first-child,
+    .v2-result-icon,
+    .v2-file-kind:not(.has-preview),
+    .v2-file-actions > button > span:first-child,
+    .v2-create-actions > button > span:first-child,
+    .v2-thread-mark,
+    .v2-interface-setting-icon
+  )
+  :is(.v2-icon, svg) {
+  width: var(--v2-icon-control-emphasis-size) !important;
+  height: var(--v2-icon-control-emphasis-size) !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  .v2-memory-file-thumbnail
+  > .v2-knowledge-graph-icon {
+  width: 48px !important;
+  height: 48px !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(.v2-sidebar-status-row > svg, .v2-sidebar-empty-action > svg) {
+  width: var(--v2-icon-control-emphasis-size) !important;
+  height: var(--v2-icon-control-emphasis-size) !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-sidebar-settings-link,
+    .v2-sidebar-nav-button,
+    .v2-files-sidebar-folder,
+    .v2-sidebar-settings-group-trigger
+  )
+  > .v2-icon:first-child {
+  width: var(--v2-icon-control-size) !important;
+  height: var(--v2-icon-control-size) !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope) .v2-search-idle-intro > .v2-icon {
+  width: 36px !important;
+  height: 36px !important;
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Theme and mobile rules carry additional selector weight. Repeat the flat
+   contract on their exact ownership path so they cannot reintroduce tonal
+   chrome after a route or theme change. */
+html:is(.dark, :not(.dark))
+  .v2-product-shell
+  .v2-mobile-command-region
+  :is(
+    .v2-dock-cluster,
+    .v2-tab-button.is-detached-search,
+    .v2-composer-plus-slot button
+  ) {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Only explicit icon controls get the flattened icon treatment. `:only-child`
+   ignores text nodes, so inferring icon-only controls from a lone SVG also
+   matched normal "icon + text" primary buttons and erased their background. */
+:is(.v2-product-shell, .v2-portal-scope)
+  button:is(
+    .v2-icon-action,
+    [data-button-size="icon"],
+    [data-icon-only="true"]
+  ) {
+  min-width: var(--v2-target-min);
+  min-height: var(--v2-target-min);
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  button:is(.v2-icon-action, [data-button-size="icon"], [data-icon-only="true"])
+  > :is(.v2-icon, svg) {
+  width: var(--v2-icon-control-size) !important;
+  height: var(--v2-icon-control-size) !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  button:is(
+    .v2-icon-action,
+    [data-button-size="icon"],
+    [data-icon-only="true"]
+  ):focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring) !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope) .v2-sidebar-settings-link {
+  grid-template-columns: var(--v2-icon-control-emphasis-size) minmax(0, 1fr);
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  .v2-sidebar-settings-link
+  > span:first-child {
+  display: grid;
+  width: var(--v2-icon-control-emphasis-size);
+  height: var(--v2-icon-control-emphasis-size);
+  place-items: center;
+  border-color: transparent !important;
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  .v2-sidebar-settings-link
+  > span:first-child
+  > :is(.v2-icon, svg) {
+  width: var(--v2-icon-control-size) !important;
+  height: var(--v2-icon-control-size) !important;
+}
+
+.v2-product-shell
+  :is(.v2-composer-plus-slot, .v2-composer-send-slot)
+  button
+  > :is(.v2-icon, svg) {
+  width: 30px !important;
+  height: 30px !important;
+}
+
+.v2-product-shell .v2-composer-send-slot[data-composer-mode="stop"] button {
+  background: var(--v2-danger) !important;
+  color: var(--v2-surface) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .v2-product-shell
+  .v2-mobile-command-region
+  .v2-composer-send-slot:is(
+    [data-composer-mode="idle"],
+    [data-composer-mode="ready"],
+    [data-composer-mode="queue"]
+  )
+  button {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Mobile navigation material exception. */
+@media (max-width: 1023px) {
+  /* Mobile primary navigation is the deliberate exception to flat icon chrome.
+     Its shared tonal bar keeps the destinations grouped, while desktop sidebar
+     navigation stays flat. */
+  html:is(.dark, :not(.dark))
+    .v2-product-shell.v2-product-shell
+    .v2-mobile-command-region
+    .v2-dock-cluster {
+    border: 1px solid var(--v2-line) !important;
+    padding: 2px 4px !important;
+    background: var(--v2-raised) !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .v2-product-shell.v2-product-shell
+    .v2-mobile-command-region
+    .v2-dock-cluster
+    .v2-tab-button:is(:hover, :focus-visible, .is-selected) {
+    background: var(--v2-control-selected) !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .v2-product-shell.v2-product-shell
+    .v2-mobile-command-region
+    .v2-tab-button.is-detached-search {
+    border: 1px solid var(--v2-line) !important;
+    background: var(--v2-raised) !important;
+    box-shadow: none !important;
+  }
+}
+/* End mobile navigation material exception. */
+
+/* Mobile composer material exception. */
+@media (max-width: 1023px) {
+  /* Add and Send flank the message field as one control family. Restore their
+     tonal circles on mobile while keeping the rest of the app's icon chrome
+     flat. The stop state retains its destructive fill. */
+  html:is(.dark, :not(.dark))
+    .v2-product-shell.v2-product-shell
+    .v2-mobile-command-region
+    :is(
+      .v2-composer-plus-slot button,
+      .v2-composer-send-slot:not([data-composer-mode="stop"]) button
+    ) {
+    border: 1px solid var(--v2-line) !important;
+    background: var(--v2-raised) !important;
+    background-image: none !important;
+  }
+
+  .v2-product-shell.v2-product-shell
+    .v2-mobile-command-region
+    :is(.v2-composer-plus-slot, .v2-composer-send-slot)
+    button
+    > svg {
+    width: 28px !important;
+    height: 28px !important;
+  }
+}
+/* End mobile composer material exception. */

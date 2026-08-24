@@ -1,13 +1,8 @@
 /*
-  Ditto brand system — the Ditto Glyph and wordmark.
+  Ditto brand system — Paper Ditto and the wordmark.
 
-  The mark is a D whose stem is a colon: two dots complete an open bowl.
-  It reads as the brand D, a terminal prompt (D: — the Ditto directory),
-  and a smiley at once. The wordmark sets that glyph as the capital D and
-  hand-draws "itto" in matching monoline rounded strokes, so it renders
-  identically on every platform. Colors come from theme tokens
-  (--primary / --foreground) so everything follows light/dark mode and the
-  user's accent hue.
+  The standalone mark is Paper Ditto: a brain-fold chat bubble with eyes and
+  a smile. The separate wordmark retains its hand-drawn D + "itto" geometry.
 
   Kept as a CSS file (not Tailwind) because the animations target SVG
   sub-parts through keyframes. Rule order matters: the idle wink comes
@@ -15,11 +10,20 @@
 
 */
 
-/* Strictly monochrome: foreground on background, both themes. */
+/* The separate wordmark and legacy brand primitives remain monochrome. */
 .ditto-glyph {
   --ditto-ink: var(--foreground);
   display: block;
   flex-shrink: 0;
+}
+
+/* The canonical Paper Ditto asset carries a warm paper fallback because it is
+   also used on the parchment brand surfaces. It is loaded as an external SVG,
+   so that internal fallback cannot inherit the app's explicit dark theme.
+   Remove only its chroma in dark mode: the body reads as porcelain white while
+   the black outline, eyes, and smile keep their authored contrast. */
+html.dark .ditto-paper-mark > image {
+  filter: saturate(0);
 }
 
 .ditto-glyph .ditto-dot,
@@ -33,12 +37,30 @@
   transform-origin: center;
 }
 
-/* --- The face form -------------------------------------------------------
-   Rotated 90°, the D is the upright smiley: square eyes over the smile
-   bowl. Same mark, second orientation. */
+/* Paper Ditto is already upright. Keep the face class as a semantic hook for
+   existing settings and avatar call sites without rotating the new mark. */
 
 .ditto-smiley {
-  transform: rotate(90deg);
+  transform: none;
+}
+
+/* The supplied face carries its own blink, glance, and entrance motion. The
+   host adds only a quiet thinking breath so loading still has a distinct
+   state without changing the authored SVG geometry. */
+.ditto-paper-mark.ditto-glyph-thinking {
+  transform-origin: center;
+  animation: ditto-paper-thinking 1.4s ease-in-out infinite;
+}
+
+@keyframes ditto-paper-thinking {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(0.92);
+  }
 }
 
 /* Flat caps everywhere; stroke widths are per-element attributes matching
@@ -487,11 +509,8 @@
 }
 
 /* --- Icons ----------------------------------------------------------------
-   The Mobile Kitchen bottom bar is the production icon master: 1.75px
-   monoline strokes with round caps and joins. Utility glyphs use that exact
-   treatment so navigation and in-surface actions read as one family. The
-   detail nodes use the same circular geometry as the Friends icon in the
-   dock. Monochrome via currentColor. */
+   Legacy brand-adjacent controls use the same lightweight monoline treatment
+   as the Hugeicons-backed V2 utility set. Monochrome via currentColor. */
 
 .ditto-icon {
   display: inline-block;
@@ -510,8 +529,8 @@
   ry: 50%;
 }
 
-/* Temporary compatibility for unmigrated legacy screens. It visually follows
-   the Kitchen family; new V2 code must use V2AppIcons instead. */
+/* Temporary compatibility for unmigrated legacy screens. New V2 code must use
+   V2AppIcons instead. */
 
 .ditto-iconize,
 .ditto-iconize svg {
@@ -822,6 +841,7 @@
   .ditto-glyph-type-in .ditto-dot,
   .ditto-glyph-type-in .ditto-bowl,
   .ditto-glyph-thinking .ditto-dot,
+  .ditto-paper-mark.ditto-glyph-thinking,
   .ditto-spinner .dl-orbit,
   .ditto-spinner .dl-bar,
   .ditto-spinner .dl-eye,

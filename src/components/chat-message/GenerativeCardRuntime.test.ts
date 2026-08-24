@@ -1,9 +1,11 @@
-import { render } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { describe, expect, it } from "vitest"
+import { onGenUIResponse } from "@/lib/genUIEvents"
 import {
   canOwnAttentionDeckSlot,
   GENERATIVE_CARD_KINDS,
   generativeCardMetadata,
+  latestGenerativeCardResult,
   matchGenerativeCard,
   renderGenerativeCard,
   shouldQueueGenerativeCard,
@@ -142,21 +144,16 @@ describe("GenerativeCardRuntime", () => {
     expect(shouldQueueGenerativeCard(inline!)).toBe(false)
   })
 
-  // The deck is stricter than the general presentation eligibility. Only gen_ui forwards
-  // onResponseSubmitted, so only gen_ui can tell the deck it is finished; a
-  // legacy approval card resolves itself internally and would hold a live
-  // badge forever. And the payload has to satisfy its adapter, because
-  // renderGenerativeCard returns null for anything it cannot parse — leaving
-  // an empty card behind a count the user cannot clear.
-  it("keeps unresolvable and unparseable cards out of the attention deck", () => {
+  // Only gen_ui forwards onResponseSubmitted, so only gen_ui can tell the deck
+  // it is finished. Legacy approval cards must remain inline; replacing one
+  // with a receipt would hide its actions without creating a deck slot.
+  it("keeps legacy and unparseable cards out of the attention deck", () => {
     const legacyApproval = matchGenerativeCard({
       kind: "automation_proposal",
       title: "Nightly digest",
     })
     expect(legacyApproval).not.toBeNull()
-    // Still matches the broader presentation eligibility...
-    expect(shouldQueueGenerativeCard(legacyApproval!)).toBe(true)
-    // ...but never a receipt or deck slot it could not resolve.
+    expect(shouldQueueGenerativeCard(legacyApproval!)).toBe(false)
     expect(canOwnAttentionDeckSlot(legacyApproval!)).toBe(false)
 
     const malformed = matchGenerativeCard({
@@ -209,6 +206,66 @@ describe("GenerativeCardRuntime", () => {
 
     expect(document.querySelector(".v2-card-chat-receipt")).toBeInTheDocument()
     expect(document.querySelector(".v2-gen-ui-card")).toBeNull()
+  })
+
+  it("lets an owning Search card render queued Gen UI inline", () => {
+    render(() =>
+      renderGenerativeCard(genUICard("attention"), {
+        placement: "chat",
+        attentionDeckEnabled: false,
+      })
+    )
+
+    expect(document.querySelector(".v2-gen-ui-card")).toBeInTheDocument()
+    expect(document.querySelector(".v2-card-chat-receipt")).toBeNull()
+  })
+
+  it("keeps the full latest Gen UI output available for a Search card", () => {
+    const result = latestGenerativeCardResult([
+      [
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "call-old",
+            output: JSON.stringify(genUICard("inline")),
+          },
+        },
+      ],
+      [
+        { type: "text", content: "I adapted the card." },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "call-latest",
+            output: JSON.stringify(genUICard("attention")),
+          },
+        },
+      ],
+    ])
+
+    expect(result?.toolCallId).toBe("call-latest")
+    expect(result?.match.kind).toBe("gen_ui")
+    expect(result?.output).toBe(JSON.stringify(genUICard("attention")))
+  })
+
+  it("pins a Search-card action to the session that rendered it", async () => {
+    let receivedSessionID = ""
+    const stop = onGenUIResponse(async (request) => {
+      receivedSessionID = request.sessionId ?? ""
+      return { status: "queued", turnID: "turn-search" }
+    })
+    render(() =>
+      renderGenerativeCard(genUICard("attention"), {
+        placement: "deck",
+        conversationThreadID: "search-session-42",
+      })
+    )
+
+    await fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+    await waitFor(() => expect(receivedSessionID).toBe("search-session-42"))
+    stop()
   })
 
   it("fails closed before creating a Cards receipt for malformed gen_ui", () => {

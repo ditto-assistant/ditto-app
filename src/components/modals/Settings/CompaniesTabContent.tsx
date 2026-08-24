@@ -34,6 +34,10 @@ import {
   joinLinkFor,
 } from "@/api/companies"
 import { Button } from "@/components/ui/button"
+import {
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -187,7 +191,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
     try {
       await promote.mutateAsync()
       toast.success(
-        t(msg("{{name}} is now a team company — invite away!"), {
+        t(msg("{{name}} is now a team company. Invite away!"), {
           name: props.company.name,
         })
       )
@@ -1703,18 +1707,16 @@ export default function CompaniesTabContent() {
   )
 
   return (
-    <div class="space-y-4 p-4">
-      <div>
-        <h2 class="text-lg font-semibold">
-          <T>Companies</T>
-        </h2>
-        <p class="text-sm text-muted-foreground">
+    <V2SettingsPage class="v2-settings-companies-page">
+      <V2SettingsIntro
+        title={<T>Company access</T>}
+        description={
           <T>
             Bring people into a company to co-manage shared Dittos and share
             with your whole team at once.
           </T>
-        </p>
-      </div>
+        }
+      />
 
       {/* Handle priority note when the personal handle doubles as a company handle. */}
       <Show when={supersededHandle() !== ""}>
@@ -1835,17 +1837,17 @@ export default function CompaniesTabContent() {
                   class="text-amber-600 hover:underline dark:text-amber-500"
                 >
                   <T>
-                    Creating a team company is available on the{" "}
-                    <Var>{tierName()}</Var> plan — upgrade
+                    Upgrade to the <Var>{tierName()}</Var> plan to create a team
+                    company
                   </T>
                 </button>
               }
             >
-              <T>You can have one team company for now.</T>
+              <T>Team company limit reached.</T>
               <Show when={companyUsageLabel()}>
                 {" "}
                 <T>
-                  (<Var>{companyUsageLabel()}</Var> team companies)
+                  <Var>{companyUsageLabel()}</Var> used.
                 </T>
               </Show>
             </Show>
@@ -1935,6 +1937,6 @@ export default function CompaniesTabContent() {
           </Show>
         </Show>
       </Show>
-    </div>
+    </V2SettingsPage>
   )
 }

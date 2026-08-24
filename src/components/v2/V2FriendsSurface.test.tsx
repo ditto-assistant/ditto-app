@@ -55,14 +55,6 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
-vi.mock("@/components/v2/V2ProfileMenu", () => ({
-  default: (props: { label?: string }) => (
-    <button type="button" aria-label={props.label ?? "Open sidebar"}>
-      Sidebar
-    </button>
-  ),
-}))
-
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     friendsView: () => mocks.friendsView,
@@ -98,7 +90,6 @@ vi.mock("@/hooks/useFriends", () => ({
   }),
   useSendFriendRequest: () => ({
     isPending: false,
-    mutate: vi.fn(),
     mutateAsync: mocks.sendRequestMutateAsync,
   }),
   useUserSearch: () => ({
@@ -122,7 +113,7 @@ describe("V2FriendsSurface", () => {
   })
 
   it("keeps discovery inside the Friends surface", async () => {
-    render(() => <V2FriendsSurface />)
+    const { container } = render(() => <V2FriendsSurface />)
 
     expect(screen.getByRole("heading", { name: "My Card" })).toBeInTheDocument()
     expect(
@@ -131,16 +122,34 @@ describe("V2FriendsSurface", () => {
     expect(
       screen.getByRole("tablist", { name: "Friends views" })
     ).toBeInTheDocument()
+    expect(
+      container
+        .querySelector(".v2-friends-header")
+        ?.querySelector('[role="tablist"]')
+    ).not.toBeNull()
+    expect(container.querySelector(".v2-friends-header-title")).toBeNull()
+    expect(
+      screen
+        .getByRole("button", { name: "Add friend" })
+        .querySelector('[data-v2-icon="plus"]')
+    ).not.toBeNull()
     expect(screen.getByRole("tab", { name: "Friends" })).toHaveAttribute(
       "aria-selected",
       "true"
     )
     expect(screen.getByRole("tab", { name: "For You" })).toBeInTheDocument()
+    const sortButton = screen.getByRole("button", { name: "Sort descending" })
     expect(
-      screen
-        .getByRole("button", { name: "Sort descending" })
-        .querySelector('[data-v2-icon="sliders"]')
-    ).toBeInTheDocument()
+      sortButton.querySelector('[data-v2-icon="friends-sort-ascending"]')
+    ).toHaveAttribute("data-v2-provided-icon", "friends-sort-a-to-z")
+
+    await fireEvent.click(sortButton)
+    expect(screen.getByRole("button", { name: "Sort ascending" })).toBe(
+      sortButton
+    )
+    expect(
+      sortButton.querySelector('[data-v2-icon="friends-sort-descending"]')
+    ).toHaveAttribute("data-v2-provided-icon", "friends-sort-z-to-a")
 
     await fireEvent.click(screen.getByRole("tab", { name: "For You" }))
     expect(mocks.openFriends).toHaveBeenCalledWith("explore")
@@ -160,17 +169,96 @@ describe("V2FriendsSurface", () => {
     expect(screen.getByText("People you know")).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "Find friends" }))
     expect(mocks.openFriends).toHaveBeenCalledWith("explore")
+    expect(mocks.openSearch).not.toHaveBeenCalled()
   })
 
-  it("guards friend-search actions and marks successful requests sent", async () => {
+  it("does not offer to add the signed-in user", () => {
     mocks.friendsView = "explore"
-    mocks.friendsSearchQuery = "people"
+    mocks.friendsSearchQuery = "river"
+    mocks.userSearchResults = [
+      {
+        uid: "me",
+        username: "alan",
+        firstName: "Alan",
+        lastName: "Gothard",
+      },
+      {
+        uid: "river",
+        username: "rivertan",
+        firstName: "River",
+        lastName: "Tan",
+      },
+    ]
+
+    render(() => <V2FriendsSidebarDirectory />)
+
+    expect(
+      screen.getByRole("searchbox", { name: "Search Ditto profiles" })
+    ).toHaveValue("river")
+
+    expect(
+      screen.queryByRole("button", {
+        name: "Send friend request to Alan Gothard",
+      })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: "Send friend request to River Tan",
+      })
+    ).toBeInTheDocument()
+  })
+
+  it("changes Connect to Sent after a friend request succeeds", async () => {
+    mocks.friendsView = "explore"
+    mocks.friendsSearchQuery = "river"
+    mocks.userSearchResults = [
+      {
+        uid: "river",
+        username: "rivertan",
+        firstName: "River",
+        lastName: "Tan",
+      },
+    ]
+
+    render(() => <V2FriendsSidebarDirectory />)
+
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "Send friend request to River Tan",
+      })
+    )
+
+    expect(mocks.sendRequestMutateAsync).toHaveBeenCalledWith({
+      username: "rivertan",
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", {
+          name: "Friend request sent to River Tan",
+        })
+      ).toHaveTextContent("Sent")
+    )
+    expect(
+      screen.getByRole("button", {
+        name: "Friend request sent to River Tan",
+      })
+    ).toBeDisabled()
+  })
+
+  it("shows existing outgoing friend requests as Sent", () => {
+    mocks.friendsView = "explore"
+    mocks.friendsSearchQuery = "river"
     mocks.friendRequests = [
       {
         id: 12,
         status: "pending",
         direction: "outgoing",
-        requester: friendship.requester,
+        requester: {
+          uid: "me",
+          username: "alan",
+          firstName: "Alan",
+          lastName: "Gothard",
+        },
         friend: {
           uid: "river",
           username: "rivertan",
@@ -180,52 +268,21 @@ describe("V2FriendsSurface", () => {
       },
     ]
     mocks.userSearchResults = [
-      friendship.requester,
-      friendship.friend,
       {
         uid: "river",
         username: "rivertan",
         firstName: "River",
         lastName: "Tan",
       },
-      {
-        uid: "jordan",
-        username: "jordankim",
-        firstName: "Jordan",
-        lastName: "Kim",
-      },
     ]
 
     render(() => <V2FriendsSidebarDirectory />)
 
     expect(
-      screen.queryByText("@alan", { selector: "small" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Maya Rivera is already your friend" })
-    ).toBeDisabled()
-    expect(
       screen.getByRole("button", {
         name: "Friend request sent to River Tan",
       })
-    ).toBeDisabled()
-
-    await fireEvent.click(
-      screen.getByRole("button", {
-        name: "Send friend request to Jordan Kim",
-      })
-    )
-
-    expect(mocks.sendRequestMutateAsync).toHaveBeenCalledWith({
-      username: "jordankim",
-    })
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", {
-          name: "Friend request sent to Jordan Kim",
-        })
-      ).toHaveTextContent("Sent")
-    )
+    ).toHaveTextContent("Sent")
   })
 
   it("opens a real friend detail surface instead of dead action buttons", () => {
@@ -292,15 +349,14 @@ describe("V2FriendsSurface", () => {
     const { container } = render(() => <V2FriendsSurface />)
 
     expect(screen.getByRole("heading", { name: "Friends" })).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Open sidebar" })
-    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Open sidebar" })).toBeNull()
     expect(screen.getAllByRole("button", { name: "Add friend" })).toHaveLength(
       1
     )
-    expect(
-      screen.getByRole("heading", { name: "Friend Requests" })
-    ).toBeInTheDocument()
+    const requestsToggle = screen.getByRole("button", {
+      name: "Friend Requests, 1 pending",
+    })
+    expect(requestsToggle).toHaveAttribute("aria-expanded", "false")
     expect(
       screen.getByRole("heading", { name: "All Friends" })
     ).toBeInTheDocument()
@@ -308,9 +364,23 @@ describe("V2FriendsSurface", () => {
       screen.queryByRole("searchbox", { name: "Search friends" })
     ).not.toBeInTheDocument()
     expect(container.querySelectorAll(".v2-person-source-badge")).toHaveLength(
+      1
+    )
+
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull()
+
+    await fireEvent.click(requestsToggle)
+    expect(requestsToggle).toHaveAttribute("aria-expanded", "true")
+    expect(container.querySelectorAll(".v2-person-source-badge")).toHaveLength(
       2
     )
 
+    await fireEvent.click(requestsToggle)
+    expect(requestsToggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull()
+
+    await fireEvent.click(requestsToggle)
+    expect(requestsToggle).toHaveAttribute("aria-expanded", "true")
     const accept = screen.getByRole("button", { name: "Accept" })
     const decline = screen.getByRole("button", { name: "Decline" })
     expect(accept).toHaveClass("is-accept")
