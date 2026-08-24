@@ -292,3 +292,37 @@ const hugeiconMarkupByName = Object.fromEntries(
 export function v2HugeiconMarkup(name: V2HugeiconSemanticName): string {
   return hugeiconMarkupByName[V2_HUGEICON_SOURCE[name]]
 }
+
+/**
+ * The icon's primitives as data, so callers can render real elements instead
+ * of serializing to a string and assigning `innerHTML`. The markup form above
+ * is kept for tests and snapshotting; anything that renders into the DOM
+ * should use this and let the framework create the nodes.
+ */
+export type V2HugeiconPrimitive = {
+  element: string
+  attributes: Record<string, string>
+}
+
+const hugeiconPrimitivesByName = Object.fromEntries(
+  Object.entries(hugeiconDataByName).map(([name, icon]) => [
+    name,
+    icon.map(([element, attributes]) => ({
+      element: String(element),
+      attributes: Object.fromEntries(
+        Object.entries(attributes)
+          .filter(([attribute]) => attribute !== "key")
+          .map(([attribute, value]) => [
+            svgAttributeName(attribute),
+            String(value),
+          ])
+      ),
+    })),
+  ])
+) as Record<V2HugeiconName, V2HugeiconPrimitive[]>
+
+export function v2HugeiconPrimitives(
+  name: V2HugeiconSemanticName
+): V2HugeiconPrimitive[] {
+  return hugeiconPrimitivesByName[V2_HUGEICON_SOURCE[name]]
+}
