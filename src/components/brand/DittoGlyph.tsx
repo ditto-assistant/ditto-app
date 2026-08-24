@@ -6,15 +6,15 @@ export interface DittoGlyphProps extends JSX.SvgSVGAttributes<SVGSVGElement> {
   /** Rendered width/height in px. */
   size?: number
   /**
-   * Rotate 90°: the D becomes the upright smiley — square eyes over the
-   * smile bowl. The face form of the same mark.
+   * Marks a use as the face/smiley variant. Kept for call-site compatibility;
+   * Paper Ditto is already an upright face in every context.
    */
   face?: boolean
-  /** Colon dots trade places in an orbital swap — working. Overrides wink. */
+  /** Adds the thinking treatment. Overrides wink at V2 call sites. */
   thinking?: boolean
-  /** Type the glyph in on mount, terminal-style (parts pop in sequence). */
+  /** Retained for compatibility with animated brand call sites. */
   typeIn?: boolean
-  /** The colon blinks every few seconds — the D winks. */
+  /** Enables the living-face treatment at call sites that opt into it. */
   wink?: boolean
   /**
    * Accessible name. Defaults to "Ditto"; pass an empty string when the mark
@@ -24,11 +24,9 @@ export interface DittoGlyphProps extends JSX.SvgSVGAttributes<SVGSVGElement> {
 }
 
 /**
- * The Ditto Glyph: a D whose stem is a colon — geometry ported 1:1 from the
- * production wordmark asset (Ditto.svg, ":D" portion). Two square dots
- * complete an open bowl, reading as the brand D, a terminal prompt
- * (D: — the Ditto directory), and a smiley at once. Strictly monochrome:
- * foreground on background in both themes.
+ * Paper Ditto: the canonical Ditto smile/icon. The source SVG stays intact in
+ * public assets so avatars, metadata, and component instances all render the
+ * same brain-fold chat bubble instead of drifting into separate copies.
  */
 const DittoGlyph = (props: DittoGlyphProps) => {
   const merged = mergeProps({ size: 32, label: "Ditto" }, props)
@@ -44,11 +42,12 @@ const DittoGlyph = (props: DittoGlyphProps) => {
 
   return (
     <svg
-      viewBox="-1.7 -1.5 76 76"
+      viewBox="0 0 96 96"
       width={local.size}
       height={local.size}
       class={cn(
         "ditto-glyph",
+        "ditto-paper-mark",
         local.face && "ditto-smiley",
         local.wink && "ditto-wink",
         local.thinking && "ditto-glyph-thinking",
@@ -58,29 +57,15 @@ const DittoGlyph = (props: DittoGlyphProps) => {
       role={local.label ? "img" : undefined}
       aria-label={local.label || undefined}
       aria-hidden={local.label ? undefined : true}
+      data-ditto-mark="paperditto"
       {...rest}
     >
-      {/* The colon — the D's stem, prompt dots, smiley eyes */}
-      <rect
-        class="ditto-dot ditto-dot-1"
-        x="0"
-        y="19.045"
-        width="12.712"
-        height="12.712"
-      />
-      <rect
-        class="ditto-dot ditto-dot-2"
-        x="0"
-        y="40.572"
-        width="12.712"
-        height="12.712"
-      />
-      {/* The open bowl that the colon completes into a D */}
-      <path
-        class="ditto-bowl"
-        d="M 17.85 6.49 H 36.11 A 30 30 0 0 1 36.11 66.54 H 17.85"
-        stroke-width="13"
-        pathLength="1"
+      <image
+        href="/assets/v2-onboarding/ditto-glyph.svg"
+        width="96"
+        height="96"
+        preserveAspectRatio="xMidYMid meet"
+        aria-hidden="true"
       />
     </svg>
   )

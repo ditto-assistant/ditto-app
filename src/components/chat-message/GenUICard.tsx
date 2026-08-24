@@ -78,6 +78,7 @@ const GenUISectionView: Component<{ section: GenUISection }> = (props) => (
 export const GenUICard: Component<{
   value: GenUICardValue
   showHeader?: boolean
+  conversationThreadID?: string
   onSubmitted?: (result: {
     receipt: ComposeSubmitReceipt
     actionId: string
@@ -100,6 +101,9 @@ export const GenUICard: Component<{
       actionId: action.id,
       response: action.response,
       a2uiAction: buildA2UIClientAction(props.value, action),
+      ...(props.conversationThreadID
+        ? { sessionId: props.conversationThreadID }
+        : {}),
     })
     setActiveAction()
     if (

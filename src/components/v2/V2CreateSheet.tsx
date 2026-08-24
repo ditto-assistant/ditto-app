@@ -7,6 +7,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 interface CreateAction {
   id: "chat" | "agent" | "file" | "upload" | "friend" | "connection"
@@ -20,7 +21,7 @@ const createActions: CreateAction[] = [
     id: "chat",
     label: "New chat",
     description: "Start from the main Ditto prompt",
-    icon: "chat",
+    icon: "chat-plus",
   },
   {
     id: "agent",
@@ -120,7 +121,7 @@ export default function V2CreateControl(props: {
         aria-controls="v2-create-sheet"
         onClick={() => setOpen(true)}
       >
-        <V2Icon name="plus" />
+        <V2Icon name={isCompact() ? "chat-plus" : "sidebar-create"} />
         <Show when={!isCompact()}>
           <span>Create</span>
         </Show>
@@ -146,7 +147,7 @@ function V2CreateSheet(props: {
   // The desktop sheet is a popover anchored to the sidebar button. There is no
   // sidebar to anchor to on a phone, and 84px off the bottom edge lands inside
   // the command drawer — so mobile gets a bottom sheet instead.
-  const isDesktop = useMediaQuery("(min-width: 960px)")
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
 
   onMount(() => {
     if (!panelRef) return

@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
-  Import,
   Loader2,
   RefreshCw,
   ShieldCheck,
@@ -37,6 +36,10 @@ import {
   uploadPassportImport,
 } from "@/api/passport"
 import { Button } from "@/components/ui/button"
+import {
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
@@ -451,16 +454,11 @@ export default function ImportTabContent() {
   )
 
   return (
-    <div class="space-y-4 p-4 sm:p-6">
-      <header class="flex items-start gap-3">
-        <div class="rounded-lg bg-primary/10 p-2 text-primary">
-          <Import class="h-5 w-5" aria-hidden="true" />
-        </div>
-        <div class="space-y-1">
-          <h2 class="text-lg font-semibold tracking-tight">
-            <T>Import</T>
-          </h2>
-          <p class="text-sm text-muted-foreground">
+    <V2SettingsPage class="v2-settings-import-page">
+      <V2SettingsIntro
+        title={<T>Import memory</T>}
+        description={
+          <>
             <T>
               Bring your AI memory into Ditto. Drop a ChatGPT export, an
               Obsidian vault folder, a Joplin export, or any folder of notes,
@@ -478,9 +476,9 @@ export default function ImportTabContent() {
               <ExternalLink class="size-3.5" aria-hidden="true" />
             </a>
             .
-          </p>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       <Card class="min-w-0 max-w-full">
         <CardHeader>
@@ -737,7 +735,7 @@ export default function ImportTabContent() {
           </p>
         </CardContent>
       </Card>
-    </div>
+    </V2SettingsPage>
   )
 }
 

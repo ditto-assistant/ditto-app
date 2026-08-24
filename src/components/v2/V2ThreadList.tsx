@@ -9,6 +9,7 @@ import {
   Show,
 } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { isSearchCardSession } from "@/api/sessions"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import { useThreads } from "@/hooks/useThreads"
@@ -37,12 +38,18 @@ export default function V2ThreadList(props: {
   let sourceResizeObserver: ResizeObserver | undefined
   const visibleSessions = createMemo(() =>
     sessions().filter(
-      (session) => session.id !== "main" && session.type !== "external"
+      (session) =>
+        session.id !== "main" &&
+        session.type !== "external" &&
+        !isSearchCardSession(session)
     )
   )
   const externalSessions = createMemo(() =>
     sessions().filter(
-      (session) => session.id !== "main" && session.type === "external"
+      (session) =>
+        session.id !== "main" &&
+        session.type === "external" &&
+        !isSearchCardSession(session)
     )
   )
   // Connector-backed threads (metadata.provider set — Telegram, Slack, …)

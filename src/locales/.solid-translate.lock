@@ -1186,6 +1186,10 @@
       "hash": "5ba1fb86db0aee38",
       "source": "Build a TODO app"
     },
+    "Change language": {
+      "hash": "009ed110badf6e7b",
+      "source": "Change language"
+    },
     "Close chat": {
       "hash": "3b14c5dc986f2a36",
       "source": "Close chat"

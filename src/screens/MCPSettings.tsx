@@ -12,7 +12,7 @@ import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 /**
  * Generic MCP onboarding page — same content as Settings → MCP Keys tab,
  * but as a standalone, deep-linkable page (no app shell). Use this when you
- * need the full setup instructions for every MCP client (Claude Desktop,
+ * need the full setup instructions for every MCP client (Claude, Grok,
  * Cursor, Codex, Antigravity, etc.).
  */
 const MCPSettings: Component<{ autoOpenCreate?: boolean }> = (props) => {
@@ -67,8 +67,8 @@ const MCPSettings: Component<{ autoOpenCreate?: boolean }> = (props) => {
             <h1 class="text-2xl font-bold tracking-tight">Ditto MCP</h1>
             <p class="text-sm text-muted-foreground">
               <T>
-                Connect Claude, Cursor, Codex, OpenCode, and other MCP clients
-                to your Ditto memories.
+                Connect Claude, Grok, Cursor, Codex, OpenCode, and other MCP
+                clients to your Ditto memories.
               </T>
             </p>
           </div>

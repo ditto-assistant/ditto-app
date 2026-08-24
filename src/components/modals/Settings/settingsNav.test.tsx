@@ -1,3 +1,4 @@
+import { render } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { settingsNavItems, settingsNavTitleForTab } from "./settingsNav"
 
@@ -54,6 +55,269 @@ describe("settingsNavItems", () => {
     expect(
       settingsNavItems().find((item) => item.id === "keyboard")?.section
     ).toBe("Account")
+  })
+
+  it("uses the supplied Voice Settings glyph only for the Voice destination", () => {
+    const voiceItem = settingsNavItems().find((item) => item.id === "voice")
+    const { container } = render(() => <>{voiceItem?.icon}</>)
+
+    const icon = container.querySelector('[data-v2-icon="voice-settings"]')
+    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(icon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "voice-settings-wave-sparkle"
+    )
+    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
+  })
+
+  it("uses the supplied Memory Settings glyph only for the Memory destination", () => {
+    const memoryItem = settingsNavItems().find((item) => item.id === "memory")
+    const { container } = render(() => <>{memoryItem?.icon}</>)
+
+    const icon = container.querySelector('[data-v2-icon="memory-settings"]')
+    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(icon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "memory-settings-brain-circuit"
+    )
+    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
+  })
+
+  it("uses the owned Ditto smile for the Dittos destination", () => {
+    const dittosItem = settingsNavItems().find((item) => item.id === "groups")
+    const { container } = render(() => <>{dittosItem?.icon}</>)
+
+    const smile = container.querySelector(
+      "svg.ditto-glyph.ditto-smiley.v2-settings-ditto-smile"
+    )
+    expect(smile).toHaveAttribute("width", "16")
+    expect(smile).toHaveAttribute("height", "16")
+    expect(smile).toHaveAttribute("aria-hidden", "true")
+    expect(smile).not.toHaveAttribute("data-v2-icon")
+  })
+
+  it("uses the supplied Agents Settings glyph only for the Agents destination", () => {
+    const agentsItem = settingsNavItems().find((item) => item.id === "agents")
+    const { container } = render(() => <>{agentsItem?.icon}</>)
+
+    const icon = container.querySelector('[data-v2-icon="agents-settings"]')
+    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(icon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "agents-settings-sparkles"
+    )
+    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(icon?.querySelectorAll("path")).toHaveLength(3)
+  })
+
+  it("uses the supplied Interface glyph only for the Interface destination", () => {
+    const interfaceItem = settingsNavItems().find(
+      (item) => item.id === "preferences"
+    )
+    const { container } = render(() => <>{interfaceItem?.icon}</>)
+
+    const icon = container.querySelector('[data-v2-icon="interface-settings"]')
+    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(icon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "interface-settings-server-controls"
+    )
+    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(icon?.querySelectorAll("path")).toHaveLength(5)
+  })
+
+  it("uses the supplied Ditto Code glyph only for the Ditto Code destination", () => {
+    const dittoCodeItem = settingsNavItems().find(
+      (item) => item.id === "ditto-code"
+    )
+    const { container } = render(() => <>{dittoCodeItem?.icon}</>)
+
+    const icon = container.querySelector('[data-v2-icon="ditto-code-settings"]')
+    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(icon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "ditto-code-settings-code-bubble"
+    )
+    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(icon?.querySelectorAll("path")).toHaveLength(3)
+  })
+
+  it("uses the paired transfer glyphs for Import and Export & Backup", () => {
+    const importItem = settingsNavItems().find((item) => item.id === "import")
+    const exportItem = settingsNavItems().find((item) => item.id === "passport")
+    const { container } = render(() => (
+      <>
+        {importItem?.icon}
+        {exportItem?.icon}
+      </>
+    ))
+
+    const importIcon = container.querySelector(
+      '[data-v2-icon="import-settings"]'
+    )
+    expect(importIcon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(importIcon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "import-settings-bubble-download"
+    )
+    expect(importIcon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(importIcon?.querySelectorAll("path")).toHaveLength(3)
+
+    const exportIcon = container.querySelector(
+      '[data-v2-icon="export-backup-settings"]'
+    )
+    expect(exportIcon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(exportIcon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "export-backup-settings-bubble-upload"
+    )
+    expect(exportIcon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(exportIcon?.querySelectorAll("path")).toHaveLength(3)
+  })
+
+  it("uses the supplied Connections glyph only for the Connections destination", () => {
+    const connectionsItem = settingsNavItems().find(
+      (item) => item.id === "connections"
+    )
+    const { container } = render(() => <>{connectionsItem?.icon}</>)
+
+    const icon = container.querySelector(
+      '[data-v2-icon="connections-settings"]'
+    )
+    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(icon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "connections-settings-linked-nodes"
+    )
+    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(icon?.querySelectorAll("path")).toHaveLength(3)
+  })
+
+  it("uses the supplied Archived glyph only for the Archived destination", () => {
+    const archivedItem = settingsNavItems().find(
+      (item) => item.id === "archived"
+    )
+    const { container } = render(() => <>{archivedItem?.icon}</>)
+
+    const icon = container.querySelector('[data-v2-icon="archived-settings"]')
+    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(icon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "archived-settings-stack"
+    )
+    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(icon?.querySelectorAll("path")).toHaveLength(4)
+  })
+
+  it("uses the supplied Companies glyph only for the Companies destination", () => {
+    const companiesItem = settingsNavItems().find(
+      (item) => item.id === "companies"
+    )
+    const { container } = render(() => <>{companiesItem?.icon}</>)
+
+    const icon = container.querySelector('[data-v2-icon="companies-settings"]')
+    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(icon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "companies-settings-building"
+    )
+    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(icon?.querySelectorAll("path")).toHaveLength(5)
+  })
+
+  it("uses the supplied Account glyph only for the Account destination", () => {
+    const accountItem = settingsNavItems().find((item) => item.id === "general")
+    const { container } = render(() => <>{accountItem?.icon}</>)
+
+    const icon = container.querySelector('[data-v2-icon="account-settings"]')
+    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(icon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "account-settings-badge-user"
+    )
+    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(icon?.querySelectorAll("path")).toHaveLength(2)
+  })
+
+  it("uses the supplied Usage and MCP glyphs on their named destinations", () => {
+    const usageItem = settingsNavItems().find((item) => item.id === "usage")
+    const mcpItem = settingsNavItems().find((item) => item.id === "mcp")
+    const { container } = render(() => (
+      <>
+        {usageItem?.icon}
+        {mcpItem?.icon}
+      </>
+    ))
+
+    const icon = container.querySelector('[data-v2-icon="usage-settings"]')
+    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(icon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "usage-settings-gauge"
+    )
+    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(icon?.querySelectorAll("path")).toHaveLength(3)
+
+    const mcpIcon = container.querySelector('[data-v2-icon="mcp-settings"]')
+    expect(mcpIcon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(mcpIcon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "mcp-settings-network-tool"
+    )
+    expect(mcpIcon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(mcpIcon?.querySelectorAll("path")).toHaveLength(6)
+  })
+
+  it("uses separate supplied glyphs for Developer and Dev", () => {
+    const developerItem = settingsNavItems().find(
+      (item) => item.id === "developer"
+    )
+    const devItem = settingsNavItems().find((item) => item.id === "dev")
+    const { container } = render(() => (
+      <>
+        {developerItem?.icon}
+        {devItem?.icon}
+      </>
+    ))
+
+    const developerIcon = container.querySelector(
+      '[data-v2-icon="developer-settings"]'
+    )
+    expect(developerItem?.section).toBe("Connections")
+    expect(developerIcon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(developerIcon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "developer-settings-head-code"
+    )
+    expect(developerIcon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(developerIcon?.querySelectorAll("path")).toHaveLength(4)
+
+    const devIcon = container.querySelector('[data-v2-icon="dev-settings"]')
+    expect(devItem?.section).toBe("Software Update")
+    expect(devIcon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(devIcon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "dev-settings-microscope"
+    )
+    expect(devIcon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(devIcon?.querySelectorAll("path")).toHaveLength(5)
+  })
+
+  it("uses the supplied Danger Zone glyph only for Danger Zone", () => {
+    const dangerItem = settingsNavItems().find((item) => item.id === "danger")
+    const { container } = render(() => <>{dangerItem?.icon}</>)
+
+    const icon = container.querySelector(
+      '[data-v2-icon="danger-zone-settings"]'
+    )
+    expect(dangerItem?.section).toBe("Danger Zone")
+    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(icon).toHaveAttribute(
+      "data-v2-provided-icon",
+      "danger-zone-settings-containment"
+    )
+    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(icon?.querySelectorAll("path")).toHaveLength(5)
   })
 
   it("hides the Dev tab in native apps", () => {

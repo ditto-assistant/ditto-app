@@ -169,6 +169,7 @@ export const ModelPreferencesModal: Component = () => {
                       })
                     }
                     placeholder={t(msg("Search models"))}
+                    aria-label={t(msg("Search models"))}
                     class="h-11 pl-9 md:h-9"
                   />
                 </div>

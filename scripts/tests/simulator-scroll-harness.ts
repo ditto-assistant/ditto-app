@@ -695,10 +695,11 @@ async function main() {
             "command row width"
           )
 
-          // 48px controls clear the 44px touch-target minimum.
+          // Add uses the 44px touch minimum to preserve message-field width;
+          // the text and Send controls retain their 48px resting geometry.
           assertNear(metrics.form.height, 48, "composer height")
           assertNear(metrics.message.height, 48, "message field height")
-          assertNear(metrics.add.height, 48, "Add height")
+          assertNear(metrics.add.height, 44, "Add height")
           assertNear(metrics.send.height, 48, "Send height")
           assertNear(metrics.dock.height, 52, "dock height")
           if (metrics.search.width < 48 || metrics.search.width > 54) {
@@ -777,7 +778,13 @@ async function main() {
               `composer stayed ${grown.messageHeight.toFixed(1)}px tall across four lines instead of growing`
             )
           }
-          assertNear(grown.addBottom, grown.messageBottom, "grown Add bottom")
+          // Add remains centered in a 48px alignment slot, leaving its compact
+          // 44px circle inset by 2px while the grown field stays bottom-pinned.
+          assertNear(
+            grown.addBottom,
+            grown.messageBottom - 2,
+            "grown Add bottom"
+          )
           assertNear(grown.sendBottom, grown.messageBottom, "grown Send bottom")
           if (grown.dockTop < grown.messageBottom - 1) {
             throw new Error(
@@ -827,9 +834,9 @@ async function main() {
           }
 
           const destinations = [
-            { label: "Files", expectsComposer: false },
-            { label: "Friends", expectsComposer: false },
-            { label: "Search", expectsComposer: false },
+            { label: "Folders", expectsComposer: false },
+            { label: "Social", expectsComposer: false },
+            { label: "Search", expectsComposer: true },
             { label: "Chats", expectsComposer: true },
           ]
           const surfaceMetrics: Record<
@@ -912,6 +919,123 @@ async function main() {
           }
 
           return surfaceMetrics
+        },
+      },
+      {
+        id: "v2-desktop-breakpoint-contract",
+        run: async () => {
+          if (viewport.id !== "tablet") {
+            return { skipped: "tablet-only responsive shell boundary" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only responsive shell boundary" }
+          }
+
+          const readShellMode = async () =>
+            page.evaluate(() => {
+              const desktopSidebar = document.querySelector(
+                ".v2-desktop-sidebar"
+              )
+              const mobileDock = document.querySelector(".v2-tab-bar")
+              return {
+                width: window.innerWidth,
+                desktopSidebarVisible:
+                  desktopSidebar !== null &&
+                  getComputedStyle(desktopSidebar).display !== "none",
+                mobileDockVisible:
+                  mobileDock !== null &&
+                  getComputedStyle(mobileDock).display !== "none",
+              }
+            })
+
+          await page.setViewportSize({ width: 1023, height: 900 })
+          await page.waitForTimeout(250)
+          const tablet = await readShellMode()
+          if (tablet.desktopSidebarVisible || !tablet.mobileDockVisible) {
+            throw new Error(
+              `1023px should keep the mobile shell: ${JSON.stringify(tablet)}`
+            )
+          }
+
+          await page.setViewportSize({ width: 1024, height: 900 })
+          await page
+            .locator(".v2-desktop-sidebar")
+            .waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(250)
+          const desktop = await readShellMode()
+          if (!desktop.desktopSidebarVisible || desktop.mobileDockVisible) {
+            throw new Error(
+              `1024px should enter the desktop shell: ${JSON.stringify(desktop)}`
+            )
+          }
+
+          return { tablet, desktop }
+        },
+      },
+      {
+        id: "v2-files-knowledge-graph-fills-tray",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only Files graph geometry" }
+          }
+
+          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          await page
+            .getByRole("button", { name: "Open Memories folder" })
+            .click()
+          await page.getByRole("button", { name: "Open Your Graph" }).click()
+          await page
+            .getByRole("application", {
+              name: /Interactive memory graph grouped into topic regions/,
+            })
+            .waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(250)
+
+          const geometry = await page.evaluate(() => {
+            const graph = document.querySelector<HTMLElement>(
+              ".v2-memory-files-graph"
+            )
+            const stage = document.querySelector<HTMLElement>(
+              ".v2-memory-canvas-stage"
+            )
+            const heading = document.querySelector<HTMLElement>(
+              ".v2-storage-file-heading"
+            )
+            if (!graph || !stage || !heading) {
+              throw new Error("Files knowledge graph layout is incomplete")
+            }
+            const graphRect = graph.getBoundingClientRect()
+            const stageRect = stage.getBoundingClientRect()
+            const headingRect = heading.getBoundingClientRect()
+            return {
+              graphTop: graphRect.top,
+              graphBottom: graphRect.bottom,
+              graphHeight: graphRect.height,
+              stageTop: stageRect.top,
+              stageBottom: stageRect.bottom,
+              stageHeight: stageRect.height,
+              headingBottom: headingRect.bottom,
+            }
+          })
+
+          if (geometry.stageHeight < 320) {
+            throw new Error(
+              `knowledge graph stage collapsed to ${geometry.stageHeight.toFixed(1)}px`
+            )
+          }
+          if (geometry.graphTop < geometry.headingBottom - 1) {
+            throw new Error("knowledge graph renders above its Files heading")
+          }
+          if (
+            geometry.stageTop < geometry.graphTop - 1 ||
+            geometry.stageBottom > geometry.graphBottom + 1
+          ) {
+            throw new Error(
+              `knowledge graph stage escaped its tray: ${JSON.stringify(geometry)}`
+            )
+          }
+
+          return geometry
         },
       },
       {
@@ -1263,6 +1387,180 @@ async function main() {
         },
       },
       {
+        id: "v2-mobile-sidebar-stage-reveal-preserves-shell",
+        run: async () => {
+          if (viewport.id === "desktop") {
+            return { skipped: "mobile and tablet sidebar interaction" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only sidebar interaction" }
+          }
+
+          await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+          await page
+            .getByRole("button", { name: "Open profile menu" })
+            .waitFor({ state: "visible", timeout: 45_000 })
+
+          const mainContent = await page
+            .locator("#main-content")
+            .elementHandle()
+          const composer = await page
+            .getByTestId("chat-composer-textarea")
+            .elementHandle()
+          if (!mainContent || !composer) {
+            throw new Error("V2 shell identity nodes are missing")
+          }
+          await page.getByTestId("chat-composer-textarea").fill("Sidebar draft")
+
+          const trigger = page.getByRole("button", {
+            name: "Open profile menu",
+          })
+          await trigger.click()
+          await page
+            .getByRole("dialog", {
+              name: "Account and workspace sidebar",
+            })
+            .waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(300)
+
+          const openState = await page.evaluate((main) => {
+            const shell =
+              document.querySelector<HTMLElement>(".v2-product-shell")
+            const stage = document.querySelector<HTMLElement>(".v2-shell-stage")
+            const sidebar =
+              document.querySelector<HTMLElement>("#v2-mobile-sidebar")
+            if (!shell || !stage || !sidebar) {
+              throw new Error("mobile sidebar reveal nodes are missing")
+            }
+
+            const stageRect = stage.getBoundingClientRect()
+            const sidebarRect = sidebar.getBoundingClientRect()
+            return {
+              mainIdentity: document.querySelector("#main-content") === main,
+              shellOpen: shell.classList.contains("is-mobile-sidebar-open"),
+              stageHidden: stage.getAttribute("aria-hidden") === "true",
+              stageInert: stage.inert,
+              stageLeft: stageRect.left,
+              stageHeight: stageRect.height,
+              stageTop: stageRect.top,
+              stageWidth: stageRect.width,
+              sidebarLeft: sidebarRect.left,
+              sidebarWidth: sidebarRect.width,
+              viewportWidth: window.innerWidth,
+            }
+          }, mainContent)
+
+          if (!openState.mainIdentity || !openState.shellOpen) {
+            throw new Error(
+              `sidebar reveal replaced the shell: ${JSON.stringify(openState)}`
+            )
+          }
+          if (!openState.stageHidden || !openState.stageInert) {
+            throw new Error(
+              `foreground stage stayed interactive: ${JSON.stringify(openState)}`
+            )
+          }
+          if (Math.abs(openState.stageLeft - openState.sidebarWidth) > 2) {
+            throw new Error(
+              `stage and sidebar do not meet: ${JSON.stringify(openState)}`
+            )
+          }
+          if (
+            Math.abs(openState.stageWidth - openState.viewportWidth * 0.72) > 2
+          ) {
+            throw new Error(
+              `foreground stage did not use the reference scale: ${JSON.stringify(openState)}`
+            )
+          }
+          const viewportHeight = viewport.height
+          if (
+            Math.abs(openState.stageHeight - viewportHeight * 0.72) > 2 ||
+            Math.abs(openState.stageTop - viewportHeight * 0.14) > 2
+          ) {
+            throw new Error(
+              `foreground stage was not centered vertically: ${JSON.stringify(openState)}`
+            )
+          }
+          if (
+            openState.sidebarLeft !== 0 ||
+            Math.abs(
+              openState.sidebarWidth -
+                Math.min(openState.viewportWidth * 0.84, 720)
+            ) > 2
+          ) {
+            throw new Error(
+              `sidebar reveal geometry is outside its contract: ${JSON.stringify(openState)}`
+            )
+          }
+
+          await page.getByRole("button", { name: "Close sidebar" }).click()
+          await page
+            .getByRole("dialog", {
+              name: "Account and workspace sidebar",
+            })
+            .waitFor({ state: "detached", timeout: 45_000 })
+          // The menu unmount timer and foreground-sheet transition intentionally
+          // share a duration. Headless Chrome can defer the final transform
+          // frame until after the timer callback, so wait for the rendered
+          // stage to settle instead of sampling at an arbitrary 80 ms offset.
+          await page.waitForFunction(
+            () => {
+              const stage =
+                document.querySelector<HTMLElement>(".v2-shell-stage")
+              return stage && Math.abs(stage.getBoundingClientRect().left) <= 2
+            },
+            undefined,
+            { timeout: 2_000 }
+          )
+
+          const closedState = await page.evaluate(
+            ({ main, textarea }) => {
+              const stage =
+                document.querySelector<HTMLElement>(".v2-shell-stage")
+              const shell =
+                document.querySelector<HTMLElement>(".v2-product-shell")
+              return {
+                composerIdentity:
+                  document.querySelector(
+                    '[data-testid="chat-composer-textarea"]'
+                  ) === textarea,
+                draft: (textarea as HTMLTextAreaElement).value,
+                focusedLabel:
+                  document.activeElement?.getAttribute("aria-label"),
+                mainIdentity: document.querySelector("#main-content") === main,
+                shellOpen:
+                  shell?.classList.contains("is-mobile-sidebar-open") ?? true,
+                stageHidden: stage?.hasAttribute("aria-hidden") ?? true,
+                stageInert: stage?.inert ?? true,
+                stageLeft: stage?.getBoundingClientRect().left ?? -1,
+              }
+            },
+            { main: mainContent, textarea: composer }
+          )
+
+          if (
+            !closedState.mainIdentity ||
+            !closedState.composerIdentity ||
+            closedState.draft !== "Sidebar draft" ||
+            closedState.shellOpen ||
+            closedState.stageHidden ||
+            closedState.stageInert ||
+            Math.abs(closedState.stageLeft) > 2
+          ) {
+            throw new Error(
+              `sidebar close did not restore the same stage: ${JSON.stringify(closedState)}`
+            )
+          }
+          if (closedState.focusedLabel !== "Open profile menu") {
+            throw new Error(
+              `sidebar close did not restore trigger focus: ${JSON.stringify(closedState)}`
+            )
+          }
+
+          return { openState, closedState }
+        },
+      },
+      {
         id: "sidebar-open-mid-scroll",
         run: async () => {
           const before = await setScrollFraction(page, 0.45)
@@ -1515,7 +1813,7 @@ async function main() {
           if (isV2Shell) {
             await page.locator(".v2-header-back").click()
             await page
-              .getByRole("button", { name: "Files", exact: true })
+              .getByRole("button", { name: "Folders", exact: true })
               .last()
               .click()
           } else {
@@ -1625,9 +1923,10 @@ async function main() {
           const activityToggle = message.getByRole("button", {
             name: /Worked/i,
           })
-          if (
-            (await activityToggle.getAttribute("aria-expanded")) !== "false"
-          ) {
+          const approvalInsideActivity = await applyButton.evaluate(
+            (button) => !!button.closest('[data-chat-card="activity"]')
+          )
+          if (approvalInsideActivity) {
             throw new Error(
               "automation proposal did not remain actionable outside the collapsed activity group"
             )
@@ -1706,7 +2005,9 @@ async function main() {
           }
           return {
             cardVisible: true,
-            activityExpanded: false,
+            activityExpanded:
+              (await activityToggle.getAttribute("aria-expanded")) === "true",
+            approvalOutsideActivity: true,
             pendingLayout,
             appliedLayout: layout,
           }

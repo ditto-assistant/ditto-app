@@ -153,6 +153,40 @@ describe("ThreadProvider", () => {
     )
   })
 
+  it("creates Search sessions with metadata and an idempotency key atomically", async () => {
+    const created = {
+      ...makeSession("search-card-1"),
+      title: "Search",
+      metadata: {
+        searchCard: { version: 1 as const, state: "active" as const },
+      },
+    }
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => created,
+    })
+    const threads = renderThreadProvider()
+
+    await expect(
+      threads().createThread({
+        title: "Search",
+        metadata: created.metadata,
+        clientRequestID: "search-request-1",
+      })
+    ).resolves.toMatchObject(created)
+
+    const [, init] = threadMocks.fetchWithDittoHeaders.mock.calls[0] as [
+      string,
+      RequestInit,
+    ]
+    expect(JSON.parse(String(init.body))).toEqual({
+      title: "Search",
+      thoughtTrainItems: [],
+      metadata: created.metadata,
+      clientRequestID: "search-request-1",
+    })
+  })
+
   it("performs no Personal Main reads or writes for an unresolved alias", async () => {
     threadMocks.activeKgID.mockReturnValue(undefined)
     const threads = renderThreadProvider()

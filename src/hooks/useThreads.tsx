@@ -18,6 +18,7 @@ import {
   CreateSessionParams,
   Session,
   SessionListSchema,
+  SessionSchema,
   UpdateSessionParams,
 } from "@/api/sessions"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -176,12 +177,16 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       body: JSON.stringify({
         title: params.title || "",
         thoughtTrainItems: params.thoughtTrainItems || [],
+        ...(params.metadata ? { metadata: params.metadata } : {}),
+        ...(params.clientRequestID
+          ? { clientRequestID: params.clientRequestID }
+          : {}),
       }),
     })
     if (!res.ok) throw new Error("Failed to create thread")
     const data: unknown = await res.json()
     queryClient.invalidateQueries({ queryKey: ["sessions"] })
-    return data as Session
+    return SessionSchema.parse(data)
   }
 
   const updateThread = async (

@@ -195,7 +195,7 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
                   <For each={subjects()}>
                     {(item, index) => (
                       <li class="v2-agent-chip">
-                        <V2Icon name="hash" />
+                        <V2Icon name="subject" />
                         <span>{item.label}</span>
                         <button
                           type="button"
@@ -287,7 +287,7 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
                             addSubject(subject.id, subject.subjectText)
                           }
                         >
-                          <V2Icon name="hash" />
+                          <V2Icon name="subject" />
                           <span>{subject.subjectText}</span>
                         </button>
                       )}
@@ -326,7 +326,7 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
                                 addSubject(subject.id, subject.subjectText)
                               }
                             >
-                              <V2Icon name="hash" />
+                              <V2Icon name="subject" />
                               <span>{subject.subjectText}</span>
                             </button>
                           )}

@@ -169,6 +169,7 @@ export const ModelPicker: Component<{
           value={search()}
           onInput={(e) => setSearch(e.currentTarget.value)}
           placeholder={t(msg("Search models…"))}
+          aria-label={t(msg("Search models"))}
           class="pl-9"
         />
       </div>
