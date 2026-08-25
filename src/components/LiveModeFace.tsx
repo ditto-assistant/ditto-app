@@ -22,12 +22,14 @@ export type LiveModeFaceState =
 
 interface LiveModeFaceProps {
   state: LiveModeFaceState
+  amplitude: number
 }
 
 const STATE_CLASSES = [
   "is-loading",
   "is-intrigued",
   "is-talking",
+  "is-speaking",
   "is-surprised",
 ] as const
 
@@ -40,7 +42,7 @@ export function liveModeFaceClass(state: LiveModeFaceState): string | null {
     case "listening":
       return "is-intrigued"
     case "speaking":
-      return "is-talking"
+      return "is-speaking"
     case "resume_unavailable":
       return "is-surprised"
     default:
@@ -48,10 +50,29 @@ export function liveModeFaceClass(state: LiveModeFaceState): string | null {
   }
 }
 
+export interface LiveModeMouthShape {
+  open: number
+  wide: number
+}
+
+export function liveModeMouthShape(amplitude: number): LiveModeMouthShape {
+  const clampedAmplitude = Math.max(0, Math.min(1, amplitude))
+  const normalized = Math.max(
+    0,
+    Math.min(1, (clampedAmplitude - 0.015) / 0.165)
+  )
+  if (normalized === 0) return { open: 0, wide: 1 }
+
+  return {
+    open: Math.round((0.12 + Math.sqrt(normalized) * 0.88) * 1000) / 1000,
+    wide: Math.round((0.72 + normalized * 0.28) * 1000) / 1000,
+  }
+}
+
 /**
  * The supplied Paper Ditto state rig, driven by Live Mode rather than a
- * generic audio pulse. State changes move the brows/eyes, and assistant speech
- * uses the asset's authored viseme track without rebuilding the SVG.
+ * generic audio pulse. State changes move the brows/eyes, while assistant
+ * output amplitude drives the mouth from the audio playback clock.
  */
 export default function LiveModeFace(props: LiveModeFaceProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -71,6 +92,15 @@ export default function LiveModeFace(props: LiveModeFaceProps) {
     svg.classList.remove(...STATE_CLASSES)
     const stateClass = liveModeFaceClass(props.state)
     if (stateClass) svg.classList.add(stateClass)
+
+    if (props.state === "speaking") {
+      const mouth = liveModeMouthShape(props.amplitude)
+      svg.style.setProperty("--pd-mouth-open", String(mouth.open))
+      svg.style.setProperty("--pd-mouth-wide", String(mouth.wide))
+    } else {
+      svg.style.removeProperty("--pd-mouth-open")
+      svg.style.removeProperty("--pd-mouth-wide")
+    }
   })
 
   return (

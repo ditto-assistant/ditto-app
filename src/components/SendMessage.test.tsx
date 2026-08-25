@@ -459,6 +459,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     transcripts: () => [],
     activeToolCall: () => null,
     amplitude: () => 0,
+    speechAmplitude: () => 0,
     startLiveMode: mockStartLiveMode,
     stopLiveMode: vi.fn(),
     sendText: vi.fn(),
