@@ -111,6 +111,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   let disposeStatus: (() => void) | null = null
   let disposeEvents: (() => void) | null = null
   let disposeCapabilities: (() => void) | null = null
+  const failedMessageToasts = new Set<string>()
 
   // Write a batch of per-agent queue patches, wrapped in the chat-scroll
   // capture/restore so a panel reflow never steals a mid-history reader's spot.
@@ -162,6 +163,29 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     toast.error(message)
   }
 
+  function surfaceFailedMessage(event: ChatSocketEvent, uid: string) {
+    if (
+      event.type !== "message" ||
+      event.status !== "failed" ||
+      (event.authorUID && event.authorUID !== uid)
+    ) {
+      return
+    }
+    const messageID = event.messageID || event.id || event.clientMessageID
+    if (!messageID || failedMessageToasts.has(messageID)) return
+    failedMessageToasts.add(messageID)
+    toast.error(t(msg("Message not sent")), {
+      description:
+        event.error ||
+        t(
+          msg(
+            "Ditto couldn't generate a response. Your message is saved below and can be retried."
+          )
+        ),
+      duration: 10_000,
+    })
+  }
+
   function teardownClient() {
     disposeStatus?.()
     disposeStatus = null
@@ -170,6 +194,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeCapabilities?.()
     disposeCapabilities = null
     setCapabilities([])
+    failedMessageToasts.clear()
     currentThreadTopic = ""
     const closing = currentClient
     currentClient = null
@@ -227,6 +252,12 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         conversation.invalidateConversation(event.threadID, event.graphID)
         return
       }
+
+      // A durable failed queue row is never discarded. Surface one toast for
+      // the author, then let the queue reducer retain the prompt below with its
+      // per-message Retry action. Duplicate user/thread-topic deliveries are
+      // deduped by message id.
+      surfaceFailedMessage(event, uid)
 
       // 1. Queue writes → patch the per-agent ["chatQueue", agentID] cache that
       // the queued-messages panel + sidebar read. Cache writes are wrapped in
