@@ -1335,6 +1335,62 @@ interface CatalogTool {
   group?: string
 }
 
+// Internal operational templates appear only when the server has included all
+// required admin-only tools in this user's catalog. Non-admins never receive
+// get_openrouter_credits, so this cannot expose Ditto's balance surface.
+export function buildPlatformTemplates(
+  catalog: CatalogTool[]
+): RecipeTemplate[] {
+  const present = new Set(catalog.map((tool) => tool.name))
+  if (!present.has("get_openrouter_credits") || !present.has("notify_me")) {
+    return []
+  }
+  return [
+    {
+      category: "Workflows",
+      label: "OpenRouter balance guard",
+      description:
+        "Check Ditto's live OpenRouter balance and alert you only when it drops below your threshold. Set this workflow to run hourly.",
+      spec: {
+        name: "OpenRouter balance guard",
+        description:
+          "Alert me when Ditto's OpenRouter credits fall below the configured threshold",
+        inputSchema: [
+          {
+            name: "threshold",
+            type: "number",
+            required: false,
+            default: 25,
+            description:
+              "Alert when remaining credits are at or below this USD amount",
+          },
+        ],
+        steps: [
+          {
+            name: "Check balance and alert if low",
+            kind: "script",
+            allowedTools: ["get_openrouter_credits", "notify_me"],
+            script: `const credits = tools.get_openrouter_credits({})
+const remaining = Number(credits.remaining)
+const threshold = Number(context.inputs.threshold || 25)
+if (!Number.isFinite(remaining)) throw new Error("OpenRouter returned an invalid balance")
+if (remaining > threshold) return { status: "healthy", remaining: remaining, threshold: threshold, checkedAt: credits.checkedAt }
+
+const severity = remaining <= 5 ? "critical" : "warning"
+const amount = "$" + remaining.toFixed(2)
+tools.notify_me({
+  title: severity === "critical" ? "OpenRouter credits critical" : "OpenRouter balance low",
+  body: amount + " remains in Ditto's OpenRouter account (alert threshold: $" + threshold.toFixed(2) + "). Top up credits to keep inference available.",
+  severity: severity,
+})
+return { status: "alerted", remaining: remaining, threshold: threshold, checkedAt: credits.checkedAt }`,
+          },
+        ],
+      },
+    },
+  ]
+}
+
 // buildGithubTemplates returns GitHub-flavored recipes ONLY when the user has the
 // GitHub MCP connected, and only for the specific tools their server actually
 // exposes. MCP tools are namespaced as "<serverPrefix>__<tool>" where the prefix
