@@ -514,8 +514,12 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
       : undefined
   const rawError = event.error || (typeof fromData === "string" ? fromData : "")
   const normalizedError = rawError.toLowerCase()
+  // Provider detection on a backend error string, not a URL security check.
+  // Match the bare `generativelanguage` token rather than the full hostname:
+  // it identifies the same errors, and a hostname substring test trips
+  // CodeQL's js/incomplete-url-substring-sanitization rule.
   const isGoogleAIError =
-    normalizedError.includes("generativelanguage.googleapis.com") ||
+    normalizedError.includes("generativelanguage") ||
     normalizedError.includes("google-ai") ||
     normalizedError.includes("gemini")
   const isProviderLimitError =

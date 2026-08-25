@@ -33,7 +33,7 @@ describe("V2 composer auto-grow", () => {
   // freezes the field at a single line — the V2 regression this guards.
   const textareaRules = [
     ...styles.matchAll(
-      /\.composer-message-box-row(?:\s|\n)+textarea\s*\{([\s\S]*?)\}/g
+      /\.composer-message-box-row\s+textarea\s*\{([\s\S]*?)\}/g
     ),
   ].map((match) => match[1])
 
