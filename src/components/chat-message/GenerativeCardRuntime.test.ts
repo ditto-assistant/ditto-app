@@ -134,14 +134,46 @@ describe("GenerativeCardRuntime", () => {
     expect(document.body).toHaveTextContent("Final deck")
   })
 
-  it("keeps direct and legacy gen_ui results out of the attention deck", () => {
-    const legacy = matchGenerativeCard(genUICard())
+  // Placement is the model's suggestion, not a routing decision. A card with a
+  // live decision goes to Cards regardless of what it calls itself, so the
+  // buttons live in one predictable place instead of wherever the model put
+  // them. This used to require placement === "attention".
+  it("queues gen_ui with a live decision whatever placement it declares", () => {
+    const unplaced = matchGenerativeCard(genUICard())
     const inline = matchGenerativeCard(genUICard("inline"))
 
-    expect(legacy).not.toBeNull()
+    expect(unplaced).not.toBeNull()
     expect(inline).not.toBeNull()
-    expect(shouldQueueGenerativeCard(legacy!)).toBe(false)
-    expect(shouldQueueGenerativeCard(inline!)).toBe(false)
+    expect(shouldQueueGenerativeCard(unplaced!)).toBe(true)
+    expect(shouldQueueGenerativeCard(inline!)).toBe(true)
+  })
+
+  // The invariant that makes both dead receipts and double-rendering
+  // impossible. These two predicates are computed from one shared rule; if they
+  // are ever allowed to diverge again, this fails.
+  it("keeps chat presentation and deck ownership in lockstep for gen_ui", () => {
+    const cases = [
+      genUICard("attention"),
+      genUICard("inline"),
+      genUICard(),
+      { ...genUICard("attention"), state: "working" },
+      { ...genUICard("attention"), state: "complete" },
+      { ...genUICard("attention"), state: "failed" },
+      { ...genUICard("attention"), actions: [] },
+      { ...genUICard("inline"), actions: [] },
+    ]
+
+    for (const raw of cases) {
+      const match = matchGenerativeCard(raw)
+      expect(match).not.toBeNull()
+      expect({
+        state: (raw as { state?: string }).state,
+        queued: shouldQueueGenerativeCard(match!),
+      }).toEqual({
+        state: (raw as { state?: string }).state,
+        queued: canOwnAttentionDeckSlot(match!),
+      })
+    }
   })
 
   // Only gen_ui forwards onResponseSubmitted, so only gen_ui can tell the deck
@@ -184,9 +216,36 @@ describe("GenerativeCardRuntime", () => {
     expect(shouldQueueGenerativeCard(informational!)).toBe(false)
   })
 
-  it("renders direct gen_ui in chat instead of a dead Cards receipt", () => {
+  // Was: "renders direct gen_ui in chat instead of a dead Cards receipt".
+  // That worked around a deck that refused inline-placement cards, by leaving
+  // an interactive card inside a chat bubble. The deck now accepts any card
+  // with a live decision, so the receipt has a destination and the workaround
+  // is no longer needed.
+  it("routes an inline-placement card with a live decision to a receipt", () => {
+    const match = matchGenerativeCard(genUICard("inline"))
+    expect(canOwnAttentionDeckSlot(match!)).toBe(true)
+
     render(() =>
       renderGenerativeCard(genUICard("inline"), {
+        placement: "chat",
+        attentionDeckEnabled: true,
+      })
+    )
+
+    expect(document.querySelector(".v2-card-chat-receipt")).toBeInTheDocument()
+    expect(document.querySelector(".v2-gen-ui-card")).toBeNull()
+  })
+
+  // An informational card has no controls to strand, and no deck slot to point
+  // at, so it stays inline. Turning it into a receipt would recreate the dead
+  // end this file previously worked around.
+  it("keeps an actionless gen_ui card inline rather than making a dead receipt", () => {
+    const informational = { ...genUICard("attention"), actions: [] }
+    const match = matchGenerativeCard(informational)
+    expect(canOwnAttentionDeckSlot(match!)).toBe(false)
+
+    render(() =>
+      renderGenerativeCard(informational, {
         placement: "chat",
         attentionDeckEnabled: true,
       })
