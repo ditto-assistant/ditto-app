@@ -484,16 +484,9 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
             e.stopPropagation()
           }}
         >
-          {/* While streaming, the circle grows into a pill containing a
-              prominent three-dot typing indicator + the chevron. When idle it's
-              just the chevron in a circle. */}
-          <Show when={props.isStreaming}>
-            <span class="follow-button-dots" aria-hidden="true">
-              <span class="follow-dot" />
-              <span class="follow-dot" />
-              <span class="follow-dot" />
-            </span>
-          </Show>
+          {/* Always just the chevron in a circle. While streaming the button
+              stays fully opaque and its label/description change, but it shows
+              no typing indicator. */}
           <ChevronDown size={18} class="shrink-0" />
           <span id="scroll-to-bottom-description" class="sr-only">
             {props.isStreaming ? (
