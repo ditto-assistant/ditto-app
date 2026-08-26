@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createSignal, Match, onMount, Switch } from "solid-js"
 import { toast } from "sonner-solid"
-import ChatFeed from "@/components/ChatFeed"
+import ChatFeed, { type LoadOlderMessagesControl } from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
+import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
 import CameraModal from "@/components/modals/CameraModal"
 import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
@@ -14,6 +15,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import {
@@ -32,6 +34,7 @@ import { getUpdateState } from "@/lib/updateService"
 export default function HomeScreen() {
   const t = useT()
   const modal = useModal()
+  const shellSurfaces = useSurfaceCoordinator()
   // Keep unresolved access distinct from read-only access. Writes stay blocked
   // until the workspace resolves, but the UI must not claim it is read-only
   // while the authoritative permissions query is still pending.
@@ -48,6 +51,10 @@ export default function HomeScreen() {
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
   const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
     createSignal(false)
+  const [scrollToBottomControl, setScrollToBottomControl] =
+    createSignal<ScrollToBottomControl | null>(null)
+  const [loadOlderMessagesControl, setLoadOlderMessagesControl] =
+    createSignal<LoadOlderMessagesControl | null>(null)
   let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
   // Prefetch lazy-loaded modal chunks after app is interactive
@@ -223,9 +230,12 @@ export default function HomeScreen() {
     <>
       <V2FilesDirectoryProvider>
         <V2Shell
+          loadOlderMessagesControl={loadOlderMessagesControl()}
           chatFeed={
             <ChatFeedErrorBoundary>
               <ChatFeed
+                onScrollToBottomControlChange={setScrollToBottomControl}
+                onLoadOlderMessagesControlChange={setLoadOlderMessagesControl}
                 sendMessage={
                   <Show
                     when={isGraphWritable()}
@@ -238,17 +248,36 @@ export default function HomeScreen() {
                           Workspaces to chat.
                         </span>
                       </div>
-                    }
-                  >
-                    <div style={{ display: isCameraOpen() ? "none" : "block" }}>
-                      <SendMessage
-                        onCameraOpen={handleCameraOpen}
-                        onImageCapture={(handler) => {
-                          imageCaptureHandlerRef = handler
-                        }}
-                      />
-                    </div>
-                  </Show>
+                    </Match>
+                    <Match when={!activeGraph().canWrite}>
+                      <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                        <Eye class="h-4 w-4 shrink-0" />
+                        <span>
+                          <T>
+                            This is a read-only workspace. Open Memories in the
+                            sidebar to browse it, or switch to one of your own
+                            Workspaces to chat.
+                          </T>
+                        </span>
+                      </div>
+                    </Match>
+                    <Match when={activeGraph().canWrite}>
+                      <div
+                        style={{ display: isCameraOpen() ? "none" : "block" }}
+                      >
+                        <SendMessage
+                          onCameraOpen={handleCameraOpen}
+                          onSearchOpen={() =>
+                            shellSurfaces.openSearch({ focus: true })
+                          }
+                          scrollToBottomControl={scrollToBottomControl()}
+                          onImageCapture={(handler) => {
+                            imageCaptureHandlerRef = handler
+                          }}
+                        />
+                      </div>
+                    </Match>
+                  </Switch>
                 }
               />
             </ChatFeedErrorBoundary>

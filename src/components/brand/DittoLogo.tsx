@@ -14,15 +14,13 @@ export interface DittoLogoProps extends JSX.SvgSVGAttributes<SVGSVGElement> {
   size?: DittoLogoSize
   /** Accessible name; pass an empty string when an adjacent label names it. */
   label?: string
-  /** Assemble the wordmark on mount: parts pop, draw, and drop in sequence. */
-  animateIn?: boolean
   /** The colon blinks every few seconds — the D winks. */
   wink?: boolean
 }
 
 /**
  * The Ditto wordmark, ported 1:1 from the production asset (Ditto.svg) with
- * every part as a separate node so it can assemble and wink. Letterforms:
+ * every part as a separate node so it can wink. Letterforms:
  * square colon-stem D, dotless i, blocky t's with bottom-right feet, and a
  * round o with baseline overshoot. Fills/strokes are token-driven, strictly
  * monochrome in both themes.
@@ -32,13 +30,7 @@ const DittoLogo = (props: DittoLogoProps) => {
     { size: "md" as DittoLogoSize, label: "Ditto" },
     props
   )
-  const [local, rest] = splitProps(merged, [
-    "size",
-    "animateIn",
-    "wink",
-    "label",
-    "class",
-  ])
+  const [local, rest] = splitProps(merged, ["size", "wink", "label", "class"])
   const height = () => HEIGHTS[local.size]
 
   return (
@@ -49,7 +41,6 @@ const DittoLogo = (props: DittoLogoProps) => {
       class={cn(
         "ditto-glyph ditto-wordmark",
         local.wink && "ditto-wink",
-        local.animateIn && "ditto-assemble",
         local.class
       )}
       role={local.label ? "img" : undefined}

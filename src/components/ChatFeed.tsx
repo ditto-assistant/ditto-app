@@ -16,7 +16,7 @@ import {
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { toast } from "sonner-solid"
 import "./ChatFeed.css"
-import { ChevronDown, ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
+import { ChevronDown, Loader2 } from "@/components/v2/V2AppIcons"
 import type { Memory } from "@/api/memories"
 import {
   cancelChatMessageREST,
@@ -101,7 +101,9 @@ import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import { Card, CardContent } from "@/components/ui/card"
-import CustomScrollToBottom from "./CustomScrollToBottom"
+import CustomScrollToBottom, {
+  type ScrollToBottomControl,
+} from "./CustomScrollToBottom"
 import ChatMessage from "./chat-message/ChatMessage"
 import FailedChatPrompt from "./chat-message/FailedChatPrompt"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
@@ -159,8 +161,22 @@ import { shouldShowV2Composer, shouldShowV2Dock } from "@/lib/v2Shell"
 // ChatFeed - Main Component
 // ============================================================================
 
+export interface LoadOlderMessagesControl {
+  visible: boolean
+  isLoading: boolean
+  label: string
+  description: string
+  activate: () => void
+}
+
 interface ChatFeedProps {
   sendMessage: JSX.Element
+  onScrollToBottomControlChange?: (
+    control: ScrollToBottomControl | null
+  ) => void
+  onLoadOlderMessagesControlChange?: (
+    control: LoadOlderMessagesControl | null
+  ) => void
 }
 
 const ChatFeed: Component<ChatFeedProps> = (props) => {
@@ -200,6 +216,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const [unpersistedSearchCardSessionIDs, setUnpersistedSearchCardSessionIDs] =
     createSignal<Set<string>>(new Set())
   const [creatingSearchCard, setCreatingSearchCard] = createSignal(false)
+  const [mainScrollToBottomControl, setMainScrollToBottomControl] =
+    createSignal<ScrollToBottomControl | null>(null)
+  const [searchCardScrollToBottomControl, setSearchCardScrollToBottomControl] =
+    createSignal<ScrollToBottomControl | null>(null)
+  const [mainFeedAtTop, setMainFeedAtTop] = createSignal(false)
   // "" for main, else the active graph's kgID. Folded into the scroll-arming
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
   // the top with the previous graph's latch still satisfied.
@@ -705,6 +726,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
 
   const fetchNextPageWithScrollPreservation = () => {
+    if (
+      conversationHistory.isLoading() ||
+      conversationHistory.isFetchingNextPage() ||
+      !conversationHistory.hasNextPage()
+    ) {
+      return
+    }
     preserveScrollPosition()
     fetchNextPage()
   }
@@ -1015,6 +1043,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   scrollOnReady={!conversationHistory.isLoading()}
                   resetKey={`search-card:${session.id}`}
                   isStreaming={!!streamingAssistant()}
+                  externalScrollControl
+                  onScrollControlChange={setSearchCardScrollToBottomControl}
                   role="log"
                   aria-label="Messages in Search"
                 >
@@ -1110,6 +1140,62 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
+  const activeScrollToBottomControl = createMemo<ScrollToBottomControl | null>(
+    () => {
+      const control = showingSearchCard()
+        ? searchCardScrollToBottomControl()
+        : mainScrollToBottomControl()
+      if (!control) return null
+
+      const isConversationVisible =
+        (mainSurface() === "chat" || mainSurface() === "new-chat") &&
+        !showHome() &&
+        showComposer()
+
+      return {
+        ...control,
+        visible: control.visible && isConversationVisible,
+      }
+    }
+  )
+  const activeLoadOlderMessagesControl = createMemo<LoadOlderMessagesControl>(
+    () => {
+      const isConversationVisible =
+        mainSurface() === "chat" &&
+        !showHome() &&
+        !showingSearchCard() &&
+        hasContent()
+
+      return {
+        visible:
+          isConversationVisible &&
+          mainFeedAtTop() &&
+          conversationHistory.hasNextPage(),
+        isLoading: conversationHistory.isFetchingNextPage(),
+        label: t(msg("Load older messages")),
+        description: t(
+          msg(
+            "Loads earlier messages while keeping your current reading position."
+          )
+        ),
+        activate: fetchNextPageWithScrollPreservation,
+      }
+    }
+  )
+
+  createEffect(() => {
+    props.onScrollToBottomControlChange?.(activeScrollToBottomControl())
+  })
+
+  createEffect(() => {
+    props.onLoadOlderMessagesControlChange?.(activeLoadOlderMessagesControl())
+  })
+
+  onCleanup(() => {
+    props.onScrollToBottomControlChange?.(null)
+    props.onLoadOlderMessagesControlChange?.(null)
+  })
+
   createEffect(
     on(
       () => mainSurface(),
@@ -1298,6 +1384,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   scrollOnReady={feedReadyLatch() && !showHome()}
                   resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
                   isStreaming={!!streamingAssistant()}
+                  externalScrollControl
+                  onScrollControlChange={setMainScrollToBottomControl}
+                  onAtTopChange={setMainFeedAtTop}
                   style={{
                     // opacity: messagesVisible() ? 1 : 0,
                     transition: UI_CONSTANTS.OPACITY_TRANSITION,
@@ -1359,15 +1448,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                       <Match
                         when={hasContent() || chatDisplayMessages().length > 0}
                       >
-                        {/* With normal column flow: DOM order = visual order (top to bottom) */}
-                        {/* 1. LoadMoreButton - first in DOM = visual TOP */}
-                        <LoadMoreButton
-                          hasNextPage={conversationHistory.hasNextPage()}
-                          isLoading={conversationHistory.isLoading()}
-                          isFetchingNextPage={conversationHistory.isFetchingNextPage()}
-                          fetchNextPage={fetchNextPageWithScrollPreservation}
-                        />
-                        {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
+                        {/* ServerMessages are oldest-first for display. Pagination
+                            is owned by the fixed header shelf so it can reveal at
+                            the same boundary where the reader encounters it. */}
                         {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
                         {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
                         <MessagesList
@@ -1529,57 +1612,6 @@ const SettingsSurface: Component = () => {
 // Fetches dynamic starter prompts from the backend based on agent context.
 // Unlike OnboardingEmptyState, this acknowledges the user's existing memories.
 // ----------------------------------------------------------------------------
-
-// ----------------------------------------------------------------------------
-// LoadMoreButton - Pagination button at top of message list
-// ----------------------------------------------------------------------------
-
-interface LoadMoreButtonProps {
-  hasNextPage: boolean
-  isLoading: boolean
-  isFetchingNextPage: boolean
-  fetchNextPage: () => void
-}
-
-const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
-  const t = useT()
-  // Scroll preservation is handled by the parent (ChatFeed) via fetchNextPageWithScrollPreservation
-  const handleLoadMore = () => {
-    if (props.hasNextPage && !props.isLoading && !props.isFetchingNextPage) {
-      props.fetchNextPage()
-    }
-  }
-
-  return (
-    <Show when={props.hasNextPage}>
-      <div class="flex items-center justify-center py-3">
-        <button
-          onClick={handleLoadMore}
-          disabled={props.isFetchingNextPage}
-          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          aria-label={t(msg("Load older messages"))}
-        >
-          <Show
-            when={props.isFetchingNextPage}
-            fallback={
-              <>
-                <ChevronUp class="h-4 w-4" />
-                <span>
-                  <T>Load older messages</T>
-                </span>
-              </>
-            }
-          >
-            <Loader2 class="h-4 w-4 animate-spin" />
-            <span>
-              <T>Loading...</T>
-            </span>
-          </Show>
-        </button>
-      </div>
-    </Show>
-  )
-}
 
 // ----------------------------------------------------------------------------
 // MessagesList - Wrapper that activates gesture buffer on first stream
