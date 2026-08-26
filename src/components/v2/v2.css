@@ -8233,6 +8233,60 @@ button.v2-search-result {
   cursor: pointer;
 }
 
+/* Row plus its overflow menu. The menu is a sibling so the row stays one tab
+   stop, and it overlays the row's right edge rather than taking a grid column,
+   which would shift every title when it appears. */
+.v2-thread-row-wrap {
+  position: relative;
+}
+
+.v2-thread-row-wrap .v2-thread-row {
+  width: 100%;
+}
+
+.v2-thread-row-menu {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 120ms ease;
+}
+
+/* Revealed on hover for pointers, but always present for keyboard and touch:
+   opacity:0 alone would make it unreachable on a phone. */
+.v2-thread-row-wrap:hover .v2-thread-row-menu,
+.v2-thread-row-menu:focus-visible,
+.v2-thread-row-menu[data-expanded] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .v2-thread-row-menu {
+    opacity: 1;
+  }
+}
+
+.v2-thread-row-menu:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-thread-row-menu:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
 .v2-thread-row {
   display: grid;
   min-height: var(--v2-directory-row-min);
