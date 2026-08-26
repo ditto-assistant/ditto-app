@@ -3053,6 +3053,58 @@ button.v2-search-result {
 /* Ditto's working state in Search. Instant hits land in milliseconds, so the
    slower agent turn needs its own visible signal or it reads as nothing
    happening. */
+/* Structured fields on a card. Free-text reply answers a question; these
+   exist for cards that need several typed values at once. */
+.v2-gen-ui-fields {
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+  gap: 10px;
+}
+
+.v2-gen-ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.v2-gen-ui-field > label {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.v2-gen-ui-field input,
+.v2-gen-ui-field textarea,
+.v2-gen-ui-field select {
+  padding: 9px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 10px;
+  background: var(--v2-panel-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.v2-gen-ui-field textarea {
+  resize: vertical;
+}
+
+.v2-gen-ui-field[data-invalid="true"] input,
+.v2-gen-ui-field[data-invalid="true"] textarea,
+.v2-gen-ui-field[data-invalid="true"] select {
+  border-color: var(--v2-danger, oklch(63% 0.2 25));
+}
+
+.v2-gen-ui-field > small {
+  color: var(--v2-muted);
+  font-size: 11px;
+}
+
+.v2-gen-ui-field-error {
+  color: var(--v2-danger, oklch(63% 0.2 25));
+  font-weight: 600;
+}
+
 /* Reply composer inside a card. Cards often ask an open question no preset
    action answers; without this the card can be read but not responded to. */
 .v2-gen-ui-reply {

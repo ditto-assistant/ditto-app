@@ -1,5 +1,5 @@
 import { fireEvent, render, waitFor } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import { GenUICard, type GenUICardValue } from "./GenUICard"
 
@@ -38,6 +38,7 @@ const reviewCard: GenUICardValue = {
       style: "primary",
     },
   ],
+  inputs: [],
 }
 
 describe("GenUICard", () => {
@@ -195,5 +196,129 @@ describe("GenUICard free-text reply", () => {
       <GenUICard value={{ ...reviewCard, state: "complete" }} />
     ))
     expect(queryByPlaceholderText("Type your answer…")).toBeNull()
+  })
+})
+
+describe("GenUICard structured inputs", () => {
+  // A failing assertion must not leave a listener registered: onGenUIResponse
+  // marks the event handled, so a leaked handler silently swallows every later
+  // test's submit and turns one failure into three.
+  const stops: Array<() => void> = []
+  const listen = (handler: (request: { response: string }) => void): void => {
+    stops.push(
+      onGenUIResponse(async (request) => {
+        handler(request)
+        return { status: "started" }
+      })
+    )
+  }
+  afterEach(() => {
+    while (stops.length) stops.pop()?.()
+  })
+
+  const formCard: GenUICardValue = {
+    ...reviewCard,
+    uiId: "ui_form",
+    inputs: [
+      {
+        id: "name",
+        label: "Project name",
+        kind: "text",
+        placeholder: "Q3 brief",
+        help: "Shown on the cover",
+        required: true,
+        value: "",
+        options: [],
+      },
+      {
+        id: "headcount",
+        label: "Headcount",
+        kind: "number",
+        placeholder: "",
+        help: "",
+        required: false,
+        value: "",
+        options: [],
+      },
+    ],
+  }
+
+  it("blocks submit and flags the field when a required input is empty", async () => {
+    const seen: string[] = []
+    listen((request) => seen.push(request.response))
+
+    const { getByRole, findByText } = render(() => (
+      <GenUICard value={formCard} />
+    ))
+    fireEvent.click(getByRole("button", { name: /Approve/ }))
+
+    expect(await findByText("Project name is required.")).toBeInTheDocument()
+    // The turn must not be spent on an invalid form.
+    expect(seen).toHaveLength(0)
+  })
+
+  // A number input discards non-numeric typing, so this guards a value the
+  // card shipped with rather than one the user could type.
+  it("rejects a non-numeric value seeded into a number field", async () => {
+    listen(() => {})
+    const seeded: GenUICardValue = {
+      ...formCard,
+      inputs: [formCard.inputs[0], { ...formCard.inputs[1], value: "many" }],
+    }
+    const { getByRole, getByLabelText, findByText } = render(() => (
+      <GenUICard value={seeded} />
+    ))
+
+    fireEvent.input(getByLabelText(/Project name/), {
+      target: { value: "Q3 brief" },
+    })
+    fireEvent.click(getByRole("button", { name: /Approve/ }))
+
+    expect(await findByText("Headcount must be a number.")).toBeInTheDocument()
+  })
+
+  it("appends the filled values to the response the action sends", async () => {
+    const seen: string[] = []
+    listen((request) => seen.push(request.response))
+
+    const { getByRole, getByLabelText } = render(() => (
+      <GenUICard value={formCard} />
+    ))
+    fireEvent.input(getByLabelText(/Project name/), {
+      target: { value: "Q3 brief" },
+    })
+    fireEvent.input(getByLabelText(/Headcount/), { target: { value: "12" } })
+    fireEvent.click(getByRole("button", { name: /Approve/ }))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toContain("Project name: Q3 brief")
+    expect(seen[0]).toContain("Headcount: 12")
+  })
+
+  it("clears a field error as soon as the user edits that field", async () => {
+    listen(() => {})
+    const { getByRole, getByLabelText, findByText, queryByText } = render(
+      () => <GenUICard value={formCard} />
+    )
+
+    fireEvent.click(getByRole("button", { name: /Approve/ }))
+    expect(await findByText("Project name is required.")).toBeInTheDocument()
+
+    fireEvent.input(getByLabelText(/Project name/), { target: { value: "Q" } })
+    await waitFor(() =>
+      expect(queryByText("Project name is required.")).toBeNull()
+    )
+  })
+
+  // Cards with no inputs must behave exactly as before this existed.
+  it("leaves an input-free card unchanged", async () => {
+    const seen: string[] = []
+    listen((request) => seen.push(request.response))
+
+    const { getByRole } = render(() => <GenUICard value={reviewCard} />)
+    fireEvent.click(getByRole("button", { name: /Approve/ }))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toBe(reviewCard.actions[0].response)
   })
 })
