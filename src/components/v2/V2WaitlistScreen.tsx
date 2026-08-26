@@ -129,16 +129,19 @@ const V2WaitlistScreen: Component = () => {
         </span>
 
         <h1 class="v2-waitlist-title">
-          <T>Something new is coming together</T>
+          <T>Your agents forget. Your business can't.</T>
         </h1>
 
         <p class="v2-waitlist-lede">
           <T>
-            V2 is a ground-up rebuild of Ditto. A faster shell, generative cards
-            that assemble themselves around what you asked, and memory that
-            finally keeps up. We're letting testers in first, and listening
-            closely to everyone on the waitlist.
+            One shared memory under every agent you use: chats, files, team,
+            workflows, mail. Ask what you decided in March, get the answer in
+            September.
           </T>
+        </p>
+
+        <p class="v2-waitlist-lede">
+          <T>Most of it is live today. V2 is where you finally see it.</T>
         </p>
 
         <Switch>
@@ -189,7 +192,7 @@ const V2WaitlistScreen: Component = () => {
                   when={!join.isPending}
                   fallback={<T>Saving your spot…</T>}
                 >
-                  <T>Get me in early</T>
+                  <T>Get Early Access</T>
                 </Show>
               </button>
               <Show when={email()}>
@@ -241,7 +244,7 @@ const V2WaitlistScreen: Component = () => {
                     when={!check.isPending}
                     fallback={<T>Saving your spot…</T>}
                   >
-                    <T>Get me in early</T>
+                    <T>Get Early Access</T>
                   </Show>
                 </button>
               </div>
