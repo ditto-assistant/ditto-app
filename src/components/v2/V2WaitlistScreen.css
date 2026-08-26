@@ -134,24 +134,6 @@
   text-transform: uppercase;
 }
 
-.v2-waitlist-badge-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--v2-positive);
-  animation: v2-waitlist-pulse 2.6s ease-out infinite;
-}
-
-@keyframes v2-waitlist-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
 .v2-waitlist-title {
   margin: 0;
   color: var(--v2-ink);
@@ -323,8 +305,7 @@
 
 /* The breath and the pulse are decoration, not signal. */
 @media (prefers-reduced-motion: reduce) {
-  .v2-waitlist-wave::after,
-  .v2-waitlist-badge-dot {
+  .v2-waitlist-wave::after {
     animation: none;
   }
   .v2-waitlist-cta {
