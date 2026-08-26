@@ -1,7 +1,6 @@
 import {
   createEffect,
   createMemo,
-  For,
   Match,
   onCleanup,
   Show,
@@ -11,7 +10,7 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { Memory } from "@/api/memories"
 import { friendDisplayName, type FriendUser } from "@/api/friends"
 import { settingsNavItems } from "@/components/modals/Settings/settingsNav"
-import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
+import { V2Icon } from "@/components/v2/V2Brand"
 import {
   ALL_AGENT_ARTIFACTS_ID,
   useAgentArtifactsInfinite,
@@ -20,10 +19,7 @@ import { useUserSearch } from "@/hooks/useFriends"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
-import {
-  useSurfaceCoordinator,
-  type V2SearchFilter,
-} from "@/hooks/useSurfaceCoordinator"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { useSearchCardAnswer } from "@/hooks/useSearchCardAnswer"
@@ -35,56 +31,6 @@ import {
 } from "@/components/v2/v2SearchCardMerge"
 import { getMemoryText } from "@/lib/memory-utils"
 
-const SEARCH_SCOPES: ReadonlyArray<{
-  detail: string
-  filter: Exclude<V2SearchFilter, "all">
-  icon: V2IconName
-  label: string
-}> = [
-  {
-    detail: "Conversation titles and connected chats",
-    filter: "chats",
-    icon: "chat",
-    label: "Chats",
-  },
-  {
-    detail: "Ditto profiles you can connect with",
-    filter: "people",
-    icon: "people",
-    label: "People",
-  },
-  {
-    detail: "Documents, images, audio, and projects",
-    filter: "files",
-    icon: "folder",
-    label: "Files",
-  },
-  {
-    detail: "Subjects and things Ditto remembers",
-    filter: "memories",
-    icon: "graph",
-    label: "Memories",
-  },
-  {
-    detail: "Account, connections, tasks, and preferences",
-    filter: "settings",
-    icon: "sliders",
-    label: "Settings",
-  },
-]
-
-const SEARCH_FILTERS: ReadonlyArray<{
-  id: V2SearchFilter
-  label: string
-}> = [
-  { id: "all", label: "All" },
-  { id: "chats", label: "Chats" },
-  { id: "people", label: "People" },
-  { id: "files", label: "Files" },
-  { id: "memories", label: "Memories" },
-  { id: "settings", label: "Settings" },
-]
-
 function memoryTitle(memory: Memory): string {
   const text = getMemoryText(memory)
   return (text.prompt || text.response).trim() || "Untitled memory"
@@ -93,7 +39,6 @@ function memoryTitle(memory: Memory): string {
 export default function V2SearchSurface() {
   const surfaces = useSurfaceCoordinator()
   const query = surfaces.searchQuery
-  const filter = surfaces.searchFilter
   const { sessions } = useThreads()
   const files = useV2FilesDirectory()
   const unifiedSearch = useUnifiedMemorySearch()
@@ -189,21 +134,22 @@ export default function V2SearchSurface() {
 
   const subjects = createMemo(() => unifiedSearch.subjects.slice(0, 8))
   const memories = createMemo(() => unifiedSearch.memories.slice(0, 12))
-  const show = (scope: Exclude<V2SearchFilter, "all">): boolean =>
-    filter() === "all" || filter() === scope
+  // Search is always "all". Scoping was a picker the user had to get past
+  // before searching, and it hid matches in whichever bucket they did not
+  // choose; the panel groups results by type anyway.
+  const show = (): boolean => true
   const isSearching = () =>
     normalizedQuery().length >= 2 &&
-    ((show("people") && (peopleQuery.isPending || peopleQuery.isLoading)) ||
-      (show("files") &&
-        (artifactsQuery.isPending || artifactsQuery.isLoading)) ||
-      (show("memories") && unifiedSearch.isSearching))
+    ((show() && (peopleQuery.isPending || peopleQuery.isLoading)) ||
+      (show() && (artifactsQuery.isPending || artifactsQuery.isLoading)) ||
+      (show() && unifiedSearch.isSearching))
 
   // The instant hits, flattened into the shape the Gen UI card renders. Filter
   // scopes still apply, so "Files" narrows the panel exactly as it narrowed the
   // old result groups.
   const instantGroups = createMemo<InstantGroup[]>(() => {
     const groups: InstantGroup[] = []
-    if (show("chats") && chats().length > 0) {
+    if (show() && chats().length > 0) {
       groups.push({
         title: "Chats",
         hits: chats().map((session) => ({
@@ -213,7 +159,7 @@ export default function V2SearchSurface() {
         })),
       })
     }
-    if (show("people") && people().length > 0) {
+    if (show() && people().length > 0) {
       groups.push({
         title: "People",
         hits: people().map((person) => ({
@@ -225,7 +171,7 @@ export default function V2SearchSurface() {
         })),
       })
     }
-    if (show("files") && artifacts().length > 0) {
+    if (show() && artifacts().length > 0) {
       groups.push({
         title: "Files",
         hits: artifacts().map((artifact) => ({
@@ -239,7 +185,7 @@ export default function V2SearchSurface() {
         })),
       })
     }
-    if (show("memories") && (subjects().length > 0 || memories().length > 0)) {
+    if (show() && (subjects().length > 0 || memories().length > 0)) {
       groups.push({
         title: "Memories",
         hits: [
@@ -256,7 +202,7 @@ export default function V2SearchSurface() {
         ],
       })
     }
-    if (show("settings") && settings().length > 0) {
+    if (show() && settings().length > 0) {
       groups.push({
         title: "Settings",
         hits: settings().map((item) => ({
@@ -353,44 +299,31 @@ export default function V2SearchSurface() {
           <Switch>
             <Match when={!normalizedQuery()}>
               <section
-                class="v2-search-idle"
-                aria-labelledby="v2-search-idle-heading"
+                class="v2-search-empty"
+                aria-labelledby="v2-search-empty-heading"
               >
-                <header class="v2-search-idle-intro">
+                <span class="v2-search-empty-mark" aria-hidden="true">
                   <V2Icon name="search" />
-                  <span class="v2-search-idle-copy">
-                    <h2 id="v2-search-idle-heading">Choose where to look</h2>
-                    <p>Your query and scope stay here when you come back.</p>
-                  </span>
-                </header>
-                <ul
-                  class="v2-search-idle-scopes"
-                  aria-label="Search destinations"
-                >
-                  <For each={SEARCH_SCOPES}>
-                    {(scope) => (
-                      <li>
-                        <button
-                          type="button"
-                          class="v2-search-idle-scope"
-                          aria-label={`Search ${scope.label}`}
-                          onClick={() =>
-                            surfaces.openSearch({
-                              filter: scope.filter,
-                              focus: true,
-                            })
-                          }
-                        >
-                          <V2Icon name={scope.icon} />
-                          <span class="v2-search-idle-scope-copy">
-                            <strong>{scope.label}</strong>
-                            <small>{scope.detail}</small>
-                          </span>
-                          <V2Icon name="forward" />
-                        </button>
-                      </li>
-                    )}
-                  </For>
+                </span>
+                <h2 id="v2-search-empty-heading">What are you looking for?</h2>
+                <p class="v2-search-empty-lede">
+                  Search everything you can reach in Ditto — chats, people,
+                  files, memories, and settings — all at once.
+                </p>
+                <ul class="v2-search-empty-modes">
+                  <li>
+                    <strong>Start typing</strong>
+                    <small>Instant matches appear as you go.</small>
+                  </li>
+                  <li>
+                    <strong>
+                      Press <kbd>Enter</kbd>
+                    </strong>
+                    <small>
+                      Ditto reads your memories and answers the question behind
+                      the query.
+                    </small>
+                  </li>
                 </ul>
               </section>
             </Match>
@@ -485,26 +418,13 @@ export function V2SearchControls(props: {
         />
       </label>
 
-      <p id="v2-search-enter-hint" class="v2-search-enter-hint">
-        Press Enter to ask Ditto
-      </p>
-
-      <div class="v2-search-filters" aria-label="Search filters">
-        <For each={SEARCH_FILTERS}>
-          {(item) => (
-            <button
-              type="button"
-              aria-pressed={surfaces.searchFilter() === item.id}
-              classList={{
-                "is-active": surfaces.searchFilter() === item.id,
-              }}
-              onClick={() => surfaces.setSearchFilter(item.id)}
-            >
-              {item.label}
-            </button>
-          )}
-        </For>
-      </div>
+      {/* The empty state already teaches this, so the hint only appears once
+          there is a query for Enter to act on. */}
+      <Show when={surfaces.searchQuery().trim().length > 0}>
+        <p id="v2-search-enter-hint" class="v2-search-enter-hint">
+          Press Enter to ask Ditto
+        </p>
+      </Show>
     </div>
   )
 }

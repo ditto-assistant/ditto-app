@@ -3157,6 +3157,93 @@ button.v2-search-result {
   background: var(--v2-control-hover);
 }
 
+/* Search empty state. Replaces the scope picker, which made the user choose a
+   bucket before searching and hid matches in whichever ones they did not pick.
+   This uses the same vertical space to teach the two modes instead. */
+.v2-search-empty {
+  display: flex;
+  max-width: 34rem;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(2rem, 9vh, 4.5rem) 1rem;
+  margin: 0 auto;
+  gap: 10px;
+  text-align: center;
+}
+
+.v2-search-empty-mark {
+  display: inline-flex;
+  width: 56px;
+  height: 56px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--v2-line);
+  border-radius: 18px;
+  margin-bottom: 6px;
+  color: var(--v2-muted);
+}
+
+.v2-search-empty-mark svg {
+  width: 26px;
+  height: 26px;
+}
+
+.v2-search-empty > h2 {
+  margin: 0;
+  font-size: clamp(1.25rem, 2.6vw, 1.6rem);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.v2-search-empty-lede {
+  max-width: 30rem;
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.v2-search-empty-modes {
+  display: grid;
+  width: 100%;
+  padding: 0;
+  margin: 14px 0 0;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  list-style: none;
+  text-align: left;
+}
+
+.v2-search-empty-modes > li {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  background: var(--v2-panel-surface);
+  gap: 4px;
+}
+
+.v2-search-empty-modes strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.v2-search-empty-modes small {
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.v2-search-empty-modes kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 6px;
+  background: var(--v2-surface);
+  font-family: inherit;
+  font-size: 11px;
+}
+
 .v2-search-enter-hint {
   margin: 0;
   color: var(--v2-muted);
