@@ -82,11 +82,18 @@ function ConnectionsTabPanel() {
     connectionsResource.loading ? [] : (connectionsResource() ?? [])
   )
 
-  // Map provider id -> its live connection (if any), so a catalog card knows
-  // whether to show "Connect" or the connected state.
+  // Map provider id -> its LIVE connection, so a card knows whether to offer
+  // "Connect" or the connected state.
+  //
+  // Disconnecting is a soft delete server-side (status='disconnected',
+  // credentials cleared) so ingested memories and the message-count history
+  // survive — but the row keeps coming back from the list endpoint. Treating
+  // any row as live left a disconnected connector showing Sync/Disconnect
+  // instead of reverting to "Connect", making disconnect look like a no-op.
   const connectionByProvider = createMemo(() => {
     const map = new Map<string, Connection>()
     for (const conn of connections()) {
+      if (conn.status === "disconnected") continue
       if (!map.has(conn.provider)) map.set(conn.provider, conn)
     }
     return map
@@ -216,7 +223,7 @@ function ConnectionsTabPanel() {
           appear twice in this tab, so these providers are excluded from the
           catalog grid below. */}
       <SlackSection>
-        <SlackSyncBlock
+        <ConnectorSyncBlock
           connector={connectorById("slack")}
           connection={connectionByProvider().get("slack")}
           formOpen={openForm() === "slack"}
@@ -229,7 +236,22 @@ function ConnectionsTabPanel() {
           syncing={syncing().has(connectionByProvider().get("slack")?.id ?? "")}
         />
       </SlackSection>
-      <DiscordSection />
+      <DiscordSection>
+        <ConnectorSyncBlock
+          connector={connectorById("discord")}
+          connection={connectionByProvider().get("discord")}
+          formOpen={openForm() === "discord"}
+          onToggleForm={() =>
+            setOpenForm((cur) => (cur === "discord" ? null : "discord"))
+          }
+          onConnect={handleConnect}
+          onSync={handleSync}
+          onDisconnect={handleDisconnect}
+          syncing={syncing().has(
+            connectionByProvider().get("discord")?.id ?? ""
+          )}
+        />
+      </DiscordSection>
 
       <Card>
         <CardHeader>
@@ -355,15 +377,17 @@ const StatusBadge: Component<{ status: Connection["status"] }> = (props) => {
 }
 
 /**
- * History sync for a chat app that also hosts a Ditto bot.
+ * History sync for a chat app that also hosts a Ditto bot (Slack, Discord).
  *
  * Same actions as a ConnectorCard (connect / sync / disconnect) with the card
  * chrome stripped, because it renders INSIDE the bot panel — a nested card
  * would read as a second, competing integration. Renders nothing at all when
  * the backend hasn't enabled the connector (no operator credentials), so the
  * bot panel degrades to exactly what it was before this feature existed.
+ * Copy comes from the connector's own catalog metadata, so each provider
+ * describes its actual scope (e.g. Discord: server channels only, no DMs).
  */
-const SlackSyncBlock: Component<{
+const ConnectorSyncBlock: Component<{
   connector?: Connector
   connection?: Connection
   formOpen: boolean
@@ -384,8 +408,10 @@ const SlackSyncBlock: Component<{
             <div class="space-y-0.5">
               <p class="text-sm font-medium">History sync</p>
               <p class="text-xs text-muted-foreground">
-                Bring your Slack conversations into Ditto's memory. Read-only —
-                separate from the bot above, and you choose when to sync.
+                {props.connector?.description ??
+                  "Bring your conversations into Ditto's memory."}{" "}
+                Read-only — separate from the bot above, and you choose when to
+                sync.
               </p>
             </div>
             <Show
@@ -428,7 +454,7 @@ const SlackSyncBlock: Component<{
                     size="sm"
                     variant="ghost"
                     onClick={() => props.onDisconnect(conn())}
-                    aria-label="Disconnect Slack history sync"
+                    aria-label={`Disconnect ${props.connector?.name ?? "chat"} history sync`}
                   >
                     <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
@@ -628,8 +654,6 @@ const ConnectForm: Component<{
   const [submitting, setSubmitting] = createSignal(false)
 
   // Initial inputs.
-  const [handle, setHandle] = createSignal("") // app_password (Bluesky)
-  const [appPassword, setAppPassword] = createSignal("")
   const [phone, setPhone] = createSignal("") // phone (Telegram)
 
   // Active interactive challenge (code / 2FA password) + its answer.
@@ -639,8 +663,6 @@ const ConnectForm: Component<{
   const canSubmit = (): boolean => {
     if (challenge()) return answer().trim() !== ""
     switch (props.connector.authKind) {
-      case "app_password":
-        return handle().trim() !== "" && appPassword().trim() !== ""
       case "phone":
         return phone().trim() !== ""
       case "oauth":
@@ -655,8 +677,6 @@ const ConnectForm: Component<{
     const ch = challenge()
     if (ch) return { [ch.field]: answer().trim(), _state: ch.state }
     switch (props.connector.authKind) {
-      case "app_password":
-        return { handle: handle().trim(), appPassword: appPassword().trim() }
       case "phone":
         return { phone: phone().trim() }
       case "oauth":
@@ -720,34 +740,6 @@ const ConnectForm: Component<{
           )}
         </Match>
 
-        <Match
-          when={!challenge() && props.connector.authKind === "app_password"}
-        >
-          <Field label="Handle">
-            <Input
-              value={handle()}
-              onInput={(e) => setHandle(e.currentTarget.value)}
-              placeholder="you.bsky.social"
-              autocapitalize="none"
-              autocomplete="username"
-              disabled={submitting()}
-            />
-          </Field>
-          <Field label="App password">
-            <Input
-              type="password"
-              value={appPassword()}
-              onInput={(e) => setAppPassword(e.currentTarget.value)}
-              placeholder="xxxx-xxxx-xxxx-xxxx"
-              autocomplete="off"
-              disabled={submitting()}
-            />
-          </Field>
-          <HelperLink href="https://bsky.app/settings/app-passwords">
-            Create an app password at bsky.app/settings/app-passwords
-          </HelperLink>
-        </Match>
-
         <Match when={!challenge() && props.connector.authKind === "phone"}>
           <Field label="Phone number">
             <Input
@@ -808,20 +800,6 @@ const Field: Component<{ label: string; children: JSX.Element }> = (props) => (
     {props.label}
     {props.children}
   </label>
-)
-
-const HelperLink: Component<{ href: string; children: JSX.Element }> = (
-  props
-) => (
-  <a
-    href={props.href}
-    target="_blank"
-    rel="noreferrer"
-    class="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
-  >
-    {props.children}
-    <ExternalLink class="h-3 w-3" aria-hidden="true" />
-  </a>
 )
 
 /**

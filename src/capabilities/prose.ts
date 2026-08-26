@@ -376,23 +376,22 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "connections",
     category: "integrations",
     summary:
-      "Connect your own chat apps (Bluesky, Telegram, Slack, WhatsApp, Google Messages, Discord) so Ditto can read them. Each connected app becomes its own agent with its own memory graph you can search alongside Ditto. Read-only: Ditto never sends messages.",
+      "Connect your own chat apps (Telegram, Slack, Discord) so Ditto can read them. Their conversations land in your memory as their own threads you can search and ask about. Read-only: Ditto never sends messages.",
     exampleQueries: [
-      "connect my Bluesky",
+      "connect my Telegram",
       "let Ditto read my Telegram",
       "how do I connect a chat app",
       "import my messages into Ditto",
     ],
     howTo: [
       "Open Settings → Connections",
-      "Pick a chat app and follow its sign-in (Bluesky uses a handle + app password)",
+      "Pick a chat app and follow its sign-in (Telegram sends a login code; Slack and Discord use OAuth)",
       "Ditto reads your recent messages and files them into a per-app memory graph",
       "Ask Ditto about something you said there to confirm it recalls it",
     ],
     keywords: [
       "connectors",
       "chat apps",
-      "bluesky",
       "telegram",
       "whatsapp",
       "slack",

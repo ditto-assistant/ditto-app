@@ -297,7 +297,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     aliases: [
       "connect",
       "chat apps",
-      "bluesky",
       "telegram",
       "whatsapp",
       "slack",
