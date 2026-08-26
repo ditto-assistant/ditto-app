@@ -3258,6 +3258,13 @@ button.v2-search-result {
   letter-spacing: 0.04em;
 }
 
+.v2-search-answer-error {
+  margin: 0 0 10px;
+  color: var(--v2-danger, oklch(63% 0.2 25));
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .v2-search-thinking {
   display: flex;
   align-items: center;

@@ -160,3 +160,36 @@ describe("provisional card identity", () => {
     expect(JSON.parse(provisional!).uiId).toBe(PROVISIONAL_CARD_UI_ID)
   })
 })
+
+describe("provisional card phase", () => {
+  const groups = [{ title: "Chats", hits: [{ id: "c", label: "One" }] }]
+
+  // It used to hardcode "working", so it claimed Ditto was still looking even
+  // after the turn failed — and it sits above the error state in the panel,
+  // which hid the failure entirely.
+  it("does not claim Ditto is working when it is not", () => {
+    const idle = JSON.parse(provisionalInstantCard("nasa", groups, "idle")!)
+    expect(idle.state).not.toBe("working")
+    expect(idle.summary).not.toMatch(/still looking/i)
+
+    const failed = JSON.parse(provisionalInstantCard("nasa", groups, "failed")!)
+    expect(failed.state).toBe("failed")
+    expect(failed.summary).toMatch(/could not answer/i)
+  })
+
+  it("still reports working while the turn runs", () => {
+    const working = JSON.parse(
+      provisionalInstantCard("nasa", groups, "working")!
+    )
+    expect(working.state).toBe("working")
+  })
+
+  it("stays a valid card in every phase", () => {
+    for (const phase of ["idle", "working", "failed"] as const) {
+      const card = provisionalInstantCard("nasa", groups, phase)
+      expect(() =>
+        GenUICardTransportSchema.parse(JSON.parse(card!))
+      ).not.toThrow()
+    }
+  })
+})

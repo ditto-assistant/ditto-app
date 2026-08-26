@@ -222,7 +222,13 @@ export default function V2SearchSurface() {
     if (answered) {
       return mergeInstantResultsIntoCard(answered, instantGroups()) ?? answered
     }
-    return provisionalInstantCard(query().trim(), instantGroups())
+    const phase =
+      dittoAnswer.status() === "working"
+        ? "working"
+        : dittoAnswer.status() === "error"
+          ? "failed"
+          : "idle"
+    return provisionalInstantCard(query().trim(), instantGroups(), phase)
   })
 
   const askDitto = (): void => {
@@ -342,6 +348,14 @@ export default function V2SearchSurface() {
                 >
                   <Show when={dittoAnswer.status() === "working"}>
                     <DittoThinking query={query().trim()} />
+                  </Show>
+                  {/* Rendered here, not in a later Switch arm: the panel arm
+                      matches whenever there are instant results, so an arm
+                      below it never runs and the failure stayed invisible. */}
+                  <Show when={dittoAnswer.status() === "error"}>
+                    <p class="v2-search-answer-error" role="alert">
+                      {dittoAnswer.error()}
+                    </p>
                   </Show>
                   {renderGenerativeCard(output(), {
                     placement: "chat",

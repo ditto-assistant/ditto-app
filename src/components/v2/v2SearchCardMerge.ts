@@ -111,10 +111,22 @@ export function instantGroupsToSections(
  */
 export function provisionalInstantCard(
   query: string,
-  groups: readonly InstantGroup[]
+  groups: readonly InstantGroup[],
+  // The placeholder used to hardcode "working", so it claimed Ditto was still
+  // looking whether the turn had finished, failed, or never started — and it
+  // sits above the error state in the panel, hiding it. The caller passes the
+  // real status so the card cannot lie about what is happening.
+  phase: "idle" | "working" | "failed" = "working"
 ): string | null {
   const sections = instantGroupsToSections(groups)
   if (sections.length === 0) return null
+
+  const summary =
+    phase === "working"
+      ? "Ditto is still looking through your memories."
+      : phase === "failed"
+        ? "Ditto could not answer this one. These are the exact matches."
+        : "Exact matches. Press Enter to ask Ditto."
 
   return JSON.stringify({
     kind: "gen_ui",
@@ -122,10 +134,11 @@ export function provisionalInstantCard(
     uiId: PROVISIONAL_CARD_UI_ID,
     placement: "inline",
     presentation: "status",
-    state: "working",
+    state:
+      phase === "failed" ? "failed" : phase === "idle" ? "complete" : "working",
     eyebrow: "SEARCH",
     title: query ? `Results for “${query}”` : "Results",
-    summary: "Ditto is still looking through your memories.",
+    summary,
     sections,
     actions: [],
   })
