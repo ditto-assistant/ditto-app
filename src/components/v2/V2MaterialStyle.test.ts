@@ -17,12 +17,18 @@ const declarations = (name: string): string[] =>
   )
 
 describe("V2 material style contract", () => {
-  it("reserves active backdrop blur for the mobile command surface", () => {
-    expect(activeBlurRules).toHaveLength(2)
-
-    for (const [selector] of activeBlurRules) {
-      expect(selector).toContain(".v2-mobile-command-region")
-    }
+  it("reserves active backdrop blur for the paired mobile edge cards", () => {
+    expect(activeBlurRules).toHaveLength(3)
+    expect(
+      activeBlurRules.filter(([selector]) =>
+        selector.includes(".v2-mobile-command-region")
+      )
+    ).toHaveLength(2)
+    expect(
+      activeBlurRules.filter(([selector]) =>
+        selector.includes(".v2-shell-header")
+      )
+    ).toHaveLength(1)
   })
 
   it("uses flat theme tokens for ordinary chrome", () => {
@@ -77,6 +83,58 @@ describe("V2 material style contract", () => {
     )
     expect(styles).toMatch(
       /\.v2-shell-header > \.v2-card-indicator-anchor \{[\s\S]*?grid-column: 3;/
+    )
+  })
+
+  it("grows Load older messages from the matching header shelf", () => {
+    expect(styles).toMatch(
+      /\.v2-shell-header\[data-history-layout="history"\] \{[\s\S]*?grid-template-rows: minmax\(var\(--v2-target-min\), 1fr\) 52px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-header-history-deck \{[\s\S]*?grid-column: 1 \/ -1;[\s\S]*?grid-row: 2;/
+    )
+    expect(styles).toMatch(
+      /\.v2-header-history-panel\[data-active="true"\] \{[\s\S]*?visibility: visible;[\s\S]*?transform: translate3d\(0, 0, 0\) scale\(1\);/
+    )
+  })
+
+  it("attaches memory options to the full header card on mobile and desktop", () => {
+    expect(styles).toMatch(
+      /\.v2-shell-header\[data-header-drawer-layout="memory"\] \{[\s\S]*?overflow: visible;[\s\S]*?border-radius: 0;[\s\S]*?background: var\(--v2-surface\);/
+    )
+    expect(styles).toMatch(
+      /\.v2-header-memory-drawer \{[\s\S]*?top: calc\(100% - 6px\);[\s\S]*?right: 0;[\s\S]*?left: 0;[\s\S]*?border-top: 0;[\s\S]*?border-radius: 0 0 20px 20px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-header-memory-drawer\[data-active="true"\] \{[\s\S]*?visibility: visible;[\s\S]*?pointer-events: auto;[\s\S]*?transform: translate3d\(0, 0, 0\) scale\(1\);/
+    )
+    expect(styles).toMatch(
+      /@media \(min-width: 1024px\) \{[\s\S]*?\.v2-shell-header\[data-header-drawer-layout="memory"\] \{[\s\S]*?border-radius: 28px 28px 0 0;[\s\S]*?\.v2-header-memory-drawer \{[\s\S]*?right: -1px;[\s\S]*?left: -1px;[\s\S]*?border-radius: 0 0 28px 28px;/
+    )
+  })
+
+  it("matches the desktop composer pill to the header and seats Search beside Send", () => {
+    const start = styles.indexOf("/* Desktop composer card")
+    const end = styles.indexOf("/* End desktop composer card. */", start)
+    const desktopComposer = styles.slice(start, end)
+
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    expect(desktopComposer).toContain("@media (min-width: 1024px)")
+    expect(desktopComposer).toMatch(
+      /\.composer-form-body,[\s\S]*?width: min\(calc\(100% - 24px\), 720px\) !important;[\s\S]*?border-radius: 28px;[\s\S]*?background: var\(--v2-surface\) !important;/
+    )
+    expect(desktopComposer).toMatch(
+      /grid-template-columns:[\s\S]*?var\(--v2-composer-control\) minmax\(0, 1fr\)[\s\S]*?var\(--v2-composer-control\);/
+    )
+    expect(desktopComposer).toMatch(
+      /\.v2-composer-search-slot \{[\s\S]*?grid-column: 3;[\s\S]*?display: block !important;/
+    )
+    expect(desktopComposer).toMatch(
+      /\.v2-composer-send-slot \{\s*grid-column: 4;/
+    )
+    expect(desktopComposer).toMatch(
+      /\.composer-form-body:is\([\s\S]*?data-v2-composer-layout="model"[\s\S]*?\) \{[\s\S]*?border-top-color: transparent;[\s\S]*?border-radius: 0 0 28px 28px;/
     )
   })
 

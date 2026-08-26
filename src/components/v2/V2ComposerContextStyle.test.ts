@@ -13,9 +13,9 @@ const ruleBody = (source: string, selector: string): string => {
 }
 
 describe("V2 composer context style contract", () => {
-  it("rounds the desktop context surface without changing its full-width geometry", () => {
+  it("joins the desktop context surface to the composer pill", () => {
     const desktopStart = styles.indexOf(
-      "@media (min-width: 1024px) {\n  /* Desktop context"
+      "@media (min-width: 1024px) {\n  /* Desktop reveals"
     )
     expect(desktopStart).toBeGreaterThanOrEqual(0)
 
@@ -25,7 +25,7 @@ describe("V2 composer context style contract", () => {
     )
     const desktopStyles = styles.slice(
       desktopStart,
-      styles.indexOf(".v2-composer-context-menu", desktopStart)
+      styles.indexOf("\n.v2-composer-context-menu,", desktopStart)
     )
     const deck = ruleBody(desktopStyles, ".v2-composer-context-deck")
 
@@ -35,13 +35,29 @@ describe("V2 composer context style contract", () => {
     expect(baseDeck).toContain("width: auto")
     expect(baseDeck).toContain("max-width: none")
     expect(baseDeck).toContain("padding: 2px 5px 7px")
-    expect(deck).toContain("border-bottom: 1px solid var(--v2-line)")
-    expect(deck).toContain("border-radius: var(--v2-radius-pill)")
+    expect(deck).toContain("bottom: calc(100% - 6px)")
+    expect(deck).toContain("right: -1px")
+    expect(deck).toContain("left: -1px")
+    expect(deck).toContain("border-bottom: 0")
+    expect(deck).toContain("border-radius: 28px 28px 0 0")
+    expect(deck).toContain("padding: 5px 7px 11px")
+    expect(deck).toContain("background: var(--v2-surface)")
     expect(desktopStyles).not.toContain("right: auto")
     expect(desktopStyles).not.toContain("bottom: calc(100% + 8px)")
     expect(desktopStyles).not.toContain("width: fit-content")
-    expect(desktopStyles).not.toContain(".v2-composer-deck-panel")
     expect(desktopStyles).not.toContain(".v2-composer-model-chip")
+    expect(desktopStyles).toMatch(
+      /\.composer-form-body:is\([\s\S]*?data-v2-composer-layout="context"[\s\S]*?data-v2-composer-layout="scroll"[\s\S]*?border-top-color: transparent;[\s\S]*?border-radius: 0 0 28px 28px;/
+    )
+    expect(desktopStyles).toMatch(
+      /\.v2-composer-context-deck\[data-layout="model"\] \{[\s\S]*?height: min\(236px, 52vh\);[\s\S]*?grid-template-rows: minmax\(0, 1fr\) var\(--v2-target-min\);/
+    )
+    expect(desktopStyles).toMatch(
+      /\.v2-composer-context-deck\[data-layout="model"\][\s\S]*?\.v2-composer-model-drawer-panel \{[\s\S]*?grid-area: 1 \/ 1;[\s\S]*?grid-template-columns: minmax\(0, 0\.9fr\) minmax\(0, 1\.4fr\);/
+    )
+    expect(desktopStyles).toMatch(
+      /\.v2-composer-context-deck\[data-layout="model"\][\s\S]*?\.v2-composer-context-panel \{[\s\S]*?grid-area: 2 \/ 1;/
+    )
   })
 
   it("preserves the inline mobile command-region treatment", () => {
@@ -54,5 +70,27 @@ describe("V2 composer context style contract", () => {
     expect(mobile).toContain("border: 0")
     expect(mobile).toContain("border-radius: 0")
     expect(mobile).toContain("background: transparent")
+  })
+
+  it("centers the shared history pill inside the full model-context shelf", () => {
+    const historyPill = ruleBody(styles, ".v2-product-shell .chat-history-pill")
+    const scrollChip = ruleBody(styles, ".v2-composer-scroll-chip")
+
+    expect(historyPill).toContain("min-height: var(--v2-target-min)")
+    expect(historyPill).toContain("border-radius: var(--v2-radius-pill)")
+    expect(historyPill).toContain(
+      "background: color-mix(in srgb, var(--v2-raised) 50%, transparent)"
+    )
+    expect(historyPill).toContain("color: var(--v2-muted)")
+    expect(historyPill).toContain("font-size: var(--v2-font-control)")
+    expect(historyPill).toContain("font-weight: 500")
+    expect(scrollChip).toContain("width: auto")
+    expect(scrollChip).toContain("max-width: calc(100% - 16px)")
+    expect(styles).toMatch(
+      /\.v2-composer-context-deck\[data-layout="scroll"\][\s\S]*?\.v2-composer-context-panel,[\s\S]*?\.v2-composer-context-deck\[data-layout="context"\] \.v2-composer-scroll-panel,[\s\S]*?\.v2-composer-context-deck\[data-layout="model"\] \.v2-composer-scroll-panel \{[\s\S]*?display: none;/
+    )
+    expect(styles).toMatch(
+      /\.v2-composer-context-deck:is\([\s\S]*?\[data-layout="context"\],[\s\S]*?\[data-layout="scroll"\][\s\S]*?\) \{[\s\S]*?visibility: visible;/
+    )
   })
 })

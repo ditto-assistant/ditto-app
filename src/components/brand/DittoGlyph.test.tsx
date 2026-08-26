@@ -120,10 +120,9 @@ describe("DittoLogo", () => {
     expect(container.querySelectorAll(".ditto-stroke-part").length).toBe(7)
   })
 
-  it("applies assemble and wink classes", () => {
-    const { container } = render(() => <DittoLogo animateIn wink />)
+  it("applies the optional wink class", () => {
+    const { container } = render(() => <DittoLogo wink />)
     const svg = container.querySelector("svg")
-    expect(svg?.classList.contains("ditto-assemble")).toBe(true)
     expect(svg?.classList.contains("ditto-wink")).toBe(true)
   })
 
