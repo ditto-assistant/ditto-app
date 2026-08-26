@@ -83,8 +83,10 @@ import {
   type ChatQueueState,
   MAIN_SESSION_ID,
 } from "@/lib/chatSocketBridge"
-import { buildChatTimeline } from "@/lib/chatTimeline"
-import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
+import {
+  cancelChatQueueMessage,
+  retryChatQueueMessage,
+} from "@/lib/chatQueueTransport"
 import {
   installScrollResetGuard,
   type ScrollResetGuard,
@@ -198,6 +200,125 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
   // the top with the previous graph's latch still satisfied.
   const activeKgID = useActiveGraphKgID()
+  // The failed-prompt queue below needs the raw state: `ready` to gate the
+  // fetch, and the ungated `kgID` so its cache key matches the one
+  // SendMessage/ThreadSidebarContent/the socket reducers already write.
+  // Deliberately kept SEPARATE from `activeKgID` — that accessor is undefined
+  // until the graph resolves, which is what the search-card scoping below
+  // relies on to avoid labelling Personal Main data with a company's kgID.
+  const activeGraph = useActiveGraphState()
+  const queryClient = useQueryClient()
+  const chatSocket = useChatSocket()
+  const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  // Queue rows are the durable source for failed prompts. Fetch them for every
+  // visible thread (not only while a response is streaming), then share the
+  // exact cache key the composer/socket reducers already maintain.
+  const chatQueueQuery = useQuery(() => ({
+    queryKey: chatQueueKey(activeGraph().kgID, activeAgentID()),
+    queryFn: () =>
+      listChatMessagesREST(activeAgentID(), activeGraph().kgID).then(
+        (history) => chatHistoryToQueueState(activeAgentID(), history)
+      ),
+    enabled:
+      !!authUser()?.uid && activeGraph().ready && chatSocketRoutesAvailable(),
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    retry: false,
+  }))
+  const failedPrompts = createMemo<ChatSocketEvent[]>(() => {
+    if (
+      chatQueueQuery.isLoading ||
+      chatQueueQuery.isPending ||
+      chatQueueQuery.status !== "success"
+    ) {
+      return []
+    }
+    const state = chatQueueQuery.data
+    if (!state || (state.agentID && state.agentID !== activeAgentID()))
+      return []
+    const uid = authUser()?.uid ?? ""
+    return state.items
+      .filter(
+        (row) =>
+          row.status === "failed" && (!row.authorUID || row.authorUID === uid)
+      )
+      .slice()
+      .sort((a, b) => {
+        const bySequence = a.sequence - b.sequence
+        if (bySequence !== 0) return bySequence
+        return (a.createdAt || a.updatedAt).localeCompare(
+          b.createdAt || b.updatedAt
+        )
+      })
+  })
+  // Cancelling the queued turn is what actually clears a failed card: the row
+  // moves to `canceled` server-side, so it stays gone across reloads and
+  // devices. A purely local dismissal would reappear on the next fetch, and
+  // would keep the new-chat home surface suppressed on every other device.
+  const dismissFailedPrompt = async (row: ChatSocketEvent) => {
+    const graph = activeGraph()
+    const agentID = activeAgentID()
+    const uid = authUser()?.uid ?? ""
+    const topic = activeThreadChatTopicForGraph(graph, uid, activeThreadId())
+    const messageID = row.messageID || row.id
+    if (!topic || !messageID) {
+      throw new Error(t(msg("This saved message couldn't be identified.")))
+    }
+    const result = await cancelChatQueueMessage({
+      client: chatSocket.client(),
+      topic,
+      agentID,
+      graphID: graph.kgID,
+      messageID,
+      allowRestFallback: true,
+    })
+    if (result.event) {
+      queryClient.setQueryData<ChatQueueState>(
+        chatQueueKey(graph.kgID, agentID),
+        (state) => applyQueueMessageEvent(state, agentID, result.event!)
+      )
+      return
+    }
+    // Socket transports acknowledge without echoing a row; drop it locally so
+    // the card leaves immediately, and let the next fetch confirm.
+    queryClient.setQueryData<ChatQueueState>(
+      chatQueueKey(graph.kgID, agentID),
+      (state) =>
+        state
+          ? {
+              ...state,
+              items: state.items.filter(
+                (item) => (item.messageID || item.id) !== messageID
+              ),
+            }
+          : state
+    )
+  }
+
+  const retryFailedPrompt = async (row: ChatSocketEvent) => {
+    const graph = activeGraph()
+    const agentID = activeAgentID()
+    const uid = authUser()?.uid ?? ""
+    const topic = activeThreadChatTopicForGraph(graph, uid, activeThreadId())
+    const messageID = row.messageID || row.id
+    if (!topic || !messageID) {
+      throw new Error(t(msg("This saved message couldn't be identified.")))
+    }
+    const result = await retryChatQueueMessage({
+      client: chatSocket.client(),
+      topic,
+      agentID,
+      graphID: graph.kgID,
+      messageID,
+      allowRestFallback: true,
+    })
+    if (result.event) {
+      queryClient.setQueryData<ChatQueueState>(
+        chatQueueKey(graph.kgID, agentID),
+        (state) => applyQueueMessageEvent(state, agentID, result.event!)
+      )
+    }
+  }
 
   createEffect(
     on(
@@ -1268,6 +1389,30 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           isStreaming={!!streamingAssistant()}
                           isSummarizing={liveMode.isSummarizing()}
                         />
+                        <Show when={failedPrompts().length > 0}>
+                          <div
+                            class="mx-auto flex w-full max-w-3xl flex-col gap-3 px-3 pb-4 sm:px-4"
+                            aria-label={t(msg("Failed messages"))}
+                          >
+                            <For each={failedPrompts()}>
+                              {(failedPrompt) => (
+                                <FailedChatPrompt
+                                  message={failedPrompt}
+                                  userAvatarSrc={userAvatarSrc()}
+                                  retryAvailable={chatSocket.supports(
+                                    CHAT_FAILED_TURN_RETRY_CAPABILITY
+                                  )}
+                                  onRetry={() =>
+                                    retryFailedPrompt(failedPrompt)
+                                  }
+                                  onDismiss={() =>
+                                    dismissFailedPrompt(failedPrompt)
+                                  }
+                                />
+                              )}
+                            </For>
+                          </div>
+                        </Show>
                       </Match>
                     </Switch>
                     <Show when={hasGenUICardSurface()}>
