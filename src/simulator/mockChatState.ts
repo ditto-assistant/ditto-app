@@ -356,6 +356,54 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         ],
         output: [],
       },
+      // Chat-connector ingests: Slack and Telegram each fold a whole group of
+      // platform messages into ONE pair, with the transcript on the assistant
+      // side. These drive the bubble renderer (ConnectorTranscript) — including
+      // a repeated speaker (grouping), Slack entity markup, and a message from
+      // the reading user (right-aligned).
+      {
+        id: "sim-main-slack-connector",
+        score: 1,
+        timestamp: new Date("2026-04-30T00:22:00.000Z"),
+        vector_distance: 0.82,
+        depth: 0,
+        source: "chat:slack:channel",
+        sourceContext: "#frontend",
+        input: [makeText("[slack \u00b7 #frontend \u00b7 2026-04-30 00:22]")],
+        output: [
+          makeText(
+            [
+              "Seby Rubino: <@U0AV3JCSKGX> do you have a link for the front end?",
+              "Alan: <https://ditto-app-dev--pr2177.web.app/|the preview build>",
+              "Omar Barazanji: It needs the V2 url tag",
+              "Omar Barazanji: It's still very much WIP \u2014 layout is there, textures aren't.",
+              "Seby Rubino: When should I expect to do a review?",
+            ].join("\n")
+          ),
+        ],
+      },
+      {
+        id: "sim-main-telegram-connector",
+        score: 1,
+        timestamp: new Date("2026-04-30T00:18:00.000Z"),
+        vector_distance: 0.82,
+        depth: 0,
+        source: "chat:telegram:group",
+        sourceContext: "Ditto Execs",
+        input: [
+          makeText("[telegram \u00b7 Ditto Execs \u00b7 2026-04-30 00:18]"),
+        ],
+        output: [
+          makeText(
+            [
+              "Jared: are we still on for the board update Thursday?",
+              "Omar Barazanji: yes \u2014 deck is 80% done",
+              "Omar Barazanji: I'll send it tonight for comments",
+              "Peyton: perfect, I'll add the infra slide",
+            ].join("\n")
+          ),
+        ],
+      },
       makeSimulatorMemory(
         "sim-main-1",
         "Can you turn the Drive access research into a decision memo for tomorrow?",
