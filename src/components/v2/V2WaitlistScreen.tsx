@@ -56,10 +56,10 @@ const V2WaitlistScreen: Component = () => {
 
         <p class="v2-waitlist-lede">
           <T>
-            V2 is a ground-up rebuild of Ditto — a faster shell, generative
-            cards that assemble themselves around what you asked, and memory
-            that finally keeps up. We're letting people in a wave at a time so
-            it stays fast for everyone already inside.
+            V2 is a ground-up rebuild of Ditto. A faster shell, generative cards
+            that assemble themselves around what you asked, and memory that
+            finally keeps up. We're letting people in a wave at a time so it
+            stays fast for everyone already inside.
           </T>
         </p>
 
@@ -145,8 +145,7 @@ const V2WaitlistScreen: Component = () => {
 
       <p class="v2-waitlist-footnote">
         <T>
-          Your account, chats, and memories are untouched and waiting — V2 is a
-          new way in, not a new start.
+          Your account, chats, and memories are untouched and waiting for you.
         </T>
       </p>
     </div>
