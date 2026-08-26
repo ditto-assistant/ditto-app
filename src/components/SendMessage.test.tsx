@@ -30,6 +30,7 @@ import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
 import type { EnterKeyBehavior } from "@/api/getUser"
+import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { DEFAULT_PREFERENCES } from "@/constants"
 
 // ============================================================================
@@ -954,6 +955,9 @@ vi.mock("@/components/ui/card", () => ({
   Card: (props: { children: JSX.Element; class?: string }) => (
     <div data-testid="card">{props.children}</div>
   ),
+  CardAction: (props: { children: JSX.Element; class?: string }) => (
+    <div>{props.children}</div>
+  ),
   CardContent: (props: { children: JSX.Element; class?: string }) => (
     <div>{props.children}</div>
   ),
@@ -1202,15 +1206,21 @@ function createDeferred<T>() {
   return { promise, resolve, reject }
 }
 
-function renderSendMessage() {
+function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
   const onCameraOpen = vi.fn()
   const onImageCapture = vi.fn()
+  const onSearchOpen = vi.fn()
 
   const result = render(() => (
-    <SendMessage onCameraOpen={onCameraOpen} onImageCapture={onImageCapture} />
+    <SendMessage
+      onCameraOpen={onCameraOpen}
+      onImageCapture={onImageCapture}
+      onSearchOpen={onSearchOpen}
+      scrollToBottomControl={scrollToBottomControl}
+    />
   ))
 
-  return { ...result, onCameraOpen, onImageCapture }
+  return { ...result, onCameraOpen, onImageCapture, onSearchOpen }
 }
 
 // ============================================================================
@@ -1414,6 +1424,24 @@ describe("SendMessage", () => {
       const textarea = screen.getByTestId("message-textarea")
       expect(textarea).toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+    })
+
+    it("places Search immediately before Send and opens the search surface", async () => {
+      const { onSearchOpen } = renderSendMessage()
+      const trailingActions = screen.getByTestId("composer-trailing-actions")
+      const search = within(trailingActions).getByRole("button", {
+        name: "Search",
+      })
+      const send = within(trailingActions).getByRole("button", {
+        name: "Send message",
+      })
+
+      expect(
+        search.closest(".v2-composer-search-slot")?.nextElementSibling
+      ).toBe(send.closest(".v2-composer-send-slot"))
+
+      await fireEvent.click(search)
+      expect(onSearchOpen).toHaveBeenCalledOnce()
     })
 
     // The sidebar strip already names the active workspace, so the composer
@@ -1981,6 +2009,110 @@ describe("SendMessage", () => {
           name: "Memory recall on",
         })
       ).toBeEnabled()
+    })
+
+    it("opens desktop model options inside the attached composer drawer", () => {
+      const originalMatchMedia = window.matchMedia
+      window.matchMedia = vi.fn((query: string) => ({
+        matches: query === "(min-width: 1024px)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }))
+
+      try {
+        mockModelPreferences.reasoningEffort = "medium"
+        mockModelDetailsData = {
+          displayName: "GPT 5.2",
+          name: "gpt-5.2",
+          provider: "openai",
+          catalogProvider: "openai",
+          maxReasoningLevel: 5,
+          attachableImageCount: 1,
+          attachableFileCount: 1,
+          attachableAudioFiles: 1,
+        }
+        renderSendMessage()
+
+        const textarea = screen.getByTestId("message-textarea")
+        const deck = document.querySelector(
+          ".v2-composer-context-deck"
+        ) as HTMLElement
+        fireEvent.focus(textarea)
+
+        const modelTrigger = within(deck).getByRole("button", {
+          name: "GPT 5.2, reasoning Med",
+        })
+        fireEvent.pointerDown(modelTrigger, {
+          button: 0,
+          pointerType: "mouse",
+        })
+        fireEvent.pointerUp(modelTrigger, { button: 0, pointerType: "mouse" })
+
+        expect(deck).toHaveAttribute("data-layout", "model")
+        const drawer = within(deck).getByRole("menu", {
+          name: "Model context options",
+        })
+        expect(drawer).toHaveAttribute("data-active", "true")
+        expect(
+          within(drawer).getByRole("menuitem", { name: /Choose model/ })
+        ).toBeVisible()
+        expect(
+          within(drawer).getByRole("menuitemradio", { name: "Automatic" })
+        ).toHaveAttribute("aria-checked", "false")
+        expect(document.querySelector(".v2-composer-context-menu")).toBeNull()
+
+        fireEvent.click(
+          within(drawer).getByRole("menuitemradio", { name: "High" })
+        )
+
+        expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
+          reasoningEffort: "high",
+        })
+        expect(deck).toHaveAttribute("data-layout", "context")
+      } finally {
+        window.matchMedia = originalMatchMedia
+      }
+    })
+
+    it("replaces the model context shelf with jump to latest while scrolled up", () => {
+      const activate = vi.fn()
+      renderSendMessage({
+        visible: true,
+        isStreaming: false,
+        label: "Jump to latest",
+        description: "Move to the newest message.",
+        activate,
+      })
+
+      const textarea = screen.getByTestId("message-textarea")
+      const deck = document.querySelector(".v2-composer-context-deck")
+      expect(deck).toHaveAttribute("data-layout", "scroll")
+
+      fireEvent.focus(textarea)
+
+      expect(deck).toHaveAttribute("data-layout", "scroll")
+      expect(
+        within(deck as HTMLElement).queryByRole("button", {
+          name: "Memory recall on",
+        })
+      ).not.toBeInTheDocument()
+      expect(
+        within(deck as HTMLElement).queryByRole("button", {
+          name: "Claude Sonnet 4, reasoning Auto",
+        })
+      ).not.toBeInTheDocument()
+
+      fireEvent.click(
+        within(deck as HTMLElement).getByRole("button", {
+          name: "Jump to latest",
+        })
+      )
+      expect(activate).toHaveBeenCalledTimes(1)
     })
 
     it("updates a nested V2 reasoning choice through real preferences", () => {
@@ -6401,6 +6533,22 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(screen.getByText("You’re out of usage")).toBeInTheDocument()
+    })
+
+    it("dismisses the usage card without clearing the blocked usage state", () => {
+      Object.assign(mockUserData, { balance: 0, planTier: 0 })
+      renderSendMessage()
+
+      const dismissButton = screen.getByRole("button", {
+        name: "Dismiss usage options",
+      })
+      expect(dismissButton).toHaveClass("h-11", "w-11")
+
+      fireEvent.click(dismissButton)
+
+      expect(screen.queryByText("You’re out of usage")).not.toBeInTheDocument()
+      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+      expect(screen.getByLabelText("Send message")).toBeDisabled()
     })
 
     it("still blocks composer when only TestFlight balance is available", () => {

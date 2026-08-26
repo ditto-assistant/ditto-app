@@ -12,6 +12,7 @@ import {
   Bot,
   Brain,
   Camera,
+  ChevronDown,
   Coins,
   CornerDownRight,
   FileText,
@@ -70,6 +71,7 @@ import {
 import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
+import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
@@ -84,6 +86,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Card,
+  CardAction,
   CardContent,
   CardFooter,
   CardHeader,
@@ -200,6 +203,7 @@ import {
   validateDocxFilename,
 } from "@/lib/docx"
 import { getModelIcon } from "@/lib/vendor-utils"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { RepoMentionPopover } from "@/components/RepoMentionPopover"
 import { useGitHubRepos } from "@/hooks/useGitHub"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
@@ -550,6 +554,8 @@ function waitForEnqueueAck(
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
+  onSearchOpen: () => void
+  scrollToBottomControl?: ScrollToBottomControl | null
 }
 
 export default function SendMessage(props: SendMessageProps) {
@@ -627,6 +633,16 @@ export default function SendMessage(props: SendMessageProps) {
   let textAreaRef!: HTMLTextAreaElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let v2ModelContextTriggerRef!: HTMLButtonElement
+  const openV2ModelSwitch = (): void => {
+    track("settings", {
+      action: "view",
+      context: "model",
+      entry: "v2-context",
+    })
+    setIsV2ContextMenuOpen(false)
+    setModelSwitchReturnFocusTo(v2ModelContextTriggerRef)
+    setIsModelSwitchOpen(true)
+  }
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
   let submitCancelled = false
@@ -954,6 +970,8 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
+  const [usageLimitCardDismissed, setUsageLimitCardDismissed] =
+    createSignal(false)
   const [usageLimitDialogOpen, setUsageLimitDialogOpen] = createSignal(false)
   const [providerKeyRecoveryDialogOpen, setProviderKeyRecoveryDialogOpen] =
     createSignal(false)
@@ -962,6 +980,7 @@ export default function SendMessage(props: SendMessageProps) {
   const { gate, isSimulator } = useSimulatorGate()
   const isNativeApp = isNativePlatform()
   const isCompactViewport = useMediaQuery("(max-width: 767px)")
+  const isDesktopViewport = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const [composerWidth, setComposerWidth] = createSignal<number | null>(null)
   const isCompactComposer = createMemo(
     () =>
@@ -1055,6 +1074,13 @@ export default function SendMessage(props: SendMessageProps) {
     if (selectedModelBYOKEnabled()) return false
     return paymentError() || (userBalance() ?? 1_000_000_000) <= 0
   })
+  const showUsageLimitCard = createMemo(
+    () => showSalesPitch() && !usageLimitCardDismissed()
+  )
+
+  createEffect(() => {
+    if (!showSalesPitch()) setUsageLimitCardDismissed(false)
+  })
 
   // Subscription tiers — only needed to know whether plan management is useful.
   // The depleted-balance recovery path should lead with credits, not a forced
@@ -1114,6 +1140,10 @@ export default function SendMessage(props: SendMessageProps) {
     setUsageLimitDialogOpen(false)
     track("usage_limit_action", { action: "buy_credits" })
     openUsageTab()
+  }
+  const handleDismissUsageCard = () => {
+    setUsageLimitCardDismissed(true)
+    track("usage_limit_action", { action: "dismiss" })
   }
 
   const pendingFocusTimeouts = new Set<number>()
@@ -1337,19 +1367,30 @@ export default function SendMessage(props: SendMessageProps) {
         isAnySessionStreaming())
   )
   const composerHasText = () => message().trim().length > 0
+  const visibleScrollToBottomControl = () => {
+    const control = props.scrollToBottomControl
+    return control?.visible && !isV2ContextMenuOpen() && !isModelSwitchOpen()
+      ? control
+      : null
+  }
   // "blocked" is the out-of-usage state: the composer's controls are swapped
-  // for a card. The other two layouts size a row of one-line controls, so the
-  // card needs its own layout or it inherits a cell it cannot fit in.
-  const v2ComposerLayout = createMemo<"idle" | "context" | "blocked">(() =>
-    showSalesPitch()
-      ? "blocked"
-      : composerHasText() ||
-          isTextareaFocused() ||
-          isV2ContextMenuOpen() ||
-          isModelSwitchOpen()
-        ? "context"
-        : "idle"
-  )
+  // for a card. The other layouts size rows of one-line controls, so the card
+  // needs its own layout or it inherits a cell it cannot fit in.
+  const v2ComposerLayout = createMemo<
+    "idle" | "context" | "model" | "scroll" | "blocked"
+  >(() => {
+    if (showUsageLimitCard()) return "blocked"
+    if (visibleScrollToBottomControl()) return "scroll"
+    if (isDesktopViewport() && isV2ContextMenuOpen()) return "model"
+    return composerHasText() ||
+      isTextareaFocused() ||
+      isV2ContextMenuOpen() ||
+      isModelSwitchOpen()
+      ? "context"
+      : "idle"
+  })
+  const isV2ContextPanelVisible = () =>
+    v2ComposerLayout() === "context" || v2ComposerLayout() === "model"
 
   // Latches true once we know the active agent has a queue, so the fetch gate
   // can keep the panel alive between turns even if the socket briefly degrades.
@@ -3282,6 +3323,33 @@ export default function SendMessage(props: SendMessageProps) {
   // model, voice, memory, and send controls compact before they overlap.
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let composerBodyRef: HTMLDivElement | undefined
+  createEffect(() => {
+    if (!isDesktopViewport() || !isV2ContextMenuOpen()) return
+
+    const closeFromOutside = (event: PointerEvent): void => {
+      if (
+        !(event.target instanceof Node) ||
+        composerBodyRef?.contains(event.target)
+      )
+        return
+      setIsV2ContextMenuOpen(false)
+    }
+    const closeFromKeyboard = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return
+      event.preventDefault()
+      setIsV2ContextMenuOpen(false)
+      requestAnimationFrame(() =>
+        v2ModelContextTriggerRef?.focus({ preventScroll: true })
+      )
+    }
+
+    document.addEventListener("pointerdown", closeFromOutside)
+    document.addEventListener("keydown", closeFromKeyboard)
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", closeFromOutside)
+      document.removeEventListener("keydown", closeFromKeyboard)
+    })
+  })
   onMount(() => {
     if (!composerBodyRef || typeof ResizeObserver === "undefined") return
     const updateComposerWidth = () =>
@@ -4910,13 +4978,25 @@ export default function SendMessage(props: SendMessageProps) {
             </div>
           </Show>
           <Show
-            when={!showSalesPitch()}
+            when={!showUsageLimitCard()}
             fallback={
               <Card class="w-full border-none shadow-none bg-transparent">
                 <CardHeader class="p-3 pb-1">
                   <CardTitle class="text-base font-semibold">
                     <T>You’re out of usage</T>
                   </CardTitle>
+                  <CardAction>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      class="-mr-1 -mt-1 h-11 w-11 rounded-full text-muted-foreground hover:text-foreground"
+                      aria-label={t(msg("Dismiss usage options"))}
+                      onClick={handleDismissUsageCard}
+                    >
+                      <X class="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </CardAction>
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
                   <T>
@@ -5419,10 +5499,8 @@ export default function SendMessage(props: SendMessageProps) {
                   >
                     <div
                       class="v2-composer-deck-panel v2-composer-context-panel"
-                      data-active={
-                        v2ComposerLayout() === "context" ? "true" : "false"
-                      }
-                      aria-hidden={v2ComposerLayout() !== "context"}
+                      data-active={isV2ContextPanelVisible() ? "true" : "false"}
+                      aria-hidden={!isV2ContextPanelVisible()}
                     >
                       <span class="v2-composer-deck-label">Context</span>
                       <button
@@ -5434,8 +5512,8 @@ export default function SendMessage(props: SendMessageProps) {
                             : t(msg("Memory recall off"))
                         }
                         aria-pressed={memoryRecallEnabled()}
-                        tabIndex={v2ComposerLayout() === "context" ? 0 : -1}
-                        disabled={v2ComposerLayout() !== "context"}
+                        tabIndex={isV2ContextPanelVisible() ? 0 : -1}
+                        disabled={!isV2ContextPanelVisible()}
                         onClick={toggleMemoryRecall}
                         onPointerDown={vibrateLight}
                       >
@@ -5445,19 +5523,118 @@ export default function SendMessage(props: SendMessageProps) {
                         </span>
                       </button>
 
-                      <DropdownMenu
-                        open={isV2ContextMenuOpen()}
-                        onOpenChange={setIsV2ContextMenuOpen}
-                      >
-                        <DropdownMenuTrigger
+                      <Show when={!isDesktopViewport()}>
+                        <DropdownMenu
+                          open={isV2ContextMenuOpen()}
+                          onOpenChange={setIsV2ContextMenuOpen}
+                        >
+                          <DropdownMenuTrigger
+                            ref={v2ModelContextTriggerRef}
+                            class="v2-composer-context-chip v2-composer-model-chip"
+                            aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
+                            tabIndex={isV2ContextPanelVisible() ? 0 : -1}
+                            disabled={
+                              !isV2ContextPanelVisible() || isUploading()
+                            }
+                            onPointerDown={vibrateLight}
+                          >
+                            <V2Icon name="bolt" />
+                            <span class="v2-composer-model-name">
+                              {fusionActive()
+                                ? `Fusion · ${fusion.count()}`
+                                : currentModelLabel()}
+                            </span>
+                            <small>{currentReasoningLabel()}</small>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent
+                            align="start"
+                            class="v2-composer-context-menu v2-floating-menu v2-portal-scope"
+                          >
+                            <div class="v2-composer-context-menu-label">
+                              Model context
+                            </div>
+                            <DropdownMenuItem
+                              class="v2-composer-context-menu-item"
+                              onClick={openV2ModelSwitch}
+                            >
+                              <V2Icon name="bolt" />
+                              <span>Choose model</span>
+                              <span class="v2-composer-menu-value">
+                                {currentModelLabel()}
+                              </span>
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuSub>
+                              <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
+                                <V2Icon name="check" />
+                                <span>Reasoning</span>
+                                <span class="v2-composer-menu-value">
+                                  {currentReasoningLabel()}
+                                </span>
+                              </DropdownMenuSubTrigger>
+                              <DropdownMenuSubContent class="v2-composer-context-submenu v2-floating-menu v2-portal-scope">
+                                <div class="v2-composer-context-menu-label">
+                                  Reasoning effort
+                                </div>
+                                <DropdownMenuItem
+                                  class="v2-composer-context-menu-item"
+                                  aria-label={`Automatic${currentReasoningEffort() === "" ? ", selected" : ""}`}
+                                  onClick={() => updateReasoningEffort("")}
+                                >
+                                  <span>Automatic</span>
+                                  <Show when={currentReasoningEffort() === ""}>
+                                    <V2Icon name="check" />
+                                  </Show>
+                                </DropdownMenuItem>
+                                <For each={availableReasoningLevels()}>
+                                  {(level) => (
+                                    <DropdownMenuItem
+                                      class="v2-composer-context-menu-item"
+                                      aria-label={`${level.label}${currentReasoningEffort() === level.value ? ", selected" : ""}`}
+                                      onClick={() =>
+                                        updateReasoningEffort(level.value)
+                                      }
+                                    >
+                                      <span>{level.label}</span>
+                                      <Show
+                                        when={
+                                          currentReasoningEffort() ===
+                                          level.value
+                                        }
+                                      >
+                                        <V2Icon name="check" />
+                                      </Show>
+                                    </DropdownMenuItem>
+                                  )}
+                                </For>
+                              </DropdownMenuSubContent>
+                            </DropdownMenuSub>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </Show>
+                      <Show when={isDesktopViewport()}>
+                        <button
                           ref={v2ModelContextTriggerRef}
+                          type="button"
                           class="v2-composer-context-chip v2-composer-model-chip"
                           aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
-                          tabIndex={v2ComposerLayout() === "context" ? 0 : -1}
-                          disabled={
-                            v2ComposerLayout() !== "context" || isUploading()
-                          }
-                          onPointerDown={vibrateLight}
+                          aria-expanded={isV2ContextMenuOpen()}
+                          aria-controls="v2-composer-model-drawer"
+                          tabIndex={isV2ContextPanelVisible() ? 0 : -1}
+                          disabled={!isV2ContextPanelVisible() || isUploading()}
+                          onClick={(event) => {
+                            if (event.detail === 0) {
+                              setIsV2ContextMenuOpen(!isV2ContextMenuOpen())
+                            }
+                          }}
+                          onPointerDown={(event) => {
+                            // Open before the textarea blur can collapse and
+                            // disable this shelf. Keeping focus in the composer
+                            // makes the pill and drawer behave as one control.
+                            event.preventDefault()
+                            vibrateLight()
+                            setIsV2ContextMenuOpen(!isV2ContextMenuOpen())
+                          }}
                         >
                           <V2Icon name="bolt" />
                           <span class="v2-composer-model-name">
@@ -5466,81 +5643,128 @@ export default function SendMessage(props: SendMessageProps) {
                               : currentModelLabel()}
                           </span>
                           <small>{currentReasoningLabel()}</small>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent
-                          align="start"
-                          class="v2-composer-context-menu v2-floating-menu v2-portal-scope"
-                        >
+                        </button>
+                      </Show>
+                    </div>
+
+                    <Show when={isDesktopViewport()}>
+                      <div
+                        id="v2-composer-model-drawer"
+                        class="v2-composer-deck-panel v2-composer-model-drawer-panel"
+                        data-active={
+                          v2ComposerLayout() === "model" ? "true" : "false"
+                        }
+                        role="menu"
+                        aria-label="Model context options"
+                        aria-hidden={v2ComposerLayout() !== "model"}
+                      >
+                        <div class="v2-composer-model-drawer-section">
                           <div class="v2-composer-context-menu-label">
-                            Model context
+                            Model
                           </div>
-                          <DropdownMenuItem
+                          <button
+                            type="button"
+                            role="menuitem"
                             class="v2-composer-context-menu-item"
-                            onClick={() => {
-                              track("settings", {
-                                action: "view",
-                                context: "model",
-                                entry: "v2-context",
-                              })
-                              setModelSwitchReturnFocusTo(
-                                v2ModelContextTriggerRef
-                              )
-                              setIsModelSwitchOpen(true)
-                            }}
+                            tabIndex={v2ComposerLayout() === "model" ? 0 : -1}
+                            onClick={openV2ModelSwitch}
                           >
                             <V2Icon name="bolt" />
                             <span>Choose model</span>
                             <span class="v2-composer-menu-value">
                               {currentModelLabel()}
                             </span>
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuSub>
-                            <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
-                              <V2Icon name="check" />
-                              <span>Reasoning</span>
-                              <span class="v2-composer-menu-value">
-                                {currentReasoningLabel()}
-                              </span>
-                            </DropdownMenuSubTrigger>
-                            <DropdownMenuSubContent class="v2-composer-context-submenu v2-floating-menu v2-portal-scope">
-                              <div class="v2-composer-context-menu-label">
-                                Reasoning effort
-                              </div>
-                              <DropdownMenuItem
-                                class="v2-composer-context-menu-item"
-                                aria-label={`Automatic${currentReasoningEffort() === "" ? ", selected" : ""}`}
-                                onClick={() => updateReasoningEffort("")}
-                              >
-                                <span>Automatic</span>
-                                <Show when={currentReasoningEffort() === ""}>
-                                  <V2Icon name="check" />
-                                </Show>
-                              </DropdownMenuItem>
-                              <For each={availableReasoningLevels()}>
-                                {(level) => (
-                                  <DropdownMenuItem
-                                    class="v2-composer-context-menu-item"
-                                    aria-label={`${level.label}${currentReasoningEffort() === level.value ? ", selected" : ""}`}
-                                    onClick={() =>
-                                      updateReasoningEffort(level.value)
+                          </button>
+                        </div>
+                        <div class="v2-composer-model-drawer-section">
+                          <div class="v2-composer-context-menu-label">
+                            Reasoning effort
+                          </div>
+                          <div
+                            class="v2-composer-reasoning-options"
+                            role="group"
+                            aria-label="Reasoning effort"
+                          >
+                            <button
+                              type="button"
+                              role="menuitemradio"
+                              class="v2-composer-context-menu-item"
+                              aria-checked={currentReasoningEffort() === ""}
+                              tabIndex={v2ComposerLayout() === "model" ? 0 : -1}
+                              onClick={() => {
+                                updateReasoningEffort("")
+                                setIsV2ContextMenuOpen(false)
+                              }}
+                            >
+                              <span>Automatic</span>
+                              <Show when={currentReasoningEffort() === ""}>
+                                <V2Icon name="check" />
+                              </Show>
+                            </button>
+                            <For each={availableReasoningLevels()}>
+                              {(level) => (
+                                <button
+                                  type="button"
+                                  role="menuitemradio"
+                                  class="v2-composer-context-menu-item"
+                                  aria-checked={
+                                    currentReasoningEffort() === level.value
+                                  }
+                                  tabIndex={
+                                    v2ComposerLayout() === "model" ? 0 : -1
+                                  }
+                                  onClick={() => {
+                                    updateReasoningEffort(level.value)
+                                    setIsV2ContextMenuOpen(false)
+                                  }}
+                                >
+                                  <span>{level.label}</span>
+                                  <Show
+                                    when={
+                                      currentReasoningEffort() === level.value
                                     }
                                   >
-                                    <span>{level.label}</span>
-                                    <Show
-                                      when={
-                                        currentReasoningEffort() === level.value
-                                      }
-                                    >
-                                      <V2Icon name="check" />
-                                    </Show>
-                                  </DropdownMenuItem>
-                                )}
-                              </For>
-                            </DropdownMenuSubContent>
-                          </DropdownMenuSub>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                                    <V2Icon name="check" />
+                                  </Show>
+                                </button>
+                              )}
+                            </For>
+                          </div>
+                        </div>
+                      </div>
+                    </Show>
+
+                    <div
+                      class="v2-composer-deck-panel v2-composer-scroll-panel"
+                      data-active={
+                        v2ComposerLayout() === "scroll" ? "true" : "false"
+                      }
+                      aria-hidden={v2ComposerLayout() !== "scroll"}
+                    >
+                      <button
+                        type="button"
+                        data-testid="composer-scroll-to-bottom"
+                        class="chat-history-pill v2-composer-context-chip v2-composer-scroll-chip"
+                        aria-label={
+                          visibleScrollToBottomControl()?.label ??
+                          "Jump to latest"
+                        }
+                        aria-describedby="composer-scroll-to-bottom-description"
+                        tabIndex={v2ComposerLayout() === "scroll" ? 0 : -1}
+                        disabled={v2ComposerLayout() !== "scroll"}
+                        onClick={() =>
+                          visibleScrollToBottomControl()?.activate()
+                        }
+                      >
+                        <ChevronDown size={16} aria-hidden="true" />
+                        <span>Jump to latest</span>
+                        <span
+                          id="composer-scroll-to-bottom-description"
+                          class="sr-only"
+                        >
+                          {visibleScrollToBottomControl()?.description}
+                        </span>
+                      </button>
                     </div>
                   </div>
                 </>
@@ -5941,6 +6165,29 @@ export default function SendMessage(props: SendMessageProps) {
                           </DropdownMenu>
                         </Show>
                       </Show>
+
+                      <div class="v2-composer-search-slot">
+                        <Tooltip>
+                          <TooltipTrigger
+                            type="button"
+                            data-testid="composer-search"
+                            aria-label={t(msg("Search"))}
+                            onClick={() => {
+                              track("search", {
+                                action: "view",
+                                entry: "composer",
+                              })
+                              props.onSearchOpen()
+                            }}
+                            onPointerDown={vibrateLight}
+                          >
+                            <V2Icon name="search" />
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <T>Search</T>
+                          </TooltipContent>
+                        </Tooltip>
+                      </div>
 
                       {/* Send / Stop / Queue button. Stop only shows while the
                         active agent streams AND the composer is empty; a typed

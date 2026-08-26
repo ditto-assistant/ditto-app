@@ -5,8 +5,8 @@
    `.v2-product-shell` — and `v2-tokens.css` declares the whole --v2-* set on
    :where(.v2-product-shell, .v2-portal-scope). Without that class every token
    here resolves to nothing and the surface goes transparent. It is also what
-   makes light mode work: the light overrides are scoped to
-   `html:not(.dark) :where(.v2-product-shell, .v2-portal-scope)`.
+   The waitlist deliberately reasserts the dark tokens below. It is an evening
+   invitation surface and does not follow the signed-in app theme.
 
    COLOR DISCIPLINE: V2 is monochrome. v2-tokens.css states it outright —
    "Ditto-owned UI stays monochrome; source artwork and provider marks opt into
@@ -16,14 +16,28 @@
    which is itself a V2 token. The Ditto wave grid supplies the visual
    interest, and it is monochrome by design. */
 
+html .v2-waitlist.v2-portal-scope {
+  color-scheme: dark;
+  --v2-canvas: oklch(15.5% 0.008 270);
+  --v2-surface: oklch(20% 0.008 270);
+  --v2-raised: oklch(27% 0.009 270);
+  --v2-ink: oklch(94.5% 0.006 265);
+  --v2-muted: oklch(70% 0.008 265);
+  --v2-line: oklch(31% 0.009 270);
+  --v2-action: oklch(76% 0.006 265);
+  --v2-action-ink: oklch(18% 0.006 270);
+  --v2-positive: oklch(72% 0.09 160);
+  --v2-danger: oklch(65% 0.16 28);
+  --v2-chat-card-shadow: 0 24px 72px oklch(7% 0.006 270 / 42%);
+}
+
 .v2-waitlist {
   position: fixed;
   inset: 0;
   display: grid;
-  grid-template-rows: 1fr auto;
   place-items: center;
-  gap: 20px;
-  padding: 32px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+  padding: max(24px, env(safe-area-inset-top, 0px)) 20px
+    max(24px, env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   background: var(--v2-canvas);
   color: var(--v2-ink);
@@ -95,61 +109,92 @@
 
 .v2-waitlist-card {
   position: relative;
+  z-index: 1;
   display: grid;
-  gap: 16px;
-  justify-items: start;
-  width: min(100%, 520px);
-  padding: clamp(24px, 5vw, 36px);
+  width: min(100%, 620px);
+  overflow: hidden;
   border: 1px solid var(--v2-line);
-  border-radius: var(--v2-radius-shell);
-  background: color-mix(in oklch, var(--v2-surface) 88%, transparent);
-  backdrop-filter: blur(24px);
+  border-radius: 28px;
+  background: var(--v2-surface);
   box-shadow: var(--v2-chat-card-shadow);
 }
 
-/* The wave mark, sized like an app icon. At 56px the face was an illegible
-   dark square; the tile needs room for the glyph to read. The brand asset
-   carries the personality, so the type stays plain and the two do not
-   compete. */
-.v2-waitlist-mark {
-  width: 88px;
-  height: 88px;
-  border-radius: var(--v2-radius-panel);
-  border: 1px solid var(--v2-line);
-  object-fit: cover;
+.v2-waitlist-content {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+  padding: 38px 40px 28px;
 }
 
-.v2-waitlist-badge {
+.v2-waitlist-brand {
+  display: flex;
+  min-height: 96px;
+  align-items: center;
+  padding-inline: 10px;
+}
+
+.v2-waitlist-wordmark-reveal {
+  max-width: 100%;
+}
+
+/* The face itself stays completely still. Only the surrounding mark fades in
+   once the wordmark reports its final O draw as complete. */
+.v2-waitlist-smile {
+  position: absolute;
+  top: 30px;
+  right: 32px;
+  width: clamp(168px, 25vw, 210px);
+  height: auto;
+  color: oklch(14% 0.004 260);
+  opacity: 0;
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v2-waitlist-smile.is-visible {
+  opacity: 1;
+}
+
+.v2-waitlist-intro {
+  display: grid;
+  gap: 14px;
+}
+
+.v2-waitlist-eyebrow {
   display: inline-flex;
+  width: fit-content;
   align-items: center;
   gap: 8px;
-  padding: 5px 11px;
-  border: 1px solid var(--v2-line);
-  border-radius: var(--v2-radius-pill);
-  background: var(--v2-raised);
   color: var(--v2-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
+  font-size: var(--v2-font-meta);
+  font-weight: 650;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .v2-waitlist-title {
   margin: 0;
+  max-width: 13ch;
   color: var(--v2-ink);
-  font-size: clamp(28px, 5.5vw, 40px);
-  font-weight: 700;
-  line-height: 1.06;
-  letter-spacing: -0.028em;
+  font-size: 40px;
+  font-weight: 720;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
   text-wrap: balance;
 }
 
 .v2-waitlist-lede {
   margin: 0;
-  max-width: 46ch;
+  max-width: 48ch;
   color: var(--v2-muted);
   font-size: var(--v2-font-body);
-  line-height: 1.6;
+  line-height: 1.55;
+}
+
+.v2-waitlist-action {
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid var(--v2-line);
+  padding-top: 20px;
 }
 
 .v2-waitlist-state {
@@ -163,17 +208,13 @@
   grid-template-columns: auto 1fr;
   gap: 13px;
   align-items: start;
-  padding: 15px;
-  border: 1px solid color-mix(in oklch, var(--v2-positive) 34%, var(--v2-line));
-  border-radius: var(--v2-radius-panel);
-  background: color-mix(in oklch, var(--v2-positive) 9%, transparent);
 }
 
 .v2-waitlist-check {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   background: var(--v2-positive);
   color: var(--v2-action-ink);
@@ -186,7 +227,7 @@
 
 .v2-waitlist-state-copy {
   display: grid;
-  gap: 3px;
+  gap: 4px;
   font-size: 14px;
   line-height: 1.5;
 }
@@ -207,14 +248,14 @@
   font-size: 13px;
 }
 
-/* The canonical V2 primary action: --v2-action fill, inverted label, pill
-   radius — the same treatment as .v2-onboarding-consent-primary. */
+/* The canonical V2 primary action: a dark-token inverse with a familiar pill
+   target. The face supplies the character, so the control stays quiet. */
 .v2-waitlist-cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: var(--v2-target-min);
-  padding: 0 24px;
+  min-height: 48px;
+  padding: 0 26px;
   border: 1px solid var(--v2-action);
   border-radius: var(--v2-radius-pill);
   background: var(--v2-action);
@@ -222,7 +263,13 @@
   font-size: var(--v2-font-control);
   font-weight: 720;
   cursor: pointer;
-  transition: transform 0.16s ease;
+  transition:
+    transform var(--v2-motion-fast) var(--v2-ease-out-quart),
+    background-color var(--v2-motion-fast) var(--v2-ease-out-quart);
+}
+
+.v2-waitlist-cta:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--v2-action) 88%, var(--v2-ink));
 }
 
 .v2-waitlist-cta:active:not(:disabled) {
@@ -238,20 +285,20 @@
 }
 
 .v2-waitlist-cta:focus-visible {
-  outline: 2px solid var(--v2-ink);
-  outline-offset: 3px;
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
 }
 
 .v2-waitlist-form {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
 }
 
 .v2-waitlist-field-label {
-  color: var(--v2-muted);
+  color: var(--v2-ink);
   font-size: var(--v2-font-meta);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .v2-waitlist-field {
@@ -264,8 +311,8 @@
 .v2-waitlist-input {
   flex: 1 1 12rem;
   min-width: 0;
-  min-height: var(--v2-target-min);
-  padding: 0 14px;
+  min-height: 48px;
+  padding: 0 16px;
   border: 1px solid var(--v2-line);
   border-radius: var(--v2-radius-pill);
   background: var(--v2-raised);
@@ -278,8 +325,9 @@
 }
 
 .v2-waitlist-input:focus-visible {
-  outline: 2px solid var(--v2-ink);
-  outline-offset: 2px;
+  outline: 0;
+  border-color: color-mix(in oklch, var(--v2-ink) 62%, var(--v2-line));
+  box-shadow: var(--v2-focus-ring);
 }
 
 .v2-waitlist-input:disabled {
@@ -294,20 +342,82 @@
 }
 
 .v2-waitlist-footnote {
-  position: relative;
   margin: 0;
-  max-width: 52ch;
+  border-top: 1px solid var(--v2-line);
+  padding-top: 18px;
   color: var(--v2-muted);
   font-size: 12px;
   line-height: 1.5;
-  text-align: center;
 }
 
-/* The breath and the pulse are decoration, not signal. */
+@media (max-width: 680px) {
+  .v2-waitlist {
+    align-items: start;
+    padding: max(16px, env(safe-area-inset-top, 0px)) 14px
+      max(16px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .v2-waitlist-card {
+    border-radius: 24px;
+  }
+
+  .v2-waitlist-content {
+    gap: 20px;
+    padding: 26px 24px 22px;
+  }
+
+  .v2-waitlist-brand {
+    min-height: 92px;
+  }
+
+  .v2-waitlist-wordmark-reveal {
+    width: min(66%, 214px);
+  }
+
+  .v2-waitlist-smile {
+    top: 22px;
+    right: 22px;
+    width: min(29%, 124px);
+  }
+
+  .v2-waitlist-title {
+    max-width: 14ch;
+    font-size: 32px;
+    line-height: 1.06;
+  }
+
+  .v2-waitlist-lede {
+    font-size: 15px;
+    line-height: 1.5;
+  }
+}
+
+@media (max-width: 420px) {
+  .v2-waitlist-content {
+    padding: 22px 20px 20px;
+  }
+
+  .v2-waitlist-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .v2-waitlist-cta {
+    width: 100%;
+  }
+}
+
+/* The background breath and delayed mark reveal are decoration, not signal. */
 @media (prefers-reduced-motion: reduce) {
   .v2-waitlist-wave::after {
     animation: none;
   }
+
+  .v2-waitlist-smile {
+    opacity: 1;
+    transition: none;
+  }
+
   .v2-waitlist-cta {
     transition: none;
   }
