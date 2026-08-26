@@ -227,3 +227,29 @@
     max-width: 84%;
   }
 }
+
+/* Connector provenance chip — replaces the literal `[slack · #frontend · …]`
+   header the connectors write on the user side of an ingested pair. */
+.connector-header-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.connector-header-platform {
+  text-transform: capitalize;
+  font-weight: 600;
+}
+
+.connector-header-channel {
+  font-weight: 500;
+  opacity: 0.92;
+}
+
+.connector-header-time {
+  opacity: 0.66;
+  font-variant-numeric: tabular-nums;
+}

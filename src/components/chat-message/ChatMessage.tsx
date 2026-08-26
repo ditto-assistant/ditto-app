@@ -26,7 +26,11 @@ import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
-import { parseConnectorSource } from "@/lib/connectorTranscript"
+import "./ConnectorTranscript.css"
+import {
+  parseConnectorSource,
+  parseTranscriptHeader,
+} from "@/lib/connectorTranscript"
 import MessageActions from "./MessageActions"
 import MessagePartsRenderer from "./MessagePartsRenderer"
 import SenderTag, {
@@ -215,6 +219,24 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const connectorSource = createMemo(() =>
     props.isUser ? null : parseConnectorSource(props.source)
   )
+  // The connectors write a synthetic user-side header, `[slack · #frontend ·
+  // 2026-08-06 21:44]`. Presented as a channel chip rather than literal
+  // bracket text — it is provenance, not something anyone said.
+  const connectorHeader = createMemo(() => {
+    if (!props.isUser || !parseConnectorSource(props.source)) return null
+    const parts = props.inputParts
+    if (parts && !parts.every((part) => part.type === "text")) return null
+    return parseTranscriptHeader(getMessageText())
+  })
+  // Only take over rendering when the payload is purely text. A connector pair
+  // that carries an image or tool part keeps the normal parts renderer.
+  const connectorTranscript = createMemo(() => {
+    const connector = connectorSource()
+    if (!connector) return null
+    const parts = props.outputParts
+    if (parts && !parts.every((part) => part.type === "text")) return null
+    return connector
+  })
   const isArtifactEdit = () => props.source === "artifact_edit"
   const isOnboardingMessage = () =>
     props.source === "onboarding" && !props.isUser
@@ -328,19 +350,56 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
                         {/* Render v2 parts if provided (images/files already presigned) */}
                         <Show when={props.inputParts && props.isUser}>
-                          <MessagePartsRenderer
-                            parts={props.inputParts!}
-                            keyPrefix="in"
-                            genUIEnabled={props.genUIEnabled}
-                          />
+                          <Show
+                            when={connectorHeader()}
+                            fallback={
+                              <MessagePartsRenderer
+                                parts={props.inputParts!}
+                                keyPrefix="in"
+                                genUIEnabled={props.genUIEnabled}
+                              />
+                            }
+                          >
+                            {(header) => (
+                              <span class="connector-header-chip">
+                                <span class="connector-header-platform">
+                                  {header().platform}
+                                </span>
+                                <Show when={header().channel}>
+                                  <span class="connector-header-channel">
+                                    {header().channel}
+                                  </span>
+                                </Show>
+                                <Show when={header().timestamp}>
+                                  <span class="connector-header-time">
+                                    {header().timestamp}
+                                  </span>
+                                </Show>
+                              </span>
+                            )}
+                          </Show>
                         </Show>
                         <Show when={props.outputParts && !props.isUser}>
-                          <MessagePartsRenderer
-                            parts={props.outputParts!}
-                            keyPrefix="out"
-                            streamingArgs={props.streamingArgs}
-                            genUIEnabled={props.genUIEnabled}
-                          />
+                          <Show
+                            when={connectorTranscript()}
+                            fallback={
+                              <MessagePartsRenderer
+                                parts={props.outputParts!}
+                                keyPrefix="out"
+                                streamingArgs={props.streamingArgs}
+                                genUIEnabled={props.genUIEnabled}
+                              />
+                            }
+                          >
+                            {(connector) => (
+                              <ConnectorTranscript
+                                content={getMessageText()}
+                                platform={connector().platform}
+                                channel={props.sourceContext}
+                                ownerName={props.ownerName}
+                              />
+                            )}
+                          </Show>
                         </Show>
                         <Show when={shouldShowPendingModerationSmoke()}>
                           <div
