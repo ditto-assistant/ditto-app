@@ -31,6 +31,38 @@ describe("V2AttentionDeck", () => {
     ).not.toBeInTheDocument()
   })
 
+  // Swipe is undiscoverable on desktop and unreachable by keyboard, so the
+  // stack needs explicit paging controls.
+  it("flips between stacked cards with the Previous and Next controls", async () => {
+    render(() => <V2AttentionDeck cards={createV2GenerativeCardDemo()} />)
+    showV2Cards()
+
+    await screen.findByRole("heading", { name: "Send the final deck" })
+    expect(screen.getByText("1 of 3")).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Next card" }))
+    await screen.findByRole("heading", { name: "Review three changes" })
+
+    // Previous is the inverse of Next, so it returns to where we started
+    // rather than only ever rotating one way.
+    await fireEvent.click(screen.getByRole("button", { name: "Previous card" }))
+    await screen.findByRole("heading", { name: "Send the final deck" })
+
+    // Paging never loses cards — the stack persists until dismissal.
+    expect(v2CardAttentionCount()).toBe(3)
+  })
+
+  it("hides the paging controls when only one card is stacked", async () => {
+    const [single] = createV2GenerativeCardDemo()
+    render(() => <V2AttentionDeck cards={[single]} />)
+    showV2Cards()
+
+    await screen.findByRole("heading", { name: "Send the final deck" })
+    expect(
+      screen.queryByRole("button", { name: "Next card" })
+    ).not.toBeInTheDocument()
+  })
+
   it("uses the deck as the queue and preserves card state when reordered", async () => {
     render(() => <V2AttentionDeck cards={createV2GenerativeCardDemo()} />)
     showV2Cards()

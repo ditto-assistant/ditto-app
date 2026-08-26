@@ -433,7 +433,7 @@ export function latestGenerativeCardResult(
  * Cards surface; chat gets a receipt pointing at it.
  */
 export function shouldQueueGenerativeCard(match: GenerativeCardMatch): boolean {
-  return genUIHasLiveDecision(match)
+  return genUIBelongsInDrawer(match)
 }
 
 /**
@@ -449,12 +449,17 @@ export function shouldQueueGenerativeCard(match: GenerativeCardMatch): boolean {
  * — GenUICard hides its footer for resolved states, and an actionless card has
  * no footer to hide, so neither case strands controls inside a bubble.
  */
-function genUIHasLiveDecision(match: GenerativeCardMatch): boolean {
+function genUIBelongsInDrawer(match: GenerativeCardMatch): boolean {
   if (match.kind !== "gen_ui") return false
-  const parsed = GenUICardTransportSchema.safeParse(match.record)
-  if (!parsed.success) return false
-  if (parsed.data.actions.length === 0) return false
-  return !generativeCardMetadata(match).complete
+  // Every card the runtime can parse belongs in the drawer, including resolved
+  // and actionless ones. Cards accumulate there and leave only when the user
+  // dismisses them, so "nothing left to do" is not a reason to withhold one —
+  // the drawer is where the user goes to find cards, and a card that silently
+  // never arrived is indistinguishable from one that was never generated.
+  //
+  // Safe precisely because chat presentation and deck ownership are the same
+  // predicate: widening this cannot produce a receipt the drawer refuses.
+  return GenUICardTransportSchema.safeParse(match.record).success
 }
 
 /**
@@ -476,9 +481,9 @@ export function canOwnAttentionDeckSlot(match: GenerativeCardMatch): boolean {
   if (match.kind !== "gen_ui") return false
   if (!ADAPTER_BY_KIND.get(match.kind)?.isValid(match.record)) return false
   // Same predicate as chat presentation, by construction — see
-  // genUIHasLiveDecision. The extra condition here is adapter validity: the
+  // genUIBelongsInDrawer. The extra condition here is adapter validity: the
   // deck must not hold a card `renderGenerativeCard` would return null for.
-  return genUIHasLiveDecision(match)
+  return genUIBelongsInDrawer(match)
 }
 
 export function renderGenerativeCard(

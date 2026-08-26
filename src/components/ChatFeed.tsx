@@ -909,7 +909,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         const match = matchGenerativeCard(output)
         if (!match || !canOwnAttentionDeckSlot(match)) return
         const metadata = generativeCardMetadata(match)
-        if (metadata.complete) return
 
         const toolCallID = part.toolCallResponse?.id
         const id = `${messageID}:${toolCallID || part.id || index}:${match.kind}`
@@ -929,7 +928,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               toolCallId: toolCallID,
               placement: "deck",
               onResponseSubmitted: ({ label }) => {
-                controls.resolve({
+                // acknowledge, not resolve: the card keeps its slot in the
+                // drawer until the user dismisses it, so acting on one does
+                // not make it vanish mid-read.
+                controls.acknowledge({
                   title: "Sent to Ditto",
                   detail: `${metadata.title} · ${label}`,
                 })

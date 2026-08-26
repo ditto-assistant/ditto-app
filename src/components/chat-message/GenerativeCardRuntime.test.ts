@@ -201,19 +201,34 @@ describe("GenerativeCardRuntime", () => {
     expect(canOwnAttentionDeckSlot(valid!)).toBe(true)
   })
 
-  it("queues only explicitly attention-owned, actionable gen_ui results", () => {
+  it("queues every parseable gen_ui result, actionable or not", () => {
     const attention = matchGenerativeCard(genUICard("attention"))
 
     expect(attention).not.toBeNull()
     expect(shouldQueueGenerativeCard(attention!)).toBe(true)
 
+    // Actionless and resolved cards belong in the drawer too: it is where the
+    // user looks for cards, and they now stay until dismissed by hand. The old
+    // exclusion existed because such a card could never call controls.resolve()
+    // and so held a badge nothing could clear — no longer true now that the
+    // drawer has an explicit dismiss and the count tracks the visible stack.
     const informational = matchGenerativeCard({
       ...genUICard("attention"),
       state: "working",
       actions: [],
     })
     expect(informational).not.toBeNull()
-    expect(shouldQueueGenerativeCard(informational!)).toBe(false)
+    expect(shouldQueueGenerativeCard(informational!)).toBe(true)
+
+    const resolved = matchGenerativeCard({
+      ...genUICard("attention"),
+      state: "complete",
+    })
+    expect(shouldQueueGenerativeCard(resolved!)).toBe(true)
+
+    // Still excluded: payloads the runtime cannot parse into a card.
+    const malformed = matchGenerativeCard({ kind: "gen_ui", title: "Partial" })
+    expect(shouldQueueGenerativeCard(malformed!)).toBe(false)
   })
 
   // Was: "renders direct gen_ui in chat instead of a dead Cards receipt".
@@ -236,13 +251,13 @@ describe("GenerativeCardRuntime", () => {
     expect(document.querySelector(".v2-gen-ui-card")).toBeNull()
   })
 
-  // An informational card has no controls to strand, and no deck slot to point
-  // at, so it stays inline. Turning it into a receipt would recreate the dead
-  // end this file previously worked around.
-  it("keeps an actionless gen_ui card inline rather than making a dead receipt", () => {
+  // Every gen_ui card routes to the drawer, so an actionless one gets a
+  // receipt like any other — and the drawer accepts it, so the receipt is not
+  // a dead end.
+  it("routes an actionless gen_ui card to the drawer like any other", () => {
     const informational = { ...genUICard("attention"), actions: [] }
     const match = matchGenerativeCard(informational)
-    expect(canOwnAttentionDeckSlot(match!)).toBe(false)
+    expect(canOwnAttentionDeckSlot(match!)).toBe(true)
 
     render(() =>
       renderGenerativeCard(informational, {
@@ -251,8 +266,8 @@ describe("GenerativeCardRuntime", () => {
       })
     )
 
-    expect(document.querySelector(".v2-gen-ui-card")).toBeInTheDocument()
-    expect(document.querySelector(".v2-card-chat-receipt")).toBeNull()
+    expect(document.querySelector(".v2-card-chat-receipt")).toBeInTheDocument()
+    expect(document.querySelector(".v2-gen-ui-card")).toBeNull()
   })
 
   it("uses a Cards receipt only for explicitly queued gen_ui", () => {

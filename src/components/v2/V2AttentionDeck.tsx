@@ -12,6 +12,7 @@ import {
 import {
   CalendarClock,
   Check,
+  ChevronLeft,
   ChevronRight,
   FileText,
   Menu,
@@ -30,6 +31,16 @@ import {
 export type V2AttentionCardControls = {
   dismiss: () => void
   later: () => void
+  /**
+   * Record a receipt but keep the card in the drawer. Cards leave only when
+   * the user dismisses them, so acting on one must not make it disappear out
+   * from under the person who just acted.
+   */
+  acknowledge: (receipt: {
+    title: string
+    detail: string
+    href?: string
+  }) => void
   resolve: (receipt?: { title: string; detail: string; href?: string }) => void
   background: (receipt: {
     title: string
@@ -177,6 +188,25 @@ export const V2AttentionDeck: Component<V2AttentionDeckProps> = (props) => {
     resetDrag()
   }
 
+  // later() rotates front-to-back; this is its inverse, so the explicit
+  // Previous control can reach a card the user has just paged past.
+  const previous = (): void => {
+    setQueueIds((current) => {
+      if (current.length <= 1) return current
+      const last = current[current.length - 1]
+      return [last, ...current.slice(0, -1)]
+    })
+    setMenuOpen(false)
+    resetDrag()
+  }
+
+  const acknowledge = (
+    id: string,
+    receipt: { title: string; detail: string; href?: string }
+  ): void => {
+    addV2CardReceipt({ id: `ack:${id}`, ...receipt })
+  }
+
   const resolve = (
     id: string,
     receipt?: { title: string; detail: string; href?: string }
@@ -205,6 +235,7 @@ export const V2AttentionDeck: Component<V2AttentionDeckProps> = (props) => {
     dismiss: () => dismiss(id),
     later: () => later(id),
     resolve: (receipt) => resolve(id, receipt),
+    acknowledge: (receipt) => acknowledge(id, receipt),
     background: (receipt) => background(id, receipt),
   })
 
@@ -261,6 +292,29 @@ export const V2AttentionDeck: Component<V2AttentionDeckProps> = (props) => {
         <span aria-live="polite">
           {queueIds().length} {queueIds().length === 1 ? "Card" : "Cards"}
         </span>
+        <Show when={queueIds().length > 1}>
+          <div class="v2-attention-nav" aria-label="Card navigation">
+            <button
+              type="button"
+              class="v2-attention-nav-button"
+              aria-label="Previous card"
+              onClick={previous}
+            >
+              <ChevronLeft aria-hidden="true" />
+            </button>
+            <span class="v2-attention-nav-position" aria-live="polite">
+              {queueIds().indexOf(activeId()) + 1} of {queueIds().length}
+            </span>
+            <button
+              type="button"
+              class="v2-attention-nav-button"
+              aria-label="Next card"
+              onClick={() => later()}
+            >
+              <ChevronRight aria-hidden="true" />
+            </button>
+          </div>
+        </Show>
       </div>
       <Show
         when={!props.cardsPending && queueIds().length > 0}

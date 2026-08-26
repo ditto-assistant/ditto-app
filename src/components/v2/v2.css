@@ -3007,6 +3007,49 @@ button.v2-search-result {
   text-transform: uppercase;
 }
 
+/* Explicit card paging. The deck has always supported swipe, which is
+   undiscoverable on desktop and impossible with a keyboard; these controls
+   make flipping between stacked cards reachable both ways. */
+.v2-attention-nav {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  gap: 2px;
+}
+
+.v2-attention-nav-position {
+  min-width: 56px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.v2-attention-nav-button {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  cursor: pointer;
+}
+
+.v2-attention-nav-button:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-attention-nav-button:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
 .v2-desktop-attention-toggle {
   position: absolute;
   z-index: 30;
