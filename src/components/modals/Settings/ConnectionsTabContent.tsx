@@ -38,6 +38,7 @@ import { DiscordSection, SlackSection } from "./AppsTabContent"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { isLikelyE164, PhoneInput } from "@/components/ui/phone-input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useFeatures } from "@/hooks/useFeatures"
@@ -654,7 +655,7 @@ const ConnectForm: Component<{
   const [submitting, setSubmitting] = createSignal(false)
 
   // Initial inputs.
-  const [phone, setPhone] = createSignal("") // phone (Telegram)
+  const [phone, setPhone] = createSignal("") // phone (Telegram), E.164 from PhoneInput
 
   // Active interactive challenge (code / 2FA password) + its answer.
   const [challenge, setChallenge] = createSignal<Challenge | null>(null)
@@ -664,7 +665,7 @@ const ConnectForm: Component<{
     if (challenge()) return answer().trim() !== ""
     switch (props.connector.authKind) {
       case "phone":
-        return phone().trim() !== ""
+        return isLikelyE164(phone())
       case "oauth":
         // No fields — the provider's authorize page collects everything.
         return true
@@ -678,7 +679,7 @@ const ConnectForm: Component<{
     if (ch) return { [ch.field]: answer().trim(), _state: ch.state }
     switch (props.connector.authKind) {
       case "phone":
-        return { phone: phone().trim() }
+        return { phone: phone() }
       case "oauth":
         // The backend builds the authorize URL around this exact redirect URI;
         // the same URI must be registered in the provider's app config.
@@ -742,14 +743,7 @@ const ConnectForm: Component<{
 
         <Match when={!challenge() && props.connector.authKind === "phone"}>
           <Field label="Phone number">
-            <Input
-              value={phone()}
-              onInput={(e) => setPhone(e.currentTarget.value)}
-              placeholder="+15551234567"
-              type="tel"
-              autocomplete="tel"
-              disabled={submitting()}
-            />
+            <PhoneInput onChange={setPhone} disabled={submitting()} />
           </Field>
           <p class="text-xs text-muted-foreground">
             Telegram will send a login code to this number. Ditto reads your
