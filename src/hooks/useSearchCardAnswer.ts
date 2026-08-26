@@ -12,6 +12,7 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "@/hooks/useThreads"
 import { matchGenerativeCard } from "@/components/chat-message/GenerativeCardRuntime"
+import { PROVISIONAL_CARD_UI_ID } from "@/components/v2/v2SearchCardMerge"
 
 export type SearchCardAnswerStatus = "idle" | "working" | "ready" | "error"
 
@@ -169,6 +170,11 @@ export function useSearchCardAnswer(): SearchCardAnswer {
         return { status: "started" }
       },
       (request) => {
+        // While Ditto works the panel shows the placeholder card, whose uiId
+        // is not the answer's. Replying to it still has to reach this surface:
+        // without claiming it the reply went unclaimed and surfaced as "The
+        // active composer is not ready".
+        if (request.uiId === PROVISIONAL_CARD_UI_ID) return true
         const owned = currentUiId()
         return owned !== null && request.uiId === owned
       }

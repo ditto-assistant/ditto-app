@@ -8,6 +8,11 @@ import {
  * merged card fail validation and render as nothing, so every builder here
  * truncates rather than trusting its input.
  */
+/** uiId of the placeholder card shown while Ditto works. Exported so the
+ * surface can claim responses typed against it — the placeholder is a real,
+ * answerable card, not just a spinner. */
+export const PROVISIONAL_CARD_UI_ID = "search-instant"
+
 const MAX_SECTIONS = 5
 const MAX_ITEMS_PER_SECTION = 8
 
@@ -114,7 +119,7 @@ export function provisionalInstantCard(
   return JSON.stringify({
     kind: "gen_ui",
     version: "1",
-    uiId: "search-instant",
+    uiId: PROVISIONAL_CARD_UI_ID,
     placement: "inline",
     presentation: "status",
     state: "working",

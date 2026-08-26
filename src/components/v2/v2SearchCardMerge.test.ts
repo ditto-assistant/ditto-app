@@ -4,6 +4,7 @@ import {
   type InstantGroup,
   instantGroupsToSections,
   mergeInstantResultsIntoCard,
+  PROVISIONAL_CARD_UI_ID,
   provisionalInstantCard,
 } from "./v2SearchCardMerge"
 
@@ -145,5 +146,17 @@ describe("v2SearchCardMerge", () => {
         provisionalInstantCard("nasa", [{ title: "Chats", hits: [] }])
       ).toBeNull()
     })
+  })
+})
+
+describe("provisional card identity", () => {
+  // The placeholder is a real, answerable card. The Search surface claims
+  // replies typed against it by this id — without that, replying while Ditto
+  // was still working surfaced "The active composer is not ready".
+  it("uses the exported id so replies can be claimed while working", () => {
+    const provisional = provisionalInstantCard("nasa", [
+      { title: "Chats", hits: [{ id: "c", label: "One" }] },
+    ])
+    expect(JSON.parse(provisional!).uiId).toBe(PROVISIONAL_CARD_UI_ID)
   })
 })

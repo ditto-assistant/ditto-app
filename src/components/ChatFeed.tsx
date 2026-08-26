@@ -117,7 +117,7 @@ import V2FriendsSurface from "@/components/v2/V2FriendsSurface"
 import V2FilesSurface from "@/components/v2/V2FilesSurface"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import V2AccountSurface from "@/components/v2/V2AccountSurface"
-import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
+import { V2Glyph } from "@/components/v2/V2Brand"
 import V2HomeSurface, {
   V2ThreadEmptyState,
 } from "@/components/v2/V2HomeSurface"
@@ -145,7 +145,6 @@ import {
 import {
   canOwnAttentionDeckSlot,
   generativeCardMetadata,
-  latestGenerativeCardResult,
   matchGenerativeCard,
   renderGenerativeCard,
 } from "@/components/chat-message/GenerativeCardRuntime"
@@ -903,13 +902,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const activeSearchCard = createMemo(() =>
     searchCardSessions().find((session) => session.id === activeThreadId())
   )
-  const latestSearchCardResult = createMemo(() => {
-    if (!activeSearchCard()) return null
-    const groups = chatDisplayMessages().map((message) => message.output ?? [])
-    const streaming = streamingAssistant()
-    if (streaming) groups.push(streaming.output)
-    return latestGenerativeCardResult(groups)
-  })
   const generatedAttentionCards = createMemo<V2AttentionCard[]>(() => {
     if (!hasGenUICardSurface()) return []
     // Search is itself the Gen UI card. Its generated result stays inline so
@@ -965,132 +957,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     return cards
   })
 
-  const searchCards = createMemo<V2AttentionCard[]>(() => {
-    if (!hasGenUICardSurface()) return []
-    return searchCardSessions().map((session) => {
-      const cached = searchCardCache.get(session.id)
-      if (cached) return cached
-
-      const card: V2AttentionCard = {
-        id: session.id,
-        kind: "search_card",
-        conversationThreadID: session.id,
-        metadata: () => {
-          const current = searchCardSessions().find(
-            (candidate) => candidate.id === session.id
-          )
-          const selected = activeThreadId() === session.id
-          const result = selected ? latestSearchCardResult() : null
-          const presentation = result
-            ? generativeCardMetadata(result.match)
-            : null
-          const status = unpersistedSearchCardSessionIDs().has(session.id)
-            ? "Not saved"
-            : !selected
-              ? "Ready"
-              : streamingAssistant()
-                ? "Working"
-                : conversationHistory.isLoading()
-                  ? "Loading"
-                  : messages().length === 0
-                    ? "Ask Ditto"
-                    : (presentation?.status ?? "Active")
-          return {
-            eyebrow: presentation?.eyebrow ?? "SEARCH",
-            title: (presentation?.title ?? current?.title.trim()) || "Search",
-            status,
-            complete: presentation?.complete ?? false,
-          }
-        },
-        render: () => (
-          <div class="v2-card-conversation" data-search-card-id={session.id}>
-            <Switch>
-              <Match when={activeThreadId() !== session.id}>
-                <div class="v2-card-conversation-state" role="status">
-                  Opening Search…
-                </div>
-              </Match>
-              <Match
-                when={conversationHistory.isError() && messages().length === 0}
-              >
-                <ErrorState
-                  class="v2-card-conversation-state"
-                  title="Couldn't load Search"
-                  message="This Search conversation is still saved. Try loading it again."
-                  onRetry={() => void conversationHistory.refetch()}
-                />
-              </Match>
-              <Match
-                when={
-                  conversationHistory.isLoading() && messages().length === 0
-                }
-              >
-                <ConversationSkeleton />
-              </Match>
-              <Match when={chatDisplayMessages().length === 0}>
-                <div class="v2-card-conversation-state is-empty" role="status">
-                  <V2Icon name="search" aria-hidden="true" />
-                  <strong>What are you looking for?</strong>
-                  <span>
-                    Ask Ditto below. This card will adapt to what you need.
-                  </span>
-                </div>
-              </Match>
-              <Match when={chatDisplayMessages().length > 0}>
-                <CustomScrollToBottom
-                  class="v2-card-conversation-feed"
-                  scrollViewClassName="messages-scroll-view v2-card-conversation-scroll-view"
-                  scrollOnReady={!conversationHistory.isLoading()}
-                  resetKey={`search-card:${session.id}`}
-                  isStreaming={!!streamingAssistant()}
-                  externalScrollControl
-                  onScrollControlChange={setSearchCardScrollToBottomControl}
-                  role="log"
-                  aria-label="Messages in Search"
-                >
-                  <Suspense fallback={<ConversationSkeleton />}>
-                    <MessagesList
-                      messages={chatDisplayMessages()}
-                      streamingAssistant={streamingAssistant()}
-                      userAvatarSrc={userAvatarSrc()}
-                      ownerName={ownerName()}
-                      resolveSender={resolveSenderTag()}
-                      actorUID={authUser()?.uid}
-                      kgID={activeKgID()}
-                      canModerate={canModerateActiveGraph()}
-                      genUIEnabled={false}
-                      isStreaming={!!streamingAssistant()}
-                      isSummarizing={liveMode.isSummarizing()}
-                    />
-                    <Show when={latestSearchCardResult()}>
-                      {(result) => (
-                        <div
-                          class="v2-card-conversation-generated"
-                          data-search-card-generated-kind={result().match.kind}
-                        >
-                          {renderGenerativeCard(result().output, {
-                            toolCallId: result().toolCallId,
-                            placement: "deck",
-                            conversationThreadID: session.id,
-                          })}
-                        </div>
-                      )}
-                    </Show>
-                  </Suspense>
-                </CustomScrollToBottom>
-              </Match>
-            </Switch>
-          </div>
-        ),
-      }
-      searchCardCache.set(session.id, card)
-      return card
-    })
-  })
-  const attentionCards = createMemo<V2AttentionCard[]>(() => [
-    ...generatedAttentionCards(),
-    ...searchCards(),
-  ])
+  // Search-card sessions no longer get a deck entry. They used to render the
+  // session's conversation inside the drawer, so a Search turn appeared there
+  // as a prompt-and-response transcript rather than a card — the drawer is for
+  // Gen UI, and Search owns its own panel now. The gen_ui results from those
+  // turns still stack here via generatedAttentionCards.
+  const attentionCards = createMemo<V2AttentionCard[]>(() =>
+    generatedAttentionCards()
+  )
   const showingSearchCard = createMemo(
     () => v2CardSurfaceView() === "cards" && activeSearchCard() !== undefined
   )
