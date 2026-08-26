@@ -32,7 +32,6 @@ import SenderTag, {
   type SenderIdentity,
   senderInitials,
 } from "./SenderTag"
-import TypingIndicator from "./TypingIndicator"
 
 interface ChatMessageProps {
   content?: string
@@ -551,46 +550,42 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             {formatChatTimestamp(props.timestamp)}
           </div>
 
-          {/* Assistant optimistic: TypingIndicator, otherwise: MessageActions */}
-          <Show
-            when={props.isOptimistic && !props.isUser}
-            fallback={
-              <Show when={!isOnboardingMessage()}>
-                <MessageActions
-                  isUser={props.isUser}
-                  pairID={props.menuProps.id}
-                  kgID={props.kgID}
-                  hideActions={props.hideActions}
-                  isOptimistic={props.isOptimistic}
-                  initialFeedbackType={props.feedbackType}
-                  initialFeedbackComment={props.feedbackComment}
-                  onCopy={async () => {
-                    triggerHaptic(HapticPattern.Light)
-                    if (isAndroidExplicitContentHidden()) return false
+          {/* A pending assistant reply renders no placeholder at all; the row
+              stays empty until the first token arrives. */}
+          <Show when={!(props.isOptimistic && !props.isUser)}>
+            <Show when={!isOnboardingMessage()}>
+              <MessageActions
+                isUser={props.isUser}
+                pairID={props.menuProps.id}
+                kgID={props.kgID}
+                hideActions={props.hideActions}
+                isOptimistic={props.isOptimistic}
+                initialFeedbackType={props.feedbackType}
+                initialFeedbackComment={props.feedbackComment}
+                onCopy={async () => {
+                  triggerHaptic(HapticPattern.Light)
+                  if (isAndroidExplicitContentHidden()) return false
 
-                    const textToCopy = getMessageText()
+                  const textToCopy = getMessageText()
 
-                    // Copy to clipboard - inline feedback handled by MessageActions.
-                    // copyTextToClipboard falls back to execCommand on mobile
-                    // WebViews where navigator.clipboard is unavailable (#1552).
-                    if (textToCopy) {
-                      const success = await copyTextToClipboard(textToCopy)
-                      if (!success) {
-                        toast.error(t(msg("Failed to copy to clipboard")))
-                      }
-                      return success
+                  // Copy to clipboard - inline feedback handled by MessageActions.
+                  // copyTextToClipboard falls back to execCommand on mobile
+                  // WebViews where navigator.clipboard is unavailable (#1552).
+                  if (textToCopy) {
+                    const success = await copyTextToClipboard(textToCopy)
+                    if (!success) {
+                      toast.error(t(msg("Failed to copy to clipboard")))
                     }
-                    return false
-                  }}
-                  onDelete={onDelete}
-                  canDelete={canDelete()}
-                  canEdit={canEdit()}
-                  onEdit={onEdit}
-                />
-              </Show>
-            }
-          >
-            <TypingIndicator />
+                    return success
+                  }
+                  return false
+                }}
+                onDelete={onDelete}
+                canDelete={canDelete()}
+                canEdit={canEdit()}
+                onEdit={onEdit}
+              />
+            </Show>
           </Show>
         </div>
       </div>
