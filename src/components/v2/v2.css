@@ -3007,6 +3007,333 @@ button.v2-search-result {
   text-transform: uppercase;
 }
 
+/* Explicit card paging. The deck has always supported swipe, which is
+   undiscoverable on desktop and impossible with a keyboard; these controls
+   make flipping between stacked cards reachable both ways. */
+.v2-attention-nav {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  gap: 2px;
+}
+
+.v2-attention-nav-position {
+  min-width: 56px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.v2-attention-nav-button {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  cursor: pointer;
+}
+
+.v2-attention-nav-button:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-attention-nav-button:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+/* Ditto's working state in Search. Instant hits land in milliseconds, so the
+   slower agent turn needs its own visible signal or it reads as nothing
+   happening. */
+/* Structured fields on a card. Free-text reply answers a question; these
+   exist for cards that need several typed values at once. */
+.v2-gen-ui-fields {
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+  gap: 10px;
+}
+
+.v2-gen-ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.v2-gen-ui-field > label {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.v2-gen-ui-field input,
+.v2-gen-ui-field textarea,
+.v2-gen-ui-field select {
+  padding: 9px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 10px;
+  background: var(--v2-panel-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.v2-gen-ui-field textarea {
+  resize: vertical;
+}
+
+.v2-gen-ui-field[data-invalid="true"] input,
+.v2-gen-ui-field[data-invalid="true"] textarea,
+.v2-gen-ui-field[data-invalid="true"] select {
+  border-color: var(--v2-danger, oklch(63% 0.2 25));
+}
+
+.v2-gen-ui-field > small {
+  color: var(--v2-muted);
+  font-size: 11px;
+}
+
+.v2-gen-ui-field-error {
+  color: var(--v2-danger, oklch(63% 0.2 25));
+  font-weight: 600;
+}
+
+/* Reply composer inside a card. Cards often ask an open question no preset
+   action answers; without this the card can be read but not responded to. */
+.v2-gen-ui-reply {
+  display: flex;
+  align-items: flex-end;
+  padding-top: 10px;
+  border-top: 1px solid var(--v2-line);
+  margin-top: 12px;
+  gap: 8px;
+}
+
+.v2-gen-ui-reply-input {
+  min-height: 38px;
+  flex: 1;
+  padding: 9px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 12px;
+  background: var(--v2-panel-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  resize: none;
+}
+
+.v2-gen-ui-reply-input:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 1px;
+}
+
+.v2-gen-ui-reply-send {
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: var(--v2-panel-surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+.v2-gen-ui-reply-send:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.v2-gen-ui-reply-send:not(:disabled):hover {
+  background: var(--v2-control-hover);
+}
+
+/* Search empty state. Replaces the scope picker, which made the user choose a
+   bucket before searching and hid matches in whichever ones they did not pick.
+   This uses the same vertical space to teach the two modes instead. */
+.v2-search-empty {
+  display: flex;
+  max-width: 34rem;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(2rem, 9vh, 4.5rem) 1rem;
+  margin: 0 auto;
+  gap: 10px;
+  text-align: center;
+}
+
+.v2-search-empty-mark {
+  display: inline-flex;
+  width: 56px;
+  height: 56px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--v2-line);
+  border-radius: 18px;
+  margin-bottom: 6px;
+  color: var(--v2-muted);
+}
+
+.v2-search-empty-mark svg {
+  width: 26px;
+  height: 26px;
+}
+
+.v2-search-empty > h2 {
+  margin: 0;
+  font-size: clamp(1.25rem, 2.6vw, 1.6rem);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.v2-search-empty-lede {
+  max-width: 30rem;
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.v2-search-empty-modes {
+  display: grid;
+  width: 100%;
+  padding: 0;
+  margin: 14px 0 0;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  list-style: none;
+  text-align: left;
+}
+
+.v2-search-empty-modes > li {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  background: var(--v2-panel-surface);
+  gap: 4px;
+}
+
+.v2-search-empty-modes strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.v2-search-empty-modes small {
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.v2-search-empty-modes kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 6px;
+  background: var(--v2-surface);
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.v2-search-enter-hint {
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.v2-search-thinking {
+  display: flex;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  margin-bottom: 10px;
+  background: var(--v2-panel-surface);
+  gap: 12px;
+}
+
+/* A scanning sweep, deliberately not a three-dot indicator: those were
+   removed from chat in #2266, and reintroducing the same motion vocabulary
+   here would read as the typing indicator coming back. */
+.v2-search-thinking-scan {
+  position: relative;
+  overflow: hidden;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  border: 2px solid color-mix(in srgb, currentcolor 22%, transparent);
+  border-radius: 7px;
+}
+
+.v2-search-thinking-scan::after {
+  position: absolute;
+  animation: v2-search-thinking-sweep 1.4s ease-in-out infinite;
+  background: currentcolor;
+  content: "";
+  inset: 0 auto 0 0;
+  opacity: 0.55;
+  width: 45%;
+}
+
+@keyframes v2-search-thinking-sweep {
+  0% {
+    opacity: 0.25;
+    transform: translateX(-110%);
+  }
+
+  50% {
+    opacity: 0.7;
+  }
+
+  100% {
+    opacity: 0.25;
+    transform: translateX(260%);
+  }
+}
+
+.v2-search-thinking-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v2-search-thinking-copy > strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.v2-search-thinking-copy > small {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+/* The provisional card stays legible while Ditto works; it dims rather than
+   disappearing so the instant hits remain readable and the panel does not
+   change height when the answer arrives. */
+.v2-search-panel.is-thinking .generative-card-runtime {
+  opacity: 0.72;
+  transition: opacity 160ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-search-thinking-scan::after {
+    animation: none;
+    opacity: 0.5;
+    transform: translateX(60%);
+  }
+}
+
 .v2-desktop-attention-toggle {
   position: absolute;
   z-index: 30;

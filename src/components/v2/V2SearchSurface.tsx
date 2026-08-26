@@ -1,8 +1,6 @@
 import {
   createEffect,
   createMemo,
-  For,
-  type JSX,
   Match,
   onCleanup,
   Show,
@@ -12,9 +10,7 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { Memory } from "@/api/memories"
 import { friendDisplayName, type FriendUser } from "@/api/friends"
 import { settingsNavItems } from "@/components/modals/Settings/settingsNav"
-import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
-import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
-import { v2Initials } from "@/components/v2/v2DisplayIdentity"
+import { V2Icon } from "@/components/v2/V2Brand"
 import {
   ALL_AGENT_ARTIFACTS_ID,
   useAgentArtifactsInfinite,
@@ -22,70 +18,18 @@ import {
 import { useUserSearch } from "@/hooks/useFriends"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
-import {
-  useSurfaceCoordinator,
-  type V2SearchFilter,
-} from "@/hooks/useSurfaceCoordinator"
+import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
+import { useSearchCardAnswer } from "@/hooks/useSearchCardAnswer"
+import { renderGenerativeCard } from "@/components/chat-message/GenerativeCardRuntime"
+import {
+  type InstantGroup,
+  mergeInstantResultsIntoCard,
+  provisionalInstantCard,
+} from "@/components/v2/v2SearchCardMerge"
 import { getMemoryText } from "@/lib/memory-utils"
-
-const SEARCH_SCOPES: ReadonlyArray<{
-  detail: string
-  filter: Exclude<V2SearchFilter, "all">
-  icon: V2IconName
-  label: string
-}> = [
-  {
-    detail: "Conversation titles and connected chats",
-    filter: "chats",
-    icon: "chat",
-    label: "Chats",
-  },
-  {
-    detail: "Ditto profiles you can connect with",
-    filter: "people",
-    icon: "people",
-    label: "People",
-  },
-  {
-    detail: "Documents, images, audio, and projects",
-    filter: "files",
-    icon: "folder",
-    label: "Files",
-  },
-  {
-    detail: "Subjects and things Ditto remembers",
-    filter: "memories",
-    icon: "graph",
-    label: "Memories",
-  },
-  {
-    detail: "Account, connections, tasks, and preferences",
-    filter: "settings",
-    icon: "sliders",
-    label: "Settings",
-  },
-]
-
-const SEARCH_FILTERS: ReadonlyArray<{
-  id: V2SearchFilter
-  label: string
-}> = [
-  { id: "all", label: "All" },
-  { id: "chats", label: "Chats" },
-  { id: "people", label: "People" },
-  { id: "files", label: "Files" },
-  { id: "memories", label: "Memories" },
-  { id: "settings", label: "Settings" },
-]
-
-function initialsFor(person: FriendUser): string {
-  return v2Initials(
-    { displayName: friendDisplayName(person), username: person.username },
-    "D"
-  )
-}
 
 function memoryTitle(memory: Memory): string {
   const text = getMemoryText(memory)
@@ -95,10 +39,10 @@ function memoryTitle(memory: Memory): string {
 export default function V2SearchSurface() {
   const surfaces = useSurfaceCoordinator()
   const query = surfaces.searchQuery
-  const filter = surfaces.searchFilter
   const { sessions } = useThreads()
   const files = useV2FilesDirectory()
   const unifiedSearch = useUnifiedMemorySearch()
+  const dittoAnswer = useSearchCardAnswer()
   let memorySearchTimer: ReturnType<typeof setTimeout> | undefined
 
   const normalizedQuery = createMemo(() => query().trim().toLowerCase())
@@ -128,10 +72,13 @@ export default function V2SearchSurface() {
   createEffect(() => {
     const value = query().trim()
     clearTimeout(memorySearchTimer)
+    dittoAnswer.clear()
     if (value.length < 2) {
       unifiedSearch.clear()
       return
     }
+    // Instant hits stay on the debounce; Ditto is spawned by Enter (askDitto
+    // below). Typing should not fire an agent turn per keystroke.
     memorySearchTimer = setTimeout(() => void unifiedSearch.search(value), 300)
   })
   onCleanup(() => clearTimeout(memorySearchTimer))
@@ -187,24 +134,149 @@ export default function V2SearchSurface() {
 
   const subjects = createMemo(() => unifiedSearch.subjects.slice(0, 8))
   const memories = createMemo(() => unifiedSearch.memories.slice(0, 12))
-  const show = (scope: Exclude<V2SearchFilter, "all">): boolean =>
-    filter() === "all" || filter() === scope
-  const hasResults = () =>
-    (show("chats") && chats().length > 0) ||
-    (show("people") && people().length > 0) ||
-    (show("files") && artifacts().length > 0) ||
-    (show("memories") && (subjects().length > 0 || memories().length > 0)) ||
-    (show("settings") && settings().length > 0)
+  // Search is always "all". Scoping was a picker the user had to get past
+  // before searching, and it hid matches in whichever bucket they did not
+  // choose; the panel groups results by type anyway.
+  const show = (): boolean => true
   const isSearching = () =>
     normalizedQuery().length >= 2 &&
-    ((show("people") && (peopleQuery.isPending || peopleQuery.isLoading)) ||
-      (show("files") &&
-        (artifactsQuery.isPending || artifactsQuery.isLoading)) ||
-      (show("memories") && unifiedSearch.isSearching))
+    ((show() && (peopleQuery.isPending || peopleQuery.isLoading)) ||
+      (show() && (artifactsQuery.isPending || artifactsQuery.isLoading)) ||
+      (show() && unifiedSearch.isSearching))
 
-  const openPerson = (): void => {
-    surfaces.setFriendsSearchQuery(query().trim())
-    surfaces.openFriends("explore")
+  // The instant hits, flattened into the shape the Gen UI card renders. Filter
+  // scopes still apply, so "Files" narrows the panel exactly as it narrowed the
+  // old result groups.
+  const instantGroups = createMemo<InstantGroup[]>(() => {
+    const groups: InstantGroup[] = []
+    if (show() && chats().length > 0) {
+      groups.push({
+        title: "Chats",
+        hits: chats().map((session) => ({
+          id: `chat:${session.id}`,
+          label: session.title || "Untitled chat",
+          description: session.status || "Conversation",
+        })),
+      })
+    }
+    if (show() && people().length > 0) {
+      groups.push({
+        title: "People",
+        hits: people().map((person) => ({
+          id: `person:${person.username}`,
+          label: friendDisplayName(person) || `@${person.username}`,
+          description: person.username
+            ? `@${person.username}`
+            : "Ditto profile",
+        })),
+      })
+    }
+    if (show() && artifacts().length > 0) {
+      groups.push({
+        title: "Files",
+        hits: artifacts().map((artifact) => ({
+          id: `file:${artifact.path || artifact.title}`,
+          label:
+            artifact.title ||
+            artifact.originalFilename ||
+            artifact.path ||
+            "File",
+          description: artifact.path || "Workspace file",
+        })),
+      })
+    }
+    if (show() && (subjects().length > 0 || memories().length > 0)) {
+      groups.push({
+        title: "Memories",
+        hits: [
+          ...subjects().map((subject) => ({
+            id: `subject:${subject.id}`,
+            label: subject.subjectText,
+            description: subject.description || "Memory subject",
+          })),
+          ...memories().map((memory) => ({
+            id: `memory:${memory.id}`,
+            label: memoryTitle(memory),
+            description: "Memory",
+          })),
+        ],
+      })
+    }
+    if (show() && settings().length > 0) {
+      groups.push({
+        title: "Settings",
+        hits: settings().map((item) => ({
+          id: `setting:${item.id}`,
+          label: item.label,
+          description: item.pageTitle || "Settings",
+        })),
+      })
+    }
+    return groups
+  })
+
+  // One panel: Ditto's card with the instant hits folded in once it lands,
+  // and the instant hits alone in a placeholder card until then.
+  const panelCard = createMemo<string | null>(() => {
+    const answered = dittoAnswer.card()
+    if (answered) {
+      return mergeInstantResultsIntoCard(answered, instantGroups()) ?? answered
+    }
+    return provisionalInstantCard(query().trim(), instantGroups())
+  })
+
+  const askDitto = (): void => {
+    const value = query().trim()
+    if (value.length < 2) return
+    void dittoAnswer.ask(value)
+  }
+
+  // Card rows carry the same ids instantGroups() minted, so activation routes
+  // back to the typed source. Without this the folded-in hits would render as
+  // inert text and Search would lose click-to-open entirely.
+  const activateInstantHit = (itemId: string): void => {
+    const [kind, ...rest] = itemId.split(":")
+    const id = rest.join(":")
+    switch (kind) {
+      case "chat":
+        surfaces.openThread(id)
+        return
+      case "person":
+        surfaces.setFriendsSearchQuery(query().trim())
+        surfaces.openFriends("explore")
+        return
+      case "file": {
+        const artifact = artifacts().find(
+          (candidate) => (candidate.path || candidate.title) === id
+        )
+        if (artifact) files.openArtifact(artifact)
+        return
+      }
+      case "subject": {
+        const subject = subjects().find((candidate) => candidate.id === id)
+        if (subject) {
+          requestSubjectView({
+            id: subject.id,
+            name: subject.subjectText,
+            description: subject.description,
+            pairCount: subject.pairCount,
+          })
+        }
+        return
+      }
+      case "memory": {
+        const memory = memories().find((candidate) => candidate.id === id)
+        if (memory) setPendingMemory(memory)
+        return
+      }
+      case "setting": {
+        // Look the item back up rather than casting: openSettings takes a
+        // typed tab id, and a stale card could carry one that no longer exists.
+        const item = settings().find((candidate) => candidate.id === id)
+        if (item) surfaces.openSettings(item.id)
+        return
+      }
+    }
   }
 
   return (
@@ -221,50 +293,37 @@ export default function V2SearchSurface() {
           <p>Search across the parts of Ditto you can access.</p>
         </header>
 
-        <V2SearchControls />
+        <V2SearchControls onSubmit={askDitto} />
 
         <div class="v2-search-results" aria-live="polite">
           <Switch>
             <Match when={!normalizedQuery()}>
               <section
-                class="v2-search-idle"
-                aria-labelledby="v2-search-idle-heading"
+                class="v2-search-empty"
+                aria-labelledby="v2-search-empty-heading"
               >
-                <header class="v2-search-idle-intro">
+                <span class="v2-search-empty-mark" aria-hidden="true">
                   <V2Icon name="search" />
-                  <span class="v2-search-idle-copy">
-                    <h2 id="v2-search-idle-heading">Choose where to look</h2>
-                    <p>Your query and scope stay here when you come back.</p>
-                  </span>
-                </header>
-                <ul
-                  class="v2-search-idle-scopes"
-                  aria-label="Search destinations"
-                >
-                  <For each={SEARCH_SCOPES}>
-                    {(scope) => (
-                      <li>
-                        <button
-                          type="button"
-                          class="v2-search-idle-scope"
-                          aria-label={`Search ${scope.label}`}
-                          onClick={() =>
-                            surfaces.openSearch({
-                              filter: scope.filter,
-                              focus: true,
-                            })
-                          }
-                        >
-                          <V2Icon name={scope.icon} />
-                          <span class="v2-search-idle-scope-copy">
-                            <strong>{scope.label}</strong>
-                            <small>{scope.detail}</small>
-                          </span>
-                          <V2Icon name="forward" />
-                        </button>
-                      </li>
-                    )}
-                  </For>
+                </span>
+                <h2 id="v2-search-empty-heading">What are you looking for?</h2>
+                <p class="v2-search-empty-lede">
+                  One search covers everything you can reach in Ditto. Chats,
+                  people, files, memories, and settings.
+                </p>
+                <ul class="v2-search-empty-modes">
+                  <li>
+                    <strong>Start typing</strong>
+                    <small>Instant matches appear as you go.</small>
+                  </li>
+                  <li>
+                    <strong>
+                      Press <kbd>Enter</kbd>
+                    </strong>
+                    <small>
+                      Ditto reads your memories and answers the question behind
+                      the query.
+                    </small>
+                  </li>
                 </ul>
               </section>
             </Match>
@@ -273,159 +332,42 @@ export default function V2SearchSurface() {
                 Enter at least two characters.
               </div>
             </Match>
-            <Match when={isSearching() && !hasResults()}>
-              <div class="v2-directory-state" role="status">
-                Searching Ditto…
+            <Match when={panelCard()}>
+              {(output) => (
+                <div
+                  class="v2-search-panel"
+                  classList={{
+                    "is-thinking": dittoAnswer.status() === "working",
+                  }}
+                >
+                  <Show when={dittoAnswer.status() === "working"}>
+                    <DittoThinking query={query().trim()} />
+                  </Show>
+                  {renderGenerativeCard(output(), {
+                    placement: "chat",
+                    attentionDeckEnabled: false,
+                    onItemActivate: activateInstantHit,
+                  })}
+                </div>
+              )}
+            </Match>
+            <Match when={dittoAnswer.status() === "error"}>
+              <div class="v2-directory-state" role="alert">
+                {dittoAnswer.error()}
               </div>
             </Match>
-            <Match when={!hasResults()}>
-              <div class="v2-directory-state">No matching results.</div>
+            <Match when={dittoAnswer.status() === "working"}>
+              <div class="v2-search-panel is-thinking">
+                <DittoThinking query={query().trim()} />
+              </div>
             </Match>
-            <Match when={hasResults()}>
-              <Show when={show("chats") && chats().length > 0}>
-                <SearchGroup title="Chats" count={chats().length}>
-                  <For each={chats()}>
-                    {(session) => (
-                      <button
-                        type="button"
-                        class="v2-search-result"
-                        onClick={() => surfaces.openThread(session.id)}
-                      >
-                        <span class="v2-result-copy">
-                          <strong>{session.title || "Untitled chat"}</strong>
-                          <small>{session.status || "Conversation"}</small>
-                        </span>
-                        <span class="v2-result-kind">Chat</span>
-                      </button>
-                    )}
-                  </For>
-                </SearchGroup>
-              </Show>
-
-              <Show when={show("people") && people().length > 0}>
-                <SearchGroup title="People" count={people().length}>
-                  <For each={people()}>
-                    {(person) => (
-                      <button
-                        type="button"
-                        class="v2-search-result"
-                        onClick={openPerson}
-                      >
-                        <span class="v2-result-avatar" aria-hidden="true">
-                          {initialsFor(person)}
-                        </span>
-                        <span class="v2-result-copy">
-                          <strong>
-                            {friendDisplayName(person) || `@${person.username}`}
-                          </strong>
-                          <small>
-                            {person.username
-                              ? `@${person.username}`
-                              : "Ditto profile"}
-                          </small>
-                        </span>
-                        <span class="v2-result-kind">Person</span>
-                      </button>
-                    )}
-                  </For>
-                </SearchGroup>
-              </Show>
-
-              <Show when={show("files") && artifacts().length > 0}>
-                <SearchGroup title="Files" count={artifacts().length}>
-                  <For each={artifacts()}>
-                    {(artifact) => (
-                      <button
-                        type="button"
-                        class="v2-search-result"
-                        onClick={() => files.openArtifact(artifact)}
-                      >
-                        <span class="v2-result-copy">
-                          <strong>
-                            {artifact.title ||
-                              artifact.originalFilename ||
-                              artifact.path}
-                          </strong>
-                          <small>{artifact.path || "Workspace file"}</small>
-                        </span>
-                        <span class="v2-result-kind">File</span>
-                      </button>
-                    )}
-                  </For>
-                </SearchGroup>
-              </Show>
-
-              <Show when={show("memories") && subjects().length > 0}>
-                <SearchGroup title="Subjects" count={subjects().length}>
-                  <For each={subjects()}>
-                    {(subject) => (
-                      <button
-                        type="button"
-                        class="v2-search-result"
-                        onClick={() =>
-                          requestSubjectView({
-                            id: subject.id,
-                            name: subject.subjectText,
-                            description: subject.description,
-                            pairCount: subject.pairCount,
-                          })
-                        }
-                      >
-                        <span class="v2-result-copy">
-                          <strong>{subject.subjectText}</strong>
-                          <small>
-                            {subject.description || "Memory subject"}
-                          </small>
-                        </span>
-                        <span class="v2-result-kind">Subject</span>
-                      </button>
-                    )}
-                  </For>
-                </SearchGroup>
-              </Show>
-
-              <Show when={show("memories") && memories().length > 0}>
-                <SearchGroup title="Memories" count={memories().length}>
-                  <For each={memories()}>
-                    {(memory) => (
-                      <button
-                        type="button"
-                        class="v2-search-result"
-                        onClick={() => setPendingMemory(memory)}
-                      >
-                        <span class="v2-result-copy">
-                          <strong>{memoryTitle(memory)}</strong>
-                          <small>Open memory</small>
-                        </span>
-                        <span class="v2-result-kind">Memory</span>
-                      </button>
-                    )}
-                  </For>
-                </SearchGroup>
-              </Show>
-
-              <Show when={show("settings") && settings().length > 0}>
-                <SearchGroup title="Settings" count={settings().length}>
-                  <For each={settings()}>
-                    {(item) => (
-                      <button
-                        type="button"
-                        class="v2-search-result"
-                        onClick={() => surfaces.openSettings(item.id)}
-                      >
-                        <span class="v2-result-icon" aria-hidden="true">
-                          {item.icon}
-                        </span>
-                        <span class="v2-result-copy">
-                          <strong>{item.label}</strong>
-                          <small>{item.pageTitle || "Settings"}</small>
-                        </span>
-                        <span class="v2-result-kind">Setting</span>
-                      </button>
-                    )}
-                  </For>
-                </SearchGroup>
-              </Show>
+            <Match when={isSearching()}>
+              <div class="v2-directory-state" role="status">
+                Searching…
+              </div>
+            </Match>
+            <Match when={true}>
+              <div class="v2-directory-state">No matching results.</div>
             </Match>
           </Switch>
         </div>
@@ -434,26 +376,11 @@ export default function V2SearchSurface() {
   )
 }
 
-function SearchGroup(props: {
-  title: string
-  count: number
-  children: JSX.Element
+export function V2SearchControls(props: {
+  sidebar?: boolean
+  /** Enter spawns Ditto. Optional so the sidebar instance stays search-only. */
+  onSubmit?: () => void
 }) {
-  return (
-    <section
-      class="v2-search-result-group"
-      aria-label={`${props.title} results`}
-    >
-      <header class="v2-search-result-heading">
-        <h2>{props.title}</h2>
-        <span>{props.count}</span>
-      </header>
-      {props.children}
-    </section>
-  )
-}
-
-export function V2SearchControls(props: { sidebar?: boolean }) {
   const surfaces = useSurfaceCoordinator()
   let searchInputRef: HTMLInputElement | undefined
 
@@ -478,28 +405,46 @@ export function V2SearchControls(props: { sidebar?: boolean }) {
           onInput={(event) =>
             surfaces.setSearchQuery(event.currentTarget.value)
           }
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.isComposing) return
+            event.preventDefault()
+            props.onSubmit?.()
+          }}
           placeholder="Search Ditto"
           aria-label="Search Ditto"
+          aria-describedby="v2-search-enter-hint"
+          enterkeyhint="search"
           autofocus
         />
       </label>
 
-      <div class="v2-search-filters" aria-label="Search filters">
-        <For each={SEARCH_FILTERS}>
-          {(item) => (
-            <button
-              type="button"
-              aria-pressed={surfaces.searchFilter() === item.id}
-              classList={{
-                "is-active": surfaces.searchFilter() === item.id,
-              }}
-              onClick={() => surfaces.setSearchFilter(item.id)}
-            >
-              {item.label}
-            </button>
-          )}
-        </For>
-      </div>
+      {/* The empty state already teaches this, so the hint only appears once
+          there is a query for Enter to act on. */}
+      <Show when={surfaces.searchQuery().trim().length > 0}>
+        <p id="v2-search-enter-hint" class="v2-search-enter-hint">
+          Press Enter to ask Ditto
+        </p>
+      </Show>
+    </div>
+  )
+}
+
+/**
+ * The working state for a spawned Ditto turn. Search's instant hits return in
+ * milliseconds, so without a distinct signal the slower agent turn reads as
+ * "nothing happened" — this names what Ditto is doing and keeps moving while
+ * it does it.
+ */
+function DittoThinking(props: { query: string }) {
+  return (
+    <div class="v2-search-thinking" role="status" aria-live="polite">
+      <span class="v2-search-thinking-scan" aria-hidden="true" />
+      <span class="v2-search-thinking-copy">
+        <strong>Ditto is digging through your memories</strong>
+        <small>
+          {props.query ? `Working on “${props.query}”` : "Working on it"}
+        </small>
+      </span>
     </div>
   )
 }
