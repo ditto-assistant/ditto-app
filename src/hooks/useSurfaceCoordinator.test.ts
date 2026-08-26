@@ -174,17 +174,20 @@ describe("useSurfaceCoordinator", () => {
     })
   })
 
-  it("turns Search navigation into a new selected-card request", () => {
+  // Search used to divert into a floating Search card in the Cards deck
+  // whenever gen_ui was on, so the button labelled Search produced a chat
+  // window instead of a search screen. The Search surface renders Ditto's
+  // answer as a Gen UI panel itself now, so navigation goes straight there.
+  it("routes Search navigation to the Search surface, never the card deck", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
       const before = v2SearchCardRequest()
 
       surfaces.openPrimary("search")
 
-      expect(v2SearchCardRequest()).toBe(before + 1)
-      expect(v2CardSurfaceView()).toBe("cards")
-      expect(mocks.requestMainAgent).toHaveBeenCalledOnce()
-      expect(mocks.requestSearch).not.toHaveBeenCalled()
+      expect(mocks.requestSearch).toHaveBeenCalledOnce()
+      expect(v2SearchCardRequest()).toBe(before)
+      expect(v2CardSurfaceView()).not.toBe("cards")
       dispose()
     })
   })

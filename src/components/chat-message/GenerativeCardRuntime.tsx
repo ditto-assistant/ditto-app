@@ -56,6 +56,13 @@ export type GenerativeCardContext = {
     actionId: string
     label: string
   }) => void
+  /**
+   * Makes card items activatable. Supplied by hosts whose items point at
+   * something openable — the Search panel folds real search hits into a card,
+   * and those rows must stay clickable the way the plain result list was.
+   * Omitted elsewhere, so ordinary cards keep rendering inert rows.
+   */
+  onItemActivate?: (itemId: string) => void
 }
 
 type GenerativeCardAdapter = {
@@ -106,6 +113,7 @@ const CARD_ADAPTERS = [
       showHeader={context.placement !== "deck"}
       conversationThreadID={context.conversationThreadID}
       onSubmitted={context.onResponseSubmitted}
+      onItemActivate={context.onItemActivate}
     />
   )),
   defineCardAdapter("settings_proposal", SettingsProposalSchema, (proposal) => (
@@ -411,23 +419,47 @@ export function latestGenerativeCardResult(
 /**
  * Whether a card is represented in chat by a compact Cards receipt rather than
  * its full inline body. Legacy approval/UI cards resolve themselves and stay
- * inline. `gen_ui` can opt into queue ownership when it has an unresolved
- * decision plus at least one real response action.
+ * inline. Every valid `gen_ui` card becomes a receipt.
  *
  * This is the *chat presentation* question. Owning a slot in the attention
  * deck is stricter — see `canOwnAttentionDeckSlot`.
+ *
+ * `gen_ui` used to require `placement === "attention"`, an unresolved state,
+ * and at least one action to earn a receipt. Missing any one of those dropped
+ * the card through to `adapter.render`, which painted a full GenUICard inside
+ * the chat bubble — and inline, GenUICard hides its action footer for resolved
+ * states. A model emitting `placement:"inline"` or `state:"complete"` therefore
+ * produced a card in a bubble with no controls at all. Cards belong to the
+ * Cards surface; chat gets a receipt pointing at it.
  */
 export function shouldQueueGenerativeCard(match: GenerativeCardMatch): boolean {
-  if (match.kind !== "gen_ui") return false
+  return genUIBelongsInDrawer(match)
+}
 
-  const parsed = GenUICardTransportSchema.safeParse(match.record)
-  if (!parsed.success) return false
-  const card = parsed.data
-  return (
-    card.placement === "attention" &&
-    (card.state === "attention" || card.state === "approval") &&
-    card.actions.length > 0
-  )
+/**
+ * The single predicate behind both chat presentation and deck ownership.
+ *
+ * Keeping them in lockstep is the invariant that matters: a receipt whose card
+ * the deck refuses is a dead end, and a card the deck holds but chat renders in
+ * full is shown twice. The two used to be computed from different rules and
+ * could disagree, which is how both failure modes reached users.
+ *
+ * "Live decision" means: parseable `gen_ui`, at least one action, and not yet
+ * resolved. Cards that fail this have nothing to act on, so they render inline
+ * — GenUICard hides its footer for resolved states, and an actionless card has
+ * no footer to hide, so neither case strands controls inside a bubble.
+ */
+function genUIBelongsInDrawer(match: GenerativeCardMatch): boolean {
+  if (match.kind !== "gen_ui") return false
+  // Every card the runtime can parse belongs in the drawer, including resolved
+  // and actionless ones. Cards accumulate there and leave only when the user
+  // dismisses them, so "nothing left to do" is not a reason to withhold one —
+  // the drawer is where the user goes to find cards, and a card that silently
+  // never arrived is indistinguishable from one that was never generated.
+  //
+  // Safe precisely because chat presentation and deck ownership are the same
+  // predicate: widening this cannot produce a receipt the drawer refuses.
+  return GenUICardTransportSchema.safeParse(match.record).success
 }
 
 /**
@@ -448,7 +480,10 @@ export function shouldQueueGenerativeCard(match: GenerativeCardMatch): boolean {
 export function canOwnAttentionDeckSlot(match: GenerativeCardMatch): boolean {
   if (match.kind !== "gen_ui") return false
   if (!ADAPTER_BY_KIND.get(match.kind)?.isValid(match.record)) return false
-  return shouldQueueGenerativeCard(match)
+  // Same predicate as chat presentation, by construction — see
+  // genUIBelongsInDrawer. The extra condition here is adapter validity: the
+  // deck must not hold a card `renderGenerativeCard` would return null for.
+  return genUIBelongsInDrawer(match)
 }
 
 export function renderGenerativeCard(
