@@ -1,9 +1,63 @@
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor } from "solid-js"
+import { type Accessor, createSignal } from "solid-js"
 import { FLAG_V2 } from "@/api/features"
-import { joinV2Waitlist, V2WaitlistStatusSchema } from "@/api/v2Waitlist"
+import {
+  checkV2Access,
+  joinV2Waitlist,
+  V2WaitlistStatusSchema,
+} from "@/api/v2Waitlist"
 import { useFeatures } from "@/hooks/useFeatures"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+
+/**
+ * Remembers that this browser cleared the pre-auth door, so a visitor who was
+ * let through is not thrown back to the waitlist on the next load (or on the
+ * redirect the sign-in flow itself performs).
+ *
+ * This is CONVENIENCE STATE, not an entitlement. Clearing it costs someone one
+ * retype of their address; forging it gets them a login form, which is public.
+ * Everything that matters is still decided after sign-in against the verified
+ * account.
+ */
+const V2_DOOR_STORAGE_KEY = "ditto.v2.doorEmail"
+
+function readDoorEmail(): string {
+  if (typeof window === "undefined") return ""
+  try {
+    return window.localStorage.getItem(V2_DOOR_STORAGE_KEY) ?? ""
+  } catch {
+    return ""
+  }
+}
+
+const [doorEmail, setDoorEmailSignal] = createSignal(readDoorEmail())
+
+/** The address that cleared the door in this browser, or "" if none has. */
+export function v2DoorEmail(): string {
+  return doorEmail()
+}
+
+export function openV2Door(email: string): void {
+  try {
+    window.localStorage.setItem(V2_DOOR_STORAGE_KEY, email)
+  } catch {
+    // A blocked localStorage just means they retype it next visit.
+  }
+  setDoorEmailSignal(email)
+}
+
+/**
+ * Called on sign-out so the next visitor to this browser meets the waitlist
+ * again — "logged out" must mean logged out, not "still holding the door open".
+ */
+export function closeV2Door(): void {
+  try {
+    window.localStorage.removeItem(V2_DOOR_STORAGE_KEY)
+  } catch {
+    // Nothing to clear.
+  }
+  setDoorEmailSignal("")
+}
 
 /** Resolution of the caller's V2 access, kept as three states on purpose. */
 export type V2AccessState = "resolving" | "granted" | "waitlisted"
@@ -61,6 +115,23 @@ export function useJoinV2Waitlist() {
     onSuccess: (status) => {
       queryClient.invalidateQueries({ queryKey: ["v2-waitlist"] })
       return status
+    },
+  }))
+}
+
+/**
+ * useCheckV2Access drives the pre-auth door. On success it remembers an allowed
+ * address locally so the sign-in screen stays reachable across the redirect.
+ */
+export function useCheckV2Access() {
+  return createMutation(() => ({
+    mutationFn: async (email: string) => {
+      const result = await checkV2Access(email)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: (access) => {
+      if (access.allowed) openV2Door(access.email)
     },
   }))
 }

@@ -1,53 +1,118 @@
-import { Component, createMemo, Match, Show, Switch } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
+import { useNavigate } from "@solidjs/router"
 import { useAuth } from "@/hooks/useAuth"
-import { useJoinV2Waitlist, useV2WaitlistStatus } from "@/hooks/useV2Waitlist"
+import {
+  useCheckV2Access,
+  useJoinV2Waitlist,
+  useV2WaitlistStatus,
+} from "@/hooks/useV2Waitlist"
 import { T, Var } from "@/i18n"
 import "./V2WaitlistScreen.css"
 
 /**
- * The V2 early-access waitlist.
+ * The V2 early-access waitlist — the default screen.
  *
- * Shown in place of the entire app when the `v2` flag is off for the caller.
- * Reached only after sign-in, so we already know who they are and where to mail
- * them — joining is one tap, with no form to fill in and nothing to validate.
+ * It renders in two situations, and the difference is who is on the other side:
+ *
+ *   NOT signed in — the pre-auth door. They type an address; if V2 is on for it
+ *     they go through to sign-in, otherwise the address takes a seat.
+ *   Signed in without the flag — no form needed, we already know their address,
+ *     so joining is one tap.
  */
 const V2WaitlistScreen: Component = () => {
-  const { user } = useAuth()
+  const { user, isLoading: isAuthLoading } = useAuth()
+  const navigate = useNavigate()
+  const signedIn = () => !isAuthLoading() && !!user()
+
+  // --- signed-in path -------------------------------------------------------
   const status = useV2WaitlistStatus()
   const join = useJoinV2Waitlist()
 
+  // --- pre-auth path --------------------------------------------------------
+  const [typedEmail, setTypedEmail] = createSignal("")
+  const check = useCheckV2Access()
+
+  const submitEmail = (event: Event) => {
+    event.preventDefault()
+    const email = typedEmail().trim()
+    if (!email || check.isPending) return
+    check.mutate(email, {
+      onSuccess: (access) => {
+        // Through the door: the hook has already remembered this address, so
+        // the gate will let the route render and land them on sign-in.
+        if (access.allowed) navigate("/login")
+      },
+    })
+  }
+
   // Guarded per AGENTS.md: never read .data outside an isSuccess branch.
   //
-  // Each of these prefers the JOIN RESPONSE when there is one. The POST returns
-  // the same status shape, so a successful join flips the screen immediately
-  // and stays correct even if the GET is slow, stale, or failing outright —
-  // the confirmation must never depend on a second request succeeding.
+  // Each of these prefers whichever RESPONSE we just got — the join for the
+  // signed-in path, the door check for the pre-auth one. Both return the same
+  // shape, so the screen flips immediately and stays correct even if the
+  // background GET is slow, stale, or failing outright.
   const joinResult = () => (join.isSuccess ? join.data : undefined)
+  const checkResult = () => (check.isSuccess ? check.data : undefined)
+
   const joined = createMemo(() => {
-    if (joinResult()?.joined) return true
+    if (joinResult()?.joined || checkResult()?.joined) return true
     return status.isSuccess ? status.data?.joined === true : false
   })
   const position = createMemo(() => {
-    const fromJoin = joinResult()?.position ?? 0
-    if (fromJoin > 0) return fromJoin
+    const fromMutation = joinResult()?.position ?? checkResult()?.position ?? 0
+    if (fromMutation > 0) return fromMutation
     return status.isSuccess ? (status.data?.position ?? 0) : 0
   })
   const total = createMemo(() => {
-    const fromJoin = joinResult()?.total ?? 0
-    if (fromJoin > 0) return fromJoin
+    const fromMutation = joinResult()?.total ?? checkResult()?.total ?? 0
+    if (fromMutation > 0) return fromMutation
     return status.isSuccess ? (status.data?.total ?? 0) : 0
   })
-  // Prefer the server's address (it is what an invite would actually go to);
-  // fall back to the signed-in account while the status request is in flight.
   const email = createMemo(() => {
-    const fromJoin = joinResult()?.email ?? ""
-    const fromServer = status.isSuccess ? (status.data?.email ?? "") : ""
-    return fromJoin || fromServer || user()?.email || ""
+    const fromMutation = joinResult()?.email ?? checkResult()?.email ?? ""
+    const fromServer =
+      signedIn() && status.isSuccess ? (status.data?.email ?? "") : ""
+    return fromMutation || fromServer || user()?.email || ""
   })
+
+  const reducedMotion =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
   return (
     <div class="v2-portal-scope v2-waitlist" role="main">
-      <div class="v2-waitlist-wave" aria-hidden="true" />
+      {/* The Ditto wave, actually moving. The brand kit presents the grid this
+          way too (autoplay/loop/muted/playsinline over a poster). Under
+          reduced-motion we render the poster frame alone and never load the
+          video at all. */}
+      <div class="v2-waitlist-wave" aria-hidden="true">
+        <Show when={!reducedMotion}>
+          <video
+            class="v2-waitlist-wave-video"
+            autoplay
+            loop
+            muted
+            playsinline
+            preload="auto"
+            poster="/assets/v2-waitlist/wave-grid.webp"
+            disablepictureinpicture
+          >
+            <source
+              src="/assets/v2-waitlist/wave-loop.webm"
+              type="video/webm"
+            />
+            <source src="/assets/v2-waitlist/wave-loop.mp4" type="video/mp4" />
+          </video>
+        </Show>
+      </div>
 
       <div class="v2-waitlist-card">
         <img
@@ -112,13 +177,9 @@ const V2WaitlistScreen: Component = () => {
             </div>
           </Match>
 
-          {/* Not joined yet — the one action on this screen. */}
-          <Match when={!joined()}>
+          {/* Signed in without the flag: we know the address already. */}
+          <Match when={signedIn()}>
             <div class="v2-waitlist-state">
-              {/* Gated ONLY on the mutation. Gating on the status query too
-                  meant a slow or failed GET left the one action on this screen
-                  permanently dead — the join is idempotent server-side, so
-                  attempting it without a loaded status is always safe. */}
               <button
                 type="button"
                 class="v2-waitlist-cta"
@@ -147,6 +208,48 @@ const V2WaitlistScreen: Component = () => {
                 </span>
               </Show>
             </div>
+          </Match>
+
+          {/* The door. One field, because that is the whole interaction. */}
+          <Match when={!signedIn()}>
+            <form class="v2-waitlist-form" onSubmit={submitEmail}>
+              <label class="v2-waitlist-field-label" for="v2-waitlist-email">
+                <T>Already have early access? Enter your email.</T>
+              </label>
+              <div class="v2-waitlist-field">
+                <input
+                  id="v2-waitlist-email"
+                  class="v2-waitlist-input"
+                  type="email"
+                  name="email"
+                  inputmode="email"
+                  autocomplete="email"
+                  autocapitalize="off"
+                  spellcheck={false}
+                  required
+                  placeholder="you@example.com"
+                  value={typedEmail()}
+                  disabled={check.isPending}
+                  onInput={(e) => setTypedEmail(e.currentTarget.value)}
+                />
+                <button
+                  type="submit"
+                  class="v2-waitlist-cta"
+                  disabled={check.isPending}
+                >
+                  <Show when={!check.isPending} fallback={<T>Checking…</T>}>
+                    <T>Continue</T>
+                  </Show>
+                </button>
+              </div>
+              <Show when={check.isError}>
+                <span class="v2-waitlist-error" role="alert">
+                  <T>
+                    That didn't go through. Check the address and try again.
+                  </T>
+                </span>
+              </Show>
+            </form>
           </Match>
         </Switch>
 
