@@ -5,6 +5,7 @@ import {
   isActiveSearchCardSession,
   reusableSearchCardSession,
   SEARCH_CARD_SURFACE_CONTEXT,
+  searchCardSessionMetadata,
   withSearchCardMetadata,
 } from "@/api/sessions"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -41,9 +42,26 @@ export interface SearchCardAnswer {
  * as a tool result rather than prose. Streamed text is intentionally dropped:
  * this surface renders cards, not bubbles.
  */
+/**
+ * The Search session, shared by every mount of this hook for the lifetime of
+ * the tab. Search turns are meant to be ephemeral: they leave cards in the
+ * drawer, not a trail of chats in the sidebar. Holding the id here means a
+ * surface remount — or a second search before the sessions query has settled —
+ * reuses the same session instead of minting another one.
+ */
+let sharedSearchSession: { uid: string; id: string } | null = null
+/** In-flight create, so two quick searches cannot race into two sessions. */
+let pendingSearchSession: Promise<string> | null = null
+
+/** Test-only: the shared session outlives any single component. */
+export function resetSharedSearchSession(): void {
+  sharedSearchSession = null
+  pendingSearchSession = null
+}
+
 export function useSearchCardAnswer(): SearchCardAnswer {
   const { user } = useAuth()
-  const { sessions, createThread } = useThreads()
+  const { sessions, createThread, updateThread } = useThreads()
   const activeKgID = useActiveGraphKgID()
 
   const [card, setCard] = createSignal<string | null>(null)
@@ -60,33 +78,68 @@ export function useSearchCardAnswer(): SearchCardAnswer {
   })
 
   const ensureSession = async (): Promise<string> => {
-    const existing = sessionID()
-    if (existing) return existing
+    // Keyed by uid: signing in as someone else must not reuse the previous
+    // account's Search session.
+    const uid = user()?.uid ?? ""
+    if (sharedSearchSession && sharedSearchSession.uid !== uid) {
+      sharedSearchSession = null
+    }
+    const existing = sessionID() ?? sharedSearchSession?.id
+    if (existing) {
+      setSessionID(existing)
+      return existing
+    }
+    if (pendingSearchSession) {
+      const id = await pendingSearchSession
+      setSessionID(id)
+      return id
+    }
 
-    // Prefer a card the user already has, so Search does not accumulate an
-    // empty session per query the way a fresh create would.
+    // Prefer a Search session the user already has, so a reload does not add
+    // one per query.
     const reusable = reusableSearchCardSession(sessions(), "", null)
     if (reusable) {
+      sharedSearchSession = { uid, id: reusable.id }
       setSessionID(reusable.id)
       return reusable.id
     }
 
-    const session = await createThread({
-      title: "Search",
-      metadata: {
-        searchCard: { version: 1 as const, state: "active" as const },
-      },
-      clientRequestID: `search-card:${crypto.randomUUID()}`,
-    })
-    // Older backends drop unknown metadata on create. The marker only affects
-    // how other surfaces classify the session, and this hook holds the id
-    // directly, so a missing marker degrades presentation rather than the
-    // answer itself.
-    const marked = isActiveSearchCardSession(session)
-      ? session
-      : withSearchCardMetadata(session)
-    setSessionID(marked.id)
-    return marked.id
+    pendingSearchSession = (async () => {
+      const session = await createThread({
+        title: "Search",
+        metadata: {
+          searchCard: { version: 1 as const, state: "active" as const },
+        },
+        clientRequestID: `search-card:${crypto.randomUUID()}`,
+      })
+      // The create response does not always echo metadata back, and the
+      // marker is what keeps this session out of the chat sidebar — without
+      // it a Search turn looks like a normal chat named "Search". Patch it
+      // when the response comes back unmarked, the same fallback the Cards
+      // surface uses.
+      if (!isActiveSearchCardSession(session)) {
+        try {
+          await updateThread(session.id, {
+            metadata: searchCardSessionMetadata(
+              withSearchCardMetadata(session)
+            ),
+          })
+        } catch {
+          // A visible Search row is worse than ideal but still usable; the
+          // answer itself does not depend on the marker.
+        }
+      }
+      return session.id
+    })()
+
+    try {
+      const id = await pendingSearchSession
+      sharedSearchSession = { uid, id }
+      setSessionID(id)
+      return id
+    } finally {
+      pendingSearchSession = null
+    }
   }
 
   /**
