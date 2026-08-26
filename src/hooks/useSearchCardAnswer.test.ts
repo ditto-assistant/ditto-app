@@ -108,3 +108,37 @@ describe("useSearchCardAnswer claims card responses", () => {
     })
   })
 })
+
+describe("useSearchCardAnswer always ends in a card", () => {
+  // The model can answer in prose despite the forced tool choice, and the flag
+  // may be off entirely. Either way the answer is real, so it must not be
+  // dropped on a surface that only renders cards.
+  it("wraps a prose answer in a card instead of failing", async () => {
+    mocks.prompt.mockImplementationOnce(
+      async (opts: Record<string, unknown>) => {
+        mocks.calls.push(opts)
+        const cb = opts.textCallback as ((text: string) => void) | undefined
+        cb?.("Bittensor is a decentralized network.")
+        return ""
+      }
+    )
+
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("what is bittensor")
+
+      expect(answer.status()).toBe("ready")
+      expect(answer.card()).toContain("decentralized network")
+      dispose()
+    })
+  })
+
+  it("only errors when there was no answer at all", async () => {
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("silent")
+      expect(answer.status()).toBe("error")
+      dispose()
+    })
+  })
+})

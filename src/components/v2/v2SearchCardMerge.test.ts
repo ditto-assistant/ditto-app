@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { GenUICardTransportSchema } from "@/components/chat-message/genUIProtocol"
 import {
+  answerCardFromText,
   type InstantGroup,
   instantGroupsToSections,
   mergeInstantResultsIntoCard,
@@ -191,5 +192,46 @@ describe("provisional card phase", () => {
         GenUICardTransportSchema.parse(JSON.parse(card!))
       ).not.toThrow()
     }
+  })
+})
+
+describe("answerCardFromText", () => {
+  // The surface has no bubble to fall back on, so a prose answer would simply
+  // be discarded. Piping it into a card is what makes Search always end in one
+  // regardless of whether the model honored the forced tool choice.
+  it("turns a prose answer into a valid card", () => {
+    const card = answerCardFromText("what is bittensor", "It is a network.")
+    expect(card).not.toBeNull()
+    const parsed = GenUICardTransportSchema.parse(JSON.parse(card!))
+    expect(parsed.state).toBe("complete")
+    expect(parsed.sections[0].body).toContain("It is a network.")
+  })
+
+  it("splits paragraphs into sections instead of one wall of text", () => {
+    const card = answerCardFromText("q", "First para.\n\nSecond para.")
+    const parsed = GenUICardTransportSchema.parse(JSON.parse(card!))
+    expect(parsed.sections).toHaveLength(2)
+  })
+
+  // Section count is capped, so a long answer must fold rather than overflow
+  // the schema and render as nothing.
+  it("keeps a long answer inside the section cap without losing text", () => {
+    const many = Array.from({ length: 9 }, (_, i) => `Para ${i}.`).join("\n\n")
+    const card = answerCardFromText("q", many)
+    const parsed = GenUICardTransportSchema.parse(JSON.parse(card!))
+    expect(parsed.sections.length).toBeLessThanOrEqual(5)
+    expect(JSON.stringify(parsed)).toContain("Para 8.")
+  })
+
+  it("still fits the instant matches alongside the answer", () => {
+    const card = answerCardFromText("q", "Short answer.", [
+      { title: "Chats", hits: [{ id: "c", label: "One" }] },
+    ])
+    const parsed = GenUICardTransportSchema.parse(JSON.parse(card!))
+    expect(parsed.sections.map((s) => s.title)).toContain("Chats")
+  })
+
+  it("returns null when there is no answer to wrap", () => {
+    expect(answerCardFromText("q", "   ")).toBeNull()
   })
 })

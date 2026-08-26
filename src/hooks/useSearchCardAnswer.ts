@@ -5,7 +5,10 @@ import { SEARCH_CARD_SURFACE_CONTEXT } from "@/api/sessions"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { matchGenerativeCard } from "@/components/chat-message/GenerativeCardRuntime"
-import { PROVISIONAL_CARD_UI_ID } from "@/components/v2/v2SearchCardMerge"
+import {
+  answerCardFromText,
+  PROVISIONAL_CARD_UI_ID,
+} from "@/components/v2/v2SearchCardMerge"
 
 export type SearchCardAnswerStatus = "idle" | "working" | "ready" | "error"
 
@@ -114,7 +117,13 @@ export function useSearchCardAnswer(): SearchCardAnswer {
 
     try {
       let received: string | null = null
+      // Kept so a prose answer can still be turned into a card. Without this
+      // the answer is discarded: this surface renders cards, not bubbles.
+      let streamedText = ""
       await prompt({
+        textCallback: (chunk) => {
+          streamedText = chunk
+        },
         input: [{ type: "text", content: trimmed }],
         // No session: the backend skips persistence entirely for a Search-card
         // turn, so there is no thread to target and nothing is written.
@@ -137,13 +146,18 @@ export function useSearchCardAnswer(): SearchCardAnswer {
 
       if (!isCurrent()) return
       if (received === null) {
-        // Reachable when the gen_ui flag is off for this account: the tool is
-        // stripped from the catalog, nothing is forced, and the model answers
-        // in prose this surface deliberately discards.
+        // The model can answer in prose despite the forced tool choice, and
+        // the flag may be off entirely. Either way the answer is real, so it
+        // is piped into a card here rather than thrown away — a Search always
+        // ends in Gen UI.
+        const synthesized = answerCardFromText(trimmed, streamedText)
+        if (synthesized) {
+          setCard(synthesized)
+          setStatus("ready")
+          return
+        }
         setStatus("error")
-        setError(
-          "Ditto answered without a card. Gen UI may be off for this account."
-        )
+        setError("Ditto did not return an answer for this search.")
       }
     } catch (caught) {
       if (!isCurrent()) return
