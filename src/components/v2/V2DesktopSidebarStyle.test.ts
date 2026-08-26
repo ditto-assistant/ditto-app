@@ -7,8 +7,16 @@ const shellSource = readFileSync(
   resolve("src/components/v2/V2Shell.tsx"),
   "utf8"
 )
+const finalDesktopStylesStart = styles.indexOf(
+  "@media (min-width: 1024px) {\n  /* Desktop uses one quiet split-pane canvas. */"
+)
+const finalDesktopStylesEnd = styles.indexOf(
+  "/* File rows gained a sibling overflow menu",
+  finalDesktopStylesStart
+)
 const finalDesktopStyles = styles.slice(
-  styles.lastIndexOf("@media (min-width: 1024px)")
+  finalDesktopStylesStart,
+  finalDesktopStylesEnd
 )
 
 const responsiveSources = [
@@ -57,5 +65,12 @@ describe("V2 desktop sidebar style contract", () => {
     expect(shellSource).not.toContain("shouldShowV2MasterSidebar")
     expect(finalDesktopStyles).not.toContain("has-desktop-global-rail")
     expect(finalDesktopStyles).not.toContain("v2-desktop-global-rail")
+  })
+
+  it("centers the three desktop destinations after Search moves to composer", () => {
+    expect(shellSource).toContain('destination.id !== "search"')
+    expect(finalDesktopStyles).toMatch(
+      /\.v2-desktop-sidebar \.v2-sidebar-navigation \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/
+    )
   })
 })

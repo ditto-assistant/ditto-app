@@ -768,6 +768,12 @@
   color: var(--v2-ink);
 }
 
+/* The drawer stays inert until the later header-card rules establish its
+   attached geometry. Sidebar selectors still use their compact dropdown. */
+.v2-header-memory-drawer {
+  display: none;
+}
+
 .v2-workspace-loading,
 .v2-workspace-empty {
   min-height: 44px;
@@ -10526,6 +10532,31 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   transition-delay: 0s;
 }
 
+/* The model context and jump controls share one physical shelf. When ownership
+   swaps between them, hide the outgoing panel immediately so the two controls
+   never crossfade over each other. The incoming panel still grows into place. */
+.v2-composer-context-deck[data-layout="scroll"] .v2-composer-context-panel,
+.v2-composer-context-deck[data-layout="context"] .v2-composer-scroll-panel,
+.v2-composer-context-deck[data-layout="model"] .v2-composer-scroll-panel {
+  display: none;
+}
+
+.v2-composer-model-drawer-panel {
+  display: none;
+  overflow-y: auto;
+}
+
+.v2-composer-model-drawer-section {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+}
+
+.v2-composer-reasoning-options {
+  display: grid;
+  min-width: 0;
+}
+
 .v2-composer-deck-label {
   flex: none;
   padding-inline: 8px 6px;
@@ -10602,12 +10633,127 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   text-transform: uppercase;
 }
 
+.v2-composer-scroll-panel {
+  justify-content: center;
+}
+
+.v2-product-shell .chat-history-pill {
+  display: inline-flex;
+  min-height: var(--v2-target-min);
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: var(--v2-radius-pill);
+  padding: 0 16px;
+  background: color-mix(in srgb, var(--v2-raised) 50%, transparent);
+  color: var(--v2-muted);
+  cursor: pointer;
+  font-size: var(--v2-font-control);
+  font-weight: 500;
+  transition:
+    background-color var(--v2-motion-fast) var(--v2-ease-out-quart),
+    color var(--v2-motion-fast) var(--v2-ease-out-quart),
+    box-shadow var(--v2-motion-fast) var(--v2-ease-out-quart);
+}
+
+.v2-product-shell .chat-history-pill:is(:hover, :focus-visible) {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-product-shell .chat-history-pill:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-product-shell .chat-history-pill:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.v2-composer-scroll-chip {
+  width: auto;
+  max-width: calc(100% - 16px);
+}
+
 @media (min-width: 1024px) {
-  /* Desktop context keeps its full-width shelf geometry; only the outline is
-     rounded. Mobile keeps its inline treatment below. */
+  /* Desktop reveals the model or history control as the upper half of the
+     composer card. The 6px overlap hides the meeting edge, so the shelf grows
+     out of the 28px composer pill instead of appearing as a second pill. */
   .v2-composer-context-deck {
-    border-bottom: 1px solid var(--v2-line);
-    border-radius: var(--v2-radius-pill);
+    right: -1px;
+    bottom: calc(100% - 6px);
+    left: -1px;
+    height: 61px;
+    border-bottom: 0;
+    border-radius: 28px 28px 0 0;
+    padding: 5px 7px 11px;
+    background: var(--v2-surface);
+    transition:
+      height var(--v2-motion-surface) var(--v2-ease-out-expo),
+      opacity var(--v2-motion-state) var(--v2-ease-out-quart),
+      transform var(--v2-motion-surface) var(--v2-ease-out-expo),
+      visibility 0s linear 0s;
+  }
+
+  .v2-product-shell
+    .composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
+    ) {
+    border-top-color: transparent;
+    border-radius: 0 0 28px 28px;
+  }
+
+  /* Opening Model keeps the context controls as the drawer's attached handle
+     and grows the choices upward inside the same 720px card. This mirrors the
+     header memory drawer: no portaled popover and no second floating surface. */
+  .v2-composer-context-deck[data-layout="model"] {
+    height: min(236px, 52vh);
+    max-height: min(52vh, 380px);
+    grid-template-rows: minmax(0, 1fr) var(--v2-target-min);
+  }
+
+  .v2-composer-context-deck[data-layout="model"]
+    .v2-composer-model-drawer-panel {
+    display: grid;
+    grid-area: 1 / 1;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
+    gap: 8px;
+    padding: 2px 4px 8px;
+  }
+
+  .v2-composer-context-deck[data-layout="model"] .v2-composer-context-panel {
+    grid-area: 2 / 1;
+  }
+
+  .v2-composer-model-drawer-panel .v2-composer-reasoning-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .v2-composer-model-drawer-panel .v2-composer-context-menu-item {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+  }
+
+  .v2-composer-model-drawer-panel
+    .v2-composer-context-menu-item:is(
+      :hover,
+      :focus-visible,
+      [aria-checked="true"]
+    ) {
+    outline: 0;
+    background: var(--v2-control-hover);
+  }
+
+  .v2-composer-model-drawer-panel .v2-composer-context-menu-item:focus-visible {
+    box-shadow: var(--v2-focus-ring);
   }
 }
 
@@ -10837,7 +10983,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   .v2-sidebar-navigation {
     height: auto;
     min-height: 52px;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
     margin: 0;
     padding: 0;
@@ -11153,7 +11299,10 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   .v2-product-shell
     .v2-mobile-command-region
-    .composer-form-body[data-v2-composer-layout="context"] {
+    .composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="scroll"]
+    ) {
     min-height: 108px !important;
     grid-template-rows: 52px auto;
     row-gap: 8px;
@@ -11191,7 +11340,10 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   .v2-product-shell
     .v2-mobile-command-region
-    .v2-composer-context-deck[data-layout="context"] {
+    .v2-composer-context-deck:is(
+      [data-layout="context"],
+      [data-layout="scroll"]
+    ) {
     visibility: visible;
     pointer-events: auto;
     opacity: 1;
@@ -13316,7 +13468,7 @@ html.dark
   }
 
   .v2-desktop-sidebar .v2-sidebar-navigation {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
   }
 
@@ -13994,3 +14146,358 @@ html:is(.dark, :not(.dark))
   }
 }
 /* End mobile composer material exception. */
+
+/* Chat history header shelf -------------------------------------------------
+   The top and bottom edges of chat now use the same physical model: one
+   persistent card with a boundary action that reveals inside the card. The
+   footer owns Jump to latest; this header owns Load older messages. Keeping
+   pagination outside the scrolling transcript makes its appearance stable and
+   lets the control retract after anchor-preserving pagination. */
+.v2-shell-header {
+  grid-template-rows: minmax(var(--v2-target-min), 1fr) 0px;
+  overflow: hidden;
+  border-bottom: 1px solid color-mix(in srgb, var(--v2-ink) 9%, transparent);
+  border-radius: 0 0 20px 20px;
+  background: color-mix(in srgb, var(--v2-surface) 74%, transparent);
+  box-shadow: 0 1px 0 rgb(18 20 24 / 0.06);
+  -webkit-backdrop-filter: blur(22px) saturate(1.08);
+  backdrop-filter: blur(22px) saturate(1.08);
+  transition: grid-template-rows var(--v2-motion-surface)
+    var(--v2-ease-out-expo);
+}
+
+.v2-shell-header[data-history-layout="history"] {
+  grid-template-rows: minmax(var(--v2-target-min), 1fr) 52px;
+}
+
+.v2-shell-header
+  > :is(
+    .v2-profile-menu-trigger,
+    .v2-header-back,
+    .v2-workspace-context,
+    .v2-header-workspace-skeleton,
+    .v2-header-title,
+    .v2-card-indicator-anchor
+  ) {
+  grid-row: 1;
+}
+
+.v2-header-history-deck {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.v2-shell-header[data-history-layout="history"] .v2-header-history-deck {
+  height: 52px;
+}
+
+.v2-header-history-panel {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 0 8px 8px;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, -8px, 0) scale(0.985);
+  transition:
+    opacity var(--v2-motion-state) var(--v2-ease-out-quart),
+    transform var(--v2-motion-surface) var(--v2-ease-out-expo),
+    visibility 0s linear var(--v2-motion-state);
+}
+
+.v2-header-history-panel[data-active="true"] {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition-delay: 0s;
+}
+
+.v2-product-shell .v2-header-history-chip {
+  width: auto;
+  max-width: calc(100% - 16px);
+}
+
+/* The header card owns Memory on every viewport. On mobile the drawer spans
+   the full header width; desktop only changes the card radius and rail inset.
+   Keeping the choices in this positioned child avoids a floating portal and
+   makes the trigger plus choices read as one opening surface. */
+.v2-shell-header[data-header-drawer-layout="memory"] {
+  overflow: visible;
+  border-bottom-color: transparent;
+  border-radius: 0;
+  background: var(--v2-surface);
+}
+
+.v2-shell-header .v2-workspace-context.is-header-drawer {
+  position: static;
+}
+
+.v2-shell-header
+  .v2-workspace-context.is-header-drawer
+  .v2-workspace-trigger-caret {
+  transition: transform var(--v2-motion-state) var(--v2-ease-out-quart);
+}
+
+.v2-shell-header
+  .v2-workspace-context.is-header-drawer
+  .v2-workspace-trigger[aria-expanded="true"]
+  .v2-workspace-trigger-caret {
+  transform: rotate(180deg);
+}
+
+.v2-header-memory-drawer {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% - 6px);
+  right: 0;
+  left: 0;
+  display: block;
+  max-height: min(62vh, 480px);
+  overflow-y: auto;
+  border: 1px solid var(--v2-line);
+  border-top: 0;
+  border-radius: 0 0 20px 20px;
+  padding: 5px 10px 12px;
+  background: var(--v2-surface);
+  box-shadow: 0 18px 30px rgb(0 0 0 / 0.12);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, -8px, 0) scale(0.985);
+  transform-origin: top center;
+  transition:
+    opacity var(--v2-motion-state) var(--v2-ease-out-quart),
+    transform var(--v2-motion-surface) var(--v2-ease-out-expo),
+    visibility 0s linear var(--v2-motion-state);
+}
+
+.v2-header-memory-drawer[data-active="true"] {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition-delay: 0s;
+}
+
+.v2-header-memory-drawer-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.v2-header-memory-drawer .v2-workspace-menu-group {
+  min-width: 0;
+}
+
+.v2-header-memory-drawer .v2-workspace-menu-group + .v2-workspace-menu-group {
+  margin-top: 0;
+  border-top: 1px solid var(--v2-line);
+  padding-top: 8px;
+}
+
+.v2-header-memory-drawer .v2-workspace-menu-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+}
+
+.v2-header-memory-drawer
+  .v2-workspace-menu-item:is(:hover, :focus-visible, [aria-current="true"]) {
+  outline: 0;
+  background: var(--v2-control-hover);
+}
+
+.v2-header-memory-drawer .v2-workspace-menu-item:focus-visible {
+  box-shadow: var(--v2-focus-ring);
+}
+
+@media (min-width: 1024px) {
+  .v2-shell-header {
+    width: min(calc(100% - 24px), 720px);
+    min-height: 56px;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    margin: 12px auto 0;
+    border: 1px solid var(--v2-line);
+    border-radius: 28px;
+    padding: 5px 12px;
+    background: var(--v2-surface);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.08);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .v2-shell-header .v2-header-title.is-desktop {
+    position: static;
+    grid-column: 1;
+    display: block;
+    width: auto;
+    height: auto;
+    align-self: center;
+    overflow: hidden;
+    padding-inline: 8px;
+    clip: auto;
+    color: var(--v2-ink);
+    font-size: var(--v2-font-control);
+    font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .v2-shell-header > .v2-card-indicator-anchor {
+    grid-column: 3;
+    justify-self: end;
+  }
+
+  /* Memory and history share the header card's lower edge. The drawer overlaps
+     that edge by 6px, matching the composer's upper shelf construction, so it
+     reads as the card opening instead of a second floating surface. */
+  .v2-shell-header[data-header-drawer-layout="memory"] {
+    border-radius: 28px 28px 0 0;
+  }
+
+  .v2-header-memory-drawer {
+    right: -1px;
+    left: -1px;
+    max-height: min(48vh, 380px);
+    border-radius: 0 0 28px 28px;
+    padding: 5px 12px 12px;
+  }
+
+  .v2-header-memory-drawer-body {
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  }
+
+  .v2-header-memory-drawer .v2-workspace-menu-group + .v2-workspace-menu-group {
+    border-top: 0;
+    padding-top: 0;
+  }
+}
+
+html.dark .v2-shell-header {
+  border-color: var(--v2-panel-line);
+  background: color-mix(in srgb, var(--v2-surface) 78%, transparent);
+}
+
+html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
+  background: var(--v2-surface);
+}
+
+@media (min-width: 1024px) {
+  html.dark .v2-shell-header {
+    border-color: var(--v2-line);
+    background: var(--v2-surface);
+  }
+}
+/* End chat history header shelf. */
+
+/* Desktop composer card -----------------------------------------------------
+   The chat's top and bottom controls share one 720px pill silhouette. Search
+   belongs to the act of composing on desktop, so it sits immediately before
+   Send inside this card instead of consuming a fourth sidebar destination.
+   Mobile keeps its existing dock and split composer controls. */
+.v2-product-shell .v2-composer-search-slot {
+  display: none !important;
+}
+
+@media (min-width: 1024px) {
+  .v2-product-shell .composer-form-body,
+  html:not(.dark) .v2-product-shell .composer-form-body {
+    width: min(calc(100% - 24px), 720px) !important;
+    grid-template-columns:
+      var(--v2-composer-control) minmax(0, 1fr) var(--v2-composer-control)
+      var(--v2-composer-control);
+    min-height: 56px;
+    gap: 4px;
+    border: 1px solid var(--v2-line);
+    border-radius: 28px;
+    padding: 5px 7px !important;
+    background: var(--v2-surface) !important;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.08) !important;
+  }
+
+  .v2-product-shell
+    .composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
+    ),
+  html:not(.dark)
+    .v2-product-shell
+    .composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
+    ) {
+    border-top-color: transparent;
+    border-radius: 0 0 28px 28px;
+  }
+
+  .v2-product-shell .composer-form-body::before {
+    display: none;
+  }
+
+  .v2-product-shell .composer-message-box-row textarea,
+  html.dark .v2-product-shell .composer-message-box-row textarea {
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 12px 4px 10px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .v2-product-shell .v2-composer-search-slot {
+    position: relative;
+    z-index: 2;
+    grid-column: 3;
+    grid-row: 1;
+    display: block !important;
+  }
+
+  .v2-product-shell .v2-composer-send-slot {
+    grid-column: 4;
+  }
+
+  .v2-product-shell .v2-composer-search-slot button {
+    display: grid;
+    width: var(--v2-composer-control);
+    height: var(--v2-composer-control);
+    min-height: var(--v2-composer-control);
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    padding: 0;
+    background: transparent;
+    color: var(--v2-muted);
+    transition:
+      background-color var(--v2-motion-state) var(--v2-ease-out-quart),
+      color var(--v2-motion-state) var(--v2-ease-out-quart);
+  }
+
+  .v2-product-shell .v2-composer-search-slot button:is(:hover, :focus-visible) {
+    background: var(--v2-control-hover);
+    color: var(--v2-ink);
+  }
+
+  .v2-product-shell .v2-composer-search-slot button:focus-visible {
+    outline: 0;
+    box-shadow: var(--v2-focus-ring);
+  }
+
+  .v2-product-shell .v2-composer-search-slot button > .v2-icon {
+    width: 26px;
+    height: 26px;
+  }
+}
+/* End desktop composer card. */
