@@ -1,4 +1,4 @@
-import { AlertCircle, Loader2, Paperclip, RotateCcw } from "lucide-solid"
+import { AlertCircle, Loader2, Paperclip, RotateCcw, X } from "lucide-solid"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import type { ChatSocketEvent } from "@/api/chatSocket"
@@ -13,6 +13,13 @@ interface FailedChatPromptProps {
   retryAvailable: boolean
   userAvatarSrc?: string
   onRetry: () => Promise<void>
+  /**
+   * Clears the card for good by cancelling the queued turn server-side, so it
+   * stays cleared across reloads and devices. Without this a failed turn is
+   * permanent: it can only leave the feed by succeeding, and it keeps the
+   * new-chat home surface suppressed forever.
+   */
+  onDismiss: () => Promise<void>
 }
 
 interface FailedAttachment {
@@ -22,6 +29,7 @@ interface FailedAttachment {
 const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   const t = useT()
   const [retrying, setRetrying] = createSignal(false)
+  const [dismissing, setDismissing] = createSignal(false)
   const promptText = createMemo(() =>
     props.message.content.replaceAll("\u200b", "").trim()
   )
@@ -57,6 +65,23 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
     } finally {
       setRetrying(false)
     }
+  }
+
+  const dismiss = async () => {
+    if (dismissing()) return
+    setDismissing(true)
+    try {
+      await props.onDismiss()
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Couldn't dismiss this message."))
+      )
+      setDismissing(false)
+    }
+    // On success the row leaves the feed, so the component unmounts — leaving
+    // `dismissing` true keeps the button inert during that gap.
   }
 
   return (
@@ -112,7 +137,26 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
               </p>
             </CardContent>
 
-            <CardFooter class="justify-end border-t border-destructive/20 bg-background/45 px-3 py-2.5 sm:px-4">
+            <CardFooter class="items-center justify-end gap-2 border-t border-destructive/20 bg-background/45 px-3 py-2.5 sm:px-4">
+              {/* Dismiss is always offered — a turn that cannot be retried is
+                  exactly the one a user most needs to be able to clear. */}
+              <Button
+                variant="ghost"
+                class="h-11 min-w-24 text-muted-foreground hover:text-foreground"
+                disabled={dismissing()}
+                aria-label={t(msg("Dismiss failed message"))}
+                onClick={() => void dismiss()}
+              >
+                <Show
+                  when={!dismissing()}
+                  fallback={
+                    <Loader2 aria-hidden="true" class="size-4 animate-spin" />
+                  }
+                >
+                  <X aria-hidden="true" class="size-4" />
+                </Show>
+                {dismissing() ? t(msg("Dismissing…")) : t(msg("Dismiss"))}
+              </Button>
               <Show
                 when={props.message.retryable}
                 fallback={
