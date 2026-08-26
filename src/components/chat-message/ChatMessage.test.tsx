@@ -81,10 +81,6 @@ vi.mock("./MessagePartsRenderer", () => ({
   default: () => <div data-testid="message-parts" />,
 }))
 
-vi.mock("./TypingIndicator", () => ({
-  default: () => <div data-testid="typing-indicator" />,
-}))
-
 describe("ChatMessage", () => {
   afterEach(() => {
     cleanup()
