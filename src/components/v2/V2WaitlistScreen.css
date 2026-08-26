@@ -6,7 +6,15 @@
    :where(.v2-product-shell, .v2-portal-scope). Without that class every token
    here resolves to nothing and the surface goes transparent. It is also what
    makes light mode work: the light overrides are scoped to
-   `html:not(.dark) :where(.v2-product-shell, .v2-portal-scope)`. */
+   `html:not(.dark) :where(.v2-product-shell, .v2-portal-scope)`.
+
+   COLOR DISCIPLINE: V2 is monochrome. v2-tokens.css states it outright —
+   "Ditto-owned UI stays monochrome; source artwork and provider marks opt into
+   their own color locally" — and v2.css actively rewrites Tailwind colour
+   utilities (bg-sky-, bg-violet-, …) to var(--v2-action). So every value here
+   comes from a token. The only accent is --v2-positive on the joined state,
+   which is itself a V2 token. The Ditto wave grid supplies the visual
+   interest, and it is monochrome by design. */
 
 .v2-waitlist {
   position: fixed;
@@ -24,124 +32,121 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* Slow drifting colour field behind the card. Purely decorative. */
-.v2-waitlist-aurora {
+/* The Ditto wave grid, full-bleed. Held well back so it reads as material
+   rather than illustration, and masked toward the centre so the card always
+   has quiet ground under it. */
+.v2-waitlist-wave {
   position: absolute;
   inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.v2-waitlist-orb {
-  position: absolute;
-  width: clamp(260px, 42vw, 520px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  filter: blur(60px);
+  background-image: url("/assets/v2-waitlist/wave-grid.webp");
+  background-position: center;
+  /* Cover, NOT repeat. Tiling the crop looked right in theory — the brand
+     identity is the fine grid — but the crop does not tile seamlessly and the
+     joins read as hard seams straight through the backdrop. One cover-scaled
+     copy is coarser and correct. */
+  background-size: cover;
+  background-repeat: no-repeat;
   opacity: 0.5;
-  will-change: transform;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(
+    ellipse 78% 62% at 50% 46%,
+    transparent 22%,
+    #000 88%
+  );
+  mask-image: radial-gradient(
+    ellipse 78% 62% at 50% 46%,
+    transparent 22%,
+    #000 88%
+  );
 }
 
-.v2-waitlist-orb--one {
-  top: -12%;
-  left: -8%;
-  background: color-mix(in srgb, #4f8ef7 65%, transparent);
-  animation: v2-waitlist-drift-a 18s ease-in-out infinite alternate;
+/* A slow breath over the grid. Scale and opacity only — no hue, no drift. */
+.v2-waitlist-wave::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 70% 55% at 50% 45%,
+    color-mix(in oklch, var(--v2-ink) 5%, transparent),
+    transparent 70%
+  );
+  animation: v2-waitlist-breathe 9s ease-in-out infinite alternate;
 }
 
-.v2-waitlist-orb--two {
-  right: -14%;
-  bottom: -16%;
-  background: color-mix(in srgb, #a06cf5 55%, transparent);
-  animation: v2-waitlist-drift-b 22s ease-in-out infinite alternate;
-}
-
-.v2-waitlist-orb--three {
-  top: 32%;
-  right: 18%;
-  width: clamp(180px, 26vw, 320px);
-  background: color-mix(in srgb, #2fd4b5 45%, transparent);
-  animation: v2-waitlist-drift-c 26s ease-in-out infinite alternate;
-}
-
-@keyframes v2-waitlist-drift-a {
+@keyframes v2-waitlist-breathe {
   to {
-    transform: translate3d(8%, 12%, 0) scale(1.15);
-  }
-}
-@keyframes v2-waitlist-drift-b {
-  to {
-    transform: translate3d(-10%, -8%, 0) scale(1.2);
-  }
-}
-@keyframes v2-waitlist-drift-c {
-  to {
-    transform: translate3d(-14%, 10%, 0) scale(0.9);
+    transform: scale(1.08);
+    opacity: 0.5;
   }
 }
 
 .v2-waitlist-card {
   position: relative;
   display: grid;
-  gap: 18px;
-  width: min(100%, 560px);
-  padding: clamp(24px, 5vw, 40px);
+  gap: 16px;
+  justify-items: start;
+  width: min(100%, 520px);
+  padding: clamp(24px, 5vw, 36px);
   border: 1px solid var(--v2-line);
-  border-radius: 22px;
-  background: color-mix(in srgb, var(--v2-surface) 86%, transparent);
-  backdrop-filter: blur(20px);
-  box-shadow: 0 24px 70px -30px rgba(0, 0, 0, 0.55);
-  text-align: left;
+  border-radius: var(--v2-radius-shell);
+  background: color-mix(in oklch, var(--v2-surface) 88%, transparent);
+  backdrop-filter: blur(24px);
+  box-shadow: var(--v2-chat-card-shadow);
+}
+
+/* The wave mark, sized like an app icon. At 56px the face was an illegible
+   dark square; the tile needs room for the glyph to read. The brand asset
+   carries the personality, so the type stays plain and the two do not
+   compete. */
+.v2-waitlist-mark {
+  width: 88px;
+  height: 88px;
+  border-radius: var(--v2-radius-panel);
+  border: 1px solid var(--v2-line);
+  object-fit: cover;
 }
 
 .v2-waitlist-badge {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  justify-self: start;
-  padding: 6px 12px;
+  padding: 5px 11px;
   border: 1px solid var(--v2-line);
-  border-radius: 999px;
+  border-radius: var(--v2-radius-pill);
   background: var(--v2-raised);
   color: var(--v2-muted);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
 }
 
 .v2-waitlist-badge-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: #2fd4b5;
-  box-shadow: 0 0 0 0 color-mix(in srgb, #2fd4b5 70%, transparent);
-  animation: v2-waitlist-pulse 2.4s ease-out infinite;
+  background: var(--v2-positive);
+  animation: v2-waitlist-pulse 2.6s ease-out infinite;
 }
 
 @keyframes v2-waitlist-pulse {
-  70% {
-    box-shadow: 0 0 0 8px transparent;
-  }
+  0%,
   100% {
-    box-shadow: 0 0 0 0 transparent;
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
   }
 }
 
 .v2-waitlist-title {
   margin: 0;
-  font-size: clamp(30px, 6vw, 46px);
+  color: var(--v2-ink);
+  font-size: clamp(28px, 5.5vw, 40px);
   font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: -0.03em;
+  line-height: 1.06;
+  letter-spacing: -0.028em;
   text-wrap: balance;
-}
-
-.v2-waitlist-title-accent {
-  background: linear-gradient(100deg, #4f8ef7, #a06cf5 55%, #2fd4b5);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
 }
 
 .v2-waitlist-lede {
@@ -156,36 +161,37 @@
   display: grid;
   gap: 10px;
   justify-items: start;
+  width: 100%;
 }
 
 .v2-waitlist-state.is-joined {
   grid-template-columns: auto 1fr;
-  gap: 14px;
+  gap: 13px;
   align-items: start;
-  padding: 16px;
-  border: 1px solid color-mix(in srgb, #2fd4b5 40%, var(--v2-line));
-  border-radius: 14px;
-  background: color-mix(in srgb, #2fd4b5 10%, transparent);
+  padding: 15px;
+  border: 1px solid color-mix(in oklch, var(--v2-positive) 34%, var(--v2-line));
+  border-radius: var(--v2-radius-panel);
+  background: color-mix(in oklch, var(--v2-positive) 9%, transparent);
 }
 
 .v2-waitlist-check {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
-  background: #2fd4b5;
-  color: #04231d;
+  background: var(--v2-positive);
+  color: var(--v2-action-ink);
 }
 
 .v2-waitlist-check svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
 }
 
 .v2-waitlist-state-copy {
   display: grid;
-  gap: 4px;
+  gap: 3px;
   font-size: 14px;
   line-height: 1.5;
 }
@@ -202,41 +208,37 @@
 }
 
 .v2-waitlist-error {
-  color: #e0736a;
+  color: var(--v2-danger);
   font-size: 13px;
 }
 
+/* The canonical V2 primary action: --v2-action fill, inverted label, pill
+   radius — the same treatment as .v2-onboarding-consent-primary. */
 .v2-waitlist-cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 46px;
-  padding: 0 26px;
-  border: 0;
-  border-radius: 999px;
-  background: linear-gradient(100deg, #4f8ef7, #a06cf5);
-  color: #fff;
+  min-height: var(--v2-target-min);
+  padding: 0 24px;
+  border: 1px solid var(--v2-action);
+  border-radius: var(--v2-radius-pill);
+  background: var(--v2-action);
+  color: var(--v2-action-ink);
   font-size: 15px;
   font-weight: 650;
   cursor: pointer;
-  transition:
-    transform 0.16s ease,
-    box-shadow 0.16s ease,
-    opacity 0.16s ease;
-  box-shadow: 0 10px 28px -12px color-mix(in srgb, #a06cf5 90%, transparent);
-}
-
-.v2-waitlist-cta:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 16px 34px -12px color-mix(in srgb, #a06cf5 95%, transparent);
+  transition: transform 0.16s ease;
 }
 
 .v2-waitlist-cta:active:not(:disabled) {
-  transform: translateY(0) scale(0.985);
+  transform: scale(0.97);
 }
 
 .v2-waitlist-cta:disabled {
-  opacity: 0.6;
+  border-color: var(--v2-action);
+  background: var(--v2-action);
+  color: var(--v2-action-ink);
+  opacity: 0.72;
   cursor: default;
 }
 
@@ -262,9 +264,9 @@
   text-align: center;
 }
 
-/* Respect the OS setting: the drift and pulse are decoration, not signal. */
+/* The breath and the pulse are decoration, not signal. */
 @media (prefers-reduced-motion: reduce) {
-  .v2-waitlist-orb,
+  .v2-waitlist-wave::after,
   .v2-waitlist-badge-dot {
     animation: none;
   }
