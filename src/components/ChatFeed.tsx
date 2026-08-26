@@ -217,8 +217,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const [creatingSearchCard, setCreatingSearchCard] = createSignal(false)
   const [mainScrollToBottomControl, setMainScrollToBottomControl] =
     createSignal<ScrollToBottomControl | null>(null)
-  const [searchCardScrollToBottomControl, setSearchCardScrollToBottomControl] =
-    createSignal<ScrollToBottomControl | null>(null)
   const [mainFeedAtTop, setMainFeedAtTop] = createSignal(false)
   // "" for main, else the active graph's kgID. Folded into the scroll-arming
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
@@ -1016,9 +1014,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showMemories = createMemo(() => mainSurface() === "memories")
   const activeScrollToBottomControl = createMemo<ScrollToBottomControl | null>(
     () => {
-      const control = showingSearchCard()
-        ? searchCardScrollToBottomControl()
-        : mainScrollToBottomControl()
+      // Search cards no longer render a conversation in the drawer, so there is
+      // no second scroll container to choose between.
+      const control = mainScrollToBottomControl()
       if (!control) return null
 
       const isConversationVisible =
