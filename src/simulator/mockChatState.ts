@@ -247,7 +247,23 @@ export const simulatorSessions: Session[] = [
   // once one service contributes more than a couple of conversations. Kept ahead
   // of the 96 filler agents so they land on the first page of the paginated
   // session list (a freshly synced connector is recent anyway).
-  ...["Ditto Execs", "Ditto Board", "omar peyton jared", "Jared <> Ditto"].map(
+  // 12 threads: above FOLDER_AUTO_COLLAPSE_ABOVE (8), so the sidebar's
+  // size-based default renders this folder COLLAPSED — the case that matters
+  // once a real Telegram account contributes a hundred conversations.
+  ...[
+    "Ditto Execs",
+    "Ditto Board",
+    "omar peyton jared",
+    "Jared <> Ditto",
+    "Ditto <> Nomad",
+    "Nomad <> Ditto",
+    "Peyton & Seby, Omar",
+    "Ditto Team",
+    "Leadpoet <> Ditto",
+    "Desearch <> Ditto",
+    "Affine <> Ditto",
+    "Stillcore <> Ditto",
+  ].map(
     (chat, index): Session => ({
       id: `external:telegram-sim-${index + 1}`,
       type: "external",

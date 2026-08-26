@@ -15,6 +15,7 @@ import {
   Switch,
 } from "solid-js"
 import { createHotkey } from "@tanstack/solid-hotkeys"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import "./ChatFeed.css"
 import {
   Briefcase,
@@ -27,6 +28,13 @@ import {
   Terminal,
 } from "lucide-solid"
 import type { Memory } from "@/api/memories"
+import {
+  cancelChatMessageREST,
+  CHAT_FAILED_TURN_RETRY_CAPABILITY,
+  type ChatSocketEvent,
+  chatSocketRoutesAvailable,
+  listChatMessagesREST,
+} from "@/api/chatSocket"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { Session } from "@/api/sessions"
 import type { HippiusStorageBucket } from "@/api/hippiusStorage"
@@ -57,12 +65,13 @@ import {
   type StarterPrompt,
 } from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import {
   useAccessibleKnowledgeGraphs,
   useSelectedKgWritable,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies } from "@/hooks/useCompanies"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
@@ -95,6 +104,16 @@ import {
   shouldPreserveChatScroll,
 } from "@/lib/chat-scroll"
 import {
+  activeThreadChatTopicForGraph,
+  applyQueueMessageEvent,
+  chatHistoryToQueueState,
+  chatQueueKey,
+  type ChatQueueState,
+  MAIN_SESSION_ID,
+} from "@/lib/chatSocketBridge"
+import { buildChatTimeline } from "@/lib/chatTimeline"
+import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
+import {
   installScrollResetGuard,
   type ScrollResetGuard,
 } from "@/lib/scroll-reset-guard"
@@ -123,6 +142,7 @@ import {
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
+import FailedChatPrompt from "./chat-message/FailedChatPrompt"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 import {
   AgentTasksSkeleton,
@@ -170,12 +190,113 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
+  const queryClient = useQueryClient()
+  const chatSocket = useChatSocket()
   const userQuery = useUser()
   const { activeThreadId, sessions } = useThreads()
   // "" for main, else the active graph's kgID. Folded into the scroll-arming
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
   // the top with the previous graph's latch still satisfied.
-  const activeKgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const activeKgID = () => activeGraph().kgID
+  const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  // Queue rows are the durable source for failed prompts. Fetch them for every
+  // visible thread (not only while a response is streaming), then share the
+  // exact cache key the composer/socket reducers already maintain.
+  const chatQueueQuery = useQuery(() => ({
+    queryKey: chatQueueKey(activeKgID(), activeAgentID()),
+    queryFn: () =>
+      listChatMessagesREST(activeAgentID(), activeKgID()).then((history) =>
+        chatHistoryToQueueState(activeAgentID(), history)
+      ),
+    enabled:
+      !!authUser()?.uid && activeGraph().ready && chatSocketRoutesAvailable(),
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    retry: false,
+  }))
+  const failedPrompts = createMemo<ChatSocketEvent[]>(() => {
+    if (
+      chatQueueQuery.isLoading ||
+      chatQueueQuery.isPending ||
+      chatQueueQuery.status !== "success"
+    ) {
+      return []
+    }
+    const state = chatQueueQuery.data
+    if (!state || (state.agentID && state.agentID !== activeAgentID()))
+      return []
+    const uid = authUser()?.uid ?? ""
+    return state.items
+      .filter(
+        (row) =>
+          row.status === "failed" && (!row.authorUID || row.authorUID === uid)
+      )
+      .slice()
+      .sort((a, b) => {
+        const bySequence = a.sequence - b.sequence
+        if (bySequence !== 0) return bySequence
+        return (a.createdAt || a.updatedAt).localeCompare(
+          b.createdAt || b.updatedAt
+        )
+      })
+  })
+  // Dismiss goes straight to the REST status endpoint, NOT the `turn.cancel`
+  // command. The command's query filters `status IN ('queued','running')`, so a
+  // FAILED turn matches nothing, the UPDATE touches zero rows, and the backend
+  // answers `turn_not_editable` — "turn is missing or no longer editable".
+  // Cancel is for turns still in flight; these are already terminal.
+  // UpdateAgentChatMessageStatus has no status guard and accepts
+  // completed/failed/canceled by id, which is the right path for moving a dead
+  // turn to `canceled`.
+  const dismissFailedPrompt = async (row: ChatSocketEvent) => {
+    const graph = activeGraph()
+    const agentID = activeAgentID()
+    const messageID = row.messageID || row.id
+    if (!messageID) {
+      throw new Error(t(msg("This saved message couldn't be identified.")))
+    }
+    const event = await cancelChatMessageREST(agentID, messageID, graph.kgID)
+    queryClient.setQueryData<ChatQueueState>(
+      chatQueueKey(graph.kgID, agentID),
+      (state) =>
+        event
+          ? applyQueueMessageEvent(state, agentID, event)
+          : state
+            ? {
+                ...state,
+                items: state.items.filter(
+                  (item) => (item.messageID || item.id) !== messageID
+                ),
+              }
+            : state
+    )
+  }
+
+  const retryFailedPrompt = async (row: ChatSocketEvent) => {
+    const graph = activeGraph()
+    const agentID = activeAgentID()
+    const uid = authUser()?.uid ?? ""
+    const topic = activeThreadChatTopicForGraph(graph, uid, activeThreadId())
+    const messageID = row.messageID || row.id
+    if (!topic || !messageID) {
+      throw new Error(t(msg("This saved message couldn't be identified.")))
+    }
+    const result = await retryChatQueueMessage({
+      client: chatSocket.client(),
+      topic,
+      agentID,
+      graphID: graph.kgID,
+      messageID,
+      allowRestFallback: true,
+    })
+    if (result.event) {
+      queryClient.setQueryData<ChatQueueState>(
+        chatQueueKey(graph.kgID, agentID),
+        (state) => applyQueueMessageEvent(state, agentID, result.event!)
+      )
+    }
+  }
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   // Moderation is an explicit company capability, not a synonym for canWrite.
@@ -453,7 +574,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       !isNewChatSurface() &&
       (switchingThread() || conversationHistory.isLoading() || isAuthLoading())
   )
-  const hasContentRaw = createMemo(() => messages().length > 0)
+  const hasContentRaw = createMemo(
+    () => messages().length > 0 || failedPrompts().length > 0
+  )
 
   // One-way latch: once the feed has loaded content for this thread, stays true
   // until the thread changes. Prevents list unmount flicker and stops scrollOnReady
@@ -479,7 +602,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
 
   // Main surfaces are first-class views, not side effects of the chat feed.
-  const showHome = createMemo(() => isNewChatSurface() && !isLoading())
+  // A cold reload starts on "new-chat", but durable failed prompts must win over
+  // that empty surface so a refresh can never hide the user's retry controls.
+  const showHome = createMemo(
+    () => isNewChatSurface() && !isLoading() && failedPrompts().length === 0
+  )
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
@@ -699,6 +826,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
                   <MessagesList
                     messages={displayMessages()}
+                    failedPrompts={failedPrompts()}
                     streamingAssistant={streamingAssistant()}
                     userAvatarSrc={userAvatarSrc()}
                     resolveSender={resolveSenderTag()}
@@ -707,6 +835,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     canModerate={canModerateActiveGraph()}
                     isStreaming={!!streamingAssistant()}
                     isSummarizing={liveMode.isSummarizing()}
+                    retryAvailable={chatSocket.supports(
+                      CHAT_FAILED_TURN_RETRY_CAPABILITY
+                    )}
+                    onRetryFailed={retryFailedPrompt}
+                    onDismissFailed={dismissFailedPrompt}
                   />
                 </Match>
               </Switch>
@@ -1389,6 +1522,7 @@ const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
 
 interface MessagesListProps {
   messages: Memory[]
+  failedPrompts: ChatSocketEvent[]
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   resolveSender: SenderResolver
@@ -1397,6 +1531,9 @@ interface MessagesListProps {
   canModerate?: boolean
   isStreaming: boolean
   isSummarizing: boolean
+  retryAvailable: boolean
+  onRetryFailed: (message: ChatSocketEvent) => Promise<void>
+  onDismissFailed: (message: ChatSocketEvent) => Promise<void>
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
@@ -1636,6 +1773,9 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     on(
       () => [
         props.messages.map((message) => message.id).join("|"),
+        props.failedPrompts
+          .map((message) => message.messageID || message.id)
+          .join("|"),
         props.streamingAssistant?.output.length ?? 0,
       ],
       () => {
@@ -1671,6 +1811,10 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         kgID={props.kgID}
         canModerate={props.canModerate}
         latestMessageId={latestMessageId()}
+        failedPrompts={props.failedPrompts}
+        retryAvailable={props.retryAvailable}
+        onRetryFailed={props.onRetryFailed}
+        onDismissFailed={props.onDismissFailed}
       />
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
@@ -1728,6 +1872,7 @@ const SummarizingIndicator: Component = () => {
 
 interface ServerMessagesProps {
   messages: Memory[]
+  failedPrompts: ChatSocketEvent[]
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   resolveSender: SenderResolver
@@ -1736,6 +1881,9 @@ interface ServerMessagesProps {
   canModerate?: boolean
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
+  retryAvailable: boolean
+  onRetryFailed: (message: ChatSocketEvent) => Promise<void>
+  onDismissFailed: (message: ChatSocketEvent) => Promise<void>
 }
 
 // ----------------------------------------------------------------------------
@@ -1938,31 +2086,62 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // With normal column flow, content grows downward (away from scroll origin)
   // No spacer or ResizeObserver needed - scroll position is structurally stable
   //
-  // Keep row identity tied to message IDs, not Memory object references.
-  // Background refetches parse fresh Memory objects from the conversations API;
-  // Solid's <For> keys by item identity, so using objects here remounts every
-  // row and can clamp scrollTop while the DOM list is replaced.
-  const messageIds = createMemo(() =>
-    props.messages.map((message) => message.id)
+  // Keep row identity tied to prefixed durable IDs, not Memory/event object
+  // references. Background refetches parse fresh objects from both APIs;
+  // Solid's <For> keys by item identity, so using those objects here would
+  // remount every row and could clamp scrollTop while the timeline is replaced.
+  const timeline = createMemo(() =>
+    buildChatTimeline(props.messages, props.failedPrompts)
   )
-  const messagesById = createMemo(
-    () => new Map(props.messages.map((message) => [message.id, message]))
+  const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
+  const timelineByKey = createMemo(
+    () => new Map(timeline().map((entry) => [entry.key, entry]))
   )
 
   return (
-    <For each={messageIds()}>
-      {(messageId) => (
-        <MessageRow
-          message={messagesById().get(messageId)!}
-          streamingAssistant={props.streamingAssistant}
-          userAvatarSrc={props.userAvatarSrc}
-          resolveSender={props.resolveSender}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          canModerate={props.canModerate}
-          latestMessageId={props.latestMessageId}
-        />
-      )}
+    <For each={timelineKeys()}>
+      {(entryKey) => {
+        const entry = () => timelineByKey().get(entryKey)
+        const memory = () => {
+          const current = entry()
+          return current?.kind === "memory" ? current.message : undefined
+        }
+        const failedMessage = () => {
+          const current = entry()
+          return current?.kind === "failed" ? current.message : undefined
+        }
+        return (
+          <>
+            <Show when={memory()}>
+              {(message) => (
+                <MessageRow
+                  message={message()}
+                  streamingAssistant={props.streamingAssistant}
+                  userAvatarSrc={props.userAvatarSrc}
+                  resolveSender={props.resolveSender}
+                  actorUID={props.actorUID}
+                  kgID={props.kgID}
+                  canModerate={props.canModerate}
+                  latestMessageId={props.latestMessageId}
+                />
+              )}
+            </Show>
+            <Show when={failedMessage()}>
+              {(message) => (
+                <div class="message-pair">
+                  <FailedChatPrompt
+                    message={message()}
+                    userAvatarSrc={props.userAvatarSrc}
+                    retryAvailable={props.retryAvailable}
+                    onRetry={() => props.onRetryFailed(message())}
+                    onDismiss={() => props.onDismissFailed(message())}
+                  />
+                </div>
+              )}
+            </Show>
+          </>
+        )
+      }}
     </For>
   )
 }
