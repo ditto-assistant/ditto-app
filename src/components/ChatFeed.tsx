@@ -91,7 +91,10 @@ import {
   type ChatQueueState,
   MAIN_SESSION_ID,
 } from "@/lib/chatSocketBridge"
-import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
+import {
+  cancelChatQueueMessage,
+  retryChatQueueMessage,
+} from "@/lib/chatQueueTransport"
 import {
   installScrollResetGuard,
   type ScrollResetGuard,
@@ -254,6 +257,50 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         )
       })
   })
+  // Cancelling the queued turn is what actually clears a failed card: the row
+  // moves to `canceled` server-side, so it stays gone across reloads and
+  // devices. A purely local dismissal would reappear on the next fetch, and
+  // would keep the new-chat home surface suppressed on every other device.
+  const dismissFailedPrompt = async (row: ChatSocketEvent) => {
+    const graph = activeGraph()
+    const agentID = activeAgentID()
+    const uid = authUser()?.uid ?? ""
+    const topic = activeThreadChatTopicForGraph(graph, uid, activeThreadId())
+    const messageID = row.messageID || row.id
+    if (!topic || !messageID) {
+      throw new Error(t(msg("This saved message couldn't be identified.")))
+    }
+    const result = await cancelChatQueueMessage({
+      client: chatSocket.client(),
+      topic,
+      agentID,
+      graphID: graph.kgID,
+      messageID,
+      allowRestFallback: true,
+    })
+    if (result.event) {
+      queryClient.setQueryData<ChatQueueState>(
+        chatQueueKey(graph.kgID, agentID),
+        (state) => applyQueueMessageEvent(state, agentID, result.event!)
+      )
+      return
+    }
+    // Socket transports acknowledge without echoing a row; drop it locally so
+    // the card leaves immediately, and let the next fetch confirm.
+    queryClient.setQueryData<ChatQueueState>(
+      chatQueueKey(graph.kgID, agentID),
+      (state) =>
+        state
+          ? {
+              ...state,
+              items: state.items.filter(
+                (item) => (item.messageID || item.id) !== messageID
+              ),
+            }
+          : state
+    )
+  }
+
   const retryFailedPrompt = async (row: ChatSocketEvent) => {
     const graph = activeGraph()
     const agentID = activeAgentID()
@@ -1367,6 +1414,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                                   )}
                                   onRetry={() =>
                                     retryFailedPrompt(failedPrompt)
+                                  }
+                                  onDismiss={() =>
+                                    dismissFailedPrompt(failedPrompt)
                                   }
                                 />
                               )}

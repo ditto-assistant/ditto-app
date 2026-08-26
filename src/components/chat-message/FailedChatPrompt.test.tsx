@@ -54,11 +54,13 @@ function failedMessage(): ChatSocketEvent {
 describe("FailedChatPrompt", () => {
   it("shows the saved prompt, detailed failure, attachment, and retry action", async () => {
     const onRetry = vi.fn(async () => undefined)
+    const onDismiss = vi.fn(async () => undefined)
     render(() => (
       <FailedChatPrompt
         message={failedMessage()}
         retryAvailable
         onRetry={onRetry}
+        onDismiss={onDismiss}
       />
     ))
 
@@ -83,11 +85,69 @@ describe("FailedChatPrompt", () => {
         message={failedMessage()}
         retryAvailable={false}
         onRetry={vi.fn()}
+        onDismiss={vi.fn()}
       />
     ))
 
     expect(
       screen.getByRole("button", { name: "Retry failed message" })
     ).toBeDisabled()
+  })
+
+  it("dismisses a failed message", async () => {
+    const onDismiss = vi.fn(async () => undefined)
+    render(() => (
+      <FailedChatPrompt
+        message={failedMessage()}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={onDismiss}
+      />
+    ))
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Dismiss failed message" })
+    )
+    await waitFor(() => expect(onDismiss).toHaveBeenCalledTimes(1))
+  })
+
+  // A turn that cannot be retried is exactly the one a user most needs to
+  // clear, so Dismiss must not be gated behind retryability.
+  it("offers dismiss even when the message is not retryable", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{ ...failedMessage(), retryable: false }}
+        retryAvailable={false}
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByRole("button", { name: "Dismiss failed message" })
+    ).toBeEnabled()
+    expect(screen.getByText("Retry unavailable")).toBeInTheDocument()
+  })
+
+  it("surfaces a dismiss failure instead of silently leaving the card", async () => {
+    const onDismiss = vi.fn(async () => {
+      throw new Error("nope")
+    })
+    render(() => (
+      <FailedChatPrompt
+        message={failedMessage()}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={onDismiss}
+      />
+    ))
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Dismiss failed message" })
+    )
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("nope"))
+    expect(
+      screen.getByRole("button", { name: "Dismiss failed message" })
+    ).toBeEnabled()
   })
 })
