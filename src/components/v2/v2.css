@@ -9056,6 +9056,43 @@ button.v2-search-result {
   gap: 8px;
 }
 
+/* Settings → Connections. One row per chat app, opened by clicking anywhere in
+   it. The app name is the real button and stretches over the row via ::after,
+   so Sync (which sits above it on z-index) stays a separate target instead of
+   an invalid button-inside-a-button. */
+.v2-connection-row {
+  position: relative;
+  transition: background 120ms ease;
+}
+
+.v2-connection-row:hover,
+.v2-connection-row:focus-within {
+  background: color-mix(in srgb, var(--v2-raised) 45%, transparent);
+}
+
+.v2-connection-row-open {
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+
+.v2-connection-row-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.v2-connection-row:focus-within .v2-connection-row-open::after {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -3px;
+}
+
+.v2-connection-row:not(:has(.v2-connection-row-open:focus-visible))
+  .v2-connection-row-open::after {
+  outline: none;
+}
+
 .v2-settings-empty {
   display: flex;
   min-height: 148px;
@@ -14595,6 +14632,12 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
 
   .v2-product-shell .v2-composer-search-slot button:is(:hover, :focus-visible) {
     background: var(--v2-control-hover);
+    color: var(--v2-ink);
+  }
+
+  /* On the Search surface the button is the current place, not a next step:
+     brighten the glyph so it reads as toggled on. */
+  .v2-product-shell .v2-composer-search-slot button[data-active="true"] {
     color: var(--v2-ink);
   }
 
