@@ -136,8 +136,8 @@ const V2WaitlistScreen: Component = () => {
           <T>
             V2 is a ground-up rebuild of Ditto. A faster shell, generative cards
             that assemble themselves around what you asked, and memory that
-            finally keeps up. We're letting people in a wave at a time so it
-            stays fast for everyone already inside.
+            finally keeps up. We're letting testers in first, and listening
+            closely to everyone on the waitlist.
           </T>
         </p>
 
