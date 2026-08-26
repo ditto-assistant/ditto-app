@@ -20,6 +20,7 @@ import "./ChatFeed.css"
 import { ChevronDown, ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import type { Memory } from "@/api/memories"
 import {
+  cancelChatMessageREST,
   CHAT_FAILED_TURN_RETRY_CAPABILITY,
   type ChatSocketEvent,
   chatSocketRoutesAvailable,
@@ -91,10 +92,7 @@ import {
   type ChatQueueState,
   MAIN_SESSION_ID,
 } from "@/lib/chatSocketBridge"
-import {
-  cancelChatQueueMessage,
-  retryChatQueueMessage,
-} from "@/lib/chatQueueTransport"
+import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import {
   installScrollResetGuard,
   type ScrollResetGuard,
@@ -257,47 +255,35 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         )
       })
   })
-  // Cancelling the queued turn is what actually clears a failed card: the row
-  // moves to `canceled` server-side, so it stays gone across reloads and
-  // devices. A purely local dismissal would reappear on the next fetch, and
-  // would keep the new-chat home surface suppressed on every other device.
+  // Dismiss goes straight to the REST status endpoint, NOT the `turn.cancel`
+  // command. The command's query filters `status IN ('queued','running')`, so a
+  // FAILED turn matches nothing, the UPDATE touches zero rows, and the backend
+  // answers `turn_not_editable` — "turn is missing or no longer editable".
+  // Cancel is for turns still in flight; these are already terminal.
+  // UpdateAgentChatMessageStatus has no status guard and accepts
+  // completed/failed/canceled by id, which is the right path for moving a dead
+  // turn to `canceled`.
   const dismissFailedPrompt = async (row: ChatSocketEvent) => {
     const graph = activeGraph()
     const agentID = activeAgentID()
-    const uid = authUser()?.uid ?? ""
-    const topic = activeThreadChatTopicForGraph(graph, uid, activeThreadId())
     const messageID = row.messageID || row.id
-    if (!topic || !messageID) {
+    if (!messageID) {
       throw new Error(t(msg("This saved message couldn't be identified.")))
     }
-    const result = await cancelChatQueueMessage({
-      client: chatSocket.client(),
-      topic,
-      agentID,
-      graphID: graph.kgID,
-      messageID,
-      allowRestFallback: true,
-    })
-    if (result.event) {
-      queryClient.setQueryData<ChatQueueState>(
-        chatQueueKey(graph.kgID, agentID),
-        (state) => applyQueueMessageEvent(state, agentID, result.event!)
-      )
-      return
-    }
-    // Socket transports acknowledge without echoing a row; drop it locally so
-    // the card leaves immediately, and let the next fetch confirm.
+    const event = await cancelChatMessageREST(agentID, messageID, graph.kgID)
     queryClient.setQueryData<ChatQueueState>(
       chatQueueKey(graph.kgID, agentID),
       (state) =>
-        state
-          ? {
-              ...state,
-              items: state.items.filter(
-                (item) => (item.messageID || item.id) !== messageID
-              ),
-            }
+        event
+          ? applyQueueMessageEvent(state, agentID, event)
           : state
+            ? {
+                ...state,
+                items: state.items.filter(
+                  (item) => (item.messageID || item.id) !== messageID
+                ),
+              }
+            : state
     )
   }
 
