@@ -87,6 +87,70 @@ describe("ChatMessage", () => {
     vi.clearAllMocks()
   })
 
+  // Regression: the transcript renderer was originally placed in the
+  // "no v2 parts" markdown fallback, but connector memories always arrive WITH
+  // outputParts — so the feature was dead on every real payload while the
+  // component's own unit tests passed. Assert through ChatMessage with parts.
+  it("renders a connector transcript as individual bubbles when output arrives as v2 parts", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[
+          {
+            type: "text",
+            content: "Alan: hello there\nOmar: hi\nOmar: how are you?",
+          },
+        ]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        source="chat:slack:channel"
+        sourceContext="#frontend"
+        menuProps={{ id: "connector-1" }}
+      />
+    ))
+
+    const transcript = container.querySelector(".connector-transcript")
+    expect(transcript).not.toBeNull()
+    expect(transcript?.getAttribute("data-platform")).toBe("slack")
+    expect(container.querySelectorAll(".connector-bubble")).toHaveLength(3)
+    // Omar speaks twice in a row: named once, second bubble is a continuation.
+    expect(container.querySelectorAll(".is-continuation")).toHaveLength(1)
+  })
+
+  it("renders the connector provenance header as a chip, not bracket text", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        inputParts={[
+          {
+            type: "text",
+            content: "[slack \u00b7 #frontend \u00b7 2026-08-06 21:44]",
+          },
+        ]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        source="chat:slack:channel"
+        menuProps={{ id: "connector-2" }}
+      />
+    ))
+
+    const chip = container.querySelector(".connector-header-chip")
+    expect(chip).not.toBeNull()
+    expect(chip?.textContent).toContain("#frontend")
+    expect(chip?.textContent).not.toContain("[")
+  })
+
+  it("leaves a non-connector source on the normal markdown path", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[{ type: "text", content: "Alan: hello there" }]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        source="claude-code"
+        menuProps={{ id: "plain-1" }}
+      />
+    ))
+    expect(container.querySelector(".connector-transcript")).toBeNull()
+  })
+
   it("uses the provided profile avatar for user messages", () => {
     render(() => (
       <ChatMessage
