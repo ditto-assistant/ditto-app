@@ -54,33 +54,47 @@ interface ConnectorFolder {
   sessions: Session[]
 }
 
-const COLLAPSED_FOLDERS_KEY = "ditto:sidebar:collapsed-connector-folders"
+const FOLDER_PREFS_KEY = "ditto:sidebar:connector-folder-prefs"
 
 /**
- * Collapsed folder keys, persisted across reloads.
- *
- * We store the COLLAPSED set rather than the expanded one so a service the user
- * has never seen defaults to open — connecting Telegram should show its chats,
- * not hide them behind a chevron the user has to discover.
+ * How many conversations a connector folder may hold before it defaults to
+ * collapsed. Below this, showing the chats immediately is the friendlier
+ * default; above it, an expanded folder buries the rest of the sidebar — a
+ * synced Telegram account can contribute a hundred threads, which pushed every
+ * other connector so far down that they read as missing entirely.
  */
-function loadCollapsedFolders(): Set<string> {
+const FOLDER_AUTO_COLLAPSE_ABOVE = 8
+
+/**
+ * Explicit per-folder open/closed choices, persisted across reloads.
+ *
+ * Only folders the user has actually toggled appear here. Anything absent
+ * follows the size-based default above, so a newly connected service behaves
+ * sensibly without the user configuring it — while a folder they deliberately
+ * opened or closed stays that way regardless of how it grows.
+ */
+function loadFolderPrefs(): Record<string, boolean> {
   try {
-    const raw = localStorage.getItem(COLLAPSED_FOLDERS_KEY)
-    if (!raw) return new Set()
+    const raw = localStorage.getItem(FOLDER_PREFS_KEY)
+    if (!raw) return {}
     const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed)
-      ? new Set(parsed.filter((k): k is string => typeof k === "string"))
-      : new Set()
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      return {}
+    const out: Record<string, boolean> = {}
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === "boolean") out[k] = v
+    }
+    return out
   } catch {
     // Private mode / disabled storage / corrupt value: folder state is a
     // convenience, never a correctness requirement.
-    return new Set()
+    return {}
   }
 }
 
-function persistCollapsedFolders(keys: Set<string>) {
+function persistFolderPrefs(prefs: Record<string, boolean>) {
   try {
-    localStorage.setItem(COLLAPSED_FOLDERS_KEY, JSON.stringify([...keys]))
+    localStorage.setItem(FOLDER_PREFS_KEY, JSON.stringify(prefs))
   } catch {
     // Ignore: the sidebar still works, it just won't remember on next load.
   }
@@ -168,23 +182,21 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
 
   // Collapsed (not expanded) keys are persisted, so a newly connected service
   // shows its conversations without the user hunting for a chevron.
-  const [collapsedFolders, setCollapsedFolders] = createSignal<Set<string>>(
-    loadCollapsedFolders()
-  )
-  const isFolderOpen = (key: string) =>
+  const [folderPrefs, setFolderPrefs] =
+    createSignal<Record<string, boolean>>(loadFolderPrefs())
+  const isFolderOpen = (key: string, size: number) => {
     // While searching, force every folder open: a match hidden inside a
     // collapsed folder reads as "search is broken".
-    !!props.searchFilter?.trim() || !collapsedFolders().has(key)
+    if (props.searchFilter?.trim()) return true
+    const explicit = folderPrefs()[key]
+    if (explicit !== undefined) return explicit
+    return size <= FOLDER_AUTO_COLLAPSE_ABOVE
+  }
 
-  const toggleFolder = (key: string) => {
-    const next = new Set(collapsedFolders())
-    if (next.has(key)) {
-      next.delete(key)
-    } else {
-      next.add(key)
-    }
-    setCollapsedFolders(next)
-    persistCollapsedFolders(next)
+  const toggleFolder = (key: string, size: number) => {
+    const next = { ...folderPrefs(), [key]: !isFolderOpen(key, size) }
+    setFolderPrefs(next)
+    persistFolderPrefs(next)
     track("threads", { action: "toggle_connector_folder", entry: "sidebar" })
   }
 
@@ -441,12 +453,12 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             {(group) => (
               <ConnectorFolderSection
                 group={group}
-                open={isFolderOpen(group.key)}
+                open={isFolderOpen(group.key, group.sessions.length)}
                 compact={props.compact}
                 activeThreadId={activeThreadId()}
                 chatSurfaceIsSelected={chatSurfaceIsSelected()}
                 readOnly={!isGraphWritable()}
-                onToggle={() => toggleFolder(group.key)}
+                onToggle={() => toggleFolder(group.key, group.sessions.length)}
                 onSwitch={handleSwitch}
                 onTogglePinned={handleTogglePinned}
                 onArchive={handleArchive}
