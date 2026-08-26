@@ -848,14 +848,18 @@ describe("V2 desktop content ownership", () => {
     expect(rail.scrollLeft).toBe(0)
   })
 
+  // Search is always "all" now, so the scope chips this used to assert on are
+  // gone. What matters for ownership is unchanged: one search field in the
+  // main pane, and no modal-style dismissal.
   it("hands the main pane to one unified search surface", () => {
     render(() => <V2SearchSurface />)
 
     expect(
       screen.getByRole("searchbox", { name: "Search Ditto" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Memories" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "What are you looking for?" })
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Cancel" })
     ).not.toBeInTheDocument()

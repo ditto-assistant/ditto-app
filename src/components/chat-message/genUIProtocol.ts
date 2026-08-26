@@ -61,6 +61,25 @@ export const GenUISettingControlSchema = z.object({
   options: z.array(GenUISettingOptionSchema).max(12),
 })
 
+/**
+ * A typed field the card asks the user to fill in.
+ *
+ * Free-text reply covers "answer this question"; inputs cover the case a card
+ * genuinely needs structured values — a name AND a date AND a choice — that a
+ * single prose reply cannot express unambiguously.
+ */
+export const GenUIInputSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  kind: z.enum(["text", "textarea", "number", "select"]).default("text"),
+  placeholder: z.string().default(""),
+  help: z.string().default(""),
+  required: z.boolean().default(false),
+  value: z.string().default(""),
+  // Only meaningful for kind "select"; ignored otherwise.
+  options: z.array(GenUISettingOptionSchema).max(12).default([]),
+})
+
 export const GenUICardSchema = z.object({
   kind: z.literal("gen_ui"),
   version: z.literal("1"),
@@ -77,6 +96,9 @@ export const GenUICardSchema = z.object({
   summary: z.string(),
   sections: z.array(GenUISectionSchema).min(1).max(5),
   actions: z.array(GenUIActionSchema).max(3),
+  // Cards without inputs are unchanged: the default keeps every existing
+  // payload valid, so this is additive on the wire.
+  inputs: z.array(GenUIInputSchema).max(6).default([]),
   settingControl: GenUISettingControlSchema.optional(),
 })
 
@@ -230,6 +252,7 @@ export const A2UIClientActionSchema = z
 
 export type GenUICardValue = z.infer<typeof GenUICardSchema>
 export type GenUIItem = z.infer<typeof GenUIItemSchema>
+export type GenUIInput = z.infer<typeof GenUIInputSchema>
 export type GenUISection = z.infer<typeof GenUISectionSchema>
 export type GenUISettingControl = z.infer<typeof GenUISettingControlSchema>
 export type A2UIEnvelope = z.infer<typeof A2UIEnvelopeSchema>

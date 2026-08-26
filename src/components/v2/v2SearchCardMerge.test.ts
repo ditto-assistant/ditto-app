@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest"
+import { GenUICardTransportSchema } from "@/components/chat-message/genUIProtocol"
+import {
+  type InstantGroup,
+  instantGroupsToSections,
+  mergeInstantResultsIntoCard,
+  provisionalInstantCard,
+} from "./v2SearchCardMerge"
+
+const section = (title: string) => ({
+  type: "facts" as const,
+  title,
+  body: "",
+  items: [
+    {
+      id: "a",
+      label: "A",
+      value: "",
+      description: "",
+      status: "complete" as const,
+    },
+  ],
+})
+
+const dittoCard = (sectionCount = 1) =>
+  JSON.stringify({
+    kind: "gen_ui",
+    version: "1",
+    uiId: "ui_answer",
+    placement: "inline",
+    presentation: "status",
+    state: "complete",
+    eyebrow: "DITTO",
+    title: "Here is what I found",
+    summary: "Three memories mention it.",
+    sections: Array.from({ length: sectionCount }, (_, i) =>
+      section(`Ditto ${i}`)
+    ),
+    actions: [],
+  })
+
+const group = (title: string, hitCount = 1): InstantGroup => ({
+  title,
+  hits: Array.from({ length: hitCount }, (_, i) => ({
+    id: `${title}-${i}`,
+    label: `${title} hit ${i}`,
+    description: "desc",
+  })),
+})
+
+describe("v2SearchCardMerge", () => {
+  it("appends instant groups after Ditto's own sections", () => {
+    const merged = mergeInstantResultsIntoCard(dittoCard(), [group("Chats")])
+    expect(merged).not.toBeNull()
+
+    const parsed = GenUICardTransportSchema.parse(JSON.parse(merged!))
+    expect(parsed.sections.map((s) => s.title)).toEqual(["Ditto 0", "Chats"])
+  })
+
+  // The whole point of the merge: whatever comes out must still validate, or
+  // renderGenerativeCard returns null and the user sees an empty panel.
+  it("produces a card that still passes the transport schema", () => {
+    const merged = mergeInstantResultsIntoCard(dittoCard(2), [
+      group("Chats", 12),
+      group("Files", 3),
+    ])
+    expect(() =>
+      GenUICardTransportSchema.parse(JSON.parse(merged!))
+    ).not.toThrow()
+  })
+
+  it("never exceeds the five-section ceiling", () => {
+    const merged = mergeInstantResultsIntoCard(dittoCard(3), [
+      group("Chats"),
+      group("People"),
+      group("Files"),
+      group("Memories"),
+      group("Settings"),
+    ])
+    const parsed = GenUICardTransportSchema.parse(JSON.parse(merged!))
+    expect(parsed.sections).toHaveLength(5)
+    // Ditto's sections are the ones that survive.
+    expect(parsed.sections.slice(0, 3).map((s) => s.title)).toEqual([
+      "Ditto 0",
+      "Ditto 1",
+      "Ditto 2",
+    ])
+  })
+
+  it("returns the card untouched when Ditto already used all five sections", () => {
+    const full = dittoCard(5)
+    expect(mergeInstantResultsIntoCard(full, [group("Chats")])).toBe(full)
+  })
+
+  it("truncates a group to the eight-item ceiling", () => {
+    const [only] = instantGroupsToSections([group("Chats", 30)])
+    expect(only.items).toHaveLength(8)
+  })
+
+  it("fills the required value and description fields", () => {
+    const [only] = instantGroupsToSections([
+      { title: "Chats", hits: [{ id: "c", label: "Only label" }] },
+    ])
+    expect(only.items[0]).toMatchObject({ value: "", description: "" })
+  })
+
+  it("drops empty groups", () => {
+    expect(instantGroupsToSections([{ title: "Chats", hits: [] }])).toEqual([])
+  })
+
+  it("returns null for output that is not a valid card, so the caller can fall back", () => {
+    expect(mergeInstantResultsIntoCard("not json", [group("Chats")])).toBeNull()
+    expect(
+      mergeInstantResultsIntoCard(JSON.stringify({ kind: "other" }), [
+        group("Chats"),
+      ])
+    ).toBeNull()
+  })
+
+  // A newer backend may add fields this frontend's schema does not know about.
+  // Re-serializing only the parsed shape would drop them.
+  it("preserves unknown top-level fields from the backend", () => {
+    const withExtra = JSON.parse(dittoCard())
+    withExtra.futureField = { keep: "me" }
+    const merged = mergeInstantResultsIntoCard(JSON.stringify(withExtra), [
+      group("Chats"),
+    ])
+    expect(JSON.parse(merged!).futureField).toEqual({ keep: "me" })
+  })
+
+  describe("provisionalInstantCard", () => {
+    it("is a valid card so the waiting state uses the same shape", () => {
+      const provisional = provisionalInstantCard("nasa", [group("Chats")])
+      expect(provisional).not.toBeNull()
+      expect(() =>
+        GenUICardTransportSchema.parse(JSON.parse(provisional!))
+      ).not.toThrow()
+    })
+
+    // The schema requires at least one section, so an empty placeholder would
+    // fail validation and render as nothing.
+    it("returns null when there is nothing to show yet", () => {
+      expect(provisionalInstantCard("nasa", [])).toBeNull()
+      expect(
+        provisionalInstantCard("nasa", [{ title: "Chats", hits: [] }])
+      ).toBeNull()
+    })
+  })
+})
