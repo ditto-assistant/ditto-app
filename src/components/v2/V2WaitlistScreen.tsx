@@ -47,23 +47,25 @@ const V2WaitlistScreen: Component = () => {
 
   return (
     <div class="v2-portal-scope v2-waitlist" role="main">
-      <div class="v2-waitlist-aurora" aria-hidden="true">
-        <span class="v2-waitlist-orb v2-waitlist-orb--one" />
-        <span class="v2-waitlist-orb v2-waitlist-orb--two" />
-        <span class="v2-waitlist-orb v2-waitlist-orb--three" />
-      </div>
+      <div class="v2-waitlist-wave" aria-hidden="true" />
 
       <div class="v2-waitlist-card">
+        <img
+          class="v2-waitlist-mark"
+          src="/assets/v2-waitlist/wave-logo.png"
+          alt=""
+          aria-hidden="true"
+          width="88"
+          height="88"
+          decoding="async"
+        />
         <span class="v2-waitlist-badge">
           <span class="v2-waitlist-badge-dot" aria-hidden="true" />
           <T>Ditto V2 · Early access</T>
         </span>
 
         <h1 class="v2-waitlist-title">
-          <T>Something new is</T>{" "}
-          <span class="v2-waitlist-title-accent">
-            <T>coming together</T>
-          </span>
+          <T>Something new is coming together</T>
         </h1>
 
         <p class="v2-waitlist-lede">
