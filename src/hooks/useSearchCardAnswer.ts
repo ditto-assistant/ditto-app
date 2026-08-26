@@ -51,6 +51,36 @@ export interface SearchCardAnswer {
  * reuses the same session instead of minting another one.
  */
 let sharedSearchSession: { uid: string; id: string } | null = null
+
+/**
+ * The session id also persists locally.
+ *
+ * In-memory reuse only survives while the tab lives, and finding the session
+ * again after a reload depends on its searchCard marker surviving the round
+ * trip through the sessions list. When it does not, every reload minted
+ * another "Search" thread. Pinning the id here makes reuse independent of
+ * that: worst case the marker is missing and the session is merely visible,
+ * rather than duplicated.
+ */
+const SESSION_KEY_PREFIX = "ditto:v2:search-session:"
+
+function readPinnedSession(uid: string): string | null {
+  if (!uid) return null
+  try {
+    return localStorage.getItem(SESSION_KEY_PREFIX + uid)
+  } catch {
+    return null
+  }
+}
+
+function pinSession(uid: string, id: string): void {
+  if (!uid) return
+  try {
+    localStorage.setItem(SESSION_KEY_PREFIX + uid, id)
+  } catch {
+    /* best-effort; a lost pin costs one extra session, not correctness */
+  }
+}
 /** In-flight create, so two quick searches cannot race into two sessions. */
 let pendingSearchSession: Promise<string> | null = null
 
@@ -85,8 +115,10 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     if (sharedSearchSession && sharedSearchSession.uid !== uid) {
       sharedSearchSession = null
     }
-    const existing = sessionID() ?? sharedSearchSession?.id
+    const existing =
+      sessionID() ?? sharedSearchSession?.id ?? readPinnedSession(uid)
     if (existing) {
+      sharedSearchSession = { uid, id: existing }
       setSessionID(existing)
       return existing
     }
@@ -101,6 +133,7 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     const reusable = reusableSearchCardSession(sessions(), "", null)
     if (reusable) {
       sharedSearchSession = { uid, id: reusable.id }
+      pinSession(uid, reusable.id)
       setSessionID(reusable.id)
       return reusable.id
     }
@@ -136,6 +169,7 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     try {
       const id = await pendingSearchSession
       sharedSearchSession = { uid, id }
+      pinSession(uid, id)
       setSessionID(id)
       return id
     } finally {

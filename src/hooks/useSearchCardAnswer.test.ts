@@ -47,8 +47,10 @@ const { useSearchCardAnswer, resetSharedSearchSession } =
 
 afterEach(() => {
   // The session is shared across mounts by design, so it must be reset or one
-  // test's session silently satisfies the next.
+  // test's session silently satisfies the next. localStorage too: the id is
+  // pinned there so reuse survives a reload.
   resetSharedSearchSession()
+  localStorage.clear()
   mocks.created.length = 0
   mocks.patched.length = 0
   mocks.sessions.length = 0
@@ -57,6 +59,28 @@ afterEach(() => {
 })
 
 describe("useSearchCardAnswer session reuse", () => {
+  // A reload loses the in-memory id, and finding the session again depends on
+  // its marker surviving the sessions list. When it does not, every reload
+  // minted another "Search" thread.
+  it("reuses the pinned session after a reload", async () => {
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("first")
+      dispose()
+    })
+    expect(mocks.created).toHaveLength(1)
+
+    // Simulate a reload: in-memory state gone, storage kept, and the sessions
+    // list does not report the marker.
+    resetSharedSearchSession()
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("after reload")
+      dispose()
+    })
+    expect(mocks.created).toHaveLength(1)
+  })
+
   it("does not reuse another account's session", async () => {
     await createRoot(async (dispose) => {
       const answer = useSearchCardAnswer()
