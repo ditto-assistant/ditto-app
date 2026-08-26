@@ -40,3 +40,32 @@ export async function joinV2Waitlist(): Promise<Result<V2WaitlistStatus>> {
     method: "POST",
   })
 }
+
+/**
+ * The pre-auth door's answer for one typed address.
+ *
+ * `allowed` decides which SCREEN to show, not what anyone can reach — the
+ * backend treats it the same way. The real gate still runs after sign-in
+ * against the verified account.
+ */
+export const V2AccessSchema = z.object({
+  email: z.string().default(""),
+  joinedAt: z.string().default(""),
+  position: z.number().default(0),
+  total: z.number().default(0),
+  allowed: z.boolean().default(false),
+  joined: z.boolean().default(false),
+})
+export type V2Access = z.infer<typeof V2AccessSchema>
+
+/**
+ * Ask whether an address is let through to the sign-in screen. Unauthenticated
+ * — this is the default screen, so there is no session yet. When the answer is
+ * no, the backend puts the address on the waitlist in the same call.
+ */
+export async function checkV2Access(email: string): Promise<Result<V2Access>> {
+  return fetchDittoAPI("/api/v5/v2-access", V2AccessSchema, {
+    method: "POST",
+    body: { email },
+  })
+}

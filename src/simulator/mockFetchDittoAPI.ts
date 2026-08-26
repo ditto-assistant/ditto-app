@@ -2495,6 +2495,36 @@ const handleSimulatorRequest = (
     }
   }
 
+  // The V2 pre-auth door. Mirrors the server: an address the flag is on for
+  // goes through (and writes nothing), anything else takes a waitlist seat.
+  // `v2` is seeded on for the simulator, so an address at the simulator's own
+  // domain passes and everything else is waitlisted — enough to drive both
+  // branches from a test without a backend.
+  if (method === "POST" && path === "/api/v5/v2-access") {
+    const body = options.body as { email?: string } | undefined
+    const email = (body?.email ?? "").trim().toLowerCase()
+    const allowed =
+      resolvedSimulatorFeatures().v2 === true && email.endsWith("@omniaura.ai")
+    if (!allowed && !simulatorV2Waitlist.joined) {
+      simulatorV2Waitlist.joined = true
+      simulatorV2Waitlist.joinedAt = simulatorTimestamp
+      simulatorV2Waitlist.position = simulatorV2Waitlist.total + 1
+      simulatorV2Waitlist.total += 1
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        email,
+        joinedAt: allowed ? "" : simulatorV2Waitlist.joinedAt,
+        position: allowed ? 0 : simulatorV2Waitlist.position,
+        total: simulatorV2Waitlist.total,
+        allowed,
+        joined: allowed ? false : simulatorV2Waitlist.joined,
+      },
+    }
+  }
+
   // V2 early-access waitlist. The simulator account has the `v2` flag, so the
   // gate never renders the screen in the harnesses — but these routes are
   // mocked (and stateful) so the waitlist can be driven directly, and so a
