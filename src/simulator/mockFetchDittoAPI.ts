@@ -336,6 +336,11 @@ type SimulatorFeatureFlag = {
 }
 
 const simulatorFeatureFlagSeedKeys = [
+  // The simulator represents an account that HAS V2 — every scroll/stability
+  // harness drives the real app shell. Without this seed `v2` resolves
+  // undefined, V2AccessGate reads "waitlisted", and every harness would drive
+  // the waitlist screen instead. The waitlist state has its own unit coverage.
+  "v2",
   "apps",
   "companies",
   "dedicated_graphs",
@@ -378,6 +383,15 @@ let simulatorFeatureFlags: SimulatorFeatureFlag[] =
           ]
         : [],
   }))
+
+// V2 waitlist state. `total` seeds above zero so the screen's social-proof
+// line has something to render when driven directly.
+const simulatorV2Waitlist = {
+  joined: false,
+  joinedAt: "",
+  position: 0,
+  total: 1284,
+}
 
 const resolvedSimulatorFeatures = () =>
   Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true]))
@@ -2478,6 +2492,35 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { features: resolvedSimulatorFeatures() },
+    }
+  }
+
+  // V2 early-access waitlist. The simulator account has the `v2` flag, so the
+  // gate never renders the screen in the harnesses — but these routes are
+  // mocked (and stateful) so the waitlist can be driven directly, and so a
+  // stray fetch never falls through to a real backend. POST is idempotent here
+  // exactly as it is on the server: joining twice keeps the original joinedAt.
+  if (
+    path === "/api/v5/v2-waitlist" &&
+    (method === "GET" || method === "POST")
+  ) {
+    if (method === "POST" && !simulatorV2Waitlist.joined) {
+      simulatorV2Waitlist.joined = true
+      simulatorV2Waitlist.joinedAt = simulatorTimestamp
+      simulatorV2Waitlist.position = simulatorV2Waitlist.total + 1
+      simulatorV2Waitlist.total += 1
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        email: SIMULATOR_EMAIL,
+        joinedAt: simulatorV2Waitlist.joinedAt,
+        position: simulatorV2Waitlist.position,
+        total: simulatorV2Waitlist.total,
+        joined: simulatorV2Waitlist.joined,
+        v2Enabled: resolvedSimulatorFeatures().v2 === true,
+      },
     }
   }
 

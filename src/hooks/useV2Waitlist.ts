@@ -1,0 +1,66 @@
+import { createMutation, useQueryClient } from "@tanstack/solid-query"
+import { type Accessor } from "solid-js"
+import { FLAG_V2 } from "@/api/features"
+import { joinV2Waitlist, V2WaitlistStatusSchema } from "@/api/v2Waitlist"
+import { useFeatures } from "@/hooks/useFeatures"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+/** Resolution of the caller's V2 access, kept as three states on purpose. */
+export type V2AccessState = "resolving" | "granted" | "waitlisted"
+
+/**
+ * useV2Access resolves whether the caller may use the V2 shell.
+ *
+ * Deliberately NOT built on `useFeature(FLAG_V2)`. That helper fails closed —
+ * it collapses "still loading" into `false` — which is right for hiding a
+ * settings tab, but wrong here: it would render the waitlist screen for a beat
+ * to every staff member and every granted user on each cold load, before
+ * snapping to the app. Instead we keep "resolving" as its own state so the gate
+ * can hold the normal app skeleton until the answer is actually known.
+ *
+ * Reads are guarded with `isSuccess` per AGENTS.md, so this is safe to call
+ * from an always-mounted shell position without suspending the app-wide
+ * boundary.
+ */
+export function useV2Access(): Accessor<V2AccessState> {
+  const features = useFeatures()
+  return () => {
+    if (!features.isSuccess) return "resolving"
+    return features.data?.features?.[FLAG_V2] === true
+      ? "granted"
+      : "waitlisted"
+  }
+}
+
+/**
+ * useV2WaitlistStatus reads the caller's seat on the list. Only mounted by the
+ * waitlist screen itself, so it never runs for users who have V2.
+ */
+export function useV2WaitlistStatus() {
+  return useDittoQuery({
+    queryKey: "v2-waitlist",
+    url: "/api/v5/v2-waitlist",
+    schema: V2WaitlistStatusSchema,
+    staleTime: 30 * 1000,
+  })
+}
+
+/**
+ * useJoinV2Waitlist claims a seat. The backend is idempotent, so a double-tap
+ * is harmless; we still write the response straight into the query cache so the
+ * screen flips to its joined state without a refetch round-trip.
+ */
+export function useJoinV2Waitlist() {
+  const queryClient = useQueryClient()
+  return createMutation(() => ({
+    mutationFn: async () => {
+      const result = await joinV2Waitlist()
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: (status) => {
+      queryClient.invalidateQueries({ queryKey: ["v2-waitlist"] })
+      return status
+    },
+  }))
+}
