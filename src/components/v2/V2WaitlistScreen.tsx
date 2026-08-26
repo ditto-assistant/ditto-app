@@ -17,20 +17,32 @@ const V2WaitlistScreen: Component = () => {
   const join = useJoinV2Waitlist()
 
   // Guarded per AGENTS.md: never read .data outside an isSuccess branch.
-  const joined = createMemo(() =>
-    status.isSuccess ? status.data?.joined === true : false
-  )
-  const position = createMemo(() =>
-    status.isSuccess ? (status.data?.position ?? 0) : 0
-  )
-  const total = createMemo(() =>
-    status.isSuccess ? (status.data?.total ?? 0) : 0
-  )
+  //
+  // Each of these prefers the JOIN RESPONSE when there is one. The POST returns
+  // the same status shape, so a successful join flips the screen immediately
+  // and stays correct even if the GET is slow, stale, or failing outright —
+  // the confirmation must never depend on a second request succeeding.
+  const joinResult = () => (join.isSuccess ? join.data : undefined)
+  const joined = createMemo(() => {
+    if (joinResult()?.joined) return true
+    return status.isSuccess ? status.data?.joined === true : false
+  })
+  const position = createMemo(() => {
+    const fromJoin = joinResult()?.position ?? 0
+    if (fromJoin > 0) return fromJoin
+    return status.isSuccess ? (status.data?.position ?? 0) : 0
+  })
+  const total = createMemo(() => {
+    const fromJoin = joinResult()?.total ?? 0
+    if (fromJoin > 0) return fromJoin
+    return status.isSuccess ? (status.data?.total ?? 0) : 0
+  })
   // Prefer the server's address (it is what an invite would actually go to);
   // fall back to the signed-in account while the status request is in flight.
   const email = createMemo(() => {
+    const fromJoin = joinResult()?.email ?? ""
     const fromServer = status.isSuccess ? (status.data?.email ?? "") : ""
-    return fromServer || user()?.email || ""
+    return fromJoin || fromServer || user()?.email || ""
   })
 
   return (
@@ -101,10 +113,14 @@ const V2WaitlistScreen: Component = () => {
           {/* Not joined yet — the one action on this screen. */}
           <Match when={!joined()}>
             <div class="v2-waitlist-state">
+              {/* Gated ONLY on the mutation. Gating on the status query too
+                  meant a slow or failed GET left the one action on this screen
+                  permanently dead — the join is idempotent server-side, so
+                  attempting it without a loaded status is always safe. */}
               <button
                 type="button"
                 class="v2-waitlist-cta"
-                disabled={join.isPending || !status.isSuccess}
+                disabled={join.isPending}
                 onClick={() => join.mutate()}
               >
                 <Show
