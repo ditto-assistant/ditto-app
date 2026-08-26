@@ -525,6 +525,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       : userQuery.data?.avatarURL || authUser()?.photoURL
   )
   const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
+  // Display name for the reading user, used to right-align their own messages
+  // inside an ingested Slack/Telegram transcript. Guarded read: never touch
+  // .data while the query is pending (see AGENTS.md).
+  const ownerName = createMemo(() => {
+    if (!userQuery.isSuccess) return ""
+    const user = userQuery.data
+    const full = [user?.firstName, user?.lastName].filter(Boolean).join(" ")
+    return full || user?.username || user?.handle || ""
+  })
   // Group-chat sender attribution (shared/company graph feeds). Resolved ONCE
   // here — internally guarded against pending queries — and passed down as a
   // plain function so message rows never mount queries of their own.
@@ -979,6 +988,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                       messages={chatDisplayMessages()}
                       streamingAssistant={streamingAssistant()}
                       userAvatarSrc={userAvatarSrc()}
+                      ownerName={ownerName()}
                       resolveSender={resolveSenderTag()}
                       actorUID={authUser()?.uid}
                       kgID={activeKgID()}
@@ -1333,6 +1343,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           messages={chatDisplayMessages()}
                           streamingAssistant={streamingAssistant()}
                           userAvatarSrc={userAvatarSrc()}
+                          ownerName={ownerName()}
                           resolveSender={resolveSenderTag()}
                           actorUID={authUser()?.uid}
                           kgID={activeKgID()}
@@ -1544,6 +1555,7 @@ interface MessagesListProps {
   messages: Memory[]
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
+  ownerName?: string
   resolveSender: SenderResolver
   actorUID?: string
   kgID?: string
@@ -1820,6 +1832,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         messages={props.messages}
         streamingAssistant={props.streamingAssistant}
         userAvatarSrc={props.userAvatarSrc}
+        ownerName={props.ownerName}
         resolveSender={props.resolveSender}
         actorUID={props.actorUID}
         kgID={props.kgID}
@@ -1879,6 +1892,7 @@ interface ServerMessagesProps {
   messages: Memory[]
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
+  ownerName?: string
   resolveSender: SenderResolver
   actorUID?: string
   kgID?: string
@@ -1898,6 +1912,7 @@ interface MessageRowProps {
   message: Memory
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
+  ownerName?: string
   resolveSender: SenderResolver
   actorUID?: string
   kgID?: string
@@ -2036,6 +2051,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
               timestamp={props.message.timestamp}
               isUser={false}
               source={props.message.source}
+              sourceContext={props.message.sourceContext}
+              ownerName={props.ownerName}
               feedbackType={props.message.feedbackType}
               feedbackComment={props.message.feedbackComment}
               authorUID={props.message.authorUID}

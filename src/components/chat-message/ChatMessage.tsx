@@ -25,6 +25,8 @@ import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
+import ConnectorTranscript from "./ConnectorTranscript"
+import { parseConnectorSource } from "@/lib/connectorTranscript"
 import MessageActions from "./MessageActions"
 import MessagePartsRenderer from "./MessagePartsRenderer"
 import SenderTag, {
@@ -40,6 +42,12 @@ interface ChatMessageProps {
   isOptimistic?: boolean
   // Source identifies the origin (e.g. "realtime" for live mode summaries)
   source?: string
+  // Provenance detail for the source; for chat connectors this is the channel
+  // or chat label, e.g. "#frontend".
+  sourceContext?: string
+  // Reading user's display name, used to right-align their own messages in an
+  // ingested transcript. Optional — absent just means every bubble is incoming.
+  ownerName?: string
   // Action visibility control
   hideActions?: {
     delete?: boolean
@@ -201,6 +209,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   )
 
   const isRealtimeSummary = () => props.source === "realtime" && !props.isUser
+  // Slack/Telegram/Discord ingest a whole group of platform messages as one
+  // pair. The assistant side is a transcript, so render it as bubbles rather
+  // than as a single markdown blob.
+  const connectorSource = createMemo(() =>
+    props.isUser ? null : parseConnectorSource(props.source)
+  )
   const isArtifactEdit = () => props.source === "artifact_edit"
   const isOnboardingMessage = () =>
     props.source === "onboarding" && !props.isUser
@@ -361,7 +375,23 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             )
                           }
                         >
-                          <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                          <Show
+                            when={connectorSource()}
+                            fallback={
+                              <MarkdownRenderer>
+                                {props.content}
+                              </MarkdownRenderer>
+                            }
+                          >
+                            {(connector) => (
+                              <ConnectorTranscript
+                                content={getMessageText()}
+                                platform={connector().platform}
+                                channel={props.sourceContext}
+                                ownerName={props.ownerName}
+                              />
+                            )}
+                          </Show>
                         </Show>
                       </div>
                     </CardContent>
