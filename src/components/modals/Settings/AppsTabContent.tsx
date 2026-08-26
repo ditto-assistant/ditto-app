@@ -1852,7 +1852,7 @@ const SlackMCPGuide: Component = () => {
   )
 }
 
-export const DiscordSection: Component = () => {
+export const DiscordSection: ParentComponent = (props) => {
   const t = useT()
   const discordEnabled = useFeature(FLAG_DISCORD)
   const status = useDiscordStatus()
@@ -1996,6 +1996,10 @@ export const DiscordSection: Component = () => {
               </div>
             </Show>
           </Show>
+
+          {/* History sync (chat connector) for the same Discord app — nested
+              here so Discord reads as one integration, mirroring Slack. */}
+          {props.children}
         </CardContent>
       </Card>
     </Show>
