@@ -1,6 +1,6 @@
 import { createSignal, onCleanup } from "solid-js"
 import { onGenUIResponse } from "@/lib/genUIEvents"
-import { prompt } from "@/api/LLM"
+import { cancelPrompt, prompt } from "@/api/LLM"
 import { SEARCH_CARD_SURFACE_CONTEXT } from "@/api/sessions"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -22,7 +22,11 @@ export interface SearchCardAnswer {
    * link into. Kept on the shape so callers do not have to special-case it.
    */
   sessionID: () => null
+  /** The query the running or finished turn was asked, for the queued bubble. */
+  askedQuery: () => string
   ask: (query: string) => Promise<void>
+  /** Abandon the running turn so the user can retry without waiting it out. */
+  cancel: () => void
   clear: () => void
 }
 
@@ -49,6 +53,7 @@ export function useSearchCardAnswer(): SearchCardAnswer {
   const [card, setCard] = createSignal<string | null>(null)
   const [status, setStatus] = createSignal<SearchCardAnswerStatus>("idle")
   const [error, setError] = createSignal("")
+  const [askedQuery, setAskedQuery] = createSignal("")
 
   // Only the newest ask may write results. Without this, a slow first query can
   // land after a faster second one and overwrite the card the user is reading.
@@ -97,7 +102,21 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     requestSeq += 1
     setCard(null)
     setError("")
+    setAskedQuery("")
     setStatus("idle")
+  }
+
+  /**
+   * Abandons the running turn. Bumping the sequence orphans the in-flight
+   * response so a late arrival cannot overwrite what the user sees, and the
+   * server-side stop keeps the turn from running on unattended. The query is
+   * kept so the user can retry it without retyping.
+   */
+  const cancel = (): void => {
+    if (status() !== "working") return
+    requestSeq += 1
+    setStatus("idle")
+    void cancelPrompt()
   }
 
   const ask = async (query: string): Promise<void> => {
@@ -114,6 +133,7 @@ export function useSearchCardAnswer(): SearchCardAnswer {
 
     setStatus("working")
     setError("")
+    setAskedQuery(trimmed)
 
     try {
       let received: string | null = null
@@ -170,5 +190,14 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     }
   }
 
-  return { card, status, error, sessionID: () => null, ask, clear }
+  return {
+    card,
+    status,
+    error,
+    sessionID: () => null,
+    askedQuery,
+    ask,
+    cancel,
+    clear,
+  }
 }

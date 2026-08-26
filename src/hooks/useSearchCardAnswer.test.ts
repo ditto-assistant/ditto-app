@@ -4,13 +4,17 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   calls: [] as Array<Record<string, unknown>>,
   createThread: vi.fn(),
+  cancelPrompt: vi.fn(async () => true),
   prompt: vi.fn(async (opts: Record<string, unknown>) => {
     mocks.calls.push(opts)
     return ""
   }),
 }))
 
-vi.mock("@/api/LLM", () => ({ prompt: mocks.prompt }))
+vi.mock("@/api/LLM", () => ({
+  prompt: mocks.prompt,
+  cancelPrompt: mocks.cancelPrompt,
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
@@ -138,6 +142,80 @@ describe("useSearchCardAnswer always ends in a card", () => {
       const answer = useSearchCardAnswer()
       await answer.ask("silent")
       expect(answer.status()).toBe("error")
+      dispose()
+    })
+  })
+})
+
+describe("useSearchCardAnswer cancellation", () => {
+  it("echoes the submitted query for the queued bubble", async () => {
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("  places to eat  ")
+      expect(answer.askedQuery()).toBe("places to eat")
+      dispose()
+    })
+  })
+
+  // A smart search can take a while. Stopping must return the surface without
+  // waiting the turn out, and must not let a late response overwrite what the
+  // user sees afterwards.
+  it("stops a running turn and ignores its late response", async () => {
+    let release: (() => void) | undefined
+    mocks.prompt.mockImplementationOnce(
+      async (opts: Record<string, unknown>) => {
+        mocks.calls.push(opts)
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        const cb = opts.textCallback as ((text: string) => void) | undefined
+        cb?.("late answer")
+        return ""
+      }
+    )
+
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      const pending = answer.ask("slow query")
+      expect(answer.status()).toBe("working")
+
+      answer.cancel()
+      expect(answer.status()).toBe("idle")
+
+      release?.()
+      await pending
+      // The orphaned turn must not resurrect a card after the user stopped.
+      expect(answer.status()).toBe("idle")
+      expect(answer.card()).toBeNull()
+      dispose()
+    })
+  })
+
+  it("keeps the query after stopping so it can be retried", async () => {
+    let release: (() => void) | undefined
+    mocks.prompt.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+      return ""
+    })
+
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      const pending = answer.ask("retry me")
+      answer.cancel()
+      expect(answer.askedQuery()).toBe("retry me")
+      release?.()
+      await pending
+      dispose()
+    })
+  })
+
+  it("ignores stop when nothing is running", async () => {
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      answer.cancel()
+      expect(answer.status()).toBe("idle")
       dispose()
     })
   })

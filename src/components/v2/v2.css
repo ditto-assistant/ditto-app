@@ -3265,6 +3265,46 @@ button.v2-search-result {
   font-weight: 600;
 }
 
+/* The submitted query, echoed as a sent bubble so the answer is tied to what
+   was asked — the search field stays editable while the turn runs. */
+.v2-search-queued {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+
+.v2-search-queued-bubble {
+  max-width: min(80%, 30rem);
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: var(--v2-message-sent, var(--v2-panel-surface));
+  color: var(--v2-ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.v2-search-stop {
+  margin-left: auto;
+  padding: 5px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.v2-search-stop:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-search-stop:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
 .v2-search-thinking {
   display: flex;
   align-items: center;

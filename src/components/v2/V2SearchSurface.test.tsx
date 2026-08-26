@@ -30,7 +30,9 @@ vi.mock("@/hooks/useSearchCardAnswer", () => ({
     status: () => "idle",
     error: () => "",
     sessionID: () => null,
+    askedQuery: () => "",
     ask: vi.fn(),
+    cancel: vi.fn(),
     clear: vi.fn(),
   }),
 }))

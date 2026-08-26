@@ -346,8 +346,14 @@ export default function V2SearchSurface() {
                     "is-thinking": dittoAnswer.status() === "working",
                   }}
                 >
+                  <Show when={dittoAnswer.askedQuery()}>
+                    <QueuedQuery query={dittoAnswer.askedQuery()} />
+                  </Show>
                   <Show when={dittoAnswer.status() === "working"}>
-                    <DittoThinking query={query().trim()} />
+                    <DittoThinking
+                      query={dittoAnswer.askedQuery()}
+                      onStop={dittoAnswer.cancel}
+                    />
                   </Show>
                   {/* Rendered here, not in a later Switch arm: the panel arm
                       matches whenever there are instant results, so an arm
@@ -372,7 +378,13 @@ export default function V2SearchSurface() {
             </Match>
             <Match when={dittoAnswer.status() === "working"}>
               <div class="v2-search-panel is-thinking">
-                <DittoThinking query={query().trim()} />
+                <Show when={dittoAnswer.askedQuery()}>
+                  <QueuedQuery query={dittoAnswer.askedQuery()} />
+                </Show>
+                <DittoThinking
+                  query={dittoAnswer.askedQuery()}
+                  onStop={dittoAnswer.cancel}
+                />
               </div>
             </Match>
             <Match when={isSearching()}>
@@ -449,7 +461,7 @@ export function V2SearchControls(props: {
  * "nothing happened" — this names what Ditto is doing and keeps moving while
  * it does it.
  */
-function DittoThinking(props: { query: string }) {
+function DittoThinking(props: { query: string; onStop: () => void }) {
   return (
     <div class="v2-search-thinking" role="status" aria-live="polite">
       <span class="v2-search-thinking-scan" aria-hidden="true" />
@@ -459,6 +471,30 @@ function DittoThinking(props: { query: string }) {
           {props.query ? `Working on “${props.query}”` : "Working on it"}
         </small>
       </span>
+      {/* A smart search can take a while; stopping returns the surface without
+          making the user wait the turn out, and the query stays put so it can
+          be sent again. */}
+      <button
+        type="button"
+        class="v2-search-stop"
+        onClick={() => props.onStop()}
+      >
+        Stop
+      </button>
+    </div>
+  )
+}
+
+/**
+ * The submitted query, shown as a sent bubble above the panel. Enter hands the
+ * query to Ditto, and without an echo of it there was nothing on screen tying
+ * the answer to what was asked — the search field can be edited freely while
+ * the turn runs.
+ */
+function QueuedQuery(props: { query: string }) {
+  return (
+    <div class="v2-search-queued">
+      <span class="v2-search-queued-bubble">{props.query}</span>
     </div>
   )
 }
