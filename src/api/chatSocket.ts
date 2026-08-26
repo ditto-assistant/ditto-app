@@ -138,6 +138,7 @@ export const ChatSocketEventSchema = z.object({
   retryable: z.boolean().optional(),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
+  failedAt: z.string().optional(),
 })
 
 export const ChatHistorySchema = z.object({

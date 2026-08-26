@@ -22,7 +22,7 @@ const timestampOrInfinity = (value: Date | string | undefined) => {
 }
 
 const failedMessageTimestamp = (message: ChatSocketEvent) =>
-  timestampOrInfinity(message.createdAt || message.updatedAt)
+  timestampOrInfinity(message.createdAt)
 
 const failedMessageKey = (message: ChatSocketEvent, index: number) =>
   `failed:${
@@ -78,7 +78,7 @@ export function buildChatTimeline(
 /**
  * Historical message replay should restore the inline failure card silently.
  * A toast is only useful for a failure that just happened while the user is
- * present. updatedAt is the durable failure-transition time; createdAt may be
+ * present. failedAt is the durable failure-transition time; createdAt may be
  * weeks old when the user explicitly retries an older prompt.
  */
 export function shouldToastFailedMessage(
@@ -93,7 +93,7 @@ export function shouldToastFailedMessage(
   ) {
     return false
   }
-  const failedAt = timestampOrInfinity(event.updatedAt)
+  const failedAt = timestampOrInfinity(event.failedAt)
   return (
     Number.isFinite(failedAt) &&
     Math.abs(now - failedAt) <= FAILED_MESSAGE_TOAST_MAX_AGE_MS

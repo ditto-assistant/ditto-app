@@ -11,7 +11,8 @@ const memory = (id: string, timestamp: string): Memory => ({
 const failed = (
   id: string,
   createdAt: string,
-  updatedAt = createdAt
+  failedAt = createdAt,
+  updatedAt = failedAt
 ): ChatSocketEvent => ({
   type: "message",
   id,
@@ -21,6 +22,7 @@ const failed = (
   content: `prompt ${id}`,
   createdAt,
   updatedAt,
+  failedAt,
   topic: "",
   eventID: "",
   clientMessageID: "",
@@ -60,6 +62,7 @@ describe("buildChatTimeline", () => {
         failed(
           "old-failure",
           "2026-08-01T10:00:00.000Z",
+          "2026-08-01T10:00:03.000Z",
           "2026-08-26T10:00:00.000Z"
         ),
       ]
@@ -91,6 +94,7 @@ describe("shouldToastFailedMessage", () => {
         failed(
           "retried",
           "2026-08-01T10:00:00.000Z",
+          "2026-08-26T11:59:30.000Z",
           "2026-08-26T11:59:30.000Z"
         ),
         "user-1",
@@ -103,6 +107,23 @@ describe("shouldToastFailedMessage", () => {
     expect(
       shouldToastFailedMessage(
         failed("historical", "2026-08-01T10:00:00.000Z"),
+        "user-1",
+        now
+      )
+    ).toBe(false)
+  })
+
+  it("does not infer a failure transition from updatedAt", () => {
+    expect(
+      shouldToastFailedMessage(
+        {
+          ...failed(
+            "missing-failed-at",
+            "2026-08-01T10:00:00.000Z",
+            "",
+            "2026-08-26T11:59:30.000Z"
+          ),
+        },
         "user-1",
         now
       )
