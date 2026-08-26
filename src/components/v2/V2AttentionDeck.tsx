@@ -18,6 +18,11 @@ import {
   Menu,
   Search,
 } from "@/components/v2/V2AppIcons"
+import { useAuth } from "@/hooks/useAuth"
+import {
+  loadDismissedCardIDs,
+  saveDismissedCardIDs,
+} from "@/components/v2/v2DismissedCards"
 import {
   addV2CardReceipt,
   clearV2CardSelection,
@@ -87,7 +92,20 @@ type V2AttentionDeckProps = {
 
 export const V2AttentionDeck: Component<V2AttentionDeckProps> = (props) => {
   const [queueIds, setQueueIds] = createSignal<string[]>([])
-  const [dismissedIds, setDismissedIds] = createSignal<Set<string>>(new Set())
+  // Cards are re-derived from message history on every load, so dismissal has
+  // to be recorded or a dismissed card returns on refresh — and now that the
+  // drawer stacks resolved cards too, every card ever cleared would return.
+  const { user } = useAuth()
+  const userID = (): string => user()?.uid ?? ""
+  const [dismissedIds, setDismissedIds] = createSignal<Set<string>>(
+    loadDismissedCardIDs(userID())
+  )
+
+  // Auth resolves after first render, and switching accounts must not carry
+  // one user's dismissals into another's drawer.
+  createEffect(() => {
+    setDismissedIds(loadDismissedCardIDs(userID()))
+  })
   const [menuOpen, setMenuOpen] = createSignal(false)
   const [dragX, setDragX] = createSignal(0)
   const [dragging, setDragging] = createSignal(false)
@@ -155,7 +173,11 @@ export const V2AttentionDeck: Component<V2AttentionDeckProps> = (props) => {
     const card = cardsById().get(id)
     const currentQueue = queueIds()
     const emptiedQueue = currentQueue.length === 1 && currentQueue[0] === id
-    setDismissedIds((current) => new Set([...current, id]))
+    setDismissedIds((current) => {
+      const next = new Set([...current, id])
+      saveDismissedCardIDs(userID(), next)
+      return next
+    })
     setQueueIds((current) => current.filter((candidate) => candidate !== id))
     setMenuOpen(false)
     resetDrag()
@@ -166,9 +188,11 @@ export const V2AttentionDeck: Component<V2AttentionDeckProps> = (props) => {
     void Promise.resolve(props.onDismissCard(card, disposition)).then(
       (dismissed) => {
         if (dismissed === false) {
+          // The backend refused the dismissal, so it must not persist either.
           setDismissedIds((current) => {
             const next = new Set(current)
             next.delete(id)
+            saveDismissedCardIDs(userID(), next)
             return next
           })
           return

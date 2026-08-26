@@ -1,4 +1,5 @@
 import { createSignal, onCleanup } from "solid-js"
+import { onGenUIResponse } from "@/lib/genUIEvents"
 import { prompt } from "@/api/LLM"
 import {
   isActiveSearchCardSession,
@@ -87,6 +88,39 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     setSessionID(marked.id)
     return marked.id
   }
+
+  /**
+   * The uiId of the card currently on screen, so this surface claims only its
+   * own responses and leaves chat's cards to the chat composer.
+   */
+  const currentUiId = (): string | null => {
+    const raw = card()
+    if (!raw) return null
+    try {
+      const parsed = JSON.parse(raw) as { uiId?: unknown }
+      return typeof parsed.uiId === "string" ? parsed.uiId : null
+    } catch {
+      return null
+    }
+  }
+
+  // The Search panel renders cards outside the chat composer, which is the only
+  // other listener. Without this, pressing an action or sending a reply here
+  // produced "The active composer is not ready" — nothing had claimed the
+  // event. Responses continue the same ephemeral session, so the card can
+  // evolve in place.
+  onCleanup(
+    onGenUIResponse(
+      async (request) => {
+        void ask(request.response)
+        return { status: "started" }
+      },
+      (request) => {
+        const owned = currentUiId()
+        return owned !== null && request.uiId === owned
+      }
+    )
+  )
 
   const clear = (): void => {
     requestSeq += 1

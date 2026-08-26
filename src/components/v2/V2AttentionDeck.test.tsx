@@ -1,5 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
+// The deck scopes dismissal persistence per user, so it now reads auth. These
+// tests exercise deck behavior, not sign-in, so the identity is stubbed.
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "test-user" }) }),
+}))
+
 import { createV2GenerativeCardDemo, V2AttentionDeck } from "./V2AttentionDeck"
 import {
   setV2CardAttentionCount,
@@ -9,6 +15,9 @@ import {
 } from "./v2CardSurfaceState"
 
 afterEach(() => {
+  // Dismissals now persist, so one test's dismissal would otherwise hide
+  // another's cards.
+  localStorage.clear()
   vi.useRealTimers()
   showV2Chat()
   setV2CardAttentionCount(0)
@@ -50,6 +59,35 @@ describe("V2AttentionDeck", () => {
 
     // Paging never loses cards — the stack persists until dismissal.
     expect(v2CardAttentionCount()).toBe(3)
+  })
+
+  // The reported bug: cards are re-derived from message history on every load,
+  // so a dismissal held only in a signal was forgotten and the card came back
+  // on refresh.
+  it("keeps a dismissed card dismissed across a remount", async () => {
+    const first = render(() => (
+      <V2AttentionDeck cards={createV2GenerativeCardDemo()} />
+    ))
+    showV2Cards()
+
+    await screen.findByRole("heading", { name: "Send the final deck" })
+    await fireEvent.click(screen.getByRole("button", { name: "Card actions" }))
+    await fireEvent.click(screen.getByRole("menuitem", { name: /Dismiss/i }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "Send the final deck" })
+      ).toBeNull()
+    )
+    first.unmount()
+
+    // A fresh mount re-derives the same cards, exactly as a refresh would.
+    render(() => <V2AttentionDeck cards={createV2GenerativeCardDemo()} />)
+    showV2Cards()
+
+    await screen.findByRole("heading", { name: "Review three changes" })
+    expect(
+      screen.queryByRole("heading", { name: "Send the final deck" })
+    ).toBeNull()
   })
 
   it("hides the paging controls when only one card is stacked", async () => {
