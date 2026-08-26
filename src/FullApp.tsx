@@ -5,9 +5,11 @@ import {
   createEffect,
   JSX,
   lazy,
+  Match,
   onMount,
   Show,
   Suspense,
+  Switch,
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
@@ -34,6 +36,7 @@ import {
 } from "@/hooks/useMemoryNodeViewer"
 import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
+import { useV2Access } from "@/hooks/useV2Waitlist"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
@@ -55,6 +58,7 @@ import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
 
 const Login = lazy(() => import("@/components/Login"))
+const V2WaitlistScreen = lazy(() => import("@/components/v2/V2WaitlistScreen"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const CLIAuth = lazy(() => import("@/screens/CLIAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
@@ -225,6 +229,35 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
     >
       {props.children}
     </Show>
+  )
+}
+
+/**
+ * V2AccessGate replaces the whole app with the early-access waitlist for any
+ * account without the `v2` flag.
+ *
+ * Three states, not two. `useV2Access` keeps "resolving" distinct from
+ * "waitlisted" so a cold load holds the ordinary AppSkeleton until the flag is
+ * actually known — reading this through the fail-closed `useFeature` helper
+ * would flash the waitlist at staff and granted users on every load.
+ *
+ * Sits INSIDE AuthenticatedRoute: the flag is per-user, and /api/v5/features
+ * 401s without a session, so there is nothing to resolve before sign-in.
+ */
+const V2AccessGate: Component<{ children: JSX.Element }> = (props) => {
+  const access = useV2Access()
+
+  return (
+    <Switch fallback={props.children}>
+      <Match when={access() === "resolving"}>
+        <AppSkeleton />
+      </Match>
+      <Match when={access() === "waitlisted"}>
+        <Suspense fallback={<AppSkeleton />}>
+          <V2WaitlistScreen />
+        </Suspense>
+      </Match>
+    </Switch>
   )
 }
 
@@ -522,10 +555,12 @@ const FullApp = () => {
                                         preserveRedirect={false}
                                       >
                                         <RegionGate>
-                                          <Layout class="main-layout">
-                                            <ViewUrlSync />
-                                            <HomeScreen />
-                                          </Layout>
+                                          <V2AccessGate>
+                                            <Layout class="main-layout">
+                                              <ViewUrlSync />
+                                              <HomeScreen />
+                                            </Layout>
+                                          </V2AccessGate>
                                         </RegionGate>
                                       </AuthenticatedRoute>
                                     </Suspense>
