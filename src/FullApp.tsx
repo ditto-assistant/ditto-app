@@ -35,8 +35,9 @@ import {
   MemoryNodeViewerProvider,
 } from "@/hooks/useMemoryNodeViewer"
 import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
+import { useAuth } from "@/hooks/useAuth"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
-import { useV2Access } from "@/hooks/useV2Waitlist"
+import { useV2Access, v2DoorEmail } from "@/hooks/useV2Waitlist"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
@@ -233,31 +234,52 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
 }
 
 /**
- * V2AccessGate replaces the whole app with the early-access waitlist for any
- * account without the `v2` flag.
+ * V2AccessGate decides which of three screens the visitor gets.
  *
- * Three states, not two. `useV2Access` keeps "resolving" distinct from
- * "waitlisted" so a cold load holds the ordinary AppSkeleton until the flag is
- * actually known — reading this through the fail-closed `useFeature` helper
- * would flash the waitlist at staff and granted users on every load.
+ * The waitlist is now the DEFAULT — it renders before sign-in, so the door is
+ * the first thing an unknown visitor meets. Order matters here:
  *
- * Sits INSIDE AuthenticatedRoute: the flag is per-user, and /api/v5/features
- * 401s without a session, so there is nothing to resolve before sign-in.
+ *   signed in      -> the per-user flag decides (app, or waitlist if revoked)
+ *   door cleared   -> render children, which is AuthenticatedRoute -> /login
+ *   otherwise      -> the waitlist, where they type an address
+ *
+ * The signed-in branch keeps "resolving" distinct from "waitlisted" so a cold
+ * load holds the ordinary AppSkeleton until the flag is actually known; the
+ * fail-closed `useFeature` helper would flash the waitlist at granted users on
+ * every load.
+ *
+ * The door is convenience state, NOT an entitlement. Someone who forges it
+ * reaches a login form, which is public. The authenticated branch above is
+ * still the real gate, and it runs against the verified account.
  */
 const V2AccessGate: Component<{ children: JSX.Element }> = (props) => {
   const access = useV2Access()
+  const { user, isLoading: isAuthLoading } = useAuth()
+
+  const signedIn = () => !isAuthLoading() && !!user()
 
   return (
-    <Switch fallback={props.children}>
-      <Match when={access() === "resolving"}>
-        <AppSkeleton />
-      </Match>
-      <Match when={access() === "waitlisted"}>
-        <Suspense fallback={<AppSkeleton />}>
+    <Suspense fallback={<AppSkeleton />}>
+      <Switch fallback={<V2WaitlistScreen />}>
+        {/* Still establishing who this is — show the ordinary skeleton rather
+          than flashing the door at someone who is already signed in. */}
+        <Match when={isAuthLoading()}>
+          <AppSkeleton />
+        </Match>
+        <Match when={signedIn() && access() === "resolving"}>
+          <AppSkeleton />
+        </Match>
+        <Match when={signedIn() && access() === "granted"}>
+          {props.children}
+        </Match>
+        <Match when={signedIn() && access() === "waitlisted"}>
           <V2WaitlistScreen />
-        </Suspense>
-      </Match>
-    </Switch>
+        </Match>
+        {/* Not signed in, but this browser already cleared the door: let the
+          route through so AuthenticatedRoute can send them to /login. */}
+        <Match when={!signedIn() && !!v2DoorEmail()}>{props.children}</Match>
+      </Switch>
+    </Suspense>
   )
 }
 
@@ -551,18 +573,18 @@ const FullApp = () => {
                                   path="*"
                                   component={() => (
                                     <Suspense fallback={<AppSkeleton />}>
-                                      <AuthenticatedRoute
-                                        preserveRedirect={false}
-                                      >
-                                        <RegionGate>
-                                          <V2AccessGate>
+                                      <RegionGate>
+                                        <V2AccessGate>
+                                          <AuthenticatedRoute
+                                            preserveRedirect={false}
+                                          >
                                             <Layout class="main-layout">
                                               <ViewUrlSync />
                                               <HomeScreen />
                                             </Layout>
-                                          </V2AccessGate>
-                                        </RegionGate>
-                                      </AuthenticatedRoute>
+                                          </AuthenticatedRoute>
+                                        </V2AccessGate>
+                                      </RegionGate>
                                     </Suspense>
                                   )}
                                 />

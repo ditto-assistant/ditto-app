@@ -38,6 +38,9 @@
 .v2-waitlist-wave {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  /* The still is BOTH the reduced-motion presentation and the video's backdrop
+     while it buffers, so the surface is never empty. */
   background-image: url("/assets/v2-waitlist/wave-grid.webp");
   background-position: center;
   /* Cover, NOT repeat. Tiling the crop looked right in theory — the brand
@@ -58,6 +61,16 @@
     transparent 22%,
     #000 88%
   );
+}
+
+/* The looping grid itself. Covers the layer the same way the still does, so
+   the swap from poster to first frame is invisible. */
+.v2-waitlist-wave-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 /* A slow breath over the grid. Scale and opacity only — no hue, no drift. */
@@ -153,7 +166,7 @@
   margin: 0;
   max-width: 46ch;
   color: var(--v2-muted);
-  font-size: 15px;
+  font-size: var(--v2-font-body);
   line-height: 1.6;
 }
 
@@ -203,7 +216,7 @@
 
 .v2-waitlist-muted {
   color: var(--v2-muted);
-  font-size: 13px;
+  font-size: var(--v2-font-meta);
   line-height: 1.5;
 }
 
@@ -224,8 +237,8 @@
   border-radius: var(--v2-radius-pill);
   background: var(--v2-action);
   color: var(--v2-action-ink);
-  font-size: 15px;
-  font-weight: 650;
+  font-size: var(--v2-font-control);
+  font-weight: 720;
   cursor: pointer;
   transition: transform 0.16s ease;
 }
@@ -247,10 +260,54 @@
   outline-offset: 3px;
 }
 
+.v2-waitlist-form {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.v2-waitlist-field-label {
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  font-weight: 600;
+}
+
+.v2-waitlist-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.v2-waitlist-input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: var(--v2-target-min);
+  padding: 0 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-pill);
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  font-size: var(--v2-font-control);
+}
+
+.v2-waitlist-input::placeholder {
+  color: var(--v2-muted);
+}
+
+.v2-waitlist-input:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+
+.v2-waitlist-input:disabled {
+  opacity: 0.6;
+}
+
 .v2-waitlist-total {
   margin: 0;
   color: var(--v2-muted);
-  font-size: 13px;
+  font-size: var(--v2-font-meta);
   font-variant-numeric: tabular-nums;
 }
 
