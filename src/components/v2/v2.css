@@ -3166,26 +3166,33 @@ button.v2-search-result {
 /* Search empty state. Replaces the scope picker, which made the user choose a
    bucket before searching and hid matches in whichever ones they did not pick.
    This uses the same vertical space to teach the two modes instead. */
+/* Sized to fit the scroll area rather than force it. The composer now shares
+   this surface, so a fixed-generous block pushed the heading and both mode
+   cards out of view behind it on short viewports — only the icon was left.
+   Vertical padding scales down and the block centers in whatever space is
+   left. */
 .v2-search-empty {
   display: flex;
   max-width: 34rem;
+  min-height: 0;
   flex-direction: column;
   align-items: center;
-  padding: clamp(2rem, 9vh, 4.5rem) 1rem;
-  margin: 0 auto;
-  gap: 10px;
+  padding: clamp(0.75rem, 3vh, 2.25rem) 1rem;
+  margin: auto;
+  gap: 8px;
   text-align: center;
 }
 
 .v2-search-empty-mark {
   display: inline-flex;
-  width: 56px;
-  height: 56px;
+  width: clamp(40px, 7vh, 56px);
+  height: clamp(40px, 7vh, 56px);
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
   border: 1px solid var(--v2-line);
   border-radius: 18px;
-  margin-bottom: 6px;
+  margin-bottom: 2px;
   color: var(--v2-muted);
 }
 
@@ -3213,7 +3220,7 @@ button.v2-search-result {
   display: grid;
   width: 100%;
   padding: 0;
-  margin: 14px 0 0;
+  margin: 8px 0 0;
   gap: 10px;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
   list-style: none;
