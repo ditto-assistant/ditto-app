@@ -518,11 +518,7 @@ export function V2SearchControls(props: {
 function DittoThinking(props: { query: string }) {
   return (
     <div class="v2-search-thinking" role="status" aria-live="polite">
-      <span class="v2-search-thinking-orb" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-      </span>
+      <span class="v2-search-thinking-scan" aria-hidden="true" />
       <span class="v2-search-thinking-copy">
         <strong>Ditto is digging through your memories</strong>
         <small>

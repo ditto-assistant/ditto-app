@@ -3176,39 +3176,42 @@ button.v2-search-result {
   gap: 12px;
 }
 
-.v2-search-thinking-orb {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+/* A scanning sweep, deliberately not a three-dot indicator: those were
+   removed from chat in #2266, and reintroducing the same motion vocabulary
+   here would read as the typing indicator coming back. */
+.v2-search-thinking-scan {
+  position: relative;
+  overflow: hidden;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  border: 2px solid color-mix(in srgb, currentcolor 22%, transparent);
+  border-radius: 7px;
 }
 
-.v2-search-thinking-orb > span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  animation: v2-search-thinking-pulse 1.1s ease-in-out infinite;
+.v2-search-thinking-scan::after {
+  position: absolute;
+  animation: v2-search-thinking-sweep 1.4s ease-in-out infinite;
   background: currentcolor;
-  opacity: 0.35;
+  content: "";
+  inset: 0 auto 0 0;
+  opacity: 0.55;
+  width: 45%;
 }
 
-.v2-search-thinking-orb > span:nth-child(2) {
-  animation-delay: 0.16s;
-}
-
-.v2-search-thinking-orb > span:nth-child(3) {
-  animation-delay: 0.32s;
-}
-
-@keyframes v2-search-thinking-pulse {
-  0%,
-  100% {
-    opacity: 0.3;
-    transform: translateY(0) scale(0.85);
+@keyframes v2-search-thinking-sweep {
+  0% {
+    opacity: 0.25;
+    transform: translateX(-110%);
   }
 
   50% {
-    opacity: 1;
-    transform: translateY(-3px) scale(1);
+    opacity: 0.7;
+  }
+
+  100% {
+    opacity: 0.25;
+    transform: translateX(260%);
   }
 }
 
@@ -3237,9 +3240,10 @@ button.v2-search-result {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .v2-search-thinking-orb > span {
+  .v2-search-thinking-scan::after {
     animation: none;
-    opacity: 0.6;
+    opacity: 0.5;
+    transform: translateX(60%);
   }
 }
 
