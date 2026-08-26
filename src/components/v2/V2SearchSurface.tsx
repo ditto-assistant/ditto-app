@@ -307,8 +307,8 @@ export default function V2SearchSurface() {
                 </span>
                 <h2 id="v2-search-empty-heading">What are you looking for?</h2>
                 <p class="v2-search-empty-lede">
-                  Search everything you can reach in Ditto — chats, people,
-                  files, memories, and settings — all at once.
+                  One search covers everything you can reach in Ditto. Chats,
+                  people, files, memories, and settings.
                 </p>
                 <ul class="v2-search-empty-modes">
                   <li>
