@@ -4,6 +4,7 @@ import {
   For,
   Match,
   onCleanup,
+  Show,
   Switch,
 } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -131,12 +132,9 @@ export default function V2SearchSurface() {
       unifiedSearch.clear()
       return
     }
-    // Search always spawns Ditto. Both run on the same debounce so a keystroke
-    // cannot leave the instant hits and the card describing different queries.
-    memorySearchTimer = setTimeout(() => {
-      void unifiedSearch.search(value)
-      void dittoAnswer.ask(value)
-    }, 300)
+    // Instant hits stay on the debounce; Ditto is spawned by Enter (askDitto
+    // below). Typing should not fire an agent turn per keystroke.
+    memorySearchTimer = setTimeout(() => void unifiedSearch.search(value), 300)
   })
   onCleanup(() => clearTimeout(memorySearchTimer))
 
@@ -281,6 +279,12 @@ export default function V2SearchSurface() {
     return provisionalInstantCard(query().trim(), instantGroups())
   })
 
+  const askDitto = (): void => {
+    const value = query().trim()
+    if (value.length < 2) return
+    void dittoAnswer.ask(value)
+  }
+
   // Card rows carry the same ids instantGroups() minted, so activation routes
   // back to the typed source. Without this the folded-in hits would render as
   // inert text and Search would lose click-to-open entirely.
@@ -343,7 +347,7 @@ export default function V2SearchSurface() {
           <p>Search across the parts of Ditto you can access.</p>
         </header>
 
-        <V2SearchControls />
+        <V2SearchControls onSubmit={askDitto} />
 
         <div class="v2-search-results" aria-live="polite">
           <Switch>
@@ -397,7 +401,15 @@ export default function V2SearchSurface() {
             </Match>
             <Match when={panelCard()}>
               {(output) => (
-                <div class="v2-search-panel">
+                <div
+                  class="v2-search-panel"
+                  classList={{
+                    "is-thinking": dittoAnswer.status() === "working",
+                  }}
+                >
+                  <Show when={dittoAnswer.status() === "working"}>
+                    <DittoThinking query={query().trim()} />
+                  </Show>
                   {renderGenerativeCard(output(), {
                     placement: "chat",
                     attentionDeckEnabled: false,
@@ -411,9 +423,14 @@ export default function V2SearchSurface() {
                 {dittoAnswer.error()}
               </div>
             </Match>
-            <Match when={isSearching() || dittoAnswer.status() === "working"}>
+            <Match when={dittoAnswer.status() === "working"}>
+              <div class="v2-search-panel is-thinking">
+                <DittoThinking query={query().trim()} />
+              </div>
+            </Match>
+            <Match when={isSearching()}>
               <div class="v2-directory-state" role="status">
-                Searching Ditto…
+                Searching…
               </div>
             </Match>
             <Match when={true}>
@@ -426,7 +443,11 @@ export default function V2SearchSurface() {
   )
 }
 
-export function V2SearchControls(props: { sidebar?: boolean }) {
+export function V2SearchControls(props: {
+  sidebar?: boolean
+  /** Enter spawns Ditto. Optional so the sidebar instance stays search-only. */
+  onSubmit?: () => void
+}) {
   const surfaces = useSurfaceCoordinator()
   let searchInputRef: HTMLInputElement | undefined
 
@@ -451,11 +472,22 @@ export function V2SearchControls(props: { sidebar?: boolean }) {
           onInput={(event) =>
             surfaces.setSearchQuery(event.currentTarget.value)
           }
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.isComposing) return
+            event.preventDefault()
+            props.onSubmit?.()
+          }}
           placeholder="Search Ditto"
           aria-label="Search Ditto"
+          aria-describedby="v2-search-enter-hint"
+          enterkeyhint="search"
           autofocus
         />
       </label>
+
+      <p id="v2-search-enter-hint" class="v2-search-enter-hint">
+        Press Enter to ask Ditto
+      </p>
 
       <div class="v2-search-filters" aria-label="Search filters">
         <For each={SEARCH_FILTERS}>
@@ -473,6 +505,30 @@ export function V2SearchControls(props: { sidebar?: boolean }) {
           )}
         </For>
       </div>
+    </div>
+  )
+}
+
+/**
+ * The working state for a spawned Ditto turn. Search's instant hits return in
+ * milliseconds, so without a distinct signal the slower agent turn reads as
+ * "nothing happened" — this names what Ditto is doing and keeps moving while
+ * it does it.
+ */
+function DittoThinking(props: { query: string }) {
+  return (
+    <div class="v2-search-thinking" role="status" aria-live="polite">
+      <span class="v2-search-thinking-orb" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </span>
+      <span class="v2-search-thinking-copy">
+        <strong>Ditto is digging through your memories</strong>
+        <small>
+          {props.query ? `Working on “${props.query}”` : "Working on it"}
+        </small>
+      </span>
     </div>
   )
 }

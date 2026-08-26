@@ -114,6 +114,8 @@ export const GenUICard: Component<{
     label: string
   }) => void
 }> = (props) => {
+  const [reply, setReply] = createSignal("")
+  const [sendingReply, setSendingReply] = createSignal(false)
   const [activeAction, setActiveAction] = createSignal<string>()
   const [completedAction, setCompletedAction] = createSignal<string>()
   const [error, setError] = createSignal("")
@@ -149,6 +151,49 @@ export const GenUICard: Component<{
       return
     }
     setError(receipt.reason ?? "Ditto could not send that response.")
+  }
+
+  // Cards frequently ask an open question ("which of these?", "what should I
+  // call it?") that no preset action answers. Without a way to type, the card
+  // is a dead end: the user can read the question and do nothing about it.
+  // The reply rides the same respond path as an action button, using a
+  // synthetic action so the backend sees the familiar envelope.
+  const sendReply = async () => {
+    const text = reply().trim()
+    if (!text || sendingReply()) return
+    setSendingReply(true)
+    setError("")
+    const syntheticAction = {
+      id: "free_text_reply",
+      label: "Reply",
+      kind: "respond" as const,
+      response: text,
+      style: "primary" as const,
+    }
+    const receipt = await requestGenUIResponse({
+      uiId: props.value.uiId,
+      actionId: syntheticAction.id,
+      response: text,
+      a2uiAction: buildA2UIClientAction(props.value, syntheticAction),
+      ...(props.conversationThreadID
+        ? { sessionId: props.conversationThreadID }
+        : {}),
+    })
+    setSendingReply(false)
+    if (
+      receipt.status === "started" ||
+      receipt.status === "queued" ||
+      receipt.status === "completed"
+    ) {
+      setReply("")
+      props.onSubmitted?.({
+        receipt,
+        actionId: syntheticAction.id,
+        label: syntheticAction.label,
+      })
+      return
+    }
+    setError(receipt.reason ?? "Ditto could not send that reply.")
   }
 
   return (
@@ -224,6 +269,52 @@ export const GenUICard: Component<{
           </For>
         </footer>
       </Show>
+      <Show when={!isResolved()}>
+        <form
+          class="v2-gen-ui-reply"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void sendReply()
+          }}
+        >
+          <label class="sr-only" for={`gen-ui-reply-${props.value.uiId}`}>
+            Reply to {props.value.title}
+          </label>
+          <textarea
+            id={`gen-ui-reply-${props.value.uiId}`}
+            class="v2-gen-ui-reply-input"
+            rows="1"
+            value={reply()}
+            placeholder="Type your answer…"
+            disabled={sendingReply()}
+            onInput={(event) => setReply(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              // Enter sends, Shift+Enter breaks the line — same contract as
+              // the main composer, so the muscle memory carries over.
+              if (
+                event.key !== "Enter" ||
+                event.shiftKey ||
+                event.isComposing
+              ) {
+                return
+              }
+              event.preventDefault()
+              void sendReply()
+            }}
+          />
+          <button
+            type="submit"
+            class="v2-gen-ui-reply-send"
+            disabled={!reply().trim() || sendingReply()}
+            aria-label="Send reply"
+          >
+            <Show when={sendingReply()} fallback={<ArrowRight />}>
+              <Loader2 />
+            </Show>
+          </button>
+        </form>
+      </Show>
+
       <Show when={error()}>
         <p class="v2-gen-ui-error" role="alert">
           {error()}

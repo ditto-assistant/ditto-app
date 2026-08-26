@@ -138,3 +138,62 @@ describe("GenUICard", () => {
     expect(view.queryByRole("heading", { name: "Review the brief" })).toBeNull()
   })
 })
+
+describe("GenUICard free-text reply", () => {
+  // Cards routinely ask an open question no preset action answers. Without a
+  // way to type, the card can be read but not responded to.
+  it("sends typed text through the same respond path as an action", async () => {
+    const seen: Array<{ actionId: string; response: string }> = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push({ actionId: request.actionId, response: request.response })
+      return { status: "started" }
+    })
+
+    const { getByPlaceholderText, getByLabelText } = render(() => (
+      <GenUICard value={reviewCard} />
+    ))
+
+    const input = getByPlaceholderText("Type your answer…")
+    fireEvent.input(input, { target: { value: "Call it the Q3 brief" } })
+    fireEvent.click(getByLabelText("Send reply"))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toEqual({
+      actionId: "free_text_reply",
+      response: "Call it the Q3 brief",
+    })
+    // Clearing on success stops a resend from double-posting the same answer.
+    await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(""))
+    stop()
+  })
+
+  it("submits on Enter but not on Shift+Enter", async () => {
+    const seen: string[] = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push(request.response)
+      return { status: "started" }
+    })
+
+    const { getByPlaceholderText } = render(() => (
+      <GenUICard value={reviewCard} />
+    ))
+    const input = getByPlaceholderText("Type your answer…")
+
+    fireEvent.input(input, { target: { value: "multi" } })
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true })
+    expect(seen).toHaveLength(0)
+
+    fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(seen).toEqual(["multi"]))
+    stop()
+  })
+
+  // A resolved card has nothing left to answer, so offering an input would
+  // invite a reply that goes nowhere.
+  it("hides the reply composer once the card is resolved", () => {
+    const { queryByPlaceholderText } = render(() => (
+      <GenUICard value={{ ...reviewCard, state: "complete" }} />
+    ))
+    expect(queryByPlaceholderText("Type your answer…")).toBeNull()
+  })
+})

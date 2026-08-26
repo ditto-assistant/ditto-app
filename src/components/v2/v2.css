@@ -3050,6 +3050,147 @@ button.v2-search-result {
   outline-offset: 2px;
 }
 
+/* Ditto's working state in Search. Instant hits land in milliseconds, so the
+   slower agent turn needs its own visible signal or it reads as nothing
+   happening. */
+/* Reply composer inside a card. Cards often ask an open question no preset
+   action answers; without this the card can be read but not responded to. */
+.v2-gen-ui-reply {
+  display: flex;
+  align-items: flex-end;
+  padding-top: 10px;
+  border-top: 1px solid var(--v2-line);
+  margin-top: 12px;
+  gap: 8px;
+}
+
+.v2-gen-ui-reply-input {
+  min-height: 38px;
+  flex: 1;
+  padding: 9px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 12px;
+  background: var(--v2-panel-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  resize: none;
+}
+
+.v2-gen-ui-reply-input:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 1px;
+}
+
+.v2-gen-ui-reply-send {
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: var(--v2-panel-surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+.v2-gen-ui-reply-send:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.v2-gen-ui-reply-send:not(:disabled):hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-search-enter-hint {
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.v2-search-thinking {
+  display: flex;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  margin-bottom: 10px;
+  background: var(--v2-panel-surface);
+  gap: 12px;
+}
+
+.v2-search-thinking-orb {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.v2-search-thinking-orb > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  animation: v2-search-thinking-pulse 1.1s ease-in-out infinite;
+  background: currentcolor;
+  opacity: 0.35;
+}
+
+.v2-search-thinking-orb > span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.v2-search-thinking-orb > span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes v2-search-thinking-pulse {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0) scale(0.85);
+  }
+
+  50% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1);
+  }
+}
+
+.v2-search-thinking-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v2-search-thinking-copy > strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.v2-search-thinking-copy > small {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+/* The provisional card stays legible while Ditto works; it dims rather than
+   disappearing so the instant hits remain readable and the panel does not
+   change height when the answer arrives. */
+.v2-search-panel.is-thinking .generative-card-runtime {
+  opacity: 0.72;
+  transition: opacity 160ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-search-thinking-orb > span {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
 .v2-desktop-attention-toggle {
   position: absolute;
   z-index: 30;

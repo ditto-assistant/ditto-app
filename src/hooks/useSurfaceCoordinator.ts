@@ -1,8 +1,6 @@
 import { type Accessor, createSignal } from "solid-js"
-import { FLAG_GEN_UI } from "@/api/features"
 import { isActiveSearchCardSession } from "@/api/sessions"
 import {
-  requestV2SearchCard,
   selectV2Card,
   showV2Cards,
   showV2Chat,
@@ -29,7 +27,6 @@ import {
   settingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
-import { useFeatures } from "@/hooks/useFeatures"
 import { useThreads } from "@/hooks/useThreads"
 import type { ParsedView } from "@/lib/viewRoutes"
 
@@ -94,12 +91,6 @@ export interface SurfaceCoordinator {
  */
 export function useSurfaceCoordinator(): SurfaceCoordinator {
   const { activeThreadId, sessions, setActiveThreadId } = useThreads()
-  const featuresQuery = useFeatures()
-  const searchCardsAvailable = (): boolean => {
-    if (featuresQuery.isLoading || featuresQuery.isPending) return true
-    return featuresQuery.data?.features?.[FLAG_GEN_UI] === true
-  }
-
   const leaveCardSurface = (): void => {
     if (v2CardSurfaceView() !== "cards") return
     const target = showV2Chat()
@@ -165,20 +156,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openSearch = (options: OpenSearchOptions = {}): void => {
-    if (searchCardsAvailable()) {
-      const surface = mainSurface()
-      requestV2SearchCard(
-        v2CardSurfaceView() === "cards"
-          ? undefined
-          : {
-              threadId: activeThreadId(),
-              surface: surface === "search" ? "new-chat" : surface,
-            }
-      )
-      requestMainAgent()
-      return
-    }
-
+    // Search opens the Search surface, always. It used to divert to a floating
+    // Search card in the Cards deck whenever gen_ui was on, which meant the
+    // button labelled Search produced a chat window rather than a search
+    // screen. The Search surface now renders Ditto's answer as a Gen UI panel
+    // itself, so the diversion has nothing left to offer.
     leaveCardSurface()
     if (options.filter) setSearchFilter(options.filter)
     if (options.focus) {
