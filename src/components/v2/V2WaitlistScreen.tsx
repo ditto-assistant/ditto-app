@@ -209,11 +209,12 @@ const V2WaitlistScreen: Component = () => {
             </div>
           </Match>
 
-          {/* The door. One field, because that is the whole interaction. */}
+          {/* Pre-auth: join the list. An address that already has access
+              walks through to sign-in instead. */}
           <Match when={!signedIn()}>
             <form class="v2-waitlist-form" onSubmit={submitEmail}>
               <label class="v2-waitlist-field-label" for="v2-waitlist-email">
-                <T>Already have early access? Enter your email.</T>
+                <T>Enter your email to join the waitlist.</T>
               </label>
               <div class="v2-waitlist-field">
                 <input
@@ -236,11 +237,17 @@ const V2WaitlistScreen: Component = () => {
                   class="v2-waitlist-cta"
                   disabled={check.isPending}
                 >
-                  <Show when={!check.isPending} fallback={<T>Checking…</T>}>
-                    <T>Continue</T>
+                  <Show
+                    when={!check.isPending}
+                    fallback={<T>Saving your spot…</T>}
+                  >
+                    <T>Get me in early</T>
                   </Show>
                 </button>
               </div>
+              <span class="v2-waitlist-muted">
+                <T>If you already have access, we'll take you in.</T>
+              </span>
               <Show when={check.isError}>
                 <span class="v2-waitlist-error" role="alert">
                   <T>
