@@ -2,10 +2,8 @@ import {
   createEffect,
   createMemo,
   For,
-  type JSX,
   Match,
   onCleanup,
-  Show,
   Switch,
 } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -13,8 +11,6 @@ import type { Memory } from "@/api/memories"
 import { friendDisplayName, type FriendUser } from "@/api/friends"
 import { settingsNavItems } from "@/components/modals/Settings/settingsNav"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
-import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
-import { v2Initials } from "@/components/v2/v2DisplayIdentity"
 import {
   ALL_AGENT_ARTIFACTS_ID,
   useAgentArtifactsInfinite,
@@ -22,12 +18,20 @@ import {
 import { useUserSearch } from "@/hooks/useFriends"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
+import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import {
   useSurfaceCoordinator,
   type V2SearchFilter,
 } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
+import { useSearchCardAnswer } from "@/hooks/useSearchCardAnswer"
+import { renderGenerativeCard } from "@/components/chat-message/GenerativeCardRuntime"
+import {
+  type InstantGroup,
+  mergeInstantResultsIntoCard,
+  provisionalInstantCard,
+} from "@/components/v2/v2SearchCardMerge"
 import { getMemoryText } from "@/lib/memory-utils"
 
 const SEARCH_SCOPES: ReadonlyArray<{
@@ -80,13 +84,6 @@ const SEARCH_FILTERS: ReadonlyArray<{
   { id: "settings", label: "Settings" },
 ]
 
-function initialsFor(person: FriendUser): string {
-  return v2Initials(
-    { displayName: friendDisplayName(person), username: person.username },
-    "D"
-  )
-}
-
 function memoryTitle(memory: Memory): string {
   const text = getMemoryText(memory)
   return (text.prompt || text.response).trim() || "Untitled memory"
@@ -99,6 +96,7 @@ export default function V2SearchSurface() {
   const { sessions } = useThreads()
   const files = useV2FilesDirectory()
   const unifiedSearch = useUnifiedMemorySearch()
+  const dittoAnswer = useSearchCardAnswer()
   let memorySearchTimer: ReturnType<typeof setTimeout> | undefined
 
   const normalizedQuery = createMemo(() => query().trim().toLowerCase())
@@ -128,11 +126,17 @@ export default function V2SearchSurface() {
   createEffect(() => {
     const value = query().trim()
     clearTimeout(memorySearchTimer)
+    dittoAnswer.clear()
     if (value.length < 2) {
       unifiedSearch.clear()
       return
     }
-    memorySearchTimer = setTimeout(() => void unifiedSearch.search(value), 300)
+    // Search always spawns Ditto. Both run on the same debounce so a keystroke
+    // cannot leave the instant hits and the card describing different queries.
+    memorySearchTimer = setTimeout(() => {
+      void unifiedSearch.search(value)
+      void dittoAnswer.ask(value)
+    }, 300)
   })
   onCleanup(() => clearTimeout(memorySearchTimer))
 
@@ -189,12 +193,6 @@ export default function V2SearchSurface() {
   const memories = createMemo(() => unifiedSearch.memories.slice(0, 12))
   const show = (scope: Exclude<V2SearchFilter, "all">): boolean =>
     filter() === "all" || filter() === scope
-  const hasResults = () =>
-    (show("chats") && chats().length > 0) ||
-    (show("people") && people().length > 0) ||
-    (show("files") && artifacts().length > 0) ||
-    (show("memories") && (subjects().length > 0 || memories().length > 0)) ||
-    (show("settings") && settings().length > 0)
   const isSearching = () =>
     normalizedQuery().length >= 2 &&
     ((show("people") && (peopleQuery.isPending || peopleQuery.isLoading)) ||
@@ -202,9 +200,133 @@ export default function V2SearchSurface() {
         (artifactsQuery.isPending || artifactsQuery.isLoading)) ||
       (show("memories") && unifiedSearch.isSearching))
 
-  const openPerson = (): void => {
-    surfaces.setFriendsSearchQuery(query().trim())
-    surfaces.openFriends("explore")
+  // The instant hits, flattened into the shape the Gen UI card renders. Filter
+  // scopes still apply, so "Files" narrows the panel exactly as it narrowed the
+  // old result groups.
+  const instantGroups = createMemo<InstantGroup[]>(() => {
+    const groups: InstantGroup[] = []
+    if (show("chats") && chats().length > 0) {
+      groups.push({
+        title: "Chats",
+        hits: chats().map((session) => ({
+          id: `chat:${session.id}`,
+          label: session.title || "Untitled chat",
+          description: session.status || "Conversation",
+        })),
+      })
+    }
+    if (show("people") && people().length > 0) {
+      groups.push({
+        title: "People",
+        hits: people().map((person) => ({
+          id: `person:${person.username}`,
+          label: friendDisplayName(person) || `@${person.username}`,
+          description: person.username
+            ? `@${person.username}`
+            : "Ditto profile",
+        })),
+      })
+    }
+    if (show("files") && artifacts().length > 0) {
+      groups.push({
+        title: "Files",
+        hits: artifacts().map((artifact) => ({
+          id: `file:${artifact.path || artifact.title}`,
+          label:
+            artifact.title ||
+            artifact.originalFilename ||
+            artifact.path ||
+            "File",
+          description: artifact.path || "Workspace file",
+        })),
+      })
+    }
+    if (show("memories") && (subjects().length > 0 || memories().length > 0)) {
+      groups.push({
+        title: "Memories",
+        hits: [
+          ...subjects().map((subject) => ({
+            id: `subject:${subject.id}`,
+            label: subject.subjectText,
+            description: subject.description || "Memory subject",
+          })),
+          ...memories().map((memory) => ({
+            id: `memory:${memory.id}`,
+            label: memoryTitle(memory),
+            description: "Memory",
+          })),
+        ],
+      })
+    }
+    if (show("settings") && settings().length > 0) {
+      groups.push({
+        title: "Settings",
+        hits: settings().map((item) => ({
+          id: `setting:${item.id}`,
+          label: item.label,
+          description: item.pageTitle || "Settings",
+        })),
+      })
+    }
+    return groups
+  })
+
+  // One panel: Ditto's card with the instant hits folded in once it lands,
+  // and the instant hits alone in a placeholder card until then.
+  const panelCard = createMemo<string | null>(() => {
+    const answered = dittoAnswer.card()
+    if (answered) {
+      return mergeInstantResultsIntoCard(answered, instantGroups()) ?? answered
+    }
+    return provisionalInstantCard(query().trim(), instantGroups())
+  })
+
+  // Card rows carry the same ids instantGroups() minted, so activation routes
+  // back to the typed source. Without this the folded-in hits would render as
+  // inert text and Search would lose click-to-open entirely.
+  const activateInstantHit = (itemId: string): void => {
+    const [kind, ...rest] = itemId.split(":")
+    const id = rest.join(":")
+    switch (kind) {
+      case "chat":
+        surfaces.openThread(id)
+        return
+      case "person":
+        surfaces.setFriendsSearchQuery(query().trim())
+        surfaces.openFriends("explore")
+        return
+      case "file": {
+        const artifact = artifacts().find(
+          (candidate) => (candidate.path || candidate.title) === id
+        )
+        if (artifact) files.openArtifact(artifact)
+        return
+      }
+      case "subject": {
+        const subject = subjects().find((candidate) => candidate.id === id)
+        if (subject) {
+          requestSubjectView({
+            id: subject.id,
+            name: subject.subjectText,
+            description: subject.description,
+            pairCount: subject.pairCount,
+          })
+        }
+        return
+      }
+      case "memory": {
+        const memory = memories().find((candidate) => candidate.id === id)
+        if (memory) setPendingMemory(memory)
+        return
+      }
+      case "setting": {
+        // Look the item back up rather than casting: openSettings takes a
+        // typed tab id, and a stale card could carry one that no longer exists.
+        const item = settings().find((candidate) => candidate.id === id)
+        if (item) surfaces.openSettings(item.id)
+        return
+      }
+    }
   }
 
   return (
@@ -273,182 +395,33 @@ export default function V2SearchSurface() {
                 Enter at least two characters.
               </div>
             </Match>
-            <Match when={isSearching() && !hasResults()}>
+            <Match when={panelCard()}>
+              {(output) => (
+                <div class="v2-search-panel">
+                  {renderGenerativeCard(output(), {
+                    placement: "chat",
+                    attentionDeckEnabled: false,
+                    onItemActivate: activateInstantHit,
+                  })}
+                </div>
+              )}
+            </Match>
+            <Match when={dittoAnswer.status() === "error"}>
+              <div class="v2-directory-state" role="alert">
+                {dittoAnswer.error()}
+              </div>
+            </Match>
+            <Match when={isSearching() || dittoAnswer.status() === "working"}>
               <div class="v2-directory-state" role="status">
                 Searching Ditto…
               </div>
             </Match>
-            <Match when={!hasResults()}>
+            <Match when={true}>
               <div class="v2-directory-state">No matching results.</div>
-            </Match>
-            <Match when={hasResults()}>
-              <Show when={show("chats") && chats().length > 0}>
-                <SearchGroup title="Chats" count={chats().length}>
-                  <For each={chats()}>
-                    {(session) => (
-                      <button
-                        type="button"
-                        class="v2-search-result"
-                        onClick={() => surfaces.openThread(session.id)}
-                      >
-                        <span class="v2-result-copy">
-                          <strong>{session.title || "Untitled chat"}</strong>
-                          <small>{session.status || "Conversation"}</small>
-                        </span>
-                        <span class="v2-result-kind">Chat</span>
-                      </button>
-                    )}
-                  </For>
-                </SearchGroup>
-              </Show>
-
-              <Show when={show("people") && people().length > 0}>
-                <SearchGroup title="People" count={people().length}>
-                  <For each={people()}>
-                    {(person) => (
-                      <button
-                        type="button"
-                        class="v2-search-result"
-                        onClick={openPerson}
-                      >
-                        <span class="v2-result-avatar" aria-hidden="true">
-                          {initialsFor(person)}
-                        </span>
-                        <span class="v2-result-copy">
-                          <strong>
-                            {friendDisplayName(person) || `@${person.username}`}
-                          </strong>
-                          <small>
-                            {person.username
-                              ? `@${person.username}`
-                              : "Ditto profile"}
-                          </small>
-                        </span>
-                        <span class="v2-result-kind">Person</span>
-                      </button>
-                    )}
-                  </For>
-                </SearchGroup>
-              </Show>
-
-              <Show when={show("files") && artifacts().length > 0}>
-                <SearchGroup title="Files" count={artifacts().length}>
-                  <For each={artifacts()}>
-                    {(artifact) => (
-                      <button
-                        type="button"
-                        class="v2-search-result"
-                        onClick={() => files.openArtifact(artifact)}
-                      >
-                        <span class="v2-result-copy">
-                          <strong>
-                            {artifact.title ||
-                              artifact.originalFilename ||
-                              artifact.path}
-                          </strong>
-                          <small>{artifact.path || "Workspace file"}</small>
-                        </span>
-                        <span class="v2-result-kind">File</span>
-                      </button>
-                    )}
-                  </For>
-                </SearchGroup>
-              </Show>
-
-              <Show when={show("memories") && subjects().length > 0}>
-                <SearchGroup title="Subjects" count={subjects().length}>
-                  <For each={subjects()}>
-                    {(subject) => (
-                      <button
-                        type="button"
-                        class="v2-search-result"
-                        onClick={() =>
-                          requestSubjectView({
-                            id: subject.id,
-                            name: subject.subjectText,
-                            description: subject.description,
-                            pairCount: subject.pairCount,
-                          })
-                        }
-                      >
-                        <span class="v2-result-copy">
-                          <strong>{subject.subjectText}</strong>
-                          <small>
-                            {subject.description || "Memory subject"}
-                          </small>
-                        </span>
-                        <span class="v2-result-kind">Subject</span>
-                      </button>
-                    )}
-                  </For>
-                </SearchGroup>
-              </Show>
-
-              <Show when={show("memories") && memories().length > 0}>
-                <SearchGroup title="Memories" count={memories().length}>
-                  <For each={memories()}>
-                    {(memory) => (
-                      <button
-                        type="button"
-                        class="v2-search-result"
-                        onClick={() => setPendingMemory(memory)}
-                      >
-                        <span class="v2-result-copy">
-                          <strong>{memoryTitle(memory)}</strong>
-                          <small>Open memory</small>
-                        </span>
-                        <span class="v2-result-kind">Memory</span>
-                      </button>
-                    )}
-                  </For>
-                </SearchGroup>
-              </Show>
-
-              <Show when={show("settings") && settings().length > 0}>
-                <SearchGroup title="Settings" count={settings().length}>
-                  <For each={settings()}>
-                    {(item) => (
-                      <button
-                        type="button"
-                        class="v2-search-result"
-                        onClick={() => surfaces.openSettings(item.id)}
-                      >
-                        <span class="v2-result-icon" aria-hidden="true">
-                          {item.icon}
-                        </span>
-                        <span class="v2-result-copy">
-                          <strong>{item.label}</strong>
-                          <small>{item.pageTitle || "Settings"}</small>
-                        </span>
-                        <span class="v2-result-kind">Setting</span>
-                      </button>
-                    )}
-                  </For>
-                </SearchGroup>
-              </Show>
             </Match>
           </Switch>
         </div>
       </div>
-    </section>
-  )
-}
-
-function SearchGroup(props: {
-  title: string
-  count: number
-  children: JSX.Element
-}) {
-  return (
-    <section
-      class="v2-search-result-group"
-      aria-label={`${props.title} results`}
-    >
-      <header class="v2-search-result-heading">
-        <h2>{props.title}</h2>
-        <span>{props.count}</span>
-      </header>
-      {props.children}
     </section>
   )
 }

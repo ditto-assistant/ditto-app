@@ -44,7 +44,10 @@ const ItemMark: Component<{ item: GenUIItem }> = (props) => (
   </span>
 )
 
-const GenUISectionView: Component<{ section: GenUISection }> = (props) => (
+const GenUISectionView: Component<{
+  section: GenUISection
+  onItemActivate?: (itemId: string) => void
+}> = (props) => (
   <section class="v2-gen-ui-section" data-gen-ui-section={props.section.type}>
     <Show when={props.section.title}>
       <h4>{props.section.title}</h4>
@@ -55,20 +58,45 @@ const GenUISectionView: Component<{ section: GenUISection }> = (props) => (
     <Show when={props.section.items.length > 0}>
       <div class="v2-gen-ui-items">
         <For each={props.section.items}>
-          {(item) => (
-            <div class="v2-gen-ui-item" data-status={item.status}>
-              <ItemMark item={item} />
-              <span class="v2-gen-ui-item-copy">
-                <strong>{item.label}</strong>
-                <Show when={item.description}>
-                  <small>{item.description}</small>
+          {(item) => {
+            const body = (
+              <>
+                <ItemMark item={item} />
+                <span class="v2-gen-ui-item-copy">
+                  <strong>{item.label}</strong>
+                  <Show when={item.description}>
+                    <small>{item.description}</small>
+                  </Show>
+                </span>
+                <Show when={item.value}>
+                  <span class="v2-gen-ui-item-value">{item.value}</span>
                 </Show>
-              </span>
-              <Show when={item.value}>
-                <span class="v2-gen-ui-item-value">{item.value}</span>
+              </>
+            )
+            // A real <button> rather than a div with a handler, so the row
+            // keeps keyboard activation and its accessible role.
+            return (
+              <Show
+                when={props.onItemActivate}
+                fallback={
+                  <div class="v2-gen-ui-item" data-status={item.status}>
+                    {body}
+                  </div>
+                }
+              >
+                {(activate) => (
+                  <button
+                    type="button"
+                    class="v2-gen-ui-item is-activatable"
+                    data-status={item.status}
+                    onClick={() => activate()(item.id)}
+                  >
+                    {body}
+                  </button>
+                )}
               </Show>
-            </div>
-          )}
+            )
+          }}
         </For>
       </div>
     </Show>
@@ -79,6 +107,7 @@ export const GenUICard: Component<{
   value: GenUICardValue
   showHeader?: boolean
   conversationThreadID?: string
+  onItemActivate?: (itemId: string) => void
   onSubmitted?: (result: {
     receipt: ComposeSubmitReceipt
     actionId: string
@@ -157,7 +186,12 @@ export const GenUICard: Component<{
         fallback={
           <div class="v2-gen-ui-sections">
             <For each={props.value.sections}>
-              {(section) => <GenUISectionView section={section} />}
+              {(section) => (
+                <GenUISectionView
+                  section={section}
+                  onItemActivate={props.onItemActivate}
+                />
+              )}
             </For>
           </div>
         }

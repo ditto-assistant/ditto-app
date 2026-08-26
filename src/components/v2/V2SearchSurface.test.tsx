@@ -21,6 +21,20 @@ const mocks = vi.hoisted(() => ({
   memoryClear: vi.fn(),
 }))
 
+// The Search panel always spawns a Ditto turn; stubbing the hook keeps these
+// tests on surface behavior instead of auth/network, and leaving it "idle" with
+// no card exercises the provisional-card path that renders the instant hits.
+vi.mock("@/hooks/useSearchCardAnswer", () => ({
+  useSearchCardAnswer: () => ({
+    card: () => null,
+    status: () => "idle",
+    error: () => "",
+    sessionID: () => null,
+    ask: vi.fn(),
+    clear: vi.fn(),
+  }),
+}))
+
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     searchQuery: () => mocks.query,

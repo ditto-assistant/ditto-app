@@ -56,6 +56,13 @@ export type GenerativeCardContext = {
     actionId: string
     label: string
   }) => void
+  /**
+   * Makes card items activatable. Supplied by hosts whose items point at
+   * something openable — the Search panel folds real search hits into a card,
+   * and those rows must stay clickable the way the plain result list was.
+   * Omitted elsewhere, so ordinary cards keep rendering inert rows.
+   */
+  onItemActivate?: (itemId: string) => void
 }
 
 type GenerativeCardAdapter = {
@@ -106,6 +113,7 @@ const CARD_ADAPTERS = [
       showHeader={context.placement !== "deck"}
       conversationThreadID={context.conversationThreadID}
       onSubmitted={context.onResponseSubmitted}
+      onItemActivate={context.onItemActivate}
     />
   )),
   defineCardAdapter("settings_proposal", SettingsProposalSchema, (proposal) => (
