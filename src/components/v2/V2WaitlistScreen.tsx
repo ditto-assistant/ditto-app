@@ -125,7 +125,6 @@ const V2WaitlistScreen: Component = () => {
           decoding="async"
         />
         <span class="v2-waitlist-badge">
-          <span class="v2-waitlist-badge-dot" aria-hidden="true" />
           <T>Ditto V2 · Early access</T>
         </span>
 
