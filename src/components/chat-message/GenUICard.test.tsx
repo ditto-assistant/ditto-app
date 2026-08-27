@@ -551,3 +551,215 @@ describe("GenUICard single submit", () => {
     stop()
   })
 })
+
+describe("GenUICard options sections", () => {
+  // The shape the real model emits for "ask me about my hobbies": choices as
+  // an `options` section, no inputs, one action. These rows used to render
+  // read-only, so the card asked a question that could not be answered.
+  const hobbiesCard: GenUICardValue = {
+    ...reviewCard,
+    uiId: "ui_hobbies",
+    presentation: "choice",
+    title: "What hobbies do you enjoy?",
+    sections: [
+      {
+        type: "options",
+        title: "Pick any that apply",
+        body: "",
+        items: ["Reading", "Music", "Cooking"].map((label) => ({
+          id: label.toLowerCase(),
+          label,
+          value: label,
+          description: "",
+          status: "ready" as const,
+        })),
+      },
+    ],
+    actions: [
+      {
+        id: "share",
+        label: "Share hobbies",
+        kind: "respond",
+        response: "Here are the hobbies I enjoy.",
+        style: "primary",
+      },
+    ],
+    inputs: [],
+  }
+
+  it("lets the user pick options and sends them with the submit", async () => {
+    const seen: string[] = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push(request.response)
+      return { status: "started" }
+    })
+
+    const { getByRole } = render(() => <GenUICard value={hobbiesCard} />)
+    fireEvent.click(getByRole("button", { name: /Reading/ }))
+    fireEvent.click(getByRole("button", { name: /Cooking/ }))
+    fireEvent.click(getByRole("button", { name: /Share hobbies/ }))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toContain("Here are the hobbies I enjoy.")
+    expect(seen[0]).toContain("Pick any that apply: Reading, Cooking")
+    expect(seen[0]).not.toContain("Music")
+    stop()
+  })
+
+  it("marks a picked option as pressed and lets it be unpicked", () => {
+    const { getByRole } = render(() => <GenUICard value={hobbiesCard} />)
+    const reading = getByRole("button", { name: /Reading/ })
+    expect(reading).toHaveAttribute("aria-pressed", "false")
+    fireEvent.click(reading)
+    expect(reading).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(reading)
+    expect(reading).toHaveAttribute("aria-pressed", "false")
+  })
+
+  // Sending the action's canned line alone would tell Ditto "shared hobbies"
+  // and name none of them.
+  it("refuses to submit a choice card with nothing picked", async () => {
+    const seen: string[] = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push(request.response)
+      return { status: "started" }
+    })
+
+    const { getByRole, findByText } = render(() => (
+      <GenUICard value={hobbiesCard} />
+    ))
+    fireEvent.click(getByRole("button", { name: /Share hobbies/ }))
+
+    expect(
+      await findByText("Pick at least one option first.")
+    ).toBeInTheDocument()
+    expect(seen).toHaveLength(0)
+    stop()
+  })
+
+  // checklist items carry pending/working/complete marks — that section
+  // reports what Ditto is doing, so it must stay read-only.
+  it("leaves checklist sections read-only", () => {
+    const statusCard: GenUICardValue = {
+      ...hobbiesCard,
+      uiId: "ui_checklist",
+      sections: [
+        {
+          type: "checklist",
+          title: "Progress",
+          body: "",
+          items: [
+            {
+              id: "step",
+              label: "Uploading",
+              value: "",
+              description: "",
+              status: "working" as const,
+            },
+          ],
+        },
+      ],
+    }
+    const { queryByRole } = render(() => <GenUICard value={statusCard} />)
+    expect(queryByRole("button", { name: /Uploading/ })).toBeNull()
+  })
+
+  it("does not print the value when it just repeats the label", () => {
+    const { getByRole } = render(() => <GenUICard value={hobbiesCard} />)
+    const reading = getByRole("button", { name: /Reading/ })
+    expect(reading.textContent?.match(/Reading/g)).toHaveLength(1)
+  })
+  // A card can offer choices AND actions that already name the answer ("Pick
+  // the split you ran" + "Log pull day"). An explicitly chosen action says
+  // what the user meant, so it must not also demand a pick.
+  it("accepts an explicitly chosen action instead of a pick", async () => {
+    const bothCard: GenUICardValue = {
+      ...hobbiesCard,
+      uiId: "ui_both",
+      actions: [
+        {
+          id: "log-pull",
+          label: "Log pull day",
+          kind: "respond",
+          response: "Log a pull day.",
+          style: "primary",
+        },
+        {
+          id: "skip",
+          label: "Skip",
+          kind: "respond",
+          response: "Skip today.",
+          style: "secondary",
+        },
+      ],
+    }
+    const seen: string[] = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push(request.response)
+      return { status: "started" }
+    })
+
+    const { getByRole } = render(() => <GenUICard value={bothCard} />)
+    fireEvent.click(getByRole("button", { name: "Log pull day" }))
+    fireEvent.click(getByRole("button", { name: "Submit" }))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toBe("Log a pull day.")
+    stop()
+  })
+
+  // Picks alone are a complete answer too — no action chip required.
+  it("submits picks alone on a card that also has actions", async () => {
+    const bothCard: GenUICardValue = {
+      ...hobbiesCard,
+      uiId: "ui_both2",
+      actions: [
+        {
+          id: "a",
+          label: "A",
+          kind: "respond",
+          response: "A.",
+          style: "primary",
+        },
+        {
+          id: "b",
+          label: "B",
+          kind: "respond",
+          response: "B.",
+          style: "secondary",
+        },
+      ],
+    }
+    const seen: string[] = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push(request.response)
+      return { status: "started" }
+    })
+
+    const { getByRole } = render(() => <GenUICard value={bothCard} />)
+    fireEvent.click(getByRole("button", { name: /Music/ }))
+    fireEvent.click(getByRole("button", { name: "Submit" }))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toContain("Music")
+    stop()
+  })
+
+  // A sent card must stop looking answerable.
+  it("stops offering picks once the card is sent", async () => {
+    const stop = onGenUIResponse(async () => ({ status: "started" }))
+    const { getByRole, container } = render(() => (
+      <GenUICard value={hobbiesCard} />
+    ))
+    fireEvent.click(getByRole("button", { name: /Reading/ }))
+    fireEvent.click(getByRole("button", { name: /Share hobbies/ }))
+
+    await waitFor(() =>
+      expect(getByRole("button", { name: "Sent" })).toBeInTheDocument()
+    )
+    expect(
+      container.querySelectorAll(".v2-gen-ui-item.is-selectable")
+    ).toHaveLength(0)
+    stop()
+  })
+})

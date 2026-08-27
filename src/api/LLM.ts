@@ -416,6 +416,51 @@ const simulatorGenUIForPrompt = (
   inputText: string
 ): Record<string, unknown> | null => {
   const text = inputText.toLowerCase()
+  // Mirrors what the real model emits for "ask me about X": the choices are
+  // an `options` SECTION, with no inputs and one action. This shape used to
+  // render as dead rows with nothing to click.
+  if (text.includes("hobbies") || text.includes("gen ui options")) {
+    return simulatorGenUICard("sim-gen-ui-options", {
+      presentation: "choice",
+      eyebrow: "Getting to know Omar",
+      title: "What hobbies do you enjoy in your free time?",
+      summary: "",
+      sections: [
+        {
+          type: "options",
+          title: "Pick any that apply",
+          body: "",
+          items: [
+            "Reading",
+            "Music",
+            "Sports or fitness",
+            "Cooking",
+            "Travel",
+            "Gaming",
+            "Arts and crafts",
+            "Outdoors or nature",
+          ].map((label) => ({
+            id: label.toLowerCase().replace(/[^a-z]+/g, "-"),
+            label,
+            // The real card repeated the label here; the renderer must not
+            // print the row twice because of it.
+            value: label,
+            description: "",
+            status: "ready",
+          })),
+        },
+      ],
+      actions: [
+        {
+          id: "share-hobbies",
+          label: "Share hobbies",
+          kind: "respond",
+          response: "Here are the hobbies I enjoy.",
+          style: "primary",
+        },
+      ],
+    })
+  }
   if (text.includes("gen ui form") || text.includes("ask me")) {
     return simulatorGenUICard("sim-gen-ui-form", {
       presentation: "choice",
@@ -688,20 +733,6 @@ export async function prompt(opts: {
       return ""
     }
 
-    const genUICard = simulatorGenUIForPrompt(inputText)
-    if (genUICard) {
-      await new Promise((resolve) => setTimeout(resolve, 400))
-      opts.onToolResult?.({
-        id: `sim-gen-ui-${Date.now()}`,
-        output: JSON.stringify(genUICard),
-      })
-      const text = "Here is the card."
-      opts.textCallback?.(text)
-      const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
-      opts.onPairID?.(memory.id)
-      return text
-    }
-
     // A card response (an a2ui submit) answers fast, like the other
     // fixtures. The default stream below is ~150 setTimeout ticks for
     // scroll QA; in a hidden or automated tab Chrome throttles timers to as
@@ -710,6 +741,20 @@ export async function prompt(opts: {
     if (opts.a2uiAction) {
       await new Promise((resolve) => setTimeout(resolve, 120))
       const text = `Got it — noted: ${inputText.slice(0, 120)}`
+      opts.textCallback?.(text)
+      const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
+    const genUICard = simulatorGenUIForPrompt(inputText)
+    if (genUICard) {
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      opts.onToolResult?.({
+        id: `sim-gen-ui-${Date.now()}`,
+        output: JSON.stringify(genUICard),
+      })
+      const text = "Here is the card."
       opts.textCallback?.(text)
       const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
       opts.onPairID?.(memory.id)

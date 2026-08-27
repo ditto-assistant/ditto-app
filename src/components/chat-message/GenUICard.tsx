@@ -45,9 +45,23 @@ const ItemMark: Component<{ item: GenUIItem }> = (props) => (
   </span>
 )
 
+/**
+ * `options` is the one section type that asks the user something. Its items
+ * are choices ("selected" is in the item status enum), so when a card is
+ * still awaiting an answer they render as toggles that feed the submit.
+ * `checklist` is deliberately NOT selectable: its items carry
+ * pending/working/complete marks, so it reports what Ditto is doing rather
+ * than asking anything.
+ */
+const isChoiceSection = (section: GenUISection): boolean =>
+  section.type === "options" && section.items.length > 0
+
 const GenUISectionView: Component<{
   section: GenUISection
   onItemActivate?: (itemId: string) => void
+  selectable?: boolean
+  isSelected?: (itemId: string) => boolean
+  onToggle?: (itemId: string) => void
 }> = (props) => (
   <section class="v2-gen-ui-section" data-gen-ui-section={props.section.type}>
     <Show when={props.section.title}>
@@ -60,7 +74,7 @@ const GenUISectionView: Component<{
       <div class="v2-gen-ui-items">
         <For each={props.section.items}>
           {(item) => {
-            const body = (
+            const body = () => (
               <>
                 <ItemMark item={item} />
                 <span class="v2-gen-ui-item-copy">
@@ -69,32 +83,54 @@ const GenUISectionView: Component<{
                     <small>{item.description}</small>
                   </Show>
                 </span>
-                <Show when={item.value}>
+                {/* Models routinely set value to the label ("Reading" /
+                    "Reading"). Printing both just renders the row twice. */}
+                <Show when={item.value && item.value !== item.label}>
                   <span class="v2-gen-ui-item-value">{item.value}</span>
                 </Show>
               </>
             )
             // A real <button> rather than a div with a handler, so the row
             // keeps keyboard activation and its accessible role.
+            const picked = () => props.isSelected?.(item.id) ?? false
+            // Show, not a plain `if`: selectability changes when the card is
+            // submitted, and an `if` here would be read once and never again,
+            // leaving a sent card's rows clickable.
             return (
               <Show
-                when={props.onItemActivate}
+                when={props.selectable}
                 fallback={
-                  <div class="v2-gen-ui-item" data-status={item.status}>
-                    {body}
-                  </div>
+                  <Show
+                    when={props.onItemActivate}
+                    fallback={
+                      <div class="v2-gen-ui-item" data-status={item.status}>
+                        {body()}
+                      </div>
+                    }
+                  >
+                    {(activate) => (
+                      <button
+                        type="button"
+                        class="v2-gen-ui-item is-activatable"
+                        data-status={item.status}
+                        onClick={() => activate()(item.id)}
+                      >
+                        {body()}
+                      </button>
+                    )}
+                  </Show>
                 }
               >
-                {(activate) => (
-                  <button
-                    type="button"
-                    class="v2-gen-ui-item is-activatable"
-                    data-status={item.status}
-                    onClick={() => activate()(item.id)}
-                  >
-                    {body}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  class="v2-gen-ui-item is-selectable"
+                  classList={{ "is-picked": picked() }}
+                  data-status={item.status}
+                  aria-pressed={picked()}
+                  onClick={() => props.onToggle?.(item.id)}
+                >
+                  {body()}
+                </button>
               </Show>
             )
           }}
@@ -244,6 +280,44 @@ export const GenUICard: Component<{
       .map(([input, raw]) => `${input.label}: ${raw}`)
       .join("\n")
 
+  // Choices picked from `options` sections, by item id. Multi-select: the
+  // model uses this section for "pick what applies" as readily as "pick one",
+  // and picking a single item covers the exclusive case anyway.
+  const [pickedItems, setPickedItems] = createSignal<string[]>(
+    props.value.sections
+      .filter(isChoiceSection)
+      .flatMap((section) =>
+        section.items.filter((i) => i.status === "selected").map((i) => i.id)
+      )
+  )
+  const togglePicked = (itemId: string): void => {
+    setError("")
+    setPickedItems((current) =>
+      current.includes(itemId)
+        ? current.filter((id) => id !== itemId)
+        : [...current, itemId]
+    )
+  }
+  const hasChoiceSection = createMemo(() =>
+    props.value.sections.some(isChoiceSection)
+  )
+  /** Picked choices, rendered as text so Ditto reads them as the answer. */
+  const formatPickedAnswers = (): string => {
+    const picked = pickedItems()
+    if (picked.length === 0) return ""
+    return props.value.sections
+      .filter(isChoiceSection)
+      .map((section) => {
+        const chosen = section.items
+          .filter((item) => picked.includes(item.id))
+          .map((item) => item.label)
+        if (chosen.length === 0) return ""
+        return `${section.title || "Selected"}: ${chosen.join(", ")}`
+      })
+      .filter(Boolean)
+      .join("\n")
+  }
+
   const [reply, setReply] = createSignal("")
   const [sendingReply, setSendingReply] = createSignal(false)
   const [error, setError] = createSignal("")
@@ -278,12 +352,24 @@ export const GenUICard: Component<{
       return
     }
     const action = selectedAction()
-    if (props.value.actions.length > 1 && !action) {
+    // Picked choices are an answer in their own right, so a card offering
+    // both ("pick the split" + "Log pull day") is satisfied by either.
+    const choices = formatPickedAnswers()
+    const choseAction = !!selectedActionId()
+    if (props.value.actions.length > 1 && !choseAction && !choices) {
       setError("Choose an option first.")
       return
     }
+    // A card whose options ARE the question — one generic action like
+    // "Share hobbies" — must not send that canned line naming nothing. An
+    // explicitly chosen action already says what the user meant, so it
+    // stands on its own.
+    if (hasChoiceSection() && !choices && !choseAction) {
+      setError("Pick at least one option first.")
+      return
+    }
     const answers = formatFieldAnswers()
-    const response = [action?.response ?? "", answers]
+    const response = [action?.response ?? "", choices, answers]
       .filter(Boolean)
       .join("\n\n")
     if (!response) {
@@ -412,6 +498,11 @@ export const GenUICard: Component<{
                 <GenUISectionView
                   section={section}
                   onItemActivate={props.onItemActivate}
+                  selectable={
+                    isChoiceSection(section) && !isResolved() && !sent()
+                  }
+                  isSelected={(itemId) => pickedItems().includes(itemId)}
+                  onToggle={togglePicked}
                 />
               )}
             </For>

@@ -4273,6 +4273,39 @@ button.v2-search-result {
   background: var(--v2-chat-card-surface);
 }
 
+/* An options row the user can pick. Full-width button reset so the grid
+   layout above still applies, plus a clear picked state — a card asking a
+   question must look answerable. */
+.v2-gen-ui-item.is-selectable {
+  width: 100%;
+  border: none;
+  border-left: 2px solid transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.v2-gen-ui-item.is-selectable:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-item.is-selectable:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: -2px;
+}
+
+.v2-gen-ui-item.is-picked {
+  border-left-color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-item.is-picked .v2-gen-ui-item-mark {
+  border-color: var(--v2-ink);
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+}
+
 .v2-gen-ui-item-mark {
   display: grid;
   width: 30px;
