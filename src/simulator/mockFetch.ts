@@ -19,6 +19,7 @@ import {
 } from "./mockChatState"
 import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
 import { updateSimulatorGoogleStatus } from "./mockGoogleState"
+import { isNewUserScenario } from "./simulatorScenario"
 
 const BASE_URL =
   import.meta.env.VITE_SIMULATOR_API_URL || "http://localhost:4100"
@@ -80,18 +81,20 @@ type SimulatorSlackInstall = {
   createdAt: string
 }
 
-let simulatorSlackInstalls: SimulatorSlackInstall[] = [
-  {
-    id: "sim-slack-install-1",
-    provider: "slack",
-    teamId: "T0SIMULATOR",
-    teamName: "Omni Aura",
-    status: "active",
-    defaultKgId: "",
-    settings: { responseMode: "mention", memorySavesEnabled: true },
-    createdAt: "2026-01-05T17:20:00.000Z",
-  },
-]
+let simulatorSlackInstalls: SimulatorSlackInstall[] = isNewUserScenario()
+  ? []
+  : [
+      {
+        id: "sim-slack-install-1",
+        provider: "slack",
+        teamId: "T0SIMULATOR",
+        teamName: "Omni Aura",
+        status: "active",
+        defaultKgId: "",
+        settings: { responseMode: "mention", memorySavesEnabled: true },
+        createdAt: "2026-01-05T17:20:00.000Z",
+      },
+    ]
 
 let simulatorDiscordInstalls: {
   id: string
