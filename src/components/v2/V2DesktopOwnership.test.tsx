@@ -854,9 +854,8 @@ describe("V2 desktop content ownership", () => {
   it("hands the main pane to one unified search surface", () => {
     render(() => <V2SearchSurface />)
 
-    expect(
-      screen.getByRole("searchbox", { name: "Search Ditto" })
-    ).toBeInTheDocument()
+    // The composer is the search box now; this surface adds no field.
+    expect(screen.queryByRole("searchbox")).toBeNull()
     expect(
       screen.getByRole("heading", { name: "What are you looking for?" })
     ).toBeInTheDocument()
@@ -871,12 +870,9 @@ describe("V2 desktop content ownership", () => {
     render(() => <V2SearchSurface />)
 
     expect(screen.queryByRole("button", { name: "Back to chats" })).toBeNull()
-    expect(
-      screen
-        .getByRole("searchbox", { name: "Search Ditto" })
-        .closest("label")
-        ?.querySelector('[data-v2-icon="search"]')
-    ).toBeInTheDocument()
+    // Search is a destination, not a modal: no back affordance and no cancel.
+    // Its input is the composer, which mobile renders as its own chrome.
+    expect(screen.queryByRole("searchbox")).toBeNull()
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
   })
 

@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   Match,
+  on,
   onCleanup,
   Show,
   Switch,
@@ -29,6 +30,7 @@ import {
   mergeInstantResultsIntoCard,
   provisionalInstantCard,
 } from "@/components/v2/v2SearchCardMerge"
+import { v2SearchAskRequest } from "@/components/v2/v2SearchComposer"
 import { getMemoryText } from "@/lib/memory-utils"
 
 function memoryTitle(memory: Memory): string {
@@ -222,8 +224,27 @@ export default function V2SearchSurface() {
     if (answered) {
       return mergeInstantResultsIntoCard(answered, instantGroups()) ?? answered
     }
-    return provisionalInstantCard(query().trim(), instantGroups())
+    const phase =
+      dittoAnswer.status() === "working"
+        ? "working"
+        : dittoAnswer.status() === "error"
+          ? "failed"
+          : "idle"
+    return provisionalInstantCard(query().trim(), instantGroups(), phase)
   })
+
+  // The composer is this surface's input, and it lives in ChatFeed's chrome
+  // rather than here, so its submit arrives as a bumped counter.
+  createEffect(
+    on(
+      v2SearchAskRequest,
+      (count) => {
+        if (count === 0) return
+        askDitto()
+      },
+      { defer: true }
+    )
+  )
 
   const askDitto = (): void => {
     const value = query().trim()
@@ -293,8 +314,6 @@ export default function V2SearchSurface() {
           <p>Search across the parts of Ditto you can access.</p>
         </header>
 
-        <V2SearchControls onSubmit={askDitto} />
-
         <div class="v2-search-results" aria-live="polite">
           <Switch>
             <Match when={!normalizedQuery()}>
@@ -340,8 +359,22 @@ export default function V2SearchSurface() {
                     "is-thinking": dittoAnswer.status() === "working",
                   }}
                 >
+                  <Show when={dittoAnswer.askedQuery()}>
+                    <QueuedQuery query={dittoAnswer.askedQuery()} />
+                  </Show>
                   <Show when={dittoAnswer.status() === "working"}>
-                    <DittoThinking query={query().trim()} />
+                    <DittoThinking
+                      query={dittoAnswer.askedQuery()}
+                      onStop={dittoAnswer.cancel}
+                    />
+                  </Show>
+                  {/* Rendered here, not in a later Switch arm: the panel arm
+                      matches whenever there are instant results, so an arm
+                      below it never runs and the failure stayed invisible. */}
+                  <Show when={dittoAnswer.status() === "error"}>
+                    <p class="v2-search-answer-error" role="alert">
+                      {dittoAnswer.error()}
+                    </p>
                   </Show>
                   {renderGenerativeCard(output(), {
                     placement: "chat",
@@ -358,7 +391,13 @@ export default function V2SearchSurface() {
             </Match>
             <Match when={dittoAnswer.status() === "working"}>
               <div class="v2-search-panel is-thinking">
-                <DittoThinking query={query().trim()} />
+                <Show when={dittoAnswer.askedQuery()}>
+                  <QueuedQuery query={dittoAnswer.askedQuery()} />
+                </Show>
+                <DittoThinking
+                  query={dittoAnswer.askedQuery()}
+                  onStop={dittoAnswer.cancel}
+                />
               </div>
             </Match>
             <Match when={isSearching()}>
@@ -376,66 +415,13 @@ export default function V2SearchSurface() {
   )
 }
 
-export function V2SearchControls(props: {
-  sidebar?: boolean
-  /** Enter spawns Ditto. Optional so the sidebar instance stays search-only. */
-  onSubmit?: () => void
-}) {
-  const surfaces = useSurfaceCoordinator()
-  let searchInputRef: HTMLInputElement | undefined
-
-  createEffect(() => {
-    if (surfaces.searchFocusRequest() < 1) return
-    queueMicrotask(() => searchInputRef?.focus())
-  })
-
-  return (
-    <div
-      class="v2-search-controls"
-      classList={{ "is-sidebar": !!props.sidebar }}
-    >
-      <label class="v2-search-field">
-        <V2Icon name="search" />
-        <input
-          ref={(element) => {
-            searchInputRef = element
-          }}
-          type="search"
-          value={surfaces.searchQuery()}
-          onInput={(event) =>
-            surfaces.setSearchQuery(event.currentTarget.value)
-          }
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.isComposing) return
-            event.preventDefault()
-            props.onSubmit?.()
-          }}
-          placeholder="Search Ditto"
-          aria-label="Search Ditto"
-          aria-describedby="v2-search-enter-hint"
-          enterkeyhint="search"
-          autofocus
-        />
-      </label>
-
-      {/* The empty state already teaches this, so the hint only appears once
-          there is a query for Enter to act on. */}
-      <Show when={surfaces.searchQuery().trim().length > 0}>
-        <p id="v2-search-enter-hint" class="v2-search-enter-hint">
-          Press Enter to ask Ditto
-        </p>
-      </Show>
-    </div>
-  )
-}
-
 /**
  * The working state for a spawned Ditto turn. Search's instant hits return in
  * milliseconds, so without a distinct signal the slower agent turn reads as
  * "nothing happened" — this names what Ditto is doing and keeps moving while
  * it does it.
  */
-function DittoThinking(props: { query: string }) {
+function DittoThinking(props: { query: string; onStop: () => void }) {
   return (
     <div class="v2-search-thinking" role="status" aria-live="polite">
       <span class="v2-search-thinking-scan" aria-hidden="true" />
@@ -445,6 +431,30 @@ function DittoThinking(props: { query: string }) {
           {props.query ? `Working on “${props.query}”` : "Working on it"}
         </small>
       </span>
+      {/* A smart search can take a while; stopping returns the surface without
+          making the user wait the turn out, and the query stays put so it can
+          be sent again. */}
+      <button
+        type="button"
+        class="v2-search-stop"
+        onClick={() => props.onStop()}
+      >
+        Stop
+      </button>
+    </div>
+  )
+}
+
+/**
+ * The submitted query, shown as a sent bubble above the panel. Enter hands the
+ * query to Ditto, and without an echo of it there was nothing on screen tying
+ * the answer to what was asked — the search field can be edited freely while
+ * the turn runs.
+ */
+function QueuedQuery(props: { query: string }) {
+  return (
+    <div class="v2-search-queued">
+      <span class="v2-search-queued-bubble">{props.query}</span>
     </div>
   )
 }
