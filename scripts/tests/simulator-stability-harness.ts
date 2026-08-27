@@ -50,7 +50,6 @@ type SettingsAppsLayoutSnapshot = {
   settingsSurfaceBottom: number
   appsHeight: number
   appsScrollHeight: number
-  codeModeConnected: boolean
   githubConnected: boolean
 }
 
@@ -513,19 +512,6 @@ async function settingsAppsLayoutSnapshot(
     const appsContent = document.querySelector(
       ".settings-apps-content"
     ) as HTMLElement | null
-    const cards = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        ".settings-apps-content > [data-slot='card']"
-      )
-    )
-    const cardNamed = (name: string) =>
-      cards.find(
-        (card) =>
-          card
-            .querySelector("[data-slot='card-title']")
-            ?.textContent?.trim() === name
-      )
-
     if (!chatFeed || !settingsScroll || !settingsSurface || !appsContent) {
       throw new Error("Settings Apps layout probe targets are not mounted")
     }
@@ -538,7 +524,6 @@ async function settingsAppsLayoutSnapshot(
       settingsSurfaceBottom: settingsRect.bottom,
       appsHeight: appsContent.getBoundingClientRect().height,
       appsScrollHeight: appsContent.scrollHeight,
-      codeModeConnected: cardNamed("Code Mode")?.isConnected ?? false,
       // GitHub is a row in the consolidated Apps list rather than its own card
       // since the Connections tab folded in here; the invariant is the same,
       // that node must survive a Google toggle.
@@ -569,7 +554,6 @@ function assertSettingsAppsLayoutStable(
     after.chatFeedScrollTop !== 0 ||
     geometryDelta > 2 ||
     settingsScrollDelta > 2 ||
-    !after.codeModeConnected ||
     !after.githubConnected
   ) {
     throw new Error(

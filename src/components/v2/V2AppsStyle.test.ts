@@ -28,6 +28,18 @@ const sendMessage = readFileSync(
   resolve("src/components/SendMessage.tsx"),
   "utf8"
 )
+const connectorLogo = readFileSync(
+  resolve("src/components/connectors/ConnectorLogo.tsx"),
+  "utf8"
+)
+const switchControl = readFileSync(
+  resolve("src/components/ui/switch.tsx"),
+  "utf8"
+)
+const codeModeSurface = readFileSync(
+  resolve("src/components/automations/CodeModeDocsSurface.tsx"),
+  "utf8"
+)
 
 describe("Settings → Apps rows", () => {
   it("makes the whole row open the app while an inline action stays its own target", () => {
@@ -112,10 +124,38 @@ describe("Apps tab consolidation", () => {
     expect(chatDialog).toContain("<DiscordBotPanel />")
   })
 
+  it("gives GitHub its own brand mark, framed like the chat apps", () => {
+    // V2AppIcons maps `Github` to a generic "graph" glyph, so the row showed a
+    // swirl instead of the Octocat.
+    expect(connectorLogo).toContain("github: githubSvg")
+    expect(appsTab).toContain('logoKey="github" provider="github"')
+  })
+
+  it("keeps Code Mode on the Code Mode tab, not stapled to Apps", () => {
+    expect(appsTab).not.toContain("CodeModeSection")
+    expect(codeModeSurface).toContain("CodeModeToggle")
+    expect(codeModeSurface).toContain("useCodeModePreference")
+  })
+
   it("keeps Google accounts and services as two sections of one app", () => {
     expect(googlePanel).toContain("<T>Accounts</T>")
     expect(googlePanel).toContain("<T>Services</T>")
     expect(googlePanel).toContain("SettingsAppSection")
+  })
+})
+
+describe("Switch contrast", () => {
+  it("styles the off state as base classes, not data-[unchecked] variants", () => {
+    // Kobalte only stamps `data-checked`, so every `data-[unchecked]:` variant
+    // silently never matched and the track rendered transparent — invisible
+    // against the panel behind it.
+    // The prose comment names the trap, so match utilities, not the mention.
+    expect(switchControl).not.toMatch(
+      /data-\[unchecked\]:(bg|border|translate)/
+    )
+    expect(switchControl).toContain("border-border bg-muted")
+    expect(switchControl).toContain("bg-foreground")
+    expect(switchControl).toContain("data-[checked]:bg-primary")
   })
 })
 

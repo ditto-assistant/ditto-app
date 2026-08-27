@@ -32,7 +32,7 @@ import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import {
   V2SettingsGroup,
   V2SettingsIntro,
@@ -58,7 +58,6 @@ import {
   useUpdateSlackInstall,
 } from "@/hooks/useSlack"
 import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
-import { useCodeModePreference } from "@/hooks/useCodeModePreference"
 import {
   useAcceptAppInvite,
   useMyAppInvites,
@@ -343,7 +342,14 @@ const AppsTabContent: Component = () => {
         </Show>
 
         <SettingsAppRow
-          icon={<AppRowIcon icon={<Github class="h-5 w-5" />} />}
+          icon={
+            <ConnectorLogo
+              avatar
+              logoKey="github"
+              provider="github"
+              size={22}
+            />
+          }
           name="GitHub"
           summary={githubSummary()}
           status={githubAppStatus()}
@@ -372,8 +378,6 @@ const AppsTabContent: Component = () => {
         <CrossAppInterop />
       </V2SettingsGroup>
 
-      <CodeModeSection />
-
       <ChatAppDialog
         app={openChatApp()}
         syncing={chat.isSyncing(openChatApp()?.connection)}
@@ -394,7 +398,9 @@ const AppsTabContent: Component = () => {
         onOpenChange={(open) => {
           if (!open) setOpenAppId(null)
         }}
-        icon={<AppRowIcon icon={<Github class="h-5 w-5" />} />}
+        icon={
+          <ConnectorLogo avatar logoKey="github" provider="github" size={22} />
+        }
         name="GitHub"
         description={
           <T>Let Ditto Code clone and work on the repositories you choose.</T>
@@ -496,59 +502,6 @@ function chatAppSummary(app: ChatApp, t: ReturnType<typeof useT>): string {
   if (app.description) return app.description
   if (app.comingSoon) return t(msg("Support is on the way."))
   return t(msg("Not connected yet."))
-}
-
-// Number of connected tools above which the backend auto-enables Code Mode.
-// Mirrors `codeModeToolThreshold` in the backend (pkg/api/v2/chatv2.go); keep in
-// sync if that changes.
-const CODE_MODE_AUTO_THRESHOLD = 40
-
-const CodeModeSection: Component = () => {
-  const t = useT()
-  const codeMode = useCodeModePreference()
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle class="text-base">
-          <T>Code Mode</T>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div class="rounded-lg border p-3">
-          <div class="flex items-center justify-between gap-3">
-            <div class="space-y-0.5">
-              <div class="text-sm font-medium">
-                <T>Use Code Mode for tools</T>
-              </div>
-              <p class="text-xs text-muted-foreground">
-                <T>
-                  Have the agent discover and call tools by writing code in a
-                  sandbox instead of receiving every tool's schema. Scales to
-                  many connected tools and apps. When off, Ditto turns this on
-                  automatically once you have more than{" "}
-                  <Var>{CODE_MODE_AUTO_THRESHOLD}</Var> connected tools.
-                </T>
-              </p>
-              <a
-                href="/settings/code-mode"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-block text-xs font-medium text-primary underline-offset-2 hover:underline"
-              >
-                <T>How Code Mode works &amp; full tool reference ↗</T>
-              </a>
-            </div>
-            <Switch
-              checked={codeMode.codeMode()}
-              onChange={(v) => codeMode.setCodeMode(v)}
-              disabled={codeMode.isPending()}
-              aria-label={t(msg("Use Code Mode for tools"))}
-            />
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  )
 }
 
 /**
