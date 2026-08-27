@@ -246,52 +246,84 @@ export const GenUICard: Component<{
 
   const [reply, setReply] = createSignal("")
   const [sendingReply, setSendingReply] = createSignal(false)
-  const [activeAction, setActiveAction] = createSignal<string>()
-  const [completedAction, setCompletedAction] = createSignal<string>()
   const [error, setError] = createSignal("")
   const isResolved = createMemo(() =>
     ["complete", "failed"].includes(props.value.state)
   )
 
-  const respond = async (action: GenUICardValue["actions"][number]) => {
-    if (activeAction()) return
-    // An action on a card with fields submits the form, so the fields must be
-    // valid before the turn is spent.
+  // ONE way to submit. Actions used to send the moment they were clicked,
+  // fields travelled with whichever action happened to be pressed, and the
+  // reply box had its own send — three different affordances answering one
+  // card, with no way to know which one "counted". Buttons are selections
+  // now, fields are fields, and a single Submit passes the whole answer to
+  // the agent at once.
+  const [selectedActionId, setSelectedActionId] = createSignal<string>()
+  const selectedAction = createMemo(() => {
+    const picked = props.value.actions.find(
+      (action) => action.id === selectedActionId()
+    )
+    if (picked) return picked
+    // A single action needs no choosing; the submit button carries its label.
+    return props.value.actions.length === 1 ? props.value.actions[0] : undefined
+  })
+  const [sending, setSending] = createSignal(false)
+  const [sent, setSent] = createSignal(false)
+
+  const submit = async () => {
+    if (sending() || sent()) return
     const problems = validateFields()
     setFieldErrors(problems)
     if (Object.keys(problems).length > 0) {
       setError("Fill in the highlighted fields first.")
       return
     }
-    setActiveAction(action.id)
-    setError("")
+    const action = selectedAction()
+    if (props.value.actions.length > 1 && !action) {
+      setError("Choose an option first.")
+      return
+    }
     const answers = formatFieldAnswers()
-    const responseWithAnswers = answers
-      ? `${action.response}\n\n${answers}`
-      : action.response
+    const response = [action?.response ?? "", answers]
+      .filter(Boolean)
+      .join("\n\n")
+    if (!response) {
+      setError("Fill in the form first.")
+      return
+    }
+    // A pure form card has no authored action to ride on, so the submit is a
+    // synthetic one — the backend sees the same envelope either way.
+    const submittedAs = action ?? {
+      id: "form_submit",
+      label: "Submit",
+      kind: "respond" as const,
+      response,
+      style: "primary" as const,
+    }
+    setSending(true)
+    setError("")
     const receipt = await requestGenUIResponse({
       uiId: props.value.uiId,
-      actionId: action.id,
-      response: responseWithAnswers,
+      actionId: submittedAs.id,
+      response,
       a2uiAction: buildA2UIClientAction(props.value, {
-        ...action,
-        response: responseWithAnswers,
+        ...submittedAs,
+        response,
       }),
       ...(props.conversationThreadID
         ? { sessionId: props.conversationThreadID }
         : {}),
     })
-    setActiveAction()
+    setSending(false)
     if (
       receipt.status === "started" ||
       receipt.status === "queued" ||
       receipt.status === "completed"
     ) {
-      setCompletedAction(action.id)
+      setSent(true)
       props.onSubmitted?.({
         receipt,
-        actionId: action.id,
-        label: action.label,
+        actionId: submittedAs.id,
+        label: submittedAs.label,
       })
       return
     }
@@ -397,7 +429,7 @@ export const GenUICard: Component<{
                 input={input}
                 value={fieldValues()[input.id] ?? ""}
                 error={fieldErrors()[input.id]}
-                disabled={Boolean(activeAction()) || Boolean(completedAction())}
+                disabled={sending() || sent()}
                 onChange={(next) => setField(input.id, next)}
               />
             )}
@@ -405,44 +437,72 @@ export const GenUICard: Component<{
         </div>
       </Show>
 
-      <Show when={!isResolved() && props.value.actions.length > 0}>
-        <footer class="v2-gen-ui-actions">
+      <Show when={!isResolved() && props.value.actions.length > 1}>
+        <div
+          class="v2-gen-ui-choices"
+          role="group"
+          aria-label="Choose an option"
+        >
           <For each={props.value.actions}>
             {(action) => (
               <button
                 type="button"
-                class="v2-gen-ui-action"
+                class="v2-gen-ui-choice"
                 data-style={action.style}
-                disabled={Boolean(activeAction()) || Boolean(completedAction())}
-                onClick={() => void respond(action)}
+                aria-pressed={selectedActionId() === action.id}
+                classList={{ "is-selected": selectedActionId() === action.id }}
+                disabled={sending() || sent()}
+                onClick={() => {
+                  setSelectedActionId(action.id)
+                  setError("")
+                }}
               >
-                {/* While the turn is in flight the label used to stay
-                    "Approve" on a disabled button, so a slow action looked
-                    like a card that had simply stopped responding. */}
-                <span>
-                  {completedAction() === action.id
-                    ? "Sent"
-                    : activeAction() === action.id
-                      ? "Sending…"
-                      : action.label}
-                </span>
-                <Show
-                  when={activeAction() === action.id}
-                  fallback={<ArrowRight aria-hidden="true" />}
-                >
-                  <Loader2 aria-hidden="true" />
-                </Show>
+                {action.label}
               </button>
             )}
           </For>
+        </div>
+      </Show>
+
+      <Show
+        when={
+          !isResolved() &&
+          (props.value.actions.length > 0 || props.value.inputs.length > 0)
+        }
+      >
+        <footer class="v2-gen-ui-actions">
+          <button
+            type="button"
+            class="v2-gen-ui-action"
+            data-style={selectedAction()?.style ?? "primary"}
+            disabled={sending() || sent()}
+            onClick={() => void submit()}
+          >
+            <span>
+              {sent()
+                ? "Sent"
+                : sending()
+                  ? "Sending…"
+                  : props.value.actions.length === 1
+                    ? props.value.actions[0].label
+                    : "Submit"}
+            </span>
+            <Show when={sending()} fallback={<ArrowRight aria-hidden="true" />}>
+              <Loader2 aria-hidden="true" />
+            </Show>
+          </button>
         </footer>
       </Show>
-      {/* A card with fields already asks its question precisely. Showing the
-          free-text box as well offered two ways to answer the same card, and
-          only the fields travel with the action — anything typed below went
-          out as a separate reply. Fields win; prose is the fallback for cards
-          that ask in prose. */}
-      <Show when={!isResolved() && props.value.inputs.length === 0}>
+      {/* Free text exists only for cards that offer nothing else — a card
+          asking in prose. Anywhere the card provides selections or fields,
+          those plus the single Submit above are the one way to answer. */}
+      <Show
+        when={
+          !isResolved() &&
+          props.value.inputs.length === 0 &&
+          props.value.actions.length === 0
+        }
+      >
         <form
           class="v2-gen-ui-reply"
           onSubmit={(event) => {

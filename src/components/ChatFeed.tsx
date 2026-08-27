@@ -46,6 +46,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import ErrorState from "@/components/ui/ErrorState"
+import { v2SearchCardFlowActive } from "@/components/v2/v2SearchComposer"
 import { LazyShow } from "@/lib/LazyShow"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
@@ -202,7 +203,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const filesDirectory = useV2FilesDirectory()
   const showComposer = () =>
     shouldShowV2Composer(mainSurface(), filesDirectory.view()) &&
-    (v2CardSurfaceView() !== "cards" || v2CardAttentionCount() > 0)
+    (v2CardSurfaceView() !== "cards" || v2CardAttentionCount() > 0) &&
+    // Once a Search turn is running or answered, the cards are the
+    // conversation: follow-ups happen inside them, and the composer below
+    // was a second input the agent was not listening to.
+    !(mainSurface() === "search" && v2SearchCardFlowActive())
   const attentionCardCache = new Map<
     string,
     { fingerprint: string; card: V2AttentionCard }

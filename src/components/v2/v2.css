@@ -3059,6 +3059,44 @@ button.v2-search-result {
 /* Ditto's working state in Search. Instant hits land in milliseconds, so the
    slower agent turn needs its own visible signal or it reads as nothing
    happening. */
+/* Selection chips. With more than one action, buttons choose rather than
+   send — the single Submit below is the only thing that talks to the agent,
+   so a card is answered the same way whether it offers buttons, fields, or
+   both. */
+.v2-gen-ui-choices {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  gap: 8px;
+}
+
+.v2-gen-ui-choice {
+  padding: 8px 16px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.v2-gen-ui-choice:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-choice.is-selected {
+  border-color: currentcolor;
+  background: var(--v2-chat-card-ink);
+  color: var(--v2-chat-card-surface);
+}
+
+.v2-gen-ui-choice:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
 /* Structured fields on a card. Free-text reply answers a question; these
    exist for cards that need several typed values at once. */
 .v2-gen-ui-fields {
@@ -3276,8 +3314,32 @@ button.v2-search-result {
    was asked — the search field stays editable while the turn runs. */
 .v2-search-queued {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   margin-bottom: 10px;
+  gap: 10px;
+}
+
+.v2-search-new {
+  padding: 5px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.v2-search-new:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-search-new:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
 }
 
 .v2-search-queued-bubble {

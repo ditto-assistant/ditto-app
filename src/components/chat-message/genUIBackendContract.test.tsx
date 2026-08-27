@@ -95,7 +95,10 @@ describe("gen_ui backend contract", () => {
     expect(view.getByText("Pull")).toBeInTheDocument()
     expect(view.getByText("Legs")).toBeInTheDocument()
 
+    // Two actions means choose-then-submit: buttons are selections, and the
+    // single Submit is the only thing that talks to the agent.
     await fireEvent.click(view.getByRole("button", { name: /log pull day/i }))
+    await fireEvent.click(view.getByRole("button", { name: /^submit$/i }))
 
     await waitFor(() => expect(submitted).toHaveBeenCalledOnce())
     expect(submitted).toHaveBeenCalledWith({

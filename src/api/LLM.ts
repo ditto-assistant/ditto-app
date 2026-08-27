@@ -702,6 +702,20 @@ export async function prompt(opts: {
       return text
     }
 
+    // A card response (an a2ui submit) answers fast, like the other
+    // fixtures. The default stream below is ~150 setTimeout ticks for
+    // scroll QA; in a hidden or automated tab Chrome throttles timers to as
+    // little as one per minute, which turns that stream into a submit that
+    // appears hung for minutes. Card QA needs the receipt, not the scroll.
+    if (opts.a2uiAction) {
+      await new Promise((resolve) => setTimeout(resolve, 120))
+      const text = `Got it — noted: ${inputText.slice(0, 120)}`
+      opts.textCallback?.(text)
+      const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
     const editPlan = simulatorArtifactEditPlan(inputText)
     if (editPlan) {
       opts.onToolResult?.({
