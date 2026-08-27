@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { GenUICardTransportSchema } from "@/components/chat-message/genUIProtocol"
 import {
+  answerCardFromText,
   type InstantGroup,
   instantGroupsToSections,
   mergeInstantResultsIntoCard,
+  PROVISIONAL_CARD_UI_ID,
   provisionalInstantCard,
 } from "./v2SearchCardMerge"
 
@@ -145,5 +147,91 @@ describe("v2SearchCardMerge", () => {
         provisionalInstantCard("nasa", [{ title: "Chats", hits: [] }])
       ).toBeNull()
     })
+  })
+})
+
+describe("provisional card identity", () => {
+  // The placeholder is a real, answerable card. The Search surface claims
+  // replies typed against it by this id — without that, replying while Ditto
+  // was still working surfaced "The active composer is not ready".
+  it("uses the exported id so replies can be claimed while working", () => {
+    const provisional = provisionalInstantCard("nasa", [
+      { title: "Chats", hits: [{ id: "c", label: "One" }] },
+    ])
+    expect(JSON.parse(provisional!).uiId).toBe(PROVISIONAL_CARD_UI_ID)
+  })
+})
+
+describe("provisional card phase", () => {
+  const groups = [{ title: "Chats", hits: [{ id: "c", label: "One" }] }]
+
+  // It used to hardcode "working", so it claimed Ditto was still looking even
+  // after the turn failed — and it sits above the error state in the panel,
+  // which hid the failure entirely.
+  it("does not claim Ditto is working when it is not", () => {
+    const idle = JSON.parse(provisionalInstantCard("nasa", groups, "idle")!)
+    expect(idle.state).not.toBe("working")
+    expect(idle.summary).not.toMatch(/still looking/i)
+
+    const failed = JSON.parse(provisionalInstantCard("nasa", groups, "failed")!)
+    expect(failed.state).toBe("failed")
+    expect(failed.summary).toMatch(/could not answer/i)
+  })
+
+  it("still reports working while the turn runs", () => {
+    const working = JSON.parse(
+      provisionalInstantCard("nasa", groups, "working")!
+    )
+    expect(working.state).toBe("working")
+  })
+
+  it("stays a valid card in every phase", () => {
+    for (const phase of ["idle", "working", "failed"] as const) {
+      const card = provisionalInstantCard("nasa", groups, phase)
+      expect(() =>
+        GenUICardTransportSchema.parse(JSON.parse(card!))
+      ).not.toThrow()
+    }
+  })
+})
+
+describe("answerCardFromText", () => {
+  // The surface has no bubble to fall back on, so a prose answer would simply
+  // be discarded. Piping it into a card is what makes Search always end in one
+  // regardless of whether the model honored the forced tool choice.
+  it("turns a prose answer into a valid card", () => {
+    const card = answerCardFromText("what is bittensor", "It is a network.")
+    expect(card).not.toBeNull()
+    const parsed = GenUICardTransportSchema.parse(JSON.parse(card!))
+    expect(parsed.state).toBe("complete")
+    expect(parsed.sections[0].body).toContain("It is a network.")
+  })
+
+  it("splits paragraphs into sections instead of one wall of text", () => {
+    const card = answerCardFromText("q", "First para.\n\nSecond para.")
+    const parsed = GenUICardTransportSchema.parse(JSON.parse(card!))
+    expect(parsed.sections).toHaveLength(2)
+  })
+
+  // Section count is capped, so a long answer must fold rather than overflow
+  // the schema and render as nothing.
+  it("keeps a long answer inside the section cap without losing text", () => {
+    const many = Array.from({ length: 9 }, (_, i) => `Para ${i}.`).join("\n\n")
+    const card = answerCardFromText("q", many)
+    const parsed = GenUICardTransportSchema.parse(JSON.parse(card!))
+    expect(parsed.sections.length).toBeLessThanOrEqual(5)
+    expect(JSON.stringify(parsed)).toContain("Para 8.")
+  })
+
+  it("still fits the instant matches alongside the answer", () => {
+    const card = answerCardFromText("q", "Short answer.", [
+      { title: "Chats", hits: [{ id: "c", label: "One" }] },
+    ])
+    const parsed = GenUICardTransportSchema.parse(JSON.parse(card!))
+    expect(parsed.sections.map((s) => s.title)).toContain("Chats")
+  })
+
+  it("returns null when there is no answer to wrap", () => {
+    expect(answerCardFromText("q", "   ")).toBeNull()
   })
 })

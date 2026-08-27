@@ -2,111 +2,220 @@ import { createRoot } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  created: [] as Array<Record<string, unknown>>,
-  patched: [] as Array<{ id: string; params: unknown }>,
-  sessions: [] as Array<Record<string, unknown>>,
-  // The create response echoes no metadata, which is what makes the marker
-  // patch necessary.
-  echoMetadata: false,
-  prompt: vi.fn(async () => ""),
+  calls: [] as Array<Record<string, unknown>>,
+  createThread: vi.fn(),
+  cancelPrompt: vi.fn(async () => true),
+  prompt: vi.fn(async (opts: Record<string, unknown>) => {
+    mocks.calls.push(opts)
+    return ""
+  }),
 }))
 
-vi.mock("@/api/LLM", () => ({ prompt: mocks.prompt }))
+vi.mock("@/api/LLM", () => ({
+  prompt: mocks.prompt,
+  cancelPrompt: mocks.cancelPrompt,
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
 }))
+// If the hook ever reaches for threads again, this fails loudly rather than
+// silently creating one.
 vi.mock("@/hooks/useThreads", () => ({
-  useThreads: () => ({
-    sessions: () => mocks.sessions,
-    createThread: async (params: Record<string, unknown>) => {
-      mocks.created.push(params)
-      const id = `session-${mocks.created.length}`
-      return {
-        id,
-        title: "Search",
-        type: "chat",
-        status: "",
-        createdAt: "",
-        updatedAt: "",
-        ...(mocks.echoMetadata
-          ? { metadata: { searchCard: { version: 1, state: "active" } } }
-          : {}),
-      }
-    },
-    updateThread: async (id: string, params: unknown) => {
-      mocks.patched.push({ id, params })
-    },
-  }),
+  useThreads: () => {
+    throw new Error("Search must not touch threads")
+  },
 }))
 
-const { useSearchCardAnswer, resetSharedSearchSession } =
-  await import("./useSearchCardAnswer")
+const { useSearchCardAnswer } = await import("./useSearchCardAnswer")
 
 afterEach(() => {
-  // The session is shared across mounts by design, so it must be reset or one
-  // test's session silently satisfies the next.
-  resetSharedSearchSession()
-  mocks.created.length = 0
-  mocks.patched.length = 0
-  mocks.sessions.length = 0
-  mocks.echoMetadata = false
+  mocks.calls.length = 0
   vi.clearAllMocks()
 })
 
-describe("useSearchCardAnswer session reuse", () => {
-  it("does not reuse another account's session", async () => {
-    await createRoot(async (dispose) => {
-      const answer = useSearchCardAnswer()
-      await answer.ask("first")
-      dispose()
-    })
-    expect(mocks.created).toHaveLength(1)
-  })
-
-  // The reported bug: every search minted a new "Search" chat in the sidebar.
-  it("creates one session no matter how many searches run", async () => {
+describe("useSearchCardAnswer is sessionless", () => {
+  // The reported bug: every search left a "Search" thread behind. Search turns
+  // are meant to produce a card and nothing else.
+  it("never creates a thread", async () => {
     await createRoot(async (dispose) => {
       const answer = useSearchCardAnswer()
       await answer.ask("first")
       await answer.ask("second")
-      await answer.ask("third")
-      expect(mocks.created).toHaveLength(1)
       dispose()
     })
+    expect(mocks.createThread).not.toHaveBeenCalled()
+    expect(mocks.calls).toHaveLength(2)
   })
 
-  // Two searches fired before the first create resolves must not race into
-  // two sessions.
-  it("collapses concurrent first searches onto one session", async () => {
-    await createRoot(async (dispose) => {
-      const answer = useSearchCardAnswer()
-      await Promise.all([answer.ask("a"), answer.ask("b")])
-      expect(mocks.created).toHaveLength(1)
-      dispose()
-    })
-  })
-
-  // The marker is what keeps the session out of the chat sidebar. The create
-  // response does not echo it, so it has to be patched on.
-  it("patches the search-card marker when create does not echo it", async () => {
+  // The backend keys its skip-persistence path off this surface context, so
+  // sending it is what makes the turn ephemeral rather than merely untargeted.
+  it("sends no session and tags the turn as a Search card", async () => {
     await createRoot(async (dispose) => {
       const answer = useSearchCardAnswer()
       await answer.ask("hello")
-      expect(mocks.patched).toHaveLength(1)
-      expect(JSON.stringify(mocks.patched[0].params)).toContain("searchCard")
+      dispose()
+    })
+    expect(mocks.calls[0].sessionId).toBeNull()
+    expect(mocks.calls[0].surfaceContext).toMatchObject({
+      kind: "search_card",
+    })
+  })
+
+  it("exposes no session id to deep link into", async () => {
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("hello")
+      expect(answer.sessionID()).toBeNull()
+      dispose()
+    })
+  })
+})
+
+describe("useSearchCardAnswer claims card responses", () => {
+  // Regression guard: an earlier refactor silently dropped this registration,
+  // which is what produces "The active composer is not ready" on this surface.
+  it("claims a reply typed against the working placeholder", async () => {
+    const { onGenUIResponse: _unused } = await import("@/lib/genUIEvents")
+    const { requestGenUIResponse } = await import("@/lib/genUIEvents")
+    const { PROVISIONAL_CARD_UI_ID } =
+      await import("@/components/v2/v2SearchCardMerge")
+
+    await createRoot(async (dispose) => {
+      useSearchCardAnswer()
+      const receipt = await requestGenUIResponse({
+        uiId: PROVISIONAL_CARD_UI_ID,
+        actionId: "free_text_reply",
+        response: "Japanese food",
+        a2uiAction: {} as never,
+      })
+      expect(receipt.status).toBe("started")
       dispose()
     })
   })
 
-  it("skips the patch when create already returned the marker", async () => {
-    mocks.echoMetadata = true
+  it("leaves another surface's card alone", async () => {
+    const { requestGenUIResponse } = await import("@/lib/genUIEvents")
+    await createRoot(async (dispose) => {
+      useSearchCardAnswer()
+      const receipt = await requestGenUIResponse({
+        uiId: "ui_some_chat_card",
+        actionId: "approve",
+        response: "yes",
+        a2uiAction: {} as never,
+      })
+      // Unclaimed here, so the chat composer can take it.
+      expect(receipt.status).toBe("unavailable")
+      dispose()
+    })
+  })
+})
+
+describe("useSearchCardAnswer always ends in a card", () => {
+  // The model can answer in prose despite the forced tool choice, and the flag
+  // may be off entirely. Either way the answer is real, so it must not be
+  // dropped on a surface that only renders cards.
+  it("wraps a prose answer in a card instead of failing", async () => {
+    mocks.prompt.mockImplementationOnce(
+      async (opts: Record<string, unknown>) => {
+        mocks.calls.push(opts)
+        const cb = opts.textCallback as ((text: string) => void) | undefined
+        cb?.("Bittensor is a decentralized network.")
+        return ""
+      }
+    )
+
     await createRoot(async (dispose) => {
       const answer = useSearchCardAnswer()
-      await answer.ask("hello")
-      expect(mocks.patched).toHaveLength(0)
+      await answer.ask("what is bittensor")
+
+      expect(answer.status()).toBe("ready")
+      expect(answer.card()).toContain("decentralized network")
+      dispose()
+    })
+  })
+
+  it("only errors when there was no answer at all", async () => {
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("silent")
+      expect(answer.status()).toBe("error")
+      dispose()
+    })
+  })
+})
+
+describe("useSearchCardAnswer cancellation", () => {
+  it("echoes the submitted query for the queued bubble", async () => {
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("  places to eat  ")
+      expect(answer.askedQuery()).toBe("places to eat")
+      dispose()
+    })
+  })
+
+  // A smart search can take a while. Stopping must return the surface without
+  // waiting the turn out, and must not let a late response overwrite what the
+  // user sees afterwards.
+  it("stops a running turn and ignores its late response", async () => {
+    let release: (() => void) | undefined
+    mocks.prompt.mockImplementationOnce(
+      async (opts: Record<string, unknown>) => {
+        mocks.calls.push(opts)
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        const cb = opts.textCallback as ((text: string) => void) | undefined
+        cb?.("late answer")
+        return ""
+      }
+    )
+
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      const pending = answer.ask("slow query")
+      expect(answer.status()).toBe("working")
+
+      answer.cancel()
+      expect(answer.status()).toBe("idle")
+
+      release?.()
+      await pending
+      // The orphaned turn must not resurrect a card after the user stopped.
+      expect(answer.status()).toBe("idle")
+      expect(answer.card()).toBeNull()
+      dispose()
+    })
+  })
+
+  it("keeps the query after stopping so it can be retried", async () => {
+    let release: (() => void) | undefined
+    mocks.prompt.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+      return ""
+    })
+
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      const pending = answer.ask("retry me")
+      answer.cancel()
+      expect(answer.askedQuery()).toBe("retry me")
+      release?.()
+      await pending
+      dispose()
+    })
+  })
+
+  it("ignores stop when nothing is running", async () => {
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      answer.cancel()
+      expect(answer.status()).toBe("idle")
       dispose()
     })
   })

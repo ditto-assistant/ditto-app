@@ -174,6 +174,9 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { onGenUIResponse } from "@/lib/genUIEvents"
+import { mainSurface } from "@/hooks/useHomeScreen"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { requestV2SearchAsk } from "@/components/v2/v2SearchComposer"
 import {
   type A2UIClientAction,
   A2UIClientActionSchema,
@@ -1866,7 +1869,17 @@ export default function SendMessage(props: SendMessageProps) {
     if (shouldQueueSubmit() && composerHasText()) return "queue"
     return composerHasText() ? "ready" : "idle"
   }
-  const defaultComposerPlaceholder = (): string => "Message Ditto"
+  // On Search the composer IS the search box: the surface no longer carries a
+  // second field above the results, so this input drives the instant filter and
+  // Enter hands the query to Ditto.
+  const searchComposerActive = (): boolean => mainSurface() === "search"
+  const composerSurfaces = useSurfaceCoordinator()
+  createEffect(() => {
+    if (!searchComposerActive()) return
+    composerSurfaces.setSearchQuery(message())
+  })
+  const defaultComposerPlaceholder = (): string =>
+    searchComposerActive() ? "Search Ditto" : "Message Ditto"
   // Keep the local "running" override until the authoritative row disappears.
   // That protects native run-now from stale REST/socket snapshots that replay
   // the row as queued even after prompt.status has already moved the composer
@@ -3507,6 +3520,21 @@ export default function SendMessage(props: SendMessageProps) {
     options: { targetThreadID?: string } = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
+    // On Search, submitting asks Ditto about the query rather than starting a
+    // chat turn. The composer is the search box on that surface, so sending its
+    // text to a conversation would be the wrong destination entirely — and the
+    // text stays put so the query can be refined and re-sent.
+    if (searchComposerActive()) {
+      const searchText = currentComposerMessage().trim()
+      if (!searchText) {
+        return { status: "blocked", reason: "Nothing to search for." }
+      }
+      requestV2SearchAsk()
+      // The composer clears on submit like any other send. The query stays
+      // visible as the queued bubble on the panel, so what was asked is still
+      // on screen even though the box is empty.
+      return { status: "started" }
+    }
     const submittedMessageText = currentComposerMessage()
     const submittedGenUIAction = pendingGenUIAction
     const submittedThreadID = activeThreadId()
@@ -6268,7 +6296,9 @@ export default function SendMessage(props: SendMessageProps) {
                           <TooltipTrigger
                             type="button"
                             data-testid="composer-search"
+                            classList={{ "is-active": searchComposerActive() }}
                             aria-label={t(msg("Search"))}
+                            aria-pressed={searchComposerActive()}
                             onClick={() => {
                               track("search", {
                                 action: "view",

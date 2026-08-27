@@ -12,6 +12,7 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { isSearchCardSession } from "@/api/sessions"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
+import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
 import { useThreads } from "@/hooks/useThreads"
 import {
   groupConnectorSessions,
@@ -281,23 +282,28 @@ export default function V2ThreadList(props: {
 
       <For each={visibleSessions()}>
         {(session) => (
-          <button
-            type="button"
-            class="v2-thread-row"
-            classList={{
-              "is-selected":
-                mainSurface() === "chat" && activeThreadId() === session.id,
-            }}
-            onClick={() => openSession(session.id)}
-          >
-            <span class="v2-thread-mark">
-              <V2Icon name="chat" />
-            </span>
-            <span>
-              <strong>{session.title || "Untitled chat"}</strong>
-              <small>{formatThreadUpdatedAt(session.updatedAt)}</small>
-            </span>
-          </button>
+          // The menu is a sibling of the row, not a child: nesting a button
+          // inside a button is invalid and would swallow the row's click.
+          <div class="v2-thread-row-wrap">
+            <button
+              type="button"
+              class="v2-thread-row"
+              classList={{
+                "is-selected":
+                  mainSurface() === "chat" && activeThreadId() === session.id,
+              }}
+              onClick={() => openSession(session.id)}
+            >
+              <span class="v2-thread-mark">
+                <V2Icon name="chat" />
+              </span>
+              <span>
+                <strong>{session.title || "Untitled chat"}</strong>
+                <small>{formatThreadUpdatedAt(session.updatedAt)}</small>
+              </span>
+            </button>
+            <V2ThreadRowMenu session={session} onArchived={props.onNavigate} />
+          </div>
         )}
       </For>
     </section>
