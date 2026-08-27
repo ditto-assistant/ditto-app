@@ -176,7 +176,6 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { onGenUIResponse } from "@/lib/genUIEvents"
-import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { requestV2SearchAsk } from "@/components/v2/v2SearchComposer"
 import {

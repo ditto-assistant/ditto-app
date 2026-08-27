@@ -425,24 +425,30 @@ const ConnectionAppRow: Component<{
         size={22}
       />
       <span class="v2-settings-row-copy">
-        <span class="v2-settings-row-title">
-          <button
-            type="button"
-            class="v2-connection-row-open focus-visible:outline-none"
-            aria-haspopup="dialog"
-            onClick={props.onOpen}
-          >
-            {props.app.name}
-          </button>
-        </span>
+        <span class="v2-settings-row-title">{props.app.name}</span>
         <span class="v2-settings-row-description">{summary()}</span>
       </span>
-      <span class="v2-settings-row-action relative z-10">
+      {/* A real element rather than a ::after on the name. Generated content is
+          returned by elementFromPoint but does not receive the click here, so
+          the stretched link only worked on the name text itself — the rest of
+          the row was dead, which is most of it on a phone. */}
+      <button
+        type="button"
+        class="v2-connection-row-open"
+        aria-haspopup="dialog"
+        aria-label={t(msg("Open {{name}}"), { name: props.app.name })}
+        onClick={props.onOpen}
+      />
+      {/* Only Sync lifts above the stretched link. Raising the whole cluster
+          would make the status pill and chevron dead spots, when clicking them
+          should open the app like the rest of the row. */}
+      <span class="v2-settings-row-action">
         <Show when={props.app.connection}>
           {(conn) => (
             <Button
               size="sm"
               variant="outline"
+              class="relative z-10"
               onClick={() => props.onSync(conn())}
               disabled={props.syncing}
               aria-label={t(msg("Sync {{name}}"), { name: props.app.name })}

@@ -9070,27 +9070,20 @@ button.v2-search-result {
   background: color-mix(in srgb, var(--v2-raised) 45%, transparent);
 }
 
+/* The row-wide open target. This is a real, empty button laid over the row
+   rather than a ::after on the name: generated content is reported by
+   elementFromPoint but does not receive the click here, so a stretched link
+   left everything except the name text dead. Sync sits above it on z-index. */
 .v2-connection-row-open {
-  text-align: left;
-  color: inherit;
-  font: inherit;
-}
-
-.v2-connection-row-open::after {
-  content: "";
   position: absolute;
+  z-index: 1;
   inset: 0;
   border-radius: inherit;
 }
 
-.v2-connection-row:focus-within .v2-connection-row-open::after {
+.v2-connection-row-open:focus-visible {
   outline: 2px solid var(--v2-ink);
   outline-offset: -3px;
-}
-
-.v2-connection-row:not(:has(.v2-connection-row-open:focus-visible))
-  .v2-connection-row-open::after {
-  outline: none;
 }
 
 .v2-settings-empty {
@@ -9174,6 +9167,30 @@ button.v2-search-result {
 
   .v2-settings-row-action > :is(button, a, [data-slot="select-trigger"]) {
     width: 100%;
+  }
+
+  /* A connection row stays a row. The generic rules above stretch every
+     settings action to full width, which turns Sync into a primary-looking CTA,
+     inflates the row to ~200px, and pushes the status pill off the right edge.
+     Here the logo and name keep one line and the actions sit under them as a
+     compact cluster. */
+  .v2-connection-row {
+    display: grid;
+    align-items: center;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 10px;
+  }
+
+  .v2-connection-row > .v2-settings-row-action {
+    width: auto;
+    flex-wrap: wrap;
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+
+  .v2-connection-row > .v2-settings-row-action > button {
+    width: auto;
   }
 
   .v2-settings-empty {

@@ -18,17 +18,37 @@ const sendMessage = readFileSync(
 
 describe("Settings → Connections app rows", () => {
   it("makes the whole row open the app while Sync stays its own target", () => {
-    // The name button stretches over the row via ::after; the action cluster is
-    // lifted above it so Sync is clickable without nesting a button in a button.
+    // A real overlay element, not a ::after on the name. Generated content is
+    // returned by elementFromPoint but does not receive the click, so a
+    // stretched link left every part of the row except the name text dead.
     expect(styles).toMatch(
-      /\.v2-connection-row-open::after \{[\s\S]*?content: "";[\s\S]*?position: absolute;[\s\S]*?inset: 0;/
+      /\.v2-connection-row-open \{[\s\S]*?position: absolute;[\s\S]*?z-index: 1;[\s\S]*?inset: 0;/
     )
+    expect(styles).not.toContain(".v2-connection-row-open::after")
     expect(connectionsTab).toContain(
       'class="v2-settings-row v2-connection-row"'
     )
-    expect(connectionsTab).toContain('class="v2-connection-row-open')
-    expect(connectionsTab).toContain(
+    expect(connectionsTab).toContain('class="v2-connection-row-open"')
+    expect(connectionsTab).toContain('aria-label={t(msg("Open {{name}}")')
+    // Only Sync is lifted above the overlay. Lifting the whole action cluster
+    // would turn the status pill and chevron into dead spots.
+    expect(connectionsTab).toContain('class="v2-settings-row-action"')
+    expect(connectionsTab).not.toContain(
       'class="v2-settings-row-action relative z-10"'
+    )
+    expect(connectionsTab).toMatch(
+      /variant="outline"\s*\n\s*class="relative z-10"/
+    )
+  })
+
+  it("keeps the row compact on a phone instead of a stacked block", () => {
+    // The generic mobile rules stretch every settings action to full width,
+    // which made Sync a full-width CTA and pushed the status pill off-screen.
+    expect(styles).toMatch(
+      /\.v2-connection-row > \.v2-settings-row-action \{[\s\S]*?width: auto;/
+    )
+    expect(styles).toMatch(
+      /\.v2-connection-row > \.v2-settings-row-action > button \{\s*width: auto;/
     )
   })
 
@@ -36,8 +56,8 @@ describe("Settings → Connections app rows", () => {
     expect(styles).toMatch(
       /\.v2-connection-row:hover,\s*\.v2-connection-row:focus-within \{[\s\S]*?background: color-mix\(/
     )
-    expect(styles).toContain(
-      ".v2-connection-row:focus-within .v2-connection-row-open::after"
+    expect(styles).toMatch(
+      /\.v2-connection-row-open:focus-visible \{\s*outline: 2px solid/
     )
   })
 
