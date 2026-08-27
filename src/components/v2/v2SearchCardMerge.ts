@@ -8,6 +8,11 @@ import {
  * merged card fail validation and render as nothing, so every builder here
  * truncates rather than trusting its input.
  */
+/** uiId of the placeholder card shown while Ditto works. Exported so the
+ * surface can claim responses typed against it — the placeholder is a real,
+ * answerable card, not just a spinner. */
+export const PROVISIONAL_CARD_UI_ID = "search-instant"
+
 const MAX_SECTIONS = 5
 const MAX_ITEMS_PER_SECTION = 8
 
@@ -98,6 +103,65 @@ export function instantGroupsToSections(
 }
 
 /**
+ * Wraps Ditto's prose answer in a card.
+ *
+ * The backend requires gen_ui via tool_choice for this surface, but a model
+ * can still answer in prose, and this surface has no bubble to fall back on —
+ * the answer would simply be discarded. Rather than depend on the model
+ * complying, the text is piped into a card here so a Search always ends in one.
+ *
+ * Split into paragraphs so a long answer reads as sections rather than one
+ * wall of text. Returns null only when there is no text to wrap.
+ */
+export function answerCardFromText(
+  query: string,
+  text: string,
+  groups: readonly InstantGroup[] = []
+): string | null {
+  const trimmed = text.trim()
+  if (!trimmed) return null
+
+  const paragraphs = trimmed
+    .split(/\n{2,}/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+
+  // One section holds the answer; the schema caps sections at five, and the
+  // instant matches still need room, so the prose is capped well below that.
+  const answerSections: GenUISection[] = paragraphs
+    .slice(0, 3)
+    .map((body, index) => ({
+      type: "text" as const,
+      title: index === 0 ? "Answer" : "",
+      body,
+      items: [],
+    }))
+
+  const overflow = paragraphs.slice(3).join("\n\n")
+  if (overflow && answerSections.length > 0) {
+    const last = answerSections[answerSections.length - 1]
+    last.body = `${last.body}\n\n${overflow}`
+  }
+
+  const room = MAX_SECTIONS - answerSections.length
+  const extra = instantGroupsToSections(groups).slice(0, Math.max(room, 0))
+
+  return JSON.stringify({
+    kind: "gen_ui",
+    version: "1",
+    uiId: "search-answer",
+    placement: "inline",
+    presentation: "status",
+    state: "complete",
+    eyebrow: "SEARCH",
+    title: query ? `Results for “${query}”` : "Results",
+    summary: "",
+    sections: [...answerSections, ...extra],
+    actions: [],
+  })
+}
+
+/**
  * A minimal valid card used while Ditto is still working, so the instant hits
  * appear immediately in the panel shape the final answer will occupy.
  *
@@ -106,21 +170,34 @@ export function instantGroupsToSections(
  */
 export function provisionalInstantCard(
   query: string,
-  groups: readonly InstantGroup[]
+  groups: readonly InstantGroup[],
+  // The placeholder used to hardcode "working", so it claimed Ditto was still
+  // looking whether the turn had finished, failed, or never started — and it
+  // sits above the error state in the panel, hiding it. The caller passes the
+  // real status so the card cannot lie about what is happening.
+  phase: "idle" | "working" | "failed" = "working"
 ): string | null {
   const sections = instantGroupsToSections(groups)
   if (sections.length === 0) return null
 
+  const summary =
+    phase === "working"
+      ? "Ditto is still looking through your memories."
+      : phase === "failed"
+        ? "Ditto could not answer this one. These are the exact matches."
+        : "Exact matches. Press Enter to ask Ditto."
+
   return JSON.stringify({
     kind: "gen_ui",
     version: "1",
-    uiId: "search-instant",
+    uiId: PROVISIONAL_CARD_UI_ID,
     placement: "inline",
     presentation: "status",
-    state: "working",
+    state:
+      phase === "failed" ? "failed" : phase === "idle" ? "complete" : "working",
     eyebrow: "SEARCH",
     title: query ? `Results for “${query}”` : "Results",
-    summary: "Ditto is still looking through your memories.",
+    summary,
     sections,
     actions: [],
   })

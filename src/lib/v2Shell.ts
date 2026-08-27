@@ -60,9 +60,16 @@ export function shouldShowV2Dock(_surface: MainSurface): boolean {
 }
 
 /**
- * The composer belongs exclusively to chat. Every other surface keeps its full
- * height for browsing and editing; generated interactions render in Gen UI
- * cards instead of borrowing the chat composer.
+ * The composer belongs to chat, and to Search.
+ *
+ * Search keeps it because the two inputs do different jobs: the search field
+ * filters instantly and asks Ditto about the query, while the composer starts
+ * an ordinary chat. Hiding it made Search a dead end — you could find
+ * something and then had to navigate away to say anything about it.
+ *
+ * Every other surface keeps its full height for browsing and editing;
+ * generated interactions render in Gen UI cards rather than borrowing the
+ * composer.
  */
 export function shouldShowV2Composer(
   surface: MainSurface,
@@ -71,11 +78,11 @@ export function shouldShowV2Composer(
   switch (surface) {
     case "new-chat":
     case "chat":
+    case "search":
       return true
     case "files":
     case "settings":
     case "friends":
-    case "search":
     case "memories":
     case "agent-tasks":
       return false
