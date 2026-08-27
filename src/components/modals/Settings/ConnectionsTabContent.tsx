@@ -409,8 +409,11 @@ const ConnectionAppRow: Component<{
       }
     }
     if (parts.length > 0) return parts.join(" · ")
+    // Nothing live yet: say what the app would do. The pill already carries
+    // "Coming soon" / "Not connected", so repeating it here wastes the line.
+    if (props.app.description) return props.app.description
     if (props.app.comingSoon) return t(msg("Support is on the way."))
-    return props.app.description || t(msg("Not connected yet."))
+    return t(msg("Not connected yet."))
   }
 
   return (
