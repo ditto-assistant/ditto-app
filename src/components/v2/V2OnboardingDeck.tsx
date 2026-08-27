@@ -198,28 +198,33 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
   const refs: { deck?: HTMLDivElement } = {}
 
   // The onboarding rows are injected into a conversation that has already
-  // settled its own scroll position, so a fresh account could open on the
-  // welcome text with the only actionable thing on the screen below the fold.
-  // Pin the feed to its own bottom exactly once, on first mount — the deck is
-  // the last row, and the feed's bottom padding already clears the composer,
-  // which `scrollIntoView` does not. After this the person's scrolling is
-  // their own.
+  // settled its own scroll position, so the deck can land off-screen: below the
+  // fold on a fresh account (the welcome text fills the viewport), or far above
+  // it on an established one opened for review, where the deck sits at the top
+  // of real history. Bring it into view exactly once, on first mount; after
+  // that the person's scrolling is their own.
   onMount(() => {
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        for (
-          let node = refs.deck?.parentElement;
-          node;
-          node = node.parentElement
-        ) {
+        const deck = refs.deck
+        if (!deck) return
+        for (let node = deck.parentElement; node; node = node.parentElement) {
           const overflowY = getComputedStyle(node).overflowY
-          if (
-            (overflowY === "auto" || overflowY === "scroll") &&
-            node.scrollHeight > node.clientHeight + 4
-          ) {
-            node.scrollTop = node.scrollHeight
-            return
-          }
+          if (overflowY !== "auto" && overflowY !== "scroll") continue
+          if (node.scrollHeight <= node.clientHeight + 4) return
+
+          const deckBottom =
+            deck.getBoundingClientRect().bottom -
+            node.getBoundingClientRect().top +
+            node.scrollTop
+          // When the deck is the last thing in the feed, pinning to the bottom
+          // beats aligning to it: the feed's own bottom padding clears the
+          // composer, and `scrollIntoView` would tuck the card underneath it.
+          node.scrollTop =
+            node.scrollHeight - deckBottom <= 160
+              ? node.scrollHeight
+              : deckBottom - deck.getBoundingClientRect().height - 12
+          return
         }
       })
     )

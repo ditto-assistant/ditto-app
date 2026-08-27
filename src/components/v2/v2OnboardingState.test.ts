@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   activateV2Onboarding,
   getV2OnboardingMemories,
   hasUnfinishedV2OnboardingWork,
   hasUnresolvedV2OnboardingCards,
   isV2OnboardingActive,
+  isV2OnboardingPreviewRequested,
   resolveV2OnboardingCard,
   resumeV2Onboarding,
   shouldActivateV2Onboarding,
@@ -24,10 +25,18 @@ const emptyMain = {
   messageCount: 0,
 }
 
+const setSearch = (search: string) =>
+  window.history.replaceState(null, "", `/${search}`)
+
 describe("V2 onboarding ChatFeed projection state", () => {
   beforeEach(() => {
     window.localStorage.clear()
+    setSearch("")
     vi.useRealTimers()
+  })
+
+  afterEach(() => {
+    setSearch("")
   })
 
   it("activates only after real personal Main history loads empty", () => {
@@ -44,6 +53,39 @@ describe("V2 onboarding ChatFeed projection state", () => {
     expect(
       shouldActivateV2Onboarding({ ...emptyMain, isPersonalMain: false })
     ).toBe(false)
+  })
+
+  it("opens for review on a preview build without faking any progress", () => {
+    const establishedMain = { ...emptyMain, messageCount: 42 }
+    expect(shouldActivateV2Onboarding(establishedMain)).toBe(false)
+
+    setSearch("?onboarding=preview")
+    expect(isV2OnboardingPreviewRequested()).toBe(true)
+    // History is no longer the gate, but everything else still is: the deck
+    // belongs on a personal Main conversation and nowhere else.
+    expect(shouldActivateV2Onboarding(establishedMain)).toBe(true)
+    expect(
+      shouldActivateV2Onboarding({ ...establishedMain, isPersonalMain: false })
+    ).toBe(false)
+    expect(
+      shouldActivateV2Onboarding({ ...establishedMain, surface: "files" })
+    ).toBe(false)
+    expect(
+      shouldActivateV2Onboarding({ ...establishedMain, authPending: true })
+    ).toBe(false)
+  })
+
+  it("resets the deck once per reviewer, not once per activation pass", () => {
+    setSearch("?onboarding=preview")
+    activateV2Onboarding("preview-user")
+    resolveV2OnboardingCard("preview-user", "connect-chats", "skipped")
+
+    // The activation effect re-runs; a reset on every pass would erase the
+    // reviewer's answer as fast as they gave it.
+    activateV2Onboarding("preview-user")
+    expect(v2OnboardingCardResolution("preview-user", "connect-chats")).toBe(
+      "skipped"
+    )
   })
 
   it("creates stable, separate assistant bubbles followed by one deck row", () => {

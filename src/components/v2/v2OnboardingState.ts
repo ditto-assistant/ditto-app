@@ -51,14 +51,39 @@ export type V2OnboardingActivationContext = {
   messageCount: number
 }
 
+/**
+ * Whether this load asked for the deck to be opened for review.
+ *
+ * Onboarding activates only on a Main that loaded empty, which is correct and
+ * also makes the flow unreachable for anyone reviewing a preview build from
+ * their own established account. `?onboarding=preview` opens it anyway, and
+ * resets the stored deck so each visit starts from card one.
+ *
+ * Every completion check still runs, so a card the account has genuinely
+ * finished stays finished — this reopens the deck, it does not fake progress.
+ * Production builds ignore the parameter entirely.
+ */
+export function isV2OnboardingPreviewRequested(): boolean {
+  if (import.meta.env.MODE === "production") return false
+  if (typeof window === "undefined") return false
+  return (
+    new URLSearchParams(window.location.search).get("onboarding") === "preview"
+  )
+}
+
 export function shouldActivateV2Onboarding(
   context: V2OnboardingActivationContext
 ): boolean {
+  if (
+    !context.uid ||
+    context.authPending ||
+    !context.isPersonalMain ||
+    (context.surface !== "chat" && context.surface !== "new-chat")
+  ) {
+    return false
+  }
+  if (isV2OnboardingPreviewRequested()) return true
   return (
-    Boolean(context.uid) &&
-    context.isPersonalMain &&
-    (context.surface === "chat" || context.surface === "new-chat") &&
-    !context.authPending &&
     !context.historyPending &&
     !context.historyError &&
     context.messageCount === 0
@@ -173,7 +198,21 @@ export function v2OnboardingStateRevision(): number {
   return stateRevision()
 }
 
+// A preview reset happens once per page load, not once per activation check —
+// the effect that calls this re-runs, and resetting on every pass would undo
+// the reviewer's answers as fast as they gave them.
+let previewResetForUID = ""
+
 export function activateV2Onboarding(uid: string): void {
+  if (isV2OnboardingPreviewRequested() && previewResetForUID !== uid) {
+    previewResetForUID = uid
+    writeStoredState(uid, {
+      active: true,
+      activatedAt: Date.now(),
+      resolutions: {},
+    })
+    return
+  }
   const state = readStoredState(uid)
   if (state.active && state.activatedAt !== null) return
   writeStoredState(uid, {
