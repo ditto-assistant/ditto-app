@@ -232,15 +232,17 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "code-mode",
     category: "code",
     summary:
-      "The Code Mode reference — runtime rules, a worked example, and a live searchable catalog of every tool your scripts can call, generated from your connected apps.",
+      "Turn Code Mode on or off for the chat agent, plus the Code Mode reference — runtime rules, a worked example, and a live searchable catalog of every tool your scripts can call, generated from your connected apps.",
     exampleQueries: [
+      "turn on code mode",
       "what tools can my scripts call",
       "code mode documentation",
       "how do I write a workflow script",
     ],
     howTo: [
-      "Open Settings → Code Mode to browse the tool reference",
-      "Each tool shows its exact call path, typed inputs, and returns",
+      "Open Settings → Code Mode",
+      "Use the Code Mode for tools switch at the top to turn it on or off; left off, Ditto enables it automatically once you pass 40 connected tools",
+      "Below it, each tool shows its exact call path, typed inputs, and returns",
       "The same reference is available beside the script editors in Workflows",
     ],
   },
