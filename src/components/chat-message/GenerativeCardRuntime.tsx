@@ -2,7 +2,7 @@ import type { JSX } from "solid-js"
 import type { ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { ContentV2 } from "@/types/memory"
-import { Check, ChevronRight } from "@/components/v2/V2AppIcons"
+import { AlertCircle, Check, ChevronRight } from "@/components/v2/V2AppIcons"
 import V2OnboardingDeck from "@/components/v2/V2OnboardingDeck"
 import { V2OnboardingSetupSchema } from "@/components/v2/v2OnboardingState"
 import { showV2AttentionCards } from "@/components/v2/v2CardSurfaceState"
@@ -508,12 +508,19 @@ export function renderGenerativeCard(
         onClick={() => showV2AttentionCards()}
         aria-label={`Open card: ${metadata.title}`}
       >
-        <span class="v2-card-chat-receipt-mark" aria-hidden="true">
-          <Check />
+        {/* A check reads as "done". These receipts are usually for cards that
+            still need a decision, so a settled tick told the exact opposite of
+            what the card wanted — the mark now follows the card's state. */}
+        <span
+          class="v2-card-chat-receipt-mark"
+          data-state={metadata.complete ? "complete" : "attention"}
+          aria-hidden="true"
+        >
+          {metadata.complete ? <Check /> : <AlertCircle />}
         </span>
         <span class="v2-card-chat-receipt-copy">
           <strong>{metadata.title}</strong>
-          <span>{metadata.complete ? metadata.status : "Open in Cards"}</span>
+          <span>{metadata.complete ? metadata.status : "Needs you"}</span>
         </span>
         <ChevronRight aria-hidden="true" />
       </button>

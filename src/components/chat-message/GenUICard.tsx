@@ -416,8 +416,15 @@ export const GenUICard: Component<{
                 disabled={Boolean(activeAction()) || Boolean(completedAction())}
                 onClick={() => void respond(action)}
               >
+                {/* While the turn is in flight the label used to stay
+                    "Approve" on a disabled button, so a slow action looked
+                    like a card that had simply stopped responding. */}
                 <span>
-                  {completedAction() === action.id ? "Sent" : action.label}
+                  {completedAction() === action.id
+                    ? "Sent"
+                    : activeAction() === action.id
+                      ? "Sending…"
+                      : action.label}
                 </span>
                 <Show
                   when={activeAction() === action.id}

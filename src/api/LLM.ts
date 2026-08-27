@@ -345,6 +345,193 @@ const parsePromptErrorResponse = async (response: Response): Promise<Error> => {
   })
 }
 
+/**
+ * Gen UI fixtures for the simulator.
+ *
+ * The simulator could not emit a gen_ui card at all, so every Gen UI surface —
+ * the chat cards, the drawer, the Search panel — was unreachable in the one
+ * environment that runs without a backend. That is why schema and routing
+ * regressions kept reaching production before anyone could see them.
+ *
+ * Keyed off the prompt text so a person (or a harness) can ask for a specific
+ * shape on demand rather than hoping the model produces one.
+ */
+const simulatorGenUICard = (
+  uiId: string,
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> => ({
+  kind: "gen_ui",
+  version: "1",
+  uiId,
+  placement: "attention",
+  presentation: "review",
+  state: "approval",
+  eyebrow: "SIMULATOR",
+  title: "Review the launch checklist",
+  summary: "Two items still need a decision before Thursday.",
+  sections: [
+    {
+      type: "checklist",
+      title: "Blocking",
+      body: "",
+      items: [
+        {
+          id: "copy",
+          label: "Final copy review",
+          value: "2 pages",
+          description: "Marketing signed off on the hero, not the FAQ.",
+          status: "ready",
+        },
+        {
+          id: "perf",
+          label: "Perf budget",
+          value: "1.4s",
+          description: "Above the 1s target on the 5k-line document.",
+          status: "working",
+        },
+      ],
+    },
+  ],
+  actions: [
+    {
+      id: "approve",
+      label: "Approve",
+      kind: "respond",
+      response: "Approve the launch checklist.",
+      style: "primary",
+    },
+    {
+      id: "hold",
+      label: "Hold",
+      kind: "respond",
+      response: "Hold the launch until perf is under budget.",
+      style: "secondary",
+    },
+  ],
+  inputs: [],
+  ...overrides,
+})
+
+const simulatorGenUIForPrompt = (
+  inputText: string
+): Record<string, unknown> | null => {
+  const text = inputText.toLowerCase()
+  if (text.includes("gen ui form") || text.includes("ask me")) {
+    return simulatorGenUICard("sim-gen-ui-form", {
+      presentation: "choice",
+      title: "Tell me about the release",
+      summary: "A few details and I will draft the notes.",
+      inputs: [
+        {
+          id: "name",
+          label: "Release name",
+          kind: "text",
+          placeholder: "Q3 launch",
+          help: "Shown at the top of the notes",
+          required: true,
+          value: "",
+          options: [],
+        },
+        {
+          id: "scope",
+          label: "Scope",
+          kind: "select",
+          placeholder: "",
+          help: "",
+          required: true,
+          value: "",
+          options: [
+            { value: "patch", label: "Patch", description: "Fixes only" },
+            { value: "minor", label: "Minor", description: "New features" },
+          ],
+        },
+        {
+          id: "notes",
+          label: "Anything to call out",
+          kind: "textarea",
+          placeholder: "Optional",
+          help: "",
+          required: false,
+          value: "",
+          options: [],
+        },
+      ],
+    })
+  }
+  if (text.includes("gen ui done") || text.includes("resolved card")) {
+    return simulatorGenUICard("sim-gen-ui-done", {
+      state: "complete",
+      title: "Launch checklist approved",
+      summary: "Nothing left to decide here.",
+      actions: [],
+      inputs: [],
+    })
+  }
+  if (text.includes("gen ui info")) {
+    return simulatorGenUICard("sim-gen-ui-info", {
+      presentation: "status",
+      state: "working",
+      title: "Indexing your workspace",
+      summary: "No decision needed; this is progress only.",
+      actions: [],
+      inputs: [],
+    })
+  }
+  if (text.includes("gen ui") || text.includes("card")) {
+    return simulatorGenUICard("sim-gen-ui-card")
+  }
+  return null
+}
+
+/**
+ * The Search panel's answer. Search forces gen_ui server-side, so the
+ * simulator mirrors that: a turn carrying the Search surface context always
+ * comes back as a card, never prose.
+ */
+const simulatorSearchCard = (query: string): Record<string, unknown> => ({
+  kind: "gen_ui",
+  version: "1",
+  uiId: `sim-search-${query.slice(0, 24)}`,
+  placement: "inline",
+  presentation: "status",
+  state: "complete",
+  eyebrow: "DITTO",
+  title: `About “${query}”`,
+  summary: "",
+  sections: [
+    {
+      type: "text",
+      title: "Answer",
+      body: `Here is what I found in your memories about “${query}”. This is the simulator's deterministic answer, so it reads the same on every run.`,
+      items: [],
+    },
+    {
+      type: "facts",
+      title: "Where this came from",
+      body: "",
+      items: [
+        {
+          id: "src-1",
+          label: "Launch planning thread",
+          value: "Apr 29",
+          description: "Mentioned the same topic twice.",
+          status: "complete",
+        },
+      ],
+    },
+  ],
+  actions: [
+    {
+      id: "open",
+      label: "Open the thread",
+      kind: "respond",
+      response: "Open the launch planning thread.",
+      style: "primary",
+    },
+  ],
+  inputs: [],
+})
+
 const simulatorArtifactEditPlan = (inputText: string) => {
   if (!inputText.includes(artifactEditPromptMarker)) return null
   const artifactId = firstString(
@@ -490,6 +677,31 @@ export async function prompt(opts: {
     const inputText = opts.input
       .map((part) => (typeof part.content === "string" ? part.content : ""))
       .join("\n")
+    // Search always answers as a card, mirroring the forced tool choice the
+    // backend applies for this surface.
+    if (opts.surfaceContext?.kind === "search_card") {
+      await new Promise((resolve) => setTimeout(resolve, 900))
+      opts.onToolResult?.({
+        id: "sim-search-card",
+        output: JSON.stringify(simulatorSearchCard(inputText.trim())),
+      })
+      return ""
+    }
+
+    const genUICard = simulatorGenUIForPrompt(inputText)
+    if (genUICard) {
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      opts.onToolResult?.({
+        id: `sim-gen-ui-${Date.now()}`,
+        output: JSON.stringify(genUICard),
+      })
+      const text = "Here is the card."
+      opts.textCallback?.(text)
+      const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
     const editPlan = simulatorArtifactEditPlan(inputText)
     if (editPlan) {
       opts.onToolResult?.({

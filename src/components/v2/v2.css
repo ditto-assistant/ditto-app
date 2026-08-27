@@ -4094,6 +4094,10 @@ button.v2-search-result {
   padding: 15px 17px 17px;
   background: var(--v2-chat-card-surface);
   color: var(--v2-chat-card-ink);
+  /* Cards are content, and content reads from the left. Some hosts of this
+     card centre their own text, which the card inherited — list rows with
+     centred labels are far harder to scan down. */
+  text-align: left;
 }
 
 .v2-gen-ui-header {
@@ -4256,8 +4260,15 @@ button.v2-search-result {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: auto;
   padding-top: 2px;
+}
+
+/* Actions sit under the content they act on. They used to be pinned to the
+   bottom of a stretched card (margin-top: auto), which opened a ~180px void
+   between a short checklist and its own Approve button — the two things you
+   need to read together were the furthest apart on screen. */
+.v2-gen-ui-card > .v2-gen-ui-actions {
+  margin-top: 0;
 }
 
 .v2-gen-ui-action {
@@ -10699,7 +10710,12 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
    never crossfade over each other. The incoming panel still grows into place. */
 .v2-composer-context-deck[data-layout="scroll"] .v2-composer-context-panel,
 .v2-composer-context-deck[data-layout="context"] .v2-composer-scroll-panel,
-.v2-composer-context-deck[data-layout="model"] .v2-composer-scroll-panel {
+.v2-composer-context-deck[data-layout="model"] .v2-composer-scroll-panel,
+/* Idle means no control is on offer. The scroll panel was only hidden for the
+   two competing layouts, so in idle it still painted a dimmed, unclickable
+   "Jump to latest" — most visibly floating over the Cards drawer, which has no
+   conversation to jump within. */
+.v2-composer-context-deck[data-layout="idle"] .v2-composer-scroll-panel {
   display: none;
 }
 

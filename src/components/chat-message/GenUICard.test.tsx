@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import { GenUICard, type GenUICardValue } from "./GenUICard"
@@ -320,5 +320,31 @@ describe("GenUICard structured inputs", () => {
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toBe(reviewCard.actions[0].response)
+  })
+})
+
+describe("GenUICard in-flight feedback", () => {
+  // Found by using the app: a slow action left both buttons disabled with the
+  // label still reading "Approve", which looks like a card that has stopped
+  // responding rather than one that is working.
+  it("says it is sending while the action is in flight", async () => {
+    let release: ((value: { status: string }) => void) | undefined
+    const stop = onGenUIResponse(
+      () =>
+        new Promise((resolve) => {
+          release = resolve as (value: { status: string }) => void
+        }) as never
+    )
+
+    const { getByRole, findByText } = render(() => (
+      <GenUICard value={reviewCard} />
+    ))
+    fireEvent.click(getByRole("button", { name: /Approve/ }))
+
+    expect(await findByText("Sending…")).toBeInTheDocument()
+
+    release?.({ status: "started" })
+    await waitFor(() => expect(screen.queryByText("Sending…")).toBeNull())
+    stop()
   })
 })

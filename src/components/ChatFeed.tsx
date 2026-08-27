@@ -1019,8 +1019,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       const control = mainScrollToBottomControl()
       if (!control) return null
 
+      // The Cards drawer overlays the chat surface, so mainSurface() still
+      // reads "chat" while it is open — "Jump to latest" was floating over a
+      // card deck that has no conversation to jump within.
       const isConversationVisible =
         (mainSurface() === "chat" || mainSurface() === "new-chat") &&
+        v2CardSurfaceView() !== "cards" &&
         !showHome() &&
         showComposer()
 

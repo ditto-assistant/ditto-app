@@ -196,7 +196,7 @@ describe("MessagePartsRenderer activity grouping", () => {
         .closest('[data-chat-card="activity"]')
     ).toBeInTheDocument()
     expect(screen.getByTestId("ui-action-card")).toBeInTheDocument()
-    expect(screen.queryByText("Open in Cards")).not.toBeInTheDocument()
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
   })
 
   it("renders explicitly queued gen_ui as a Cards receipt when the Backroom flag is on", () => {
@@ -250,7 +250,9 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(
       screen.getByRole("button", { name: "Open card: Review the brief" })
     ).toBeInTheDocument()
-    expect(screen.getByText("Open in Cards")).toBeInTheDocument()
+    // An unresolved card says what it wants from you rather than where it
+    // lives; "Open in Cards" read as a filing location next to a settled tick.
+    expect(screen.getByText("Needs you")).toBeInTheDocument()
     expect(screen.queryByText('"kind":"gen_ui"')).not.toBeInTheDocument()
   })
 
@@ -497,7 +499,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(
       screen.getByRole("button", { name: testCase.buttonName })
     ).toBeInTheDocument()
-    expect(screen.queryByText("Open in Cards")).not.toBeInTheDocument()
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
   })
 
   it.each([
@@ -577,7 +579,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       "false"
     )
     expect(screen.getByRole("button", { name: /^apply$/i })).toBeInTheDocument()
-    expect(screen.queryByText("Open in Cards")).not.toBeInTheDocument()
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
   })
 
   it("renders the backend automation proposal when optional controls use zero values", () => {
@@ -673,7 +675,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     ))
 
     expect(screen.getByTestId("ui-action-card")).toBeInTheDocument()
-    expect(screen.queryByText("Open in Cards")).not.toBeInTheDocument()
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
   })
 
   it("hides historical gen_ui tool activity when the flag is off", () => {
