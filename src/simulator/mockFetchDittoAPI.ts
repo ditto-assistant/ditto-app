@@ -39,6 +39,7 @@ import {
   simulatorAgentWorkflowList,
 } from "./simulatorAgentData"
 import { getSimulatorGoogleStatus } from "./mockGoogleState"
+import { isNewUserScenario } from "./simulatorScenario"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -496,10 +497,16 @@ const simulatorUsageBlocked = (): boolean =>
   typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).get("simUsage") === "blocked"
 
+let simulatorHandleClaimed = false
+
 const simulatorUserResponse = () => {
   const base = {
     ...simulatorUser,
     avatarURL: getSimulatorProfileAvatarURL(),
+    // A brand-new account has claimed no handle yet, so onboarding can ask.
+    ...(isNewUserScenario() && !simulatorHandleClaimed
+      ? { username: "", handle: "" }
+      : {}),
   }
   if (!simulatorUsageBlocked()) return base
   return {
@@ -3196,6 +3203,7 @@ const handleSimulatorRequest = (
     }
 
     simulatorUser.username = handle
+    simulatorHandleClaimed = true
     return {
       handled: true,
       status: 200,

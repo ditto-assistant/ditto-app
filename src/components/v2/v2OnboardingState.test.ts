@@ -2,10 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   activateV2Onboarding,
   getV2OnboardingMemories,
+  hasUnfinishedV2OnboardingWork,
   hasUnresolvedV2OnboardingCards,
   isV2OnboardingActive,
   resolveV2OnboardingCard,
+  resumeV2Onboarding,
   shouldActivateV2Onboarding,
+  skipRemainingV2OnboardingCards,
+  v2OnboardingCardResolution,
+  v2OnboardingOwnsHandlePrompt,
+  v2OnboardingTaskCardIDs,
 } from "./v2OnboardingState"
 
 const emptyMain = {
@@ -49,33 +55,96 @@ describe("V2 onboarding ChatFeed projection state", () => {
     const second = getV2OnboardingMemories("fresh-user")
 
     expect(first).toBe(second)
-    expect(first).toHaveLength(5)
+    expect(first).toHaveLength(3)
     expect(
-      first.slice(0, 4).every((memory) => memory.source === "onboarding")
+      first.slice(0, 2).every((memory) => memory.source === "onboarding")
     ).toBe(true)
     expect(
-      first.slice(0, 4).every((memory) => memory.output?.length === 1)
+      first.slice(0, 2).every((memory) => memory.output?.length === 1)
     ).toBe(true)
     expect(first[0]?.output?.[0]).toMatchObject({
       type: "text",
       content: "Welcome to Ditto!",
     })
-    expect(first[4]?.output?.[0]?.toolCallResponse?.output).toContain(
+    expect(first[2]?.output?.[0]?.toolCallResponse?.output).toContain(
       '"kind":"onboarding_setup"'
     )
     expect(new Set(first.map((memory) => memory.id)).size).toBe(first.length)
   })
 
-  it("stays active beside later messages until every card is resolved", () => {
+  it("keeps the closing card unresolved until the deck is actually closed", () => {
     activateV2Onboarding("fresh-user")
     expect(isV2OnboardingActive("fresh-user")).toBe(true)
     expect(hasUnresolvedV2OnboardingCards("fresh-user")).toBe(true)
 
-    resolveV2OnboardingCard("fresh-user", "connect-chats", "completed")
-    resolveV2OnboardingCard("fresh-user", "connect-agents", "dismissed")
+    for (const cardID of v2OnboardingTaskCardIDs()) {
+      resolveV2OnboardingCard("fresh-user", cardID, "completed")
+    }
+    // Every task is answered, but the summary card has not been closed yet, so
+    // the deck must stay on screen to deliver the completion moment.
     expect(hasUnresolvedV2OnboardingCards("fresh-user")).toBe(true)
 
-    resolveV2OnboardingCard("fresh-user", "claim-handle", "completed")
+    resolveV2OnboardingCard("fresh-user", "setup-complete", "completed")
     expect(hasUnresolvedV2OnboardingCards("fresh-user")).toBe(false)
+  })
+
+  it("treats skipping as recoverable and completion as final", () => {
+    activateV2Onboarding("fresh-user")
+    resolveV2OnboardingCard("fresh-user", "connect-chats", "completed")
+    skipRemainingV2OnboardingCards("fresh-user")
+
+    expect(hasUnresolvedV2OnboardingCards("fresh-user")).toBe(false)
+    expect(hasUnfinishedV2OnboardingWork("fresh-user")).toBe(true)
+
+    resumeV2Onboarding("fresh-user")
+
+    expect(v2OnboardingCardResolution("fresh-user", "connect-chats")).toBe(
+      "completed"
+    )
+    expect(
+      v2OnboardingCardResolution("fresh-user", "claim-handle")
+    ).toBeUndefined()
+    expect(hasUnfinishedV2OnboardingWork("fresh-user")).toBe(false)
+    expect(hasUnresolvedV2OnboardingCards("fresh-user")).toBe(true)
+  })
+
+  it("keeps the modal handle prompt away until the deck stops asking", () => {
+    expect(v2OnboardingOwnsHandlePrompt("fresh-user")).toBe(false)
+
+    activateV2Onboarding("fresh-user")
+    expect(v2OnboardingOwnsHandlePrompt("fresh-user")).toBe(true)
+
+    // Declining the card is still an answer: a modal must not re-ask.
+    resolveV2OnboardingCard("fresh-user", "claim-handle", "skipped")
+    expect(v2OnboardingOwnsHandlePrompt("fresh-user")).toBe(true)
+
+    resolveV2OnboardingCard("fresh-user", "claim-handle", "completed")
+    expect(v2OnboardingOwnsHandlePrompt("fresh-user")).toBe(false)
+  })
+
+  it("reports no unfinished work for an account that completed every card", () => {
+    activateV2Onboarding("fresh-user")
+    for (const cardID of v2OnboardingTaskCardIDs()) {
+      resolveV2OnboardingCard("fresh-user", cardID, "completed")
+    }
+    resolveV2OnboardingCard("fresh-user", "setup-complete", "completed")
+
+    expect(hasUnfinishedV2OnboardingWork("fresh-user")).toBe(false)
+  })
+
+  it("ignores stored resolutions written by an older deck vocabulary", () => {
+    window.localStorage.setItem(
+      "ditto.v2.onboarding.v2.fresh-user",
+      JSON.stringify({
+        active: true,
+        activatedAt: 1,
+        resolutions: { "connect-chats": "dismissed" },
+      })
+    )
+
+    expect(
+      v2OnboardingCardResolution("fresh-user", "connect-chats")
+    ).toBeUndefined()
+    expect(hasUnresolvedV2OnboardingCards("fresh-user")).toBe(true)
   })
 })

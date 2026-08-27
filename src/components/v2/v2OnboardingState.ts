@@ -2,12 +2,17 @@ import { createSignal } from "solid-js"
 import { z } from "zod"
 import type { Memory } from "@/types/memory"
 
-export const V2_ONBOARDING_VERSION = "v1" as const
+// v2 resets the stored deck: the card set, its order, and the resolution
+// vocabulary all changed, and an old "dismissed" record would silently hide a
+// card that now means something different. Onboarding only activates on an
+// empty personal Main, so an established account never sees the reset.
+export const V2_ONBOARDING_VERSION = "v2" as const
 
 export const V2OnboardingCardIDSchema = z.enum([
   "connect-chats",
-  "connect-agents",
   "claim-handle",
+  "connect-agents",
+  "setup-complete",
 ])
 
 export type V2OnboardingCardID = z.infer<typeof V2OnboardingCardIDSchema>
@@ -25,7 +30,16 @@ export const V2OnboardingSetupSchema = z.object({
 })
 
 export type V2OnboardingSetup = z.infer<typeof V2OnboardingSetupSchema>
-export type V2OnboardingResolution = "completed" | "dismissed"
+
+/**
+ * How a card left the deck.
+ *
+ * `completed` is earned — a real query or mutation confirmed the account
+ * changed. `skipped` is the person's explicit choice to stop being asked.
+ * "Later" is deliberately NOT a resolution: it rotates the card to the back of
+ * the deck in memory, so a card can never be lost to a stray tap or swipe.
+ */
+export type V2OnboardingResolution = "completed" | "skipped"
 
 export type V2OnboardingActivationContext = {
   uid: string
@@ -57,26 +71,46 @@ type StoredV2OnboardingState = {
   resolutions: Partial<Record<V2OnboardingCardID, V2OnboardingResolution>>
 }
 
+/**
+ * The deck, in the order a new account meets it: the product pitch first
+ * (chats), then the ten-second identity step, then the power-user step, then
+ * the close. `setup-complete` is a real card rather than an implicit end state
+ * so finishing setup has a moment — and a place to point at everything the
+ * account has not met yet.
+ */
 const SETUP: V2OnboardingSetup = {
   kind: "onboarding_setup",
   version: V2_ONBOARDING_VERSION,
   cards: [
     {
       id: "connect-chats",
-      title: "Connect Chats",
-      summary: "Bring the conversations you choose into one private inbox.",
-    },
-    {
-      id: "connect-agents",
-      title: "Connect Agents",
-      summary: "Give a claimed agent access to the Ditto memory you control.",
+      title: "Bring your chats in",
+      summary:
+        "Pick which apps Ditto reads. Nothing connects until you approve its sign-in.",
     },
     {
       id: "claim-handle",
       title: "Claim your @",
-      summary: "Choose the handle people and shared work will recognize.",
+      summary: "The name friends and shared files will show.",
+    },
+    {
+      id: "connect-agents",
+      title: "Connect your coding agent",
+      summary: "Give Codex or Claude Code the same memory you have, over MCP.",
+    },
+    {
+      id: "setup-complete",
+      title: "You're set up",
+      summary: "What is connected, and where to go next.",
     },
   ],
+}
+
+/** Cards that represent real setup work, excluding the closing summary. */
+export function v2OnboardingTaskCardIDs(): V2OnboardingCardID[] {
+  return SETUP.cards
+    .filter((card) => card.id !== "setup-complete")
+    .map((card) => card.id)
 }
 
 const EMPTY_STATE: StoredV2OnboardingState = {
@@ -109,7 +143,7 @@ function readStoredState(uid: string): StoredV2OnboardingState {
     if (candidate.resolutions && typeof candidate.resolutions === "object") {
       for (const cardID of V2OnboardingCardIDSchema.options) {
         const value = (candidate.resolutions as Record<string, unknown>)[cardID]
-        if (value === "completed" || value === "dismissed") {
+        if (value === "completed" || value === "skipped") {
           resolutions[cardID] = value
         }
       }
@@ -163,6 +197,27 @@ export function resolveV2OnboardingCard(
   })
 }
 
+/**
+ * Skip the rest of setup in one move. The summary card is marked skipped too,
+ * so the deck closes instead of parking on the close card forever.
+ */
+export function skipRemainingV2OnboardingCards(uid: string): void {
+  const state = readStoredState(uid)
+  const resolutions = { ...state.resolutions }
+  let changed = false
+  for (const card of SETUP.cards) {
+    if (resolutions[card.id] !== undefined) continue
+    resolutions[card.id] = "skipped"
+    changed = true
+  }
+  if (!changed) return
+  writeStoredState(uid, {
+    active: true,
+    activatedAt: state.activatedAt ?? Date.now(),
+    resolutions,
+  })
+}
+
 export function isV2OnboardingActive(uid: string): boolean {
   return readStoredState(uid).active
 }
@@ -174,12 +229,71 @@ export function isV2OnboardingCardResolved(
   return readStoredState(uid).resolutions[cardID] !== undefined
 }
 
+export function v2OnboardingCardResolution(
+  uid: string,
+  cardID: V2OnboardingCardID
+): V2OnboardingResolution | undefined {
+  return readStoredState(uid).resolutions[cardID]
+}
+
+/**
+ * True while the onboarding deck owns the handle question.
+ *
+ * The app also has a modal handle prompt, which fires on any account without a
+ * handle — including a brand-new one that is looking at the "Claim your @"
+ * card. Two prompts for the same field, one of them blocking the whole app on
+ * first load, is the first thing a new account would see.
+ *
+ * Skipping the card counts as owning it too: an account that was asked and
+ * declined should not be asked again by a modal a second later. Only a claimed
+ * handle releases the question, and by then the modal has nothing to ask.
+ */
+export function v2OnboardingOwnsHandlePrompt(uid: string): boolean {
+  const state = readStoredState(uid)
+  return state.active && state.resolutions["claim-handle"] !== "completed"
+}
+
 export function hasUnresolvedV2OnboardingCards(uid: string): boolean {
   const state = readStoredState(uid)
   return (
     state.active &&
     SETUP.cards.some((card) => state.resolutions[card.id] === undefined)
   )
+}
+
+/**
+ * True once the account has started setup but stopped short of finishing it —
+ * the signal the empty conversation uses to offer a way back in. A deck that is
+ * still on screen is not "unfinished", so callers pass `deckVisible` to keep the
+ * two affordances from appearing at once.
+ */
+export function hasUnfinishedV2OnboardingWork(uid: string): boolean {
+  const state = readStoredState(uid)
+  if (!state.active) return false
+  return v2OnboardingTaskCardIDs().some(
+    (cardID) => state.resolutions[cardID] === "skipped"
+  )
+}
+
+/** Re-open every skipped card. Completed work stays completed. */
+export function resumeV2Onboarding(uid: string): void {
+  const state = readStoredState(uid)
+  const resolutions: StoredV2OnboardingState["resolutions"] = {}
+  let changed = false
+  for (const card of SETUP.cards) {
+    const resolution = state.resolutions[card.id]
+    if (resolution === "completed") {
+      resolutions[card.id] = resolution
+      continue
+    }
+    if (resolution !== undefined) changed = true
+  }
+  if (!changed) return
+  writeStoredState(uid, {
+    active: true,
+    activatedAt: state.activatedAt ?? Date.now(),
+    resolutions,
+  })
 }
 
 /**
@@ -195,11 +309,12 @@ export function getV2OnboardingMemories(uid: string): readonly Memory[] {
   const cached = memoriesByUIDAndTimestamp.get(cacheKey)
   if (cached) return cached
 
+  // Two bubbles, not four. Every extra scripted line costs a timestamped row,
+  // and four of them pushed the setup card — the only thing on this screen a
+  // person can act on — below the fold on a laptop.
   const text = [
     "Welcome to Ditto!",
-    "Ditto is a private operating system for chats, files, and friends across any platform.",
-    "Any notification and task can be handled by your Ditto.",
-    "**Let\u2019s get you set up!**",
+    "Ditto is a private operating system for chats, files, and friends across any platform, and any notification or task can be handled by your Ditto.\n\n**Let\u2019s get you set up — it takes about a minute.**",
   ]
   const memories: readonly Memory[] = [
     ...text.map<Memory>((content, index) => ({
