@@ -810,12 +810,17 @@
 }
 
 .v2-onboarding {
-  --v2-onboarding-ink: var(--v2-paper-ink);
-  --v2-onboarding-muted: var(--v2-paper-muted);
-  --v2-onboarding-line: var(--v2-paper-line);
-  --v2-onboarding-surface: var(--v2-paper-surface);
-  --v2-onboarding-raised: var(--v2-paper-raised);
-  --v2-onboarding-accent: var(--v2-paper-action);
+  /* The deck is an object sitting on the transcript, between message bubbles,
+     so it follows the shell theme like every other conversation object. The
+     paper tokens are for a full-bleed surface; on a dark canvas they render the
+     card as a white slab — a hole in the page. */
+  --v2-onboarding-ink: var(--v2-chat-card-ink);
+  --v2-onboarding-muted: var(--v2-chat-card-muted);
+  --v2-onboarding-line: var(--v2-chat-card-line);
+  --v2-onboarding-surface: var(--v2-chat-card-surface);
+  --v2-onboarding-raised: var(--v2-chat-card-raised);
+  --v2-onboarding-accent: var(--v2-chat-card-action);
+  --v2-onboarding-on-accent: var(--v2-chat-card-action-ink);
   --v2-onboarding-danger: var(--v2-danger, oklch(63% 0.2 25));
   display: grid;
   width: min(100%, 640px);
@@ -1061,7 +1066,7 @@
 .v2-onboarding-action-primary {
   border-color: transparent;
   background: var(--v2-onboarding-accent);
-  color: var(--v2-onboarding-surface);
+  color: var(--v2-onboarding-on-accent);
 }
 
 .v2-onboarding-action:is(:hover, :focus-visible),
@@ -1077,7 +1082,7 @@
 .v2-onboarding-choice[aria-pressed="true"] {
   border-color: transparent;
   background: var(--v2-onboarding-accent);
-  color: var(--v2-onboarding-surface);
+  color: var(--v2-onboarding-on-accent);
 }
 
 .v2-onboarding-steps {
@@ -1157,7 +1162,7 @@
 .v2-onboarding-provider-tile[data-state="connected"] {
   border-color: transparent;
   background: var(--v2-onboarding-accent);
-  color: var(--v2-onboarding-surface);
+  color: var(--v2-onboarding-on-accent);
   cursor: default;
 }
 
@@ -1200,7 +1205,7 @@
   border-radius: 999px;
   padding: 0 5px;
   background: var(--v2-onboarding-accent);
-  color: var(--v2-onboarding-surface);
+  color: var(--v2-onboarding-on-accent);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -1208,7 +1213,7 @@
 
 .v2-onboarding-provider-tile[data-state="connected"]
   .v2-onboarding-provider-badge {
-  background: var(--v2-onboarding-surface);
+  background: var(--v2-onboarding-on-accent);
   color: var(--v2-onboarding-accent);
 }
 

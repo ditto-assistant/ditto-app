@@ -55,6 +55,10 @@ import {
   setPendingRedirect,
 } from "@/lib/pendingRedirect"
 import { getPlatformInfo } from "@/lib/platform"
+import {
+  firstNameFromDisplayName,
+  lastNameFromDisplayName,
+} from "@/lib/displayName"
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: msg("Please verify your email before signing in."),
@@ -415,8 +419,8 @@ const Login = () => {
       const createUserResult = await createUser({
         userID: user.uid,
         email: email,
-        firstName: user.displayName?.split(" ")[0] || "",
-        lastName: user.displayName?.split(" ")[1] || "",
+        firstName: firstNameFromDisplayName(user.displayName),
+        lastName: lastNameFromDisplayName(user.displayName),
       })
       if (createUserResult.err) {
         console.error("Error saving user to backend:", createUserResult.err)
