@@ -215,11 +215,9 @@ const AppsTabContent: Component = () => {
   )
 
   const githubConnected = (): boolean =>
-    githubStatus.isLoading || githubStatus.isPending
-      ? false
-      : !!githubStatus.data?.connected
+    githubStatus.isPending ? false : !!githubStatus.data?.connected
   const githubNeedsAuth = (): boolean =>
-    githubStatus.isLoading || githubStatus.isPending
+    githubStatus.isPending
       ? false
       : !!githubStatus.data?.reauthorizationRequired
   const githubAppStatus = (): SettingsAppStatus => {
@@ -237,15 +235,10 @@ const AppsTabContent: Component = () => {
   }
 
   const googleAccounts = createMemo(() =>
-    googleStatus.isLoading || googleStatus.isPending
-      ? []
-      : (googleStatus.data?.accounts ?? [])
+    googleStatus.isPending ? [] : (googleStatus.data?.accounts ?? [])
   )
   const googleServiceCount = createMemo(() => {
-    const s =
-      googleStatus.isLoading || googleStatus.isPending
-        ? undefined
-        : googleStatus.data
+    const s = googleStatus.isPending ? undefined : googleStatus.data
     if (!s) return 0
     return GOOGLE_APPS.filter((app) => s[app.settingsKey] === true).length
   })
