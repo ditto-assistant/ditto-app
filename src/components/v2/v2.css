@@ -4055,6 +4055,15 @@ button.v2-search-result {
   color: var(--v2-chat-card-surface);
 }
 
+/* One filled mark for every state made a pending decision look identical to a
+   finished one at a glance. A card that wants something stays solid; one that
+   is merely working recedes, so the eye lands on what is actually waiting. */
+.v2-card-chat-receipt-mark[data-state="working"] {
+  border: 1px solid var(--v2-line);
+  background: transparent;
+  color: var(--v2-muted);
+}
+
 .v2-card-chat-receipt-mark .v2-icon,
 .v2-card-chat-receipt > .v2-icon {
   width: 18px;

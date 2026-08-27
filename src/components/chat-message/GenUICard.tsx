@@ -437,7 +437,12 @@ export const GenUICard: Component<{
           </For>
         </footer>
       </Show>
-      <Show when={!isResolved()}>
+      {/* A card with fields already asks its question precisely. Showing the
+          free-text box as well offered two ways to answer the same card, and
+          only the fields travel with the action — anything typed below went
+          out as a separate reply. Fields win; prose is the fallback for cards
+          that ask in prose. */}
+      <Show when={!isResolved() && props.value.inputs.length === 0}>
         <form
           class="v2-gen-ui-reply"
           onSubmit={(event) => {

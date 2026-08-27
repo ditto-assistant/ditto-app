@@ -348,3 +348,39 @@ describe("GenUICard in-flight feedback", () => {
     stop()
   })
 })
+
+describe("GenUICard answer affordances", () => {
+  const formCard: GenUICardValue = {
+    ...reviewCard,
+    uiId: "ui_two_ways",
+    inputs: [
+      {
+        id: "name",
+        label: "Release name",
+        kind: "text",
+        placeholder: "",
+        help: "",
+        required: true,
+        value: "",
+        options: [],
+      },
+    ],
+  }
+
+  // Found by using the app: a card with fields also showed the free-text box,
+  // so there were two ways to answer one card — and only the fields travel
+  // with the action.
+  it("offers fields or prose, never both", () => {
+    const { queryByPlaceholderText } = render(() => (
+      <GenUICard value={formCard} />
+    ))
+    expect(queryByPlaceholderText("Type your answer…")).toBeNull()
+  })
+
+  it("still offers prose when the card has no fields", () => {
+    const { getByPlaceholderText } = render(() => (
+      <GenUICard value={reviewCard} />
+    ))
+    expect(getByPlaceholderText("Type your answer…")).toBeInTheDocument()
+  })
+})

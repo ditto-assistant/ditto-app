@@ -500,6 +500,14 @@ export function renderGenerativeCard(
     shouldQueueGenerativeCard(match)
   ) {
     const metadata = generativeCardMetadata(match)
+    // Only a card that actually asks something says "Needs you". An
+    // informational card — progress with no actions — was claiming it wanted a
+    // decision it had no way to accept.
+    const parsedReceipt = GenUICardTransportSchema.safeParse(match.record)
+    const needsDecision =
+      !metadata.complete &&
+      parsedReceipt.success &&
+      parsedReceipt.data.actions.length > 0
     return (
       <button
         type="button"
@@ -513,14 +521,30 @@ export function renderGenerativeCard(
             what the card wanted — the mark now follows the card's state. */}
         <span
           class="v2-card-chat-receipt-mark"
-          data-state={metadata.complete ? "complete" : "attention"}
+          data-state={
+            metadata.complete
+              ? "complete"
+              : needsDecision
+                ? "attention"
+                : "working"
+          }
           aria-hidden="true"
         >
-          {metadata.complete ? <Check /> : <AlertCircle />}
+          {needsDecision ? <AlertCircle /> : <Check />}
         </span>
         <span class="v2-card-chat-receipt-copy">
           <strong>{metadata.title}</strong>
-          <span>{metadata.complete ? metadata.status : "Needs you"}</span>
+          {/* metadata.status is itself "Needs you" for anything incomplete, so
+              an actionless card needs its own label taken from card state. */}
+          <span>
+            {needsDecision
+              ? "Needs you"
+              : metadata.complete
+                ? metadata.status
+                : parsedReceipt.success
+                  ? sentenceCase(parsedReceipt.data.state)
+                  : metadata.status}
+          </span>
         </span>
         <ChevronRight aria-hidden="true" />
       </button>

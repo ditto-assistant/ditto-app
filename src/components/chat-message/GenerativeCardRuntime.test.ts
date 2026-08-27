@@ -389,3 +389,36 @@ describe("receipt state signalling", () => {
     expect(document.body).not.toHaveTextContent("Needs you")
   })
 })
+
+describe("receipt copy matches what the card wants", () => {
+  // An informational card — progress, no actions — claimed it wanted a
+  // decision it had no way to accept. Found by asking the app for one.
+  it("does not claim an actionless card needs you", () => {
+    render(() =>
+      renderGenerativeCard(
+        {
+          ...genUICard("attention"),
+          state: "working",
+          title: "Indexing your workspace",
+          actions: [],
+        },
+        { placement: "chat", attentionDeckEnabled: true }
+      )
+    )
+
+    expect(document.body).not.toHaveTextContent("Needs you")
+    expect(
+      document.querySelector(".v2-card-chat-receipt-mark")
+    ).toHaveAttribute("data-state", "working")
+  })
+
+  it("still asks for a decision when the card offers one", () => {
+    render(() =>
+      renderGenerativeCard(genUICard("attention"), {
+        placement: "chat",
+        attentionDeckEnabled: true,
+      })
+    )
+    expect(document.body).toHaveTextContent("Needs you")
+  })
+})
