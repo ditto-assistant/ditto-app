@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   Match,
+  on,
   onCleanup,
   Show,
   Switch,
@@ -29,6 +30,7 @@ import {
   mergeInstantResultsIntoCard,
   provisionalInstantCard,
 } from "@/components/v2/v2SearchCardMerge"
+import { v2SearchAskRequest } from "@/components/v2/v2SearchComposer"
 import { getMemoryText } from "@/lib/memory-utils"
 
 function memoryTitle(memory: Memory): string {
@@ -231,6 +233,19 @@ export default function V2SearchSurface() {
     return provisionalInstantCard(query().trim(), instantGroups(), phase)
   })
 
+  // The composer is this surface's input, and it lives in ChatFeed's chrome
+  // rather than here, so its submit arrives as a bumped counter.
+  createEffect(
+    on(
+      v2SearchAskRequest,
+      (count) => {
+        if (count === 0) return
+        askDitto()
+      },
+      { defer: true }
+    )
+  )
+
   const askDitto = (): void => {
     const value = query().trim()
     if (value.length < 2) return
@@ -298,8 +313,6 @@ export default function V2SearchSurface() {
           </span>
           <p>Search across the parts of Ditto you can access.</p>
         </header>
-
-        <V2SearchControls onSubmit={askDitto} />
 
         <div class="v2-search-results" aria-live="polite">
           <Switch>
@@ -399,59 +412,6 @@ export default function V2SearchSurface() {
         </div>
       </div>
     </section>
-  )
-}
-
-export function V2SearchControls(props: {
-  sidebar?: boolean
-  /** Enter spawns Ditto. Optional so the sidebar instance stays search-only. */
-  onSubmit?: () => void
-}) {
-  const surfaces = useSurfaceCoordinator()
-  let searchInputRef: HTMLInputElement | undefined
-
-  createEffect(() => {
-    if (surfaces.searchFocusRequest() < 1) return
-    queueMicrotask(() => searchInputRef?.focus())
-  })
-
-  return (
-    <div
-      class="v2-search-controls"
-      classList={{ "is-sidebar": !!props.sidebar }}
-    >
-      <label class="v2-search-field">
-        <V2Icon name="search" />
-        <input
-          ref={(element) => {
-            searchInputRef = element
-          }}
-          type="search"
-          value={surfaces.searchQuery()}
-          onInput={(event) =>
-            surfaces.setSearchQuery(event.currentTarget.value)
-          }
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.isComposing) return
-            event.preventDefault()
-            props.onSubmit?.()
-          }}
-          placeholder="Search Ditto"
-          aria-label="Search Ditto"
-          aria-describedby="v2-search-enter-hint"
-          enterkeyhint="search"
-          autofocus
-        />
-      </label>
-
-      {/* The empty state already teaches this, so the hint only appears once
-          there is a query for Enter to act on. */}
-      <Show when={surfaces.searchQuery().trim().length > 0}>
-        <p id="v2-search-enter-hint" class="v2-search-enter-hint">
-          Press Enter to ask Ditto
-        </p>
-      </Show>
-    </div>
   )
 }
 

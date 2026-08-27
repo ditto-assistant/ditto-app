@@ -115,13 +115,12 @@ describe("V2 search surface", () => {
   // Search is always "all" now. The scope picker made the user choose a bucket
   // before searching and hid matches in whichever ones they did not pick; the
   // empty state teaches the two modes instead.
-  it("renders one search field and teaches both search modes", () => {
+  it("renders no field of its own and teaches both search modes", () => {
     render(() => <V2SearchSurface />)
 
     expect(screen.getByRole("heading", { name: "Find anything" })).toBeVisible()
-    expect(
-      screen.getAllByRole("searchbox", { name: "Search Ditto" })
-    ).toHaveLength(1)
+    // The composer supplies the input; this surface contributes none.
+    expect(screen.queryByRole("searchbox")).toBeNull()
     expect(screen.queryByRole("button", { name: "Back to chats" })).toBeNull()
 
     expect(
@@ -138,14 +137,15 @@ describe("V2 search surface", () => {
     }
   })
 
-  it("retains the staged term and writes input changes to the coordinator", () => {
+  // The surface no longer carries its own field: the composer is the search
+  // box, so two boxes on one screen — neither obviously the one to type in —
+  // collapsed into one. The staged term still drives what renders here.
+  it("renders no field of its own and reads the staged term", () => {
     mocks.query = "quarterly plan"
     render(() => <V2SearchSurface />)
 
-    const input = screen.getByRole("searchbox", { name: "Search Ditto" })
-    expect(input).toHaveValue("quarterly plan")
-    fireEvent.input(input, { target: { value: "new query" } })
-    expect(mocks.setSearchQuery).toHaveBeenCalledWith("new query")
+    expect(screen.queryByRole("searchbox")).toBeNull()
+    expect(screen.getByText(/Results for/)).toBeInTheDocument()
   })
 
   it("opens a matching chat result straight from the panel", () => {
