@@ -810,12 +810,18 @@
 }
 
 .v2-onboarding {
-  --v2-onboarding-ink: var(--v2-paper-ink);
-  --v2-onboarding-muted: var(--v2-paper-muted);
-  --v2-onboarding-line: var(--v2-paper-line);
-  --v2-onboarding-surface: var(--v2-paper-surface);
-  --v2-onboarding-raised: var(--v2-paper-raised);
-  --v2-onboarding-accent: var(--v2-paper-action);
+  /* The deck is an object sitting on the transcript, between message bubbles,
+     so it follows the shell theme like every other conversation object. The
+     paper tokens are for a full-bleed surface; on a dark canvas they render the
+     card as a white slab — a hole in the page. */
+  --v2-onboarding-ink: var(--v2-chat-card-ink);
+  --v2-onboarding-muted: var(--v2-chat-card-muted);
+  --v2-onboarding-line: var(--v2-chat-card-line);
+  --v2-onboarding-surface: var(--v2-chat-card-surface);
+  --v2-onboarding-raised: var(--v2-chat-card-raised);
+  --v2-onboarding-accent: var(--v2-chat-card-action);
+  --v2-onboarding-on-accent: var(--v2-chat-card-action-ink);
+  --v2-onboarding-danger: var(--v2-danger, oklch(63% 0.2 25));
   display: grid;
   width: min(100%, 640px);
   margin: 0 auto;
@@ -854,35 +860,16 @@
   font-weight: 750;
 }
 
-.v2-onboarding-count {
-  display: inline-flex;
-  width: fit-content;
-  min-height: 44px;
-  align-items: center;
-  gap: 9px;
-  border-radius: 999px;
-  padding: 0 16px;
-  border: 1px solid var(--v2-onboarding-line);
-  background: var(--v2-onboarding-raised);
-  color: var(--v2-onboarding-ink);
-  font-size: 16px;
-}
-
-.v2-onboarding-count > span {
-  font-size: 19px;
-  line-height: 1;
-}
-
 .v2-onboarding-deck {
   position: relative;
   width: min(100%, 370px);
-  margin: 0 auto 20px;
-  padding-bottom: 16px;
+  margin: 0 auto 12px;
+  padding-bottom: 12px;
 }
 
 .v2-onboarding-card-back {
   position: absolute;
-  inset: 0 0 16px;
+  inset: 0 0 12px;
   border: 1px solid var(--v2-onboarding-line);
   border-radius: 24px;
   background: var(--v2-onboarding-surface);
@@ -903,13 +890,20 @@
 .v2-onboarding-card {
   position: relative;
   z-index: 3;
-  display: grid;
-  min-height: 370px;
-  gap: 10px;
+  display: flex;
+  /* Content decides the height; the viewport decides the ceiling. The card
+     must never outgrow the conversation viewport — its actions are the whole
+     point, and a card taller than the feed hides them below the fold — and a
+     fixed height left a phone-sized card two thirds empty. The floor keeps
+     consecutive steps from visibly resizing under the pointer. */
+  min-height: 360px;
+  max-height: min(560px, calc(100dvh - 288px));
+  flex-direction: column;
+  gap: 8px;
   overflow: hidden;
   border: 1px solid var(--v2-onboarding-line);
   border-radius: 24px;
-  padding: 18px;
+  padding: 16px;
   background: var(--v2-onboarding-surface);
   color: var(--v2-onboarding-ink);
   box-shadow: 0 16px 34px rgb(0 0 0 / 0.12);
@@ -925,10 +919,6 @@
   will-change: transform;
 }
 
-.v2-onboarding-card.is-pulled {
-  border-color: var(--v2-strong-line);
-}
-
 .v2-onboarding-card:focus-visible {
   box-shadow:
     var(--v2-focus-ring),
@@ -938,6 +928,7 @@
 .v2-onboarding-card-header {
   display: flex;
   min-height: 40px;
+  flex: none;
   align-items: center;
   gap: 14px;
 }
@@ -946,18 +937,32 @@
   display: grid;
   min-width: 0;
   flex: 1;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.v2-onboarding-card-progress > span {
+.v2-onboarding-card-progress > li {
   height: 7px;
   border-radius: 999px;
   background: var(--v2-onboarding-raised);
+  transition: background 160ms ease;
 }
 
-.v2-onboarding-card-progress > span.is-current {
+.v2-onboarding-card-progress > li[data-state="current"] {
   background: var(--v2-onboarding-accent);
+}
+
+.v2-onboarding-card-progress > li[data-state="done"] {
+  background: var(--v2-onboarding-accent);
+  opacity: 0.55;
+}
+
+.v2-onboarding-card-progress > li[data-state="skipped"] {
+  background: var(--v2-onboarding-line);
 }
 
 .v2-onboarding-card-close {
@@ -987,8 +992,10 @@
 }
 
 .v2-onboarding-card-step {
+  flex: none;
   color: var(--v2-onboarding-muted);
-  font-size: 13px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   line-height: 1.3;
 }
 
@@ -1005,13 +1012,38 @@
   line-height: 1.35;
 }
 
-.v2-onboarding-card-actions,
-.v2-onboarding-control-section {
+.v2-onboarding-card-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
   align-items: center;
   gap: 8px;
-  margin-top: auto;
+}
+
+/* Each card body fills the card's one flexible row and anchors its last
+   element — almost always the action pair — to the bottom edge, so every step
+   puts its buttons in the same place. `margin-top: auto` on the section itself
+   would make it self-align to the row's end and size to its content, which is
+   exactly how the chat-app list grew past the card's clipped edge. */
+.v2-onboarding-control-section {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Everything above the action row scrolls; the action row never does. Without
+   this a card whose body grew — a status line appearing under the agent
+   steps — pushed its own buttons past the card's clipped edge. */
+.v2-onboarding-card-body {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .v2-onboarding-card-actions .v2-onboarding-action {
@@ -1034,17 +1066,41 @@
 .v2-onboarding-action-primary {
   border-color: transparent;
   background: var(--v2-onboarding-accent);
-  color: var(--v2-onboarding-surface);
+  color: var(--v2-onboarding-on-accent);
 }
 
 .v2-onboarding-action:is(:hover, :focus-visible),
 .v2-onboarding-choice:is(:hover, :focus-visible),
-.v2-onboarding-choice[aria-pressed="true"],
 .v2-onboarding-card-close:focus-visible,
-.v2-onboarding-provider-action:focus-visible,
 .v2-onboarding-add-provider:focus-visible {
   outline: none;
   box-shadow: var(--v2-focus-ring);
+}
+
+/* A pressed choice has to look chosen, not focused: the focus ring alone left
+   the picked agent indistinguishable from the one beside it. */
+.v2-onboarding-choice[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--v2-onboarding-accent);
+  color: var(--v2-onboarding-on-accent);
+}
+
+.v2-onboarding-steps {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  color: var(--v2-onboarding-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  list-style: decimal outside;
+}
+
+.v2-onboarding-steps > li + li {
+  margin-top: 4px;
+}
+
+.v2-onboarding-steps::marker,
+.v2-onboarding-steps > li::marker {
+  color: var(--v2-onboarding-muted);
 }
 
 .v2-onboarding-action:disabled,
@@ -1053,8 +1109,6 @@
   opacity: 0.48;
 }
 
-.v2-onboarding-card-controls,
-.v2-onboarding-control-section,
 .v2-onboarding-choice-grid,
 .v2-onboarding-notification-options,
 .v2-onboarding-field {
@@ -1063,21 +1117,113 @@
 }
 
 .v2-onboarding-card-controls {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
   margin-top: 4px;
-}
-
-.v2-onboarding-control-section {
-  grid-template-columns: 1fr;
-  align-items: stretch;
 }
 
 .v2-onboarding-chat-controls {
   gap: 10px;
 }
 
+/* Every app the backend advertises, visible at once. A vertical list of full
+   rows only fits two of them in a card that also has to fit a laptop chat
+   viewport, which hid the rest behind a scroll nobody looks for on a first
+   run. */
 .v2-onboarding-provider-list {
   display: grid;
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 7px;
+}
+
+.v2-onboarding-provider-tile {
+  position: relative;
+  display: grid;
+  min-height: 66px;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  border: 1px solid var(--v2-onboarding-line);
+  border-radius: 15px;
+  padding: 6px;
+  background: var(--v2-onboarding-raised);
+  color: var(--v2-onboarding-ink);
+  cursor: pointer;
+}
+
+.v2-onboarding-provider-tile[data-state="selected"] {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--v2-onboarding-accent);
+}
+
+.v2-onboarding-provider-tile[data-state="connected"] {
+  border-color: transparent;
+  background: var(--v2-onboarding-accent);
+  color: var(--v2-onboarding-on-accent);
+  cursor: default;
+}
+
+.v2-onboarding-provider-tile[data-state="soon"] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.v2-onboarding-provider-tile:disabled {
+  opacity: 1;
+}
+
+.v2-onboarding-provider-tile[data-state="soon"]:disabled {
+  opacity: 0.5;
+}
+
+.v2-onboarding-provider-tile:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-onboarding-provider-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-onboarding-provider-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  min-width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 999px;
+  padding: 0 5px;
+  background: var(--v2-onboarding-accent);
+  color: var(--v2-onboarding-on-accent);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.v2-onboarding-provider-tile[data-state="connected"]
+  .v2-onboarding-provider-badge {
+  background: var(--v2-onboarding-on-accent);
+  color: var(--v2-onboarding-accent);
+}
+
+.v2-onboarding-provider-badge .v2-icon {
+  width: 11px;
+  height: 11px;
+}
+
+.v2-onboarding-card-actions {
+  flex: none;
 }
 
 .v2-onboarding-provider-row {
@@ -1093,8 +1239,8 @@
 
 .v2-onboarding-provider-mark {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   overflow: hidden;
   border: 1px solid var(--v2-onboarding-line);
@@ -1187,7 +1333,8 @@
 }
 
 .v2-onboarding-choice-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
 }
 
 .v2-onboarding-choice-grid .v2-onboarding-choice {
@@ -1224,6 +1371,31 @@
   color: var(--v2-onboarding-muted);
   font-size: 12px;
   font-weight: 700;
+}
+
+.v2-onboarding-handle-preview {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin: 6px 0 0;
+  text-align: center;
+}
+
+.v2-onboarding-handle-preview > span {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--v2-onboarding-ink);
+  font-size: 26px;
+  font-weight: 640;
+  letter-spacing: -0.03em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-onboarding-handle-preview > small {
+  color: var(--v2-onboarding-muted);
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .v2-onboarding-handle-input {
@@ -1267,6 +1439,171 @@
   width: 18px;
   height: 18px;
   accent-color: var(--v2-onboarding-ink);
+}
+
+.v2-onboarding-provider-row[data-selected="true"] {
+  box-shadow: inset 0 0 0 1px var(--v2-onboarding-accent);
+}
+
+/* Beats the muted colour the shared note/status rule sets: an error that reads
+   like a hint is not an error. */
+.v2-onboarding .v2-onboarding-card-error {
+  color: var(--v2-onboarding-danger);
+}
+
+.v2-onboarding-command-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-onboarding-command-copy {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border: 1px solid var(--v2-onboarding-line);
+  border-radius: 12px;
+  padding: 0;
+  background: var(--v2-onboarding-surface);
+  color: var(--v2-onboarding-ink);
+  cursor: pointer;
+}
+
+.v2-onboarding-command-copy:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-onboarding-command-copy .v2-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.v2-onboarding-summary {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.v2-onboarding-summary > li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  color: var(--v2-onboarding-muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.v2-onboarding-summary > li[data-state="done"] {
+  color: var(--v2-onboarding-ink);
+}
+
+.v2-onboarding-summary .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.v2-onboarding-explore {
+  display: grid;
+  gap: 8px;
+}
+
+.v2-onboarding-explore-item {
+  display: grid;
+  min-height: 52px;
+  grid-template-columns: 20px minmax(0, 1fr) 15px;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--v2-onboarding-line);
+  border-radius: 15px;
+  padding: 8px 12px;
+  background: var(--v2-onboarding-surface);
+  color: var(--v2-onboarding-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.v2-onboarding-explore-item:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--v2-onboarding-raised);
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-onboarding-explore-item > span {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.v2-onboarding-explore-item strong {
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+
+.v2-onboarding-explore-item small {
+  color: var(--v2-onboarding-muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.v2-onboarding-explore-item .v2-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.v2-onboarding-explore-item > .v2-icon:last-child {
+  width: 15px;
+  height: 15px;
+  color: var(--v2-onboarding-muted);
+}
+
+.v2-onboarding-skip {
+  align-self: center;
+  min-height: 28px;
+  border: 0;
+  border-radius: 999px;
+  padding: 0 16px;
+  background: transparent;
+  color: var(--v2-onboarding-muted);
+  cursor: pointer;
+  font: 600 13px/1 var(--v2-font);
+}
+
+.v2-onboarding-skip:is(:hover, :focus-visible) {
+  outline: none;
+  color: var(--v2-onboarding-ink);
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-onboarding-resume {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  padding: 0 18px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: 600 14px/1 var(--v2-font);
+}
+
+.v2-onboarding-resume:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--v2-raised, var(--v2-surface));
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-onboarding-resume .v2-icon {
+  width: 17px;
+  height: 17px;
 }
 
 @media (max-width: 479px) {
@@ -3801,8 +4138,8 @@ button.v2-search-result {
 
 .v2-attention-file-row > span {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   border: 1px solid var(--v2-chat-card-line);
   border-radius: 10px;
@@ -3884,8 +4221,8 @@ button.v2-search-result {
 
 .v2-attention-object-row > span {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   border-radius: 10px;
   background: var(--v2-chat-card-surface);
@@ -4770,8 +5107,8 @@ button.v2-search-result {
   position: relative;
   z-index: 1;
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   border-radius: 50%;
   background: var(--v2-ink);

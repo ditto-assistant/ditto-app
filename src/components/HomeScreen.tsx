@@ -12,6 +12,10 @@ import { Eye } from "@/components/v2/V2AppIcons"
 import { V2FilesDirectoryProvider } from "@/components/v2/V2FilesDirectory"
 import V2Shell from "@/components/v2/V2Shell"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  v2OnboardingOwnsHandlePrompt,
+  v2OnboardingStateRevision,
+} from "@/components/v2/v2OnboardingState"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -163,13 +167,20 @@ export default function HomeScreen() {
     void aiDataConsent.ensureAIDataConsent("post_tos", { passive: true })
   })
 
-  const blockUsernamePrompt = () =>
-    showTOS() ||
-    tosCheck.loading ||
-    !tosCheck.hasAccepted ||
-    aiDataConsent.isPromptOpen() ||
-    aiDataConsent.isLoading() ||
-    !aiDataConsent.hasAccepted()
+  const blockUsernamePrompt = () => {
+    // Re-read on every deck resolution so the modal takes over the instant the
+    // onboarding card stops owning the handle question.
+    v2OnboardingStateRevision()
+    return (
+      v2OnboardingOwnsHandlePrompt(user()?.uid ?? "") ||
+      showTOS() ||
+      tosCheck.loading ||
+      !tosCheck.hasAccepted ||
+      aiDataConsent.isPromptOpen() ||
+      aiDataConsent.isLoading() ||
+      !aiDataConsent.hasAccepted()
+    )
+  }
 
   const handleNativeCameraOpen = async () => {
     if (isCapturingNativeCamera()) return
