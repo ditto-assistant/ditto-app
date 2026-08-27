@@ -23,7 +23,6 @@ import {
   createMemo,
   createSignal,
   For,
-  type ParentComponent,
   Show,
 } from "solid-js"
 import {
@@ -66,8 +65,6 @@ import {
   useUpdateSlackInstall,
 } from "@/hooks/useSlack"
 import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
-import { useFeature } from "@/hooks/useFeatures"
-import { FLAG_DISCORD, FLAG_SLACK } from "@/api/features"
 import { useCodeModePreference } from "@/hooks/useCodeModePreference"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import {
@@ -1661,11 +1658,14 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
         </ul>
       }
     >
-      <div class="space-y-3 rounded-lg border bg-muted/30 p-3">
-        <div class="text-sm font-medium">
+      {/* A disclosure once connected: the steps matter on day one and get in
+          the way every day after, so they stay one click from the controls
+          instead of pushing them below the fold. */}
+      <details class="space-y-3 rounded-lg border bg-muted/30 p-3">
+        <summary class="cursor-pointer text-sm font-medium select-none">
           <T>Getting started in Slack</T>
-        </div>
-        <ol class="space-y-2.5 text-xs text-muted-foreground">
+        </summary>
+        <ol class="mt-3 space-y-2.5 text-xs text-muted-foreground">
           <li class="flex gap-2.5">
             <span class={SLACK_STEP_BADGE_CLASS}>1</span>
             <div class="space-y-1 pt-0.5">
@@ -1722,7 +1722,7 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
             </div>
           </li>
         </ol>
-        <p class="border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+        <p class="mt-3 border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
           <span class="font-medium">
             <T>DMs</T>
           </span>{" "}
@@ -1733,7 +1733,7 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
             team workspace once you enable it below.
           </T>
         </p>
-      </div>
+      </details>
     </Show>
   )
 }
@@ -1796,14 +1796,14 @@ const CopyField: Component<{ label: string; value: string; hint?: string }> = (
 const SlackMCPGuide: Component = () => {
   const t = useT()
   return (
-    <div class="space-y-3 rounded-lg border bg-muted/30 p-3">
-      <div class="flex items-center gap-2">
+    <details class="space-y-3 rounded-lg border bg-muted/30 p-3">
+      <summary class="flex cursor-pointer items-center gap-2 select-none">
         <Server class="h-4 w-4 flex-shrink-0 text-muted-foreground" />
-        <div class="text-sm font-medium">
+        <span class="text-sm font-medium">
           <T>Use Ditto memory in Slack AI (MCP)</T>
-        </div>
-      </div>
-      <p class="text-xs text-muted-foreground">
+        </span>
+      </summary>
+      <p class="mt-3 text-xs text-muted-foreground">
         <T>You can also plug Ditto's memory into</T>{" "}
         <span class="font-medium">Slack AI</span>{" "}
         <T>
@@ -1841,20 +1841,27 @@ const SlackMCPGuide: Component = () => {
           hint={t(msg("Keys each Slack user to their own Ditto account."))}
         />
       </div>
-      <p class="border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+      <p class="mt-3 border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
         <T>
           On save, Slack sends each user through a one-time Ditto sign-in to
           authorize access. Everyone connects their own memory, and you can
           revoke it anytime from your Ditto account settings.
         </T>
       </p>
-    </div>
+    </details>
   )
 }
 
-export const DiscordSection: Component = () => {
+/**
+ * The Discord half of "/ditto in Discord": adding the bot to servers, listing
+ * the servers it's in, and removing it.
+ *
+ * Panel, not card: it renders inside the Discord app's Connections dialog
+ * (under the history-sync section), so the surrounding dialog owns the heading
+ * and the feature gate. See ConnectionsTabContent.
+ */
+export const DiscordBotPanel: Component = () => {
   const t = useT()
-  const discordEnabled = useFeature(FLAG_DISCORD)
   const status = useDiscordStatus()
   const { connect, disconnect, isConnecting } = useDiscordOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -1883,132 +1890,118 @@ export const DiscordSection: Component = () => {
   }
 
   return (
-    <Show when={discordEnabled()}>
-      <Card>
-        <CardHeader>
-          <CardTitle class="flex items-center gap-2 text-base">
-            <MessageSquare class="h-5 w-5" />
-            Discord
-          </CardTitle>
-        </CardHeader>
-        <CardContent class="space-y-4">
-          <p class="text-sm text-muted-foreground">
-            <T>Add the Ditto bot to a Discord server, then ask it with</T>{" "}
-            <code>/ditto</code>
-            <T>. It answers from your memories.</T>
-          </p>
+    <div class="space-y-4">
+      <p class="text-sm text-muted-foreground">
+        <T>Add the Ditto bot to a Discord server, then ask it with</T>{" "}
+        <code>/ditto</code>
+        <T>. It answers from your memories.</T>
+      </p>
 
-          <Show
-            when={!status.isLoading && !status.isPending}
-            fallback={
-              <div class="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 class="h-4 w-4 animate-spin" />
-                <T>Checking connection...</T>
-              </div>
-            }
-          >
+      <Show
+        when={!status.isLoading && !status.isPending}
+        fallback={
+          <div class="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 class="h-4 w-4 animate-spin" />
+            <T>Checking connection...</T>
+          </div>
+        }
+      >
+        <Show
+          when={status.data?.connected && installs().length > 0}
+          fallback={
             <Show
-              when={status.data?.connected && installs().length > 0}
+              when={!(status.isError && !status.data)}
               fallback={
-                <Show
-                  when={!(status.isError && !status.data)}
-                  fallback={
-                    <div class="space-y-2" role="alert">
-                      <p class="text-sm text-destructive">
-                        <T>We couldn&apos;t check your Discord connection.</T>
-                      </p>
-                      <Button
-                        onClick={() => void status.refetch()}
-                        variant="outline"
-                        size="sm"
-                      >
-                        <T>Try again</T>
-                      </Button>
-                    </div>
-                  }
-                >
+                <div class="space-y-2" role="alert">
+                  <p class="text-sm text-destructive">
+                    <T>We couldn&apos;t check your Discord connection.</T>
+                  </p>
                   <Button
-                    onClick={connect}
-                    disabled={isConnecting()}
+                    onClick={() => void status.refetch()}
                     variant="outline"
-                    class="gap-2"
+                    size="sm"
                   >
-                    <Show
-                      when={isConnecting()}
-                      fallback={<MessageSquare class="h-4 w-4" />}
-                    >
-                      <Loader2 class="h-4 w-4 animate-spin" />
-                    </Show>
-                    {isConnecting() ? (
-                      <T>Connecting...</T>
-                    ) : (
-                      <T>Add to Discord</T>
-                    )}
+                    <T>Try again</T>
                   </Button>
-                </Show>
+                </div>
               }
             >
-              <div class="space-y-3">
-                <ul class="space-y-2">
-                  <For each={installs()}>
-                    {(install) => (
-                      <li class="flex items-center justify-between gap-2 text-sm">
-                        <div class="flex items-center gap-2 min-w-0">
-                          <MessageSquare class="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                          <span class="truncate">
-                            {install.teamName || install.teamId}
-                          </span>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
-                          onClick={() => handleDisconnect(install)}
-                          aria-label={t(msg("Remove {{name}}"), {
-                            name: install.teamName || install.teamId,
-                          })}
-                        >
-                          <Trash2 class="h-3.5 w-3.5" />
-                        </Button>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-                <Button
-                  onClick={connect}
-                  disabled={isConnecting()}
-                  variant="outline"
-                  size="sm"
-                  class="gap-2"
+              <Button
+                onClick={connect}
+                disabled={isConnecting()}
+                variant="outline"
+                class="gap-2"
+              >
+                <Show
+                  when={isConnecting()}
+                  fallback={<MessageSquare class="h-4 w-4" />}
                 >
-                  <Show
-                    when={isConnecting()}
-                    fallback={<Plus class="h-4 w-4" />}
-                  >
-                    <Loader2 class="h-4 w-4 animate-spin" />
-                  </Show>
-                  {isConnecting() ? (
-                    <T>Connecting...</T>
-                  ) : (
-                    <T>Add another server</T>
-                  )}
-                </Button>
-              </div>
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </Show>
+                {isConnecting() ? <T>Connecting...</T> : <T>Add to Discord</T>}
+              </Button>
             </Show>
-          </Show>
-
-          {/* History sync (chat connector) for the same Discord app — nested
-              here so Discord reads as one integration, mirroring Slack. */}
-          {props.children}
-        </CardContent>
-      </Card>
-    </Show>
+          }
+        >
+          <div class="space-y-3">
+            <ul class="space-y-2">
+              <For each={installs()}>
+                {(install) => (
+                  <li class="flex items-center justify-between gap-2 text-sm">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <MessageSquare class="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                      <span class="truncate">
+                        {install.teamName || install.teamId}
+                      </span>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
+                      onClick={() => handleDisconnect(install)}
+                      aria-label={t(msg("Remove {{name}}"), {
+                        name: install.teamName || install.teamId,
+                      })}
+                    >
+                      <Trash2 class="h-3.5 w-3.5" />
+                    </Button>
+                  </li>
+                )}
+              </For>
+            </ul>
+            <Button
+              onClick={connect}
+              disabled={isConnecting()}
+              variant="outline"
+              size="sm"
+              class="gap-2"
+            >
+              <Show when={isConnecting()} fallback={<Plus class="h-4 w-4" />}>
+                <Loader2 class="h-4 w-4 animate-spin" />
+              </Show>
+              {isConnecting() ? (
+                <T>Connecting...</T>
+              ) : (
+                <T>Add another server</T>
+              )}
+            </Button>
+          </div>
+        </Show>
+      </Show>
+    </div>
   )
 }
 
-export const SlackSection: ParentComponent = (props) => {
+/**
+ * The Slack half of "/ditto in Slack": installing the app in a workspace, the
+ * per-workspace bot settings, how to talk to it, and the optional Slack AI MCP
+ * hookup.
+ *
+ * Panel, not card — see DiscordBotPanel. The two long guides sit behind
+ * disclosures so the dialog opens on the controls, not on a wall of prose.
+ */
+export const SlackBotPanel: Component = () => {
   const t = useT()
-  const slackEnabled = useFeature(FLAG_SLACK)
   const status = useSlackStatus()
   const { connect, disconnect, isConnecting } = useSlackOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -2037,113 +2030,85 @@ export const SlackSection: ParentComponent = (props) => {
   }
 
   return (
-    <Show when={slackEnabled()}>
-      <Card>
-        <CardHeader>
-          <CardTitle class="flex items-center gap-2 text-base">
-            <Slack class="h-5 w-5" />
-            Slack
-          </CardTitle>
-        </CardHeader>
-        <CardContent class="space-y-4">
-          <p class="text-sm text-muted-foreground">
-            <T>
-              Connect Slack to chat with Ditto and save memories from your
-              workspaces.
-            </T>
-          </p>
-
-          <Show
-            when={!status.isLoading && !status.isPending}
-            fallback={
-              <div class="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 class="h-4 w-4 animate-spin" />
-                <T>Checking connection...</T>
-              </div>
-            }
-          >
+    <div class="space-y-4">
+      {/* No intro line: the dialog section above already says what this is. */}
+      <Show
+        when={!status.isLoading && !status.isPending}
+        fallback={
+          <div class="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 class="h-4 w-4 animate-spin" />
+            <T>Checking connection...</T>
+          </div>
+        }
+      >
+        <Show
+          when={status.data?.connected && installs().length > 0}
+          fallback={
             <Show
-              when={status.data?.connected && installs().length > 0}
+              when={!(status.isError && !status.data)}
               fallback={
-                <Show
-                  when={!(status.isError && !status.data)}
-                  fallback={
-                    <div class="space-y-2" role="alert">
-                      <p class="text-sm text-destructive">
-                        <T>We couldn&apos;t check your Slack connection.</T>
-                      </p>
-                      <Button
-                        onClick={() => void status.refetch()}
-                        variant="outline"
-                        size="sm"
-                      >
-                        <T>Try again</T>
-                      </Button>
-                    </div>
-                  }
-                >
-                  <div class="space-y-3">
-                    <Button
-                      onClick={connect}
-                      disabled={isConnecting()}
-                      variant="outline"
-                      class="gap-2"
-                    >
-                      <Show
-                        when={isConnecting()}
-                        fallback={<Slack class="h-4 w-4" />}
-                      >
-                        <Loader2 class="h-4 w-4 animate-spin" />
-                      </Show>
-                      {isConnecting() ? (
-                        <T>Connecting...</T>
-                      ) : (
-                        <T>Connect Slack</T>
-                      )}
-                    </Button>
-                    <SlackSetupGuide connected={false} />
-                  </div>
-                </Show>
+                <div class="space-y-2" role="alert">
+                  <p class="text-sm text-destructive">
+                    <T>We couldn&apos;t check your Slack connection.</T>
+                  </p>
+                  <Button
+                    onClick={() => void status.refetch()}
+                    variant="outline"
+                    size="sm"
+                  >
+                    <T>Try again</T>
+                  </Button>
+                </div>
               }
             >
               <div class="space-y-3">
-                <SlackSetupGuide connected={true} />
-                <For each={installs()}>
-                  {(install) => (
-                    <SlackInstallRow
-                      install={install}
-                      onDisconnect={() => handleDisconnect(install)}
-                    />
-                  )}
-                </For>
                 <Button
                   onClick={connect}
                   disabled={isConnecting()}
                   variant="outline"
-                  size="sm"
                   class="gap-2"
                 >
                   <Show
                     when={isConnecting()}
-                    fallback={<Plus class="h-4 w-4" />}
+                    fallback={<Slack class="h-4 w-4" />}
                   >
                     <Loader2 class="h-4 w-4 animate-spin" />
                   </Show>
-                  {isConnecting() ? <T>Connecting...</T> : <T>Add workspace</T>}
+                  {isConnecting() ? <T>Connecting...</T> : <T>Connect Slack</T>}
                 </Button>
+                <SlackSetupGuide connected={false} />
               </div>
             </Show>
-          </Show>
+          }
+        >
+          <div class="space-y-3">
+            <SlackSetupGuide connected={true} />
+            <For each={installs()}>
+              {(install) => (
+                <SlackInstallRow
+                  install={install}
+                  onDisconnect={() => handleDisconnect(install)}
+                />
+              )}
+            </For>
+            <Button
+              onClick={connect}
+              disabled={isConnecting()}
+              variant="outline"
+              size="sm"
+              class="gap-2"
+            >
+              <Show when={isConnecting()} fallback={<Plus class="h-4 w-4" />}>
+                <Loader2 class="h-4 w-4 animate-spin" />
+              </Show>
+              {isConnecting() ? <T>Connecting...</T> : <T>Add workspace</T>}
+            </Button>
+          </div>
+        </Show>
+      </Show>
 
-          {/* History sync (chat connector) for this same Slack app — the
-              other half of the integration, nested here so Slack reads as one
-              thing rather than a bot card plus an unrelated connector card. */}
-          {props.children}
-
-          <SlackMCPGuide />
-        </CardContent>
-      </Card>
-    </Show>
+      <SlackMCPGuide />
+    </div>
   )
 }
 

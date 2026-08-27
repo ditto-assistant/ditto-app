@@ -1,28 +1,14 @@
-import {
-  AlertTriangle,
-  CheckCircle2,
-  ExternalLink,
-  Loader2,
-  Plug,
-  Plus,
-  RefreshCw,
-  Trash2,
-  X,
-} from "lucide-solid"
+import { ChevronRight, Loader2, Plug, RefreshCw } from "lucide-solid"
 import {
   Component,
   createMemo,
   createResource,
   createSignal,
   For,
-  type JSX,
-  Match,
   Show,
-  Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
 import {
-  Challenge,
   Connection,
   Connector,
   ConnectorCredentials,
@@ -32,11 +18,9 @@ import {
   listConnectors,
   syncConnection,
 } from "@/api/connectors"
-import { FLAG_CHAT_CONNECTORS } from "@/api/features"
+import { FLAG_CHAT_CONNECTORS, FLAG_DISCORD, FLAG_SLACK } from "@/api/features"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { DiscordSection, SlackSection } from "./AppsTabContent"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   V2SettingsEmpty,
@@ -45,26 +29,37 @@ import {
   V2SettingsPage,
 } from "@/components/v2/V2SettingsPrimitives"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { useFeatures } from "@/hooks/useFeatures"
+import { useDiscordStatus } from "@/hooks/useDiscord"
+import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { T } from "@/i18n"
+import { useSlackStatus } from "@/hooks/useSlack"
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { savePendingConnectorOAuth } from "@/lib/connectorOAuth"
 import {
-  connectorOAuthRedirectUri,
-  savePendingConnectorOAuth,
-} from "@/lib/connectorOAuth"
-import { cn } from "@/lib/utils"
+  type BotKind,
+  type ConnectionApp,
+  ConnectionAppDialog,
+  ConnectionStatusPill,
+  type ConnectStep,
+} from "./ConnectionAppDialog"
 import { formatRelative } from "./passport/formatters"
 
-// One round of the connect flow: advance to a challenge, finish, or fail
-// (retryable). Returned by handleConnect so ConnectForm can drive the loop.
-type ConnectStep =
-  | { kind: "challenge"; challenge: Challenge }
-  | { kind: "done" }
-  | { kind: "error" }
+// Apps whose Ditto bot lives inside the chat app itself, in the order they
+// appear. Everything else comes from the connector catalog, so a new
+// server-side adapter shows up here without a frontend change.
+const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
+  { id: "slack", kind: "slack", name: "Slack" },
+  { id: "discord", kind: "discord", name: "Discord" },
+]
 
 function ConnectionsTabPanel() {
+  const t = useT()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const slackEnabled = useFeature(FLAG_SLACK)
+  const discordEnabled = useFeature(FLAG_DISCORD)
+  const slackStatus = useSlackStatus()
+  const discordStatus = useDiscordStatus()
 
   const [connectorsResource] = createResource(async () => {
     const result = await listConnectors()
@@ -80,8 +75,8 @@ function ConnectionsTabPanel() {
     }
   )
 
-  // Which provider's inline connect form is open (only one at a time).
-  const [openForm, setOpenForm] = createSignal<string | null>(null)
+  // Which app's dialog is open, by provider id.
+  const [openAppId, setOpenAppId] = createSignal<string | null>(null)
   // Per-connection in-flight sync ids, so each row spins independently.
   const [syncing, setSyncing] = createSignal<Set<string>>(new Set())
 
@@ -89,8 +84,14 @@ function ConnectionsTabPanel() {
     connectionsResource.loading ? [] : (connectionsResource() ?? [])
   )
 
-  // Map provider id -> its live connection (if any), so a catalog card knows
-  // whether to show "Connect" or the connected state.
+  // Map provider id to its LIVE connection, so a row knows whether to offer
+  // "Connect" or the connected state.
+  //
+  // Disconnecting is a soft delete server-side (status='disconnected',
+  // credentials cleared) so ingested memories and the message-count history
+  // survive, but the row keeps coming back from the list endpoint. Treating any
+  // row as live left a disconnected connector showing Sync/Disconnect instead
+  // of reverting to "Connect", making disconnect look like a no-op.
   const connectionByProvider = createMemo(() => {
     const map = new Map<string, Connection>()
     for (const conn of connections()) {
@@ -99,18 +100,70 @@ function ConnectionsTabPanel() {
     return map
   })
 
-  // Providers whose Ditto bot lives inside the chat app itself. Their panel
-  // owns the card (install, workspace settings, disconnect) and nests the sync
-  // connector inside, so the catalog grid must not list them a second time.
-  const BOT_PROVIDERS = new Set(["slack", "discord"])
   const allConnectors = createMemo<Connector[]>(() =>
     connectorsResource.loading ? [] : (connectorsResource() ?? [])
   )
-  const connectorById = (id: string): Connector | undefined =>
-    allConnectors().find((c) => c.id === id)
-  const syncOnlyConnectors = createMemo(() =>
-    allConnectors().filter((c) => !BOT_PROVIDERS.has(c.id))
-  )
+
+  const botInstallCount = (kind: BotKind): number => {
+    const status = kind === "slack" ? slackStatus : discordStatus
+    if (status.isLoading || status.isPending) return 0
+    return status.data?.installs?.length ?? 0
+  }
+
+  const botEnabled = (kind: BotKind): boolean =>
+    kind === "slack" ? slackEnabled() : discordEnabled()
+
+  /**
+   * The list the tab renders: one entry per chat app, each merging the app's
+   * bot half and its history-sync half. Bot-hosted apps lead (they are the ones
+   * users come here for), then the rest of the catalog in the order the backend
+   * advertises it.
+   */
+  const apps = createMemo<ConnectionApp[]>(() => {
+    const catalog = allConnectors()
+    const byId = new Map(catalog.map((connector) => [connector.id, connector]))
+    // A bot app leads the list even with no catalog entry (its bot is reason
+    // enough to show it); one without its flag only appears if the catalog
+    // advertises it, and then as sync-only.
+    const order = [
+      ...BOT_APPS.filter((bot) => byId.has(bot.id) || botEnabled(bot.kind)).map(
+        (bot) => bot.id
+      ),
+      ...catalog.map((connector) => connector.id),
+    ]
+
+    const seen = new Set<string>()
+    const entries: ConnectionApp[] = []
+    for (const id of order) {
+      if (seen.has(id)) continue
+      seen.add(id)
+
+      const connector = byId.get(id)
+      const connection = connectionByProvider().get(id)
+      const botApp = BOT_APPS.find((bot) => bot.id === id)
+      const bot = botApp && botEnabled(botApp.kind) ? botApp.kind : null
+      const installs = bot ? botInstallCount(bot) : 0
+
+      // A connector the backend hasn't wired a live client for yet. The bot half
+      // can still be live, so this only reads as "coming soon" when nothing is.
+      const comingSoon = !!connector?.comingSoon || connector?.enabled === false
+
+      entries.push({
+        id,
+        name: connector?.name ?? botApp?.name ?? id,
+        logoKey: connector?.logoKey || id,
+        description: connector?.description ?? "",
+        connector,
+        connection,
+        bot,
+        botInstalls: installs,
+        connected: !!connection || installs > 0,
+        needsAttention: connection?.status === "error",
+        comingSoon,
+      })
+    }
+    return entries
+  })
 
   const setRowSyncing = (id: string, on: boolean) => {
     setSyncing((prev) => {
@@ -131,25 +184,46 @@ function ConnectionsTabPanel() {
     track("connectors", { action: "connect_started", provider })
     const result = await connectProvider(provider, creds)
     if (result.err) {
-      toast.error(`Couldn't connect ${provider}: ${result.err.message}`)
+      toast.error(
+        t(msg("Couldn't connect {{provider}}: {{error}}"), {
+          provider,
+          error: result.err.message,
+        })
+      )
       return { kind: "error" }
     }
-    if (result.ok.challenge) {
-      return { kind: "challenge", challenge: result.ok.challenge }
+    const challenge = result.ok.challenge
+    if (challenge) {
+      // An "oauth" challenge is a redirect, not an input: stash the encrypted
+      // state for the callback screen, then leave for the authorize page.
+      // Same-tab on purpose, since popups are unreliable on mobile and the
+      // callback lands the user back on this tab's Connections view.
+      if (challenge.kind === "oauth") {
+        savePendingConnectorOAuth(provider, { state: challenge.state })
+        window.location.href = challenge.prompt
+      }
+      return { kind: "challenge", challenge }
     }
     // Both fields are optional on ConnectOutcome: no challenge AND no connection
     // means the flow neither advanced nor completed. Treating that as success
-    // would close the form and toast "Connected undefined" while nothing was
+    // would close the dialog and toast "Connected undefined" while nothing was
     // actually persisted, leaving the user with no way to tell it had failed.
     const conn = result.ok.connection
     if (!conn) {
       track("connectors", { action: "connect_failed", provider })
-      toast.error(`Couldn't connect ${provider}: no connection was returned.`)
+      toast.error(
+        t(msg("Couldn't connect {{provider}}: no connection was returned."), {
+          provider,
+        })
+      )
       return { kind: "error" }
     }
     track("connectors", { action: "connect_succeeded", provider })
-    toast.success(`Connected ${conn.displayName || conn.name || provider}.`)
-    setOpenForm(null)
+    toast.success(
+      t(msg("Connected {{name}}."), {
+        name: conn.displayName || conn.name || provider,
+      })
+    )
     void refetchConnections()
     return { kind: "done" }
   }
@@ -160,14 +234,18 @@ function ConnectionsTabPanel() {
     try {
       const result = await syncConnection(conn.id)
       if (result.err || !result.ok) {
-        toast.error(`Sync failed: ${result.err?.message ?? "Unknown error"}`)
+        toast.error(
+          t(msg("Sync failed: {{error}}"), {
+            error: result.err?.message ?? t(msg("Unknown error")),
+          })
+        )
         return
       }
       const synced = result.ok.synced
       toast.success(
         synced > 0
-          ? `Synced ${synced} new ${synced === 1 ? "message" : "messages"}.`
-          : "Already up to date."
+          ? t(msg("Synced {{count}} new messages."), { count: synced })
+          : t(msg("Already up to date."))
       )
       void refetchConnections()
     } finally {
@@ -178,642 +256,221 @@ function ConnectionsTabPanel() {
   const handleDisconnect = (conn: Connection) => {
     const label = conn.displayName || conn.name || conn.provider
     showConfirmationDialog({
-      title: `Disconnect ${label}?`,
-      content: `Ditto will stop reading from ${label} and remove its agent. Your already-synced messages stay in your memory graph. You can reconnect anytime.`,
-      confirmLabel: "Disconnect",
-      cancelLabel: "Cancel",
+      title: t(msg("Disconnect {{name}}?"), { name: label }),
+      content: t(
+        msg(
+          "Ditto will stop reading from {{name}} and remove its agent. Your already-synced messages stay in your memory graph. You can reconnect anytime."
+        ),
+        { name: label }
+      ),
+      confirmLabel: t(msg("Disconnect")),
+      cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
         void (async () => {
-          track("connectors", {
-            action: "disconnect",
-            provider: conn.provider,
-          })
+          track("connectors", { action: "disconnect", provider: conn.provider })
           const result = await disconnectConnection(conn.id)
           if (result.err) {
-            toast.error(`Couldn't disconnect: ${result.err.message}`)
+            toast.error(
+              t(msg("Couldn't disconnect: {{error}}"), {
+                error: result.err.message,
+              })
+            )
             return
           }
-          toast.success(`Disconnected ${label}.`)
+          toast.success(t(msg("Disconnected {{name}}."), { name: label }))
           void refetchConnections()
         })()
       },
     })
   }
 
+  const openApp = createMemo<ConnectionApp | null>(
+    () => apps().find((app) => app.id === openAppId()) ?? null
+  )
+
   return (
     <V2SettingsPage>
       <V2SettingsIntro
-        title="Chat connections"
-        description="Connect chat apps to Ditto. Each connected app becomes an agent with its own memory graph."
+        title={<T>Connections</T>}
+        description={
+          <T>
+            Connect the chat apps you already use. Each one syncs its history
+            into Ditto's memory and can host a Ditto you talk to in the app.
+          </T>
+        }
       />
 
-      {/* Chat apps that host a Ditto bot. Slack and Discord are two-sided —
-          Ditto lives IN the app (mentions, DMs, slash commands) and can also
-          sync history back — so their bot panel owns the card and the matching
-          connector is nested inside it as "History sync". A service must not
-          appear twice in this tab, so these providers are excluded from the
-          catalog grid below. */}
-      <SlackSection>
-        <SlackSyncBlock
-          connector={connectorById("slack")}
-          connection={connectionByProvider().get("slack")}
-          formOpen={openForm() === "slack"}
-          onToggleForm={() =>
-            setOpenForm((cur) => (cur === "slack" ? null : "slack"))
-          }
-          onConnect={handleConnect}
-          onSync={handleSync}
-          onDisconnect={handleDisconnect}
-          syncing={syncing().has(connectionByProvider().get("slack")?.id ?? "")}
-        />
-      </SlackSection>
-      <DiscordSection />
-
       <V2SettingsGroup
-        title="Available connections"
-        description="Bring messages into Ditto from supported services."
+        title={<T>Chat apps</T>}
+        description={
+          <T>
+            Open an app to connect it or change its settings. Sync pulls new
+            messages right away.
+          </T>
+        }
       >
         <Show
           when={!connectorsResource.loading}
           fallback={
             <div class="v2-settings-loading-list">
-              <Skeleton class="h-20 w-full rounded-none" />
-              <Skeleton class="h-20 w-full rounded-none" />
+              <Skeleton class="h-[68px] w-full rounded-none" />
+              <Skeleton class="h-[68px] w-full rounded-none" />
+              <Skeleton class="h-[68px] w-full rounded-none" />
             </div>
           }
         >
           <Show
-            when={syncOnlyConnectors().length > 0}
+            when={apps().length > 0}
             fallback={
               <V2SettingsEmpty
-                title="No connections available"
-                description="Check back soon for supported services."
+                icon={<Plug class="h-5 w-5" />}
+                title={<T>No chat apps available</T>}
+                description={<T>Check back soon for supported services.</T>}
               />
             }
           >
-            <div>
-              <For each={syncOnlyConnectors()}>
-                {(connector) => (
-                  <ConnectorCard
-                    connector={connector}
-                    connection={connectionByProvider().get(connector.id)}
-                    formOpen={openForm() === connector.id}
-                    onToggleForm={() =>
-                      setOpenForm((cur) =>
-                        cur === connector.id ? null : connector.id
-                      )
-                    }
-                    onConnect={handleConnect}
-                    onSync={handleSync}
-                    onDisconnect={handleDisconnect}
-                    syncing={syncing().has(
-                      connectionByProvider().get(connector.id)?.id ?? ""
-                    )}
-                  />
-                )}
-              </For>
-            </div>
+            <For each={apps()}>
+              {(app) => (
+                <ConnectionAppRow
+                  app={app}
+                  syncing={syncing().has(app.connection?.id ?? "")}
+                  onOpen={() => setOpenAppId(app.id)}
+                  onSync={handleSync}
+                />
+              )}
+            </For>
           </Show>
         </Show>
       </V2SettingsGroup>
 
-      <Show when={connections().length > 0}>
-        <V2SettingsGroup
-          title="Your app agents"
-          description="Each connection keeps its own identity and memory graph."
-        >
-          <For each={connections()}>
-            {(conn) => <AppAgentRow connection={conn} />}
-          </For>
-        </V2SettingsGroup>
-      </Show>
+      <ConnectionAppDialog
+        app={openApp()}
+        syncing={syncing().has(openApp()?.connection?.id ?? "")}
+        onOpenChange={(open) => {
+          if (!open) setOpenAppId(null)
+        }}
+        onConnect={async (provider, creds) => {
+          const step = await handleConnect(provider, creds)
+          if (step.kind === "done") setOpenAppId(null)
+          return step
+        }}
+        onSync={handleSync}
+        onDisconnect={handleDisconnect}
+      />
     </V2SettingsPage>
   )
 }
 
-// One per-app agent row, rendered with the app's brand logo (not the robot
-// face). This mirrors how a connected chat-app agent should appear wherever
-// agents are listed/selected — see the TODO in KnowledgeGraphSelector for
-// hooking these into the chat graph picker.
-const AppAgentRow: Component<{ connection: Connection }> = (props) => (
-  <div class="v2-settings-row">
-    <ConnectorLogo
-      avatar
-      logoKey={props.connection.logoKey}
-      provider={props.connection.provider}
-      size={20}
-    />
-    <div class="min-w-0 flex-1">
-      <p class="truncate text-sm font-medium">
-        {props.connection.displayName ||
-          props.connection.name ||
-          props.connection.provider}
-      </p>
-      <p class="truncate text-xs text-muted-foreground">
-        {props.connection.messageCount.toLocaleString()} messages
-        <Show when={props.connection.lastSyncedAt}>
-          {(date) => <> · synced {formatRelative(date())}</>}
-        </Show>
-      </p>
-    </div>
-    <StatusBadge status={props.connection.status} />
-  </div>
-)
-
-const StatusBadge: Component<{ status: Connection["status"] }> = (props) => {
-  const styles = (): string => {
-    switch (props.status) {
-      case "active":
-        return "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-      case "error":
-        return "border-destructive/30 bg-destructive/10 text-destructive"
-      case "pending":
-        return "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-      default:
-        return "border-border bg-muted text-muted-foreground"
-    }
-  }
-  return (
-    <span
-      class={cn(
-        "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize",
-        styles()
-      )}
-    >
-      {props.status}
-    </span>
-  )
-}
-
 /**
- * History sync for a chat app that also hosts a Ditto bot.
+ * One app in the list: what it is, whether it's connected, and the one action
+ * worth doing without opening anything (Sync).
  *
- * Same actions as a ConnectorCard (connect / sync / disconnect) with the card
- * chrome stripped, because it renders INSIDE the bot panel — a nested card
- * would read as a second, competing integration. Renders nothing at all when
- * the backend hasn't enabled the connector (no operator credentials), so the
- * bot panel degrades to exactly what it was before this feature existed.
+ * The name is a stretched link, so the whole row opens the app's dialog while
+ * Sync stays its own button. Nesting Sync inside a row-wide button would be
+ * invalid markup and would make the two targets ambiguous to a screen reader.
  */
-const SlackSyncBlock: Component<{
-  connector?: Connector
-  connection?: Connection
-  formOpen: boolean
+const ConnectionAppRow: Component<{
+  app: ConnectionApp
   syncing: boolean
-  onToggleForm: () => void
-  onConnect: (
-    provider: string,
-    creds: ConnectorCredentials
-  ) => Promise<ConnectStep>
+  onOpen: () => void
   onSync: (conn: Connection) => void
-  onDisconnect: (conn: Connection) => void
 }> = (props) => {
+  const t = useT()
+
+  const summary = (): string => {
+    const parts: string[] = []
+    const installs = props.app.botInstalls
+    if (props.app.bot === "slack" && installs > 0) {
+      parts.push(
+        installs === 1
+          ? t(msg("1 workspace"))
+          : t(msg("{{count}} workspaces"), { count: installs })
+      )
+    }
+    if (props.app.bot === "discord" && installs > 0) {
+      parts.push(
+        installs === 1
+          ? t(msg("1 server"))
+          : t(msg("{{count}} servers"), { count: installs })
+      )
+    }
+    const conn = props.app.connection
+    if (conn) {
+      parts.push(
+        t(msg("{{count}} messages"), {
+          count: conn.messageCount.toLocaleString(),
+        })
+      )
+      if (conn.lastSyncedAt) {
+        parts.push(
+          t(msg("synced {{when}}"), { when: formatRelative(conn.lastSyncedAt) })
+        )
+      }
+    }
+    if (parts.length > 0) return parts.join(" · ")
+    // Nothing live yet: say what the app would do. The pill already carries
+    // "Coming soon" / "Not connected", so repeating it here wastes the line.
+    if (props.app.description) return props.app.description
+    if (props.app.comingSoon) return t(msg("Support is on the way."))
+    return t(msg("Not connected yet."))
+  }
+
   return (
-    <Show when={props.connector?.enabled ? props.connector : null}>
-      {(connector) => (
-        <div class="space-y-2 rounded-lg border bg-muted/30 p-3">
-          <div class="flex items-start justify-between gap-3">
-            <div class="space-y-0.5">
-              <p class="text-sm font-medium">History sync</p>
-              <p class="text-xs text-muted-foreground">
-                Bring your Slack conversations into Ditto's memory. Read-only —
-                separate from the bot above, and you choose when to sync.
-              </p>
-            </div>
-            <Show
-              when={props.connection}
-              fallback={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="shrink-0"
-                  onClick={props.onToggleForm}
-                >
-                  <Plus class="h-3.5 w-3.5" aria-hidden="true" />
-                  {props.formOpen ? "Cancel" : "Set up"}
-                </Button>
-              }
+    <div class="v2-settings-row v2-connection-row">
+      <ConnectorLogo
+        avatar
+        logoKey={props.app.logoKey}
+        provider={props.app.id}
+        size={22}
+      />
+      <span class="v2-settings-row-copy">
+        <span class="v2-settings-row-title">{props.app.name}</span>
+        <span class="v2-settings-row-description">{summary()}</span>
+      </span>
+      {/* A real element rather than a ::after on the name. Generated content is
+          returned by elementFromPoint but does not receive the click here, so
+          the stretched link only worked on the name text itself — the rest of
+          the row was dead, which is most of it on a phone. */}
+      <button
+        type="button"
+        class="v2-connection-row-open"
+        aria-haspopup="dialog"
+        aria-label={t(msg("Open {{name}}"), { name: props.app.name })}
+        onClick={props.onOpen}
+      />
+      {/* Only Sync lifts above the stretched link. Raising the whole cluster
+          would make the status pill and chevron dead spots, when clicking them
+          should open the app like the rest of the row. */}
+      <span class="v2-settings-row-action">
+        <Show when={props.app.connection}>
+          {(conn) => (
+            <Button
+              size="sm"
+              variant="outline"
+              class="relative z-10"
+              onClick={() => props.onSync(conn())}
+              disabled={props.syncing}
+              aria-label={t(msg("Sync {{name}}"), { name: props.app.name })}
             >
-              {(conn) => (
-                <div class="flex shrink-0 items-center gap-1.5">
-                  <StatusBadge status={conn().status} />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => props.onSync(conn())}
-                    disabled={props.syncing}
-                  >
-                    <Show
-                      when={props.syncing}
-                      fallback={
-                        <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
-                      }
-                    >
-                      <Loader2
-                        class="h-3.5 w-3.5 animate-spin"
-                        aria-hidden="true"
-                      />
-                    </Show>
-                    Sync
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => props.onDisconnect(conn())}
-                    aria-label="Disconnect Slack history sync"
-                  >
-                    <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
-                  </Button>
-                </div>
-              )}
-            </Show>
-          </div>
-          <Show when={props.connection}>
-            {(conn) => (
-              <p class="text-xs text-muted-foreground">
-                {conn().messageCount} messages
-                <Show when={conn().lastSyncedAt}>
-                  {(ts) => <> · last synced {formatRelative(ts())}</>}
-                </Show>
-              </p>
-            )}
-          </Show>
-          <Show when={props.formOpen && !props.connection}>
-            <ConnectForm
-              connector={connector()}
-              onCancel={props.onToggleForm}
-              onConnect={props.onConnect}
-            />
-          </Show>
-        </div>
-      )}
-    </Show>
-  )
-}
-
-const ConnectorCard: Component<{
-  connector: Connector
-  connection?: Connection
-  formOpen: boolean
-  syncing: boolean
-  onToggleForm: () => void
-  onConnect: (
-    provider: string,
-    creds: ConnectorCredentials
-  ) => Promise<ConnectStep>
-  onSync: (conn: Connection) => void
-  onDisconnect: (conn: Connection) => void
-}> = (props) => {
-  const logoKey = () => props.connector.logoKey || props.connector.id
-  // A scaffolded provider whose live client isn't wired yet: render a "coming
-  // soon" state instead of a connect form.
-  const isComingSoon = () =>
-    props.connector.comingSoon || props.connector.enabled === false
-
-  return (
-    <div class="v2-settings-row v2-settings-row-expanded">
-      <div class="flex items-start gap-3">
-        <ConnectorLogo
-          avatar
-          logoKey={logoKey()}
-          provider={props.connector.id}
-          size={22}
-        />
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-2">
-            <p class="truncate text-sm font-semibold">{props.connector.name}</p>
-            <Show when={props.connection}>
-              <StatusBadge status={props.connection!.status} />
-            </Show>
-          </div>
-          <Show when={props.connector.description}>
-            <p class="mt-0.5 text-xs text-muted-foreground">
-              {props.connector.description}
-            </p>
-          </Show>
-        </div>
-      </div>
-
-      <Switch>
-        {/* Connected: show counts + sync/disconnect controls. */}
-        <Match when={props.connection}>
-          <div class="space-y-2">
-            <p class="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 class="h-3.5 w-3.5" aria-hidden="true" />
-              Connected · {props.connection!.messageCount.toLocaleString()}{" "}
-              messages
-              <Show when={props.connection!.lastSyncedAt}>
-                {(date) => (
-                  <span class="text-muted-foreground">
-                    · last synced {formatRelative(date())}
-                  </span>
-                )}
+              <Show
+                when={props.syncing}
+                fallback={<RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />}
+              >
+                <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
               </Show>
-            </p>
-            <Show when={props.connection!.lastError}>
-              <p
-                class="flex items-start gap-1.5 text-xs text-destructive"
-                role="alert"
-              >
-                <AlertTriangle
-                  class="mt-0.5 h-3.5 w-3.5 shrink-0"
-                  aria-hidden="true"
-                />
-                {props.connection!.lastError}
-              </p>
-            </Show>
-            <div class="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => props.onSync(props.connection!)}
-                disabled={props.syncing}
-              >
-                <Show
-                  when={props.syncing}
-                  fallback={
-                    <>
-                      <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
-                      Sync
-                    </>
-                  }
-                >
-                  <Loader2
-                    class="h-3.5 w-3.5 animate-spin"
-                    aria-hidden="true"
-                  />
-                  Syncing…
-                </Show>
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                class="text-muted-foreground hover:text-destructive"
-                onClick={() => props.onDisconnect(props.connection!)}
-                disabled={props.syncing}
-              >
-                <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
-                Disconnect
-              </Button>
-            </div>
-          </div>
-        </Match>
-
-        {/* Not connected + coming soon: the live client isn't wired yet, so show
-            a disabled state plus a link to the provider's setup docs. */}
-        <Match when={!props.connection && isComingSoon()}>
-          <div class="flex items-center justify-between gap-2">
-            <Show when={props.connector.setupUrl}>
-              <a
-                href={props.connector.setupUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-              >
-                Setup
-                <ExternalLink class="h-3 w-3" aria-hidden="true" />
-              </a>
-            </Show>
-            <Button size="sm" variant="secondary" disabled class="ml-auto">
-              Coming soon
+              <T>Sync</T>
             </Button>
-          </div>
-        </Match>
-
-        {/* Not connected + available: a Connect button that reveals the form. */}
-        <Match when={!props.connection}>
-          <Show
-            when={props.formOpen}
-            fallback={
-              <div class="flex justify-end">
-                <Button size="sm" onClick={props.onToggleForm}>
-                  <Plus class="h-3.5 w-3.5" aria-hidden="true" />
-                  Connect
-                </Button>
-              </div>
-            }
-          >
-            <ConnectForm
-              connector={props.connector}
-              onCancel={props.onToggleForm}
-              onConnect={props.onConnect}
-            />
-          </Show>
-        </Match>
-      </Switch>
+          )}
+        </Show>
+        <ConnectionStatusPill app={props.app} />
+        <ChevronRight
+          class="h-4 w-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+      </span>
     </div>
   )
 }
-
-// Inline credential form, shaped by the connector's authKind. Drives the
-// (possibly interactive) connect flow: it starts with the provider's initial
-// input (handle+password / phone), then follows any AuthChallenge rounds (e.g.
-// Telegram's login code, then 2FA password) until connected.
-const ConnectForm: Component<{
-  connector: Connector
-  onCancel: () => void
-  onConnect: (
-    provider: string,
-    creds: ConnectorCredentials
-  ) => Promise<ConnectStep>
-}> = (props) => {
-  const [submitting, setSubmitting] = createSignal(false)
-
-  // Initial inputs.
-  const [handle, setHandle] = createSignal("") // app_password (Bluesky)
-  const [appPassword, setAppPassword] = createSignal("")
-  const [phone, setPhone] = createSignal("") // phone (Telegram)
-
-  // Active interactive challenge (code / 2FA password) + its answer.
-  const [challenge, setChallenge] = createSignal<Challenge | null>(null)
-  const [answer, setAnswer] = createSignal("")
-
-  const canSubmit = (): boolean => {
-    if (challenge()) return answer().trim() !== ""
-    switch (props.connector.authKind) {
-      case "app_password":
-        return handle().trim() !== "" && appPassword().trim() !== ""
-      case "phone":
-        return phone().trim() !== ""
-      case "oauth":
-        // No fields — the provider's authorize page collects everything.
-        return true
-      default:
-        return false
-    }
-  }
-
-  const buildCreds = (): ConnectorCredentials | null => {
-    const ch = challenge()
-    if (ch) return { [ch.field]: answer().trim(), _state: ch.state }
-    switch (props.connector.authKind) {
-      case "app_password":
-        return { handle: handle().trim(), appPassword: appPassword().trim() }
-      case "phone":
-        return { phone: phone().trim() }
-      case "oauth":
-        // The backend builds the authorize URL around this exact redirect URI;
-        // the same URI must be registered in the provider's app config.
-        return { redirectUri: connectorOAuthRedirectUri(props.connector.id) }
-      default:
-        return null
-    }
-  }
-
-  const submit = async (e: Event) => {
-    e.preventDefault()
-    const creds = buildCreds()
-    if (!creds || !canSubmit()) return
-    setSubmitting(true)
-    let redirecting = false
-    try {
-      const step = await props.onConnect(props.connector.id, creds)
-      if (step.kind === "challenge") {
-        // An "oauth" challenge is a redirect, not an input: stash the encrypted
-        // state for the callback screen, then leave for the authorize page.
-        // Same-tab on purpose — popups are unreliable on mobile, and the
-        // callback lands the user back on this tab's Connections view.
-        if (step.challenge.kind === "oauth") {
-          savePendingConnectorOAuth(props.connector.id, {
-            state: step.challenge.state,
-          })
-          redirecting = true
-          window.location.href = step.challenge.prompt
-          return
-        }
-        setChallenge(step.challenge)
-        setAnswer("")
-      }
-      // "done" — parent closes the form; "error" — toast shown, stay for retry.
-    } finally {
-      // Keep the button disabled while the browser navigates to the authorize
-      // page — re-enabling mid-redirect invites a double connect.
-      if (!redirecting) setSubmitting(false)
-    }
-  }
-
-  return (
-    <form class="space-y-3 border-t pt-3" onSubmit={submit}>
-      <Switch>
-        {/* An interactive challenge overrides the initial fields. */}
-        <Match when={challenge()}>
-          {(ch) => (
-            <Field label={ch().prompt}>
-              <Input
-                value={answer()}
-                onInput={(e) => setAnswer(e.currentTarget.value)}
-                type={ch().kind === "password" ? "password" : "text"}
-                inputmode={ch().kind === "code" ? "numeric" : undefined}
-                autocomplete="one-time-code"
-                autofocus
-                disabled={submitting()}
-              />
-            </Field>
-          )}
-        </Match>
-
-        <Match
-          when={!challenge() && props.connector.authKind === "app_password"}
-        >
-          <Field label="Handle">
-            <Input
-              value={handle()}
-              onInput={(e) => setHandle(e.currentTarget.value)}
-              placeholder="you.bsky.social"
-              autocapitalize="none"
-              autocomplete="username"
-              disabled={submitting()}
-            />
-          </Field>
-          <Field label="App password">
-            <Input
-              type="password"
-              value={appPassword()}
-              onInput={(e) => setAppPassword(e.currentTarget.value)}
-              placeholder="xxxx-xxxx-xxxx-xxxx"
-              autocomplete="off"
-              disabled={submitting()}
-            />
-          </Field>
-          <HelperLink href="https://bsky.app/settings/app-passwords">
-            Create an app password at bsky.app/settings/app-passwords
-          </HelperLink>
-        </Match>
-
-        <Match when={!challenge() && props.connector.authKind === "phone"}>
-          <Field label="Phone number">
-            <Input
-              value={phone()}
-              onInput={(e) => setPhone(e.currentTarget.value)}
-              placeholder="+15551234567"
-              type="tel"
-              autocomplete="tel"
-              disabled={submitting()}
-            />
-          </Field>
-          <p class="text-xs text-muted-foreground">
-            Telegram will send a login code to this number. Ditto reads your
-            chats server-side, so there's nothing to install.
-          </p>
-        </Match>
-
-        <Match when={!challenge() && props.connector.authKind === "oauth"}>
-          <p class="text-xs text-muted-foreground">
-            You'll be sent to {props.connector.name} to authorize read-only
-            access, then brought straight back here.
-          </p>
-        </Match>
-      </Switch>
-
-      <div class="flex items-center justify-end gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={props.onCancel}
-          disabled={submitting()}
-        >
-          <X class="h-3.5 w-3.5" aria-hidden="true" />
-          Cancel
-        </Button>
-        <Button type="submit" size="sm" disabled={!canSubmit() || submitting()}>
-          <Show
-            when={submitting()}
-            fallback={
-              <>
-                <Plus class="h-3.5 w-3.5" aria-hidden="true" />
-                Connect
-              </>
-            }
-          >
-            <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            Connecting…
-          </Show>
-        </Button>
-      </div>
-    </form>
-  )
-}
-
-const Field: Component<{ label: string; children: JSX.Element }> = (props) => (
-  <label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-    {props.label}
-    {props.children}
-  </label>
-)
-
-const HelperLink: Component<{ href: string; children: JSX.Element }> = (
-  props
-) => (
-  <a
-    href={props.href}
-    target="_blank"
-    rel="noreferrer"
-    class="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
-  >
-    {props.children}
-    <ExternalLink class="h-3 w-3" aria-hidden="true" />
-  </a>
-)
 
 /**
  * Flag gate for the Connections tab.
