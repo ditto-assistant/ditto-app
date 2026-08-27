@@ -2,6 +2,7 @@ import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { isNewUserScenario } from "./simulatorScenario"
 
 export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
 
@@ -578,6 +579,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
 ])
 
 export const listSimulatorSessions = (params = new URLSearchParams()) => {
+  if (isNewUserScenario()) return { items: [], nextCursor: "" }
   const status = params.get("status") ?? "active"
   const limit = Math.max(Number(params.get("limit") ?? "50") || 50, 1)
   const cursor = Math.max(Number(params.get("cursor") ?? "0") || 0, 0)
@@ -635,13 +637,21 @@ export const deleteSimulatorSession = (sessionId: string) => {
   return true
 }
 
+/**
+ * The new-user scenario starts every thread empty; turns the tester sends are
+ * appended here so a fresh account can still hold a conversation.
+ */
+const newUserConversations = new Map<string, Memory[]>()
+
 export const listSimulatorConversations = (
   sessionId: string,
   params: URLSearchParams
 ) => {
   const limit = Math.max(Number(params.get("limit") ?? "5") || 5, 1)
   const cursor = Math.max(Number(params.get("cursor") ?? "0") || 0, 0)
-  const items = simulatorConversationsBySession.get(sessionId) ?? []
+  const items = isNewUserScenario()
+    ? (newUserConversations.get(sessionId) ?? [])
+    : (simulatorConversationsBySession.get(sessionId) ?? [])
   const pageItems = items.slice(cursor, cursor + limit)
   const nextCursor =
     cursor + pageItems.length < items.length
@@ -680,8 +690,11 @@ export const addSimulatorConversation = (
     new Date().toISOString()
   )
   memory.input = input
-  const list = simulatorConversationsBySession.get(targetSessionId) ?? []
-  simulatorConversationsBySession.set(targetSessionId, [memory, ...list])
+  const store = isNewUserScenario()
+    ? newUserConversations
+    : simulatorConversationsBySession
+  const list = store.get(targetSessionId) ?? []
+  store.set(targetSessionId, [memory, ...list])
   updateSimulatorSession(targetSessionId, {})
   return memory
 }

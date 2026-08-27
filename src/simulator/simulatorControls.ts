@@ -14,6 +14,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import { connectSimulatorGoogle } from "./mockGoogleState"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
 import {
@@ -68,6 +69,12 @@ declare global {
       resetMCPServers: () => Promise<void>
       refetchAppReview: () => Promise<void>
       refetchFeatures: () => Promise<void>
+      /**
+       * Complete a Google connection the way a finished OAuth round trip
+       * would, so the onboarding deck's connected state and completion card
+       * are drivable without a real provider.
+       */
+      connectGoogle: () => Promise<void>
       /**
        * Simulate an image content mutation in a conversation message.
        * Changes the image URL of the first image part in the specified message,
@@ -196,6 +203,10 @@ export function installSimulatorControls(
     },
     refetchFeatures: async () => {
       await queryClient.refetchQueries({ queryKey: ["features"] })
+    },
+    connectGoogle: async () => {
+      connectSimulatorGoogle()
+      await queryClient.invalidateQueries({ queryKey: ["google-status"] })
     },
     mutateImageInConversation: async ({ threadId, messageId, newImageUrl }) => {
       const conversations = simulatorConversationsBySession.get(threadId)
