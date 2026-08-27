@@ -1,3 +1,4 @@
+import { isNewUserScenario } from "./simulatorScenario"
 type SimulatorGoogleAccount = {
   id: string
   email: string
@@ -34,24 +35,26 @@ type SimulatorGoogleSettingsUpdate = Partial<
 }
 
 const initialGoogleStatus = (): SimulatorGoogleStatus => ({
-  isConnected: true,
+  isConnected: !isNewUserScenario(),
   gmailEnabled: false,
   calendarEnabled: false,
   docsEnabled: false,
   sheetsEnabled: false,
   driveEnabled: false,
   gcpProjectId: null,
-  accounts: [
-    {
-      id: "sim-google-primary",
-      email: "maya@omniaura.ai",
-      givenName: "Maya",
-      familyName: "Rivera",
-      nickname: "Work",
-      isPrimary: true,
-      connectedAt: "2026-07-01T12:00:00.000Z",
-    },
-  ],
+  accounts: isNewUserScenario()
+    ? []
+    : [
+        {
+          id: "sim-google-primary",
+          email: "maya@omniaura.ai",
+          givenName: "Maya",
+          familyName: "Rivera",
+          nickname: "Work",
+          isPrimary: true,
+          connectedAt: "2026-07-01T12:00:00.000Z",
+        },
+      ],
 })
 
 let simulatorGoogleStatus = initialGoogleStatus()
@@ -63,6 +66,30 @@ const cloneGoogleStatus = (): SimulatorGoogleStatus => ({
 
 export const getSimulatorGoogleStatus = (): SimulatorGoogleStatus =>
   cloneGoogleStatus()
+
+/**
+ * Mark the mocked Google account connected, as a completed OAuth round trip
+ * would. Real OAuth cannot run against the simulator, so this is how the
+ * onboarding "chats connected" path — and its completion card — is driven
+ * locally and in CI.
+ */
+export const connectSimulatorGoogle = (): SimulatorGoogleStatus => {
+  simulatorGoogleStatus.isConnected = true
+  if (simulatorGoogleStatus.accounts.length === 0) {
+    simulatorGoogleStatus.accounts = [
+      {
+        id: "sim-google-primary",
+        email: "maya@omniaura.ai",
+        givenName: "Maya",
+        familyName: "Rivera",
+        nickname: "Work",
+        isPrimary: true,
+        connectedAt: "2026-07-01T12:00:00.000Z",
+      },
+    ]
+  }
+  return cloneGoogleStatus()
+}
 
 export const updateSimulatorGoogleStatus = (
   update: SimulatorGoogleSettingsUpdate
