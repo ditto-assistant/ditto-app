@@ -1379,19 +1379,31 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 </CustomScrollToBottom>
               </div>
               <Show when={hasGenUICardSurface()}>
-                <V2AttentionDeck
-                  cards={attentionCards()}
-                  cardsPending={threadsPending() || creatingSearchCard()}
-                  startingSearch={creatingSearchCard()}
-                  onActiveCardChange={(card) => {
-                    const targetThreadID = card?.conversationThreadID
-                    if (targetThreadID && targetThreadID !== activeThreadId()) {
-                      setActiveThreadId(targetThreadID)
-                    }
-                  }}
-                  onDismissCard={dismissSearchCard}
-                  onQueueEmpty={returnToRegularConversation}
-                />
+                {/* The Cards drawer is a top-level surface — it takes over the
+                    main pane — but it was the one that owned no boundary, so a
+                    cold read inside it suspended the app-wide AppSkeleton and
+                    remounted #main-content, losing scroll and focus everywhere
+                    at once. Every sibling surface in the Switch above already
+                    has this; the drawer sits outside that Switch and was
+                    missed. See AGENTS.md. */}
+                <Suspense fallback={<V2SurfaceSkeleton />}>
+                  <V2AttentionDeck
+                    cards={attentionCards()}
+                    cardsPending={threadsPending() || creatingSearchCard()}
+                    startingSearch={creatingSearchCard()}
+                    onActiveCardChange={(card) => {
+                      const targetThreadID = card?.conversationThreadID
+                      if (
+                        targetThreadID &&
+                        targetThreadID !== activeThreadId()
+                      ) {
+                        setActiveThreadId(targetThreadID)
+                      }
+                    }}
+                    onDismissCard={dismissSearchCard}
+                    onQueueEmpty={returnToRegularConversation}
+                  />
+                </Suspense>
               </Show>
             </div>
           </Match>
