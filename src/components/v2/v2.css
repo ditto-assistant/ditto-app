@@ -9056,6 +9056,36 @@ button.v2-search-result {
   gap: 8px;
 }
 
+/* Settings → Connections. One row per chat app, opened by clicking anywhere in
+   it. The app name is the real button and stretches over the row via ::after,
+   so Sync (which sits above it on z-index) stays a separate target instead of
+   an invalid button-inside-a-button. */
+.v2-connection-row {
+  position: relative;
+  transition: background 120ms ease;
+}
+
+.v2-connection-row:hover,
+.v2-connection-row:focus-within {
+  background: color-mix(in srgb, var(--v2-raised) 45%, transparent);
+}
+
+/* The row-wide open target. This is a real, empty button laid over the row
+   rather than a ::after on the name: generated content is reported by
+   elementFromPoint but does not receive the click here, so a stretched link
+   left everything except the name text dead. Sync sits above it on z-index. */
+.v2-connection-row-open {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.v2-connection-row-open:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -3px;
+}
+
 .v2-settings-empty {
   display: flex;
   min-height: 148px;
@@ -9137,6 +9167,30 @@ button.v2-search-result {
 
   .v2-settings-row-action > :is(button, a, [data-slot="select-trigger"]) {
     width: 100%;
+  }
+
+  /* A connection row stays a row. The generic rules above stretch every
+     settings action to full width, which turns Sync into a primary-looking CTA,
+     inflates the row to ~200px, and pushes the status pill off the right edge.
+     Here the logo and name keep one line and the actions sit under them as a
+     compact cluster. */
+  .v2-connection-row {
+    display: grid;
+    align-items: center;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 10px;
+  }
+
+  .v2-connection-row > .v2-settings-row-action {
+    width: auto;
+    flex-wrap: wrap;
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+
+  .v2-connection-row > .v2-settings-row-action > button {
+    width: auto;
   }
 
   .v2-settings-empty {
@@ -14595,6 +14649,12 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
 
   .v2-product-shell .v2-composer-search-slot button:is(:hover, :focus-visible) {
     background: var(--v2-control-hover);
+    color: var(--v2-ink);
+  }
+
+  /* On the Search surface the button is the current place, not a next step:
+     brighten the glyph so it reads as toggled on. */
+  .v2-product-shell .v2-composer-search-slot button[data-active="true"] {
     color: var(--v2-ink);
   }
 

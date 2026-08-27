@@ -64,6 +64,83 @@ const simulatorProfileUploadResponse = () => ({
   },
 })
 
+// --- Slack / Discord bot installs ---
+// The workspace/server side of a chat app (the /ditto bot), as opposed to the
+// history-sync connector mocked in mockFetchDittoAPI. Slack starts with one
+// workspace installed and Discord with none, so Settings → Connections shows a
+// connected app and an unconnected one side by side.
+type SimulatorSlackInstall = {
+  id: string
+  provider: "slack"
+  teamId: string
+  teamName: string
+  status: string
+  defaultKgId: string
+  settings: Record<string, unknown>
+  createdAt: string
+}
+
+let simulatorSlackInstalls: SimulatorSlackInstall[] = [
+  {
+    id: "sim-slack-install-1",
+    provider: "slack",
+    teamId: "T0SIMULATOR",
+    teamName: "Omni Aura",
+    status: "active",
+    defaultKgId: "",
+    settings: { responseMode: "mention", memorySavesEnabled: true },
+    createdAt: "2026-01-05T17:20:00.000Z",
+  },
+]
+
+let simulatorDiscordInstalls: {
+  id: string
+  provider: "discord"
+  teamId: string
+  teamName: string
+  status: string
+  createdAt: string
+}[] = []
+
+const simulatorSlackStatus = () => ({
+  connected: simulatorSlackInstalls.length > 0,
+  installs: simulatorSlackInstalls,
+})
+
+const simulatorDiscordStatus = () => ({
+  connected: simulatorDiscordInstalls.length > 0,
+  installs: simulatorDiscordInstalls,
+})
+
+const deleteSimulatorSlackInstall = (id: string) => {
+  simulatorSlackInstalls = simulatorSlackInstalls.filter(
+    (install) => install.id !== id
+  )
+}
+
+const updateSimulatorSlackInstall = (
+  id: string,
+  patch: { settings?: Record<string, unknown>; defaultKgId?: string }
+) => {
+  const next = simulatorSlackInstalls.find((install) => install.id === id)
+  if (!next) return null
+  const updated: SimulatorSlackInstall = {
+    ...next,
+    defaultKgId: patch.defaultKgId ?? next.defaultKgId,
+    settings: { ...next.settings, ...(patch.settings ?? {}) },
+  }
+  simulatorSlackInstalls = simulatorSlackInstalls.map((install) =>
+    install.id === id ? updated : install
+  )
+  return updated
+}
+
+const deleteSimulatorDiscordInstall = (id: string) => {
+  simulatorDiscordInstalls = simulatorDiscordInstalls.filter(
+    (install) => install.id !== id
+  )
+}
+
 /** No-op — auth is always "ready" in simulator mode */
 export function waitForAuthReady(): Promise<any> {
   return Promise.resolve({
@@ -222,6 +299,46 @@ export async function fetchWithDittoHeadersForUser(
     if (method === "POST") {
       return simulatorRawResponse(simulatorProfileUploadResponse())
     }
+  }
+
+  // Slack/Discord bot installs behind Settings → Connections. The connector
+  // half of each app is mocked in mockFetchDittoAPI; without these the bot half
+  // falls through to the network and the tab renders a permanent spinner.
+  const slackInstallMatch = parsedURL.pathname.match(
+    /^\/api\/v2\/users\/[^/]+\/slack\/installs\/([^/]+)$/
+  )
+  if (slackInstallMatch && (method === "DELETE" || method === "PATCH")) {
+    if (method === "DELETE") {
+      deleteSimulatorSlackInstall(decodeURIComponent(slackInstallMatch[1]))
+      return simulatorRawResponse({ ok: true })
+    }
+    const body = options.body ? JSON.parse(String(options.body)) : {}
+    const updated = updateSimulatorSlackInstall(
+      decodeURIComponent(slackInstallMatch[1]),
+      body
+    )
+    return updated
+      ? simulatorRawResponse(updated)
+      : simulatorRawResponse({ error: "install not found" }, { status: 404 })
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/slack\/status$/.test(parsedURL.pathname)
+  ) {
+    return simulatorRawResponse(simulatorSlackStatus())
+  }
+  const discordInstallMatch = parsedURL.pathname.match(
+    /^\/api\/v2\/users\/[^/]+\/discord\/installs\/([^/]+)$/
+  )
+  if (method === "DELETE" && discordInstallMatch) {
+    deleteSimulatorDiscordInstall(decodeURIComponent(discordInstallMatch[1]))
+    return simulatorRawResponse({ ok: true })
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/discord\/status$/.test(parsedURL.pathname)
+  ) {
+    return simulatorRawResponse(simulatorDiscordStatus())
   }
 
   return fetch(url, { ...options, headers })
