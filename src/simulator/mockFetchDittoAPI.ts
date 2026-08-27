@@ -3311,22 +3311,6 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (/^\/api\/v2\/users\/[^/]+\/github\/status/.test(path)) {
-    return {
-      handled: true,
-      status: 200,
-      body: { connected: false, connection: null },
-    }
-  }
-
-  if (/^\/api\/v2\/users\/[^/]+\/github\/repos/.test(path)) {
-    return {
-      handled: true,
-      status: 200,
-      body: { repos: [] },
-    }
-  }
-
   if (/^\/api\/v4\/users\/[^/]+\/personality\/assessments/.test(path)) {
     return {
       handled: true,

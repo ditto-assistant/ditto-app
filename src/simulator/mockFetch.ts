@@ -341,5 +341,59 @@ export async function fetchWithDittoHeadersForUser(
     return simulatorRawResponse(simulatorDiscordStatus())
   }
 
+  // GitHub, connected with an app installation. github.ts reaches the network
+  // through this same helper, so Settings → Apps renders its connected branch
+  // (login, repo picker, tool preferences) in the simulator instead of a
+  // permanently disconnected panel.
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/github\/status$/.test(parsedURL.pathname)
+  ) {
+    return simulatorRawResponse({
+      connected: true,
+      reauthorizationRequired: false,
+      connection: {
+        id: "sim-github-connection",
+        githubLogin: "mayarivera",
+        githubUserId: 4242,
+        avatarUrl: "",
+        installationId: 99001,
+        createdAt: "2026-02-11T09:14:00.000Z",
+      },
+      dittoAccounts: [{ username: "mayarivera", current: true }],
+    })
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/github\/repos$/.test(parsedURL.pathname)
+  ) {
+    return simulatorRawResponse({
+      repos: [
+        {
+          id: 1,
+          name: "ditto-app",
+          fullName: "omniaura/ditto-app",
+          private: false,
+          description: "The Ditto web app.",
+          htmlUrl: "https://github.com/omniaura/ditto-app",
+          cloneUrl: "https://github.com/omniaura/ditto-app.git",
+          language: "TypeScript",
+          defaultBranch: "main",
+        },
+        {
+          id: 2,
+          name: "backend",
+          fullName: "omniaura/backend",
+          private: true,
+          description: "Ditto's Go backend.",
+          htmlUrl: "https://github.com/omniaura/backend",
+          cloneUrl: "https://github.com/omniaura/backend.git",
+          language: "Go",
+          defaultBranch: "main",
+        },
+      ],
+    })
+  }
+
   return fetch(url, { ...options, headers })
 }

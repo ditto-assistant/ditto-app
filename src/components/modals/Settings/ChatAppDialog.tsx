@@ -24,18 +24,15 @@ import type {
 } from "@/api/connectors"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { T } from "@/i18n"
 import { connectorOAuthRedirectUri } from "@/lib/connectorOAuth"
-import { cn } from "@/lib/utils"
 import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
+import {
+  SettingsAppDialog,
+  SettingsAppSection,
+  type SettingsAppStatus,
+} from "./SettingsAppShell"
 import { formatRelative } from "./passport/formatters"
 
 /** Which chat app hosts a Ditto bot you can talk to from inside it. */
@@ -51,7 +48,7 @@ export type BotKind = "slack" | "discord"
  * into one entry is what lets the list answer "is this app connected?" with one
  * status, and the dialog explain the two halves under their own headings.
  */
-export interface ConnectionApp {
+export interface ChatApp {
   id: string
   name: string
   logoKey: string
@@ -75,53 +72,6 @@ export type ConnectStep =
   | { kind: "done" }
   | { kind: "error" }
 
-/** Everything the tab knows about one app's status, in one word. */
-export const ConnectionStatusPill: Component<{ app: ConnectionApp }> = (
-  props
-) => {
-  const tone = (): string => {
-    if (props.app.needsAttention)
-      return "border-destructive/30 bg-destructive/10 text-destructive"
-    if (props.app.connected)
-      return "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-    return "border-border bg-muted text-muted-foreground"
-  }
-  return (
-    <span
-      class={cn(
-        "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
-        tone()
-      )}
-    >
-      <Switch fallback={<T>Not connected</T>}>
-        <Match when={props.app.needsAttention}>
-          <T>Needs attention</T>
-        </Match>
-        <Match when={props.app.connected}>
-          <T>Connected</T>
-        </Match>
-        <Match when={props.app.comingSoon}>
-          <T>Coming soon</T>
-        </Match>
-      </Switch>
-    </span>
-  )
-}
-
-const DialogSection: Component<{
-  title: JSX.Element
-  description: JSX.Element
-  children: JSX.Element
-}> = (props) => (
-  <section class="space-y-3 border-t pt-4 first:border-t-0 first:pt-0">
-    <div class="space-y-1">
-      <h3 class="text-sm font-semibold">{props.title}</h3>
-      <p class="text-xs text-muted-foreground">{props.description}</p>
-    </div>
-    {props.children}
-  </section>
-)
-
 /**
  * One app's settings: history sync on top, the in-app /ditto bot underneath.
  *
@@ -129,8 +79,16 @@ const DialogSection: Component<{
  * different jobs with different controls, and flattening them into one card is
  * what made the old tab unreadable.
  */
-export const ConnectionAppDialog: Component<{
-  app: ConnectionApp | null
+/** One word for a chat app's combined bot + sync state. */
+export function chatAppStatus(app: ChatApp): SettingsAppStatus {
+  if (app.needsAttention) return "attention"
+  if (app.connected) return "connected"
+  if (app.comingSoon) return "coming-soon"
+  return "available"
+}
+
+export const ChatAppDialog: Component<{
+  app: ChatApp | null
   syncing: boolean
   onOpenChange: (open: boolean) => void
   onConnect: (
@@ -148,91 +106,83 @@ export const ConnectionAppDialog: Component<{
   }
 
   return (
-    <Dialog open={!!props.app} onOpenChange={closeAndReset}>
-      <Show when={props.app}>
-        {(app) => (
-          <DialogContent class="max-h-[85vh] gap-0 overflow-y-auto sm:max-w-xl">
-            <DialogHeader class="mb-4 flex-row items-center gap-3 space-y-0 pr-8 text-left">
-              <ConnectorLogo
-                avatar
-                logoKey={app().logoKey}
-                provider={app().id}
-                size={22}
-              />
-              <div class="min-w-0 flex-1">
-                <DialogTitle class="flex items-center gap-2">
-                  {app().name}
-                  <ConnectionStatusPill app={app()} />
-                </DialogTitle>
-                <DialogDescription class="mt-1">
-                  {app().description}
-                </DialogDescription>
-              </div>
-            </DialogHeader>
+    <Show when={props.app}>
+      {(app) => (
+        <SettingsAppDialog
+          open={!!props.app}
+          onOpenChange={closeAndReset}
+          icon={
+            <ConnectorLogo
+              avatar
+              logoKey={app().logoKey}
+              provider={app().id}
+              size={22}
+            />
+          }
+          name={app().name}
+          description={app().description}
+          status={chatAppStatus(app())}
+        >
+          <SettingsAppSection
+            title={<T>Connect and sync</T>}
+            description={
+              <T>
+                Bring this app's history into Ditto's memory. Read-only, and you
+                choose when to sync.
+              </T>
+            }
+          >
+            <ConnectPanel
+              app={app()}
+              syncing={props.syncing}
+              formOpen={formOpen()}
+              onToggleForm={() => setFormOpen((open) => !open)}
+              onConnect={props.onConnect}
+              onSync={props.onSync}
+              onDisconnect={props.onDisconnect}
+            />
+          </SettingsAppSection>
 
-            <div class="space-y-4">
-              <DialogSection
-                title={<T>Connect and sync</T>}
-                description={
+          <SettingsAppSection
+            title={<>/ditto in {app().name}</>}
+            description={
+              <T>
+                Talk to Ditto from inside the app. It answers from your
+                memories, and only when you address it.
+              </T>
+            }
+          >
+            <Switch
+              fallback={
+                <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                  <MessageSquareDashed
+                    class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
                   <T>
-                    Bring this app's history into Ditto's memory. Read-only, and
-                    you choose when to sync.
+                    Ditto doesn't have a bot for this app yet. History sync
+                    above still works.
                   </T>
-                }
-              >
-                <ConnectPanel
-                  app={app()}
-                  syncing={props.syncing}
-                  formOpen={formOpen()}
-                  onToggleForm={() => setFormOpen((open) => !open)}
-                  onConnect={props.onConnect}
-                  onSync={props.onSync}
-                  onDisconnect={props.onDisconnect}
-                />
-              </DialogSection>
-
-              <DialogSection
-                title={<>/ditto in {app().name}</>}
-                description={
-                  <T>
-                    Talk to Ditto from inside the app. It answers from your
-                    memories, and only when you address it.
-                  </T>
-                }
-              >
-                <Switch
-                  fallback={
-                    <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                      <MessageSquareDashed
-                        class="mt-0.5 h-3.5 w-3.5 shrink-0"
-                        aria-hidden="true"
-                      />
-                      <T>
-                        Ditto doesn't have a bot for this app yet. History sync
-                        above still works.
-                      </T>
-                    </p>
-                  }
-                >
-                  <Match when={app().bot === "slack"}>
-                    <SlackBotPanel />
-                  </Match>
-                  <Match when={app().bot === "discord"}>
-                    <DiscordBotPanel />
-                  </Match>
-                </Switch>
-              </DialogSection>
-            </div>
-          </DialogContent>
-        )}
-      </Show>
-    </Dialog>
+                </p>
+              }
+            >
+              <Match when={app().bot === "slack"}>
+                <SlackBotPanel />
+              </Match>
+              <Match when={app().bot === "discord"}>
+                <DiscordBotPanel />
+              </Match>
+            </Switch>
+          </SettingsAppSection>
+        </SettingsAppDialog>
+      )}
+    </Show>
   )
 }
 
 /** The history-sync half: connect, then sync or disconnect. */
 const ConnectPanel: Component<{
-  app: ConnectionApp
+  app: ChatApp
   syncing: boolean
   formOpen: boolean
   onToggleForm: () => void

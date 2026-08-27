@@ -1,0 +1,130 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { describe, expect, it } from "vitest"
+
+const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const shell = readFileSync(
+  resolve("src/components/modals/Settings/SettingsAppShell.tsx"),
+  "utf8"
+)
+const appsTab = readFileSync(
+  resolve("src/components/modals/Settings/AppsTabContent.tsx"),
+  "utf8"
+)
+const chatDialog = readFileSync(
+  resolve("src/components/modals/Settings/ChatAppDialog.tsx"),
+  "utf8"
+)
+const googlePanel = readFileSync(
+  resolve("src/components/modals/Settings/GoogleWorkspacePanel.tsx"),
+  "utf8"
+)
+const settingsNav = readFileSync(
+  resolve("src/components/modals/Settings/settingsNav.tsx"),
+  "utf8"
+)
+const homeScreen = readFileSync(resolve("src/hooks/useHomeScreen.ts"), "utf8")
+const sendMessage = readFileSync(
+  resolve("src/components/SendMessage.tsx"),
+  "utf8"
+)
+
+describe("Settings → Apps rows", () => {
+  it("makes the whole row open the app while an inline action stays its own target", () => {
+    // A real overlay element, not a ::after on the name. Generated content is
+    // returned by elementFromPoint but does not receive the click, so a
+    // stretched link left every part of the row except the name text dead.
+    expect(styles).toMatch(
+      /\.v2-app-row-open \{[\s\S]*?position: absolute;[\s\S]*?z-index: 1;[\s\S]*?inset: 0;/
+    )
+    expect(styles).not.toContain(".v2-app-row-open::after")
+    expect(shell).toContain('class="v2-settings-row v2-app-row"')
+    expect(shell).toContain('class="v2-app-row-open"')
+    expect(shell).toContain('aria-label={t(msg("Open {{name}}")')
+    // Only the inline action is lifted above the overlay. Lifting the whole
+    // cluster would turn the status pill and chevron into dead spots.
+    expect(shell).toContain('class="v2-settings-row-action"')
+    expect(shell).not.toContain('class="v2-settings-row-action relative z-10"')
+    expect(appsTab).toMatch(/variant="outline"\s*\n\s*class="relative z-10"/)
+  })
+
+  it("keeps the row compact on a phone instead of a stacked block", () => {
+    // The generic mobile rules stretch every settings action to full width,
+    // which made Sync a full-width CTA and pushed the status pill off-screen.
+    expect(styles).toMatch(
+      /\.v2-app-row > \.v2-settings-row-action \{[\s\S]*?width: auto;/
+    )
+    expect(styles).toMatch(
+      /\.v2-app-row > \.v2-settings-row-action > button \{\s*width: auto;/
+    )
+  })
+
+  it("keeps the row hoverable and focus-visible", () => {
+    expect(styles).toMatch(
+      /\.v2-app-row:hover,\s*\.v2-app-row:focus-within \{[\s\S]*?background: color-mix\(/
+    )
+    expect(styles).toMatch(
+      /\.v2-app-row-open:focus-visible \{\s*outline: 2px solid/
+    )
+  })
+
+  it("gives every app the same four-state status vocabulary", () => {
+    expect(shell).toContain("<T>Needs attention</T>")
+    expect(shell).toContain("<T>Not connected</T>")
+    expect(shell).toContain("<T>Connected</T>")
+    expect(shell).toContain("<T>Coming soon</T>")
+  })
+
+  it("offers Sync from a chat app's row without opening its dialog", () => {
+    expect(appsTab).toContain('aria-label={t(msg("Sync {{name}}")')
+    expect(appsTab).toMatch(
+      /onClick=\{\(\) => void chat\.handleSync\(conn\(\)\)/
+    )
+  })
+})
+
+describe("Apps tab consolidation", () => {
+  it("lists chat apps first, then GitHub and Google Workspace", () => {
+    const chatIndex = appsTab.indexOf("chat.apps()")
+    const githubIndex = appsTab.indexOf('name="GitHub"')
+    const googleIndex = appsTab.indexOf("GOOGLE_APP_ID")
+    expect(chatIndex).toBeGreaterThan(-1)
+    expect(chatIndex).toBeLessThan(githubIndex)
+    expect(githubIndex).toBeLessThan(googleIndex)
+  })
+
+  it("keeps chat apps behind their own flag inside the shared tab", () => {
+    expect(appsTab).toContain("useFeature(FLAG_CHAT_CONNECTORS)")
+    expect(appsTab).toContain("<Show when={chatAppsEnabled()}>")
+  })
+
+  it("drops the separate Connections tab and redirects its deep links", () => {
+    expect(settingsNav).not.toContain('id: "connections"')
+    expect(settingsNav).toContain('"telegram"')
+    expect(homeScreen).toMatch(/case "connections":\s*\n\s*return "apps"/)
+  })
+
+  it("splits a chat app into connect-and-sync and the in-app /ditto bot", () => {
+    expect(chatDialog).toContain("<T>Connect and sync</T>")
+    expect(chatDialog).toContain("/ditto in {app().name}")
+    // The bot half is the chat app's own panel, not a second connector card.
+    expect(chatDialog).toContain("<SlackBotPanel />")
+    expect(chatDialog).toContain("<DiscordBotPanel />")
+  })
+
+  it("keeps Google accounts and services as two sections of one app", () => {
+    expect(googlePanel).toContain("<T>Accounts</T>")
+    expect(googlePanel).toContain("<T>Services</T>")
+    expect(googlePanel).toContain("SettingsAppSection")
+  })
+})
+
+describe("Composer search button", () => {
+  it("reads as toggled on inside Search", () => {
+    expect(sendMessage).toContain("data-active={isSearchContext()}")
+    expect(sendMessage).toContain("aria-pressed={isSearchContext()}")
+    expect(styles).toMatch(
+      /\.v2-composer-search-slot button\[data-active="true"\] \{\s*color: var\(--v2-ink\);/
+    )
+  })
+})

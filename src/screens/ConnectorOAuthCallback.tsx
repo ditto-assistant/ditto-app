@@ -36,9 +36,9 @@ export default function ConnectorOAuthCallback() {
   const [submitting, setSubmitting] = createSignal(false)
 
   const finishToConnections = () => {
-    // Open the Settings surface directly on the Connections tab, so the user
-    // lands looking at their new connection rather than at the home screen.
-    setSettingsSurfaceTab("connections")
+    // Open the Settings surface directly on the Apps tab, so the user lands
+    // looking at their new connection rather than at the home screen.
+    setSettingsSurfaceTab("apps")
     requestSettings()
     navigate("/", { replace: true })
   }
