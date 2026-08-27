@@ -176,6 +176,10 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { onGenUIResponse } from "@/lib/genUIEvents"
+import {
+  type GenUIProvenance,
+  recordGenUIProvenance,
+} from "@/lib/genUIProvenance"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { requestV2SearchAsk } from "@/components/v2/v2SearchComposer"
 import {
@@ -650,6 +654,7 @@ export default function SendMessage(props: SendMessageProps) {
   let submitInFlight = false
   let submitCancelled = false
   let pendingGenUIAction: A2UIClientAction | undefined
+  let pendingGenUIMeta: GenUIProvenance | undefined
   const commandRollbackDataByTurnID = new Map<
     string,
     { agentID: string; graphID: string; data: RollbackData }
@@ -3405,6 +3410,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     const submittedMessageText = currentComposerMessage()
     const submittedGenUIAction = pendingGenUIAction
+    const submittedGenUIMeta = pendingGenUIMeta
     const submittedThreadID = activeThreadId()
     // Search-card turns are pinned at click/submit time. Normal composer turns
     // retain the existing navigation guards, while a card action carries its
@@ -3702,12 +3708,19 @@ export default function SendMessage(props: SendMessageProps) {
         // second send's frames could be suppressed under the old per-session
         // check and its message would stall on an empty skeleton (dropped).
         const interactiveClientMessageID = newClientMessageID()
+        let optimisticPairID = ""
         if (!commandDrivenSubmit) {
-          addOptimisticMessage(
+          optimisticPairID = addOptimisticMessage(
             optimisticInput,
             targetThreadId,
             interactiveClientMessageID
           )
+          // The bubble may keep its optimistic id for a while (or, in the
+          // simulator, indefinitely) — the provenance chip must not wait for
+          // the pair id to land.
+          if (submittedGenUIMeta) {
+            recordGenUIProvenance([optimisticPairID], submittedGenUIMeta)
+          }
         }
 
         if (shouldActivateTargetThread) {
@@ -3839,6 +3852,11 @@ export default function SendMessage(props: SendMessageProps) {
           },
           onPairID: (id) => {
             finalizeOptimisticMessage(id)
+            // Legacy sends have no queue receipt to name the turn; record
+            // under the real pair id (the optimistic id is already covered).
+            if (submittedGenUIMeta) {
+              recordGenUIProvenance([id, optimisticPairID], submittedGenUIMeta)
+            }
           },
           onImagePartial: (toolCallId, index, b64) => {
             setImagePartial(toolCallId, index, b64)
@@ -4145,8 +4163,18 @@ export default function SendMessage(props: SendMessageProps) {
   // second action transport for cards.
   onMount(() => {
     const stopListening = onGenUIResponse(
-      async ({ response, a2uiAction, sessionId }) => {
+      async ({
+        response,
+        a2uiAction,
+        sessionId,
+        uiId,
+        cardTitle,
+        actionLabel,
+      }) => {
         pendingGenUIAction = a2uiAction
+        pendingGenUIMeta = cardTitle
+          ? { uiId, cardTitle, actionLabel: actionLabel ?? "" }
+          : undefined
         // The composer is shared with the person using it. Pressing a card
         // button must send only that card's response — not whatever they had
         // half-typed or attached — and must not consume it either: a successful
@@ -4164,12 +4192,23 @@ export default function SendMessage(props: SendMessageProps) {
           setAudios([])
           setMessage(response)
           await Promise.resolve()
-          return await handleSubmit(
+          const receipt = await handleSubmit(
             undefined,
             sessionId ? { targetThreadID: sessionId } : undefined
           )
+          // The sent bubble wears a chip back to its card. Queue paths name
+          // the turn in the receipt; the legacy path records via onPairID.
+          if (cardTitle && receipt.turnID) {
+            recordGenUIProvenance([receipt.turnID], {
+              uiId,
+              cardTitle,
+              actionLabel: actionLabel ?? "",
+            })
+          }
+          return receipt
         } finally {
           pendingGenUIAction = undefined
+          pendingGenUIMeta = undefined
           setMessage(draft)
           setImages(pendingImages)
           setDocuments(pendingDocuments)

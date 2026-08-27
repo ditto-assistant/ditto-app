@@ -391,6 +391,8 @@ export const GenUICard: Component<{
       uiId: props.value.uiId,
       actionId: submittedAs.id,
       response,
+      cardTitle: props.value.title,
+      actionLabel: submittedAs.label,
       a2uiAction: buildA2UIClientAction(props.value, {
         ...submittedAs,
         response,
@@ -437,6 +439,8 @@ export const GenUICard: Component<{
       uiId: props.value.uiId,
       actionId: syntheticAction.id,
       response: text,
+      cardTitle: props.value.title,
+      actionLabel: syntheticAction.label,
       a2uiAction: buildA2UIClientAction(props.value, syntheticAction),
       ...(props.conversationThreadID
         ? { sessionId: props.conversationThreadID }

@@ -132,6 +132,22 @@ export const V2AttentionDeck: Component<V2AttentionDeckProps> = (props) => {
     return { index: index === -1 ? 0 : index + 1, total: stable.length }
   })
 
+  // Selecting a dismissed card revives it. A chat chip (or the sent bubble's
+  // provenance chip) targets a specific card; if the user dismissed it, the
+  // drawer used to open on a count with nothing in it. Selection is an
+  // explicit "show me that card again", so the dismissal yields.
+  createEffect(() => {
+    const selected = v2SelectedCardID()
+    if (!selected || !dismissedIds().has(selected)) return
+    if (!props.cards.some((card) => card.id === selected)) return
+    setDismissedIds((current) => {
+      const next = new Set(current)
+      next.delete(selected)
+      saveDismissedCardIDs(userID(), next)
+      return next
+    })
+  })
+
   createEffect(() => {
     const available = props.cards
       .map((card) => card.id)

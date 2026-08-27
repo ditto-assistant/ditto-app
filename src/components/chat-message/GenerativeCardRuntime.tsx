@@ -5,7 +5,7 @@ import type { ContentV2 } from "@/types/memory"
 import { AlertCircle, Check, ChevronRight } from "@/components/v2/V2AppIcons"
 import V2OnboardingDeck from "@/components/v2/V2OnboardingDeck"
 import { V2OnboardingSetupSchema } from "@/components/v2/v2OnboardingState"
-import { showV2AttentionCards } from "@/components/v2/v2CardSurfaceState"
+import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
 import { UIActionSchema } from "@/lib/uiAction"
 import {
   findStructuredOutputRecord,
@@ -513,7 +513,15 @@ export function renderGenerativeCard(
         type="button"
         class="v2-card-chat-receipt"
         data-generative-card-kind={match.kind}
-        onClick={() => showV2AttentionCards()}
+        onClick={() =>
+          // Land on THIS card — reviving it if it was dismissed — rather than
+          // opening the drawer at whatever happens to be on top (or empty).
+          reviveV2GenUICard(
+            typeof (match.record as { uiId?: unknown }).uiId === "string"
+              ? ((match.record as { uiId: string }).uiId ?? "")
+              : ""
+          )
+        }
         aria-label={`Open card: ${metadata.title}`}
       >
         {/* A check reads as "done". These receipts are usually for cards that

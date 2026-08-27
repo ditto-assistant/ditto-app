@@ -10,6 +10,9 @@ export type GenUIResponseRequest = {
   a2uiAction: A2UIClientAction
   /** Stable card-session target captured when the A2UI control was rendered. */
   sessionId?: string
+  /** Card identity for provenance: the sent bubble links back to its card. */
+  cardTitle?: string
+  actionLabel?: string
 }
 
 type GenUIResponseEventDetail = GenUIResponseRequest & {

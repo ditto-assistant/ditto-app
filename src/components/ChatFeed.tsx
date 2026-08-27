@@ -1,3 +1,4 @@
+import { registerGenUIDeckCard } from "@/components/v2/genUIDeckIndex"
 import {
   type Component,
   createEffect,
@@ -928,6 +929,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           return
         }
 
+        // Chat chips and the sent bubble's provenance chip address cards by
+        // uiId; only this collector knows the deck id they map to.
+        const uiId = (match.record as { uiId?: unknown }).uiId
+        if (typeof uiId === "string") registerGenUIDeckCard(uiId, id)
+
         const card: V2AttentionCard = {
           id,
           kind: match.kind,
@@ -937,13 +943,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               toolCallId: toolCallID,
               placement: "deck",
               onResponseSubmitted: ({ label }) => {
-                // acknowledge, not resolve: the card keeps its slot in the
-                // drawer until the user dismisses it, so acting on one does
-                // not make it vanish mid-read.
-                controls.acknowledge({
+                // Submitting IS the resolution: the card clears its deck slot
+                // and the drawer hands the conversation back, with the receipt
+                // as confirmation. Answering a card and then standing in an
+                // open drawer made it feel like nothing happened. The chat
+                // chip (and the bubble's provenance chip) can revive it.
+                controls.resolve({
                   title: "Sent to Ditto",
                   detail: `${metadata.title} · ${label}`,
                 })
+                returnToRegularConversation()
               },
             }),
         }
@@ -978,7 +987,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     if (
       v2CardSurfaceView() !== "cards" ||
       !selectedCardID ||
-      searchCardSessions().some((session) => session.id === selectedCardID)
+      searchCardSessions().some((session) => session.id === selectedCardID) ||
+      // A generated card is a legitimate selection too — a chat chip or a
+      // sent bubble's provenance chip lands here. This guard predates those
+      // and used to bounce the drawer shut the moment it opened on one.
+      attentionCards().some((card) => card.id === selectedCardID)
     ) {
       return
     }
