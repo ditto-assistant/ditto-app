@@ -361,6 +361,12 @@ const simulatorFeatureFlagSeedKeys = [
   "memory_insights",
   "multi_harness",
   "gen_ui",
+  // Settings → Connections and the chat-app bots it lists. Seeded so the
+  // Connections tab renders its real content in the simulator instead of the
+  // "not enabled for this account" empty state.
+  "chat_connectors",
+  "slack",
+  "discord",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -1442,6 +1448,107 @@ type SimulatorCrossAppGrant = {
 let simulatorCrossAppGrantCounter = 0
 let simulatorCrossAppGrants: SimulatorCrossAppGrant[] = []
 
+// --- Chat connectors (Settings → Connections) ---
+// The catalog mirrors the shapes the backend advertises: a live OAuth provider
+// (Slack), a live phone/challenge provider (Telegram), and a scaffolded one
+// (WhatsApp) so the "coming soon" branch renders without a backend. Discord is
+// live but starts unconnected, which is what makes the mixed connected/not
+// connected list worth looking at in the simulator.
+const simulatorConnectorCatalog = [
+  {
+    id: "slack",
+    name: "Slack",
+    authKind: "oauth",
+    logoKey: "slack",
+    description: "Sync channel and DM history from your Slack workspaces.",
+    enabled: true,
+    comingSoon: false,
+    officialApi: true,
+    setupSummary: "",
+    setupUrl: "",
+  },
+  {
+    id: "discord",
+    name: "Discord",
+    authKind: "oauth",
+    logoKey: "discord",
+    description: "Sync server channel history. Discord DMs stay private.",
+    enabled: true,
+    comingSoon: false,
+    officialApi: true,
+    setupSummary: "",
+    setupUrl: "",
+  },
+  {
+    id: "telegram",
+    name: "Telegram",
+    authKind: "phone",
+    logoKey: "telegram",
+    description: "Sync your Telegram chats, groups, and channels.",
+    enabled: true,
+    comingSoon: false,
+    officialApi: true,
+    setupSummary: "",
+    setupUrl: "",
+  },
+  {
+    id: "whatsapp",
+    name: "WhatsApp",
+    authKind: "qr",
+    logoKey: "whatsapp",
+    description: "Link a device to bring WhatsApp conversations into Ditto.",
+    enabled: true,
+    comingSoon: true,
+    officialApi: false,
+    risk: "medium",
+    setupSummary: "Scan a QR code from WhatsApp → Linked devices.",
+    setupUrl: "https://faq.whatsapp.com/",
+  },
+]
+
+type SimulatorConnection = {
+  id: string
+  provider: string
+  name: string
+  displayName: string
+  status: string
+  graphId: string
+  agentId: string
+  messageCount: number
+  lastSyncedAt: string | null
+  lastError: string
+  logoKey: string
+}
+
+let simulatorConnections: SimulatorConnection[] = [
+  {
+    id: "sim-connection-slack",
+    provider: "slack",
+    name: "omniaura",
+    displayName: "Omni Aura",
+    status: "active",
+    graphId: "app_slack_simulator",
+    agentId: "sim-agent-slack",
+    messageCount: 4821,
+    lastSyncedAt: simulatorTimestamp,
+    lastError: "",
+    logoKey: "slack",
+  },
+  {
+    id: "sim-connection-telegram",
+    provider: "telegram",
+    name: "+15550100",
+    displayName: "Telegram (personal)",
+    status: "error",
+    graphId: "app_telegram_simulator",
+    agentId: "sim-agent-telegram",
+    messageCount: 1290,
+    lastSyncedAt: simulatorTimestamp,
+    lastError: "Session expired — reconnect to keep syncing.",
+    logoKey: "telegram",
+  },
+]
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -2493,6 +2600,139 @@ const handleSimulatorRequest = (
       status: 200,
       body: { features: resolvedSimulatorFeatures() },
     }
+  }
+
+  // The per-user tool catalog, reached from the Slack workspace settings inside
+  // Settings → Connections (and from Workflows). Unmocked it falls through to
+  // the network and the tool matrix spins forever.
+  if (
+    method === "GET" &&
+    /\/api\/v2\/users\/[^/]+\/automation-tools(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        tools: [
+          {
+            name: "search_memories",
+            label: "Search memories",
+            group: "Memory",
+            description: "Search the user's memory graph.",
+            requiresApproval: false,
+          },
+          {
+            name: "save_memory",
+            label: "Save memory",
+            group: "Memory",
+            description: "Write a memory to the graph.",
+            requiresApproval: false,
+          },
+          {
+            name: "send_email",
+            label: "Send email",
+            group: "Google",
+            description: "Send mail as the connected Google account.",
+            requiresApproval: true,
+          },
+        ],
+        defaultModel: "openai/gpt-5.6-luna",
+      },
+    }
+  }
+
+  // --- Chat connectors (Settings → Connections) ---
+  // Without these the Connections tab falls through to a real backend from
+  // inside the simulator, so its list, per-app sheet, and row-level Sync have
+  // no harness coverage.
+  if (method === "GET" && /\/api\/v5\/users\/[^/]+\/connectors$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { connectors: simulatorConnectorCatalog },
+    }
+  }
+  if (method === "GET" && /\/api\/v5\/users\/[^/]+\/connections$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { connections: simulatorConnections },
+    }
+  }
+  const connectorConnectMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connectors\/([^/?]+)\/connect$/
+  )
+  if (method === "POST" && connectorConnectMatch) {
+    const provider = decodeURIComponent(connectorConnectMatch[1])
+    const catalogEntry = simulatorConnectorCatalog.find(
+      (entry) => entry.id === provider
+    )
+    const creds = (options.body ?? {}) as Record<string, string>
+    // Telegram's two-round login: phone first, then the code challenge.
+    if (catalogEntry?.authKind === "phone" && !creds._state) {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          challenge: {
+            field: "code",
+            kind: "code",
+            prompt: "Enter the login code Telegram just sent you",
+            state: "simulator-challenge-state",
+          },
+        },
+      }
+    }
+    const connection: SimulatorConnection = {
+      id: `sim-connection-${provider}`,
+      provider,
+      name: provider,
+      displayName: catalogEntry?.name ?? provider,
+      status: "active",
+      graphId: `app_${provider}_simulator`,
+      agentId: `sim-agent-${provider}`,
+      messageCount: 0,
+      lastSyncedAt: simulatorTimestamp,
+      lastError: "",
+      logoKey: catalogEntry?.logoKey ?? provider,
+    }
+    simulatorConnections = [
+      ...simulatorConnections.filter((entry) => entry.provider !== provider),
+      connection,
+    ]
+    return { handled: true, status: 200, body: { connection } }
+  }
+  const connectionSyncMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connections\/([^/?]+)\/sync$/
+  )
+  if (method === "POST" && connectionSyncMatch) {
+    const id = decodeURIComponent(connectionSyncMatch[1])
+    const existing = simulatorConnections.find((entry) => entry.id === id)
+    if (!existing) return { handled: true, status: 404, body: {} }
+    const synced = 12
+    const connection: SimulatorConnection = {
+      ...existing,
+      status: "active",
+      lastError: "",
+      messageCount: existing.messageCount + synced,
+      lastSyncedAt: simulatorTimestamp,
+    }
+    simulatorConnections = simulatorConnections.map((entry) =>
+      entry.id === id ? connection : entry
+    )
+    return { handled: true, status: 200, body: { synced, connection } }
+  }
+  const connectionDeleteMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connections\/([^/?]+)$/
+  )
+  if (method === "DELETE" && connectionDeleteMatch) {
+    const id = decodeURIComponent(connectionDeleteMatch[1])
+    simulatorConnections = simulatorConnections.map((entry) =>
+      entry.id === id
+        ? { ...entry, status: "disconnected", lastError: "" }
+        : entry
+    )
+    return { handled: true, status: 200, body: { ok: true } }
   }
 
   // The V2 pre-auth door. Mirrors the server: an address the flag is on for

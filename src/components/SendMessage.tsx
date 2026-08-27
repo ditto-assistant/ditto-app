@@ -133,6 +133,7 @@ import { useMediaViewer } from "@/hooks/useImageViewer"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import {
+  mainSurface,
   requestAgentTasks,
   requestSettings,
   setSettingsSurfaceTab,
@@ -174,7 +175,6 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { onGenUIResponse } from "@/lib/genUIEvents"
-import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { requestV2SearchAsk } from "@/components/v2/v2SearchComposer"
 import {
@@ -1084,6 +1084,16 @@ export default function SendMessage(props: SendMessageProps) {
       return SEARCH_CARD_SURFACE_CONTEXT
     }
   }
+  // True wherever the composer is part of Search: the Search surface itself,
+  // the search-card deck, or a thread that started life as a search card. The
+  // composer's Search button reads as toggled on in all three, so it stops
+  // looking like an action you still have to take once you're already there.
+  const isSearchContext = createMemo(
+    () =>
+      mainSurface() === "search" ||
+      v2CardSurfaceView() === "cards" ||
+      !!surfaceContextForThread(activeThreadId())
+  )
   const { viewArtifact } = useArtifactViewer()
   const {
     message,
@@ -6361,9 +6371,10 @@ export default function SendMessage(props: SendMessageProps) {
                           <TooltipTrigger
                             type="button"
                             data-testid="composer-search"
-                            classList={{ "is-active": searchComposerActive() }}
+                            classList={{ "is-active": isSearchContext() }}
                             aria-label={t(msg("Search"))}
-                            aria-pressed={searchComposerActive()}
+                            aria-pressed={isSearchContext()}
+                            data-active={isSearchContext()}
                             onClick={() => {
                               track("search", {
                                 action: "view",
