@@ -1736,9 +1736,9 @@ const SlackMCPGuide: Component = () => {
  * The Discord half of "/ditto in Discord": adding the bot to servers, listing
  * the servers it's in, and removing it.
  *
- * Panel, not card: it renders inside the Discord app's Connections dialog
- * (under the history-sync section), so the surrounding dialog owns the heading
- * and the feature gate. See ConnectionsTabContent.
+ * Panel, not card: it renders inside Discord's app dialog (under the
+ * history-sync section), so the dialog owns the heading and the feature gate.
+ * See ChatAppDialog.
  */
 export const DiscordBotPanel: Component = () => {
   const t = useT()

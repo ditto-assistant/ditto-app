@@ -67,7 +67,7 @@ const simulatorProfileUploadResponse = () => ({
 // --- Slack / Discord bot installs ---
 // The workspace/server side of a chat app (the /ditto bot), as opposed to the
 // history-sync connector mocked in mockFetchDittoAPI. Slack starts with one
-// workspace installed and Discord with none, so Settings → Connections shows a
+// workspace installed and Discord with none, so Settings → Apps shows a
 // connected app and an unconnected one side by side.
 type SimulatorSlackInstall = {
   id: string
@@ -301,7 +301,7 @@ export async function fetchWithDittoHeadersForUser(
     }
   }
 
-  // Slack/Discord bot installs behind Settings → Connections. The connector
+  // Slack/Discord bot installs behind Settings → Apps. The connector
   // half of each app is mocked in mockFetchDittoAPI; without these the bot half
   // falls through to the network and the tab renders a permanent spinner.
   const slackInstallMatch = parsedURL.pathname.match(

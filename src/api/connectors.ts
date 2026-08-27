@@ -12,7 +12,7 @@ import { Result } from "@/types/common"
 //
 // Deliberately not a bare enum: the catalog is a single array, so one
 // unrecognized value would fail the whole parse and blank the ENTIRE
-// Connections tab. That is not hypothetical — dropping "app_password" from the
+// Apps tab. That is not hypothetical — dropping "app_password" from the
 // frontend while a backend still advertised it did exactly that, and any
 // backend that adds a kind before the frontend ships would do it again.
 // Degrade the one connector instead of the page; `unknown` has no form branch,
@@ -131,7 +131,7 @@ export const SyncResultSchema = z.object({
 })
 export type SyncResult = z.infer<typeof SyncResultSchema>
 
-// Credential shapes by authKind. The Connections tab builds the matching one
+// Credential shapes by authKind. The Apps tab builds the matching one
 // from its inline form before calling connectProvider.
 export interface TelegramCredentials {
   phone: string
@@ -151,7 +151,7 @@ export function listConnectors(): Promise<Result<Connector[]>> {
 
 /**
  * Lists the user's live connections. Each entry is a per-app agent with its own
- * graph; the Connections tab renders status, message counts, and sync controls.
+ * graph; the Apps tab renders status, message counts, and sync controls.
  */
 export function listConnections(): Promise<Result<Connection[]>> {
   return fetchDittoAPI(

@@ -90,7 +90,7 @@ export async function exchangeSlackCode(
 export async function getSlackStatus(userId: string): Promise<SlackStatus> {
   // No simulator short-circuit: `fetchWithDittoHeaders` is aliased to the
   // simulator mock in simulator builds, and that mock serves a workspace
-  // install — so Settings → Connections shows a connected app there instead of
+  // install — so Settings → Apps shows a connected app there instead of
   // hard-coding "never connected" and leaving that whole branch uncovered.
   const res = await fetchWithDittoHeaders(
     `${getAPIBaseURL()}/api/v2/users/${userId}/slack/status`
