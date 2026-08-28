@@ -19,10 +19,11 @@ import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
-import { V2Icon } from "@/components/v2/V2Brand"
-import V2CreateControl from "@/components/v2/V2CreateSheet"
+import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
-import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
+import V2ProfileMenu, {
+  useV2ProfileIdentity,
+} from "@/components/v2/V2ProfileMenu"
 import V2SidebarContext, {
   V2SettingsSidebarContext,
 } from "@/components/v2/V2SidebarContext"
@@ -57,7 +58,11 @@ import {
   activateModalFocusTrap,
   restoreFocusAfterModalClose,
 } from "@/lib/modal-accessibility"
-import { V2_DESKTOP_MEDIA_QUERY, V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
+import {
+  V2_DESKTOP_MEDIA_QUERY,
+  V2_PRIMARY_DESTINATIONS,
+  v2DestinationForSurface,
+} from "@/lib/v2Shell"
 import "./v2.css"
 
 const V2_MOBILE_SIDEBAR_TRANSITION_MS = 240
@@ -65,6 +70,29 @@ const V2_MOBILE_SIDEBAR_EDGE_WIDTH = 24
 const V2_MOBILE_SIDEBAR_PWA_EDGE_WIDTH = 56
 const V2_MOBILE_SIDEBAR_GESTURE_SLOP = 8
 const V2_MOBILE_SIDEBAR_OPEN_THRESHOLD = 48
+const V2_DESKTOP_SIDEBAR_STORAGE_KEY = "ditto.v2.desktopSidebarCollapsed"
+
+function loadDesktopSidebarCollapsed(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    return (
+      window.localStorage.getItem(V2_DESKTOP_SIDEBAR_STORAGE_KEY) === "true"
+    )
+  } catch {
+    return false
+  }
+}
+
+function persistDesktopSidebarCollapsed(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(
+      V2_DESKTOP_SIDEBAR_STORAGE_KEY,
+      String(collapsed)
+    )
+  } catch {
+    // A blocked localStorage only makes the preference session-scoped.
+  }
+}
 
 type SidebarTouchOpenGesture = {
   identifier: number
@@ -98,6 +126,9 @@ export default function V2Shell(props: V2ShellProps) {
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const { isPWA } = getPlatformInfo()
   const t = useT()
+  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = createSignal(
+    loadDesktopSidebarCollapsed()
+  )
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
   const [sidebarClosing, setSidebarClosing] = createSignal(false)
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
@@ -172,6 +203,13 @@ export default function V2Shell(props: V2ShellProps) {
     previewOwnerUserID = nextUserID
     setRightSidebarOpen(false)
   })
+  const desktopContextPaneVisible = (): boolean =>
+    desktopShowsContextPane() && !desktopSidebarCollapsed()
+  const toggleDesktopSidebar = (): void => {
+    const collapsed = !desktopSidebarCollapsed()
+    setDesktopSidebarCollapsed(collapsed)
+    persistDesktopSidebarCollapsed(collapsed)
+  }
 
   const chatSearchInput = (): HTMLInputElement | undefined =>
     Array.from(
@@ -464,6 +502,7 @@ export default function V2Shell(props: V2ShellProps) {
         }}
         class="v2-product-shell"
         classList={{
+          "is-desktop-rail-only": isDesktop() && !desktopContextPaneVisible(),
           "is-mobile-sidebar-dragging": sidebarDragging(),
           "is-mobile-sidebar-open": sidebarOpen(),
         }}
@@ -485,9 +524,14 @@ export default function V2Shell(props: V2ShellProps) {
           <aside
             class="v2-desktop-sidebar"
             aria-label="Ditto navigation"
-            data-sidebar-state="unified"
+            data-sidebar-state={
+              desktopContextPaneVisible() ? "expanded" : "collapsed"
+            }
           >
-            <V2UnifiedSidebarBoundary />
+            <V2DesktopSidebarBoundary
+              collapsed={desktopSidebarCollapsed()}
+              onToggle={toggleDesktopSidebar}
+            />
           </aside>
         </Show>
 
@@ -558,6 +602,151 @@ export default function V2Shell(props: V2ShellProps) {
         </Show>
       </div>
     </V2ShellNavigationContext.Provider>
+  )
+}
+
+function desktopShowsContextPane(): boolean {
+  return !(["search", "memories", "agent-tasks"] as const).includes(
+    mainSurface() as "search" | "memories" | "agent-tasks"
+  )
+}
+
+function V2DesktopSidebarBoundary(props: {
+  collapsed: boolean
+  onToggle: () => void
+}) {
+  return (
+    <Suspense
+      fallback={
+        <div class="v2-desktop-sidebar-layout" aria-busy="true">
+          <div class="v2-desktop-global-rail" aria-hidden="true" />
+          <Show when={desktopShowsContextPane() && !props.collapsed}>
+            <div class="v2-desktop-context-pane">
+              <div class="v2-desktop-context-header">
+                <span>Loading…</span>
+              </div>
+            </div>
+          </Show>
+        </div>
+      }
+    >
+      <V2DesktopSidebar collapsed={props.collapsed} onToggle={props.onToggle} />
+    </Suspense>
+  )
+}
+
+function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
+  const surfaces = useSurfaceCoordinator()
+  const identity = useV2ProfileIdentity()
+  const settingsActive = () => mainSurface() === "settings"
+  const contextTitle = (): string => {
+    if (settingsActive()) return "Settings"
+    return {
+      chats: "Chats",
+      files: "Folders",
+      friends: "Social",
+      search: "Search",
+    }[v2DestinationForSurface(mainSurface()) ?? "chats"]
+  }
+  const contextDescription = (): string => {
+    if (settingsActive()) return "Account and workspace"
+    return {
+      chats: "Recents and connected agents",
+      files: "Browse by folder",
+      friends: "People and shared context",
+      search: "Find anything in Ditto",
+    }[v2DestinationForSurface(mainSurface()) ?? "chats"]
+  }
+  const showNewChat = (): boolean =>
+    !settingsActive() && v2DestinationForSurface(mainSurface()) === "chats"
+
+  return (
+    <div class="v2-desktop-sidebar-layout">
+      <div class="v2-desktop-global-rail">
+        <div class="v2-desktop-rail-brand" aria-label="Ditto">
+          <V2Glyph />
+        </div>
+        <div class="v2-desktop-rail-toggle-slot">
+          <button
+            type="button"
+            class="v2-desktop-sidebar-toggle"
+            classList={{ "is-hidden": !desktopShowsContextPane() }}
+            aria-label={props.collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-controls="v2-desktop-context-pane"
+            aria-expanded={!props.collapsed}
+            aria-hidden={!desktopShowsContextPane() ? "true" : undefined}
+            tabindex={!desktopShowsContextPane() ? -1 : undefined}
+            disabled={!desktopShowsContextPane()}
+            title={props.collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={props.onToggle}
+          >
+            <V2Icon name="sidebar" />
+          </button>
+        </div>
+        <nav aria-label="Primary navigation">
+          <For each={V2_PRIMARY_DESTINATIONS}>
+            {(destination) => (
+              <V2DestinationButton
+                destination={destination.id}
+                compact
+                suppressSelection={settingsActive()}
+              />
+            )}
+          </For>
+        </nav>
+        <div class="v2-desktop-rail-utilities">
+          <button
+            type="button"
+            class="v2-desktop-rail-button"
+            classList={{ "is-selected": settingsActive() }}
+            aria-label="Settings"
+            aria-current={settingsActive() ? "page" : undefined}
+            title="Settings"
+            onClick={() => surfaces.openSettings()}
+          >
+            <V2Icon name="sliders" />
+          </button>
+          <button
+            type="button"
+            class="v2-desktop-profile-button"
+            aria-label={`Open ${identity.name()} account settings`}
+            title={identity.name()}
+            onClick={() => surfaces.openSettings("general")}
+          >
+            <span aria-hidden="true">{identity.initials()}</span>
+          </button>
+        </div>
+      </div>
+
+      <Show when={desktopShowsContextPane() && !props.collapsed}>
+        <section
+          id="v2-desktop-context-pane"
+          class="v2-desktop-context-pane"
+          aria-label={`${contextTitle()} navigation`}
+        >
+          <header class="v2-desktop-context-header">
+            <span>
+              <strong>{contextTitle()}</strong>
+              <small>{contextDescription()}</small>
+            </span>
+            <Show when={showNewChat()}>
+              <button
+                type="button"
+                class="v2-desktop-context-action"
+                aria-label="New chat"
+                title="New chat"
+                onClick={() => surfaces.openNewChat()}
+              >
+                <V2Icon name="chat-plus" />
+              </button>
+            </Show>
+          </header>
+          <div class="v2-desktop-context-scroll">
+            <V2SidebarContext desktop />
+          </div>
+        </section>
+      </Show>
+    </div>
   )
 }
 
@@ -874,9 +1063,7 @@ function V2MobileSidebar(props: { onClose: () => void; open: boolean }) {
         aria-modal="true"
         data-sidebar-state="unified"
         aria-label={
-          isSettingsDirectory()
-            ? "Settings navigation"
-            : "Account and workspace sidebar"
+          isSettingsDirectory() ? "Settings navigation" : "Chats sidebar"
         }
         tabindex="-1"
       >
@@ -904,11 +1091,18 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
   let settingsBackButtonRef: HTMLButtonElement | undefined
   let settingsToggleRef: HTMLButtonElement | undefined
   const isDesktopFiles = (): boolean => isDesktop() && mainSurface() === "files"
-  const rootTitle = (): string => (isDesktopFiles() ? "Files" : "Menu")
+  const rootTitle = (): string => "Chats"
   const title = (): string => (section() === "menu" ? rootTitle() : "Settings")
   const openSettingsTab = (tab: SettingsSurfaceTab): void => {
     surfaces.openSettings(tab)
     props.onClose?.()
+  }
+  const openNewChat = (): void => {
+    surfaces.openNewChat()
+    props.onClose?.()
+  }
+  const goBack = (): void => {
+    setSection("menu")
   }
 
   createEffect(
@@ -938,7 +1132,7 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
         classList={{
           "is-root": section() === "menu",
           "is-persistent": !props.onClose,
-          "has-settings-toggle": section() === "menu" && isDesktop(),
+          "has-chat-action": section() === "menu",
         }}
       >
         <Show when={section() !== "menu"}>
@@ -948,11 +1142,11 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
             }}
             type="button"
             class="v2-mobile-utility-back"
-            onClick={() => setSection("menu")}
+            onClick={goBack}
             aria-label={
               section() === "settings-directory"
-                ? `Back to ${rootTitle()}`
-                : "Back to menu"
+                ? "Back to Chats"
+                : "Back to Settings"
             }
           >
             <V2Icon name="back" />
@@ -977,18 +1171,18 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
             <V2Icon name="search" />
           </button>
         </Show>
-        <Show when={section() === "menu" && isDesktop()}>
+        <Show when={section() === "menu"}>
           <button
             ref={(element) => {
               settingsToggleRef = element
             }}
             type="button"
-            class="v2-sidebar-settings-toggle"
-            onClick={() => setSection("settings-directory")}
-            aria-label="Show settings"
-            title="Settings"
+            class="v2-mobile-chats-action"
+            onClick={openNewChat}
+            aria-label="New chat"
+            title="New chat"
           >
-            <V2Icon name="sliders" />
+            <V2Icon name="chat-plus" />
           </button>
         </Show>
         <Show when={props.onClose}>
@@ -1007,30 +1201,21 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
 
       <Switch>
         <Match when={section() === "menu"}>
-          <Suspense
-            fallback={<div class="v2-workspace-skeleton" aria-hidden="true" />}
-          >
-            <V2WorkspaceStrip />
-          </Suspense>
-
-          {/* This drawer replaced the one #2208 fixed, so Create needs its
-              entry point here too — otherwise New agent is unreachable on a
-              phone again, which is the exact regression #2208 closed. */}
-          <V2CreateControl />
-
-          <div class="v2-mobile-utility-directory">
-            <Show
-              when={isDesktop()}
-              fallback={
-                <V2SettingsSidebarContext
-                  onSelectTab={openSettingsTab}
-                  showActiveState={false}
-                />
-              }
-            >
-              <V2SidebarContext desktop onNavigate={props.onClose} />
-            </Show>
+          <div class="v2-mobile-utility-directory is-chats-directory">
+            <V2SidebarContext
+              forceDestination="chats"
+              onNavigate={props.onClose}
+            />
           </div>
+          <button
+            type="button"
+            class="v2-mobile-sidebar-settings-entry"
+            onClick={() => setSection("settings-directory")}
+          >
+            <V2Icon name="sliders" />
+            <span>Settings</span>
+            <V2Icon name="forward" />
+          </button>
           <Show when={!props.onClose}>
             <V2UnifiedSidebarNavigation />
           </Show>
@@ -1038,7 +1223,10 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
 
         <Match when={section() === "settings-directory"}>
           <div class="v2-mobile-utility-directory is-sidebar-settings">
-            <V2SettingsSidebarContext showActiveState={false} />
+            <V2SettingsSidebarContext
+              onSelectTab={openSettingsTab}
+              showActiveState={false}
+            />
           </div>
           <Show when={!props.onClose}>
             <V2UnifiedSidebarNavigation />

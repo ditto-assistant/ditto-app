@@ -27,10 +27,14 @@ import {
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { v2DestinationForSurface } from "@/lib/v2Shell"
+import {
+  v2DestinationForSurface,
+  type V2PrimaryDestination,
+} from "@/lib/v2Shell"
 
 interface V2SidebarContextProps {
   desktop?: boolean
+  forceDestination?: V2PrimaryDestination
   forceSettings?: boolean
   onNavigate?: () => void
 }
@@ -38,7 +42,7 @@ interface V2SidebarContextProps {
 export default function V2SidebarContext(props: V2SidebarContextProps) {
   const activeDestination = createMemo(() => {
     if (props.forceSettings || mainSurface() === "settings") return null
-    return v2DestinationForSurface(mainSurface())
+    return props.forceDestination ?? v2DestinationForSurface(mainSurface())
   })
 
   return (

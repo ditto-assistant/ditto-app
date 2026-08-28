@@ -331,6 +331,17 @@ describe("V2SidebarContext", () => {
     expect(screen.queryByText("Chats context")).not.toBeInTheDocument()
   })
 
+  it("can force the Chats directory on mobile from any active surface", () => {
+    mocks.surface = "files"
+
+    render(() => <V2SidebarContext forceDestination="chats" />)
+
+    expect(screen.getByText("Chats context")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("navigation", { name: "File folders" })
+    ).toBeNull()
+  })
+
   it("puts the complete Friends directory in the desktop sidebar", () => {
     render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
 
