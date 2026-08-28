@@ -1,4 +1,5 @@
 import { type Component, For, Show } from "solid-js"
+import { Portal } from "solid-js/web"
 import { Bell, Bot, Check, Info, Link2, Users } from "lucide-solid"
 import {
   markAllV2NotificationsSeen,
@@ -105,30 +106,40 @@ export const V2NotificationList: Component<{ emptyHint?: string }> = (
  */
 export const V2NotificationsPopover: Component = () => (
   <Show when={v2NotificationsPopoverOpen()}>
-    <div
-      class="v2-notifications-popover-backdrop"
-      onClick={() => toggleV2NotificationsPopover(false)}
-    />
-    <section
-      class="v2-notifications-popover"
-      role="dialog"
-      aria-label="Notifications"
-    >
-      <header class="v2-notifications-header">
-        <h2>Notifications</h2>
-        <button
-          type="button"
-          class="v2-notifications-view-all"
-          onClick={() => {
-            toggleV2NotificationsPopover(false)
-            showV2Cards()
-          }}
+    {/* Portal to <body>: the bell lives in the shell header, whose
+        backdrop-filter makes it the containing block for position:fixed —
+        rendered in place, the panel positioned against (and was clipped by)
+        the header instead of the viewport. */}
+    <Portal>
+      {/* v2-portal-scope re-establishes the theme tokens outside the shell
+          subtree — without it every var() resolves to nothing at <body>. */}
+      <div class="v2-portal-scope">
+        <div
+          class="v2-notifications-popover-backdrop"
+          onClick={() => toggleV2NotificationsPopover(false)}
+        />
+        <section
+          class="v2-notifications-popover"
+          role="dialog"
+          aria-label="Notifications"
         >
-          View all
-        </button>
-      </header>
-      <V2NotificationList />
-    </section>
+          <header class="v2-notifications-header">
+            <h2>Notifications</h2>
+            <button
+              type="button"
+              class="v2-notifications-view-all"
+              onClick={() => {
+                toggleV2NotificationsPopover(false)
+                showV2Cards()
+              }}
+            >
+              View all
+            </button>
+          </header>
+          <V2NotificationList />
+        </section>
+      </div>
+    </Portal>
   </Show>
 )
 

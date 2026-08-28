@@ -1,4 +1,5 @@
 import { registerGenUIDeckCard } from "@/components/v2/genUIDeckIndex"
+import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type Component,
   createEffect,
@@ -123,6 +124,7 @@ import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import { type V2AttentionCard } from "@/components/v2/v2AttentionCard"
 import { V2CardReceipts } from "@/components/v2/V2CardReceipts"
 import { GenUICardModal } from "@/components/v2/GenUICardModal"
+import { openV2CardModal, v2OpenCardModalID } from "@/components/v2/v2CardModal"
 import { V2NotificationsSurface } from "@/components/v2/V2NotificationsPanel"
 import {
   ingestV2SocketNotification,
@@ -141,6 +143,7 @@ import {
 import {
   canOwnAttentionDeckSlot,
   generativeCardMetadata,
+  genUICardSize,
   matchGenerativeCard,
   renderGenerativeCard,
 } from "@/components/chat-message/GenerativeCardRuntime"
@@ -184,6 +187,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const userQuery = useUser()
   const featuresQuery = useFeatures()
   const genUIEnabled = useFeature(FLAG_GEN_UI)
+  const cardCollectorMountedAt = Date.now()
   const hasGenUICardSurface = () => genUIEnabled()
   const { activeThreadId, setActiveThreadId } = useThreads()
   const filesDirectory = useV2FilesDirectory()
@@ -724,10 +728,18 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       ? [...onboarding, ...displayMessages()]
       : displayMessages()
   })
-  const generatedAttentionCards = createMemo<V2AttentionCard[]>(() => {
-    if (!hasGenUICardSurface()) return []
+  const collectedAttentionCards = createMemo<{
+    cards: V2AttentionCard[]
+    freshCardIDs: string[]
+  }>(() => {
+    if (!hasGenUICardSurface()) return { cards: [], freshCardIDs: [] }
     const cards: V2AttentionCard[] = []
-    const collect = (messageID: string, parts: readonly ContentV2[]) => {
+    const freshCardIDs: string[] = []
+    const collect = (
+      messageID: string,
+      parts: readonly ContentV2[],
+      fresh = false
+    ) => {
       parts.forEach((part, index) => {
         if (part.type !== "tool_result") return
         const output = part.toolCallResponse?.output
@@ -771,6 +783,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         const card: V2AttentionCard = {
           id,
           kind: match.kind,
+          uiId: typeof uiId === "string" ? uiId : undefined,
+          sizeHint: genUICardSize(match.record),
           metadata: () => metadata,
           render: (controls) =>
             renderGenerativeCard(output, {
@@ -790,15 +804,56 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         }
         attentionCardCache.set(id, { fingerprint, card })
         cards.push(card)
+        if (fresh && !metadata.complete && card.sizeHint !== "inline") {
+          freshCardIDs.push(id)
+        }
       })
     }
 
+    const mountedAt = cardCollectorMountedAt
     for (const message of chatDisplayMessages()) {
-      collect(message.id, message.output ?? [])
+      // "Fresh" = the turn landed after this surface mounted. History
+      // hydration (and reloads) predate the mount, so they never pop a
+      // modal; a turn answered live does, however the sim or backend times
+      // its stream.
+      const at =
+        message.timestamp instanceof Date
+          ? message.timestamp.getTime()
+          : new Date(message.timestamp).getTime()
+      collect(message.id, message.output ?? [], at > mountedAt)
+      // The backend stamps a2ui on the text part that answered a card
+      // (backend#2224); harvesting it here is what makes "You answered"
+      // survive a reload.
+      for (const part of message.input ?? []) {
+        if (part.a2ui?.uiId && part.content) {
+          registerGenUIAnswer(part.a2ui.uiId, {
+            label: part.a2ui.actionLabel ?? "",
+            response: part.content,
+          })
+        }
+      }
     }
     const streaming = streamingAssistant()
-    if (streaming) collect(streaming.pendingMessageId, streaming.output)
-    return cards
+    if (streaming) collect(streaming.pendingMessageId, streaming.output, true)
+    return { cards, freshCardIDs }
+  })
+  const generatedAttentionCards = () => collectedAttentionCards().cards
+  const freshAttentionCardIDs = () => collectedAttentionCards().freshCardIDs
+
+  // A fresh card pops open so the user can fill it out or dismiss on the
+  // spot. Closing one is a decision that sticks (the set remembers by uiId,
+  // which survives the optimistic → persisted message-id churn). Inline-size
+  // cards are exempt: they are already fully interactive in the bubble.
+  const autoOpenedCardIDs = new Set<string>()
+  createEffect(() => {
+    for (const id of freshAttentionCardIDs()) {
+      const card = attentionCards().find((candidate) => candidate.id === id)
+      if (!card) continue
+      const key = card.uiId ?? card.id
+      if (autoOpenedCardIDs.has(key)) continue
+      autoOpenedCardIDs.add(key)
+      if (!v2OpenCardModalID()) openV2CardModal(card.id)
+    }
   })
 
   // Search-card sessions no longer get a deck entry. They used to render the

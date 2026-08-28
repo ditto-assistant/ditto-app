@@ -26,6 +26,10 @@ export type V2AttentionCard = {
   id: string
   kind: string
   conversationThreadID?: string
+  /** Stable card identity across message-id churn (gen_ui only). */
+  uiId?: string
+  /** How much room the card needs — drives the modal's size tier. */
+  sizeHint?: "inline" | "long" | "huge"
   metadata: Accessor<{
     eyebrow: string
     title: string

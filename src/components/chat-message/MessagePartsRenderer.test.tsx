@@ -199,7 +199,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
   })
 
-  it("renders explicitly queued gen_ui as a Cards receipt when the Backroom flag is on", () => {
+  it("renders compact gen_ui as a live card in the bubble when the Backroom flag is on", () => {
     const parts: ContentV2[] = [
       {
         type: "tool_call",
@@ -247,12 +247,10 @@ describe("MessagePartsRenderer activity grouping", () => {
       <MessagePartsRenderer parts={parts} keyPrefix="gen-ui" genUIEnabled />
     ))
 
-    expect(
-      screen.getByRole("button", { name: "Open card: Review the brief" })
-    ).toBeInTheDocument()
-    // An unresolved card says what it wants from you rather than where it
-    // lives; "Open in Cards" read as a filing location next to a settled tick.
-    expect(screen.getByText("Needs you")).toBeInTheDocument()
+    // Compact cards render fully interactive inside the bubble — the user
+    // answers right in the transcript, no detour through a receipt.
+    expect(document.querySelector(".v2-gen-ui-inline")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument()
     expect(screen.queryByText('"kind":"gen_ui"')).not.toBeInTheDocument()
   })
 
