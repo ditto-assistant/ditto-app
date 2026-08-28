@@ -589,7 +589,9 @@ describe("V2Shell desktop sidebar", () => {
       />
     ))
 
-    expect(screen.getByRole("navigation", { name: "Primary" })).toBeVisible()
+    expect(
+      screen.getByRole("navigation", { name: "Primary tabs" })
+    ).toBeVisible()
     expect(screen.getByRole("button", { name: "Folders" })).toBeInTheDocument()
     expect(screen.getByText("File actions")).toBeInTheDocument()
     expect(screen.getByText("Editor header")).toBeInTheDocument()

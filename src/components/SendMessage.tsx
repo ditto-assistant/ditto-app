@@ -5613,6 +5613,10 @@ export default function SendMessage(props: SendMessageProps) {
                   // is state-dependent (queue, streaming, shell variant), so it
                   // cannot identify the composer.
                   data-testid="chat-composer-textarea"
+                  // The placeholder is state-dependent, so it cannot be the
+                  // accessible name either — and a placeholder is not a label:
+                  // it disappears the moment there is text to read it against.
+                  aria-label={t(msg("Message Ditto"))}
                   autofocus={shouldUseMobileAutofocus()}
                   aria-keyshortcuts={shortcutAriaKeyShortcuts(
                     keyboardShortcut("focus-chat-input"),
