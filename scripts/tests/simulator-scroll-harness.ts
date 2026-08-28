@@ -1580,39 +1580,91 @@ async function main() {
         },
       },
       {
-        id: "desktop-agent-task-modal-close-preserves-chat-scroll",
+        id: "desktop-task-context-pane-preserves-chat-continuity",
         run: async () => {
           if (viewport.id !== "desktop") {
-            return { skipped: "desktop-only right-pane modal path" }
+            return { skipped: "desktop-only task context pane" }
           }
-          if ((await page.locator('[data-app-shell="v2"]').count()) > 0) {
-            return {
-              skipped:
-                "V2 intentionally removes the legacy Agent Tasks right-pane modal",
-            }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only task context pane" }
           }
+
+          await openLongThread(page)
           const before = await setScrollFraction(page, 0.45)
+          const textarea = page.getByTestId("chat-composer-textarea")
+          await textarea.fill("Task context draft")
+          await textarea.focus()
           await page.evaluate(() => {
-            window.__dittoSimulator!.openAgentTasks()
+            const main = document.getElementById("main-content")
+            if (!main) throw new Error("#main-content is missing")
+            main.setAttribute("data-task-context-owner", "original")
           })
-          await page.getByRole("button", { name: "New Task" }).click()
-          await page.getByRole("dialog", { name: "New Task" }).waitFor({
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openAgentTask("sim-job-001")
+          })
+          const pane = page.getByRole("complementary", { name: "Context pane" })
+          await pane.waitFor({ state: "visible", timeout: 45_000 })
+          await pane.getByRole("button", { name: "Back to tasks" }).waitFor({
             state: "visible",
             timeout: 45_000,
           })
-          await page.getByRole("button", { name: "Close" }).last().click()
-          await page.getByRole("dialog", { name: "New Task" }).waitFor({
-            state: "detached",
-            timeout: 45_000,
+          const continuity = await page.evaluate(() => {
+            const main = document.getElementById("main-content")
+            const field = document.querySelector<HTMLTextAreaElement>(
+              '[data-testid="chat-composer-textarea"]'
+            )
+            return {
+              mainPreserved:
+                main?.getAttribute("data-task-context-owner") === "original",
+              draft: field?.value ?? null,
+              focused: document.activeElement === field,
+              chatMounted: !!main?.querySelector(".messages-scroll-view"),
+            }
           })
-          await page.waitForTimeout(600)
+          if (!continuity.mainPreserved) {
+            throw new Error("#main-content was replaced while opening Tasks")
+          }
+          if (continuity.draft !== "Task context draft") {
+            throw new Error(`composer draft changed: ${continuity.draft}`)
+          }
+          if (!continuity.focused) {
+            throw new Error("composer focus was lost while opening Tasks")
+          }
+          if (!continuity.chatMounted) {
+            throw new Error("chat transcript was detached while opening Tasks")
+          }
+          await page.waitForTimeout(500)
           const after = await readScroll(page)
           assertNotTopReset(before, after)
           assertScrollTopStable(before, after, 120)
+          assertAnchorPreserved(before, after, 140)
+
+          await pane.getByRole("button", { name: "Close context pane" }).click()
+          await pane.waitFor({ state: "detached", timeout: 15_000 })
+          const closeContinuity = await page.evaluate(() => ({
+            mainPreserved:
+              document
+                .getElementById("main-content")
+                ?.getAttribute("data-task-context-owner") === "original",
+            draft:
+              document.querySelector<HTMLTextAreaElement>(
+                '[data-testid="chat-composer-textarea"]'
+              )?.value ?? null,
+          }))
+          if (!closeContinuity.mainPreserved) {
+            throw new Error("#main-content was replaced while closing Tasks")
+          }
+          if (closeContinuity.draft !== "Task context draft") {
+            throw new Error(
+              `composer draft changed after close: ${closeContinuity.draft}`
+            )
+          }
           return {
             beforeTop: before.scrollTop,
             afterTop: after.scrollTop,
             anchor: before.anchor?.messageId,
+            selectedJob: "sim-job-001",
+            draft: closeContinuity.draft,
           }
         },
       },

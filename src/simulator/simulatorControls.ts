@@ -10,6 +10,7 @@ import {
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
+import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { requestV2FilePreview } from "@/lib/v2FilePreview"
 import { connectSimulatorGoogle } from "./mockGoogleState"
@@ -103,6 +104,8 @@ declare global {
       listEndpointOverrides: () => ReturnType<typeof listSimulatorOverrides>
       /** Open the agent-tasks panel (right pane) deterministically. */
       openAgentTasks: () => void
+      /** Open one exact task in the contextual desktop pane. */
+      openAgentTask: (jobId: string) => void
       /** Refetch the agent jobs + workflows queries (background — keeps data). */
       refetchAgentTasks: () => Promise<void>
       /**
@@ -241,6 +244,13 @@ export function installSimulatorControls(
     listEndpointOverrides: () => listSimulatorOverrides(),
     openAgentTasks: () => {
       requestAgentTasks()
+    },
+    openAgentTask: (jobId) => {
+      requestAgentTask({
+        jobId,
+        userId: SIMULATOR_USER_ID,
+        kgID: "",
+      })
     },
     refetchAgentTasks: async () => {
       await Promise.all([

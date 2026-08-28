@@ -135,10 +135,10 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import {
   mainSurface,
-  requestAgentTasks,
   requestSettings,
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -6247,7 +6247,7 @@ export default function SendMessage(props: SendMessageProps) {
                               </span>
                             </DropdownMenuItem>
                             <DropdownMenuItem
-                              onClick={requestAgentTasks}
+                              onClick={requestAgentTasksContextual}
                               onPointerDown={vibrateLight}
                               class="v2-composer-menu-item"
                             >

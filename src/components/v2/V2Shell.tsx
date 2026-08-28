@@ -55,7 +55,9 @@ const V2MobileSettingsSurface = lazy(async () => {
   return { default: settings.SettingsSurfaceContent }
 })
 
-const V2FilesRightPane = lazy(() => import("@/components/v2/V2FilesRightPane"))
+const V2ContextRightPane = lazy(
+  () => import("@/components/v2/V2ContextRightPane")
+)
 
 interface V2ShellProps {
   chatFeed: JSX.Element
@@ -113,10 +115,10 @@ export default function V2Shell(props: V2ShellProps) {
   }
   const sidebarMounted = (): boolean =>
     !isDesktop() && (sidebarOpen() || sidebarClosing())
-  const desktopFilePaneOpen = (): boolean =>
+  const desktopContextPaneOpen = (): boolean =>
     isDesktop() &&
     mainSurface() !== "files" &&
-    rightPaneTab() === "files" &&
+    mainSurface() !== "agent-tasks" &&
     rightSidebarOpen()
 
   const chatSearchInput = (): HTMLInputElement | undefined =>
@@ -209,20 +211,25 @@ export default function V2Shell(props: V2ShellProps) {
   })
 
   createEffect(() => {
-    if (
-      isDesktop() ||
-      !rightSidebarOpen() ||
-      rightPaneTab() !== "files" ||
-      mainSurface() === "files"
-    ) {
+    if (!rightSidebarOpen()) {
       return
     }
+
+    const surface = mainSurface()
+    if (surface === "files" || surface === "agent-tasks") {
+      setRightSidebarOpen(false)
+      return
+    }
+
+    if (isDesktop()) return
 
     // A desktop preview cannot simply disappear when the viewport crosses the
     // shell breakpoint. Keep the requested artifact intact and hand ownership
     // to the narrow layout's full Files surface.
+    const pane = rightPaneTab()
     setRightSidebarOpen(false)
-    shellSurfaces.openFiles()
+    if (pane === "agent-tasks") shellSurfaces.openAgentTasks()
+    else shellSurfaces.openFiles()
   })
 
   // The global shortcuts that used to live in TopBar, which V2 deleted
@@ -327,7 +334,7 @@ export default function V2Shell(props: V2ShellProps) {
         <div
           class="v2-shell-stage"
           style={{
-            "grid-template-columns": desktopFilePaneOpen()
+            "grid-template-columns": desktopContextPaneOpen()
               ? "minmax(0, 1fr) clamp(360px, 42vw, 680px)"
               : undefined,
           }}
@@ -354,19 +361,19 @@ export default function V2Shell(props: V2ShellProps) {
               {props.chatFeed}
             </Suspense>
           </main>
-          <Show when={desktopFilePaneOpen()}>
+          <Show when={desktopContextPaneOpen()}>
             <Suspense
               fallback={
                 <aside
                   class="relative z-20 col-start-2 row-start-1 row-end-3 flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-l border-border bg-background text-sm text-muted-foreground"
-                  aria-label={t(msg("File preview"))}
+                  aria-label={t(msg("Context pane"))}
                   role="complementary"
                 >
-                  <T>Opening file…</T>
+                  <T>Opening context…</T>
                 </aside>
               }
             >
-              <V2FilesRightPane />
+              <V2ContextRightPane />
             </Suspense>
           </Show>
         </div>
