@@ -402,7 +402,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                               }
                             >
                               <span aria-hidden="true">▣</span>
-                              {provenance().cardTitle}
+                              <span class="v2-gen-ui-provenance-title">
+                                {provenance().cardTitle}
+                              </span>
                               <Show when={provenance().actionLabel}>
                                 <span class="v2-gen-ui-provenance-action">
                                   · {provenance().actionLabel}
