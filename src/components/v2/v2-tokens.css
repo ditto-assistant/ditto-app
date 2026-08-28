@@ -6,7 +6,9 @@
   --v2-surface: oklch(20% 0.008 270);
   --v2-raised: oklch(27% 0.009 270);
   --v2-ink: oklch(94.5% 0.006 265);
-  --v2-muted: oklch(70% 0.008 265);
+  /* 80% (not 70%) so muted text clears 7:1 — WCAG 1.4.6 (AAA) — on every
+     surface it lands on, down to 7.19:1 on the lightest raised material. */
+  --v2-muted: oklch(80% 0.008 265);
   --v2-line: oklch(31% 0.009 270);
   --v2-island: oklch(12% 0.005 265);
   --v2-island-raised: var(--v2-raised);
@@ -25,7 +27,7 @@
   --v2-paper-surface: oklch(98.5% 0.002 265);
   --v2-paper-raised: oklch(93.5% 0.002 265);
   --v2-paper-ink: oklch(18% 0.004 265);
-  --v2-paper-muted: oklch(52% 0.004 265);
+  --v2-paper-muted: oklch(40% 0.004 265); /* 7.55:1 on paper-raised */
   --v2-paper-line: oklch(87% 0.003 265);
   --v2-paper-action: oklch(19% 0.004 265);
 
@@ -136,12 +138,12 @@ html:not(.dark) :where(.v2-product-shell, .v2-portal-scope) {
   --v2-surface: #f8f8f8;
   --v2-raised: #e6e6e6;
   --v2-ink: #101010;
-  --v2-muted: #6a6a6a;
+  --v2-muted: #4a4a4a; /* 7.10:1 on raised, 7.78:1 on canvas */
   --v2-line: #d7d7d7;
   --v2-island: oklch(20% 0.006 265);
   --v2-island-raised: oklch(29% 0.006 265);
   --v2-island-ink: oklch(96% 0.004 265);
-  --v2-island-muted: oklch(72% 0.004 265);
+  --v2-island-muted: oklch(80% 0.004 265); /* 7.59:1 on island-raised */
   --v2-danger: oklch(52% 0.17 28);
   --v2-selection: oklch(90% 0.004 265);
   --v2-action: var(--v2-ink);
@@ -203,12 +205,12 @@ html[data-theme="sepia"] :where(.v2-product-shell, .v2-portal-scope) {
   --v2-surface: oklch(95.5% 0.022 82);
   --v2-raised: oklch(89% 0.03 82);
   --v2-ink: oklch(26% 0.035 58);
-  --v2-muted: oklch(48% 0.033 64);
+  --v2-muted: oklch(38% 0.033 64); /* 7.22:1 on raised */
   --v2-line: oklch(83% 0.034 80);
   --v2-island: oklch(28% 0.036 62);
   --v2-island-raised: oklch(36% 0.036 64);
   --v2-island-ink: oklch(95% 0.02 82);
-  --v2-island-muted: oklch(74% 0.026 78);
+  --v2-island-muted: oklch(87% 0.026 78); /* 7.39:1 on island-raised */
   --v2-danger: oklch(50% 0.17 28);
   --v2-selection: oklch(86% 0.038 82);
   --v2-positive: oklch(78% 0.1 148);
@@ -222,7 +224,7 @@ html[data-theme="sepia"] :where(.v2-product-shell, .v2-portal-scope) {
   --v2-paper-surface: oklch(96.5% 0.022 84);
   --v2-paper-raised: oklch(92% 0.03 82);
   --v2-paper-ink: oklch(25% 0.035 58);
-  --v2-paper-muted: oklch(48% 0.033 64);
+  --v2-paper-muted: oklch(38% 0.033 64); /* 7.94:1 on paper-raised */
   --v2-paper-line: oklch(85% 0.032 80);
   --v2-paper-action: oklch(26% 0.035 58);
 
