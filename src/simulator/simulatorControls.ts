@@ -14,6 +14,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import { requestV2FilePreview } from "@/lib/v2FilePreview"
 import { connectSimulatorGoogle } from "./mockGoogleState"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
@@ -44,7 +45,7 @@ declare global {
       openNewChat: () => void
       openFilesSurface: () => void
       openFilesSurfacePreservingThread: () => void
-      openFilesPreview: () => void
+      openFilesPreview: (artifactId?: string, agentId?: string) => void
       openSettingsTab: (tab: SettingsSurfaceTab) => void
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
@@ -153,7 +154,14 @@ export function installSimulatorControls(
       setRightSidebarOpen(false)
       requestFiles()
     },
-    openFilesPreview: () => {
+    openFilesPreview: (artifactId, agentId) => {
+      // With an id this is the by-id route every chat-feed artifact card,
+      // markdown ditto:// link, agent-task output and share notification
+      // takes: publish the request and let the Folders surface open it.
+      if (artifactId) {
+        requestV2FilePreview(artifactId, agentId ?? null)
+        return
+      }
       requestArtifactWorkspaceMode("artifacts")
       withScrollPreservationSync(() => setRightSidebarOpen(true))
     },

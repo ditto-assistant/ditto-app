@@ -5,6 +5,11 @@ import {
   useV2FilesDirectory,
   V2FilesDirectoryProvider,
 } from "./V2FilesDirectory"
+import {
+  requestV2FilePreview,
+  resetV2FilePreviewRequests,
+  v2FilePreviewRequest,
+} from "@/lib/v2FilePreview"
 import V2FileDirectoryList, { v2ArtifactIcon } from "./V2FileDirectoryList"
 
 const artifact = {
@@ -123,6 +128,11 @@ function DirectoryHarness() {
   return (
     <div>
       <span data-testid="view">{directory.view()}</span>
+      <span data-testid="preview-target">
+        {directory.previewTarget()
+          ? `${directory.previewTarget()?.artifactId}/${directory.previewTarget()?.agentId}`
+          : "none"}
+      </span>
       <span data-testid="storage-detail">{directory.storageDetail()}</span>
       <span data-testid="storage-status">{directory.storageStatus()}</span>
       <span data-testid="matches">
@@ -139,6 +149,21 @@ function DirectoryHarness() {
         onClick={() => directory.openArtifact(otherArtifact)}
       >
         Open second artifact
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.openArtifactById("artifact-42", "agent-7")}
+      >
+        Open by id
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.openArtifactById("artifact-43", null)}
+      >
+        Open by id without agent
+      </button>
+      <button type="button" onClick={directory.showList}>
+        Show list
       </button>
       <button type="button" onClick={() => directory.selectCategory("recents")}>
         Show recents
@@ -274,6 +299,7 @@ describe("V2FilesDirectory", () => {
     }
     vi.clearAllMocks()
     window.localStorage.clear()
+    resetV2FilePreviewRequests()
   })
 
   it("shares one query owner and opens the exact selected artifact", async () => {
@@ -293,6 +319,75 @@ describe("V2FilesDirectory", () => {
 
     expect(screen.getAllByTestId("view")[0]).toHaveTextContent("editor")
     expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: "agent-9" })
+  })
+
+  it("opens a file the caller only has ids for", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Open by id" }))
+
+    expect(screen.getByTestId("view")).toHaveTextContent("editor")
+    expect(screen.getByTestId("preview-target")).toHaveTextContent(
+      "artifact-42/agent-7"
+    )
+    expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: "agent-7" })
+  })
+
+  it("fans the read across every agent when the owner is unknown", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open by id without agent" })
+    )
+
+    // "all" is the mocked ALL_AGENT_ARTIFACTS_ID: without it the read would
+    // guess "main" and 404 on a file that belongs to an agent session.
+    expect(screen.getByTestId("preview-target")).toHaveTextContent(
+      "artifact-43/all"
+    )
+    expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: null })
+  })
+
+  // The chat feed, markdown links, agent tasks and share notifications all
+  // publish through this module signal rather than the directory context,
+  // because they render outside the provider (portalled modals included).
+  it("routes an external preview request into the previewer", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    requestV2FilePreview("artifact-99", "agent-3")
+    await Promise.resolve()
+
+    expect(screen.getByTestId("view")).toHaveTextContent("editor")
+    expect(screen.getByTestId("preview-target")).toHaveTextContent(
+      "artifact-99/agent-3"
+    )
+    expect(v2FilePreviewRequest()).toBeNull()
+  })
+
+  it("clears the open file when returning to the list", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Open by id" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Show list" }))
+
+    expect(screen.getByTestId("view")).toHaveTextContent("list")
+    expect(screen.getByTestId("preview-target")).toHaveTextContent("none")
   })
 
   it("keeps directory filtering local to the shared Module", async () => {

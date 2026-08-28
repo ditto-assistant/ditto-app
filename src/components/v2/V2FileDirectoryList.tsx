@@ -131,6 +131,14 @@ export function v2GroupArtifactsByFolder(artifacts: AgentArtifact[]): {
   }
 }
 
+/**
+ * Which folders are open, kept at module scope so the tree survives the list
+ * unmounting — opening a file replaces the directory with the previewer, and a
+ * component-local signal collapsed every folder on the way back. A file
+ * browser returns you where you were.
+ */
+const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set())
+
 type V2FileDirectoryListProps = {
   variant: "main" | "sidebar"
   limit?: number
@@ -429,7 +437,7 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
   }
   const showFolders = () =>
     !isSidebar() && !directory.query().trim() && grouped().folders.length > 0
-  const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set())
+
   const isExpanded = (name: string) => expanded().has(name)
   const toggleFolder = (name: string): void => {
     setExpanded((current) => {
