@@ -4,9 +4,7 @@ import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import { msg, T, useT } from "@/i18n"
 
 export default function V2FilesRightPane() {
-  const directory = useV2FilesDirectory()
   const t = useT()
-
   return (
     <aside
       class="relative z-20 col-start-2 row-start-1 row-end-3 flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-border bg-background"
@@ -14,6 +12,16 @@ export default function V2FilesRightPane() {
       role="complementary"
       data-testid="v2-files-right-pane"
     >
+      <V2FilesRightPaneContent />
+    </aside>
+  )
+}
+
+export function V2FilesRightPaneContent() {
+  const directory = useV2FilesDirectory()
+
+  return (
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
       <Suspense
         fallback={
           <div
@@ -31,7 +39,7 @@ export default function V2FilesRightPane() {
               class="flex min-h-0 flex-1 items-center justify-center text-sm text-muted-foreground"
               role="status"
             >
-              <T>Opening file…</T>
+              <T>Select a file to preview it here.</T>
             </div>
           }
         >
@@ -44,6 +52,6 @@ export default function V2FilesRightPane() {
           )}
         </Show>
       </Suspense>
-    </aside>
+    </div>
   )
 }

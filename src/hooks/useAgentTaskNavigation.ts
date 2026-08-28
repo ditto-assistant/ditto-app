@@ -1,5 +1,8 @@
 import { createSignal } from "solid-js"
-import { requestAgentTasks } from "@/hooks/useHomeScreen"
+import { mainSurface, requestAgentTasks } from "@/hooks/useHomeScreen"
+import { setRightPaneTab, setRightSidebarOpen } from "@/hooks/useArtifactViewer"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 export interface AgentTaskTarget {
   jobId: string
@@ -19,6 +22,31 @@ const storageKey = (userId: string, kgID: string) =>
 
 export const requestedAgentTask = requestedTask
 
+const shouldUseContextPane = (): boolean => {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function" ||
+    !window.matchMedia(V2_DESKTOP_MEDIA_QUERY).matches
+  ) {
+    return false
+  }
+  const surface = mainSurface()
+  return surface === "chat" || surface === "new-chat"
+}
+
+export function requestAgentTasksContextual(): void {
+  if (!shouldUseContextPane()) {
+    setRightSidebarOpen(false)
+    requestAgentTasks()
+    return
+  }
+
+  withScrollPreservationSync(() => {
+    setRightPaneTab("agent-tasks")
+    setRightSidebarOpen(true)
+  })
+}
+
 export function requestAgentTask(target: AgentTaskTarget) {
   if ((!target.jobId && !target.workflowId) || !target.userId) return
   setRequestedTask(target)
@@ -34,7 +62,7 @@ export function requestAgentTask(target: AgentTaskTarget) {
     // Storage can be unavailable in private/embedded browser contexts. The
     // in-memory request still provides exact selection for this session.
   }
-  requestAgentTasks()
+  requestAgentTasksContextual()
 }
 
 export function selectedAgentTaskForScope(

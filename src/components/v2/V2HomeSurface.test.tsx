@@ -1,18 +1,35 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { V2ThreadEmptyState } from "./V2HomeSurface"
+import V2HomeSurface, { V2ThreadEmptyState } from "./V2HomeSurface"
 import {
   activateV2Onboarding,
   skipRemainingV2OnboardingCards,
 } from "./v2OnboardingState"
 
+const mocks = vi.hoisted(() => ({
+  requestAgentTasksContextual: vi.fn(),
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "empty-state-user" }) }),
+}))
+
+vi.mock("@/hooks/useAgentJobs", () => ({
+  useRunningJobCount: () => ({ count: () => 2 }),
+}))
+
+vi.mock("@/hooks/useAgentTaskNavigation", () => ({
+  requestAgentTasksContextual: mocks.requestAgentTasksContextual,
+}))
+
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => true,
 }))
 
 describe("V2ThreadEmptyState", () => {
   beforeEach(() => {
     window.localStorage.clear()
+    vi.clearAllMocks()
   })
 
   it("renders the idle Ditto surface without the retired product tour", () => {
@@ -55,5 +72,15 @@ describe("V2ThreadEmptyState", () => {
     expect(
       screen.queryByRole("button", { name: "Finish setting up Ditto" })
     ).not.toBeInTheDocument()
+  })
+})
+
+describe("V2HomeSurface task navigation", () => {
+  it("opens running Tasks contextually from the desktop chat home", async () => {
+    render(() => <V2HomeSurface />)
+
+    await fireEvent.click(screen.getByRole("button", { name: /What’s next/ }))
+
+    expect(mocks.requestAgentTasksContextual).toHaveBeenCalledOnce()
   })
 })
