@@ -11033,12 +11033,16 @@ html:not(.dark)
   max-width: min(78%, 36rem) !important;
 }
 
+/* An assistant turn is a full-width object on the rail, not a bubble sized to
+   its text: the rail is already the reading measure, and a second shrink-wrap
+   inside it left long answers in a narrow column with the rail's width unused.
+   The theme must not change the geometry, so light matches the base rule. */
 html:not(.dark)
   .v2-product-shell
   .chat-message-row.is-assistant
   .chat-message-bubble {
-  width: auto;
-  max-width: min(84%, 44rem) !important;
+  width: 100%;
+  max-width: 100% !important;
 }
 
 html:not(.dark) .v2-product-shell .chat-message-card {
@@ -12232,8 +12236,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-product-shell .chat-message-row.is-assistant .chat-message-bubble {
-    width: auto;
-    max-width: 88% !important;
+    width: 100%;
+    max-width: 100% !important;
   }
 
   .v2-product-shell .chat-message-row.is-user .chat-message-bubble {
@@ -12596,13 +12600,17 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     max-width: 88% !important;
   }
 
+  /* Mobile follows the same rule: the rail is the phone's width, so an
+     assistant turn fills it and the list's own inset supplies the margin.
+     Leaving this at 88% here would have made the light theme — whose
+     assistant rule is unscoped and more specific — the only one that filled. */
   .v2-product-shell .chat-message-row.is-assistant .chat-message-bubble,
   html:not(.dark)
     .v2-product-shell
     .chat-message-row.is-assistant
     .chat-message-bubble {
-    width: auto;
-    max-width: 88% !important;
+    width: 100%;
+    max-width: 100% !important;
   }
 
   .v2-product-shell .chat-message-row.is-user .chat-message-bubble,
