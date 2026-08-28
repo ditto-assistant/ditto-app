@@ -9120,84 +9120,53 @@ button.v2-search-result {
   padding-left: 4px;
 }
 
-.v2-source-filters {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 3px;
-  scrollbar-width: none;
-}
-
-.v2-source-filters::-webkit-scrollbar {
-  display: none;
-}
-
-.v2-source-filters.has-overflow {
-  padding-right: 18px;
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-}
-
-.v2-source-filters button {
-  display: inline-flex;
-  min-height: var(--v2-target-min);
-  flex: none;
-  align-items: center;
-  gap: 7px;
-  border: 1px solid var(--v2-line);
-  border-radius: 22px;
-  padding: 0 12px;
-  background: transparent;
-  color: var(--v2-muted);
-  cursor: pointer;
-  font-size: var(--v2-font-meta);
-  font-weight: 680;
-}
-
-.v2-source-filters button.is-selected {
-  background: var(--v2-raised);
-  color: var(--v2-ink);
-}
-
-.v2-source-filters .v2-icon {
-  width: 16px;
-  height: 16px;
-}
-
-.v2-source-icon {
+/* External agents (claude.ai, Cursor, an MCP client) list as ordinary chat
+   rows in their own labelled section — same row metrics as a Ditto thread, so
+   the two read as one list with a distinct mark rather than a chip rail. */
+.v2-external-agents {
   display: grid;
-  width: 20px;
-  height: 20px;
-  flex: none;
-  place-items: center;
-  border-radius: 6px;
-  background: var(--v2-raised);
-  color: var(--v2-ink);
-  font-size: 10px;
-  font-weight: 780;
+  align-content: start;
+  gap: 3px;
+  padding-bottom: 4px;
 }
 
-.v2-source-icon svg {
-  width: 15px;
-  height: 15px;
+.v2-external-agents > p {
+  margin: 0;
+  padding: 4px 9px 2px;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  font-weight: 700;
+}
+
+/* Brand-tinted variant of the standard round row mark. The plug keeps the
+   shared line weight of every other row mark; only the brand glyphs below are
+   filled shapes, so the fill rule must not reach the stroked utility icon. */
+.v2-thread-mark.is-source {
+  color: var(--v2-ink);
+}
+
+.v2-thread-mark.is-source > svg:not(.v2-icon) {
+  width: 17px;
+  height: 17px;
   fill: currentColor;
 }
 
-.v2-source-icon[data-source-kind="telegram"] {
+.v2-thread-mark.is-source[data-source-kind="telegram"] {
   background: #229ed9;
   color: white;
 }
 
-.v2-source-icon[data-source-kind="slack"] {
+.v2-thread-mark.is-source[data-source-kind="slack"] {
   background: #4a154b;
   color: white;
 }
 
-.v2-source-icon[data-source-kind="gmail"] {
+.v2-thread-mark.is-source[data-source-kind="gmail"] {
   background: white;
   color: #ea4335;
 }
 
-.v2-source-icon[data-source-kind="messages"] {
+.v2-thread-mark.is-source[data-source-kind="messages"] {
   background: #25d366;
   color: white;
 }
@@ -13851,7 +13820,6 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   :is(
     .v2-file-filter-source-list > button,
     .v2-file-filter-sort-list > button,
-    .v2-source-filters > button,
     .v2-sidebar-settings-link,
     .v2-sidebar-nav-button,
     .v2-share-options > button
@@ -14682,7 +14650,6 @@ html.dark
     .v2-tab-button.is-detached-search,
     .v2-file-filter-source-list > button,
     .v2-file-filter-sort-list > button,
-    .v2-source-filters > button,
     .v2-sidebar-settings-link,
     .v2-sidebar-nav-button,
     .v2-share-options > button

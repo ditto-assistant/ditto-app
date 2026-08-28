@@ -52,8 +52,9 @@ describe("V2 material style contract", () => {
     }
   })
 
-  it("keeps loading and overflow effects separate from chrome material", () => {
-    expect(styles).toContain("mask-image: linear-gradient(")
+  it("keeps loading effects separate from chrome material", () => {
+    // The overflow fade this used to also assert belonged to the horizontal
+    // connected-sources rail, which is now a plain vertical list of rows.
     expect(styles).toMatch(
       /\.v2-memory-file-skeleton[^{]*\{[^}]*linear-gradient\(/s
     )
