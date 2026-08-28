@@ -1,6 +1,7 @@
 import { For, type JSX, splitProps } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { DittoGlyph, type DittoIconProps, DittoLogo } from "@/components/brand"
+import { LiveModeFaceMark } from "@/components/brand/LiveFaceWordmarkMorph"
 import {
   V2_HUGEICON_SOURCE,
   v2HugeiconPrimitives,
@@ -211,6 +212,32 @@ export function V2Glyph(props: {
       wink={!props.thinking}
       label={props.label ?? ""}
     />
+  )
+}
+
+/**
+ * The V2 app mark: the Live Mode face sitting on one raised cell from Ditto's
+ * wave grid. The face geometry stays canonical by reusing LiveModeFaceMark;
+ * CSS supplies the single-cell material so the mark works at shell-icon size.
+ */
+export function V2AppMark(props: {
+  class?: string
+  label?: string
+  size?: number
+}): JSX.Element {
+  const size = props.size ?? 36
+
+  return (
+    <span
+      class={`v2-app-mark ${props.class ?? ""}`}
+      style={{ width: `${size}px`, height: `${size}px` }}
+      role={props.label ? "img" : undefined}
+      aria-label={props.label || undefined}
+      aria-hidden={props.label ? undefined : true}
+      data-v2-app-mark="wave-grid-tile"
+    >
+      <LiveModeFaceMark class="v2-app-mark__face" label="" />
+    </span>
   )
 }
 

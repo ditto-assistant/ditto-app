@@ -19,7 +19,7 @@ import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
-import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
+import { V2AppMark, V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2ProfileMenu, {
@@ -1166,7 +1166,12 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
             <V2Icon name="back" />
           </button>
         </Show>
-        <span>{title()}</span>
+        <span class="v2-mobile-utility-title">
+          <Show when={section() === "menu"}>
+            <V2AppMark class="v2-mobile-sidebar-app-mark" label="Ditto" />
+          </Show>
+          <strong>{title()}</strong>
+        </span>
         <Show when={section() === "menu"}>
           <button
             type="button"
