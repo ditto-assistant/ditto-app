@@ -3665,6 +3665,440 @@ button.v2-search-result {
 
 /* The submitted query, echoed as a sent bubble so the answer is tied to what
    was asked — the search field stays editable while the turn runs. */
+/* Inline Gen UI in the transcript: the card itself lives in the bubble. */
+.v2-gen-ui-inline {
+  margin: 6px 0;
+  max-width: 560px;
+}
+
+/* Long cards minimize in chat: summary + open. */
+.v2-gen-ui-minimized {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 560px;
+  margin: 6px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 16px;
+  background: var(--v2-control-rest);
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.v2-gen-ui-minimized:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-minimized:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+.v2-gen-ui-minimized-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.v2-gen-ui-minimized-head strong {
+  font-size: 14.5px;
+  font-weight: 650;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-gen-ui-minimized-status {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--v2-muted);
+}
+
+.v2-gen-ui-minimized[data-state="attention"] .v2-gen-ui-minimized-status {
+  color: var(--v2-ink);
+  font-weight: 600;
+}
+
+.v2-gen-ui-minimized-summary {
+  font-size: 13px;
+  color: var(--v2-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.v2-gen-ui-minimized-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--v2-muted);
+}
+
+.v2-gen-ui-minimized-answer {
+  font-weight: 600;
+  color: var(--v2-ink);
+}
+
+.v2-gen-ui-minimized-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 600;
+}
+
+.v2-gen-ui-minimized-open svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* What the user already said, on the card itself. */
+.v2-gen-ui-prior-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 6px 6px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--v2-control-border);
+  border-radius: 6px;
+  background: var(--v2-control-rest);
+}
+
+.v2-gen-ui-prior-answer strong {
+  font-size: 12px;
+  color: var(--v2-muted);
+  font-weight: 650;
+}
+
+.v2-gen-ui-prior-answer span {
+  font-size: 13.5px;
+  color: var(--v2-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Size tiers: long is the default modal; huge takes the page. */
+.v2-card-modal[data-size="huge"] {
+  width: 100%;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  border: 0;
+}
+
+.v2-card-modal-overlay:has(.v2-card-modal[data-size="huge"]) {
+  padding: 0;
+}
+
+/* ============================== Gen UI card modal ==============================
+   The one interactive home of a Gen UI card: an overlay above the live chat.
+   The conversation stays visible behind it; closing never navigates. */
+.v2-card-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  /* Dim, not blur: active backdrop blur is budgeted to the paired mobile
+     edge cards + shell header (see V2MaterialStyle.test.ts). */
+  background: color-mix(in srgb, var(--v2-canvas) 72%, transparent);
+}
+
+.v2-card-modal {
+  position: relative;
+  width: min(680px, 100%);
+  max-height: min(82dvh, 720px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 22px;
+  background: var(--v2-surface);
+  box-shadow: 0 24px 70px rgb(0 0 0 / 0.35);
+  overflow: hidden;
+}
+
+.v2-card-modal-body {
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.v2-card-modal-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: var(--v2-surface);
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.v2-card-modal-close:hover {
+  color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+
+.v2-card-modal-close:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+/* ============================== Notifications ==============================
+   Flush-top popover from the bell, and the full-screen surface behind
+   "View all" (the slot the swipe deck used to own). */
+.v2-notifications-popover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.v2-notifications-popover {
+  position: fixed;
+  /* Below the shell header, not over it: overlapping the header card read
+     as a rendering glitch (the pill poked out beneath the panel and the
+     header bell collided with the empty state's). */
+  top: calc(env(safe-area-inset-top, 0px) + 60px);
+  right: 14px;
+  z-index: 61;
+  width: min(400px, calc(100vw - 28px));
+  max-height: min(70dvh, 560px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 18px;
+  /* --v2-surface is the opaque theme surface; translucent panels read as a
+     glitch with page chrome bleeding through. */
+  background: var(--v2-surface);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.3);
+  overflow: hidden;
+  animation: v2-notifications-pop-in 140ms ease-out;
+  transform-origin: top right;
+}
+
+@keyframes v2-notifications-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-notifications-popover {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .v2-notifications-popover {
+    right: 8px;
+    left: 8px;
+    width: auto;
+    border-radius: 16px;
+  }
+}
+
+.v2-notifications-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 10px;
+}
+
+.v2-notifications-header h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--v2-ink);
+}
+
+.v2-notifications-header.is-surface {
+  padding: 18px 18px 12px;
+}
+
+.v2-notifications-header.is-surface h2 {
+  font-size: 20px;
+}
+
+.v2-notifications-header-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.v2-notifications-view-all {
+  padding: 6px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.v2-notifications-view-all:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-notifications-view-all:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+.v2-notifications-list {
+  margin: 0;
+  padding: 0 8px 10px;
+  list-style: none;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v2-notification-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 10px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.v2-notification-row:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-notification-row:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: -2px;
+}
+
+.v2-notification-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  color: var(--v2-muted);
+}
+
+.v2-notification-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.v2-notification-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.v2-notification-copy strong {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v2-notification-copy span {
+  font-size: 12.5px;
+  color: var(--v2-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v2-notification-time {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  color: var(--v2-muted);
+}
+
+.v2-notifications-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 36px 24px;
+  text-align: center;
+  color: var(--v2-muted);
+}
+
+.v2-notifications-empty svg {
+  width: 26px;
+  height: 26px;
+  margin-bottom: 4px;
+}
+
+.v2-notifications-empty strong {
+  color: var(--v2-ink);
+  font-size: 14.5px;
+}
+
+.v2-notifications-empty span {
+  font-size: 12.5px;
+  max-width: 300px;
+}
+
+.v2-notifications-surface {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px;
+}
+
+.v2-notifications-surface .v2-notifications-list {
+  max-width: 720px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* The bell reuses the old indicator chrome; lucide renders a raw svg. */
+.v2-card-indicator-toggle > svg {
+  width: 18px;
+  height: 18px;
+}
+
 .v2-search-queued {
   display: flex;
   align-items: center;

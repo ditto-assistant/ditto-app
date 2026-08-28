@@ -1,11 +1,12 @@
-import type { JSX } from "solid-js"
+import { type JSX, Show } from "solid-js"
 import type { ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { ContentV2 } from "@/types/memory"
-import { AlertCircle, Check, ChevronRight } from "@/components/v2/V2AppIcons"
+import { ChevronRight } from "@/components/v2/V2AppIcons"
 import V2OnboardingDeck from "@/components/v2/V2OnboardingDeck"
 import { V2OnboardingSetupSchema } from "@/components/v2/v2OnboardingState"
 import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
+import { genUIAnswerFor } from "@/lib/genUIAnswers"
 import { UIActionSchema } from "@/lib/uiAction"
 import {
   findStructuredOutputRecord,
@@ -411,6 +412,35 @@ export function latestGenerativeCardResult(
  * produced a card in a bubble with no controls at all. Cards belong to the
  * Cards surface; chat gets a receipt pointing at it.
  */
+/**
+ * How much room a card needs, from its transport shape.
+ * - "inline": small enough to live fully interactive inside the chat bubble.
+ * - "long": minimized in chat (summary + Open), regular modal when opened.
+ * - "huge": minimized in chat, and the modal takes the whole page.
+ */
+export type GenUICardSize = "inline" | "long" | "huge"
+
+export function genUICardSize(record: unknown): GenUICardSize {
+  const parsed = GenUICardTransportSchema.safeParse(record)
+  if (!parsed.success) return "inline"
+  const card = parsed.data
+  const items = card.sections.reduce(
+    (count, section) => count + ("items" in section ? section.items.length : 0),
+    0
+  )
+  const inputs = card.inputs.length
+  if (card.sections.length >= 4 || items >= 12 || inputs >= 4) return "huge"
+  if (
+    card.sections.length >= 3 ||
+    items >= 6 ||
+    inputs >= 2 ||
+    card.summary.length > 220
+  ) {
+    return "long"
+  }
+  return "inline"
+}
+
 export function shouldQueueGenerativeCard(match: GenerativeCardMatch): boolean {
   return genUIBelongsInDrawer(match)
 }
@@ -479,51 +509,56 @@ export function renderGenerativeCard(
     shouldQueueGenerativeCard(match)
   ) {
     const metadata = generativeCardMetadata(match)
-    // Only a card that actually asks something says "Needs you". An
-    // informational card — progress with no actions — was claiming it wanted a
-    // decision it had no way to accept.
     const parsedReceipt = GenUICardTransportSchema.safeParse(match.record)
+    const uiId = parsedReceipt.success ? parsedReceipt.data.uiId : ""
+    const size = genUICardSize(match.record)
     const needsDecision =
       !metadata.complete &&
       parsedReceipt.success &&
       parsedReceipt.data.actions.length > 0
+
+    // Small cards live fully interactive inside the bubble — the user sees
+    // the card and their prior answer in the transcript itself. Bigger cards
+    // minimize to a summary that opens the modal (huge ones take the whole
+    // page there). See the Aug 28 redesign.
+    if (size === "inline") {
+      return (
+        <div class="v2-gen-ui-inline">
+          {adapter.render(match.record, context)}
+        </div>
+      )
+    }
+
+    const counts: string[] = []
+    if (parsedReceipt.success) {
+      const sections = parsedReceipt.data.sections.length
+      const inputs = parsedReceipt.data.inputs.length
+      counts.push(`${sections} ${sections === 1 ? "section" : "sections"}`)
+      if (inputs > 0) {
+        counts.push(`${inputs} ${inputs === 1 ? "question" : "questions"}`)
+      }
+    }
+    const answer = () => (uiId ? genUIAnswerFor(uiId) : undefined)
     return (
       <button
         type="button"
-        class="v2-card-chat-receipt"
+        class="v2-gen-ui-minimized"
         data-generative-card-kind={match.kind}
-        onClick={() =>
-          // Land on THIS card — reviving it if it was dismissed — rather than
-          // opening the drawer at whatever happens to be on top (or empty).
-          reviveV2GenUICard(
-            typeof (match.record as { uiId?: unknown }).uiId === "string"
-              ? ((match.record as { uiId: string }).uiId ?? "")
-              : ""
-          )
+        data-state={
+          metadata.complete
+            ? "complete"
+            : needsDecision
+              ? "attention"
+              : "working"
         }
+        onClick={() => reviveV2GenUICard(uiId)}
         aria-label={`Open card: ${metadata.title}`}
       >
-        {/* A check reads as "done". These receipts are usually for cards that
-            still need a decision, so a settled tick told the exact opposite of
-            what the card wanted — the mark now follows the card's state. */}
-        <span
-          class="v2-card-chat-receipt-mark"
-          data-state={
-            metadata.complete
-              ? "complete"
-              : needsDecision
-                ? "attention"
-                : "working"
-          }
-          aria-hidden="true"
-        >
-          {needsDecision ? <AlertCircle /> : <Check />}
-        </span>
-        <span class="v2-card-chat-receipt-copy">
+        <span class="v2-gen-ui-minimized-head">
           <strong>{metadata.title}</strong>
-          {/* metadata.status is itself "Needs you" for anything incomplete, so
-              an actionless card needs its own label taken from card state. */}
-          <span>
+          {/* metadata.status is itself "Needs you" for anything incomplete,
+              so an actionless card takes its label from the card state. */}
+          <span class="v2-gen-ui-minimized-status">
             {needsDecision
               ? "Needs you"
               : metadata.complete
@@ -533,7 +568,23 @@ export function renderGenerativeCard(
                   : metadata.status}
           </span>
         </span>
-        <ChevronRight aria-hidden="true" />
+        <Show when={parsedReceipt.success && parsedReceipt.data.summary}>
+          <span class="v2-gen-ui-minimized-summary">
+            {parsedReceipt.success ? parsedReceipt.data.summary : ""}
+          </span>
+        </Show>
+        <span class="v2-gen-ui-minimized-meta">
+          <Show when={answer()} fallback={<span>{counts.join(" · ")}</span>}>
+            {(prior) => (
+              <span class="v2-gen-ui-minimized-answer">
+                You answered{prior().label ? `: ${prior().label}` : ""}
+              </span>
+            )}
+          </Show>
+          <span class="v2-gen-ui-minimized-open">
+            Open <ChevronRight aria-hidden="true" />
+          </span>
+        </span>
       </button>
     )
   }

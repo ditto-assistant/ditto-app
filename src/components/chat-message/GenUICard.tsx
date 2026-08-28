@@ -16,6 +16,7 @@ import {
 } from "solid-js"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
+import { genUIAnswerFor } from "@/lib/genUIAnswers"
 import {
   buildA2UIClientAction,
   type GenUICardValue,
@@ -343,6 +344,8 @@ export const GenUICard: Component<{
   const [sending, setSending] = createSignal(false)
   const [sent, setSent] = createSignal(false)
 
+  const priorAnswer = () => genUIAnswerFor(props.value.uiId)
+
   const submit = async () => {
     if (sending() || sent()) return
     const problems = validateFields()
@@ -647,6 +650,19 @@ export const GenUICard: Component<{
         <p class="v2-gen-ui-error" role="alert">
           {error()}
         </p>
+      </Show>
+
+      {/* The card remembers what the user said — live submits and (via the
+          pair's a2ui echo) answers from before this page load. */}
+      <Show when={priorAnswer()}>
+        {(prior) => (
+          <p class="v2-gen-ui-prior-answer">
+            <strong>
+              You answered{prior().label ? ` · ${prior().label}` : ""}
+            </strong>
+            <span>{prior().response}</span>
+          </p>
+        )}
       </Show>
     </article>
   )
