@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { isSearchCardSession } from "@/api/sessions"
+import { isSearchCardSession, type Session } from "@/api/sessions"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
@@ -8,7 +8,9 @@ import { useThreads } from "@/hooks/useThreads"
 import {
   groupConnectorSessions,
   loadCollapsedConnectorFolders,
+  loadExternalAgentsOpen,
   persistCollapsedConnectorFolders,
+  persistExternalAgentsOpen,
   ungroupedConnectorSessions,
 } from "@/lib/connectorFolders"
 import { mainSurface } from "@/hooks/useHomeScreen"
@@ -48,12 +50,26 @@ export default function V2ThreadList(props: {
     groupConnectorSessions(externalSessions())
   )
   // External agents (claude.ai, Cursor, an MCP client — one thread per source)
-  // carry no connector origin, so they get their own section of ordinary rows
-  // rather than a horizontal chip rail: a rail hides everything past the fold,
-  // can't be scanned, and reads as a filter bar instead of a list of chats.
+  // carry no connector origin, so they get their own collapsible section of
+  // ordinary rows, folded the same way a connector is.
   const externalAgents = createMemo(() =>
     ungroupedConnectorSessions(externalSessions())
   )
+  // Sessions arrive newest-first, but sort defensively: the collapsed header
+  // is only useful if it names the source that actually synced last.
+  const latestExternalAgent = createMemo(() =>
+    externalAgents().reduce<Session | undefined>(
+      (latest, session) =>
+        !latest || session.updatedAt > latest.updatedAt ? session : latest,
+      undefined
+    )
+  )
+  const [externalOpen, setExternalOpen] = createSignal(loadExternalAgentsOpen())
+  const toggleExternal = (): void => {
+    const next = !externalOpen()
+    setExternalOpen(next)
+    persistExternalAgentsOpen(next)
+  }
   const [collapsedFolders, setCollapsedFolders] = createSignal<Set<string>>(
     loadCollapsedConnectorFolders()
   )
@@ -161,30 +177,71 @@ export default function V2ThreadList(props: {
 
       {/* External agents read as chats, because that is what they are: one
           conversation per source. Same row, same rhythm as a Ditto thread —
-          only the mark differs, so the origin stays legible at a glance. */}
+          only the mark differs, so the origin stays legible at a glance. The
+          section folds like a connector, and starts folded: a long-lived
+          account collects a row per MCP client, and expanded they bury Main
+          Ditto and every real conversation. */}
       <Show when={externalAgents().length > 0}>
         <section class="v2-external-agents" aria-label="External agents">
-          <p>External agents</p>
-          <For each={externalAgents()}>
-            {(session) => (
-              <button
-                type="button"
-                class="v2-thread-row"
-                classList={{
-                  "is-selected":
-                    mainSurface() === "chat" && activeThreadId() === session.id,
-                }}
-                title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
-                onClick={() => openSession(session.id)}
-              >
-                <V2SourceMark title={session.title} />
-                <span>
-                  <strong>{session.title || "Connected source"}</strong>
-                  <small>{formatSourceSubtitle(session.updatedAt)}</small>
-                </span>
-              </button>
-            )}
-          </For>
+          <button
+            type="button"
+            class="v2-external-agents-header"
+            onClick={toggleExternal}
+            aria-expanded={externalOpen()}
+            aria-controls="v2-external-agents-list"
+          >
+            <span class="v2-external-agents-mark" aria-hidden="true">
+              <V2Icon name="plug" />
+            </span>
+            <span class="v2-external-agents-title">
+              <strong>External agents</strong>
+              {/* Collapsed, the header carries the section's news: which source
+                  spoke last, and when. Expanded, every row says it already. */}
+              <Show when={!externalOpen() && latestExternalAgent()}>
+                {(latest) => (
+                  <small>
+                    {latest().title || "Connected source"} ·{" "}
+                    {formatSourceSubtitle(latest().updatedAt)}
+                  </small>
+                )}
+              </Show>
+            </span>
+            <span class="v2-external-agents-count">
+              {externalAgents().length}
+            </span>
+            <span
+              class="v2-external-agents-chevron"
+              classList={{ "is-open": externalOpen() }}
+              aria-hidden="true"
+            >
+              <V2Icon name="forward" />
+            </span>
+          </button>
+          <Show when={externalOpen()}>
+            <div id="v2-external-agents-list" class="v2-external-agents-list">
+              <For each={externalAgents()}>
+                {(session) => (
+                  <button
+                    type="button"
+                    class="v2-thread-row"
+                    classList={{
+                      "is-selected":
+                        mainSurface() === "chat" &&
+                        activeThreadId() === session.id,
+                    }}
+                    title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
+                    onClick={() => openSession(session.id)}
+                  >
+                    <V2SourceMark title={session.title} />
+                    <span>
+                      <strong>{session.title || "Connected source"}</strong>
+                      <small>{formatSourceSubtitle(session.updatedAt)}</small>
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
         </section>
       </Show>
 

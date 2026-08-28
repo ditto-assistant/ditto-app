@@ -74,22 +74,32 @@ describe("V2ThreadList", () => {
     expect(create.closest("header")).toBeTruthy()
   })
 
-  it("lists external agents as chat rows in their own section", () => {
+  it("folds external agents into a collapsed section that reports the latest", () => {
+    // A long-lived account collects a row per MCP client; expanded they would
+    // bury Main Ditto, so the section starts folded and the header carries the
+    // news — which source synced last, and when.
+    localStorage.removeItem("ditto:sidebar:external-agents-open")
     const { container } = render(() => <V2ThreadList />)
 
-    const external = screen.getByRole("region", { name: "External agents" })
-    expect(external).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: /Roadmap.*Updated/ })
-    ).toBeInTheDocument()
-
-    // Same row primitive as a Ditto thread — no horizontal chip rail.
-    const telegram = screen.getByRole("button", { name: /Telegram.*Synced/ })
-    expect(telegram).toHaveClass("v2-thread-row")
-    expect(external.contains(telegram)).toBe(true)
+    const header = screen.getByRole("button", { name: /External agents/ })
+    expect(header).toHaveAttribute("aria-expanded", "false")
+    expect(header.textContent).toContain("Telegram")
+    expect(header.textContent).toContain("Synced")
+    expect(container.querySelector(".v2-external-agents-list")).toBeNull()
     expect(container.querySelector(".v2-source-filters")).toBeNull()
 
-    // The mark is what distinguishes an external agent from a chat.
+    // Expanding lists them as ordinary chat rows, marked by source.
+    fireEvent.click(header)
+    expect(header).toHaveAttribute("aria-expanded", "true")
+    expect(localStorage.getItem("ditto:sidebar:external-agents-open")).toBe("1")
+    // The summary belongs to the collapsed state; every row says it expanded.
+    expect(header.textContent).not.toContain("Synced")
+
+    const telegram = screen.getByRole("button", { name: /Telegram.*Synced/ })
+    expect(telegram).toHaveClass("v2-thread-row")
+    expect(
+      screen.getByRole("region", { name: "External agents" }).contains(telegram)
+    ).toBe(true)
     expect(
       telegram.querySelector(
         '.v2-thread-mark.is-source[data-source-kind="telegram"]'
@@ -97,6 +107,8 @@ describe("V2ThreadList", () => {
     ).toBeInTheDocument()
     fireEvent.click(telegram)
     expect(mocks.openThread).toHaveBeenCalledWith("source-1")
+
+    localStorage.removeItem("ditto:sidebar:external-agents-open")
   })
 
   it("keeps connector folders out of the external agents section", () => {
@@ -119,6 +131,8 @@ describe("V2ThreadList", () => {
       expect(
         connections.contains(screen.getByRole("button", { name: /Mom/ }))
       ).toBe(true)
+
+      fireEvent.click(screen.getByRole("button", { name: /External agents/ }))
       expect(
         external.contains(
           screen.getByRole("button", { name: /Telegram.*Synced/ })
@@ -150,6 +164,7 @@ describe("V2ThreadList", () => {
       ).toBeInTheDocument()
     } finally {
       mocks.sessions = BASE_SESSIONS
+      localStorage.removeItem("ditto:sidebar:external-agents-open")
     }
   })
 
