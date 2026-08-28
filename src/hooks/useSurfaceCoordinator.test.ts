@@ -2,12 +2,9 @@ import { createRoot } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
-  selectV2Card,
   setV2CardSurfaceScope,
-  showV2Cards,
   v2CardSurfaceView,
   v2SearchCardRequest,
-  v2SelectedCardID,
 } from "@/components/v2/v2CardSurfaceState"
 
 const mocks = vi.hoisted(() => ({
@@ -85,7 +82,7 @@ describe("useSurfaceCoordinator", () => {
     })
   })
 
-  it("opens a persisted card session as the selected Cards target", () => {
+  it("opens a historical Search-card session as a regular conversation", () => {
     mocks.activeThreadID = "regular-1"
     mocks.sessions = [
       {
@@ -106,36 +103,9 @@ describe("useSurfaceCoordinator", () => {
       const surfaces = useSurfaceCoordinator()
       surfaces.openThread("card-4")
 
-      expect(v2CardSurfaceView()).toBe("cards")
-      expect(v2SelectedCardID()).toBe("card-4")
+      // The Cards surface hosts notifications now; threads never open there.
+      expect(v2CardSurfaceView()).toBe("chat")
       expect(mocks.setActiveThreadId).toHaveBeenCalledWith("card-4")
-      dispose()
-    })
-  })
-
-  it("keeps an optimistic selected card open while its marker persists", () => {
-    mocks.sessions = [
-      {
-        id: "card-pending",
-        type: "chat",
-        title: "Search",
-        status: "active",
-        pinned: false,
-        metadata: null,
-        createdAt: "2026-08-21T00:00:00Z",
-        updatedAt: "2026-08-21T00:00:00Z",
-      },
-    ]
-    showV2Cards({ threadId: null, surface: "new-chat" })
-    selectV2Card("card-pending")
-
-    createRoot((dispose) => {
-      const surfaces = useSurfaceCoordinator()
-      surfaces.openThread("card-pending")
-
-      expect(v2CardSurfaceView()).toBe("cards")
-      expect(v2SelectedCardID()).toBe("card-pending")
-      expect(mocks.setActiveThreadId).toHaveBeenCalledWith("card-pending")
       dispose()
     })
   })
@@ -174,17 +144,20 @@ describe("useSurfaceCoordinator", () => {
     })
   })
 
-  it("turns Search navigation into a new selected-card request", () => {
+  // Search used to divert into a floating Search card in the Cards deck
+  // whenever gen_ui was on, so the button labelled Search produced a chat
+  // window instead of a search screen. The Search surface renders Ditto's
+  // answer as a Gen UI panel itself now, so navigation goes straight there.
+  it("routes Search navigation to the Search surface, never the card deck", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
       const before = v2SearchCardRequest()
 
       surfaces.openPrimary("search")
 
-      expect(v2SearchCardRequest()).toBe(before + 1)
-      expect(v2CardSurfaceView()).toBe("cards")
-      expect(mocks.requestMainAgent).toHaveBeenCalledOnce()
-      expect(mocks.requestSearch).not.toHaveBeenCalled()
+      expect(mocks.requestSearch).toHaveBeenCalledOnce()
+      expect(v2SearchCardRequest()).toBe(before)
+      expect(v2CardSurfaceView()).not.toBe("cards")
       dispose()
     })
   })

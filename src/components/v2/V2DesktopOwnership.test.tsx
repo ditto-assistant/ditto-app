@@ -848,14 +848,17 @@ describe("V2 desktop content ownership", () => {
     expect(rail.scrollLeft).toBe(0)
   })
 
+  // Search is always "all" now, so the scope chips this used to assert on are
+  // gone. What matters for ownership is unchanged: one search field in the
+  // main pane, and no modal-style dismissal.
   it("hands the main pane to one unified search surface", () => {
     render(() => <V2SearchSurface />)
 
+    // The composer is the search box now; this surface adds no field.
+    expect(screen.queryByRole("searchbox")).toBeNull()
     expect(
-      screen.getByRole("searchbox", { name: "Search Ditto" })
+      screen.getByRole("heading", { name: "What are you looking for?" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Memories" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Cancel" })
     ).not.toBeInTheDocument()
@@ -867,12 +870,9 @@ describe("V2 desktop content ownership", () => {
     render(() => <V2SearchSurface />)
 
     expect(screen.queryByRole("button", { name: "Back to chats" })).toBeNull()
-    expect(
-      screen
-        .getByRole("searchbox", { name: "Search Ditto" })
-        .closest("label")
-        ?.querySelector('[data-v2-icon="search"]')
-    ).toBeInTheDocument()
+    // Search is a destination, not a modal: no back affordance and no cancel.
+    // Its input is the composer, which mobile renders as its own chrome.
+    expect(screen.queryByRole("searchbox")).toBeNull()
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
   })
 

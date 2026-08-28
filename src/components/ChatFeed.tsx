@@ -1,3 +1,5 @@
+import { registerGenUIDeckCard } from "@/components/v2/genUIDeckIndex"
+import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type Component,
   createEffect,
@@ -14,17 +16,18 @@ import {
   Switch,
 } from "solid-js"
 import { createHotkey } from "@tanstack/solid-hotkeys"
-import { toast } from "sonner-solid"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import "./ChatFeed.css"
-import { ChevronDown, ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
+import { ChevronDown, Loader2 } from "@/components/v2/V2AppIcons"
 import type { Memory } from "@/api/memories"
 import {
-  isActiveSearchCardSession,
-  reusableSearchCardSession,
-  searchCardSessionMetadata,
-  type Session,
-  withSearchCardMetadata,
-} from "@/api/sessions"
+  cancelChatMessageREST,
+  CHAT_FAILED_TURN_RETRY_CAPABILITY,
+  type ChatSocketEvent,
+  chatSocketRoutesAvailable,
+  listChatMessagesREST,
+} from "@/api/chatSocket"
+import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { FLAG_GEN_UI } from "@/api/features"
@@ -38,12 +41,14 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import ErrorState from "@/components/ui/ErrorState"
+import { v2SearchCardFlowActive } from "@/components/v2/v2SearchComposer"
 import { LazyShow } from "@/lib/LazyShow"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
+import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies } from "@/hooks/useCompanies"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
@@ -76,6 +81,16 @@ import {
   shouldPreserveChatScroll,
 } from "@/lib/chat-scroll"
 import {
+  activeThreadChatTopicForGraph,
+  applyQueueMessageEvent,
+  chatHistoryToQueueState,
+  chatQueueKey,
+  type ChatQueueState,
+  MAIN_SESSION_ID,
+} from "@/lib/chatSocketBridge"
+import { buildChatTimeline } from "@/lib/chatTimeline"
+import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
+import {
   installScrollResetGuard,
   type ScrollResetGuard,
 } from "@/lib/scroll-reset-guard"
@@ -85,8 +100,11 @@ import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import { Card, CardContent } from "@/components/ui/card"
-import CustomScrollToBottom from "./CustomScrollToBottom"
+import CustomScrollToBottom, {
+  type ScrollToBottomControl,
+} from "./CustomScrollToBottom"
 import ChatMessage from "./chat-message/ChatMessage"
+import FailedChatPrompt from "./chat-message/FailedChatPrompt"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 import {
   AgentTasksSkeleton,
@@ -96,35 +114,36 @@ import V2FriendsSurface from "@/components/v2/V2FriendsSurface"
 import V2FilesSurface from "@/components/v2/V2FilesSurface"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import V2AccountSurface from "@/components/v2/V2AccountSurface"
-import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
+import { V2Glyph } from "@/components/v2/V2Brand"
 import V2HomeSurface, {
   V2ThreadEmptyState,
 } from "@/components/v2/V2HomeSurface"
 import V2SearchSurface from "@/components/v2/V2SearchSurface"
 import V2MobileNavigation from "@/components/v2/V2MobileNavigation"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
+import { type V2AttentionCard } from "@/components/v2/v2AttentionCard"
+import { V2CardReceipts } from "@/components/v2/V2CardReceipts"
+import { GenUICardModal } from "@/components/v2/GenUICardModal"
+import { openV2CardModal, v2OpenCardModalID } from "@/components/v2/v2CardModal"
+import { V2NotificationsSurface } from "@/components/v2/V2NotificationsPanel"
 import {
-  type V2AttentionCard,
-  type V2AttentionCardDisposition,
-  V2AttentionDeck,
-  V2CardReceipts,
-} from "@/components/v2/V2AttentionDeck"
+  ingestV2SocketNotification,
+  removeV2Notification,
+  setV2NotificationScope,
+  upsertV2Notification,
+} from "@/components/v2/v2Notifications"
 import {
   consumeV2SearchCardRequest,
-  selectV2Card,
   setV2CardReceiptScope,
   setV2CardSurfaceScope,
-  showV2Cards,
   showV2Chat,
-  v2CardAttentionCount,
   v2CardSurfaceView,
   v2SearchCardRequest,
-  v2SelectedCardID,
 } from "@/components/v2/v2CardSurfaceState"
 import {
   canOwnAttentionDeckSlot,
   generativeCardMetadata,
-  latestGenerativeCardResult,
+  genUICardSize,
   matchGenerativeCard,
   renderGenerativeCard,
 } from "@/components/chat-message/GenerativeCardRuntime"
@@ -142,8 +161,22 @@ import { shouldShowV2Composer, shouldShowV2Dock } from "@/lib/v2Shell"
 // ChatFeed - Main Component
 // ============================================================================
 
+export interface LoadOlderMessagesControl {
+  visible: boolean
+  isLoading: boolean
+  label: string
+  description: string
+  activate: () => void
+}
+
 interface ChatFeedProps {
   sendMessage: JSX.Element
+  onScrollToBottomControlChange?: (
+    control: ScrollToBottomControl | null
+  ) => void
+  onLoadOlderMessagesControlChange?: (
+    control: LoadOlderMessagesControl | null
+  ) => void
 }
 
 const ChatFeed: Component<ChatFeedProps> = (props) => {
@@ -154,49 +187,137 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const userQuery = useUser()
   const featuresQuery = useFeatures()
   const genUIEnabled = useFeature(FLAG_GEN_UI)
+  const cardCollectorMountedAt = Date.now()
   const hasGenUICardSurface = () => genUIEnabled()
-  const {
-    activeThreadId,
-    createThread,
-    isError: threadsError,
-    isPending: threadsPending,
-    refetchThreads,
-    sessions,
-    setActiveThreadId,
-    updateThread,
-  } = useThreads()
+  const { activeThreadId, setActiveThreadId } = useThreads()
   const filesDirectory = useV2FilesDirectory()
   const showComposer = () =>
     shouldShowV2Composer(mainSurface(), filesDirectory.view()) &&
-    (v2CardSurfaceView() !== "cards" || v2CardAttentionCount() > 0)
+    // Full-screen Notifications owns the pane without a composer.
+    v2CardSurfaceView() !== "cards" &&
+    // Once a Search turn is running or answered, the cards are the
+    // conversation: follow-ups happen inside them, and the composer below
+    // was a second input the agent was not listening to.
+    !(mainSurface() === "search" && v2SearchCardFlowActive())
   const attentionCardCache = new Map<
     string,
     { fingerprint: string; card: V2AttentionCard }
   >()
-  const searchCardCache = new Map<string, V2AttentionCard>()
-  const [optimisticSearchCardSessions, setOptimisticSearchCardSessions] =
-    createSignal<Session[]>([])
-  const [dismissedSearchCardSessionIDs, setDismissedSearchCardSessionIDs] =
-    createSignal<Set<string>>(new Set())
-  const [unpersistedSearchCardSessionIDs, setUnpersistedSearchCardSessionIDs] =
-    createSignal<Set<string>>(new Set())
-  const [creatingSearchCard, setCreatingSearchCard] = createSignal(false)
+  const [mainScrollToBottomControl, setMainScrollToBottomControl] =
+    createSignal<ScrollToBottomControl | null>(null)
+  const [mainFeedAtTop, setMainFeedAtTop] = createSignal(false)
   // "" for main, else the active graph's kgID. Folded into the scroll-arming
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
   // the top with the previous graph's latch still satisfied.
   const activeKgID = useActiveGraphKgID()
-
-  createEffect(
-    on(
-      () => `${authUser()?.uid ?? ""}:${activeKgID() ?? ""}`,
-      () => {
-        setOptimisticSearchCardSessions([])
-        setDismissedSearchCardSessionIDs(new Set<string>())
-        setUnpersistedSearchCardSessionIDs(new Set<string>())
-        searchCardCache.clear()
-      }
+  // The failed-prompt queue below needs the raw state: `ready` to gate the
+  // fetch, and the ungated `kgID` so its cache key matches the one
+  // SendMessage/ThreadSidebarContent/the socket reducers already write.
+  // Deliberately kept SEPARATE from `activeKgID` — that accessor is undefined
+  // until the graph resolves, which is what the search-card scoping below
+  // relies on to avoid labelling Personal Main data with a company's kgID.
+  const activeGraph = useActiveGraphState()
+  const queryClient = useQueryClient()
+  const chatSocket = useChatSocket()
+  const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  // Queue rows are the durable source for failed prompts. Fetch them for every
+  // visible thread (not only while a response is streaming), then share the
+  // exact cache key the composer/socket reducers already maintain.
+  const chatQueueQuery = useQuery(() => ({
+    queryKey: chatQueueKey(activeGraph().kgID, activeAgentID()),
+    queryFn: () =>
+      listChatMessagesREST(activeAgentID(), activeGraph().kgID).then(
+        (history) => chatHistoryToQueueState(activeAgentID(), history)
+      ),
+    enabled:
+      !!authUser()?.uid && activeGraph().ready && chatSocketRoutesAvailable(),
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    retry: false,
+  }))
+  const failedPrompts = createMemo<ChatSocketEvent[]>(() => {
+    if (
+      chatQueueQuery.isLoading ||
+      chatQueueQuery.isPending ||
+      chatQueueQuery.status !== "success"
+    ) {
+      return []
+    }
+    const state = chatQueueQuery.data
+    if (!state || (state.agentID && state.agentID !== activeAgentID()))
+      return []
+    const uid = authUser()?.uid ?? ""
+    return state.items
+      .filter(
+        (row) =>
+          row.status === "failed" && (!row.authorUID || row.authorUID === uid)
+      )
+      .slice()
+      .sort((a, b) => {
+        const bySequence = a.sequence - b.sequence
+        if (bySequence !== 0) return bySequence
+        return (a.createdAt || a.updatedAt).localeCompare(
+          b.createdAt || b.updatedAt
+        )
+      })
+  })
+  // Dismiss goes straight to the REST status endpoint, NOT the `turn.cancel`
+  // command. The command's query filters `status IN ('queued','running')`, so a
+  // FAILED turn matches nothing, the UPDATE touches zero rows, and the backend
+  // answers `turn_not_editable` — "turn is missing or no longer editable".
+  // Cancel is for turns still in flight; these are already terminal.
+  // UpdateAgentChatMessageStatus has no status guard and accepts
+  // completed/failed/canceled by id, which is the right path for moving a dead
+  // turn to `canceled`.
+  const dismissFailedPrompt = async (row: ChatSocketEvent) => {
+    const graph = activeGraph()
+    const agentID = activeAgentID()
+    const messageID = row.messageID || row.id
+    if (!messageID) {
+      throw new Error(t(msg("This saved message couldn't be identified.")))
+    }
+    const event = await cancelChatMessageREST(agentID, messageID, graph.kgID)
+    queryClient.setQueryData<ChatQueueState>(
+      chatQueueKey(graph.kgID, agentID),
+      (state) =>
+        event
+          ? applyQueueMessageEvent(state, agentID, event)
+          : state
+            ? {
+                ...state,
+                items: state.items.filter(
+                  (item) => (item.messageID || item.id) !== messageID
+                ),
+              }
+            : state
     )
-  )
+  }
+
+  const retryFailedPrompt = async (row: ChatSocketEvent) => {
+    const graph = activeGraph()
+    const agentID = activeAgentID()
+    const uid = authUser()?.uid ?? ""
+    const topic = activeThreadChatTopicForGraph(graph, uid, activeThreadId())
+    const messageID = row.messageID || row.id
+    if (!topic || !messageID) {
+      throw new Error(t(msg("This saved message couldn't be identified.")))
+    }
+    const result = await retryChatQueueMessage({
+      client: chatSocket.client(),
+      topic,
+      agentID,
+      graphID: graph.kgID,
+      messageID,
+      allowRestFallback: true,
+    })
+    if (result.event) {
+      queryClient.setQueryData<ChatQueueState>(
+        chatQueueKey(graph.kgID, agentID),
+        (state) => applyQueueMessageEvent(state, agentID, result.event!)
+      )
+    }
+  }
+
   // Persistent card selection is account + graph scoped, while action receipts
   // remain conversation scoped. Card-to-card session switches therefore keep
   // the Cards surface open without leaking receipts across chats or accounts.
@@ -204,48 +325,25 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     const uid = authUser()?.uid
     const kgID = activeKgID()
     setV2CardSurfaceScope(uid && kgID !== undefined ? `${uid}:${kgID}` : "")
+    // Notification read-state follows the account, not the graph: seeing an
+    // agent finish is seen regardless of which workspace is active.
+    setV2NotificationScope(uid ?? "")
+  })
+  // Live server-side notifications ride the existing chat WebSocket user
+  // topic — the same pipeline agent-job realtime already publishes on. The
+  // generic "notification" envelope and "agent.job" events both map in.
+  createEffect(() => {
+    const client = chatSocket.client()
+    if (!client) return
+    const stop = client.onEvent((event) => {
+      ingestV2SocketNotification(event)
+    })
+    onCleanup(stop)
   })
   createEffect(() => {
     setV2CardReceiptScope(
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? ""}`
     )
-  })
-
-  const persistedSearchCardSessions = createMemo(() =>
-    sessions().filter(
-      (session) =>
-        isActiveSearchCardSession(session) &&
-        !dismissedSearchCardSessionIDs().has(session.id)
-    )
-  )
-  const searchCardSessions = createMemo<Session[]>(() => {
-    const persistedByID = new Map(
-      persistedSearchCardSessions().map((session) => [session.id, session])
-    )
-    const optimistic = optimisticSearchCardSessions()
-      .filter((session) => !dismissedSearchCardSessionIDs().has(session.id))
-      .map((session) => persistedByID.get(session.id) ?? session)
-    const optimisticIDs = new Set(optimistic.map((session) => session.id))
-    return [
-      ...optimistic,
-      ...persistedSearchCardSessions().filter(
-        (session) => !optimisticIDs.has(session.id)
-      ),
-    ]
-  })
-
-  createEffect(() => {
-    const persistedIDs = new Set(
-      persistedSearchCardSessions().map((session) => session.id)
-    )
-    setOptimisticSearchCardSessions((current) => {
-      const next = current.filter(
-        (session) =>
-          !persistedIDs.has(session.id) ||
-          unpersistedSearchCardSessionIDs().has(session.id)
-      )
-      return next.length === current.length ? current : next
-    })
   })
 
   const returnToRegularConversation = (): void => {
@@ -256,141 +354,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     if (target) setMainSurface(target.surface)
   }
 
-  const createSearchCard = async (): Promise<void> => {
-    if (creatingSearchCard()) return
-    setCreatingSearchCard(true)
-    try {
-      // Search can be pressed from a fresh tab whose persisted query cache is
-      // still considered fresh but predates a card created elsewhere. Refresh
-      // the authoritative list before deciding to create so tabs/devices do
-      // not each queue their own duplicate empty card.
-      await refetchThreads()
-      const existingCard = reusableSearchCardSession(
-        searchCardSessions(),
-        v2SelectedCardID(),
-        activeThreadId()
-      )
-      if (existingCard) {
-        showV2Cards()
-        selectV2Card(existingCard.id)
-        if (activeThreadId() !== existingCard.id) {
-          setActiveThreadId(existingCard.id)
-        }
-        return
-      }
-      if (threadsError()) {
-        throw new Error("Couldn't verify existing Search cards")
-      }
-
-      const searchMetadata = {
-        searchCard: { version: 1 as const, state: "active" as const },
-      }
-      const session = await createThread({
-        title: "Search",
-        metadata: searchMetadata,
-        clientRequestID: `search-card:${crypto.randomUUID()}`,
-      })
-      const createdAtomically = isActiveSearchCardSession(session)
-      const cardSession = createdAtomically
-        ? session
-        : withSearchCardMetadata(session)
-      setOptimisticSearchCardSessions((current) => [
-        cardSession,
-        ...current.filter((candidate) => candidate.id !== cardSession.id),
-      ])
-      // URL sync can briefly restore regular chat while Search moves from the
-      // home route to /chat and the backend session is still being created.
-      // Reassert Cards with the stable session selection before /chat/:id
-      // synchronizes so the new card is visible immediately.
-      showV2Cards()
-      selectV2Card(cardSession.id)
-      if (activeThreadId() !== cardSession.id) {
-        setActiveThreadId(cardSession.id)
-      }
-
-      if (!createdAtomically) {
-        try {
-          await updateThread(cardSession.id, {
-            metadata: searchCardSessionMetadata(cardSession),
-          })
-        } catch {
-          setUnpersistedSearchCardSessionIDs(
-            (current) => new Set([...current, cardSession.id])
-          )
-          toast.warning(
-            "Search is usable now, but the backend did not preserve its card marker."
-          )
-        }
-      }
-    } catch {
-      toast.error("Couldn't start a Search card.")
-      returnToRegularConversation()
-    } finally {
-      setCreatingSearchCard(false)
-    }
-  }
-
-  const dismissSearchCard = async (
-    card: V2AttentionCard,
-    disposition: V2AttentionCardDisposition
-  ): Promise<boolean> => {
-    const sessionID = card.conversationThreadID
-    if (!sessionID) return true
-    const session = searchCardSessions().find(
-      (candidate) => candidate.id === sessionID
-    )
-    if (!session) return true
-
-    setDismissedSearchCardSessionIDs(
-      (current) => new Set([...current, sessionID])
-    )
-    try {
-      await updateThread(sessionID, {
-        metadata: searchCardSessionMetadata(
-          session,
-          disposition === "completed" ? "completed" : "dismissed"
-        ),
-      })
-      setOptimisticSearchCardSessions((current) =>
-        current.filter((candidate) => candidate.id !== sessionID)
-      )
-      setUnpersistedSearchCardSessionIDs((current) => {
-        const next = new Set(current)
-        next.delete(sessionID)
-        return next
-      })
-      return true
-    } catch {
-      setDismissedSearchCardSessionIDs((current) => {
-        const next = new Set(current)
-        next.delete(sessionID)
-        return next
-      })
-      toast.error(
-        disposition === "completed"
-          ? "Couldn't file this card. It is still available."
-          : "Couldn't dismiss this card. It is still available."
-      )
-      return false
-    }
-  }
-
+  // Search stopped being a Cards-surface session (it is its own inline
+  // surface), so a queued request from an older tab simply opens Search.
   createEffect(() => {
     const request = v2SearchCardRequest()
-    if (featuresQuery.isLoading || featuresQuery.isPending) return
-    // On a cold tab, wait for backend sessions before deciding whether Search
-    // needs a new card. Consuming the request against an empty pending list
-    // creates one duplicate per tab/device before the existing card hydrates.
-    if (threadsPending()) return
     if (!consumeV2SearchCardRequest(request)) return
-
-    if (!genUIEnabled()) {
-      returnToRegularConversation()
-      setMainSurface("search")
-      return
-    }
-
-    void createSearchCard()
+    returnToRegularConversation()
+    setMainSurface("search")
   })
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
@@ -432,6 +402,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       : userQuery.data?.avatarURL || authUser()?.photoURL
   )
   const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
+  // Display name for the reading user, used to right-align their own messages
+  // inside an ingested Slack/Telegram transcript. Guarded read: never touch
+  // .data while the query is pending (see AGENTS.md).
+  const ownerName = createMemo(() => {
+    if (!userQuery.isSuccess) return ""
+    const user = userQuery.data
+    const full = [user?.firstName, user?.lastName].filter(Boolean).join(" ")
+    return full || user?.username || user?.handle || ""
+  })
   // Group-chat sender attribution (shared/company graph feeds). Resolved ONCE
   // here — internally guarded against pending queries — and passed down as a
   // plain function so message rows never mount queries of their own.
@@ -570,6 +549,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
 
   const fetchNextPageWithScrollPreservation = () => {
+    if (
+      conversationHistory.isLoading() ||
+      conversationHistory.isFetchingNextPage() ||
+      !conversationHistory.hasNextPage()
+    ) {
+      return
+    }
     preserveScrollPosition()
     fetchNextPage()
   }
@@ -645,14 +631,19 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (pendingId && !prevPendingId) {
           // Leave the New Chat surface when user sends a message.
           setMainSurface("chat")
-          // Keep the caret and viewport steady while the user types/queues a
-          // follow-up. The sticky composer is already visible; forcing the new
-          // prompt to the top at the same time makes focus appear to jump and
-          // fights the textarea's own keyboard visibility adjustment.
-          if (!isComposerFocused()) {
+          const isRemote = pendingId.startsWith("remote-")
+          // A LOCAL send is explicit intent to see the new turn, so always
+          // slide the just-sent prompt into view — the composer keeps (or
+          // regains) focus on every Enter/tap send, and the sticky composer
+          // sits outside the scroll view, so scrolling the feed never moves
+          // the caret. Only a REMOTE stream detected from another device
+          // must keep the viewport steady while the user is typing here:
+          // yanking the feed under an unrelated stream fights the reader
+          // and the textarea's own keyboard visibility adjustment.
+          if (!isRemote || !isComposerFocused()) {
             scrollPendingMessageIntoView(
               pendingId,
-              pendingId.startsWith("remote-") ? "auto" : undefined
+              isRemote ? "auto" : undefined
             )
           }
         }
@@ -668,7 +659,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       !isNewChatSurface() &&
       (switchingThread() || conversationHistory.isLoading() || isAuthLoading())
   )
-  const hasContentRaw = createMemo(() => messages().length > 0)
+  const hasContentRaw = createMemo(
+    () => messages().length > 0 || failedPrompts().length > 0
+  )
 
   // One-way latch: once the feed has loaded content for this thread, stays true
   // until the thread changes. Prevents list unmount flicker and stops scrollOnReady
@@ -735,30 +728,24 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       ? [...onboarding, ...displayMessages()]
       : displayMessages()
   })
-  const activeSearchCard = createMemo(() =>
-    searchCardSessions().find((session) => session.id === activeThreadId())
-  )
-  const latestSearchCardResult = createMemo(() => {
-    if (!activeSearchCard()) return null
-    const groups = chatDisplayMessages().map((message) => message.output ?? [])
-    const streaming = streamingAssistant()
-    if (streaming) groups.push(streaming.output)
-    return latestGenerativeCardResult(groups)
-  })
-  const generatedAttentionCards = createMemo<V2AttentionCard[]>(() => {
-    if (!hasGenUICardSurface()) return []
-    // Search is itself the Gen UI card. Its generated result stays inline so
-    // the card can evolve without creating a duplicate deck entry or receipt.
-    if (activeSearchCard()) return []
+  const collectedAttentionCards = createMemo<{
+    cards: V2AttentionCard[]
+    freshCardIDs: string[]
+  }>(() => {
+    if (!hasGenUICardSurface()) return { cards: [], freshCardIDs: [] }
     const cards: V2AttentionCard[] = []
-    const collect = (messageID: string, parts: readonly ContentV2[]) => {
+    const freshCardIDs: string[] = []
+    const collect = (
+      messageID: string,
+      parts: readonly ContentV2[],
+      fresh = false
+    ) => {
       parts.forEach((part, index) => {
         if (part.type !== "tool_result") return
         const output = part.toolCallResponse?.output
         const match = matchGenerativeCard(output)
         if (!match || !canOwnAttentionDeckSlot(match)) return
         const metadata = generativeCardMetadata(match)
-        if (metadata.complete) return
 
         const toolCallID = part.toolCallResponse?.id
         const id = `${messageID}:${toolCallID || part.id || index}:${match.kind}`
@@ -769,174 +756,115 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           return
         }
 
+        // Chat chips and the sent bubble's provenance chip address cards by
+        // uiId; only this collector knows the deck id they map to.
+        const uiId = (match.record as { uiId?: unknown }).uiId
+        if (typeof uiId === "string") {
+          registerGenUIDeckCard(uiId, id, metadata.title)
+        }
+
+        // Key the notification by uiId: one message identity churns through
+        // optimistic → streaming → persisted ids, and keying by message id
+        // stacked a duplicate row for each identity of the same card.
+        const notificationID = `genui:${typeof uiId === "string" ? uiId : id}`
+        if (!metadata.complete) {
+          upsertV2Notification({
+            id: notificationID,
+            kind: "gen_ui",
+            title: metadata.title,
+            body: metadata.status,
+            timestamp: Date.now(),
+            cardUI: typeof uiId === "string" ? uiId : undefined,
+          })
+        } else {
+          removeV2Notification(notificationID)
+        }
+
         const card: V2AttentionCard = {
           id,
           kind: match.kind,
+          uiId: typeof uiId === "string" ? uiId : undefined,
+          sizeHint: genUICardSize(match.record),
           metadata: () => metadata,
           render: (controls) =>
             renderGenerativeCard(output, {
               toolCallId: toolCallID,
               placement: "deck",
               onResponseSubmitted: ({ label }) => {
+                // Submitting resolves the card: the modal closes over the
+                // conversation and the receipt is the confirmation. Its
+                // notification is answered, so it stops counting as unread.
                 controls.resolve({
                   title: "Sent to Ditto",
                   detail: `${metadata.title} · ${label}`,
                 })
+                removeV2Notification(notificationID)
               },
             }),
         }
         attentionCardCache.set(id, { fingerprint, card })
         cards.push(card)
+        if (fresh && !metadata.complete && card.sizeHint !== "inline") {
+          freshCardIDs.push(id)
+        }
       })
     }
 
+    const mountedAt = cardCollectorMountedAt
     for (const message of chatDisplayMessages()) {
-      collect(message.id, message.output ?? [])
+      // "Fresh" = the turn landed after this surface mounted. History
+      // hydration (and reloads) predate the mount, so they never pop a
+      // modal; a turn answered live does, however the sim or backend times
+      // its stream.
+      const at =
+        message.timestamp instanceof Date
+          ? message.timestamp.getTime()
+          : new Date(message.timestamp).getTime()
+      collect(message.id, message.output ?? [], at > mountedAt)
+      // The backend stamps a2ui on the text part that answered a card
+      // (backend#2224); harvesting it here is what makes "You answered"
+      // survive a reload.
+      for (const part of message.input ?? []) {
+        if (part.a2ui?.uiId && part.content) {
+          registerGenUIAnswer(part.a2ui.uiId, {
+            label: part.a2ui.actionLabel ?? "",
+            response: part.content,
+          })
+        }
+      }
     }
     const streaming = streamingAssistant()
-    if (streaming) collect(streaming.pendingMessageId, streaming.output)
-    return cards
+    if (streaming) collect(streaming.pendingMessageId, streaming.output, true)
+    return { cards, freshCardIDs }
+  })
+  const generatedAttentionCards = () => collectedAttentionCards().cards
+  const freshAttentionCardIDs = () => collectedAttentionCards().freshCardIDs
+
+  // A fresh card pops open so the user can fill it out or dismiss on the
+  // spot. Closing one is a decision that sticks (the set remembers by uiId,
+  // which survives the optimistic → persisted message-id churn). Inline-size
+  // cards are exempt: they are already fully interactive in the bubble.
+  const autoOpenedCardIDs = new Set<string>()
+  createEffect(() => {
+    for (const id of freshAttentionCardIDs()) {
+      const card = attentionCards().find((candidate) => candidate.id === id)
+      if (!card) continue
+      const key = card.uiId ?? card.id
+      if (autoOpenedCardIDs.has(key)) continue
+      autoOpenedCardIDs.add(key)
+      if (!v2OpenCardModalID()) openV2CardModal(card.id)
+    }
   })
 
-  const searchCards = createMemo<V2AttentionCard[]>(() => {
-    if (!hasGenUICardSurface()) return []
-    return searchCardSessions().map((session) => {
-      const cached = searchCardCache.get(session.id)
-      if (cached) return cached
-
-      const card: V2AttentionCard = {
-        id: session.id,
-        kind: "search_card",
-        conversationThreadID: session.id,
-        metadata: () => {
-          const current = searchCardSessions().find(
-            (candidate) => candidate.id === session.id
-          )
-          const selected = activeThreadId() === session.id
-          const result = selected ? latestSearchCardResult() : null
-          const presentation = result
-            ? generativeCardMetadata(result.match)
-            : null
-          const status = unpersistedSearchCardSessionIDs().has(session.id)
-            ? "Not saved"
-            : !selected
-              ? "Ready"
-              : streamingAssistant()
-                ? "Working"
-                : conversationHistory.isLoading()
-                  ? "Loading"
-                  : messages().length === 0
-                    ? "Ask Ditto"
-                    : (presentation?.status ?? "Active")
-          return {
-            eyebrow: presentation?.eyebrow ?? "SEARCH",
-            title: (presentation?.title ?? current?.title.trim()) || "Search",
-            status,
-            complete: presentation?.complete ?? false,
-          }
-        },
-        render: () => (
-          <div class="v2-card-conversation" data-search-card-id={session.id}>
-            <Switch>
-              <Match when={activeThreadId() !== session.id}>
-                <div class="v2-card-conversation-state" role="status">
-                  Opening Search…
-                </div>
-              </Match>
-              <Match
-                when={conversationHistory.isError() && messages().length === 0}
-              >
-                <ErrorState
-                  class="v2-card-conversation-state"
-                  title="Couldn't load Search"
-                  message="This Search conversation is still saved. Try loading it again."
-                  onRetry={() => void conversationHistory.refetch()}
-                />
-              </Match>
-              <Match
-                when={
-                  conversationHistory.isLoading() && messages().length === 0
-                }
-              >
-                <ConversationSkeleton />
-              </Match>
-              <Match when={chatDisplayMessages().length === 0}>
-                <div class="v2-card-conversation-state is-empty" role="status">
-                  <V2Icon name="search" aria-hidden="true" />
-                  <strong>What are you looking for?</strong>
-                  <span>
-                    Ask Ditto below. This card will adapt to what you need.
-                  </span>
-                </div>
-              </Match>
-              <Match when={chatDisplayMessages().length > 0}>
-                <CustomScrollToBottom
-                  class="v2-card-conversation-feed"
-                  scrollViewClassName="messages-scroll-view v2-card-conversation-scroll-view"
-                  scrollOnReady={!conversationHistory.isLoading()}
-                  resetKey={`search-card:${session.id}`}
-                  isStreaming={!!streamingAssistant()}
-                  role="log"
-                  aria-label="Messages in Search"
-                >
-                  <Suspense fallback={<ConversationSkeleton />}>
-                    <MessagesList
-                      messages={chatDisplayMessages()}
-                      streamingAssistant={streamingAssistant()}
-                      userAvatarSrc={userAvatarSrc()}
-                      resolveSender={resolveSenderTag()}
-                      actorUID={authUser()?.uid}
-                      kgID={activeKgID()}
-                      canModerate={canModerateActiveGraph()}
-                      genUIEnabled={false}
-                      isStreaming={!!streamingAssistant()}
-                      isSummarizing={liveMode.isSummarizing()}
-                    />
-                    <Show when={latestSearchCardResult()}>
-                      {(result) => (
-                        <div
-                          class="v2-card-conversation-generated"
-                          data-search-card-generated-kind={result().match.kind}
-                        >
-                          {renderGenerativeCard(result().output, {
-                            toolCallId: result().toolCallId,
-                            placement: "deck",
-                            conversationThreadID: session.id,
-                          })}
-                        </div>
-                      )}
-                    </Show>
-                  </Suspense>
-                </CustomScrollToBottom>
-              </Match>
-            </Switch>
-          </div>
-        ),
-      }
-      searchCardCache.set(session.id, card)
-      return card
-    })
-  })
-  const attentionCards = createMemo<V2AttentionCard[]>(() => [
-    ...generatedAttentionCards(),
-    ...searchCards(),
-  ])
-  const showingSearchCard = createMemo(
-    () => v2CardSurfaceView() === "cards" && activeSearchCard() !== undefined
+  // Search-card sessions no longer get a deck entry. They used to render the
+  // session's conversation inside the drawer, so a Search turn appeared there
+  // as a prompt-and-response transcript rather than a card — the drawer is for
+  // Gen UI, and Search owns its own panel now. The gen_ui results from those
+  // turns still stack here via generatedAttentionCards.
+  const attentionCards = createMemo<V2AttentionCard[]>(() =>
+    generatedAttentionCards()
   )
 
-  createEffect(() => {
-    if (threadsPending()) return
-    const selectedCardID = v2SelectedCardID()
-    if (
-      v2CardSurfaceView() !== "cards" ||
-      !selectedCardID ||
-      searchCardSessions().some((session) => session.id === selectedCardID)
-    ) {
-      return
-    }
-    returnToRegularConversation()
-  })
   const showLoadingSkeleton = createMemo(
     () =>
       !isNewChatSurface() &&
@@ -959,13 +887,74 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
 
   // Main surfaces are first-class views, not side effects of the chat feed.
-  const showHome = createMemo(() => isNewChatSurface() && !isLoading())
+  // A cold reload starts on "new-chat", but durable failed prompts must win over
+  // that empty surface so a refresh can never hide the user's retry controls.
+  const showHome = createMemo(
+    () => isNewChatSurface() && !isLoading() && failedPrompts().length === 0
+  )
   const showFiles = createMemo(() => mainSurface() === "files")
   const showFriends = createMemo(() => mainSurface() === "friends")
   const showSearch = createMemo(() => mainSurface() === "search")
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
+  const activeScrollToBottomControl = createMemo<ScrollToBottomControl | null>(
+    () => {
+      // Search cards no longer render a conversation in the drawer, so there is
+      // no second scroll container to choose between.
+      const control = mainScrollToBottomControl()
+      if (!control) return null
+
+      // The Cards drawer overlays the chat surface, so mainSurface() still
+      // reads "chat" while it is open — "Jump to latest" was floating over a
+      // card deck that has no conversation to jump within.
+      const isConversationVisible =
+        (mainSurface() === "chat" || mainSurface() === "new-chat") &&
+        v2CardSurfaceView() !== "cards" &&
+        !showHome() &&
+        showComposer()
+
+      return {
+        ...control,
+        visible: control.visible && isConversationVisible,
+      }
+    }
+  )
+  const activeLoadOlderMessagesControl = createMemo<LoadOlderMessagesControl>(
+    () => {
+      const isConversationVisible =
+        mainSurface() === "chat" && !showHome() && hasContent()
+
+      return {
+        visible:
+          isConversationVisible &&
+          mainFeedAtTop() &&
+          conversationHistory.hasNextPage(),
+        isLoading: conversationHistory.isFetchingNextPage(),
+        label: t(msg("Load older messages")),
+        description: t(
+          msg(
+            "Loads earlier messages while keeping your current reading position."
+          )
+        ),
+        activate: fetchNextPageWithScrollPreservation,
+      }
+    }
+  )
+
+  createEffect(() => {
+    props.onScrollToBottomControlChange?.(activeScrollToBottomControl())
+  })
+
+  createEffect(() => {
+    props.onLoadOlderMessagesControlChange?.(activeLoadOlderMessagesControl())
+  })
+
+  onCleanup(() => {
+    props.onScrollToBottomControlChange?.(null)
+    props.onLoadOlderMessagesControlChange?.(null)
+  })
+
   createEffect(
     on(
       () => mainSurface(),
@@ -1146,14 +1135,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     "messages-container",
                     showHome() && "home-surface-active"
                   )}
-                  scrollViewClassName={
-                    showingSearchCard()
-                      ? "custom-scroll-view v2-hidden-chat-scroll-view"
-                      : "messages-scroll-view"
-                  }
+                  scrollViewClassName="messages-scroll-view"
                   scrollOnReady={feedReadyLatch() && !showHome()}
                   resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
                   isStreaming={!!streamingAssistant()}
+                  externalScrollControl
+                  onScrollControlChange={setMainScrollToBottomControl}
+                  onAtTopChange={setMainFeedAtTop}
                   style={{
                     // opacity: messagesVisible() ? 1 : 0,
                     transition: UI_CONSTANTS.OPACITY_TRANSITION,
@@ -1170,13 +1158,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               */}
                   <Suspense fallback={<ConversationSkeleton />}>
                     <Switch>
-                      {/* The selected card owns the one visible MessagesList.
-                          Keep the transcript scroll shell mounted behind it,
-                          but do not duplicate message rows in the hidden layer. */}
-                      <Match when={showingSearchCard()}>
-                        <div aria-hidden="true" />
-                      </Match>
-
                       <Match when={showLoadingSkeleton()}>
                         <ConversationSkeleton />
                       </Match>
@@ -1219,21 +1200,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                       <Match
                         when={hasContent() || chatDisplayMessages().length > 0}
                       >
-                        {/* With normal column flow: DOM order = visual order (top to bottom) */}
-                        {/* 1. LoadMoreButton - first in DOM = visual TOP */}
-                        <LoadMoreButton
-                          hasNextPage={conversationHistory.hasNextPage()}
-                          isLoading={conversationHistory.isLoading()}
-                          isFetchingNextPage={conversationHistory.isFetchingNextPage()}
-                          fetchNextPage={fetchNextPageWithScrollPreservation}
-                        />
-                        {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
+                        {/* ServerMessages are oldest-first for display. Pagination
+                            is owned by the fixed header shelf so it can reveal at
+                            the same boundary where the reader encounters it. */}
                         {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
                         {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
                         <MessagesList
                           messages={chatDisplayMessages()}
+                          failedPrompts={failedPrompts()}
                           streamingAssistant={streamingAssistant()}
                           userAvatarSrc={userAvatarSrc()}
+                          ownerName={ownerName()}
                           resolveSender={resolveSenderTag()}
                           actorUID={authUser()?.uid}
                           kgID={activeKgID()}
@@ -1241,6 +1218,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           genUIEnabled={genUIEnabled()}
                           isStreaming={!!streamingAssistant()}
                           isSummarizing={liveMode.isSummarizing()}
+                          retryAvailable={chatSocket.supports(
+                            CHAT_FAILED_TURN_RETRY_CAPABILITY
+                          )}
+                          onRetryFailed={retryFailedPrompt}
+                          onDismissFailed={dismissFailedPrompt}
                         />
                       </Match>
                     </Switch>
@@ -1250,20 +1232,26 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   </Suspense>
                 </CustomScrollToBottom>
               </div>
-              <Show when={hasGenUICardSurface()}>
-                <V2AttentionDeck
-                  cards={attentionCards()}
-                  cardsPending={threadsPending() || creatingSearchCard()}
-                  startingSearch={creatingSearchCard()}
-                  onActiveCardChange={(card) => {
-                    const targetThreadID = card?.conversationThreadID
-                    if (targetThreadID && targetThreadID !== activeThreadId()) {
-                      setActiveThreadId(targetThreadID)
-                    }
-                  }}
-                  onDismissCard={dismissSearchCard}
-                  onQueueEmpty={returnToRegularConversation}
-                />
+              <Show
+                when={hasGenUICardSurface() && v2CardSurfaceView() === "cards"}
+              >
+                {/* The old Cards drawer slot, repurposed: full-screen
+                    Notifications (Aug 28 redesign — swipe deck removed). The
+                    same inner Suspense keeps any cold read here off the
+                    app-wide AppSkeleton boundary; see AGENTS.md. Mounted only
+                    while it owns the pane — an always-mounted copy doubled
+                    every list the popover rendered. */}
+                <Suspense fallback={<V2SurfaceSkeleton />}>
+                  <V2NotificationsSurface
+                    onDone={returnToRegularConversation}
+                  />
+                </Suspense>
+              </Show>
+              {/* Gen UI renders as a modal over the live conversation — a
+                  chip, a provenance chip, or a notification row opens the one
+                  card it points at without leaving the chat. */}
+              <Show when={genUIEnabled()}>
+                <GenUICardModal cards={attentionCards()} />
               </Show>
             </div>
           </Match>
@@ -1366,64 +1354,15 @@ const SettingsSurface: Component = () => {
 // ----------------------------------------------------------------------------
 
 // ----------------------------------------------------------------------------
-// LoadMoreButton - Pagination button at top of message list
-// ----------------------------------------------------------------------------
-
-interface LoadMoreButtonProps {
-  hasNextPage: boolean
-  isLoading: boolean
-  isFetchingNextPage: boolean
-  fetchNextPage: () => void
-}
-
-const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
-  const t = useT()
-  // Scroll preservation is handled by the parent (ChatFeed) via fetchNextPageWithScrollPreservation
-  const handleLoadMore = () => {
-    if (props.hasNextPage && !props.isLoading && !props.isFetchingNextPage) {
-      props.fetchNextPage()
-    }
-  }
-
-  return (
-    <Show when={props.hasNextPage}>
-      <div class="flex items-center justify-center py-3">
-        <button
-          onClick={handleLoadMore}
-          disabled={props.isFetchingNextPage}
-          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          aria-label={t(msg("Load older messages"))}
-        >
-          <Show
-            when={props.isFetchingNextPage}
-            fallback={
-              <>
-                <ChevronUp class="h-4 w-4" />
-                <span>
-                  <T>Load older messages</T>
-                </span>
-              </>
-            }
-          >
-            <Loader2 class="h-4 w-4 animate-spin" />
-            <span>
-              <T>Loading...</T>
-            </span>
-          </Show>
-        </button>
-      </div>
-    </Show>
-  )
-}
-
-// ----------------------------------------------------------------------------
 // MessagesList - Wrapper that activates gesture buffer on first stream
 // ----------------------------------------------------------------------------
 
 interface MessagesListProps {
   messages: Memory[]
+  failedPrompts: ChatSocketEvent[]
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
+  ownerName?: string
   resolveSender: SenderResolver
   actorUID?: string
   kgID?: string
@@ -1431,6 +1370,9 @@ interface MessagesListProps {
   genUIEnabled: boolean
   isStreaming: boolean
   isSummarizing: boolean
+  retryAvailable: boolean
+  onRetryFailed: (message: ChatSocketEvent) => Promise<void>
+  onDismissFailed: (message: ChatSocketEvent) => Promise<void>
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
@@ -1670,6 +1612,9 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     on(
       () => [
         props.messages.map((message) => message.id).join("|"),
+        props.failedPrompts
+          .map((message) => message.messageID || message.id)
+          .join("|"),
         props.streamingAssistant?.output.length ?? 0,
       ],
       () => {
@@ -1700,12 +1645,17 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         messages={props.messages}
         streamingAssistant={props.streamingAssistant}
         userAvatarSrc={props.userAvatarSrc}
+        ownerName={props.ownerName}
         resolveSender={props.resolveSender}
         actorUID={props.actorUID}
         kgID={props.kgID}
         canModerate={props.canModerate}
         genUIEnabled={props.genUIEnabled}
         latestMessageId={latestMessageId()}
+        failedPrompts={props.failedPrompts}
+        retryAvailable={props.retryAvailable}
+        onRetryFailed={props.onRetryFailed}
+        onDismissFailed={props.onDismissFailed}
       />
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
@@ -1757,8 +1707,10 @@ const SummarizingIndicator: Component = () => {
 
 interface ServerMessagesProps {
   messages: Memory[]
+  failedPrompts: ChatSocketEvent[]
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
+  ownerName?: string
   resolveSender: SenderResolver
   actorUID?: string
   kgID?: string
@@ -1766,6 +1718,9 @@ interface ServerMessagesProps {
   genUIEnabled: boolean
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
+  retryAvailable: boolean
+  onRetryFailed: (message: ChatSocketEvent) => Promise<void>
+  onDismissFailed: (message: ChatSocketEvent) => Promise<void>
 }
 
 // ----------------------------------------------------------------------------
@@ -1778,6 +1733,7 @@ interface MessageRowProps {
   message: Memory
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
+  ownerName?: string
   resolveSender: SenderResolver
   actorUID?: string
   kgID?: string
@@ -1916,6 +1872,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
               timestamp={props.message.timestamp}
               isUser={false}
               source={props.message.source}
+              sourceContext={props.message.sourceContext}
+              ownerName={props.ownerName}
               feedbackType={props.message.feedbackType}
               feedbackComment={props.message.feedbackComment}
               authorUID={props.message.authorUID}
@@ -1972,32 +1930,63 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // With normal column flow, content grows downward (away from scroll origin)
   // No spacer or ResizeObserver needed - scroll position is structurally stable
   //
-  // Keep row identity tied to message IDs, not Memory object references.
-  // Background refetches parse fresh Memory objects from the conversations API;
-  // Solid's <For> keys by item identity, so using objects here remounts every
-  // row and can clamp scrollTop while the DOM list is replaced.
-  const messageIds = createMemo(() =>
-    props.messages.map((message) => message.id)
+  // Keep row identity tied to prefixed durable IDs, not Memory/event object
+  // references. Background refetches parse fresh objects from both APIs;
+  // Solid's <For> keys by item identity, so using those objects here would
+  // remount every row and could clamp scrollTop while the timeline is replaced.
+  const timeline = createMemo(() =>
+    buildChatTimeline(props.messages, props.failedPrompts)
   )
-  const messagesById = createMemo(
-    () => new Map(props.messages.map((message) => [message.id, message]))
+  const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
+  const timelineByKey = createMemo(
+    () => new Map(timeline().map((entry) => [entry.key, entry]))
   )
 
   return (
-    <For each={messageIds()}>
-      {(messageId) => (
-        <MessageRow
-          message={messagesById().get(messageId)!}
-          streamingAssistant={props.streamingAssistant}
-          userAvatarSrc={props.userAvatarSrc}
-          resolveSender={props.resolveSender}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          canModerate={props.canModerate}
-          genUIEnabled={props.genUIEnabled}
-          latestMessageId={props.latestMessageId}
-        />
-      )}
+    <For each={timelineKeys()}>
+      {(entryKey) => {
+        const entry = () => timelineByKey().get(entryKey)
+        const memory = () => {
+          const current = entry()
+          return current?.kind === "memory" ? current.message : undefined
+        }
+        const failedMessage = () => {
+          const current = entry()
+          return current?.kind === "failed" ? current.message : undefined
+        }
+        return (
+          <>
+            <Show when={memory()}>
+              {(message) => (
+                <MessageRow
+                  message={message()}
+                  streamingAssistant={props.streamingAssistant}
+                  userAvatarSrc={props.userAvatarSrc}
+                  resolveSender={props.resolveSender}
+                  actorUID={props.actorUID}
+                  kgID={props.kgID}
+                  canModerate={props.canModerate}
+                  genUIEnabled={props.genUIEnabled}
+                  latestMessageId={props.latestMessageId}
+                />
+              )}
+            </Show>
+            <Show when={failedMessage()}>
+              {(message) => (
+                <div class="message-pair">
+                  <FailedChatPrompt
+                    message={message()}
+                    userAvatarSrc={props.userAvatarSrc}
+                    retryAvailable={props.retryAvailable}
+                    onRetry={() => props.onRetryFailed(message())}
+                    onDismiss={() => props.onDismissFailed(message())}
+                  />
+                </div>
+              )}
+            </Show>
+          </>
+        )
+      }}
     </For>
   )
 }

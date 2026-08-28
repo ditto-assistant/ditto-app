@@ -10,6 +10,9 @@ export type GenUIResponseRequest = {
   a2uiAction: A2UIClientAction
   /** Stable card-session target captured when the A2UI control was rendered. */
   sessionId?: string
+  /** Card identity for provenance: the sent bubble links back to its card. */
+  cardTitle?: string
+  actionLabel?: string
 }
 
 type GenUIResponseEventDetail = GenUIResponseRequest & {
@@ -40,12 +43,24 @@ export function requestGenUIResponse(
   })
 }
 
+/**
+ * Register a handler for card responses.
+ *
+ * `claims` lets a surface take only the cards it owns. Without it the first
+ * registered listener swallowed every response, so a card rendered outside the
+ * chat composer — the Search panel, for instance — had no way to be answered:
+ * the chat listener either claimed it and sent it to the wrong place, or was
+ * not mounted at all and the user got "The active composer is not ready."
+ * A handler that does not claim an event leaves it for the next listener.
+ */
 export function onGenUIResponse(
-  handler: (request: GenUIResponseRequest) => Promise<ComposeSubmitReceipt>
+  handler: (request: GenUIResponseRequest) => Promise<ComposeSubmitReceipt>,
+  claims?: (request: GenUIResponseRequest) => boolean
 ): () => void {
   const listener = (event: Event): void => {
     const detail = (event as CustomEvent<GenUIResponseEventDetail>).detail
     if (!detail || detail.handled) return
+    if (claims && !claims(detail)) return
     detail.handled = true
     void Promise.resolve()
       .then(() => handler(detail))

@@ -16,9 +16,11 @@ import {
 } from "solid-js"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
+import { genUIAnswerFor } from "@/lib/genUIAnswers"
 import {
   buildA2UIClientAction,
   type GenUICardValue,
+  type GenUIInput,
   type GenUIItem,
   type GenUISection,
 } from "./genUIProtocol"
@@ -44,7 +46,24 @@ const ItemMark: Component<{ item: GenUIItem }> = (props) => (
   </span>
 )
 
-const GenUISectionView: Component<{ section: GenUISection }> = (props) => (
+/**
+ * `options` is the one section type that asks the user something. Its items
+ * are choices ("selected" is in the item status enum), so when a card is
+ * still awaiting an answer they render as toggles that feed the submit.
+ * `checklist` is deliberately NOT selectable: its items carry
+ * pending/working/complete marks, so it reports what Ditto is doing rather
+ * than asking anything.
+ */
+const isChoiceSection = (section: GenUISection): boolean =>
+  section.type === "options" && section.items.length > 0
+
+const GenUISectionView: Component<{
+  section: GenUISection
+  onItemActivate?: (itemId: string) => void
+  selectable?: boolean
+  isSelected?: (itemId: string) => boolean
+  onToggle?: (itemId: string) => void
+}> = (props) => (
   <section class="v2-gen-ui-section" data-gen-ui-section={props.section.type}>
     <Show when={props.section.title}>
       <h4>{props.section.title}</h4>
@@ -55,71 +74,396 @@ const GenUISectionView: Component<{ section: GenUISection }> = (props) => (
     <Show when={props.section.items.length > 0}>
       <div class="v2-gen-ui-items">
         <For each={props.section.items}>
-          {(item) => (
-            <div class="v2-gen-ui-item" data-status={item.status}>
-              <ItemMark item={item} />
-              <span class="v2-gen-ui-item-copy">
-                <strong>{item.label}</strong>
-                <Show when={item.description}>
-                  <small>{item.description}</small>
+          {(item) => {
+            const body = () => (
+              <>
+                <ItemMark item={item} />
+                <span class="v2-gen-ui-item-copy">
+                  <strong>{item.label}</strong>
+                  <Show when={item.description}>
+                    <small>{item.description}</small>
+                  </Show>
+                </span>
+                {/* Models routinely set value to the label ("Reading" /
+                    "Reading"). Printing both just renders the row twice. */}
+                <Show when={item.value && item.value !== item.label}>
+                  <span class="v2-gen-ui-item-value">{item.value}</span>
                 </Show>
-              </span>
-              <Show when={item.value}>
-                <span class="v2-gen-ui-item-value">{item.value}</span>
+              </>
+            )
+            // A real <button> rather than a div with a handler, so the row
+            // keeps keyboard activation and its accessible role.
+            const picked = () => props.isSelected?.(item.id) ?? false
+            // Show, not a plain `if`: selectability changes when the card is
+            // submitted, and an `if` here would be read once and never again,
+            // leaving a sent card's rows clickable.
+            return (
+              <Show
+                when={props.selectable}
+                fallback={
+                  <Show
+                    when={props.onItemActivate}
+                    fallback={
+                      <div class="v2-gen-ui-item" data-status={item.status}>
+                        {body()}
+                      </div>
+                    }
+                  >
+                    {(activate) => (
+                      <button
+                        type="button"
+                        class="v2-gen-ui-item is-activatable"
+                        data-status={item.status}
+                        onClick={() => activate()(item.id)}
+                      >
+                        {body()}
+                      </button>
+                    )}
+                  </Show>
+                }
+              >
+                <button
+                  type="button"
+                  class="v2-gen-ui-item is-selectable"
+                  classList={{ "is-picked": picked() }}
+                  data-status={item.status}
+                  aria-pressed={picked()}
+                  onClick={() => props.onToggle?.(item.id)}
+                >
+                  {body()}
+                </button>
               </Show>
-            </div>
-          )}
+            )
+          }}
         </For>
       </div>
     </Show>
   </section>
 )
 
+const GenUIField: Component<{
+  input: GenUIInput
+  value: string
+  error?: string
+  disabled?: boolean
+  onChange: (next: string) => void
+}> = (props) => {
+  const fieldId = () => `gen-ui-field-${props.input.id}`
+  const errorId = () => `${fieldId()}-error`
+  const helpId = () => `${fieldId()}-help`
+  const describedBy = () =>
+    [props.error ? errorId() : "", props.input.help ? helpId() : ""]
+      .filter(Boolean)
+      .join(" ") || undefined
+
+  return (
+    <div
+      class="v2-gen-ui-field"
+      data-invalid={props.error ? "true" : undefined}
+    >
+      <label for={fieldId()}>
+        {props.input.label}
+        <Show when={props.input.required}>
+          <span aria-hidden="true"> *</span>
+        </Show>
+      </label>
+      <Switch
+        fallback={
+          <input
+            id={fieldId()}
+            type={props.input.kind === "number" ? "number" : "text"}
+            value={props.value}
+            placeholder={props.input.placeholder}
+            required={props.input.required}
+            disabled={props.disabled}
+            aria-invalid={props.error ? "true" : undefined}
+            aria-describedby={describedBy()}
+            onInput={(event) => props.onChange(event.currentTarget.value)}
+          />
+        }
+      >
+        <Match when={props.input.kind === "textarea"}>
+          <textarea
+            id={fieldId()}
+            rows="3"
+            value={props.value}
+            placeholder={props.input.placeholder}
+            required={props.input.required}
+            disabled={props.disabled}
+            aria-invalid={props.error ? "true" : undefined}
+            aria-describedby={describedBy()}
+            onInput={(event) => props.onChange(event.currentTarget.value)}
+          />
+        </Match>
+        <Match when={props.input.kind === "select"}>
+          <select
+            id={fieldId()}
+            value={props.value}
+            required={props.input.required}
+            disabled={props.disabled}
+            aria-invalid={props.error ? "true" : undefined}
+            aria-describedby={describedBy()}
+            onChange={(event) => props.onChange(event.currentTarget.value)}
+          >
+            <option value="">Choose…</option>
+            <For each={props.input.options}>
+              {(option) => <option value={option.value}>{option.label}</option>}
+            </For>
+          </select>
+        </Match>
+      </Switch>
+      <Show when={props.input.help}>
+        <small id={helpId()}>{props.input.help}</small>
+      </Show>
+      <Show when={props.error}>
+        <small id={errorId()} class="v2-gen-ui-field-error" role="alert">
+          {props.error}
+        </small>
+      </Show>
+    </div>
+  )
+}
+
 export const GenUICard: Component<{
   value: GenUICardValue
   showHeader?: boolean
   conversationThreadID?: string
+  onItemActivate?: (itemId: string) => void
   onSubmitted?: (result: {
     receipt: ComposeSubmitReceipt
     actionId: string
     label: string
   }) => void
 }> = (props) => {
-  const [activeAction, setActiveAction] = createSignal<string>()
-  const [completedAction, setCompletedAction] = createSignal<string>()
+  // Field values, keyed by input id, seeded from whatever the card shipped.
+  const [fieldValues, setFieldValues] = createSignal<Record<string, string>>(
+    Object.fromEntries(
+      props.value.inputs.map((input) => [input.id, input.value])
+    )
+  )
+  const [fieldErrors, setFieldErrors] = createSignal<Record<string, string>>({})
+  const setField = (id: string, next: string): void => {
+    setFieldValues((current) => ({ ...current, [id]: next }))
+    // Clear the error as soon as the user acts on it; re-validated on submit.
+    setFieldErrors((current) => {
+      if (!current[id]) return current
+      const { [id]: _cleared, ...rest } = current
+      return rest
+    })
+  }
+
+  /**
+   * Returns the first problem per field, or an empty object when the form is
+   * good. Validation is deliberately shallow — required and numeric only —
+   * because anything stricter would be the model guessing at rules it cannot
+   * enforce on its own side anyway.
+   */
+  const validateFields = (): Record<string, string> => {
+    const errors: Record<string, string> = {}
+    for (const input of props.value.inputs) {
+      const raw = (fieldValues()[input.id] ?? "").trim()
+      if (input.required && !raw) {
+        errors[input.id] = `${input.label} is required.`
+        continue
+      }
+      if (input.kind === "number" && raw && Number.isNaN(Number(raw))) {
+        errors[input.id] = `${input.label} must be a number.`
+      }
+    }
+    return errors
+  }
+
+  /** Field answers appended to the response so Ditto receives them as text. */
+  const formatFieldAnswers = (): string =>
+    props.value.inputs
+      .map((input) => [input, (fieldValues()[input.id] ?? "").trim()] as const)
+      .filter(([, raw]) => raw)
+      .map(([input, raw]) => `${input.label}: ${raw}`)
+      .join("\n")
+
+  // Choices picked from `options` sections, by item id. Multi-select: the
+  // model uses this section for "pick what applies" as readily as "pick one",
+  // and picking a single item covers the exclusive case anyway.
+  const [pickedItems, setPickedItems] = createSignal<string[]>(
+    props.value.sections
+      .filter(isChoiceSection)
+      .flatMap((section) =>
+        section.items.filter((i) => i.status === "selected").map((i) => i.id)
+      )
+  )
+  const togglePicked = (itemId: string): void => {
+    setError("")
+    setPickedItems((current) =>
+      current.includes(itemId)
+        ? current.filter((id) => id !== itemId)
+        : [...current, itemId]
+    )
+  }
+  const hasChoiceSection = createMemo(() =>
+    props.value.sections.some(isChoiceSection)
+  )
+  /** Picked choices, rendered as text so Ditto reads them as the answer. */
+  const formatPickedAnswers = (): string => {
+    const picked = pickedItems()
+    if (picked.length === 0) return ""
+    return props.value.sections
+      .filter(isChoiceSection)
+      .map((section) => {
+        const chosen = section.items
+          .filter((item) => picked.includes(item.id))
+          .map((item) => item.label)
+        if (chosen.length === 0) return ""
+        return `${section.title || "Selected"}: ${chosen.join(", ")}`
+      })
+      .filter(Boolean)
+      .join("\n")
+  }
+
+  const [reply, setReply] = createSignal("")
+  const [sendingReply, setSendingReply] = createSignal(false)
   const [error, setError] = createSignal("")
   const isResolved = createMemo(() =>
     ["complete", "failed"].includes(props.value.state)
   )
 
-  const respond = async (action: GenUICardValue["actions"][number]) => {
-    if (activeAction()) return
-    setActiveAction(action.id)
+  // ONE way to submit. Actions used to send the moment they were clicked,
+  // fields travelled with whichever action happened to be pressed, and the
+  // reply box had its own send — three different affordances answering one
+  // card, with no way to know which one "counted". Buttons are selections
+  // now, fields are fields, and a single Submit passes the whole answer to
+  // the agent at once.
+  const [selectedActionId, setSelectedActionId] = createSignal<string>()
+  const selectedAction = createMemo(() => {
+    const picked = props.value.actions.find(
+      (action) => action.id === selectedActionId()
+    )
+    if (picked) return picked
+    // A single action needs no choosing; the submit button carries its label.
+    return props.value.actions.length === 1 ? props.value.actions[0] : undefined
+  })
+  const [sending, setSending] = createSignal(false)
+  const [sent, setSent] = createSignal(false)
+
+  const priorAnswer = () => genUIAnswerFor(props.value.uiId)
+
+  const submit = async () => {
+    if (sending() || sent()) return
+    const problems = validateFields()
+    setFieldErrors(problems)
+    if (Object.keys(problems).length > 0) {
+      setError("Fill in the highlighted fields first.")
+      return
+    }
+    const action = selectedAction()
+    // Picked choices are an answer in their own right, so a card offering
+    // both ("pick the split" + "Log pull day") is satisfied by either.
+    const choices = formatPickedAnswers()
+    const choseAction = !!selectedActionId()
+    if (props.value.actions.length > 1 && !choseAction && !choices) {
+      setError("Choose an option first.")
+      return
+    }
+    // A card whose options ARE the question — one generic action like
+    // "Share hobbies" — must not send that canned line naming nothing. An
+    // explicitly chosen action already says what the user meant, so it
+    // stands on its own.
+    if (hasChoiceSection() && !choices && !choseAction) {
+      setError("Pick at least one option first.")
+      return
+    }
+    const answers = formatFieldAnswers()
+    const response = [action?.response ?? "", choices, answers]
+      .filter(Boolean)
+      .join("\n\n")
+    if (!response) {
+      setError("Fill in the form first.")
+      return
+    }
+    // A pure form card has no authored action to ride on, so the submit is a
+    // synthetic one — the backend sees the same envelope either way.
+    const submittedAs = action ?? {
+      id: "form_submit",
+      label: "Submit",
+      kind: "respond" as const,
+      response,
+      style: "primary" as const,
+    }
+    setSending(true)
     setError("")
     const receipt = await requestGenUIResponse({
       uiId: props.value.uiId,
-      actionId: action.id,
-      response: action.response,
-      a2uiAction: buildA2UIClientAction(props.value, action),
+      actionId: submittedAs.id,
+      response,
+      cardTitle: props.value.title,
+      actionLabel: submittedAs.label,
+      a2uiAction: buildA2UIClientAction(props.value, {
+        ...submittedAs,
+        response,
+      }),
       ...(props.conversationThreadID
         ? { sessionId: props.conversationThreadID }
         : {}),
     })
-    setActiveAction()
+    setSending(false)
     if (
       receipt.status === "started" ||
       receipt.status === "queued" ||
       receipt.status === "completed"
     ) {
-      setCompletedAction(action.id)
+      setSent(true)
       props.onSubmitted?.({
         receipt,
-        actionId: action.id,
-        label: action.label,
+        actionId: submittedAs.id,
+        label: submittedAs.label,
       })
       return
     }
     setError(receipt.reason ?? "Ditto could not send that response.")
+  }
+
+  // Cards frequently ask an open question ("which of these?", "what should I
+  // call it?") that no preset action answers. Without a way to type, the card
+  // is a dead end: the user can read the question and do nothing about it.
+  // The reply rides the same respond path as an action button, using a
+  // synthetic action so the backend sees the familiar envelope.
+  const sendReply = async () => {
+    const text = reply().trim()
+    if (!text || sendingReply()) return
+    setSendingReply(true)
+    setError("")
+    const syntheticAction = {
+      id: "free_text_reply",
+      label: "Reply",
+      kind: "respond" as const,
+      response: text,
+      style: "primary" as const,
+    }
+    const receipt = await requestGenUIResponse({
+      uiId: props.value.uiId,
+      actionId: syntheticAction.id,
+      response: text,
+      cardTitle: props.value.title,
+      actionLabel: syntheticAction.label,
+      a2uiAction: buildA2UIClientAction(props.value, syntheticAction),
+      ...(props.conversationThreadID
+        ? { sessionId: props.conversationThreadID }
+        : {}),
+    })
+    setSendingReply(false)
+    if (
+      receipt.status === "started" ||
+      receipt.status === "queued" ||
+      receipt.status === "completed"
+    ) {
+      setReply("")
+      props.onSubmitted?.({
+        receipt,
+        actionId: syntheticAction.id,
+        label: syntheticAction.label,
+      })
+      return
+    }
+    setError(receipt.reason ?? "Ditto could not send that reply.")
   }
 
   return (
@@ -157,7 +501,17 @@ export const GenUICard: Component<{
         fallback={
           <div class="v2-gen-ui-sections">
             <For each={props.value.sections}>
-              {(section) => <GenUISectionView section={section} />}
+              {(section) => (
+                <GenUISectionView
+                  section={section}
+                  onItemActivate={props.onItemActivate}
+                  selectable={
+                    isChoiceSection(section) && !isResolved() && !sent()
+                  }
+                  isSelected={(itemId) => pickedItems().includes(itemId)}
+                  onToggle={togglePicked}
+                />
+              )}
             </For>
           </div>
         }
@@ -165,35 +519,150 @@ export const GenUICard: Component<{
         {(control) => <GenUISettingControl control={control()} />}
       </Show>
 
-      <Show when={!isResolved() && props.value.actions.length > 0}>
-        <footer class="v2-gen-ui-actions">
+      <Show when={!isResolved() && props.value.inputs.length > 0}>
+        <div class="v2-gen-ui-fields">
+          <For each={props.value.inputs}>
+            {(input) => (
+              <GenUIField
+                input={input}
+                value={fieldValues()[input.id] ?? ""}
+                error={fieldErrors()[input.id]}
+                disabled={sending() || sent()}
+                onChange={(next) => setField(input.id, next)}
+              />
+            )}
+          </For>
+        </div>
+      </Show>
+
+      <Show when={!isResolved() && props.value.actions.length > 1}>
+        <div
+          class="v2-gen-ui-choices"
+          role="group"
+          aria-label="Choose an option"
+        >
           <For each={props.value.actions}>
             {(action) => (
               <button
                 type="button"
-                class="v2-gen-ui-action"
+                class="v2-gen-ui-choice"
                 data-style={action.style}
-                disabled={Boolean(activeAction()) || Boolean(completedAction())}
-                onClick={() => void respond(action)}
+                aria-pressed={selectedActionId() === action.id}
+                classList={{ "is-selected": selectedActionId() === action.id }}
+                disabled={sending() || sent()}
+                onClick={() => {
+                  setSelectedActionId(action.id)
+                  setError("")
+                }}
               >
-                <span>
-                  {completedAction() === action.id ? "Sent" : action.label}
-                </span>
-                <Show
-                  when={activeAction() === action.id}
-                  fallback={<ArrowRight aria-hidden="true" />}
-                >
-                  <Loader2 aria-hidden="true" />
-                </Show>
+                {action.label}
               </button>
             )}
           </For>
+        </div>
+      </Show>
+
+      <Show
+        when={
+          !isResolved() &&
+          (props.value.actions.length > 0 || props.value.inputs.length > 0)
+        }
+      >
+        <footer class="v2-gen-ui-actions">
+          <button
+            type="button"
+            class="v2-gen-ui-action"
+            data-style={selectedAction()?.style ?? "primary"}
+            disabled={sending() || sent()}
+            onClick={() => void submit()}
+          >
+            <span>
+              {sent()
+                ? "Sent"
+                : sending()
+                  ? "Sending…"
+                  : props.value.actions.length === 1
+                    ? props.value.actions[0].label
+                    : "Submit"}
+            </span>
+            <Show when={sending()} fallback={<ArrowRight aria-hidden="true" />}>
+              <Loader2 aria-hidden="true" />
+            </Show>
+          </button>
         </footer>
       </Show>
+      {/* Free text exists only for cards that offer nothing else — a card
+          asking in prose. Anywhere the card provides selections or fields,
+          those plus the single Submit above are the one way to answer. */}
+      <Show
+        when={
+          !isResolved() &&
+          props.value.inputs.length === 0 &&
+          props.value.actions.length === 0
+        }
+      >
+        <form
+          class="v2-gen-ui-reply"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void sendReply()
+          }}
+        >
+          <label class="sr-only" for={`gen-ui-reply-${props.value.uiId}`}>
+            Reply to {props.value.title}
+          </label>
+          <textarea
+            id={`gen-ui-reply-${props.value.uiId}`}
+            class="v2-gen-ui-reply-input"
+            rows="1"
+            value={reply()}
+            placeholder="Type your answer…"
+            disabled={sendingReply()}
+            onInput={(event) => setReply(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              // Enter sends, Shift+Enter breaks the line — same contract as
+              // the main composer, so the muscle memory carries over.
+              if (
+                event.key !== "Enter" ||
+                event.shiftKey ||
+                event.isComposing
+              ) {
+                return
+              }
+              event.preventDefault()
+              void sendReply()
+            }}
+          />
+          <button
+            type="submit"
+            class="v2-gen-ui-reply-send"
+            disabled={!reply().trim() || sendingReply()}
+            aria-label="Send reply"
+          >
+            <Show when={sendingReply()} fallback={<ArrowRight />}>
+              <Loader2 />
+            </Show>
+          </button>
+        </form>
+      </Show>
+
       <Show when={error()}>
         <p class="v2-gen-ui-error" role="alert">
           {error()}
         </p>
+      </Show>
+
+      {/* The card remembers what the user said — live submits and (via the
+          pair's a2ui echo) answers from before this page load. */}
+      <Show when={priorAnswer()}>
+        {(prior) => (
+          <p class="v2-gen-ui-prior-answer">
+            <strong>
+              You answered{prior().label ? ` · ${prior().label}` : ""}
+            </strong>
+            <span>{prior().response}</span>
+          </p>
+        )}
       </Show>
     </article>
   )

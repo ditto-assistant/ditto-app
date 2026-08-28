@@ -82,17 +82,20 @@ describe("V2 shell destination registry", () => {
     expect(shouldShowV2Dock("agent-tasks")).toBe(true)
   })
 
-  it("keeps the command composer on conversational surfaces", () => {
-    for (const surface of ["new-chat", "chat"] as const) {
+  // Search keeps the composer because its two inputs do different jobs: the
+  // search field filters instantly and asks Ditto about the query, while the
+  // composer starts an ordinary chat. Without it Search was a dead end — you
+  // could find something and then had to leave to say anything about it.
+  it("keeps the command composer on conversational surfaces and Search", () => {
+    for (const surface of ["new-chat", "chat", "search"] as const) {
       expect(shouldShowV2Composer(surface)).toBe(true)
     }
   })
 
-  it("removes the composer from every non-chat surface", () => {
+  it("removes the composer from every browsing surface", () => {
     for (const surface of [
       "settings",
       "friends",
-      "search",
       "memories",
       "agent-tasks",
     ] as const) {

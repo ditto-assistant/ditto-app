@@ -7,6 +7,13 @@ on:
       - main
   workflow_dispatch:
 
+# Every job here is read-only: each one checks out with
+# `persist-credentials: false` and runs a local tool. Nothing writes to the
+# repo, comments on PRs, or publishes. Declaring the floor once at the
+# workflow level applies it to all jobs.
+permissions:
+  contents: read
+
 jobs:
   optimize_ci:
     runs-on: [self-hosted]

@@ -36,6 +36,7 @@ import {
 } from "../lib/revenueCatPurchases"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { preloadAvatar } from "./useUserAvatar"
+import { closeV2Door } from "@/hooks/useV2Waitlist"
 
 type AuthContextType = {
   user: Accessor<User | null>
@@ -240,6 +241,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
   const signOut = async () => {
     clearLogoutStorage()
+    // clearLogoutStorage already removes the key, but the door also holds an
+    // in-memory signal — without this the pre-auth gate would stay open in
+    // this tab and a signed-out visitor would land on the sign-in screen
+    // instead of the waitlist.
+    closeV2Door()
     const accountID = activeAccountID()
 
     if (Capacitor.isNativePlatform()) {

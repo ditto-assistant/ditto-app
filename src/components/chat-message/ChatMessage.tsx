@@ -25,14 +25,24 @@ import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
+import ConnectorTranscript from "./ConnectorTranscript"
+import "./ConnectorTranscript.css"
+import {
+  parseConnectorSource,
+  parseTranscriptHeader,
+} from "@/lib/connectorTranscript"
 import MessageActions from "./MessageActions"
 import MessagePartsRenderer from "./MessagePartsRenderer"
+import { type GenUIProvenance, genUIProvenanceFor } from "@/lib/genUIProvenance"
+import {
+  genUICardTitleForUI,
+  reviveV2GenUICard,
+} from "@/components/v2/genUIDeckIndex"
 import SenderTag, {
   senderHue,
   type SenderIdentity,
   senderInitials,
 } from "./SenderTag"
-import TypingIndicator from "./TypingIndicator"
 
 interface ChatMessageProps {
   content?: string
@@ -41,6 +51,12 @@ interface ChatMessageProps {
   isOptimistic?: boolean
   // Source identifies the origin (e.g. "realtime" for live mode summaries)
   source?: string
+  // Provenance detail for the source; for chat connectors this is the channel
+  // or chat label, e.g. "#frontend".
+  sourceContext?: string
+  // Reading user's display name, used to right-align their own messages in an
+  // ingested transcript. Optional — absent just means every bubble is incoming.
+  ownerName?: string
   // Action visibility control
   hideActions?: {
     delete?: boolean
@@ -202,6 +218,30 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   )
 
   const isRealtimeSummary = () => props.source === "realtime" && !props.isUser
+  // Slack/Telegram/Discord ingest a whole group of platform messages as one
+  // pair. The assistant side is a transcript, so render it as bubbles rather
+  // than as a single markdown blob.
+  const connectorSource = createMemo(() =>
+    props.isUser ? null : parseConnectorSource(props.source)
+  )
+  // The connectors write a synthetic user-side header, `[slack · #frontend ·
+  // 2026-08-06 21:44]`. Presented as a channel chip rather than literal
+  // bracket text — it is provenance, not something anyone said.
+  const connectorHeader = createMemo(() => {
+    if (!props.isUser || !parseConnectorSource(props.source)) return null
+    const parts = props.inputParts
+    if (parts && !parts.every((part) => part.type === "text")) return null
+    return parseTranscriptHeader(getMessageText())
+  })
+  // Only take over rendering when the payload is purely text. A connector pair
+  // that carries an image or tool part keeps the normal parts renderer.
+  const connectorTranscript = createMemo(() => {
+    const connector = connectorSource()
+    if (!connector) return null
+    const parts = props.outputParts
+    if (parts && !parts.every((part) => part.type === "text")) return null
+    return connector
+  })
   const isArtifactEdit = () => props.source === "artifact_edit"
   const isOnboardingMessage = () =>
     props.source === "onboarding" && !props.isUser
@@ -243,6 +283,25 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       return widthPattern[index % widthPattern.length]!
     })
   })
+
+  // Which card this turn answered: the live-session record wins (it has the
+  // freshest copy), then the durable a2ui echo the backend stamps on the
+  // pair's first text part. An echo without display copy falls back to the
+  // card's title from loaded history, then to a generic label.
+  const pairProvenance = (): GenUIProvenance | undefined => {
+    const recorded = genUIProvenanceFor(props.menuProps.id)
+    if (recorded) return recorded
+    const echoed = props.inputParts?.find((part) => part.a2ui)?.a2ui
+    if (!echoed) return undefined
+    return {
+      uiId: echoed.uiId,
+      cardTitle:
+        echoed.cardTitle ||
+        genUICardTitleForUI(echoed.uiId) ||
+        "Answered a card",
+      actionLabel: echoed.actionLabel ?? "",
+    }
+  }
 
   return (
     // Outer wrapper: stack messages vertically, align left/right
@@ -315,19 +374,84 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
                         {/* Render v2 parts if provided (images/files already presigned) */}
                         <Show when={props.inputParts && props.isUser}>
-                          <MessagePartsRenderer
-                            parts={props.inputParts!}
-                            keyPrefix="in"
-                            genUIEnabled={props.genUIEnabled}
-                          />
+                          <Show
+                            when={connectorHeader()}
+                            fallback={
+                              <MessagePartsRenderer
+                                parts={props.inputParts!}
+                                keyPrefix="in"
+                                genUIEnabled={props.genUIEnabled}
+                              />
+                            }
+                          >
+                            {(header) => (
+                              <span class="connector-header-chip">
+                                <span class="connector-header-platform">
+                                  {header().platform}
+                                </span>
+                                <Show when={header().channel}>
+                                  <span class="connector-header-channel">
+                                    {header().channel}
+                                  </span>
+                                </Show>
+                                <Show when={header().timestamp}>
+                                  <span class="connector-header-time">
+                                    {header().timestamp}
+                                  </span>
+                                </Show>
+                              </span>
+                            )}
+                          </Show>
+                        </Show>
+                        {/* A turn born from a Gen UI card says so, and the
+                            chip walks back to that card (reviving it if it
+                            was dismissed). In-memory provenance: present for
+                            the live session; a backend echo on the pair is
+                            the durable half. */}
+                        <Show
+                          when={props.isUser ? pairProvenance() : undefined}
+                        >
+                          {(provenance) => (
+                            <button
+                              type="button"
+                              class="v2-gen-ui-provenance"
+                              onClick={() =>
+                                reviveV2GenUICard(provenance().uiId)
+                              }
+                            >
+                              <span aria-hidden="true">▣</span>
+                              <span class="v2-gen-ui-provenance-title">
+                                {provenance().cardTitle}
+                              </span>
+                              <Show when={provenance().actionLabel}>
+                                <span class="v2-gen-ui-provenance-action">
+                                  · {provenance().actionLabel}
+                                </span>
+                              </Show>
+                            </button>
+                          )}
                         </Show>
                         <Show when={props.outputParts && !props.isUser}>
-                          <MessagePartsRenderer
-                            parts={props.outputParts!}
-                            keyPrefix="out"
-                            streamingArgs={props.streamingArgs}
-                            genUIEnabled={props.genUIEnabled}
-                          />
+                          <Show
+                            when={connectorTranscript()}
+                            fallback={
+                              <MessagePartsRenderer
+                                parts={props.outputParts!}
+                                keyPrefix="out"
+                                streamingArgs={props.streamingArgs}
+                                genUIEnabled={props.genUIEnabled}
+                              />
+                            }
+                          >
+                            {(connector) => (
+                              <ConnectorTranscript
+                                content={getMessageText()}
+                                platform={connector().platform}
+                                channel={props.sourceContext}
+                                ownerName={props.ownerName}
+                              />
+                            )}
+                          </Show>
                         </Show>
                         <Show when={shouldShowPendingModerationSmoke()}>
                           <div
@@ -362,7 +486,23 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             )
                           }
                         >
-                          <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                          <Show
+                            when={connectorSource()}
+                            fallback={
+                              <MarkdownRenderer>
+                                {props.content}
+                              </MarkdownRenderer>
+                            }
+                          >
+                            {(connector) => (
+                              <ConnectorTranscript
+                                content={getMessageText()}
+                                platform={connector().platform}
+                                channel={props.sourceContext}
+                                ownerName={props.ownerName}
+                              />
+                            )}
+                          </Show>
                         </Show>
                       </div>
                     </CardContent>
@@ -539,7 +679,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         {/* Unified flex container for both optimistic and non-optimistic states */}
         <div
           class={cn(
-            "flex items-center gap-1.5 flex-1",
+            // min-w-0 so this wrapper can shrink below its content width on a
+            // narrow phone. Without it the automatic minimum size keeps the row
+            // at full content width and the action rail overhangs the viewport.
+            "flex items-center gap-1.5 flex-1 min-w-0",
             props.isUser ? "flex-row-reverse" : "flex-row"
           )}
         >
@@ -547,50 +690,49 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           <Show when={senderIdentity()}>
             {(identity) => <SenderTag identity={identity()} />}
           </Show>
-          <div class="text-xs opacity-70 shrink-0">
+          {/* No `opacity-70` here. The row already renders in muted foreground;
+              dimming muted text a second time took the timestamp to 3.9:1,
+              under the 4.5:1 floor. Muted alone is the intended weight. */}
+          <div class="text-xs min-w-0 truncate">
             {formatChatTimestamp(props.timestamp)}
           </div>
 
-          {/* Assistant optimistic: TypingIndicator, otherwise: MessageActions */}
-          <Show
-            when={props.isOptimistic && !props.isUser}
-            fallback={
-              <Show when={!isOnboardingMessage()}>
-                <MessageActions
-                  isUser={props.isUser}
-                  pairID={props.menuProps.id}
-                  kgID={props.kgID}
-                  hideActions={props.hideActions}
-                  isOptimistic={props.isOptimistic}
-                  initialFeedbackType={props.feedbackType}
-                  initialFeedbackComment={props.feedbackComment}
-                  onCopy={async () => {
-                    triggerHaptic(HapticPattern.Light)
-                    if (isAndroidExplicitContentHidden()) return false
+          {/* A pending assistant reply renders no placeholder at all; the row
+              stays empty until the first token arrives. */}
+          <Show when={!(props.isOptimistic && !props.isUser)}>
+            <Show when={!isOnboardingMessage()}>
+              <MessageActions
+                isUser={props.isUser}
+                pairID={props.menuProps.id}
+                kgID={props.kgID}
+                hideActions={props.hideActions}
+                isOptimistic={props.isOptimistic}
+                initialFeedbackType={props.feedbackType}
+                initialFeedbackComment={props.feedbackComment}
+                onCopy={async () => {
+                  triggerHaptic(HapticPattern.Light)
+                  if (isAndroidExplicitContentHidden()) return false
 
-                    const textToCopy = getMessageText()
+                  const textToCopy = getMessageText()
 
-                    // Copy to clipboard - inline feedback handled by MessageActions.
-                    // copyTextToClipboard falls back to execCommand on mobile
-                    // WebViews where navigator.clipboard is unavailable (#1552).
-                    if (textToCopy) {
-                      const success = await copyTextToClipboard(textToCopy)
-                      if (!success) {
-                        toast.error(t(msg("Failed to copy to clipboard")))
-                      }
-                      return success
+                  // Copy to clipboard - inline feedback handled by MessageActions.
+                  // copyTextToClipboard falls back to execCommand on mobile
+                  // WebViews where navigator.clipboard is unavailable (#1552).
+                  if (textToCopy) {
+                    const success = await copyTextToClipboard(textToCopy)
+                    if (!success) {
+                      toast.error(t(msg("Failed to copy to clipboard")))
                     }
-                    return false
-                  }}
-                  onDelete={onDelete}
-                  canDelete={canDelete()}
-                  canEdit={canEdit()}
-                  onEdit={onEdit}
-                />
-              </Show>
-            }
-          >
-            <TypingIndicator />
+                    return success
+                  }
+                  return false
+                }}
+                onDelete={onDelete}
+                canDelete={canDelete()}
+                canEdit={canEdit()}
+                onEdit={onEdit}
+              />
+            </Show>
           </Show>
         </div>
       </div>

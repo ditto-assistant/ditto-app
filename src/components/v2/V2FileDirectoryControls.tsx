@@ -180,6 +180,8 @@ export function V2FileDirectoryRow(props: {
   actions?: JSX.Element
   /** Indent depth for rows nested under a folder. */
   depth?: number
+  /** Set on folder rows so assistive tech announces open/closed state. */
+  expanded?: boolean
 }) {
   const hasTypeIcon = () =>
     props.icon?.startsWith("file-") && props.icon !== "file-filter"
@@ -187,11 +189,15 @@ export function V2FileDirectoryRow(props: {
     <button
       type="button"
       class={`v2-file-row ${props.class ?? ""}`}
-      classList={{ "is-nested": (props.depth ?? 0) > 0 }}
+      classList={{
+        "is-nested": (props.depth ?? 0) > 0,
+        "is-expanded": props.expanded === true,
+      }}
       style={
         props.depth ? { "--v2-file-row-depth": String(props.depth) } : undefined
       }
       disabled={props.disabled}
+      aria-expanded={props.expanded}
       aria-label={props.label ?? `Open ${props.title}`}
       onClick={props.onClick}
     >

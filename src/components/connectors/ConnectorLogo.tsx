@@ -1,7 +1,7 @@
 import { MessageCircle } from "lucide-solid"
 import { Component, type JSX, Show, splitProps } from "solid-js"
-import blueskySvg from "./brand-icons/bluesky.svg?raw"
 import discordSvg from "./brand-icons/discord.svg?raw"
+import githubSvg from "./brand-icons/github.svg?raw"
 import messengerSvg from "./brand-icons/messenger.svg?raw"
 import signalSvg from "./brand-icons/signal.svg?raw"
 import slackSvg from "./brand-icons/slack.svg?raw"
@@ -15,9 +15,10 @@ import { cn } from "@/lib/utils"
 // can't supply WhatsApp/Slack/Telegram/etc.). Add a new entry here to give a
 // provider its first-party logo; anything unmapped falls back to a lucide glyph.
 const BRAND_SVGS: Record<string, string> = {
-  bluesky: blueskySvg,
-  bsky: blueskySvg,
   telegram: telegramSvg,
+  // Monochrome by design: the Octocat path uses currentColor so it reads on
+  // both themes, unlike the full-color chat marks below.
+  github: githubSvg,
   whatsapp: whatsappSvg,
   slack: slackSvg,
   discord: discordSvg,
@@ -28,6 +29,27 @@ const BRAND_SVGS: Record<string, string> = {
 function resolveBrandSvg(key: string | undefined): string | undefined {
   if (!key) return undefined
   return BRAND_SVGS[key.toLowerCase()]
+}
+
+/**
+ * Strip the vendored `role="img"` off a brand glyph before it is injected.
+ *
+ * Every file in `brand-icons/` ships with `role="img"` on its root `<svg>` and
+ * no title of its own — that is how brand sites publish them. Injected as-is
+ * the result is an unnamed image node (a WCAG 1.1.1 failure) nested inside the
+ * wrapper that already carries the real name, so assistive tech sees two
+ * images where the design has one.
+ *
+ * Normalising here rather than editing the seven asset files keeps the fix
+ * durable: re-vendoring a logo from its brand source cannot reintroduce the
+ * defect.
+ */
+export function presentationalSvg(markup: string): string {
+  return markup.replace(/<svg\b[^>]*>/i, (openTag) => {
+    const stripped = openTag.replace(/\srole=(["'])[^"']*\1/gi, "")
+    if (/\saria-hidden=/i.test(stripped)) return stripped
+    return stripped.replace(/\/?>$/, (end) => ` aria-hidden="true"${end}`)
+  })
 }
 
 interface ConnectorLogoProps {
@@ -68,7 +90,10 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
     local["aria-label"] ?? `${local.provider ?? local.logoKey ?? "app"} logo`
   const glyphSize = (): number => local.size ?? 24
 
-  const glyph = (): JSX.Element => (
+  // `named` is false when an ancestor already carries the image role and its
+  // label — the avatar wrapper below. Nesting a second named image inside the
+  // first describes one logo twice.
+  const glyph = (named: boolean): JSX.Element => (
     <Show
       when={svg()}
       fallback={
@@ -81,18 +106,19 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
     >
       {(content) => (
         <span
-          innerHTML={content()}
+          innerHTML={presentationalSvg(content())}
           class="inline-flex items-center justify-center align-middle [&>svg]:h-full [&>svg]:w-full"
           style={{ width: `${glyphSize()}px`, height: `${glyphSize()}px` }}
-          role="img"
-          aria-label={label()}
+          role={named ? "img" : undefined}
+          aria-label={named ? label() : undefined}
+          aria-hidden={named ? undefined : "true"}
         />
       )}
     </Show>
   )
 
   return (
-    <Show when={local.avatar} fallback={<>{glyph()}</>}>
+    <Show when={local.avatar} fallback={<>{glyph(true)}</>}>
       <span
         class={cn(
           "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border bg-background",
@@ -105,7 +131,7 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
         role="img"
         aria-label={label()}
       >
-        {glyph()}
+        {glyph(false)}
       </span>
     </Show>
   )

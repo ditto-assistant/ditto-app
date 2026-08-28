@@ -155,11 +155,36 @@ export function clearV2CardSelection(): void {
   persistCardSurface()
 }
 
-export function addV2CardReceipt(receipt: V2CardReceipt): void {
+const RECEIPT_TTL_MS = 8000
+const receiptTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+export function removeV2CardReceipt(id: string): void {
+  const timer = receiptTimers.get(id)
+  if (timer) clearTimeout(timer)
+  receiptTimers.delete(id)
+  setCardReceipts((current) => current.filter((item) => item.id !== id))
+}
+
+/**
+ * Receipts are transient confirmations, not pinned chrome: one used to sit
+ * above the composer forever ("Sent to Ditto" that never went away). Each now
+ * expires on its own; re-adding the same id restarts its clock.
+ */
+export function addV2CardReceipt(
+  receipt: V2CardReceipt,
+  options: { ttlMs?: number } = {}
+): void {
   setCardReceipts((current) => [
     receipt,
     ...current.filter((item) => item.id !== receipt.id),
   ])
+  const existing = receiptTimers.get(receipt.id)
+  if (existing) clearTimeout(existing)
+  const ttl = options.ttlMs ?? RECEIPT_TTL_MS
+  receiptTimers.set(
+    receipt.id,
+    setTimeout(() => removeV2CardReceipt(receipt.id), ttl)
+  )
 }
 
 /**
