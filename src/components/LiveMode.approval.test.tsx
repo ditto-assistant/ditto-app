@@ -23,6 +23,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     approvalResolution: () => mocks.approvalResolution,
     respondToApproval: mocks.respondToApproval,
     amplitude: () => 0,
+    speechAmplitude: () => 0,
     isMuted: () => false,
     toggleMute: vi.fn(),
     cameraOn: () => false,

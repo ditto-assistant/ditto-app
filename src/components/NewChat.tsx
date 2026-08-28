@@ -27,6 +27,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { firstNameFromDisplayName } from "@/lib/displayName"
 
 const NewChat: Component = () => {
   const t = useT()
@@ -70,7 +71,7 @@ const NewChat: Component = () => {
   const firstName = createMemo(() => {
     const profile =
       userQuery.isLoading || userQuery.isPending ? undefined : userQuery.data
-    return profile?.firstName || user()?.displayName?.split(" ")[0] || ""
+    return profile?.firstName || firstNameFromDisplayName(user()?.displayName)
   })
 
   const greeting = createMemo(() => {

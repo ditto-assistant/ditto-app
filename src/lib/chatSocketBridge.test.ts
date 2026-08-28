@@ -1371,10 +1371,10 @@ describe("applyQueueMessageEvent", () => {
     expect(state.runningCount).toBe(1)
   })
 
-  it("REMOVES the row on a terminal status", () => {
+  it("removes completed and canceled rows", () => {
     let state = applyQueueMessageEvent(undefined, "main", queued("a"))
     state = applyQueueMessageEvent(state, "main", queued("b"))
-    for (const status of ["completed", "failed", "canceled"]) {
+    for (const status of ["completed", "canceled"]) {
       const removed = applyQueueMessageEvent(
         state,
         "main",
@@ -1385,7 +1385,63 @@ describe("applyQueueMessageEvent", () => {
     }
   })
 
-  it("is a no-op removal when the terminal row was never queued", () => {
+  it("retains a failed row with its saved prompt and retry contract", () => {
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      queued("a", { content: "do not lose this" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({
+        type: "message",
+        id: "a",
+        status: "failed",
+        content: "do not lose this",
+        code: "provider_insufficient_credits",
+        error: "Your message is saved and can be retried.",
+        retryable: true,
+      })
+    )
+
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0]).toEqual(
+      expect.objectContaining({
+        id: "a",
+        status: "failed",
+        content: "do not lose this",
+        code: "provider_insufficient_credits",
+        retryable: true,
+      })
+    )
+    expect(state.queuedCount).toBe(0)
+    expect(state.runningCount).toBe(0)
+  })
+
+  it("waits for the sanitized durable message after stream.error", () => {
+    const state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      queued("a", { content: "saved prompt" })
+    )
+    const unchanged = applyQueueMessageEvent(
+      state,
+      "main",
+      event({
+        type: "stream.error",
+        id: "a",
+        status: "failed",
+        error: "raw provider response",
+      })
+    )
+
+    expect(unchanged.items).toEqual(state.items)
+    expect(unchanged.items[0].status).toBe("queued")
+    expect(unchanged.items[0].error).not.toBe("raw provider response")
+  })
+
+  it("is a no-op removal when the completed row was never queued", () => {
     const state = applyQueueMessageEvent(
       undefined,
       "main",
@@ -1445,6 +1501,36 @@ describe("planQueueMessage", () => {
       )
     )
     expect(state.items).toEqual([])
+  })
+
+  it("plans a retained failed-row patch for a durable message frame", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", id: "a", status: "queued", content: "saved" })
+    )
+    const patches = planQueueMessage(
+      event({
+        type: "message",
+        agentID: "main",
+        id: "a",
+        status: "failed",
+        content: "saved",
+        code: "provider_insufficient_credits",
+        retryable: true,
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(state.items).toEqual([
+      expect.objectContaining({
+        id: "a",
+        status: "failed",
+        content: "saved",
+        code: "provider_insufficient_credits",
+        retryable: true,
+      }),
+    ])
   })
 
   it("marks a queued row running when its stream starts", () => {

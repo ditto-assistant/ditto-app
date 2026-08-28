@@ -36,6 +36,9 @@ import { queryClient } from "@/lib/queryClient"
 // Guard against duplicate observers across HMR re-evaluations of this module.
 const INSTALLED_FLAG = "__dittoMainContentGuardInstalled"
 
+/** Reports are buffered here so a harness can read them after the fact. */
+const REPORT_BUFFER = "__dittoMainContentRemounts"
+
 // Removals of a #main-content younger than this are boot/transition churn
 // (measured ~135ms after page load in the simulator), not a regression.
 const STABLE_ATTACH_MS = 2000
@@ -114,15 +117,23 @@ export function installDevMainContentGuard(): void {
         ) {
           continue
         }
+        const report = {
+          pendingQueries: pendingQueryKeys(),
+          href: location.href,
+          timestamp: performance.now(),
+        }
+        // Also buffered on window: the console prints the key list as a
+        // collapsed array, which cannot be read from a harness or an
+        // automated browser session — the reason this regression went
+        // undiagnosed while being plainly reported.
+        const buffer = flagged as unknown as Record<string, unknown[]>
+        if (!Array.isArray(buffer[REPORT_BUFFER])) buffer[REPORT_BUFFER] = []
+        ;(buffer[REPORT_BUFFER] as unknown[]).push(report)
         console.error(
           "[REGRESSION] #main-content remounted — a descendant suspended the app-wide Suspense boundary. " +
             "Find the unguarded cold query .data read (or the query that re-keyed into pending) and guard it " +
             "at the source or add the missing inner <Suspense>. See AGENTS.md.",
-          {
-            pendingQueries: pendingQueryKeys(),
-            href: location.href,
-            timestamp: performance.now(),
-          }
+          report
         )
       }
     }

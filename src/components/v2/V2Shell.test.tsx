@@ -103,14 +103,32 @@ vi.mock("@/components/v2/V2SidebarContext", () => ({
 }))
 
 vi.mock("@/components/v2/V2WorkspaceStrip", () => ({
-  default: (props: { compact?: boolean }) => (
+  default: (props: {
+    compact?: boolean
+    presentation?: "dropdown" | "header-drawer"
+    drawerOpen?: boolean
+    onDrawerOpenChange?: (open: boolean) => void
+  }) => (
     <div
       class="v2-workspace-context"
-      classList={{ "is-compact": !!props.compact }}
+      classList={{
+        "is-compact": !!props.compact,
+        "is-header-drawer": props.presentation === "header-drawer",
+      }}
     >
-      <button type="button" class="v2-workspace-trigger">
+      <button
+        type="button"
+        class="v2-workspace-trigger"
+        aria-expanded={props.drawerOpen}
+        onClick={() => props.onDrawerOpenChange?.(!props.drawerOpen)}
+      >
         {props.compact ? "Compact memory selector" : "Memory selector"}
       </button>
+      {props.presentation === "header-drawer" && props.drawerOpen ? (
+        <div role="menu" aria-label="Choose memory">
+          Header memory drawer
+        </div>
+      ) : null}
     </div>
   ),
 }))
@@ -211,7 +229,7 @@ describe("V2Shell desktop sidebar", () => {
       name: "Primary navigation",
     })
 
-    for (const destination of ["Chats", "Folders", "Social", "Search"]) {
+    for (const destination of ["Chats", "Folders", "Social"]) {
       const button = within(navigation).getByRole("button", {
         name: destination,
       })
@@ -219,7 +237,10 @@ describe("V2Shell desktop sidebar", () => {
       expect(button).toHaveAttribute("aria-label", destination)
       expect(button).toHaveAttribute("title", destination)
     }
-    expect(within(navigation).getAllByRole("button")).toHaveLength(4)
+    expect(
+      within(navigation).queryByRole("button", { name: "Search" })
+    ).toBeNull()
+    expect(within(navigation).getAllByRole("button")).toHaveLength(3)
   }
 
   beforeEach(() => {
@@ -260,12 +281,116 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(sidebar).getByRole("button", { name: "Create" })
     ).toBeVisible()
-    expect(screen.queryByText("Compact memory selector")).toBeNull()
+    const header = document.querySelector<HTMLElement>(".v2-shell-header")
+    expect(header).not.toBeNull()
+    expect(
+      within(header!).getByRole("button", {
+        name: "Compact memory selector",
+      })
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Collapse sidebar" })
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Expand sidebar" })).toBeNull()
     expectDesktopPrimaryNavigation()
+  })
+
+  it("reveals Load older messages from the desktop header card", async () => {
+    mocks.mainSurface = "chat"
+    const activate = vi.fn()
+
+    render(() => (
+      <V2Shell
+        chatFeed={<div>Chat canvas</div>}
+        loadOlderMessagesControl={{
+          visible: true,
+          isLoading: false,
+          label: "Load older messages",
+          description: "Keep the current reading position.",
+          activate,
+        }}
+      />
+    ))
+
+    const header = document.querySelector<HTMLElement>(".v2-shell-header")
+    expect(header).not.toBeNull()
+    expect(header!).toHaveAttribute("data-device", "desktop")
+    expect(header!).toHaveAttribute("data-history-layout", "history")
+    expect(
+      within(header!).getByRole("button", {
+        name: "Compact memory selector",
+      })
+    ).toBeInTheDocument()
+    expect(
+      within(header!).getByRole("heading", { name: "Chats" })
+    ).toBeVisible()
+
+    const loadOlder = within(header!).getByRole("button", {
+      name: "Load older messages",
+    })
+    expect(loadOlder.closest(".v2-header-history-deck")).not.toBeNull()
+
+    await fireEvent.click(loadOlder)
+    expect(activate).toHaveBeenCalledTimes(1)
+  })
+
+  it("gives the header drawer to Memory instead of Load older messages", async () => {
+    mocks.mainSurface = "chat"
+
+    render(() => (
+      <V2Shell
+        chatFeed={<div>Chat canvas</div>}
+        loadOlderMessagesControl={{
+          visible: true,
+          isLoading: false,
+          label: "Load older messages",
+          description: "Keep the current reading position.",
+          activate: vi.fn(),
+        }}
+      />
+    ))
+
+    const header = document.querySelector<HTMLElement>(".v2-shell-header")
+    expect(header).not.toBeNull()
+    const memoryTrigger = within(header!).getByRole("button", {
+      name: "Compact memory selector",
+    })
+
+    await fireEvent.click(memoryTrigger)
+
+    expect(header!).toHaveAttribute("data-header-drawer-layout", "memory")
+    expect(header!).toHaveAttribute("data-history-layout", "idle")
+    expect(
+      within(header!).getByRole("menu", { name: "Choose memory" })
+    ).toBeVisible()
+    const loadOlder = within(header!).getByTestId("header-load-older-messages")
+    expect(loadOlder).toBeDisabled()
+    expect(loadOlder).toHaveAttribute("tabindex", "-1")
+  })
+
+  it("uses the full header card as the Memory drawer on mobile", async () => {
+    mocks.isDesktop = false
+    mocks.mainSurface = "chat"
+
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+
+    const header = document.querySelector<HTMLElement>(".v2-shell-header")
+    expect(header).not.toBeNull()
+    expect(header!).toHaveAttribute("data-device", "mobile")
+    expect(
+      header!.querySelector(".v2-workspace-context.is-header-drawer")
+    ).not.toBeNull()
+
+    await fireEvent.click(
+      within(header!).getByRole("button", {
+        name: "Compact memory selector",
+      })
+    )
+
+    expect(header!).toHaveAttribute("data-header-drawer-layout", "memory")
+    expect(
+      within(header!).getByRole("menu", { name: "Choose memory" })
+    ).toBeVisible()
   })
 
   it("keeps Friends contextual and removes generic account commands", () => {
@@ -487,7 +612,9 @@ describe("V2Shell desktop sidebar", () => {
       />
     ))
 
-    expect(screen.getByRole("navigation", { name: "Primary" })).toBeVisible()
+    expect(
+      screen.getByRole("navigation", { name: "Primary tabs" })
+    ).toBeVisible()
     expect(screen.getByRole("button", { name: "Folders" })).toBeInTheDocument()
     expect(screen.getByText("File actions")).toBeInTheDocument()
     expect(screen.getByText("Editor header")).toBeInTheDocument()

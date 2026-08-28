@@ -11,6 +11,8 @@ import Call02Icon from "@hugeicons/core-free-icons/Call02Icon"
 import Camera01Icon from "@hugeicons/core-free-icons/Camera01Icon"
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon"
 import Clock01Icon from "@hugeicons/core-free-icons/Clock01Icon"
+import ArrowExpandDiagonal01Icon from "@hugeicons/core-free-icons/ArrowExpandDiagonal01Icon"
+import ArrowShrink02Icon from "@hugeicons/core-free-icons/ArrowShrink02Icon"
 import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon"
 import CssFile02Icon from "@hugeicons/core-free-icons/CssFile02Icon"
 import Csv02Icon from "@hugeicons/core-free-icons/Csv02Icon"
@@ -73,6 +75,8 @@ import type { V2IconName } from "@/components/v2/V2Brand"
  */
 const hugeiconDataByName = {
   ArrowDown01Icon,
+  ArrowExpandDiagonal01Icon,
+  ArrowShrink02Icon,
   ArrowRight01Icon,
   ArrowUp01Icon,
   Attachment01Icon,
@@ -199,11 +203,13 @@ export const V2_HUGEICON_SOURCE = {
   chat: "BubbleChatIcon",
   check: "Tick02Icon",
   close: "Cancel01Icon",
+  collapse: "ArrowShrink02Icon",
   clock: "Clock01Icon",
   copy: "Copy01Icon",
   "doc-plus": "FileAddIcon",
   down: "ArrowDown01Icon",
   edit: "Edit02Icon",
+  expand: "ArrowExpandDiagonal01Icon",
   eye: "ViewIcon",
   "file-audio": "FileAudioIcon",
   "file-code": "FileCodeIcon",

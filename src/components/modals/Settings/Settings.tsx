@@ -21,7 +21,6 @@ import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentInteg
 import WorkflowsSurface from "@/components/workflows/WorkflowsSurface"
 import { CodeModeDocsSurface } from "@/components/automations/CodeModeDocsSurface"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
-import ConnectionsTabContent from "@/components/modals/Settings/ConnectionsTabContent"
 import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabContent"
@@ -244,8 +243,6 @@ function useSettingsContent() {
         return <ImportTabContent />
       case "passport":
         return <PassportTabContent />
-      case "connections":
-        return <ConnectionsTabContent />
       case "dev":
         return <DevTabContent />
       case "about":
@@ -280,24 +277,28 @@ export function SettingsSurfaceContent(props: {
   // user (the backend also 403s the create actions). Staff bypass is built into
   // useFeature (the backend grants all flags to verified @omniaura.ai).
   const features = useFeatures()
-  const flagFor = (id: string): string | undefined =>
+  // Flags that can each independently earn a tab. Apps absorbed the old
+  // Connections tab, so anyone with EITHER flag must still reach it: gating it
+  // on `apps` alone would strand a chat-connectors user with no way to their
+  // Slack and Telegram connections.
+  const flagsFor = (id: string): string[] =>
     id === "companies"
-      ? FLAG_COMPANIES
+      ? [FLAG_COMPANIES]
       : id === "groups"
-        ? FLAG_DEDICATED_GRAPHS
-        : id === "apps" || id === "developer"
-          ? FLAG_APPS
-          : id === "connections"
-            ? FLAG_CHAT_CONNECTORS
-            : undefined
+        ? [FLAG_DEDICATED_GRAPHS]
+        : id === "apps"
+          ? [FLAG_APPS, FLAG_CHAT_CONNECTORS]
+          : id === "developer"
+            ? [FLAG_APPS]
+            : []
   const featureOn = (flag: string): boolean =>
     features.isLoading || features.isPending
       ? false
       : features.data?.features?.[flag] === true
   const visibleNavItems = createMemo(() =>
     settingsNavItems().filter((item) => {
-      const flag = flagFor(item.id)
-      return !flag || featureOn(flag)
+      const flags = flagsFor(item.id)
+      return flags.length === 0 || flags.some(featureOn)
     })
   )
   let settingsScrollRef: HTMLDivElement | undefined
@@ -502,9 +503,6 @@ export function SettingsSurfaceContent(props: {
               </Match>
               <Match when={activeTab() === "passport"}>
                 {content.tabContent("passport")}
-              </Match>
-              <Match when={activeTab() === "connections"}>
-                {content.tabContent("connections")}
               </Match>
               <Match when={activeTab() === "dev" && isDevSettingsTabVisible()}>
                 {content.tabContent("dev")}

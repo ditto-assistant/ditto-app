@@ -7,6 +7,7 @@ import {
   enqueueChatQueueMessage,
   pauseChatQueue,
   reorderChatQueueMessage,
+  retryChatQueueMessage,
   steerChatQueueMessage,
 } from "./chatQueueTransport"
 import {
@@ -31,6 +32,7 @@ vi.mock("@/api/chatSocket", () => {
 
   return {
     CHAT_COMMAND_CAPABILITY: "chat_commands_v2",
+    CHAT_FAILED_TURN_RETRY_CAPABILITY: "failed_turn_retry_v1",
     CHAT_QUEUE_REORDER_CAPABILITY: "queue_reorder_v1",
     chatCommandResult: (event: { data?: unknown }) => event.data ?? null,
     enqueueChatMessageREST: vi.fn(async () => restEvent()),
@@ -56,7 +58,7 @@ function makeClient(status: "open" | "degraded" = "open") {
     onStatus: vi.fn(() => vi.fn()),
     onCapabilities: vi.fn(() => vi.fn()),
     capabilities: vi.fn(() => []),
-    supports: vi.fn(() => false),
+    supports: vi.fn((_capability: string) => false),
     onEvent: vi.fn(() => vi.fn()),
     subscribe: vi.fn(),
     unsubscribe: vi.fn(),
@@ -310,6 +312,53 @@ describe("chatQueueTransport", () => {
       expect.objectContaining({
         name: "turn.reorder",
         payload: { turnID: "row-1", queuePosition: 2 },
+      })
+    )
+  })
+
+  it("retries the original saved turn through the command protocol", async () => {
+    const client = makeClient("degraded")
+    client.supports.mockImplementation(
+      (capability) =>
+        capability === "chat_commands_v2" ||
+        capability === "failed_turn_retry_v1"
+    )
+    client.executeCommand.mockResolvedValue({
+      type: "command.ack",
+      data: {
+        turnID: "row-failed",
+        messageID: "row-failed",
+        disposition: "starting",
+        message: {
+          type: "message",
+          id: "row-failed",
+          messageID: "row-failed",
+          status: "queued",
+          agentID: "main",
+          role: "user",
+          content: "saved prompt",
+        },
+      },
+    })
+
+    const result = await retryChatQueueMessage({
+      client,
+      topic: "thread:u1\u0000main",
+      agentID: "main",
+      graphID: "graph-1",
+      messageID: "row-failed",
+      allowRestFallback: true,
+    })
+
+    expect(result.transport).toBe("rest")
+    expect(result.event).toEqual(
+      expect.objectContaining({ id: "row-failed", status: "queued" })
+    )
+    expect(client.executeCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "turn.retry",
+        target: { graphID: "graph-1", threadID: "main" },
+        payload: { turnID: "row-failed" },
       })
     )
   })

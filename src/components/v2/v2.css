@@ -1377,6 +1377,12 @@
   color: var(--v2-ink);
 }
 
+/* The drawer stays inert until the later header-card rules establish its
+   attached geometry. Sidebar selectors still use their compact dropdown. */
+.v2-header-memory-drawer {
+  display: none;
+}
+
 .v2-workspace-loading,
 .v2-workspace-empty {
   min-height: 44px;
@@ -1413,12 +1419,18 @@
 }
 
 .v2-onboarding {
-  --v2-onboarding-ink: var(--v2-paper-ink);
-  --v2-onboarding-muted: var(--v2-paper-muted);
-  --v2-onboarding-line: var(--v2-paper-line);
-  --v2-onboarding-surface: var(--v2-paper-surface);
-  --v2-onboarding-raised: var(--v2-paper-raised);
-  --v2-onboarding-accent: var(--v2-paper-action);
+  /* The deck is an object sitting on the transcript, between message bubbles,
+     so it follows the shell theme like every other conversation object. The
+     paper tokens are for a full-bleed surface; on a dark canvas they render the
+     card as a white slab — a hole in the page. */
+  --v2-onboarding-ink: var(--v2-chat-card-ink);
+  --v2-onboarding-muted: var(--v2-chat-card-muted);
+  --v2-onboarding-line: var(--v2-chat-card-line);
+  --v2-onboarding-surface: var(--v2-chat-card-surface);
+  --v2-onboarding-raised: var(--v2-chat-card-raised);
+  --v2-onboarding-accent: var(--v2-chat-card-action);
+  --v2-onboarding-on-accent: var(--v2-chat-card-action-ink);
+  --v2-onboarding-danger: var(--v2-danger, oklch(63% 0.2 25));
   display: grid;
   width: min(100%, 640px);
   margin: 0 auto;
@@ -1457,35 +1469,16 @@
   font-weight: 750;
 }
 
-.v2-onboarding-count {
-  display: inline-flex;
-  width: fit-content;
-  min-height: 44px;
-  align-items: center;
-  gap: 9px;
-  border-radius: 999px;
-  padding: 0 16px;
-  border: 1px solid var(--v2-onboarding-line);
-  background: var(--v2-onboarding-raised);
-  color: var(--v2-onboarding-ink);
-  font-size: 16px;
-}
-
-.v2-onboarding-count > span {
-  font-size: 19px;
-  line-height: 1;
-}
-
 .v2-onboarding-deck {
   position: relative;
   width: min(100%, 370px);
-  margin: 0 auto 20px;
-  padding-bottom: 16px;
+  margin: 0 auto 12px;
+  padding-bottom: 12px;
 }
 
 .v2-onboarding-card-back {
   position: absolute;
-  inset: 0 0 16px;
+  inset: 0 0 12px;
   border: 1px solid var(--v2-onboarding-line);
   border-radius: 24px;
   background: var(--v2-onboarding-surface);
@@ -1506,13 +1499,20 @@
 .v2-onboarding-card {
   position: relative;
   z-index: 3;
-  display: grid;
-  min-height: 370px;
-  gap: 10px;
+  display: flex;
+  /* Content decides the height; the viewport decides the ceiling. The card
+     must never outgrow the conversation viewport — its actions are the whole
+     point, and a card taller than the feed hides them below the fold — and a
+     fixed height left a phone-sized card two thirds empty. The floor keeps
+     consecutive steps from visibly resizing under the pointer. */
+  min-height: 360px;
+  max-height: min(560px, calc(100dvh - 288px));
+  flex-direction: column;
+  gap: 8px;
   overflow: hidden;
   border: 1px solid var(--v2-onboarding-line);
   border-radius: 24px;
-  padding: 18px;
+  padding: 16px;
   background: var(--v2-onboarding-surface);
   color: var(--v2-onboarding-ink);
   box-shadow: 0 16px 34px rgb(0 0 0 / 0.12);
@@ -1528,10 +1528,6 @@
   will-change: transform;
 }
 
-.v2-onboarding-card.is-pulled {
-  border-color: var(--v2-strong-line);
-}
-
 .v2-onboarding-card:focus-visible {
   box-shadow:
     var(--v2-focus-ring),
@@ -1541,6 +1537,7 @@
 .v2-onboarding-card-header {
   display: flex;
   min-height: 40px;
+  flex: none;
   align-items: center;
   gap: 14px;
 }
@@ -1549,18 +1546,32 @@
   display: grid;
   min-width: 0;
   flex: 1;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.v2-onboarding-card-progress > span {
+.v2-onboarding-card-progress > li {
   height: 7px;
   border-radius: 999px;
   background: var(--v2-onboarding-raised);
+  transition: background 160ms ease;
 }
 
-.v2-onboarding-card-progress > span.is-current {
+.v2-onboarding-card-progress > li[data-state="current"] {
   background: var(--v2-onboarding-accent);
+}
+
+.v2-onboarding-card-progress > li[data-state="done"] {
+  background: var(--v2-onboarding-accent);
+  opacity: 0.55;
+}
+
+.v2-onboarding-card-progress > li[data-state="skipped"] {
+  background: var(--v2-onboarding-line);
 }
 
 .v2-onboarding-card-close {
@@ -1590,8 +1601,10 @@
 }
 
 .v2-onboarding-card-step {
+  flex: none;
   color: var(--v2-onboarding-muted);
-  font-size: 13px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   line-height: 1.3;
 }
 
@@ -1608,13 +1621,38 @@
   line-height: 1.35;
 }
 
-.v2-onboarding-card-actions,
-.v2-onboarding-control-section {
+.v2-onboarding-card-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
   align-items: center;
   gap: 8px;
-  margin-top: auto;
+}
+
+/* Each card body fills the card's one flexible row and anchors its last
+   element — almost always the action pair — to the bottom edge, so every step
+   puts its buttons in the same place. `margin-top: auto` on the section itself
+   would make it self-align to the row's end and size to its content, which is
+   exactly how the chat-app list grew past the card's clipped edge. */
+.v2-onboarding-control-section {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Everything above the action row scrolls; the action row never does. Without
+   this a card whose body grew — a status line appearing under the agent
+   steps — pushed its own buttons past the card's clipped edge. */
+.v2-onboarding-card-body {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .v2-onboarding-card-actions .v2-onboarding-action {
@@ -1637,17 +1675,41 @@
 .v2-onboarding-action-primary {
   border-color: transparent;
   background: var(--v2-onboarding-accent);
-  color: var(--v2-onboarding-surface);
+  color: var(--v2-onboarding-on-accent);
 }
 
 .v2-onboarding-action:is(:hover, :focus-visible),
 .v2-onboarding-choice:is(:hover, :focus-visible),
-.v2-onboarding-choice[aria-pressed="true"],
 .v2-onboarding-card-close:focus-visible,
-.v2-onboarding-provider-action:focus-visible,
 .v2-onboarding-add-provider:focus-visible {
   outline: none;
   box-shadow: var(--v2-focus-ring);
+}
+
+/* A pressed choice has to look chosen, not focused: the focus ring alone left
+   the picked agent indistinguishable from the one beside it. */
+.v2-onboarding-choice[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--v2-onboarding-accent);
+  color: var(--v2-onboarding-on-accent);
+}
+
+.v2-onboarding-steps {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  color: var(--v2-onboarding-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  list-style: decimal outside;
+}
+
+.v2-onboarding-steps > li + li {
+  margin-top: 4px;
+}
+
+.v2-onboarding-steps::marker,
+.v2-onboarding-steps > li::marker {
+  color: var(--v2-onboarding-muted);
 }
 
 .v2-onboarding-action:disabled,
@@ -1656,8 +1718,6 @@
   opacity: 0.48;
 }
 
-.v2-onboarding-card-controls,
-.v2-onboarding-control-section,
 .v2-onboarding-choice-grid,
 .v2-onboarding-notification-options,
 .v2-onboarding-field {
@@ -1666,21 +1726,113 @@
 }
 
 .v2-onboarding-card-controls {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
   margin-top: 4px;
-}
-
-.v2-onboarding-control-section {
-  grid-template-columns: 1fr;
-  align-items: stretch;
 }
 
 .v2-onboarding-chat-controls {
   gap: 10px;
 }
 
+/* Every app the backend advertises, visible at once. A vertical list of full
+   rows only fits two of them in a card that also has to fit a laptop chat
+   viewport, which hid the rest behind a scroll nobody looks for on a first
+   run. */
 .v2-onboarding-provider-list {
   display: grid;
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 7px;
+}
+
+.v2-onboarding-provider-tile {
+  position: relative;
+  display: grid;
+  min-height: 66px;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  border: 1px solid var(--v2-onboarding-line);
+  border-radius: 15px;
+  padding: 6px;
+  background: var(--v2-onboarding-raised);
+  color: var(--v2-onboarding-ink);
+  cursor: pointer;
+}
+
+.v2-onboarding-provider-tile[data-state="selected"] {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--v2-onboarding-accent);
+}
+
+.v2-onboarding-provider-tile[data-state="connected"] {
+  border-color: transparent;
+  background: var(--v2-onboarding-accent);
+  color: var(--v2-onboarding-on-accent);
+  cursor: default;
+}
+
+.v2-onboarding-provider-tile[data-state="soon"] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.v2-onboarding-provider-tile:disabled {
+  opacity: 1;
+}
+
+.v2-onboarding-provider-tile[data-state="soon"]:disabled {
+  opacity: 0.5;
+}
+
+.v2-onboarding-provider-tile:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-onboarding-provider-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-onboarding-provider-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  min-width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 999px;
+  padding: 0 5px;
+  background: var(--v2-onboarding-accent);
+  color: var(--v2-onboarding-on-accent);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.v2-onboarding-provider-tile[data-state="connected"]
+  .v2-onboarding-provider-badge {
+  background: var(--v2-onboarding-on-accent);
+  color: var(--v2-onboarding-accent);
+}
+
+.v2-onboarding-provider-badge .v2-icon {
+  width: 11px;
+  height: 11px;
+}
+
+.v2-onboarding-card-actions {
+  flex: none;
 }
 
 .v2-onboarding-provider-row {
@@ -1696,8 +1848,8 @@
 
 .v2-onboarding-provider-mark {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   overflow: hidden;
   border: 1px solid var(--v2-onboarding-line);
@@ -1790,7 +1942,8 @@
 }
 
 .v2-onboarding-choice-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
 }
 
 .v2-onboarding-choice-grid .v2-onboarding-choice {
@@ -1827,6 +1980,31 @@
   color: var(--v2-onboarding-muted);
   font-size: 12px;
   font-weight: 700;
+}
+
+.v2-onboarding-handle-preview {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin: 6px 0 0;
+  text-align: center;
+}
+
+.v2-onboarding-handle-preview > span {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--v2-onboarding-ink);
+  font-size: 26px;
+  font-weight: 640;
+  letter-spacing: -0.03em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-onboarding-handle-preview > small {
+  color: var(--v2-onboarding-muted);
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .v2-onboarding-handle-input {
@@ -1915,6 +2093,171 @@
   width: 18px;
   height: 18px;
   accent-color: var(--v2-onboarding-ink);
+}
+
+.v2-onboarding-provider-row[data-selected="true"] {
+  box-shadow: inset 0 0 0 1px var(--v2-onboarding-accent);
+}
+
+/* Beats the muted colour the shared note/status rule sets: an error that reads
+   like a hint is not an error. */
+.v2-onboarding .v2-onboarding-card-error {
+  color: var(--v2-onboarding-danger);
+}
+
+.v2-onboarding-command-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-onboarding-command-copy {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border: 1px solid var(--v2-onboarding-line);
+  border-radius: 12px;
+  padding: 0;
+  background: var(--v2-onboarding-surface);
+  color: var(--v2-onboarding-ink);
+  cursor: pointer;
+}
+
+.v2-onboarding-command-copy:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-onboarding-command-copy .v2-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.v2-onboarding-summary {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.v2-onboarding-summary > li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  color: var(--v2-onboarding-muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.v2-onboarding-summary > li[data-state="done"] {
+  color: var(--v2-onboarding-ink);
+}
+
+.v2-onboarding-summary .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.v2-onboarding-explore {
+  display: grid;
+  gap: 8px;
+}
+
+.v2-onboarding-explore-item {
+  display: grid;
+  min-height: 52px;
+  grid-template-columns: 20px minmax(0, 1fr) 15px;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--v2-onboarding-line);
+  border-radius: 15px;
+  padding: 8px 12px;
+  background: var(--v2-onboarding-surface);
+  color: var(--v2-onboarding-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.v2-onboarding-explore-item:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--v2-onboarding-raised);
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-onboarding-explore-item > span {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.v2-onboarding-explore-item strong {
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+
+.v2-onboarding-explore-item small {
+  color: var(--v2-onboarding-muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.v2-onboarding-explore-item .v2-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.v2-onboarding-explore-item > .v2-icon:last-child {
+  width: 15px;
+  height: 15px;
+  color: var(--v2-onboarding-muted);
+}
+
+.v2-onboarding-skip {
+  align-self: center;
+  min-height: 28px;
+  border: 0;
+  border-radius: 999px;
+  padding: 0 16px;
+  background: transparent;
+  color: var(--v2-onboarding-muted);
+  cursor: pointer;
+  font: 600 13px/1 var(--v2-font);
+}
+
+.v2-onboarding-skip:is(:hover, :focus-visible) {
+  outline: none;
+  color: var(--v2-onboarding-ink);
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-onboarding-resume {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  padding: 0 18px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: 600 14px/1 var(--v2-font);
+}
+
+.v2-onboarding-resume:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--v2-raised, var(--v2-surface));
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-onboarding-resume .v2-icon {
+  width: 17px;
+  height: 17px;
 }
 
 @media (max-width: 479px) {
@@ -3029,7 +3372,7 @@ button.v2-search-result {
 
 .v2-storage-overview {
   display: flex;
-  width: min(100%, 1080px);
+  width: min(100%, var(--v2-surface-rail-max));
   min-height: 100%;
   margin-inline: auto;
   flex-direction: column;
@@ -3668,6 +4011,944 @@ button.v2-search-result {
   text-transform: uppercase;
 }
 
+/* Explicit card paging. The deck has always supported swipe, which is
+   undiscoverable on desktop and impossible with a keyboard; these controls
+   make flipping between stacked cards reachable both ways. */
+.v2-attention-nav {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  gap: 2px;
+}
+
+.v2-attention-nav-position {
+  min-width: 56px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.v2-attention-nav-button {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  cursor: pointer;
+}
+
+.v2-attention-nav-button:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-attention-nav-button:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+/* Ditto's working state in Search. Instant hits land in milliseconds, so the
+   slower agent turn needs its own visible signal or it reads as nothing
+   happening. */
+/* Selection chips. With more than one action, buttons choose rather than
+   send — the single Submit below is the only thing that talks to the agent,
+   so a card is answered the same way whether it offers buttons, fields, or
+   both. */
+.v2-gen-ui-choices {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  gap: 8px;
+}
+
+.v2-gen-ui-choice {
+  padding: 8px 16px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.v2-gen-ui-choice:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-choice.is-selected {
+  border-color: currentcolor;
+  background: var(--v2-chat-card-ink);
+  color: var(--v2-chat-card-surface);
+}
+
+.v2-gen-ui-choice:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+/* Structured fields on a card. Free-text reply answers a question; these
+   exist for cards that need several typed values at once. */
+.v2-gen-ui-fields {
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+  gap: 10px;
+}
+
+.v2-gen-ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.v2-gen-ui-field > label {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.v2-gen-ui-field input,
+.v2-gen-ui-field textarea,
+.v2-gen-ui-field select {
+  padding: 9px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 10px;
+  background: var(--v2-panel-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.v2-gen-ui-field textarea {
+  resize: vertical;
+}
+
+/* Mobile: 16px keeps iOS Safari from auto-zooming the page when a card field
+   gains focus, and 44px meets the minimum touch-target height. */
+@media (max-width: 1023px) {
+  .v2-gen-ui-field input,
+  .v2-gen-ui-field textarea,
+  .v2-gen-ui-field select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .v2-gen-ui-reply-input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
+
+.v2-gen-ui-field[data-invalid="true"] input,
+.v2-gen-ui-field[data-invalid="true"] textarea,
+.v2-gen-ui-field[data-invalid="true"] select {
+  border-color: var(--v2-danger, oklch(63% 0.2 25));
+}
+
+.v2-gen-ui-field > small {
+  color: var(--v2-muted);
+  font-size: 11px;
+}
+
+.v2-gen-ui-field-error {
+  color: var(--v2-danger, oklch(63% 0.2 25));
+  font-weight: 600;
+}
+
+/* Reply composer inside a card. Cards often ask an open question no preset
+   action answers; without this the card can be read but not responded to. */
+.v2-gen-ui-reply {
+  display: flex;
+  align-items: flex-end;
+  padding-top: 10px;
+  border-top: 1px solid var(--v2-line);
+  margin-top: 12px;
+  gap: 8px;
+}
+
+.v2-gen-ui-reply-input {
+  min-height: 38px;
+  flex: 1;
+  padding: 9px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 12px;
+  background: var(--v2-panel-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  resize: none;
+}
+
+.v2-gen-ui-reply-input:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 1px;
+}
+
+.v2-gen-ui-reply-send {
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: var(--v2-panel-surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+.v2-gen-ui-reply-send:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.v2-gen-ui-reply-send:not(:disabled):hover {
+  background: var(--v2-control-hover);
+}
+
+/* Search empty state. Replaces the scope picker, which made the user choose a
+   bucket before searching and hid matches in whichever ones they did not pick.
+   This uses the same vertical space to teach the two modes instead. */
+/* Sized to fit the scroll area rather than force it. The composer now shares
+   this surface, so a fixed-generous block pushed the heading and both mode
+   cards out of view behind it on short viewports — only the icon was left.
+   Vertical padding scales down and the block centers in whatever space is
+   left. */
+.v2-search-empty {
+  display: flex;
+  max-width: 34rem;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(0.75rem, 3vh, 2.25rem) 1rem;
+  margin: auto;
+  gap: 8px;
+  text-align: center;
+}
+
+.v2-search-empty-mark {
+  display: inline-flex;
+  width: clamp(40px, 7vh, 56px);
+  height: clamp(40px, 7vh, 56px);
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--v2-line);
+  border-radius: 18px;
+  margin-bottom: 2px;
+  color: var(--v2-muted);
+}
+
+.v2-search-empty-mark svg {
+  width: 26px;
+  height: 26px;
+}
+
+.v2-search-empty > h2 {
+  margin: 0;
+  font-size: clamp(1.25rem, 2.6vw, 1.6rem);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.v2-search-empty-lede {
+  max-width: 30rem;
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.v2-search-empty-modes {
+  display: grid;
+  width: 100%;
+  padding: 0;
+  margin: 8px 0 0;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  list-style: none;
+  text-align: left;
+}
+
+.v2-search-empty-modes > li {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  background: var(--v2-panel-surface);
+  gap: 4px;
+}
+
+.v2-search-empty-modes strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.v2-search-empty-modes small {
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.v2-search-empty-modes kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 6px;
+  background: var(--v2-surface);
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.v2-search-enter-hint {
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.v2-search-answer-error {
+  margin: 0 0 10px;
+  color: var(--v2-danger, oklch(63% 0.2 25));
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* The submitted query, echoed as a sent bubble so the answer is tied to what
+   was asked — the search field stays editable while the turn runs. */
+/* Inline Gen UI in the transcript: the card itself lives in the bubble. */
+.v2-gen-ui-inline {
+  margin: 6px 0;
+  max-width: 560px;
+}
+
+/* Long cards minimize in chat: summary + open. */
+.v2-gen-ui-minimized {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 560px;
+  margin: 6px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 16px;
+  background: var(--v2-control-rest);
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.v2-gen-ui-minimized:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-minimized:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+.v2-gen-ui-minimized-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.v2-gen-ui-minimized-head strong {
+  font-size: 14.5px;
+  font-weight: 650;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-gen-ui-minimized-status {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--v2-muted);
+}
+
+.v2-gen-ui-minimized[data-state="attention"] .v2-gen-ui-minimized-status {
+  color: var(--v2-ink);
+  font-weight: 600;
+}
+
+.v2-gen-ui-minimized-summary {
+  font-size: 13px;
+  color: var(--v2-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.v2-gen-ui-minimized-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--v2-muted);
+}
+
+.v2-gen-ui-minimized-answer {
+  font-weight: 600;
+  color: var(--v2-ink);
+}
+
+.v2-gen-ui-minimized-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 600;
+}
+
+.v2-gen-ui-minimized-open svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* What the user already said, on the card itself. */
+.v2-gen-ui-prior-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 6px 6px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--v2-control-border);
+  border-radius: 6px;
+  background: var(--v2-control-rest);
+}
+
+.v2-gen-ui-prior-answer strong {
+  font-size: 12px;
+  color: var(--v2-muted);
+  font-weight: 650;
+}
+
+.v2-gen-ui-prior-answer span {
+  font-size: 13.5px;
+  color: var(--v2-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Size tiers: long is the default modal; huge takes the page. */
+.v2-card-modal[data-size="huge"] {
+  width: 100%;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  border: 0;
+}
+
+.v2-card-modal-overlay:has(.v2-card-modal[data-size="huge"]) {
+  padding: 0;
+}
+
+/* ============================== Gen UI card modal ==============================
+   The one interactive home of a Gen UI card: an overlay above the live chat.
+   The conversation stays visible behind it; closing never navigates. */
+.v2-card-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  /* Dim, not blur: active backdrop blur is budgeted to the paired mobile
+     edge cards + shell header (see V2MaterialStyle.test.ts). */
+  background: color-mix(in srgb, var(--v2-canvas) 72%, transparent);
+}
+
+.v2-card-modal {
+  position: relative;
+  width: min(680px, 100%);
+  max-height: min(82dvh, 720px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 22px;
+  background: var(--v2-surface);
+  box-shadow: 0 24px 70px rgb(0 0 0 / 0.35);
+  overflow: hidden;
+}
+
+.v2-card-modal-body {
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.v2-card-modal-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: var(--v2-surface);
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.v2-card-modal-close:hover {
+  color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+
+.v2-card-modal-close:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+/* ============================== Notifications ==============================
+   Flush-top popover from the bell, and the full-screen surface behind
+   "View all" (the slot the swipe deck used to own). */
+.v2-notifications-popover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.v2-notifications-popover {
+  position: fixed;
+  /* Below the shell header, not over it: overlapping the header card read
+     as a rendering glitch (the pill poked out beneath the panel and the
+     header bell collided with the empty state's). */
+  top: calc(env(safe-area-inset-top, 0px) + 60px);
+  right: 14px;
+  z-index: 61;
+  width: min(400px, calc(100vw - 28px));
+  max-height: min(70dvh, 560px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 18px;
+  /* --v2-surface is the opaque theme surface; translucent panels read as a
+     glitch with page chrome bleeding through. */
+  background: var(--v2-surface);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.3);
+  overflow: hidden;
+  animation: v2-notifications-pop-in 140ms ease-out;
+  transform-origin: top right;
+}
+
+@keyframes v2-notifications-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-notifications-popover {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .v2-notifications-popover {
+    right: 8px;
+    left: 8px;
+    width: auto;
+    border-radius: 16px;
+  }
+}
+
+.v2-notifications-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 10px;
+}
+
+.v2-notifications-header h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--v2-ink);
+}
+
+.v2-notifications-header.is-surface {
+  padding: 18px 18px 12px;
+}
+
+.v2-notifications-header.is-surface h2 {
+  font-size: 20px;
+}
+
+.v2-notifications-header-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.v2-notifications-view-all {
+  padding: 6px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.v2-notifications-view-all:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-notifications-view-all:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+.v2-notifications-list {
+  margin: 0;
+  padding: 0 8px 10px;
+  list-style: none;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v2-notification-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 10px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.v2-notification-row:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-notification-row:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: -2px;
+}
+
+.v2-notification-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  color: var(--v2-muted);
+}
+
+.v2-notification-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.v2-notification-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.v2-notification-copy strong {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v2-notification-copy span {
+  font-size: 12.5px;
+  color: var(--v2-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v2-notification-time {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  color: var(--v2-muted);
+}
+
+.v2-notifications-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 36px 24px;
+  text-align: center;
+  color: var(--v2-muted);
+}
+
+.v2-notifications-empty svg {
+  width: 26px;
+  height: 26px;
+  margin-bottom: 4px;
+}
+
+.v2-notifications-empty strong {
+  color: var(--v2-ink);
+  font-size: 14.5px;
+}
+
+.v2-notifications-empty span {
+  font-size: 12.5px;
+  max-width: 300px;
+}
+
+.v2-notifications-surface {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px;
+}
+
+.v2-notifications-surface .v2-notifications-list {
+  max-width: 720px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* The bell reuses the old indicator chrome; lucide renders a raw svg. */
+.v2-card-indicator-toggle > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.v2-search-queued {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+  gap: 10px;
+}
+
+/* "This message answered a card" chip on a sent bubble; tapping it walks
+   back to (and revives) the card it answered. */
+.v2-gen-ui-provenance {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 5px;
+}
+
+.v2-gen-ui-provenance:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-gen-ui-provenance:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+/* One-line pill: the card title gives way (ellipsis) so the pill never wraps
+   into a multi-line blob on narrow screens; the action label stays whole. */
+.v2-gen-ui-provenance-title {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-gen-ui-provenance-action {
+  flex: 0 0 auto;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.v2-search-new {
+  padding: 5px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.v2-search-new:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-search-new:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+.v2-search-queued-bubble {
+  max-width: min(80%, 30rem);
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: var(--v2-message-sent, var(--v2-panel-surface));
+  color: var(--v2-ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.v2-search-stop {
+  margin-left: auto;
+  padding: 5px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.v2-search-stop:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-search-stop:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+.v2-search-thinking {
+  display: flex;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  margin-bottom: 10px;
+  background: var(--v2-panel-surface);
+  gap: 12px;
+}
+
+/* A scanning sweep, deliberately not a three-dot indicator: those were
+   removed from chat in #2266, and reintroducing the same motion vocabulary
+   here would read as the typing indicator coming back. */
+.v2-search-thinking-scan {
+  position: relative;
+  overflow: hidden;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  border: 2px solid color-mix(in srgb, currentcolor 22%, transparent);
+  border-radius: 7px;
+}
+
+.v2-search-thinking-scan::after {
+  position: absolute;
+  animation: v2-search-thinking-sweep 1.4s ease-in-out infinite;
+  background: currentcolor;
+  content: "";
+  inset: 0 auto 0 0;
+  opacity: 0.55;
+  width: 45%;
+}
+
+@keyframes v2-search-thinking-sweep {
+  0% {
+    opacity: 0.25;
+    transform: translateX(-110%);
+  }
+
+  50% {
+    opacity: 0.7;
+  }
+
+  100% {
+    opacity: 0.25;
+    transform: translateX(260%);
+  }
+}
+
+.v2-search-thinking-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v2-search-thinking-copy > strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.v2-search-thinking-copy > small {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+/* The provisional card stays legible while Ditto works; it dims rather than
+   disappearing so the instant hits remain readable and the panel does not
+   change height when the answer arrives. */
+.v2-search-panel.is-thinking .generative-card-runtime {
+  opacity: 0.72;
+  transition: opacity 160ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-search-thinking-scan::after {
+    animation: none;
+    opacity: 0.5;
+    transform: translateX(60%);
+  }
+}
+
 .v2-desktop-attention-toggle {
   position: absolute;
   z-index: 30;
@@ -4075,8 +5356,8 @@ button.v2-search-result {
 
 .v2-attention-file-row > span {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   border: 1px solid var(--v2-chat-card-line);
   border-radius: 10px;
@@ -4158,8 +5439,8 @@ button.v2-search-result {
 
 .v2-attention-object-row > span {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   border-radius: 10px;
   background: var(--v2-chat-card-surface);
@@ -4329,6 +5610,15 @@ button.v2-search-result {
   color: var(--v2-chat-card-surface);
 }
 
+/* One filled mark for every state made a pending decision look identical to a
+   finished one at a glance. A card that wants something stays solid; one that
+   is merely working recedes, so the eye lands on what is actually waiting. */
+.v2-card-chat-receipt-mark[data-state="working"] {
+  border: 1px solid var(--v2-line);
+  background: transparent;
+  color: var(--v2-muted);
+}
+
 .v2-card-chat-receipt-mark .v2-icon,
 .v2-card-chat-receipt > .v2-icon {
   width: 18px;
@@ -4368,6 +5658,10 @@ button.v2-search-result {
   padding: 15px 17px 17px;
   background: var(--v2-chat-card-surface);
   color: var(--v2-chat-card-ink);
+  /* Cards are content, and content reads from the left. Some hosts of this
+     card centre their own text, which the card inherited — list rows with
+     centred labels are far harder to scan down. */
+  text-align: left;
 }
 
 .v2-gen-ui-header {
@@ -4472,6 +5766,39 @@ button.v2-search-result {
   background: var(--v2-chat-card-surface);
 }
 
+/* An options row the user can pick. Full-width button reset so the grid
+   layout above still applies, plus a clear picked state — a card asking a
+   question must look answerable. */
+.v2-gen-ui-item.is-selectable {
+  width: 100%;
+  border: none;
+  border-left: 2px solid transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.v2-gen-ui-item.is-selectable:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-item.is-selectable:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: -2px;
+}
+
+.v2-gen-ui-item.is-picked {
+  border-left-color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-item.is-picked .v2-gen-ui-item-mark {
+  border-color: var(--v2-ink);
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+}
+
 .v2-gen-ui-item-mark {
   display: grid;
   width: 30px;
@@ -4530,8 +5857,15 @@ button.v2-search-result {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: auto;
   padding-top: 2px;
+}
+
+/* Actions sit under the content they act on. They used to be pinned to the
+   bottom of a stretched card (margin-top: auto), which opened a ~180px void
+   between a short checklist and its own Approve button — the two things you
+   need to read together were the furthest apart on screen. */
+.v2-gen-ui-card > .v2-gen-ui-actions {
+  margin-top: 0;
 }
 
 .v2-gen-ui-action {
@@ -5044,8 +6378,8 @@ button.v2-search-result {
   position: relative;
   z-index: 1;
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   border-radius: 50%;
   background: var(--v2-ink);
@@ -5096,7 +6430,7 @@ button.v2-search-result {
 
 @media (min-width: 1024px) {
   .v2-memory-folder-surface {
-    width: min(100%, 1080px);
+    width: min(100%, var(--v2-surface-rail-max));
   }
 
   .v2-memory-folder-header {
@@ -6363,57 +7697,173 @@ button.v2-search-result {
   white-space: nowrap !important;
 }
 
-.v2-editor-header {
-  border-bottom: 1px solid var(--v2-line);
+/* One bar, not three. The previewer used to stack a 64px header, a 68px
+   Preview/Source segmented control and a 64px footer — ~196px of chrome before
+   a phone rendered a single line of the file. The bar below folds the mode
+   toggle into a pressed-state icon button, moves per-file actions into an
+   overflow menu, and reports save state inline, so the canvas keeps the height
+   the footer used to spend on the words "MD PREVIEW". */
+.v2-file-preview {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  outline: 0;
 }
 
-.v2-editor-tools {
-  display: grid;
+.v2-file-preview.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  width: 100%;
+  height: 100dvh;
+  background: var(--v2-surface);
+}
+
+.v2-preview-bar {
+  display: flex;
+  min-height: calc(52px + env(safe-area-inset-top));
   flex: none;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px;
-  margin: 12px 16px;
-  border: 1px solid var(--v2-line);
-  border-radius: 14px;
-  padding: 4px;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--v2-line);
+  padding: calc(4px + env(safe-area-inset-top)) 8px 4px;
 }
 
-.v2-editor-tools button {
-  min-height: 44px;
+.v2-file-preview.is-fullscreen .v2-preview-bar {
+  padding-inline: max(8px, env(safe-area-inset-left))
+    max(8px, env(safe-area-inset-right));
+}
+
+.v2-preview-back,
+.v2-preview-action {
+  display: grid;
+  width: var(--v2-target-min, 44px);
+  height: var(--v2-target-min, 44px);
+  flex: none;
+  place-items: center;
   border: 0;
-  border-radius: 10px;
+  border-radius: 50%;
   background: transparent;
-  color: var(--v2-muted);
-  font-size: 12px;
+  color: var(--v2-ink);
+  cursor: pointer;
 }
 
-.v2-editor-tools button.is-active {
+.v2-preview-back .v2-icon,
+.v2-preview-action .v2-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.v2-preview-back:is(:hover, :focus-visible),
+.v2-preview-action:is(:hover, :focus-visible) {
+  background: var(--v2-raised);
+}
+
+.v2-preview-action[aria-pressed="true"],
+.v2-preview-action.is-active {
   background: var(--v2-raised);
   color: var(--v2-ink);
-  font-weight: 720;
 }
 
-.v2-editor-tools button:disabled {
-  opacity: 0.45;
+.v2-preview-identity {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
 }
 
-.v2-editor-canvas {
+.v2-preview-title {
+  /* A rename trigger is a real control, so it carries a real touch target
+     even though it reads as a title. */
+  min-width: 0;
+  min-height: var(--v2-target-min, 44px);
+  max-width: 100%;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 640;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-preview-title:disabled {
+  cursor: default;
+}
+
+.v2-preview-title:not(:disabled):is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.v2-preview-rename {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--v2-line);
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font-size: 14px;
+}
+
+.v2-preview-status {
+  flex: none;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  white-space: nowrap;
+}
+
+.v2-preview-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.v2-preview-save {
+  min-width: 64px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 12px;
+  padding-inline: 12px;
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 730;
+}
+
+.v2-preview-save:disabled {
+  opacity: 0.5;
+}
+
+.v2-preview-canvas {
   min-height: 0;
   flex: 1;
   overflow: hidden;
-  margin: 0 16px;
-  border-radius: 16px;
-  padding: 12px;
+  margin: 8px;
+  border-radius: 14px;
   background: var(--v2-raised);
 }
 
-.v2-editor-canvas textarea {
+.v2-file-preview.is-fullscreen .v2-preview-canvas {
+  margin: 8px max(8px, env(safe-area-inset-left))
+    max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-right));
+}
+
+.v2-preview-canvas textarea {
   width: 100%;
   height: 100%;
   resize: none;
   border: 1px solid var(--v2-line);
   border-radius: 11px;
-  padding: 20px;
+  padding: 16px;
   background: var(--v2-surface);
   color: var(--v2-ink);
   outline: 0;
@@ -6422,6 +7872,18 @@ button.v2-search-result {
     SFMono-Regular,
     Menlo,
     monospace;
+}
+
+.v2-pdf-preview {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  border-radius: 11px;
+  background: var(--v2-surface);
+}
+
+.v2-menu-danger {
+  color: var(--v2-danger, oklch(62% 0.2 25));
 }
 
 .v2-binary-file {
@@ -6448,30 +7910,6 @@ button.v2-search-result {
   padding: 12px 16px;
   color: var(--v2-ink);
   text-decoration: none;
-}
-
-.v2-editor-footer {
-  display: flex;
-  min-height: 64px;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 16px;
-  color: var(--v2-muted);
-  font-size: var(--v2-font-meta);
-}
-
-.v2-editor-footer button {
-  min-width: 72px;
-  min-height: 44px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--v2-ink);
-  color: var(--v2-surface);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 730;
 }
 
 .v2-sheet-overlay {
@@ -7014,8 +8452,7 @@ button.v2-search-result {
   color: var(--v2-ink);
 }
 
-.v2-html-preview,
-.v2-document-frame {
+.v2-html-preview {
   width: 100%;
   height: 100%;
   border: 1px solid var(--v2-line);
@@ -7065,6 +8502,16 @@ button.v2-search-result {
   height: 100%;
   place-items: center;
   overflow: auto;
+}
+
+.v2-media-preview > button {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  padding: 0;
 }
 
 .v2-media-preview img {
@@ -8447,84 +9894,136 @@ button.v2-search-result {
   padding-left: 4px;
 }
 
-.v2-source-filters {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 3px;
-  scrollbar-width: none;
-}
-
-.v2-source-filters::-webkit-scrollbar {
-  display: none;
-}
-
-.v2-source-filters.has-overflow {
-  padding-right: 18px;
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-}
-
-.v2-source-filters button {
-  display: inline-flex;
-  min-height: var(--v2-target-min);
-  flex: none;
-  align-items: center;
-  gap: 7px;
-  border: 1px solid var(--v2-line);
-  border-radius: 22px;
-  padding: 0 12px;
-  background: transparent;
-  color: var(--v2-muted);
-  cursor: pointer;
-  font-size: var(--v2-font-meta);
-  font-weight: 680;
-}
-
-.v2-source-filters button.is-selected {
-  background: var(--v2-raised);
-  color: var(--v2-ink);
-}
-
-.v2-source-filters .v2-icon {
-  width: 16px;
-  height: 16px;
-}
-
-.v2-source-icon {
+/* External agents (claude.ai, Cursor, an MCP client) list as ordinary chat
+   rows — same row metrics as a Ditto thread — inside one collapsible section.
+   The rule above and the tinted mark separate it from the connector folders
+   without turning it into a second kind of list. */
+.v2-external-agents {
   display: grid;
-  width: 20px;
-  height: 20px;
-  flex: none;
-  place-items: center;
-  border-radius: 6px;
-  background: var(--v2-raised);
-  color: var(--v2-ink);
-  font-size: 10px;
-  font-weight: 780;
+  align-content: start;
+  gap: 3px;
+  margin: 4px 8px 6px;
+  border-top: 1px solid var(--v2-line);
+  padding-top: 6px;
 }
 
-.v2-source-icon svg {
+.v2-external-agents-header {
+  display: grid;
+  min-height: var(--v2-directory-row-min);
+  grid-template-columns: 26px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  border-radius: 12px;
+  padding: 5px 4px 5px 5px;
+  background: transparent;
+  color: var(--v2-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.v2-external-agents-header:hover {
+  background: var(--v2-raised);
+}
+
+.v2-external-agents-mark {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--v2-raised);
+  color: var(--v2-muted);
+}
+
+.v2-external-agents-mark .v2-icon {
   width: 15px;
   height: 15px;
+}
+
+.v2-external-agents-title {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.v2-external-agents-title strong {
+  overflow: hidden;
+  font-size: var(--v2-font-body);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Collapsed summary: which source synced last, and when. */
+.v2-external-agents-title small {
+  overflow: hidden;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-external-agents-count {
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-external-agents-chevron {
+  display: grid;
+  place-items: center;
+  color: var(--v2-muted);
+  transition: transform 150ms ease;
+}
+
+.v2-external-agents-chevron .v2-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.v2-external-agents-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+/* Indented under the header, same as a connector folder's threads, so the
+   rows read as the section's contents rather than more top-level chats. */
+.v2-external-agents-list {
+  display: grid;
+  margin-left: 13px;
+  border-left: 1px solid var(--v2-line);
+  padding-left: 4px;
+}
+
+/* Brand-tinted variant of the standard round row mark. The plug keeps the
+   shared line weight of every other row mark; only the brand glyphs below are
+   filled shapes, so the fill rule must not reach the stroked utility icon. */
+.v2-thread-mark.is-source {
+  color: var(--v2-ink);
+}
+
+.v2-thread-mark.is-source > svg:not(.v2-icon) {
+  width: 17px;
+  height: 17px;
   fill: currentColor;
 }
 
-.v2-source-icon[data-source-kind="telegram"] {
+.v2-thread-mark.is-source[data-source-kind="telegram"] {
   background: #229ed9;
   color: white;
 }
 
-.v2-source-icon[data-source-kind="slack"] {
+.v2-thread-mark.is-source[data-source-kind="slack"] {
   background: #4a154b;
   color: white;
 }
 
-.v2-source-icon[data-source-kind="gmail"] {
+.v2-thread-mark.is-source[data-source-kind="gmail"] {
   background: white;
   color: #ea4335;
 }
 
-.v2-source-icon[data-source-kind="messages"] {
+.v2-thread-mark.is-source[data-source-kind="messages"] {
   background: #25d366;
   color: white;
 }
@@ -8552,6 +10051,60 @@ button.v2-search-result {
   border-radius: 50%;
   background: transparent;
   cursor: pointer;
+}
+
+/* Row plus its overflow menu. The menu is a sibling so the row stays one tab
+   stop, and it overlays the row's right edge rather than taking a grid column,
+   which would shift every title when it appears. */
+.v2-thread-row-wrap {
+  position: relative;
+}
+
+.v2-thread-row-wrap .v2-thread-row {
+  width: 100%;
+}
+
+.v2-thread-row-menu {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 120ms ease;
+}
+
+/* Revealed on hover for pointers, but always present for keyboard and touch:
+   opacity:0 alone would make it unreachable on a phone. */
+.v2-thread-row-wrap:hover .v2-thread-row-menu,
+.v2-thread-row-menu:focus-visible,
+.v2-thread-row-menu[data-expanded] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .v2-thread-row-menu {
+    opacity: 1;
+  }
+}
+
+.v2-thread-row-menu:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-thread-row-menu:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
 }
 
 .v2-thread-row {
@@ -9276,6 +10829,36 @@ button.v2-search-result {
   gap: 8px;
 }
 
+/* Settings → Apps. One row per app (chat apps, GitHub, Google Workspace),
+   opened by clicking anywhere in it. The open target is an empty button laid
+   over the row, so an inline action (Sync) sits above it on z-index and stays
+   a separate target instead of an invalid button-inside-a-button. */
+.v2-app-row {
+  position: relative;
+  transition: background 120ms ease;
+}
+
+.v2-app-row:hover,
+.v2-app-row:focus-within {
+  background: color-mix(in srgb, var(--v2-raised) 45%, transparent);
+}
+
+/* The row-wide open target. This is a real, empty button laid over the row
+   rather than a ::after on the name: generated content is reported by
+   elementFromPoint but does not receive the click here, so a stretched link
+   left everything except the name text dead. Sync sits above it on z-index. */
+.v2-app-row-open {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.v2-app-row-open:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -3px;
+}
+
 .v2-settings-empty {
   display: flex;
   min-height: 148px;
@@ -9357,6 +10940,30 @@ button.v2-search-result {
 
   .v2-settings-row-action > :is(button, a, [data-slot="select-trigger"]) {
     width: 100%;
+  }
+
+  /* An app row stays a row. The generic rules above stretch every
+     settings action to full width, which turns Sync into a primary-looking CTA,
+     inflates the row to ~200px, and pushes the status pill off the right edge.
+     Here the logo and name keep one line and the actions sit under them as a
+     compact cluster. */
+  .v2-app-row {
+    display: grid;
+    align-items: center;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 10px;
+  }
+
+  .v2-app-row > .v2-settings-row-action {
+    width: auto;
+    flex-wrap: wrap;
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+
+  .v2-app-row > .v2-settings-row-action > button {
+    width: auto;
   }
 
   .v2-settings-empty {
@@ -10454,17 +12061,8 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
   gap: 1px;
 }
 
-.v2-response-actions-items {
-  display: contents;
-}
-
-.v2-response-actions.is-user,
-.v2-response-actions.is-user .v2-response-actions-items {
+.v2-response-actions.is-user {
   flex-direction: row-reverse;
-}
-
-.v2-response-actions-toggle {
-  display: none;
 }
 
 .v2-product-shell .v2-response-actions button {
@@ -10869,6 +12467,36 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   transition-delay: 0s;
 }
 
+/* The model context and jump controls share one physical shelf. When ownership
+   swaps between them, hide the outgoing panel immediately so the two controls
+   never crossfade over each other. The incoming panel still grows into place. */
+.v2-composer-context-deck[data-layout="scroll"] .v2-composer-context-panel,
+.v2-composer-context-deck[data-layout="context"] .v2-composer-scroll-panel,
+.v2-composer-context-deck[data-layout="model"] .v2-composer-scroll-panel,
+/* Idle means no control is on offer. The scroll panel was only hidden for the
+   two competing layouts, so in idle it still painted a dimmed, unclickable
+   "Jump to latest" — most visibly floating over the Cards drawer, which has no
+   conversation to jump within. */
+.v2-composer-context-deck[data-layout="idle"] .v2-composer-scroll-panel {
+  display: none;
+}
+
+.v2-composer-model-drawer-panel {
+  display: none;
+  overflow-y: auto;
+}
+
+.v2-composer-model-drawer-section {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+}
+
+.v2-composer-reasoning-options {
+  display: grid;
+  min-width: 0;
+}
+
 .v2-composer-deck-label {
   flex: none;
   padding-inline: 8px 6px;
@@ -10945,12 +12573,127 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   text-transform: uppercase;
 }
 
+.v2-composer-scroll-panel {
+  justify-content: center;
+}
+
+.v2-product-shell .chat-history-pill {
+  display: inline-flex;
+  min-height: var(--v2-target-min);
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: var(--v2-radius-pill);
+  padding: 0 16px;
+  background: color-mix(in srgb, var(--v2-raised) 50%, transparent);
+  color: var(--v2-muted);
+  cursor: pointer;
+  font-size: var(--v2-font-control);
+  font-weight: 500;
+  transition:
+    background-color var(--v2-motion-fast) var(--v2-ease-out-quart),
+    color var(--v2-motion-fast) var(--v2-ease-out-quart),
+    box-shadow var(--v2-motion-fast) var(--v2-ease-out-quart);
+}
+
+.v2-product-shell .chat-history-pill:is(:hover, :focus-visible) {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-product-shell .chat-history-pill:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-product-shell .chat-history-pill:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.v2-composer-scroll-chip {
+  width: auto;
+  max-width: calc(100% - 16px);
+}
+
 @media (min-width: 1024px) {
-  /* Desktop context keeps its full-width shelf geometry; only the outline is
-     rounded. Mobile keeps its inline treatment below. */
+  /* Desktop reveals the model or history control as the upper half of the
+     composer card. The 6px overlap hides the meeting edge, so the shelf grows
+     out of the 28px composer pill instead of appearing as a second pill. */
   .v2-composer-context-deck {
-    border-bottom: 1px solid var(--v2-line);
-    border-radius: var(--v2-radius-pill);
+    right: -1px;
+    bottom: calc(100% - 6px);
+    left: -1px;
+    height: 61px;
+    border-bottom: 0;
+    border-radius: 28px 28px 0 0;
+    padding: 5px 7px 11px;
+    background: var(--v2-surface);
+    transition:
+      height var(--v2-motion-surface) var(--v2-ease-out-expo),
+      opacity var(--v2-motion-state) var(--v2-ease-out-quart),
+      transform var(--v2-motion-surface) var(--v2-ease-out-expo),
+      visibility 0s linear 0s;
+  }
+
+  .v2-product-shell
+    .composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
+    ) {
+    border-top-color: transparent;
+    border-radius: 0 0 28px 28px;
+  }
+
+  /* Opening Model keeps the context controls as the drawer's attached handle
+     and grows the choices upward inside the same composer card. This mirrors the
+     header memory drawer: no portaled popover and no second floating surface. */
+  .v2-composer-context-deck[data-layout="model"] {
+    height: min(236px, 52vh);
+    max-height: min(52vh, 380px);
+    grid-template-rows: minmax(0, 1fr) var(--v2-target-min);
+  }
+
+  .v2-composer-context-deck[data-layout="model"]
+    .v2-composer-model-drawer-panel {
+    display: grid;
+    grid-area: 1 / 1;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
+    gap: 8px;
+    padding: 2px 4px 8px;
+  }
+
+  .v2-composer-context-deck[data-layout="model"] .v2-composer-context-panel {
+    grid-area: 2 / 1;
+  }
+
+  .v2-composer-model-drawer-panel .v2-composer-reasoning-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .v2-composer-model-drawer-panel .v2-composer-context-menu-item {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+  }
+
+  .v2-composer-model-drawer-panel
+    .v2-composer-context-menu-item:is(
+      :hover,
+      :focus-visible,
+      [aria-checked="true"]
+    ) {
+    outline: 0;
+    background: var(--v2-control-hover);
+  }
+
+  .v2-composer-model-drawer-panel .v2-composer-context-menu-item:focus-visible {
+    box-shadow: var(--v2-focus-ring);
   }
 }
 
@@ -11180,7 +12923,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   .v2-sidebar-navigation {
     height: auto;
     min-height: 52px;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
     margin: 0;
     padding: 0;
@@ -11236,7 +12979,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   .v2-depth-surface,
   .v2-surface-skeleton {
-    width: min(100%, 1080px);
+    width: min(100%, var(--v2-surface-rail-max));
   }
 
   .v2-depth-scroll {
@@ -11244,7 +12987,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-home-surface {
-    width: min(100%, 1080px);
+    width: min(100%, var(--v2-surface-rail-max));
     left: 50%;
     right: auto;
     transform: translateX(-50%);
@@ -11503,7 +13246,10 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   .v2-product-shell
     .v2-mobile-command-region
-    .composer-form-body[data-v2-composer-layout="context"] {
+    .composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="scroll"]
+    ) {
     min-height: 108px !important;
     grid-template-rows: 52px auto;
     row-gap: 8px;
@@ -11588,7 +13334,10 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   .v2-product-shell
     .v2-mobile-command-region
-    .v2-composer-context-deck[data-layout="context"] {
+    .v2-composer-context-deck:is(
+      [data-layout="context"],
+      [data-layout="scroll"]
+    ) {
     visibility: visible;
     pointer-events: auto;
     opacity: 1;
@@ -11911,53 +13660,11 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     display: none;
   }
 
+  /* The rail stays inline on narrow screens, exactly as on desktop, with
+     full-size 44px tap targets. */
   .v2-response-actions {
-    position: relative;
     min-height: var(--v2-target-min);
     gap: 0;
-  }
-
-  .v2-response-actions-toggle {
-    display: grid;
-    place-items: center;
-  }
-
-  .v2-response-actions-items {
-    position: absolute;
-    z-index: 44;
-    bottom: calc(100% + 4px);
-    left: 0;
-    display: flex;
-    align-items: center;
-    visibility: hidden;
-    overflow: hidden;
-    border: 1px solid var(--v2-line);
-    border-radius: 999px;
-    padding: 2px;
-    background: var(--v2-surface);
-    box-shadow: 0 12px 30px rgb(0 0 0 / 0.24);
-    opacity: 0;
-    pointer-events: none;
-    transform: translate3d(0, 6px, 0) scale(0.96);
-    transform-origin: bottom left;
-    transition:
-      opacity var(--v2-motion-state) var(--v2-ease-out-quart),
-      transform var(--v2-motion-state) var(--v2-ease-out-expo),
-      visibility 0s linear var(--v2-motion-state);
-  }
-
-  .v2-response-actions.is-user .v2-response-actions-items {
-    right: 0;
-    left: auto;
-    transform-origin: bottom right;
-  }
-
-  .v2-response-actions-items[data-expanded="true"] {
-    visibility: visible;
-    opacity: 1;
-    pointer-events: auto;
-    transform: translate3d(0, 0, 0) scale(1);
-    transition-delay: 0s;
   }
 
   .v2-product-shell .v2-response-actions button {
@@ -12961,7 +14668,6 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented,
     .v2-search-filters,
     .v2-sidebar-segmented,
-    .v2-editor-tools,
     .v2-profile-tabs
   ) {
   gap: 4px;
@@ -12977,7 +14683,6 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-editor-tools > button,
     .v2-profile-tabs > button
   ) {
   min-height: var(--v2-target-min) !important;
@@ -12998,7 +14703,6 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-editor-tools > button,
     .v2-profile-tabs > button
   ):is(:hover, :focus-visible):not(
     .is-selected,
@@ -13016,7 +14720,6 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-editor-tools > button,
     .v2-profile-tabs > button
   ):is(
     .is-selected,
@@ -13029,7 +14732,6 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   :is(
     .v2-file-filter-source-list > button,
     .v2-file-filter-sort-list > button,
-    .v2-source-filters > button,
     .v2-sidebar-settings-link,
     .v2-sidebar-nav-button,
     .v2-share-options > button
@@ -13197,7 +14899,6 @@ html.dark
     .v2-segmented,
     .v2-sidebar-segmented,
     .v2-search-filters,
-    .v2-editor-tools,
     .v2-profile-tabs,
     .v2-icon-action,
     .v2-settings-trigger,
@@ -13763,7 +15464,7 @@ html.dark
   }
 
   .v2-desktop-sidebar .v2-sidebar-navigation {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
   }
 
@@ -13825,6 +15526,22 @@ html.dark
   padding-left: calc(18px * var(--v2-file-row-depth, 0) + 6px);
 }
 
+/* Folder rows expand in place, so the trailing chevron turns to point at the
+   children instead of leaving open and closed folders looking identical. */
+.v2-file-row > .v2-icon {
+  transition: transform 160ms ease;
+}
+
+.v2-file-row.is-expanded > .v2-icon {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-file-row > .v2-icon {
+    transition: none;
+  }
+}
+
 .v2-file-row-menu {
   display: inline-flex;
   height: 36px;
@@ -13857,13 +15574,11 @@ html.dark
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-editor-tools > button,
     .v2-profile-tabs > button,
     .v2-dock-cluster .v2-tab-button,
     .v2-tab-button.is-detached-search,
     .v2-file-filter-source-list > button,
     .v2-file-filter-sort-list > button,
-    .v2-source-filters > button,
     .v2-sidebar-settings-link,
     .v2-sidebar-nav-button,
     .v2-share-options > button
@@ -14441,3 +16156,366 @@ html:is(.dark, :not(.dark))
   }
 }
 /* End mobile composer material exception. */
+
+/* Chat history header shelf -------------------------------------------------
+   The top and bottom edges of chat now use the same physical model: one
+   persistent card with a boundary action that reveals inside the card. The
+   footer owns Jump to latest; this header owns Load older messages. Keeping
+   pagination outside the scrolling transcript makes its appearance stable and
+   lets the control retract after anchor-preserving pagination. */
+.v2-shell-header {
+  grid-template-rows: minmax(var(--v2-target-min), 1fr) 0px;
+  overflow: hidden;
+  border-bottom: 1px solid color-mix(in srgb, var(--v2-ink) 9%, transparent);
+  border-radius: 0 0 20px 20px;
+  background: color-mix(in srgb, var(--v2-surface) 74%, transparent);
+  box-shadow: 0 1px 0 rgb(18 20 24 / 0.06);
+  -webkit-backdrop-filter: blur(22px) saturate(1.08);
+  backdrop-filter: blur(22px) saturate(1.08);
+  transition: grid-template-rows var(--v2-motion-surface)
+    var(--v2-ease-out-expo);
+}
+
+.v2-shell-header[data-history-layout="history"] {
+  grid-template-rows: minmax(var(--v2-target-min), 1fr) 52px;
+}
+
+.v2-shell-header
+  > :is(
+    .v2-profile-menu-trigger,
+    .v2-header-back,
+    .v2-workspace-context,
+    .v2-header-workspace-skeleton,
+    .v2-header-title,
+    .v2-card-indicator-anchor
+  ) {
+  grid-row: 1;
+}
+
+.v2-header-history-deck {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.v2-shell-header[data-history-layout="history"] .v2-header-history-deck {
+  height: 52px;
+}
+
+.v2-header-history-panel {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 0 8px 8px;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, -8px, 0) scale(0.985);
+  transition:
+    opacity var(--v2-motion-state) var(--v2-ease-out-quart),
+    transform var(--v2-motion-surface) var(--v2-ease-out-expo),
+    visibility 0s linear var(--v2-motion-state);
+}
+
+.v2-header-history-panel[data-active="true"] {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition-delay: 0s;
+}
+
+.v2-product-shell .v2-header-history-chip {
+  width: auto;
+  max-width: calc(100% - 16px);
+}
+
+/* The header card owns Memory on every viewport. On mobile the drawer spans
+   the full header width; desktop only changes the card radius and rail inset.
+   Keeping the choices in this positioned child avoids a floating portal and
+   makes the trigger plus choices read as one opening surface. */
+.v2-shell-header[data-header-drawer-layout="memory"] {
+  overflow: visible;
+  border-bottom-color: transparent;
+  border-radius: 0;
+  background: var(--v2-surface);
+}
+
+.v2-shell-header .v2-workspace-context.is-header-drawer {
+  position: static;
+}
+
+.v2-shell-header
+  .v2-workspace-context.is-header-drawer
+  .v2-workspace-trigger-caret {
+  transition: transform var(--v2-motion-state) var(--v2-ease-out-quart);
+}
+
+.v2-shell-header
+  .v2-workspace-context.is-header-drawer
+  .v2-workspace-trigger[aria-expanded="true"]
+  .v2-workspace-trigger-caret {
+  transform: rotate(180deg);
+}
+
+.v2-header-memory-drawer {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% - 6px);
+  right: 0;
+  left: 0;
+  display: block;
+  max-height: min(62vh, 480px);
+  overflow-y: auto;
+  border: 1px solid var(--v2-line);
+  border-top: 0;
+  border-radius: 0 0 20px 20px;
+  padding: 5px 10px 12px;
+  background: var(--v2-surface);
+  box-shadow: 0 18px 30px rgb(0 0 0 / 0.12);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, -8px, 0) scale(0.985);
+  transform-origin: top center;
+  transition:
+    opacity var(--v2-motion-state) var(--v2-ease-out-quart),
+    transform var(--v2-motion-surface) var(--v2-ease-out-expo),
+    visibility 0s linear var(--v2-motion-state);
+}
+
+.v2-header-memory-drawer[data-active="true"] {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition-delay: 0s;
+}
+
+.v2-header-memory-drawer-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.v2-header-memory-drawer .v2-workspace-menu-group {
+  min-width: 0;
+}
+
+.v2-header-memory-drawer .v2-workspace-menu-group + .v2-workspace-menu-group {
+  margin-top: 0;
+  border-top: 1px solid var(--v2-line);
+  padding-top: 8px;
+}
+
+.v2-header-memory-drawer .v2-workspace-menu-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+}
+
+.v2-header-memory-drawer
+  .v2-workspace-menu-item:is(:hover, :focus-visible, [aria-current="true"]) {
+  outline: 0;
+  background: var(--v2-control-hover);
+}
+
+.v2-header-memory-drawer .v2-workspace-menu-item:focus-visible {
+  box-shadow: var(--v2-focus-ring);
+}
+
+@media (min-width: 1024px) {
+  .v2-shell-header {
+    width: min(calc(100% - 24px), var(--v2-command-rail-max));
+    min-height: 56px;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    margin: 12px auto 0;
+    border: 1px solid var(--v2-line);
+    border-radius: 28px;
+    padding: 5px 12px;
+    background: var(--v2-surface);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.08);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .v2-shell-header .v2-header-title.is-desktop {
+    position: static;
+    grid-column: 1;
+    display: block;
+    width: auto;
+    height: auto;
+    align-self: center;
+    overflow: hidden;
+    padding-inline: 8px;
+    clip: auto;
+    color: var(--v2-ink);
+    font-size: var(--v2-font-control);
+    font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .v2-shell-header > .v2-card-indicator-anchor {
+    grid-column: 3;
+    justify-self: end;
+  }
+
+  /* Memory and history share the header card's lower edge. The drawer overlaps
+     that edge by 6px, matching the composer's upper shelf construction, so it
+     reads as the card opening instead of a second floating surface. */
+  .v2-shell-header[data-header-drawer-layout="memory"] {
+    border-radius: 28px 28px 0 0;
+  }
+
+  .v2-header-memory-drawer {
+    right: -1px;
+    left: -1px;
+    max-height: min(48vh, 380px);
+    border-radius: 0 0 28px 28px;
+    padding: 5px 12px 12px;
+  }
+
+  .v2-header-memory-drawer-body {
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  }
+
+  .v2-header-memory-drawer .v2-workspace-menu-group + .v2-workspace-menu-group {
+    border-top: 0;
+    padding-top: 0;
+  }
+}
+
+html.dark .v2-shell-header {
+  border-color: var(--v2-panel-line);
+  background: color-mix(in srgb, var(--v2-surface) 78%, transparent);
+}
+
+html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
+  background: var(--v2-surface);
+}
+
+@media (min-width: 1024px) {
+  html.dark .v2-shell-header {
+    border-color: var(--v2-line);
+    background: var(--v2-surface);
+  }
+}
+/* End chat history header shelf. */
+
+/* Desktop composer card -----------------------------------------------------
+   The chat's top and bottom controls share one command-rail pill silhouette,
+   which widens with the window on large displays (see --v2-command-rail-max
+   in v2-tokens.css). Search
+   belongs to the act of composing on desktop, so it sits immediately before
+   Send inside this card instead of consuming a fourth sidebar destination.
+   Mobile keeps its existing dock and split composer controls. */
+.v2-product-shell .v2-composer-search-slot {
+  display: none !important;
+}
+
+@media (min-width: 1024px) {
+  .v2-product-shell .composer-form-body,
+  html:not(.dark) .v2-product-shell .composer-form-body {
+    width: min(calc(100% - 24px), var(--v2-command-rail-max)) !important;
+    grid-template-columns:
+      var(--v2-composer-control) minmax(0, 1fr) var(--v2-composer-control)
+      var(--v2-composer-control);
+    min-height: 56px;
+    gap: 4px;
+    border: 1px solid var(--v2-line);
+    border-radius: 28px;
+    padding: 5px 7px !important;
+    background: var(--v2-surface) !important;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.08) !important;
+  }
+
+  .v2-product-shell
+    .composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
+    ),
+  html:not(.dark)
+    .v2-product-shell
+    .composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
+    ) {
+    border-top-color: transparent;
+    border-radius: 0 0 28px 28px;
+  }
+
+  .v2-product-shell .composer-form-body::before {
+    display: none;
+  }
+
+  .v2-product-shell .composer-message-box-row textarea,
+  html.dark .v2-product-shell .composer-message-box-row textarea {
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 12px 4px 10px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .v2-product-shell .v2-composer-search-slot {
+    position: relative;
+    z-index: 2;
+    grid-column: 3;
+    grid-row: 1;
+    display: block !important;
+  }
+
+  .v2-product-shell .v2-composer-send-slot {
+    grid-column: 4;
+  }
+
+  .v2-product-shell .v2-composer-search-slot button {
+    display: grid;
+    width: var(--v2-composer-control);
+    height: var(--v2-composer-control);
+    min-height: var(--v2-composer-control);
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    padding: 0;
+    background: transparent;
+    color: var(--v2-muted);
+    transition:
+      background-color var(--v2-motion-state) var(--v2-ease-out-quart),
+      color var(--v2-motion-state) var(--v2-ease-out-quart);
+  }
+
+  .v2-product-shell .v2-composer-search-slot button:is(:hover, :focus-visible) {
+    background: var(--v2-control-hover);
+    color: var(--v2-ink);
+  }
+
+  /* On the Search surface the button is the current place, not a next step:
+     brighten the glyph so it reads as toggled on. */
+  .v2-product-shell .v2-composer-search-slot button[data-active="true"] {
+    color: var(--v2-ink);
+  }
+
+  .v2-product-shell .v2-composer-search-slot button:focus-visible {
+    outline: 0;
+    box-shadow: var(--v2-focus-ring);
+  }
+
+  .v2-product-shell .v2-composer-search-slot button > .v2-icon {
+    width: 26px;
+    height: 26px;
+  }
+}
+/* End desktop composer card. */

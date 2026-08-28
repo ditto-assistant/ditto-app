@@ -138,6 +138,7 @@ export const ChatSocketEventSchema = z.object({
   retryable: z.boolean().optional(),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
+  failedAt: z.string().optional(),
 })
 
 export const ChatHistorySchema = z.object({
@@ -166,10 +167,12 @@ const ChatSocketTicketSchema = z.object({
 
 export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
 export const CHAT_EDIT_LEASE_CAPABILITY = "queue_edit_leases_v1"
+export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
 export const CHAT_QUEUE_REORDER_CAPABILITY = "queue_reorder_v1"
 
 export const CHAT_COMMAND_NAMES = [
   "turn.submit",
+  "turn.retry",
   "turn.cancel",
   "turn.promote",
   "turn.reorder",

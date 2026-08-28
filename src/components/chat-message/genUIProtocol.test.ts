@@ -44,6 +44,7 @@ const semanticCard: GenUICardValue = {
       style: "primary",
     },
   ],
+  inputs: [],
 }
 
 const envelope = {

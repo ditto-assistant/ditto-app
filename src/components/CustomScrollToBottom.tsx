@@ -11,7 +11,7 @@ import {
 import "./ChatFeed.css"
 import { ChevronDown } from "@/components/v2/V2AppIcons"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
-import { msg, T, useT } from "@/i18n"
+import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
   clearChatStreamReaderSnapshot,
@@ -54,6 +54,22 @@ interface CustomScrollToBottomProps {
    * progress out of view (standard: "show what's happening out of view").
    */
   isStreaming?: boolean
+  /**
+   * Moves the jump affordance into an external owner such as the composer
+   * shelf. The scroll wrapper still owns the geometry and activation behavior.
+   */
+  externalScrollControl?: boolean
+  onScrollControlChange?: (control: ScrollToBottomControl | null) => void
+  /** Reports whether the reader is at the oldest visible edge of the feed. */
+  onAtTopChange?: (atTop: boolean) => void
+}
+
+export interface ScrollToBottomControl {
+  visible: boolean
+  isStreaming: boolean
+  label: string
+  description: string
+  activate: () => void
 }
 
 /**
@@ -76,6 +92,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   let scrollButtonRef!: HTMLButtonElement
   const prefersReducedMotion = useReducedMotion()
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
+  const [isAtTop, setIsAtTop] = createSignal(true)
 
   // scrollOnReady can flicker false during surface/thread transitions before a
   // queued RAF runs; only spend the guard after the ready scroll actually runs.
@@ -240,6 +257,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       restoreFrames: 1,
       restoreWindowFrames: 180,
     })
+    checkOverflow()
   })
 
   onCleanup(() => {
@@ -297,6 +315,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     const isAtBottom =
       distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
     const hasOverflow = scrollHeight > clientHeight
+    setIsAtTop(scrollTop < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE)
     setShowScrollToBottom(hasOverflow && !isAtBottom)
   }
 
@@ -347,6 +366,44 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     clearChatStreamReaderSnapshot()
     document.dispatchEvent(new CustomEvent("ditto:resume-follow"))
   }
+
+  const activateScrollToBottom = () => {
+    triggerHaptic(HapticPattern.Light)
+    scrollToBottom()
+  }
+
+  const scrollControlLabel = () =>
+    props.isStreaming
+      ? t(msg("Assistant is responding — jump to latest"))
+      : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_LABEL
+
+  const scrollControlDescription = () =>
+    props.isStreaming
+      ? t(
+          msg(
+            "A response is still streaming below. Activates to jump to the latest message and resume following."
+          )
+        )
+      : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_DESCRIPTION
+
+  createEffect(() => {
+    if (!props.onScrollControlChange) return
+
+    props.onScrollControlChange({
+      visible: showScrollToBottom(),
+      isStreaming: !!props.isStreaming,
+      label: scrollControlLabel(),
+      description: scrollControlDescription(),
+      activate: activateScrollToBottom,
+    })
+  })
+
+  createEffect(() => props.onAtTopChange?.(isAtTop()))
+
+  onCleanup(() => {
+    props.onScrollControlChange?.(null)
+    props.onAtTopChange?.(false)
+  })
 
   // Mobile scroll selection fix (#549)
   createEffect(() => {
@@ -453,7 +510,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         {props.children}
       </div>
 
-      <Show when={showScrollToBottom()}>
+      <Show when={showScrollToBottom() && !props.externalScrollControl}>
         <button
           ref={scrollButtonRef}
           class={cn(
@@ -463,14 +520,9 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
           onClick={(e) => {
             e.stopPropagation()
             e.preventDefault()
-            triggerHaptic(HapticPattern.Light)
-            scrollToBottom()
+            activateScrollToBottom()
           }}
-          aria-label={
-            props.isStreaming
-              ? t(msg("Assistant is responding — jump to latest"))
-              : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_LABEL
-          }
+          aria-label={scrollControlLabel()}
           aria-describedby="scroll-to-bottom-description"
           style={{
             visibility: "visible",
@@ -484,26 +536,12 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
             e.stopPropagation()
           }}
         >
-          {/* While streaming, the circle grows into a pill containing a
-              prominent three-dot typing indicator + the chevron. When idle it's
-              just the chevron in a circle. */}
-          <Show when={props.isStreaming}>
-            <span class="follow-button-dots" aria-hidden="true">
-              <span class="follow-dot" />
-              <span class="follow-dot" />
-              <span class="follow-dot" />
-            </span>
-          </Show>
+          {/* Always just the chevron in a circle. While streaming the button
+              stays fully opaque and its label/description change, but it shows
+              no typing indicator. */}
           <ChevronDown size={18} class="shrink-0" />
           <span id="scroll-to-bottom-description" class="sr-only">
-            {props.isStreaming ? (
-              <T>
-                A response is still streaming below. Activates to jump to the
-                latest message and resume following.
-              </T>
-            ) : (
-              A11Y_CONSTANTS.SCROLL_TO_BOTTOM_DESCRIPTION
-            )}
+            {scrollControlDescription()}
           </span>
         </button>
       </Show>

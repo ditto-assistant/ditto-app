@@ -56,24 +56,54 @@ export default defineConfig({
               name: "Ditto",
               short_name: "Ditto",
               description: "Hey Ditto!",
-              theme_color: "#161618",
-              background_color: "#161618",
+              // Matches the pre-hydration `theme-color` in index.html and the
+              // field the icons are drawn on, so the install splash is one
+              // continuous surface instead of a light mark on a dark screen.
+              theme_color: "#f7f7f8",
+              background_color: "#f7f7f8",
               icons: [
                 {
-                  src: "icons/round/android-chrome-192x192.png?v=paperditto-1",
+                  src: "icons/round/favicon-16x16.png?v=paperditto-2",
+                  sizes: "16x16",
+                  type: "image/png",
+                  purpose: "any",
+                },
+                {
+                  src: "icons/round/favicon-32x32.png?v=paperditto-2",
+                  sizes: "32x32",
+                  type: "image/png",
+                  purpose: "any",
+                },
+                {
+                  src: "icons/round/favicon-64x64.png?v=paperditto-2",
+                  sizes: "64x64",
+                  type: "image/png",
+                  purpose: "any",
+                },
+                {
+                  src: "icons/round/android-chrome-192x192.png?v=paperditto-2",
                   sizes: "192x192",
                   type: "image/png",
                   purpose: "any",
                 },
                 {
-                  src: "icons/round/ditto-icon-512x512.png?v=paperditto-1",
+                  src: "icons/round/ditto-icon-512x512.png?v=paperditto-2",
                   sizes: "512x512",
                   type: "image/png",
                   purpose: "any",
                 },
                 {
-                  src: "icons/square/ditto-icon-maskable-512x512.png?v=paperditto-1",
+                  src: "icons/square/ditto-icon-maskable-512x512.png?v=paperditto-2",
                   sizes: "512x512",
+                  type: "image/png",
+                  purpose: "maskable",
+                },
+                // Android reads the largest maskable it can find when it bakes
+                // the launcher icon at install time; without a 1024 it upscales
+                // the 512.
+                {
+                  src: "icons/square/ditto-icon-maskable-1024x1024.png?v=paperditto-2",
+                  sizes: "1024x1024",
                   type: "image/png",
                   purpose: "maskable",
                 },
@@ -95,6 +125,11 @@ export default defineConfig({
                   i18nConfig.sourceLocale,
                   ...i18nConfig.targetLocales,
                 ].join(",")}}-*.js`,
+                // iOS launch images: ~3 MB across every device size and colour
+                // scheme, of which a given device fetches exactly one, and the
+                // OS fetches it outside the service worker anyway. Precaching
+                // them would push the whole set to every user on every deploy.
+                "icons/splash/*.png",
               ],
               cleanupOutdatedCaches: true,
               // skipWaiting + clientsClaim: a freshly-installed worker activates

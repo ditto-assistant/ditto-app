@@ -74,10 +74,8 @@ export async function deleteDiscordInstall(
 }
 
 export async function getDiscordStatus(userId: string): Promise<DiscordStatus> {
-  if (import.meta.env.VITE_SIMULATOR) {
-    return { connected: false, installs: [] }
-  }
-
+  // See getSlackStatus: the simulator serves this from its mocked fetch (with
+  // no servers installed), so the "add the bot" branch stays exercised.
   const res = await fetchWithDittoHeaders(
     `${getAPIBaseURL()}/api/v2/users/${userId}/discord/status`
   )

@@ -10,7 +10,7 @@ describe("V2 mobile composer drawer styles", () => {
       /\.v2-mobile-command-region \.composer-form-body \{[\s\S]*?grid-template-rows: 0 auto;/
     )
     expect(styles).toMatch(
-      /\.composer-form-body\[data-v2-composer-layout="context"\] \{[\s\S]*?min-height: 108px !important;[\s\S]*?grid-template-rows: 52px auto;/
+      /\.composer-form-body:is\([\s\S]*?\[data-v2-composer-layout="context"\],[\s\S]*?\[data-v2-composer-layout="scroll"\][\s\S]*?\) \{[\s\S]*?min-height: 108px !important;[\s\S]*?grid-template-rows: 52px auto;/
     )
   })
 
@@ -33,7 +33,7 @@ describe("V2 composer auto-grow", () => {
   // freezes the field at a single line — the V2 regression this guards.
   const textareaRules = [
     ...styles.matchAll(
-      /\.composer-message-box-row(?:\s|\n)+textarea\s*\{([\s\S]*?)\}/g
+      /\.composer-message-box-row\s+textarea\s*\{([\s\S]*?)\}/g
     ),
   ].map((match) => match[1])
 

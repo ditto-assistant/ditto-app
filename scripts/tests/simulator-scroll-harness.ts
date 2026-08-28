@@ -366,19 +366,12 @@ async function sendMessage(page: Page, text: string) {
 }
 
 async function clickLoadOlderMessages(page: Page) {
-  await page.evaluate(() => window.__dittoSetChatScrollTop?.(0))
-  await page.waitForTimeout(200)
-  const clicked = await page.evaluate(() => {
-    const button = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="Load older messages"]'
-    )
-    if (!button || button.disabled) return false
-    button.click()
-    return true
-  })
-  if (!clicked) {
-    throw new Error("Load older messages button not found or disabled")
+  const button = page.getByTestId("header-load-older-messages")
+  await button.waitFor({ state: "visible", timeout: 15_000 })
+  if (await button.isDisabled()) {
+    throw new Error("Load older messages button is disabled")
   }
+  await button.click()
 }
 
 async function waitForStreamParagraph(page: Page, n = 4) {
@@ -1127,6 +1120,327 @@ async function main() {
         },
       },
       {
+        id: "v2-desktop-composer-card-search",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop composer ownership" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only composer ownership" }
+          }
+
+          const textarea = page.getByTestId("chat-composer-textarea")
+          const search = page.getByTestId("composer-search")
+          await textarea.waitFor({ state: "visible", timeout: 45_000 })
+          await search.waitFor({ state: "visible", timeout: 15_000 })
+
+          const metrics = await page.evaluate(() => {
+            const form = document.querySelector(".composer-form-body")
+            const header = document.querySelector(".v2-shell-header")
+            const searchButton = document.querySelector(
+              '[data-testid="composer-search"]'
+            )
+            const searchSlot = searchButton?.closest(".v2-composer-search-slot")
+            const sendSlot = document.querySelector(".v2-composer-send-slot")
+            const sidebar = document.querySelector(".v2-desktop-sidebar")
+            if (!form || !header || !searchButton || !searchSlot || !sendSlot) {
+              throw new Error("desktop composer card is incomplete")
+            }
+
+            const formBox = form.getBoundingClientRect()
+            const headerBox = header.getBoundingClientRect()
+            const searchBox = searchButton.getBoundingClientRect()
+            const sendBox = sendSlot.getBoundingClientRect()
+            const formStyle = getComputedStyle(form)
+            const headerStyle = getComputedStyle(header)
+            return {
+              formWidth: formBox.width,
+              headerWidth: headerBox.width,
+              formRadius: formStyle.borderRadius,
+              headerRadius: headerStyle.borderRadius,
+              formBackground: formStyle.backgroundColor,
+              headerBackground: headerStyle.backgroundColor,
+              searchHeight: searchBox.height,
+              searchBeforeSend:
+                searchSlot.nextElementSibling === sendSlot &&
+                searchBox.right <= sendBox.left,
+              composerSearchCount: form.querySelectorAll(
+                '[data-testid="composer-search"]'
+              ).length,
+              sidebarSearchCount:
+                sidebar?.querySelectorAll('button[aria-label="Search"]')
+                  .length ?? 0,
+            }
+          })
+
+          if (Math.abs(metrics.formWidth - metrics.headerWidth) > 1) {
+            throw new Error("desktop header and composer widths do not match")
+          }
+          if (
+            metrics.formRadius !== metrics.headerRadius ||
+            metrics.formBackground !== metrics.headerBackground
+          ) {
+            throw new Error("desktop composer does not match the header card")
+          }
+          if (
+            !metrics.searchBeforeSend ||
+            metrics.searchHeight < 44 ||
+            metrics.composerSearchCount !== 1 ||
+            metrics.sidebarSearchCount !== 0
+          ) {
+            throw new Error("desktop Search ownership or geometry is wrong")
+          }
+
+          await search.click()
+          await page
+            .locator('[data-main-surface="search"]')
+            .waitFor({ state: "visible", timeout: 15_000 })
+
+          return metrics
+        },
+      },
+      {
+        id: "v2-scroll-control-replaces-model-context-shelf",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only composer shelf" }
+          }
+
+          const textarea = page.getByTestId("chat-composer-textarea")
+          const deck = page.locator(".v2-composer-context-deck")
+          await textarea.focus()
+          await page
+            .locator('.v2-composer-context-deck[data-layout="context"]')
+            .waitFor({ state: "attached", timeout: 15_000 })
+          await page
+            .locator(
+              '.v2-composer-context-panel[data-active="true"] .v2-composer-model-chip'
+            )
+            .waitFor({ state: "visible", timeout: 15_000 })
+
+          const modelShelfBox = await deck.boundingBox()
+          if (!modelShelfBox) throw new Error("model context shelf is missing")
+
+          await textarea.blur()
+          await setScrollFraction(page, 0.35)
+
+          const jumpControl = page.getByTestId("composer-scroll-to-bottom")
+          await jumpControl.waitFor({ state: "visible", timeout: 15_000 })
+          await page.waitForFunction(
+            () => {
+              const jump = document.querySelector(
+                '[data-testid="composer-scroll-to-bottom"]'
+              )
+              return !!jump && jump.getBoundingClientRect().height >= 43.9
+            },
+            undefined,
+            { timeout: 15_000 }
+          )
+
+          const metrics = await page.evaluate(() => {
+            const shelf = document.querySelector(
+              '.v2-composer-context-deck[data-layout="scroll"]'
+            )
+            const jump = document.querySelector(
+              '[data-testid="composer-scroll-to-bottom"]'
+            )
+            const message = document.querySelector(
+              '[data-testid="chat-composer-textarea"]'
+            )
+            const form = document.querySelector(".composer-form-body")
+            const contextPanel = document.querySelector(
+              ".v2-composer-context-panel"
+            )
+            if (!shelf || !jump || !message || !form || !contextPanel) {
+              throw new Error("composer scroll shelf is incomplete")
+            }
+
+            const shelfBox = shelf.getBoundingClientRect()
+            const jumpBox = jump.getBoundingClientRect()
+            const messageBox = message.getBoundingClientRect()
+            const formBox = form.getBoundingClientRect()
+            const model = contextPanel.querySelector(".v2-composer-model-chip")
+            const shelfStyle = getComputedStyle(shelf)
+            const formStyle = getComputedStyle(form)
+            const contextStyle = getComputedStyle(contextPanel)
+            const jumpStyle = getComputedStyle(jump)
+
+            return {
+              shelf: {
+                left: shelfBox.left,
+                top: shelfBox.top,
+                width: shelfBox.width,
+                height: shelfBox.height,
+              },
+              shelfBottom: shelfBox.bottom,
+              formTop: formBox.top,
+              formWidth: formBox.width,
+              shelfBottomBorder: Number.parseFloat(
+                shelfStyle.borderBottomWidth
+              ),
+              shelfTopRadius: shelfStyle.borderTopLeftRadius,
+              formTopRadius: formStyle.borderTopLeftRadius,
+              formBottomRadius: formStyle.borderBottomLeftRadius,
+              formTopBorderColor: formStyle.borderTopColor,
+              shelfBackground: shelfStyle.backgroundColor,
+              formBackground: formStyle.backgroundColor,
+              jumpBottom: jumpBox.bottom,
+              jump: {
+                left: jumpBox.left,
+                width: jumpBox.width,
+                height: jumpBox.height,
+                minHeight: Number.parseFloat(jumpStyle.minHeight),
+                borderRadius: Number.parseFloat(jumpStyle.borderRadius),
+                backgroundColor: jumpStyle.backgroundColor,
+                color: jumpStyle.color,
+              },
+              messageTop: messageBox.top,
+              contextActive:
+                contextPanel.getAttribute("data-active") === "true",
+              modelVisible:
+                !!model &&
+                contextStyle.display !== "none" &&
+                contextStyle.visibility !== "hidden" &&
+                Number(contextStyle.opacity) > 0,
+              floatingJumpCount:
+                document.querySelectorAll(".follow-button").length,
+              jumpOwnedByShelf: shelf.contains(jump),
+            }
+          })
+
+          const assertNear = (
+            actual: number,
+            expected: number,
+            label: string
+          ) => {
+            if (Math.abs(actual - expected) > 1) {
+              throw new Error(
+                `${label} moved ${Math.abs(actual - expected).toFixed(1)}px between model and scroll states`
+              )
+            }
+          }
+
+          assertNear(metrics.shelf.left, modelShelfBox.x, "shelf left edge")
+          assertNear(metrics.shelf.top, modelShelfBox.y, "shelf top edge")
+          assertNear(metrics.shelf.width, modelShelfBox.width, "shelf width")
+          assertNear(metrics.shelf.height, modelShelfBox.height, "shelf height")
+
+          if (metrics.contextActive || metrics.modelVisible) {
+            throw new Error(
+              "model context remained visible with jump to latest"
+            )
+          }
+          if (metrics.floatingJumpCount !== 0) {
+            throw new Error(
+              `rendered ${metrics.floatingJumpCount} legacy floating jump controls`
+            )
+          }
+          if (!metrics.jumpOwnedByShelf) {
+            throw new Error("jump to latest is not owned by the composer shelf")
+          }
+          const shelfOverlap = metrics.shelfBottom - metrics.formTop
+          if (
+            shelfOverlap < 4 ||
+            shelfOverlap > 8 ||
+            metrics.shelfBottomBorder !== 0 ||
+            Math.abs(metrics.shelf.width - metrics.formWidth) > 1 ||
+            metrics.shelfTopRadius !== metrics.formBottomRadius ||
+            metrics.formTopRadius !== "0px" ||
+            metrics.formTopBorderColor !== "rgba(0, 0, 0, 0)" ||
+            metrics.shelfBackground !== metrics.formBackground
+          ) {
+            throw new Error(
+              `composer shelf is detached: ${JSON.stringify({
+                overlap: shelfOverlap,
+                shelfWidth: metrics.shelf.width,
+                formWidth: metrics.formWidth,
+                shelfTopRadius: metrics.shelfTopRadius,
+                formTopRadius: metrics.formTopRadius,
+                formBottomRadius: metrics.formBottomRadius,
+                formTopBorderColor: metrics.formTopBorderColor,
+                shelfBackground: metrics.shelfBackground,
+                formBackground: metrics.formBackground,
+                shelfBottomBorder: metrics.shelfBottomBorder,
+              })}`
+            )
+          }
+          const jumpCenter = metrics.jump.left + metrics.jump.width / 2
+          const shelfCenter = metrics.shelf.left + metrics.shelf.width / 2
+          if (Math.abs(jumpCenter - shelfCenter) > 1) {
+            throw new Error(
+              `jump pill is not centered in footer shelf: ${Math.abs(jumpCenter - shelfCenter).toFixed(1)}px off center`
+            )
+          }
+          if (metrics.jump.width >= metrics.shelf.width - 16) {
+            throw new Error("jump control still fills the footer shelf")
+          }
+          if (metrics.jump.minHeight < 44 || metrics.jump.height < 43.5) {
+            throw new Error(
+              `jump pill touch target is ${metrics.jump.height.toFixed(1)}px high with ${metrics.jump.minHeight}px CSS min-height`
+            )
+          }
+          if (metrics.jump.borderRadius < metrics.jump.height / 2) {
+            throw new Error(
+              `jump control is not pill-shaped: radius ${metrics.jump.borderRadius}px for ${metrics.jump.height}px height`
+            )
+          }
+          if (metrics.jump.backgroundColor === "rgba(0, 0, 0, 0)") {
+            throw new Error("jump pill has no raised history-pill background")
+          }
+          if (metrics.jumpBottom > metrics.messageTop + 1) {
+            throw new Error(
+              `jump control overlaps the composer by ${(metrics.jumpBottom - metrics.messageTop).toFixed(1)}px`
+            )
+          }
+
+          await jumpControl.click()
+          try {
+            await page.waitForFunction(
+              () => {
+                const reading = window.__dittoReadChatScroll?.()
+                const shelf = document.querySelector(
+                  ".v2-composer-context-deck"
+                )
+                const jumpPanel = document.querySelector(
+                  ".v2-composer-scroll-panel"
+                )
+                return (
+                  !!reading &&
+                  !("error" in reading) &&
+                  reading.wasAtBottom &&
+                  shelf?.getAttribute("data-layout") !== "scroll" &&
+                  !!jumpPanel &&
+                  getComputedStyle(jumpPanel).visibility === "hidden"
+                )
+              },
+              undefined,
+              { timeout: 15_000 }
+            )
+          } catch (error) {
+            const afterClick = await page.evaluate(() => ({
+              scroll: window.__dittoReadChatScroll?.(),
+              jumpCount: document.querySelectorAll(
+                '[data-testid="composer-scroll-to-bottom"]'
+              ).length,
+              layout: document
+                .querySelector(".v2-composer-context-deck")
+                ?.getAttribute("data-layout"),
+            }))
+            throw new Error(
+              `jump to latest did not settle: ${error instanceof Error ? error.message : String(error)}; state=${JSON.stringify(afterClick)}`
+            )
+          }
+
+          return {
+            shelf: `${metrics.shelf.width}×${metrics.shelf.height}`,
+            jumpPill: `${metrics.jump.width}×${metrics.jump.height}`,
+            jumpAboveComposer: metrics.jumpBottom <= metrics.messageTop + 1,
+            centered: Math.abs(jumpCenter - shelfCenter) <= 1,
+            mutuallyExclusive: !metrics.contextActive && !metrics.modelVisible,
+          }
+        },
+      },
+      {
         id: "v2-primary-dock-respects-surface-composer-contract",
         run: async () => {
           if (viewport.id === "desktop") {
@@ -1655,6 +1969,337 @@ async function main() {
         },
       },
       {
+        id: "v2-mobile-attached-header-memory-drawer",
+        run: async () => {
+          if (viewport.id === "desktop") {
+            return { skipped: "mobile full-width Memory drawer" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only attached drawer" }
+          }
+
+          await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
+          const before = await readScroll(page)
+          const memoryTrigger = page.locator(
+            ".v2-shell-header .v2-workspace-trigger"
+          )
+          await memoryTrigger.click()
+          const drawer = page.locator(
+            '.v2-shell-header[data-device="mobile"][data-header-drawer-layout="memory"] .v2-header-memory-drawer[data-active="true"]'
+          )
+          await drawer.waitFor({ state: "visible", timeout: 15_000 })
+          await page.waitForFunction(() => {
+            const header = document.querySelector(".v2-shell-header")
+            const memoryDrawer = header?.querySelector(
+              ".v2-header-memory-drawer"
+            )
+            if (!header || !memoryDrawer) return false
+            const headerBox = header.getBoundingClientRect()
+            const drawerBox = memoryDrawer.getBoundingClientRect()
+            return Math.abs(headerBox.bottom - drawerBox.top - 6) <= 1
+          })
+
+          const metrics = await page.evaluate(() => {
+            const header = document.querySelector(".v2-shell-header")
+            const memoryDrawer = header?.querySelector(
+              ".v2-header-memory-drawer"
+            )
+            const loadOlder = header?.querySelector<HTMLButtonElement>(
+              '[data-testid="header-load-older-messages"]'
+            )
+            if (!header || !memoryDrawer || !loadOlder) {
+              throw new Error("mobile header Memory drawer is incomplete")
+            }
+            const headerBox = header.getBoundingClientRect()
+            const drawerBox = memoryDrawer.getBoundingClientRect()
+            const headerStyle = getComputedStyle(header)
+            const drawerStyle = getComputedStyle(memoryDrawer)
+            return {
+              headerWidth: headerBox.width,
+              drawerWidth: drawerBox.width,
+              leftDelta: Math.abs(headerBox.left - drawerBox.left),
+              rightDelta: Math.abs(headerBox.right - drawerBox.right),
+              seamOverlap: headerBox.bottom - drawerBox.top,
+              headerRadius: headerStyle.borderRadius,
+              drawerRadius: drawerStyle.borderRadius,
+              sameBackground:
+                headerStyle.backgroundColor === drawerStyle.backgroundColor,
+              drawerOwnedByHeader: header.contains(memoryDrawer),
+              portaledMenus:
+                document.querySelectorAll(".v2-workspace-menu").length,
+              historyLayout: header.getAttribute("data-history-layout"),
+              historyDisabled: loadOlder.disabled,
+            }
+          })
+
+          if (
+            Math.abs(metrics.headerWidth - metrics.drawerWidth) > 1 ||
+            metrics.leftDelta > 1 ||
+            metrics.rightDelta > 1 ||
+            Math.abs(metrics.seamOverlap - 6) > 1
+          ) {
+            throw new Error(
+              "mobile Memory drawer does not span the header card"
+            )
+          }
+          if (
+            metrics.headerRadius !== "0px" ||
+            metrics.drawerRadius !== "0px 0px 20px 20px" ||
+            !metrics.sameBackground ||
+            !metrics.drawerOwnedByHeader ||
+            metrics.portaledMenus !== 0
+          ) {
+            throw new Error("mobile Memory choices escaped the header card")
+          }
+          if (metrics.historyLayout !== "idle" || !metrics.historyDisabled) {
+            throw new Error(
+              "mobile Memory and Load older messages are active together"
+            )
+          }
+
+          const during = await readScroll(page)
+          assertScrollTopStable(before, during, 2)
+          await page.keyboard.press("Escape")
+
+          return {
+            headerWidth: metrics.headerWidth,
+            drawerWidth: metrics.drawerWidth,
+            seam: metrics.seamOverlap,
+            scrollDelta: Math.abs(during.scrollTop - before.scrollTop),
+          }
+        },
+      },
+      {
+        id: "v2-desktop-attached-header-and-composer-drawers",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop attached-drawer geometry" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only attached drawers" }
+          }
+
+          await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
+          const loadOlder = page.getByTestId("header-load-older-messages")
+          await loadOlder.waitFor({ state: "visible", timeout: 15_000 })
+          const beforeHeaderDrawer = await readScroll(page)
+
+          const memoryTrigger = page.locator(
+            ".v2-shell-header .v2-workspace-trigger"
+          )
+          await memoryTrigger.click()
+          await page
+            .locator(
+              '.v2-shell-header[data-header-drawer-layout="memory"] .v2-header-memory-drawer[data-active="true"]'
+            )
+            .waitFor({ state: "visible", timeout: 15_000 })
+          await page.waitForFunction(() => {
+            const header = document.querySelector(".v2-shell-header")
+            const drawer = header?.querySelector(".v2-header-memory-drawer")
+            if (!header || !drawer) return false
+            const headerBox = header.getBoundingClientRect()
+            const drawerBox = drawer.getBoundingClientRect()
+            return Math.abs(headerBox.bottom - drawerBox.top - 6) <= 1
+          })
+
+          const headerMetrics = await page.evaluate(() => {
+            const header = document.querySelector(".v2-shell-header")
+            const drawer = header?.querySelector(".v2-header-memory-drawer")
+            const loadOlderButton = header?.querySelector<HTMLButtonElement>(
+              '[data-testid="header-load-older-messages"]'
+            )
+            if (!header || !drawer || !loadOlderButton) {
+              throw new Error("header memory drawer is incomplete")
+            }
+            const headerBox = header.getBoundingClientRect()
+            const drawerBox = drawer.getBoundingClientRect()
+            const headerStyle = getComputedStyle(header)
+            const drawerStyle = getComputedStyle(drawer)
+            return {
+              headerWidth: headerBox.width,
+              drawerWidth: drawerBox.width,
+              seamOverlap: headerBox.bottom - drawerBox.top,
+              headerRadius: headerStyle.borderRadius,
+              drawerRadius: drawerStyle.borderRadius,
+              drawerTopBorder: Number.parseFloat(drawerStyle.borderTopWidth),
+              sameBackground:
+                headerStyle.backgroundColor === drawerStyle.backgroundColor,
+              headerDrawerLayout: header.getAttribute(
+                "data-header-drawer-layout"
+              ),
+              historyLayout: header.getAttribute("data-history-layout"),
+              historyDisabled: loadOlderButton.disabled,
+              historyTabIndex: loadOlderButton.tabIndex,
+              portaledMemoryMenus:
+                document.querySelectorAll(".v2-workspace-menu").length,
+              drawerOwnedByHeader: header.contains(drawer),
+            }
+          })
+
+          if (
+            Math.abs(headerMetrics.headerWidth - headerMetrics.drawerWidth) > 1
+          ) {
+            throw new Error("memory drawer does not match the header width")
+          }
+          if (
+            Math.abs(headerMetrics.seamOverlap - 6) > 1 ||
+            headerMetrics.drawerTopBorder !== 0 ||
+            headerMetrics.drawerRadius !== "0px 0px 28px 28px"
+          ) {
+            throw new Error("memory drawer is not attached to the header edge")
+          }
+          if (
+            !headerMetrics.sameBackground ||
+            !headerMetrics.drawerOwnedByHeader ||
+            headerMetrics.portaledMemoryMenus !== 0
+          ) {
+            throw new Error("memory choices escaped the header card")
+          }
+          if (
+            headerMetrics.headerDrawerLayout !== "memory" ||
+            headerMetrics.historyLayout !== "idle" ||
+            !headerMetrics.historyDisabled ||
+            headerMetrics.historyTabIndex !== -1
+          ) {
+            throw new Error(
+              "Memory and Load older messages are active at the same time"
+            )
+          }
+
+          const duringHeaderDrawer = await readScroll(page)
+          assertScrollTopStable(beforeHeaderDrawer, duringHeaderDrawer, 2)
+          await page.keyboard.press("Escape")
+          await page
+            .locator('.v2-shell-header[data-header-drawer-layout="history"]')
+            .waitFor({ state: "attached", timeout: 15_000 })
+
+          await page.getByTestId("composer-scroll-to-bottom").click()
+          const textarea = page.getByTestId("chat-composer-textarea")
+          await textarea.fill("Drawer regression")
+          await page
+            .locator('.v2-composer-context-deck[data-layout="context"]')
+            .waitFor({ state: "attached", timeout: 15_000 })
+          await page.waitForFunction(
+            () => {
+              const reading = window.__dittoReadChatScroll?.()
+              return (
+                !!reading &&
+                !("error" in reading) &&
+                reading.distanceFromBottom <= 2
+              )
+            },
+            undefined,
+            { timeout: 15_000 }
+          )
+          const beforeComposerDrawer = await readScroll(page)
+
+          const modelTrigger = page.locator(
+            ".v2-composer-context-panel .v2-composer-model-chip"
+          )
+          await modelTrigger.click()
+          await page
+            .locator(
+              '.v2-composer-context-deck[data-layout="model"] .v2-composer-model-drawer-panel[data-active="true"]'
+            )
+            .waitFor({ state: "visible", timeout: 15_000 })
+          await page.waitForFunction(() => {
+            const form = document.querySelector(".composer-form-body")
+            const deck = form?.querySelector(".v2-composer-context-deck")
+            if (!form || !deck) return false
+            const formBox = form.getBoundingClientRect()
+            const deckBox = deck.getBoundingClientRect()
+            return Math.abs(deckBox.bottom - formBox.top - 6) <= 1
+          })
+
+          const composerMetrics = await page.evaluate(() => {
+            const form = document.querySelector(".composer-form-body")
+            const deck = form?.querySelector(".v2-composer-context-deck")
+            const drawer = deck?.querySelector(
+              ".v2-composer-model-drawer-panel"
+            )
+            const context = deck?.querySelector(".v2-composer-context-panel")
+            const jump = deck?.querySelector<HTMLButtonElement>(
+              '[data-testid="composer-scroll-to-bottom"]'
+            )
+            if (!form || !deck || !drawer || !context || !jump) {
+              throw new Error("composer model drawer is incomplete")
+            }
+            const formBox = form.getBoundingClientRect()
+            const deckBox = deck.getBoundingClientRect()
+            const formStyle = getComputedStyle(form)
+            const deckStyle = getComputedStyle(deck)
+            return {
+              formWidth: formBox.width,
+              deckWidth: deckBox.width,
+              deckHeight: deckBox.height,
+              seamOverlap: deckBox.bottom - formBox.top,
+              deckTopRadius: deckStyle.borderTopLeftRadius,
+              deckBottomBorder: Number.parseFloat(deckStyle.borderBottomWidth),
+              formTopRadius: formStyle.borderTopLeftRadius,
+              sameBackground:
+                formStyle.backgroundColor === deckStyle.backgroundColor,
+              drawerOwnedByComposer: form.contains(drawer),
+              contextStillActive:
+                context.getAttribute("data-active") === "true",
+              jumpDisabled: jump.disabled,
+              jumpTabIndex: jump.tabIndex,
+              portaledModelMenus: document.querySelectorAll(
+                ".v2-composer-context-menu"
+              ).length,
+            }
+          })
+
+          if (
+            Math.abs(composerMetrics.formWidth - composerMetrics.deckWidth) >
+              1 ||
+            Math.abs(composerMetrics.seamOverlap - 6) > 1 ||
+            composerMetrics.deckHeight <= 60
+          ) {
+            throw new Error("model drawer did not grow from the composer pill")
+          }
+          if (
+            composerMetrics.deckTopRadius !== "28px" ||
+            composerMetrics.deckBottomBorder !== 0 ||
+            composerMetrics.formTopRadius !== "0px" ||
+            !composerMetrics.sameBackground
+          ) {
+            throw new Error("model drawer and composer do not read as one card")
+          }
+          if (
+            !composerMetrics.drawerOwnedByComposer ||
+            !composerMetrics.contextStillActive ||
+            composerMetrics.portaledModelMenus !== 0 ||
+            !composerMetrics.jumpDisabled ||
+            composerMetrics.jumpTabIndex !== -1
+          ) {
+            throw new Error(
+              "Model drawer ownership or Jump to latest exclusion is wrong"
+            )
+          }
+
+          const duringComposerDrawer = await readScroll(page)
+          assertScrollTopStable(beforeComposerDrawer, duringComposerDrawer, 2)
+          await page.keyboard.press("Escape")
+          await page
+            .locator('.v2-composer-context-deck[data-layout="context"]')
+            .waitFor({ state: "attached", timeout: 15_000 })
+          await textarea.fill("")
+
+          return {
+            header: `${headerMetrics.headerWidth}×drawer ${headerMetrics.drawerWidth}`,
+            headerSeam: headerMetrics.seamOverlap,
+            composer: `${composerMetrics.formWidth}×drawer ${composerMetrics.deckHeight}`,
+            composerSeam: composerMetrics.seamOverlap,
+            headerScrollDelta: Math.abs(
+              duringHeaderDrawer.scrollTop - beforeHeaderDrawer.scrollTop
+            ),
+            composerScrollDelta: Math.abs(
+              duringComposerDrawer.scrollTop - beforeComposerDrawer.scrollTop
+            ),
+          }
+        },
+      },
+      {
         id: "stream-invalidate-while-reading",
         run: async () => {
           await sendMessage(page, `stream-invalidate ${viewport.id}`)
@@ -1679,6 +2324,82 @@ async function main() {
         id: "pagination-load-older",
         run: async () => {
           await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
+          const loadOlder = page.getByTestId("header-load-older-messages")
+          await loadOlder.waitFor({ state: "visible", timeout: 15_000 })
+          await page.waitForFunction(
+            () => {
+              const button = document.querySelector(
+                '[data-testid="header-load-older-messages"]'
+              )
+              return Boolean(
+                button && button.getBoundingClientRect().height >= 43.9
+              )
+            },
+            undefined,
+            { timeout: 15_000 }
+          )
+          const headerMetrics = await loadOlder.evaluate((button) => {
+            const header = button.closest(".v2-shell-header")
+            const shelf = button.closest(".v2-header-history-deck")
+            const scrollView = document.querySelector(".messages-scroll-view")
+            if (!header || !shelf || !scrollView) {
+              throw new Error("chat history header shelf is incomplete")
+            }
+
+            const headerBox = header.getBoundingClientRect()
+            const shelfBox = shelf.getBoundingClientRect()
+            const buttonBox = button.getBoundingClientRect()
+            const headerStyle = getComputedStyle(header)
+            const buttonStyle = getComputedStyle(button)
+            return {
+              headerHeight: headerBox.height,
+              headerBackground: headerStyle.backgroundColor,
+              headerRadius: headerStyle.borderRadius,
+              headerLayout: header.getAttribute("data-history-layout"),
+              shelfHeight: shelfBox.height,
+              centered:
+                Math.abs(
+                  buttonBox.left +
+                    buttonBox.width / 2 -
+                    (shelfBox.left + shelfBox.width / 2)
+                ) <= 1,
+              buttonHeight: buttonBox.height,
+              buttonMinHeight: Number.parseFloat(buttonStyle.minHeight),
+              buttonRadius: Number.parseFloat(buttonStyle.borderRadius),
+              ownedByHeader: header.contains(button),
+              ownedByTranscript: scrollView.contains(button),
+            }
+          })
+
+          if (headerMetrics.headerLayout !== "history") {
+            throw new Error("Load older messages did not expand the header")
+          }
+          if (!headerMetrics.ownedByHeader || headerMetrics.ownedByTranscript) {
+            throw new Error(
+              "Load older messages is not exclusively owned by the header shelf"
+            )
+          }
+          if (!headerMetrics.centered) {
+            throw new Error("Load older messages is not centered in its shelf")
+          }
+          if (
+            headerMetrics.buttonHeight < 43.5 ||
+            headerMetrics.buttonMinHeight < 44
+          ) {
+            throw new Error(
+              `Load older messages touch target is ${headerMetrics.buttonHeight.toFixed(1)}px high`
+            )
+          }
+          if (headerMetrics.buttonRadius < headerMetrics.buttonHeight / 2) {
+            throw new Error("Load older messages is not pill-shaped")
+          }
+          if (
+            headerMetrics.headerBackground === "rgba(0, 0, 0, 0)" ||
+            headerMetrics.headerRadius === "0px"
+          ) {
+            throw new Error("the chat header does not read as a card")
+          }
+
           const before = await readScroll(page)
           await clickLoadOlderMessages(page)
           await page.locator('[data-message-id="sim-long-35"]').waitFor({
@@ -1686,9 +2407,28 @@ async function main() {
             timeout: 45_000,
           })
           await page.waitForTimeout(800)
+          await page
+            .locator('.v2-shell-header[data-history-layout="idle"]')
+            .waitFor({ state: "attached", timeout: 15_000 })
           const after = await readScroll(page)
           assertAnchorPreserved(before, after)
-          return { beforeTop: before.scrollTop, afterTop: after.scrollTop }
+          const collapsedHeaderHeight = await page
+            .locator(".v2-shell-header")
+            .evaluate((header) => header.getBoundingClientRect().height)
+          if (collapsedHeaderHeight >= headerMetrics.headerHeight - 20) {
+            throw new Error(
+              `header shelf did not retract (${headerMetrics.headerHeight.toFixed(1)}px -> ${collapsedHeaderHeight.toFixed(1)}px)`
+            )
+          }
+          return {
+            beforeTop: before.scrollTop,
+            afterTop: after.scrollTop,
+            headerHeight: headerMetrics.headerHeight,
+            collapsedHeaderHeight,
+            shelfHeight: headerMetrics.shelfHeight,
+            centered: headerMetrics.centered,
+            headerOwned: headerMetrics.ownedByHeader,
+          }
         },
       },
       {
@@ -1977,6 +2717,55 @@ async function main() {
             beforeTop: before.scrollTop,
             afterTop: after.scrollTop,
             anchor: before.anchor?.messageId,
+          }
+        },
+      },
+      {
+        id: "send-while-focused-scrolls-prompt-into-view",
+        // Regression: the slide-up-on-send scroll was suppressed whenever the
+        // composer held focus — which is every keyboard send, since the
+        // textarea keeps focus through Enter. A mid-history reader who sent a
+        // prompt stayed parked in history while the response streamed out of
+        // view below. Local sends must always bring the just-sent prompt into
+        // view (remote-* streams keep the old keep-steady behavior).
+        run: async () => {
+          const before = await setScrollFraction(page, 0.25)
+          const textarea = page.getByTestId("chat-composer-textarea")
+          await textarea.waitFor({ state: "visible", timeout: 45_000 })
+          await dismissBlockingOverlays(page)
+          await textarea.click()
+          await textarea.fill(`send-scroll ${viewport.id}`)
+          // Keyboard send: composer keeps focus — the exact suppressed path.
+          await textarea.press("Enter")
+          await page.waitForTimeout(1_400)
+          const after = await readScroll(page)
+          if (after.scrollTop - before.scrollTop < 150) {
+            throw new Error(
+              `expected send to scroll the prompt into view, scrollTop ${before.scrollTop.toFixed(1)} -> ${after.scrollTop.toFixed(1)}`
+            )
+          }
+          const promptVisible = await page.evaluate(() => {
+            const view = document.querySelector(".messages-scroll-view")
+            if (!view) return false
+            const rows = view.querySelectorAll("[data-message-id]")
+            let lastUser: Element | null = null
+            rows.forEach((row) => {
+              if (row.querySelector(".items-end")) lastUser = row
+            })
+            if (!lastUser) return false
+            const rowRect = (lastUser as Element).getBoundingClientRect()
+            const viewRect = view.getBoundingClientRect()
+            return (
+              rowRect.bottom > viewRect.top && rowRect.top < viewRect.bottom
+            )
+          })
+          if (!promptVisible) {
+            throw new Error("sent prompt is not visible after send")
+          }
+          return {
+            beforeTop: before.scrollTop,
+            afterTop: after.scrollTop,
+            fractionFromTop: after.fractionFromTop,
           }
         },
       },

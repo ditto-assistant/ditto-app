@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { track } from "@/lib/analytics"
+import { msg, useT } from "@/i18n"
 
 /**
  * Per-file overflow menu, matching the affordance production carries on its
@@ -26,37 +27,51 @@ import { track } from "@/lib/analytics"
  * Every action here is read-only or local. Destructive operations stay in the
  * file detail view, where they can confirm properly.
  */
+/**
+ * Same descriptor prod builds, so the V2 dialog shows the identical fields
+ * rather than a second, divergent idea of what a file's details are.
+ *
+ * `agentId`/`artifactId` are what let the dialog load this file's
+ * knowledge-graph subjects; omitting them silently dropped the Subjects
+ * section from V2 while prod kept showing it.
+ */
+export function v2ArtifactDetails(
+  artifact: AgentArtifact
+): ArtifactDetailsData {
+  const fields: ArtifactDetailsData["fields"] = [
+    { label: "Type", value: getArtifactKindLabel(artifact) || "File" },
+    { label: "Path", value: artifact.path, mono: true },
+  ]
+  if (artifact.totalLines)
+    fields.push({ label: "Lines", value: String(artifact.totalLines) })
+  if (artifact.updatedAt)
+    fields.push({
+      label: "Updated",
+      value: formatTimestamp(artifact.updatedAt),
+    })
+  if (artifact.createdAt)
+    fields.push({
+      label: "Created",
+      value: formatTimestamp(artifact.createdAt),
+    })
+  return {
+    kind: "file",
+    title: artifact.title || artifact.path,
+    fields,
+    agentId: artifact.agentId,
+    artifactId: artifact.id,
+  }
+}
+
 export default function V2FileRowMenu(props: {
   artifact: AgentArtifact
   onOpen: () => void
 }) {
+  const t = useT()
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
 
-  // Same descriptor prod builds, so the V2 dialog shows the identical fields
-  // rather than a second, divergent idea of what a file's details are.
   const openDetails = (): void => {
-    const artifact = props.artifact
-    const fields: ArtifactDetailsData["fields"] = [
-      { label: "Type", value: getArtifactKindLabel(artifact) || "File" },
-      { label: "Path", value: artifact.path, mono: true },
-    ]
-    if (artifact.totalLines)
-      fields.push({ label: "Lines", value: String(artifact.totalLines) })
-    if (artifact.updatedAt)
-      fields.push({
-        label: "Updated",
-        value: formatTimestamp(artifact.updatedAt),
-      })
-    if (artifact.createdAt)
-      fields.push({
-        label: "Created",
-        value: formatTimestamp(artifact.createdAt),
-      })
-    setDetails({
-      kind: "file",
-      title: artifact.title || artifact.path,
-      fields,
-    })
+    setDetails(v2ArtifactDetails(props.artifact))
     track("files", { action: "details" })
   }
 
@@ -78,7 +93,9 @@ export default function V2FileRowMenu(props: {
       <DropdownMenu>
         <DropdownMenuTrigger
           class="v2-file-row-menu"
-          aria-label={`File actions for ${props.artifact.title || props.artifact.path}`}
+          aria-label={t(msg("File actions for {{name}}"), {
+            name: props.artifact.title || props.artifact.path,
+          })}
           onClick={(event: MouseEvent) => event.stopPropagation()}
         >
           <V2Icon name="more" />
