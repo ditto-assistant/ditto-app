@@ -266,18 +266,20 @@ export const simulatorSessions: Session[] = [
       updatedAt: `2026-04-30T1${index}:30:00.000Z`,
     })
   ),
-  // An external thread with NO connector origin (an MCP-saved source): stays a
-  // loose row beneath the folders, since foldering a single thread adds nothing.
-  {
-    id: "external:claude-ai-sim",
-    type: "external",
-    title: "claude.ai",
-    status: "active",
-    pinned: false,
-    metadata: { source: "claude.ai" },
-    createdAt: "2026-04-30T08:00:00.000Z",
-    updatedAt: "2026-04-30T08:30:00.000Z",
-  },
+  // External threads with NO connector origin (MCP-saved sources): one per
+  // agent, listed under External agents rather than folded by service.
+  ...["claude.ai", "cursor", "ditto-code", "mcp"].map(
+    (source, index): Session => ({
+      id: `external:${source}-sim`,
+      type: "external",
+      title: source,
+      status: "active",
+      pinned: false,
+      metadata: { source },
+      createdAt: "2026-04-30T08:00:00.000Z",
+      updatedAt: `2026-04-30T0${8 - index}:30:00.000Z`,
+    })
+  ),
   ...Array.from(
     { length: 96 },
     (_, index): Session => ({
