@@ -932,7 +932,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         // Chat chips and the sent bubble's provenance chip address cards by
         // uiId; only this collector knows the deck id they map to.
         const uiId = (match.record as { uiId?: unknown }).uiId
-        if (typeof uiId === "string") registerGenUIDeckCard(uiId, id)
+        if (typeof uiId === "string") {
+          registerGenUIDeckCard(uiId, id, metadata.title)
+        }
 
         const card: V2AttentionCard = {
           id,

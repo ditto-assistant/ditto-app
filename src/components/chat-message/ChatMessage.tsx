@@ -33,8 +33,11 @@ import {
 } from "@/lib/connectorTranscript"
 import MessageActions from "./MessageActions"
 import MessagePartsRenderer from "./MessagePartsRenderer"
-import { genUIProvenanceFor } from "@/lib/genUIProvenance"
-import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
+import { type GenUIProvenance, genUIProvenanceFor } from "@/lib/genUIProvenance"
+import {
+  genUICardTitleForUI,
+  reviveV2GenUICard,
+} from "@/components/v2/genUIDeckIndex"
 import SenderTag, {
   senderHue,
   type SenderIdentity,
@@ -281,6 +284,25 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     })
   })
 
+  // Which card this turn answered: the live-session record wins (it has the
+  // freshest copy), then the durable a2ui echo the backend stamps on the
+  // pair's first text part. An echo without display copy falls back to the
+  // card's title from loaded history, then to a generic label.
+  const pairProvenance = (): GenUIProvenance | undefined => {
+    const recorded = genUIProvenanceFor(props.menuProps.id)
+    if (recorded) return recorded
+    const echoed = props.inputParts?.find((part) => part.a2ui)?.a2ui
+    if (!echoed) return undefined
+    return {
+      uiId: echoed.uiId,
+      cardTitle:
+        echoed.cardTitle ||
+        genUICardTitleForUI(echoed.uiId) ||
+        "Answered a card",
+      actionLabel: echoed.actionLabel ?? "",
+    }
+  }
+
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
@@ -387,11 +409,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             the live session; a backend echo on the pair is
                             the durable half. */}
                         <Show
-                          when={
-                            props.isUser
-                              ? genUIProvenanceFor(props.menuProps.id)
-                              : undefined
-                          }
+                          when={props.isUser ? pairProvenance() : undefined}
                         >
                           {(provenance) => (
                             <button
