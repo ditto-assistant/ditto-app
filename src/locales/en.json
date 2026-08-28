@@ -4016,6 +4016,7 @@
   "We couldn't check your GitHub connection.": "We couldn't check your GitHub connection.",
   "We couldn't check your Google connection.": "We couldn't check your Google connection.",
   "We couldn't check your Slack connection.": "We couldn't check your Slack connection.",
+  "We couldn't load your chat apps.": "We couldn't load your chat apps.",
   "We couldn't load your repositories.": "We couldn't load your repositories.",
   "We encountered a navigation error. Let's get you back on track.": "We encountered a navigation error. Let's get you back on track.",
   "We encountered an error while loading your conversation. Your messages are safe - try reloading to continue.": "We encountered an error while loading your conversation. Your messages are safe - try reloading to continue.",
