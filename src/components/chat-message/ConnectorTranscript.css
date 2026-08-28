@@ -13,16 +13,29 @@
   flex-direction: column;
   gap: 10px;
   width: 100%;
-  /* Speaker accents. Chosen for legibility on both surfaces rather than to
-     match any one brand palette; contrast holds in light and dark. */
-  --connector-accent-0: #2563eb;
-  --connector-accent-1: #7c3aed;
-  --connector-accent-2: #0d9488;
-  --connector-accent-3: #c2410c;
-  --connector-accent-4: #be123c;
-  --connector-accent-5: #4d7c0f;
+  /* Speaker accents. Each accent does double duty — it tints the speaker's
+     name against the page, and it fills the avatar behind `--connector-ink`.
+     Contrast is symmetric, so one target covers both: every light-theme accent
+     clears 7:1 against white, which is WCAG 1.4.6 (AAA) for the name and for
+     the avatar initials at once.
+
+     The previous set was picked for AA and did not reach it everywhere: the
+     teal sat at 3.74:1, below even the 4.5:1 floor, at 12px. */
+  --connector-accent-0: #0d4ad1; /* 7.20:1 on white */
+  --connector-accent-1: #6e23db; /* 7.18:1 on white */
+  --connector-accent-2: #006359; /* 7.17:1 on white */
+  --connector-accent-3: #a72500; /* 7.22:1 on white */
+  --connector-accent-4: #b10032; /* 7.20:1 on white */
+  --connector-accent-5: #356300; /* 7.15:1 on white */
+  /* Avatar initials. Light theme fills with a dark accent, so they are white. */
+  --connector-ink: #fff;
 }
 
+/* Dark theme inverts the relationship: the accents are light so the speaker
+   name reads against a dark page (7.5:1 to 10.3:1). That makes them light
+   avatar *fills*, so the initials on top have to be dark — white on them ran
+   1.76:1 to 2.42:1, the worst contrast anywhere in the app. Dark ink on the
+   same fills is 7.5:1 to 10.3:1, the mirror of the name. */
 .dark .connector-transcript {
   --connector-accent-0: #7aa8ff;
   --connector-accent-1: #b794ff;
@@ -30,6 +43,7 @@
   --connector-accent-3: #ffa06b;
   --connector-accent-4: #ff8fa8;
   --connector-accent-5: #a8d15a;
+  --connector-ink: #15161a;
 }
 
 .connector-message {
@@ -65,7 +79,7 @@
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: #fff;
+  color: var(--connector-ink);
   background-color: var(--connector-accent-0);
   user-select: none;
 }

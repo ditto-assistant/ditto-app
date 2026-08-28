@@ -687,7 +687,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           <Show when={senderIdentity()}>
             {(identity) => <SenderTag identity={identity()} />}
           </Show>
-          <div class="text-xs opacity-70 shrink-0">
+          {/* No `opacity-70` here. The row already renders in muted foreground;
+              dimming muted text a second time took the timestamp to 3.9:1,
+              under the 4.5:1 floor. Muted alone is the intended weight. */}
+          <div class="text-xs shrink-0">
             {formatChatTimestamp(props.timestamp)}
           </div>
 

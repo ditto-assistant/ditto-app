@@ -205,7 +205,18 @@ export default function DevTabContent() {
                           </Badge>
                         </Show>
                       </span>
-                      <span class="block truncate font-mono text-xs text-muted-foreground">
+                      {/* The selected row tints its background, which lifts it
+                          far enough that muted text lands at 3.3:1. The host is
+                          the line that tells you which backend you picked, so
+                          it takes the full foreground there. */}
+                      <span
+                        class={cn(
+                          "block truncate font-mono text-xs",
+                          isSelected()
+                            ? "text-foreground"
+                            : "text-muted-foreground"
+                        )}
+                      >
                         {option.host}
                       </span>
                     </span>
