@@ -224,4 +224,55 @@ describe("V2WorkspaceStrip", () => {
       )
     ).toHaveAttribute("data-v2-provided-icon", "memory-dropdown-brain")
   })
+
+  it("opens the desktop memories inside the attached header drawer", async () => {
+    const [drawerOpen, setDrawerOpen] = createSignal(false)
+    render(() => (
+      <V2WorkspaceStrip
+        compact
+        presentation="header-drawer"
+        drawerOpen={drawerOpen()}
+        onDrawerOpenChange={setDrawerOpen}
+      />
+    ))
+
+    const trigger = screen.getByRole("button", { name: /^Memory: Main memory/ })
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(document.querySelector(".v2-workspace-menu")).toBeNull()
+
+    await fireEvent.click(trigger)
+
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    const drawer = screen.getByRole("menu", { name: "Choose memory" })
+    expect(drawer).toHaveAttribute("data-active", "true")
+    expect(
+      within(drawer).getByRole("menuitemradio", { name: /Main memory/ })
+    ).toHaveAttribute("aria-checked", "true")
+
+    await fireEvent.click(
+      within(drawer).getByRole("menuitemradio", { name: /Acme Ops/ })
+    )
+
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(company)
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(drawer).toHaveAttribute("aria-hidden", "true")
+  })
+
+  it("closes the attached header drawer with Escape and restores the trigger", async () => {
+    const [drawerOpen, setDrawerOpen] = createSignal(false)
+    render(() => (
+      <V2WorkspaceStrip
+        presentation="header-drawer"
+        drawerOpen={drawerOpen()}
+        onDrawerOpenChange={setDrawerOpen}
+      />
+    ))
+
+    const trigger = screen.getByRole("button", { name: /^Memory: Main memory/ })
+    await fireEvent.click(trigger)
+    fireEvent.keyDown(document, { key: "Escape" })
+
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).toHaveFocus()
+  })
 })

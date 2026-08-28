@@ -1,23 +1,19 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
+import { Bell } from "lucide-solid"
 import { FLAG_GEN_UI } from "@/api/features"
-import { isActiveSearchCardSession } from "@/api/sessions"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2LiquidNotificationOverlay, {
   V2IslandLiquidShoulders,
 } from "@/components/v2/V2LiquidNotificationOverlay"
+import { V2NotificationsPopover } from "@/components/v2/V2NotificationsPanel"
 import {
-  showV2Cards,
-  showV2Chat,
-  v2CardAttentionCount,
-  type V2CardReturnSurface,
-  v2CardSurfaceView,
-  v2SelectedCardID,
-} from "@/components/v2/v2CardSurfaceState"
+  toggleV2NotificationsPopover,
+  v2NotificationsPopoverOpen,
+  v2UnreadNotificationCount,
+} from "@/components/v2/v2Notifications"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { useFeature } from "@/hooks/useFeatures"
-import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { useThreads } from "@/hooks/useThreads"
 import {
   activityIslandNotifications,
   liquidActivityIslandAlertsEnabled,
@@ -26,17 +22,19 @@ import {
   activityIslandPresentationMode,
   getActivityIslandDeviceContext,
 } from "@/lib/activityIslandDevice"
+/**
+ * The top-right control is the notification bell (Aug 28 redesign — it was
+ * the swipe-deck toggle). Tap opens the flush-top popover; "View all" inside
+ * it expands to the full-screen surface.
+ */
 export default function V2ActivityIsland() {
   const [expanded, setExpanded] = createSignal(false)
   const { count: runningJobCount } = useRunningJobCount()
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const surfaces = useSurfaceCoordinator()
-  const { activeThreadId, sessions, setActiveThreadId } = useThreads()
   const deviceContext = getActivityIslandDeviceContext()
   const presentationMode = activityIslandPresentationMode
-  const cardCount = () => (genUIEnabled() ? v2CardAttentionCount() : 0)
-  const hasCards = () => cardCount() > 0
-  const cardsActive = () => v2CardSurfaceView() === "cards"
+  const unread = () => (genUIEnabled() ? v2UnreadNotificationCount() : 0)
   const hasLiquidNotification = () =>
     presentationMode() !== "resolving" &&
     deviceContext.runtime === "native-ios" &&
@@ -66,32 +64,6 @@ export default function V2ActivityIsland() {
     setExpanded(false)
   }
 
-  const returnSurface = (): V2CardReturnSurface => {
-    const surface = mainSurface()
-    return surface === "search" ? "new-chat" : surface
-  }
-
-  // The Cards surface and selected card rehydrate from sessionStorage before
-  // ViewUrlSync has a card-aware URL to restore. Once the backend session list
-  // confirms that selection is an active Search card, make its stable session
-  // ID the normal composer target again. Generated attention cards have no
-  // session marker and must never be mistaken for conversation routes here.
-  createEffect(() => {
-    if (!cardsActive()) return
-    const selectedCardID = v2SelectedCardID()
-    if (!selectedCardID || selectedCardID === activeThreadId()) return
-    if (
-      !sessions().some(
-        (session) =>
-          session.id === selectedCardID && isActiveSearchCardSession(session)
-      )
-    ) {
-      return
-    }
-    setMainSurface("chat")
-    setActiveThreadId(selectedCardID)
-  })
-
   createEffect(() => {
     if (hasLiquidNotification()) setExpanded(false)
   })
@@ -113,27 +85,6 @@ export default function V2ActivityIsland() {
     })
   })
 
-  const toggleCards = (): void => {
-    if (cardsActive()) {
-      const target = showV2Chat()
-      if (target && target.threadId !== activeThreadId()) {
-        setActiveThreadId(target.threadId)
-      }
-      if (target) setMainSurface(target.surface)
-      return
-    }
-
-    showV2Cards({
-      threadId: activeThreadId(),
-      surface: returnSurface(),
-    })
-    setMainSurface("chat")
-    const selectedCardID = v2SelectedCardID()
-    if (selectedCardID && selectedCardID !== activeThreadId()) {
-      setActiveThreadId(selectedCardID)
-    }
-  }
-
   return (
     <div
       ref={setRootRef}
@@ -154,25 +105,25 @@ export default function V2ActivityIsland() {
         <button
           type="button"
           class="v2-card-indicator-toggle"
-          classList={{ "has-count": hasCards(), "is-active": cardsActive() }}
-          aria-expanded={cardsActive()}
-          aria-controls="v2-attention-card-surface"
+          classList={{
+            "has-count": unread() > 0,
+            "is-active": v2NotificationsPopoverOpen(),
+          }}
+          aria-expanded={v2NotificationsPopoverOpen()}
+          aria-haspopup="dialog"
           aria-label={
-            cardsActive()
-              ? "Show chat"
-              : hasCards()
-                ? `Show ${cardCount()} ${cardCount() === 1 ? "card" : "cards"} available`
-                : "Show cards"
+            unread() > 0 ? `Notifications, ${unread()} unread` : "Notifications"
           }
-          onClick={toggleCards}
+          onClick={() => toggleV2NotificationsPopover()}
         >
-          <V2Icon name="card-stack-check" />
-          <Show when={hasCards()}>
+          <Bell aria-hidden="true" />
+          <Show when={unread() > 0}>
             <span class="v2-card-indicator-count" aria-hidden="true">
-              {cardCount()}
+              {unread()}
             </span>
           </Show>
         </button>
+        <V2NotificationsPopover />
       </Show>
 
       <Show when={hasPhysicalActivity()}>

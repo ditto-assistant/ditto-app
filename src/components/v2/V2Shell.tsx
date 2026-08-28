@@ -13,14 +13,12 @@ import {
   Switch,
 } from "solid-js"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
+import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
-import {
-  toggleV2CardSurface,
-  v2CardAttentionCount,
-  v2CardSurfaceView,
-} from "@/components/v2/v2CardSurfaceState"
+import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
+import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
 import V2SidebarContext, {
   V2SettingsSidebarContext,
@@ -29,19 +27,12 @@ import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationConte
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { FLAG_GEN_UI } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
 import { mainSurface, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { track } from "@/lib/analytics"
-import {
-  activityIslandNotifications,
-  liquidActivityIslandAlertsEnabled,
-} from "@/lib/activityIslandNotifications"
-import { activityIslandPresentationMode } from "@/lib/activityIslandDevice"
 import { useThreads } from "@/hooks/useThreads"
 import {
   activateModalFocusTrap,
@@ -59,6 +50,7 @@ const V2MobileSettingsSurface = lazy(async () => {
 
 interface V2ShellProps {
   chatFeed: JSX.Element
+  loadOlderMessagesControl?: LoadOlderMessagesControl | null
 }
 
 export default function V2Shell(props: V2ShellProps) {
@@ -241,21 +233,25 @@ export default function V2Shell(props: V2ShellProps) {
           aria-hidden={sidebarMounted() ? "true" : undefined}
           inert={sidebarMounted() ? true : undefined}
         >
-          <Show
-            when={
-              isDesktop() &&
-              (mainSurface() === "new-chat" || mainSurface() === "chat")
-            }
-          >
-            <div class="v2-desktop-attention-toggle">
-              <V2ActivityIslandBoundary />
-            </div>
-          </Show>
-          <Show when={!isDesktop()}>
-            <V2ShellHeader showSidebarTrigger={!isDesktop()} />
-          </Show>
+          <V2ShellHeader
+            isDesktop={isDesktop()}
+            showSidebarTrigger={!isDesktop()}
+            loadOlderMessagesControl={props.loadOlderMessagesControl}
+          />
           <main id="main-content" class="v2-main-content">
-            {props.chatFeed}
+            {/* The boundary belongs INSIDE #main-content, not above it.
+                Without one here the nearest boundary for everything in the
+                shell was the app-wide AppSkeleton in FullApp, so a single cold
+                query read anywhere below detached this <main> and remounted
+                it — losing scroll position and input focus across every
+                surface at once (AGENTS.md, "#main-content is never removed").
+                Catching it here keeps the element itself mounted, so a
+                suspension swaps the content instead of tearing down the shell.
+                The per-surface boundaries inside ChatFeed still handle their
+                own regions first; this only catches what escapes them. */}
+            <Suspense fallback={<V2SurfaceSkeleton />}>
+              {props.chatFeed}
+            </Suspense>
           </main>
         </div>
 
@@ -296,20 +292,32 @@ function V2ActivityIslandBoundary() {
   )
 }
 
-function V2HeaderWorkspaceBoundary() {
+function V2HeaderWorkspaceBoundary(props: {
+  drawerOpen: boolean
+  onDrawerOpenChange: (open: boolean) => void
+}) {
   return (
     <Suspense
       fallback={<div class="v2-header-workspace-skeleton" aria-hidden="true" />}
     >
-      <V2WorkspaceStrip compact />
+      <V2WorkspaceStrip
+        compact
+        presentation="header-drawer"
+        drawerOpen={props.drawerOpen}
+        onDrawerOpenChange={props.onDrawerOpenChange}
+      />
     </Suspense>
   )
 }
 
-function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
+function V2ShellHeader(props: {
+  isDesktop: boolean
+  showSidebarTrigger: boolean
+  loadOlderMessagesControl?: LoadOlderMessagesControl | null
+}) {
   const { activeThreadId, sessions } = useThreads()
-  const genUIEnabled = useFeature(FLAG_GEN_UI)
   const surfaces = useSurfaceCoordinator()
+  const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
   const headerTitle = createMemo(() => {
     const surface = mainSurface()
     if (surface !== "chat") {
@@ -329,59 +337,109 @@ function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
     return sessions().find((session) => session.id === id)?.title || "Chat"
   })
   const isThread = () => mainSurface() === "chat"
-  const showPhysicalCardAttention = () =>
-    activityIslandPresentationMode() === "physical" &&
-    genUIEnabled() &&
-    v2CardAttentionCount() > 0 &&
-    !(
-      liquidActivityIslandAlertsEnabled() &&
-      activityIslandNotifications().length > 0
-    )
 
   const backToChats = (): void => {
     surfaces.openNewChat()
   }
+  const historyControl = () =>
+    props.loadOlderMessagesControl?.visible
+      ? props.loadOlderMessagesControl
+      : null
+  const showWorkspaceInHeader = () =>
+    !props.isDesktop || mainSurface() === "chat" || mainSurface() === "new-chat"
+  const visibleHistoryControl = () =>
+    memoryDrawerOpen() ? null : historyControl()
+  const headerDrawerLayout = () =>
+    memoryDrawerOpen() ? "memory" : visibleHistoryControl() ? "history" : "idle"
+
+  createEffect(() => {
+    if (!showWorkspaceInHeader()) {
+      setMemoryDrawerOpen(false)
+    }
+  })
 
   return (
-    <header class="v2-shell-header">
+    <header
+      class="v2-shell-header"
+      data-device={props.isDesktop ? "desktop" : "mobile"}
+      data-history-layout={visibleHistoryControl() ? "history" : "idle"}
+      data-header-drawer-layout={headerDrawerLayout()}
+    >
       <Show
-        when={isThread()}
-        fallback={
-          <Show when={props.showSidebarTrigger}>
-            <V2ProfileMenu label="Open profile menu" />
-          </Show>
-        }
+        when={!props.isDesktop}
+        fallback={<h1 class="v2-header-title is-desktop">{headerTitle()}</h1>}
       >
-        <button
-          type="button"
-          class="v2-header-back"
-          aria-label="Back to chats"
-          onClick={backToChats}
-        >
-          <V2Icon name="back" />
-          <span class="v2-header-back-label">Chats</span>
-        </button>
-      </Show>
-      <V2HeaderWorkspaceBoundary />
-      <h1 class="v2-header-title">{headerTitle()}</h1>
-      <Show when={showPhysicalCardAttention()}>
-        <button
-          type="button"
-          class="v2-header-card-attention"
-          aria-label={
-            v2CardSurfaceView() === "cards"
-              ? "Show chat"
-              : `Show ${v2CardAttentionCount()} ${v2CardAttentionCount() === 1 ? "card" : "cards"} needing attention`
+        <Show
+          when={isThread()}
+          fallback={
+            <Show when={props.showSidebarTrigger}>
+              <V2ProfileMenu label="Open profile menu" />
+            </Show>
           }
-          aria-controls="v2-attention-card-surface"
-          aria-expanded={v2CardSurfaceView() === "cards"}
-          onClick={toggleV2CardSurface}
         >
-          <V2Icon name="bolt" />
-          <span aria-hidden="true">{v2CardAttentionCount()}</span>
-        </button>
+          <button
+            type="button"
+            class="v2-header-back"
+            aria-label="Back to chats"
+            onClick={backToChats}
+          >
+            <V2Icon name="back" />
+            <span class="v2-header-back-label">Chats</span>
+          </button>
+        </Show>
+
+        <h1 class="v2-header-title">{headerTitle()}</h1>
+      </Show>
+      <Show when={showWorkspaceInHeader()}>
+        <V2HeaderWorkspaceBoundary
+          drawerOpen={memoryDrawerOpen()}
+          onDrawerOpenChange={setMemoryDrawerOpen}
+        />
       </Show>
       <V2ActivityIslandBoundary />
+
+      <div
+        class="v2-header-history-deck"
+        aria-hidden={visibleHistoryControl() ? undefined : "true"}
+      >
+        <div
+          class="v2-header-history-panel"
+          data-active={visibleHistoryControl() ? "true" : "false"}
+        >
+          <button
+            type="button"
+            data-testid="header-load-older-messages"
+            class="chat-history-pill v2-header-history-chip"
+            aria-label={
+              visibleHistoryControl()?.isLoading
+                ? "Loading older messages"
+                : (visibleHistoryControl()?.label ?? "Load older messages")
+            }
+            aria-describedby="header-load-older-messages-description"
+            tabIndex={visibleHistoryControl() ? 0 : -1}
+            disabled={
+              !visibleHistoryControl() || visibleHistoryControl()?.isLoading
+            }
+            onClick={() => visibleHistoryControl()?.activate()}
+          >
+            <Show
+              when={visibleHistoryControl()?.isLoading}
+              fallback={
+                <>
+                  <ChevronUp size={16} aria-hidden="true" />
+                  <span>Load older messages</span>
+                </>
+              }
+            >
+              <Loader2 size={16} class="animate-spin" aria-hidden="true" />
+              <span>Loading older messages</span>
+            </Show>
+            <span id="header-load-older-messages-description" class="sr-only">
+              {visibleHistoryControl()?.description}
+            </span>
+          </button>
+        </div>
+      </div>
     </header>
   )
 }
@@ -621,9 +679,17 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
 }
 
 function V2UnifiedSidebarNavigation(props: { onNavigate?: () => void }) {
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const destinations = () =>
+    isDesktop()
+      ? V2_PRIMARY_DESTINATIONS.filter(
+          (destination) => destination.id !== "search"
+        )
+      : V2_PRIMARY_DESTINATIONS
+
   return (
     <nav class="v2-sidebar-navigation" aria-label="Primary navigation">
-      <For each={V2_PRIMARY_DESTINATIONS}>
+      <For each={destinations()}>
         {(destination) => (
           <V2DestinationButton
             destination={destination.id}

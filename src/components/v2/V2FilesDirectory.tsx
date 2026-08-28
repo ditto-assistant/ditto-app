@@ -36,6 +36,10 @@ import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import {
+  clearV2FilePreviewRequest,
+  v2FilePreviewRequest,
+} from "@/lib/v2FilePreview"
+import {
   readV2RecentFiles,
   recordV2RecentFile,
   v2RecentFileAccessedAt,
@@ -71,9 +75,31 @@ interface V2FilesDirectory {
   selectSort: (sort: V2FileSort) => void
   recentAccessedAt: (artifact: AgentArtifact) => number
   openArtifact: (artifact: AgentArtifact) => void
+  /**
+   * Open a file the caller only has ids for — a chat-feed artifact card, a
+   * `ditto://artifact` markdown link, an agent-task output. The previewer
+   * fetches the detail itself, so the file need not be in the current listing.
+   */
+  openArtifactById: (artifactId: string, agentId: string | null) => void
+  /** The file the previewer should show, once one has been requested. */
+  previewTarget: Accessor<V2FilePreviewTarget | null>
+  /** Records a by-id open in Recents once its detail has resolved. */
+  noteOpenedArtifact: (artifact: AgentArtifact) => void
   openProject: (project: V2ProjectSummary) => Promise<void>
   createDocument: () => Promise<void>
   openUploadPicker: () => void
+}
+
+/**
+ * What the previewer needs to render a file. `artifact` is the seed the
+ * Folders surface already has in hand; a by-id open starts with `null` and the
+ * previewer fills it from the detail read.
+ */
+export interface V2FilePreviewTarget {
+  artifactId: string
+  /** `ALL_AGENT_ARTIFACTS_ID` when the caller did not know the owning agent. */
+  agentId: string
+  artifact: AgentArtifact | null
 }
 
 const V2FilesDirectoryContext = createContext<V2FilesDirectory>()
@@ -96,6 +122,8 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const [sort, setSort] = createSignal<V2FileSort>("date")
   const [selectedArtifact, setSelectedArtifact] =
     createSignal<AgentArtifact | null>(null)
+  const [previewTarget, setPreviewTarget] =
+    createSignal<V2FilePreviewTarget | null>(null)
   const [query, setQuery] = createSignal("")
   const [openingProject, setOpeningProject] = createSignal<string | null>(null)
   const [projectError, setProjectError] = createSignal("")
@@ -271,6 +299,8 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const showList = (): void => {
+    setPreviewTarget(null)
+    setSelectedArtifact(null)
     setView("list")
   }
 
@@ -281,25 +311,60 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const selectCategory = (nextCategory: V2FileCategory): void => {
     setCategory(nextCategory)
-    setView("list")
+    showList()
   }
 
   const recentAccessedAt = (artifact: AgentArtifact): number =>
     v2RecentFileAccessedAt(artifact, recentFiles())
 
-  const openArtifact = (artifact: AgentArtifact): void => {
+  const noteOpenedArtifact = (artifact: AgentArtifact): void => {
     const userId = user()?.uid
     const kgID = activeGraphKgID()
-    if (userId && kgID !== undefined) {
-      recordV2RecentFile(userId, kgID, artifact)
-      setRecentRevision((revision) => revision + 1)
-    }
+    if (!userId || kgID === undefined) return
+    recordV2RecentFile(userId, kgID, artifact)
+    setRecentRevision((revision) => revision + 1)
+  }
+
+  const openArtifact = (artifact: AgentArtifact): void => {
+    noteOpenedArtifact(artifact)
     setSelectedArtifact(artifact)
+    setPreviewTarget({
+      artifactId: artifact.id,
+      agentId: artifact.agentId,
+      artifact,
+    })
     setView("editor")
     surfaces.openFiles({
       workspaceId: artifact.agentId === "main" ? null : artifact.agentId,
     })
   }
+
+  const openArtifactById = (
+    artifactId: string,
+    agentId: string | null
+  ): void => {
+    const id = artifactId.trim()
+    if (!id) return
+    // Without an owning agent the detail read fans out across every known
+    // session rather than guessing "main" and 404ing on an agent's file.
+    setSelectedArtifact(null)
+    setPreviewTarget({
+      artifactId: id,
+      agentId: agentId?.trim() || ALL_AGENT_ARTIFACTS_ID,
+      artifact: null,
+    })
+    setView("editor")
+    surfaces.openFiles({
+      workspaceId: agentId && agentId !== "main" ? agentId : null,
+    })
+  }
+
+  createEffect(() => {
+    const request = v2FilePreviewRequest()
+    if (!request) return
+    clearV2FilePreviewRequest()
+    openArtifactById(request.artifactId, request.agentId)
+  })
 
   const openProject = async (project: V2ProjectSummary): Promise<void> => {
     setOpeningProject(project.projectDir)
@@ -412,6 +477,9 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         selectSort: setSort,
         recentAccessedAt,
         openArtifact,
+        openArtifactById,
+        previewTarget,
+        noteOpenedArtifact,
         openProject,
         createDocument,
         openUploadPicker,

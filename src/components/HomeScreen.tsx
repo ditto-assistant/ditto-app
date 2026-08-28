@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createSignal, Match, onMount, Switch } from "solid-js"
 import { toast } from "sonner-solid"
-import ChatFeed from "@/components/ChatFeed"
+import ChatFeed, { type LoadOlderMessagesControl } from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
+import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
 import CameraModal from "@/components/modals/CameraModal"
 import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
@@ -11,9 +12,14 @@ import { Eye } from "@/components/v2/V2AppIcons"
 import { V2FilesDirectoryProvider } from "@/components/v2/V2FilesDirectory"
 import V2Shell from "@/components/v2/V2Shell"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  v2OnboardingOwnsHandlePrompt,
+  v2OnboardingStateRevision,
+} from "@/components/v2/v2OnboardingState"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import {
@@ -32,6 +38,7 @@ import { getUpdateState } from "@/lib/updateService"
 export default function HomeScreen() {
   const t = useT()
   const modal = useModal()
+  const shellSurfaces = useSurfaceCoordinator()
   // Keep unresolved access distinct from read-only access. Writes stay blocked
   // until the workspace resolves, but the UI must not claim it is read-only
   // while the authoritative permissions query is still pending.
@@ -48,6 +55,10 @@ export default function HomeScreen() {
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
   const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
     createSignal(false)
+  const [scrollToBottomControl, setScrollToBottomControl] =
+    createSignal<ScrollToBottomControl | null>(null)
+  const [loadOlderMessagesControl, setLoadOlderMessagesControl] =
+    createSignal<LoadOlderMessagesControl | null>(null)
   let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
   // Prefetch lazy-loaded modal chunks after app is interactive
@@ -156,13 +167,20 @@ export default function HomeScreen() {
     void aiDataConsent.ensureAIDataConsent("post_tos", { passive: true })
   })
 
-  const blockUsernamePrompt = () =>
-    showTOS() ||
-    tosCheck.loading ||
-    !tosCheck.hasAccepted ||
-    aiDataConsent.isPromptOpen() ||
-    aiDataConsent.isLoading() ||
-    !aiDataConsent.hasAccepted()
+  const blockUsernamePrompt = () => {
+    // Re-read on every deck resolution so the modal takes over the instant the
+    // onboarding card stops owning the handle question.
+    v2OnboardingStateRevision()
+    return (
+      v2OnboardingOwnsHandlePrompt(user()?.uid ?? "") ||
+      showTOS() ||
+      tosCheck.loading ||
+      !tosCheck.hasAccepted ||
+      aiDataConsent.isPromptOpen() ||
+      aiDataConsent.isLoading() ||
+      !aiDataConsent.hasAccepted()
+    )
+  }
 
   const handleNativeCameraOpen = async () => {
     if (isCapturingNativeCamera()) return
@@ -223,9 +241,12 @@ export default function HomeScreen() {
     <>
       <V2FilesDirectoryProvider>
         <V2Shell
+          loadOlderMessagesControl={loadOlderMessagesControl()}
           chatFeed={
             <ChatFeedErrorBoundary>
               <ChatFeed
+                onScrollToBottomControlChange={setScrollToBottomControl}
+                onLoadOlderMessagesControlChange={setLoadOlderMessagesControl}
                 sendMessage={
                   <Switch>
                     <Match when={activeGraph().status === "loading"}>
@@ -264,6 +285,10 @@ export default function HomeScreen() {
                       >
                         <SendMessage
                           onCameraOpen={handleCameraOpen}
+                          onSearchOpen={() =>
+                            shellSurfaces.openSearch({ focus: true })
+                          }
+                          scrollToBottomControl={scrollToBottomControl()}
                           onImageCapture={(handler) => {
                             imageCaptureHandlerRef = handler
                           }}

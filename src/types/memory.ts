@@ -53,6 +53,21 @@ export interface ContentV2 {
   isStreaming?: boolean
   // safety metadata supplied by backend moderation for display decisions
   safety?: ContentSafety
+  // Present on the first text part of a user turn that answered a generated
+  // (gen_ui) card. Stamped by the backend at save time — see backend#2224 —
+  // so the sent bubble's link back to its card survives reloads.
+  a2ui?: A2UIPairProvenance
+}
+
+// Which generated card a user turn answered. cardTitle/actionLabel are
+// display copy captured at submit time; they are optional because older
+// clients (and the current one, until every backend accepts the extra
+// context keys) submit without them.
+export interface A2UIPairProvenance {
+  uiId: string
+  actionId?: string
+  cardTitle?: string
+  actionLabel?: string
 }
 
 // ============================================================================

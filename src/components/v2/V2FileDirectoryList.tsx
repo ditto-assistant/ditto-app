@@ -1,4 +1,12 @@
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  For,
+  type JSX,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import {
@@ -22,58 +30,114 @@ import {
 } from "@/lib/artifactTypes"
 
 /**
- * Artifact paths carry their folder in the path itself ("notes/q3/plan.md").
- * The flat list threw that away, so 1253 Docs arrived as one undifferentiated
- * run. Group by the leading directory and keep root-level files ungrouped.
+ * Artifact paths carry their folder in the path itself ("notes/q3/plan.md"),
+ * so the directory is reconstructed as a real tree: only top-level folders sit
+ * at the root, and descendants appear when their parent is expanded. Grouping
+ * by the whole parent path instead listed every nested directory as its own
+ * root row ("ditto-app" next to "ditto-app/cmd/worker"), which is not how a
+ * file browser reads.
  */
-type V2FileFolder = {
+export type V2FileTreeNode = {
+  /** Full path of this folder ("ditto-app/cmd"); unique, so it keys expansion. */
+  path: string
+  /** Segment(s) this row owns — collapsed chains show as "a/b". */
   name: string
-  artifacts: AgentArtifact[]
-  /** Distinct agents that own files in this folder, in first-seen order. */
+  folders: V2FileTreeNode[]
+  files: AgentArtifact[]
+  /** Files at or below this node. */
+  fileCount: number
+  /** Distinct agents owning files at or below this node, in first-seen order. */
   agentIds: string[]
 }
 
-export function v2GroupArtifactsByFolder(artifacts: AgentArtifact[]): {
-  folders: V2FileFolder[]
-  loose: AgentArtifact[]
-} {
-  const folders = new Map<string, AgentArtifact[]>()
-  const loose: AgentArtifact[] = []
+type FolderDraft = {
+  path: string
+  name: string
+  children: Map<string, FolderDraft>
+  files: AgentArtifact[]
+}
 
-  for (const artifact of artifacts) {
-    const path = artifact.path ?? ""
-    const separator = path.lastIndexOf("/")
-    if (separator <= 0) {
-      loose.push(artifact)
-      continue
-    }
-    const name = path.slice(0, separator)
-    const bucket = folders.get(name)
-    if (bucket) bucket.push(artifact)
-    else folders.set(name, [artifact])
+function draftFolder(path: string, name: string): FolderDraft {
+  return { path, name, children: new Map(), files: [] }
+}
+
+function finalizeFolder(draft: FolderDraft): V2FileTreeNode {
+  const folders = [...draft.children.values()]
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .map(finalizeFolder)
+
+  // A folder whose only content is one subfolder is pure indirection — agent
+  // paths produce these chains by the hundred (.agents/skills/impeccable) — so
+  // it merges into its child the way a file browser collapses empty parents.
+  if (draft.files.length === 0 && folders.length === 1) {
+    const only = folders[0]
+    return { ...only, name: `${draft.name}/${only.name}` }
   }
 
-  // A folder holding a single file is pure indirection — one extra tap to
-  // reach one thing. Agent-generated paths produce these by the hundred
-  // (messages/<uuid>/input-1), so those files are surfaced directly instead.
-  const grouped: V2FileFolder[] = []
-  for (const [name, items] of folders) {
-    if (items.length < 2) {
-      loose.push(...items)
-      continue
-    }
-    grouped.push({
-      name,
-      artifacts: items,
-      agentIds: [...new Set(items.map((item) => item.agentId))],
-    })
+  const agentIds = new Set<string>()
+  for (const file of draft.files) agentIds.add(file.agentId)
+  for (const folder of folders) {
+    for (const agentId of folder.agentIds) agentIds.add(agentId)
   }
 
   return {
-    folders: grouped.sort((left, right) => left.name.localeCompare(right.name)),
+    path: draft.path,
+    name: draft.name,
+    folders,
+    files: draft.files,
+    fileCount:
+      draft.files.length +
+      folders.reduce((total, folder) => total + folder.fileCount, 0),
+    agentIds: [...agentIds],
+  }
+}
+
+export function v2GroupArtifactsByFolder(artifacts: AgentArtifact[]): {
+  folders: V2FileTreeNode[]
+  loose: AgentArtifact[]
+} {
+  const roots = new Map<string, FolderDraft>()
+  const loose: AgentArtifact[] = []
+
+  for (const artifact of artifacts) {
+    // The file name is the last segment; everything before it is the folder
+    // chain. Empty segments ("a//b", a leading "/") are not folders.
+    const segments = (artifact.path ?? "").split("/").filter(Boolean)
+    if (segments.length < 2) {
+      loose.push(artifact)
+      continue
+    }
+
+    let level = roots
+    let parent: FolderDraft | undefined
+    for (const segment of segments.slice(0, -1)) {
+      const path = parent ? `${parent.path}/${segment}` : segment
+      let node = level.get(segment)
+      if (!node) {
+        node = draftFolder(path, segment)
+        level.set(segment, node)
+      }
+      parent = node
+      level = node.children
+    }
+    parent?.files.push(artifact)
+  }
+
+  return {
+    folders: [...roots.values()]
+      .sort((left, right) => left.name.localeCompare(right.name))
+      .map(finalizeFolder),
     loose,
   }
 }
+
+/**
+ * Which folders are open, kept at module scope so the tree survives the list
+ * unmounting — opening a file replaces the directory with the previewer, and a
+ * component-local signal collapsed every folder on the way back. A file
+ * browser returns you where you were.
+ */
+const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set())
 
 type V2FileDirectoryListProps = {
   variant: "main" | "sidebar"
@@ -373,7 +437,7 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
   }
   const showFolders = () =>
     !isSidebar() && !directory.query().trim() && grouped().folders.length > 0
-  const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set())
+
   const isExpanded = (name: string) => expanded().has(name)
   const toggleFolder = (name: string): void => {
     setExpanded((current) => {
@@ -426,6 +490,34 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
             )
           }
         />
+      )}
+    </For>
+  )
+
+  // Folders render recursively so a subfolder appears under its parent instead
+  // of as another root row; children mount only once their parent is expanded.
+  const folderRows = (nodes: V2FileTreeNode[], depth: number): JSX.Element => (
+    <For each={nodes}>
+      {(folder) => (
+        <>
+          <V2FileDirectoryRow
+            class={isSidebar() ? "is-sidebar" : undefined}
+            depth={depth}
+            expanded={isExpanded(folder.path)}
+            icon="folder"
+            kind="DIR"
+            title={folder.name}
+            detail={`${agentLabel(folder.agentIds)} · ${folder.fileCount} ${
+              folder.fileCount === 1 ? "file" : "files"
+            }`}
+            label={`${isExpanded(folder.path) ? "Collapse" : "Expand"} ${folder.path}`}
+            onClick={() => toggleFolder(folder.path)}
+          />
+          <Show when={isExpanded(folder.path)}>
+            {folderRows(folder.folders, depth + 1)}
+            {fileRows(folder.files, depth + 1)}
+          </Show>
+        </>
       )}
     </For>
   )
@@ -527,26 +619,7 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
           when={directory.category() !== "projects" && artifacts().length > 0}
         >
           <Show when={showFolders()} fallback={fileRows(artifacts())}>
-            <For each={grouped().folders}>
-              {(folder) => (
-                <>
-                  <V2FileDirectoryRow
-                    class={isSidebar() ? "is-sidebar" : undefined}
-                    icon="folder"
-                    kind="DIR"
-                    title={folder.name}
-                    detail={`${agentLabel(folder.agentIds)} · ${
-                      folder.artifacts.length
-                    } ${folder.artifacts.length === 1 ? "file" : "files"}`}
-                    label={`${isExpanded(folder.name) ? "Collapse" : "Expand"} ${folder.name}`}
-                    onClick={() => toggleFolder(folder.name)}
-                  />
-                  <Show when={isExpanded(folder.name)}>
-                    {fileRows(folder.artifacts, 1)}
-                  </Show>
-                </>
-              )}
-            </For>
+            {folderRows(grouped().folders, 0)}
             {fileRows(grouped().loose)}
           </Show>
         </Match>

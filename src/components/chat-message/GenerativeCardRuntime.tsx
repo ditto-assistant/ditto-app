@@ -1,11 +1,12 @@
-import type { JSX } from "solid-js"
+import { type JSX, Show } from "solid-js"
 import type { ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { ContentV2 } from "@/types/memory"
-import { Check, ChevronRight } from "@/components/v2/V2AppIcons"
+import { ChevronRight } from "@/components/v2/V2AppIcons"
 import V2OnboardingDeck from "@/components/v2/V2OnboardingDeck"
 import { V2OnboardingSetupSchema } from "@/components/v2/v2OnboardingState"
-import { showV2AttentionCards } from "@/components/v2/v2CardSurfaceState"
+import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
+import { genUIAnswerFor } from "@/lib/genUIAnswers"
 import { UIActionSchema } from "@/lib/uiAction"
 import {
   findStructuredOutputRecord,
@@ -56,6 +57,13 @@ export type GenerativeCardContext = {
     actionId: string
     label: string
   }) => void
+  /**
+   * Makes card items activatable. Supplied by hosts whose items point at
+   * something openable — the Search panel folds real search hits into a card,
+   * and those rows must stay clickable the way the plain result list was.
+   * Omitted elsewhere, so ordinary cards keep rendering inert rows.
+   */
+  onItemActivate?: (itemId: string) => void
 }
 
 type GenerativeCardAdapter = {
@@ -106,6 +114,7 @@ const CARD_ADAPTERS = [
       showHeader={context.placement !== "deck"}
       conversationThreadID={context.conversationThreadID}
       onSubmitted={context.onResponseSubmitted}
+      onItemActivate={context.onItemActivate}
     />
   )),
   defineCardAdapter("settings_proposal", SettingsProposalSchema, (proposal) => (
@@ -411,23 +420,76 @@ export function latestGenerativeCardResult(
 /**
  * Whether a card is represented in chat by a compact Cards receipt rather than
  * its full inline body. Legacy approval/UI cards resolve themselves and stay
- * inline. `gen_ui` can opt into queue ownership when it has an unresolved
- * decision plus at least one real response action.
+ * inline. Every valid `gen_ui` card becomes a receipt.
  *
  * This is the *chat presentation* question. Owning a slot in the attention
  * deck is stricter — see `canOwnAttentionDeckSlot`.
+ *
+ * `gen_ui` used to require `placement === "attention"`, an unresolved state,
+ * and at least one action to earn a receipt. Missing any one of those dropped
+ * the card through to `adapter.render`, which painted a full GenUICard inside
+ * the chat bubble — and inline, GenUICard hides its action footer for resolved
+ * states. A model emitting `placement:"inline"` or `state:"complete"` therefore
+ * produced a card in a bubble with no controls at all. Cards belong to the
+ * Cards surface; chat gets a receipt pointing at it.
  */
-export function shouldQueueGenerativeCard(match: GenerativeCardMatch): boolean {
-  if (match.kind !== "gen_ui") return false
+/**
+ * How much room a card needs, from its transport shape.
+ * - "inline": small enough to live fully interactive inside the chat bubble.
+ * - "long": minimized in chat (summary + Open), regular modal when opened.
+ * - "huge": minimized in chat, and the modal takes the whole page.
+ */
+export type GenUICardSize = "inline" | "long" | "huge"
 
-  const parsed = GenUICardTransportSchema.safeParse(match.record)
-  if (!parsed.success) return false
+export function genUICardSize(record: unknown): GenUICardSize {
+  const parsed = GenUICardTransportSchema.safeParse(record)
+  if (!parsed.success) return "inline"
   const card = parsed.data
-  return (
-    card.placement === "attention" &&
-    (card.state === "attention" || card.state === "approval") &&
-    card.actions.length > 0
+  const items = card.sections.reduce(
+    (count, section) => count + ("items" in section ? section.items.length : 0),
+    0
   )
+  const inputs = card.inputs.length
+  if (card.sections.length >= 4 || items >= 12 || inputs >= 4) return "huge"
+  if (
+    card.sections.length >= 3 ||
+    items >= 6 ||
+    inputs >= 2 ||
+    card.summary.length > 220
+  ) {
+    return "long"
+  }
+  return "inline"
+}
+
+export function shouldQueueGenerativeCard(match: GenerativeCardMatch): boolean {
+  return genUIBelongsInDrawer(match)
+}
+
+/**
+ * The single predicate behind both chat presentation and deck ownership.
+ *
+ * Keeping them in lockstep is the invariant that matters: a receipt whose card
+ * the deck refuses is a dead end, and a card the deck holds but chat renders in
+ * full is shown twice. The two used to be computed from different rules and
+ * could disagree, which is how both failure modes reached users.
+ *
+ * "Live decision" means: parseable `gen_ui`, at least one action, and not yet
+ * resolved. Cards that fail this have nothing to act on, so they render inline
+ * — GenUICard hides its footer for resolved states, and an actionless card has
+ * no footer to hide, so neither case strands controls inside a bubble.
+ */
+function genUIBelongsInDrawer(match: GenerativeCardMatch): boolean {
+  if (match.kind !== "gen_ui") return false
+  // Every card the runtime can parse belongs in the drawer, including resolved
+  // and actionless ones. Cards accumulate there and leave only when the user
+  // dismisses them, so "nothing left to do" is not a reason to withhold one —
+  // the drawer is where the user goes to find cards, and a card that silently
+  // never arrived is indistinguishable from one that was never generated.
+  //
+  // Safe precisely because chat presentation and deck ownership are the same
+  // predicate: widening this cannot produce a receipt the drawer refuses.
+  return GenUICardTransportSchema.safeParse(match.record).success
 }
 
 /**
@@ -448,7 +510,10 @@ export function shouldQueueGenerativeCard(match: GenerativeCardMatch): boolean {
 export function canOwnAttentionDeckSlot(match: GenerativeCardMatch): boolean {
   if (match.kind !== "gen_ui") return false
   if (!ADAPTER_BY_KIND.get(match.kind)?.isValid(match.record)) return false
-  return shouldQueueGenerativeCard(match)
+  // Same predicate as chat presentation, by construction — see
+  // genUIBelongsInDrawer. The extra condition here is adapter validity: the
+  // deck must not hold a card `renderGenerativeCard` would return null for.
+  return genUIBelongsInDrawer(match)
 }
 
 export function renderGenerativeCard(
@@ -465,22 +530,82 @@ export function renderGenerativeCard(
     canOwnAttentionDeckSlot(match)
   ) {
     const metadata = generativeCardMetadata(match)
+    const parsedReceipt = GenUICardTransportSchema.safeParse(match.record)
+    const uiId = parsedReceipt.success ? parsedReceipt.data.uiId : ""
+    const size = genUICardSize(match.record)
+    const needsDecision =
+      !metadata.complete &&
+      parsedReceipt.success &&
+      parsedReceipt.data.actions.length > 0
+
+    // Small cards live fully interactive inside the bubble — the user sees
+    // the card and their prior answer in the transcript itself. Bigger cards
+    // minimize to a summary that opens the modal (huge ones take the whole
+    // page there). See the Aug 28 redesign.
+    if (size === "inline") {
+      return (
+        <div class="v2-gen-ui-inline">
+          {adapter.render(match.record, context)}
+        </div>
+      )
+    }
+
+    const counts: string[] = []
+    if (parsedReceipt.success) {
+      const sections = parsedReceipt.data.sections.length
+      const inputs = parsedReceipt.data.inputs.length
+      counts.push(`${sections} ${sections === 1 ? "section" : "sections"}`)
+      if (inputs > 0) {
+        counts.push(`${inputs} ${inputs === 1 ? "question" : "questions"}`)
+      }
+    }
+    const answer = () => (uiId ? genUIAnswerFor(uiId) : undefined)
     return (
       <button
         type="button"
-        class="v2-card-chat-receipt"
+        class="v2-gen-ui-minimized"
         data-generative-card-kind={match.kind}
-        onClick={() => showV2AttentionCards()}
+        data-state={
+          metadata.complete
+            ? "complete"
+            : needsDecision
+              ? "attention"
+              : "working"
+        }
+        onClick={() => reviveV2GenUICard(uiId)}
         aria-label={`Open card: ${metadata.title}`}
       >
-        <span class="v2-card-chat-receipt-mark" aria-hidden="true">
-          <Check />
-        </span>
-        <span class="v2-card-chat-receipt-copy">
+        <span class="v2-gen-ui-minimized-head">
           <strong>{metadata.title}</strong>
-          <span>{metadata.complete ? metadata.status : "Open in Cards"}</span>
+          {/* metadata.status is itself "Needs you" for anything incomplete,
+              so an actionless card takes its label from the card state. */}
+          <span class="v2-gen-ui-minimized-status">
+            {needsDecision
+              ? "Needs you"
+              : metadata.complete
+                ? metadata.status
+                : parsedReceipt.success
+                  ? sentenceCase(parsedReceipt.data.state)
+                  : metadata.status}
+          </span>
         </span>
-        <ChevronRight aria-hidden="true" />
+        <Show when={parsedReceipt.success && parsedReceipt.data.summary}>
+          <span class="v2-gen-ui-minimized-summary">
+            {parsedReceipt.success ? parsedReceipt.data.summary : ""}
+          </span>
+        </Show>
+        <span class="v2-gen-ui-minimized-meta">
+          <Show when={answer()} fallback={<span>{counts.join(" · ")}</span>}>
+            {(prior) => (
+              <span class="v2-gen-ui-minimized-answer">
+                You answered{prior().label ? `: ${prior().label}` : ""}
+              </span>
+            )}
+          </Show>
+          <span class="v2-gen-ui-minimized-open">
+            Open <ChevronRight aria-hidden="true" />
+          </span>
+        </span>
       </button>
     )
   }

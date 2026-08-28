@@ -1,7 +1,13 @@
 import { Show } from "solid-js"
-import { V2Glyph } from "@/components/v2/V2Brand"
+import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2ThreadList from "@/components/v2/V2ThreadList"
+import {
+  hasUnfinishedV2OnboardingWork,
+  resumeV2Onboarding,
+  v2OnboardingStateRevision,
+} from "@/components/v2/v2OnboardingState"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
@@ -43,6 +49,15 @@ export default function V2HomeSurface() {
 }
 
 export function V2ThreadEmptyState() {
+  const auth = useAuth()
+
+  // Skipping a setup card should never be a one-way door. An account that put
+  // setup off gets it back here — the one screen it is guaranteed to return to.
+  const canResumeSetup = () => {
+    v2OnboardingStateRevision()
+    return hasUnfinishedV2OnboardingWork(auth.user()?.uid ?? "")
+  }
+
   return (
     <section class="v2-thread-zero" aria-label="Start a conversation">
       <div class="v2-thread-zero-compact">
@@ -54,6 +69,16 @@ export function V2ThreadEmptyState() {
           <p>
             Ask Ditto to find something, make something, or take the next step.
           </p>
+          <Show when={canResumeSetup()}>
+            <button
+              type="button"
+              class="v2-onboarding-resume"
+              onClick={() => resumeV2Onboarding(auth.user()?.uid ?? "")}
+            >
+              <V2Icon name="card-stack-check" />
+              Finish setting up Ditto
+            </button>
+          </Show>
         </div>
       </div>
     </section>

@@ -1,27 +1,40 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { render, screen } from "@solidjs/testing-library"
 import { describe, expect, it } from "vitest"
 import { V2ResponseActions } from "./V2ResponseActions"
 
 describe("V2ResponseActions", () => {
-  it("keeps the action rail collapsed behind an accessible mobile trigger", () => {
+  it("renders every action inline, with no collapse toggle in front of them", () => {
     render(() => (
       <V2ResponseActions>
+        <button type="button">Copy</button>
+        <button type="button">More actions</button>
+      </V2ResponseActions>
+    ))
+
+    const rail = screen.getByRole("group", { name: "Message actions" })
+
+    // Actions are direct children of the rail — no intermediate wrapper that a
+    // toggle could hide, and nothing that needs expanding before it is usable.
+    expect(screen.getByText("Copy").parentElement).toBe(rail)
+    expect(screen.getByText("More actions").parentElement).toBe(rail)
+
+    // The old mobile-only "Show message actions" ellipsis is gone, so the
+    // overflow menu is the only "…" in the row.
+    expect(
+      screen.queryByRole("button", { name: /message actions/i })
+    ).toBeNull()
+    expect(screen.getAllByRole("button")).toHaveLength(2)
+  })
+
+  it("reverses the rail for user messages", () => {
+    render(() => (
+      <V2ResponseActions isUser>
         <button type="button">Copy</button>
       </V2ResponseActions>
     ))
 
-    const trigger = screen.getByRole("button", {
-      name: "Show message actions",
-    })
-    const rail = screen.getByText("Copy").parentElement
-
-    expect(trigger).toHaveAttribute("aria-expanded", "false")
-    expect(rail).toHaveAttribute("data-expanded", "false")
-
-    fireEvent.click(trigger)
-
-    expect(trigger).toHaveAttribute("aria-expanded", "true")
-    expect(trigger).toHaveAccessibleName("Hide message actions")
-    expect(rail).toHaveAttribute("data-expanded", "true")
+    expect(screen.getByRole("group", { name: "Message actions" })).toHaveClass(
+      "is-user"
+    )
   })
 })

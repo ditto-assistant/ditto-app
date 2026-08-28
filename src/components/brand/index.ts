@@ -35,4 +35,16 @@ export {
   default as DittoGestureCoach,
   type DittoGestureCoachProps,
 } from "./DittoGestureCoach"
+export {
+  LiveFaceWordmarkMorph,
+  type LiveFaceWordmarkMorphProps,
+  LiveModeFaceMark,
+  type LiveModeFaceMarkProps,
+} from "./LiveFaceWordmarkMorph"
+export {
+  DittoWaveGlyph,
+  type DittoWaveGlyphProps,
+  DittoWaveWordmark,
+  type DittoWaveWordmarkProps,
+} from "./DittoWaveMark"
 export * from "./icons"
