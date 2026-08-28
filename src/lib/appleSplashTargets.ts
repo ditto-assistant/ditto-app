@@ -160,7 +160,7 @@ export const APPLE_SPLASH_TARGETS: readonly AppleSplashTarget[] = [
   },
 ]
 
-export const APPLE_SPLASH_DIR = "/icons/splash"
+const APPLE_SPLASH_DIR = "/icons/splash"
 
 export const appleSplashFileName = (
   width: number,
