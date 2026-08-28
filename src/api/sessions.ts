@@ -26,6 +26,11 @@ const SessionMetadataSchema = z.object({
   // keys, so omitting them here would silently drop them from every session.
   threadKind: z.string().optional(),
   threadId: z.string().optional(),
+  // Newer agent-backed sessions can identify the account that owns their
+  // resources. Keep both spellings while older backends roll forward; absent
+  // ids deliberately remain absent rather than being inferred from titles.
+  agentId: z.string().optional(),
+  agentUserID: z.string().optional(),
   // Search cards use the existing session as their stable chat target. Keeping
   // the marker in backend-owned session metadata lets the Cards surface
   // rehydrate without inventing a second message or persistence API.

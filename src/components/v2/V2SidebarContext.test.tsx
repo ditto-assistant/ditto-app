@@ -247,7 +247,7 @@ vi.mock("./V2FilesDirectory", () => ({
   }),
 }))
 
-vi.mock("./V2ThreadList", () => ({
+vi.mock("./V2ChatContactsSidebar", () => ({
   default: () => <div>Chats context</div>,
 }))
 

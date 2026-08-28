@@ -1,0 +1,161 @@
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { Session } from "@/api/sessions"
+import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
+
+const sessions: Session[] = [
+  {
+    id: "roadmap",
+    type: "chat",
+    title: "Roadmap",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-08-28T12:00:00.000Z",
+    updatedAt: "2026-08-28T12:00:00.000Z",
+  },
+  {
+    id: "telegram-mom",
+    type: "external",
+    title: "Mom",
+    status: "active",
+    pinned: false,
+    metadata: {
+      provider: "telegram",
+      connector: "Telegram",
+      logoKey: "telegram",
+    },
+    createdAt: "2026-08-28T13:00:00.000Z",
+    updatedAt: "2026-08-28T13:00:00.000Z",
+  },
+]
+
+const mocks = vi.hoisted(() => ({
+  activeThreadId: null as string | null,
+  openMainAgent: vi.fn(),
+  openThread: vi.fn(),
+  openSettings: vi.fn(),
+  onNavigate: vi.fn(),
+  viewArtifact: vi.fn(),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: () => mocks.activeThreadId,
+    isError: () => false,
+    isPending: () => false,
+    sessions: () => sessions,
+  }),
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    openMainAgent: mocks.openMainAgent,
+    openThread: mocks.openThread,
+    openSettings: mocks.openSettings,
+  }),
+}))
+
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: () => ({
+    isPending: false,
+    data: {
+      connections: [
+        {
+          id: "telegram-connection",
+          provider: "telegram",
+          displayName: "Telegram",
+          status: "active",
+          agentId: "telegram-agent",
+          logoKey: "telegram",
+        },
+      ],
+    },
+  }),
+}))
+
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useAgentArtifacts: () => ({
+    isPending: false,
+    isError: false,
+    data: {
+      items: [
+        {
+          id: "telegram-file",
+          agentId: "telegram-agent",
+          title: "Shared brief",
+          path: "brief.md",
+          artifactType: "markdown",
+          fileType: "markdown",
+          contentType: "text/markdown",
+        },
+      ],
+    },
+  }),
+}))
+
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: mocks.viewArtifact }),
+}))
+
+describe("V2ChatContactsSidebar", () => {
+  beforeEach(() => {
+    mocks.activeThreadId = null
+    mocks.openMainAgent.mockReset()
+    mocks.openThread.mockReset()
+    mocks.openSettings.mockReset()
+    mocks.onNavigate.mockReset()
+    mocks.viewArtifact.mockReset()
+  })
+
+  it("shows only chat identities at the sidebar root", () => {
+    render(() => <V2ChatContactsSidebar />)
+
+    expect(
+      screen.getByRole("button", { name: "Open Main Ditto details" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Roadmap")).not.toBeInTheDocument()
+    expect(screen.queryByText("Mom")).not.toBeInTheDocument()
+  })
+
+  it("opens contact detail without navigating, then opens a real child chat", async () => {
+    render(() => <V2ChatContactsSidebar onNavigate={mocks.onNavigate} />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    )
+
+    expect(
+      screen.getByRole("region", { name: "Telegram details" })
+    ).toBeInTheDocument()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+    expect(mocks.onNavigate).not.toHaveBeenCalled()
+
+    await fireEvent.click(screen.getByRole("button", { name: /Mom/ }))
+
+    expect(mocks.openThread).toHaveBeenCalledWith("telegram-mom")
+    expect(mocks.onNavigate).toHaveBeenCalledOnce()
+  })
+
+  it("routes app settings and opens real scoped artifacts", async () => {
+    render(() => <V2ChatContactsSidebar onNavigate={mocks.onNavigate} />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    )
+
+    await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    expect(mocks.openSettings).toHaveBeenCalledWith("apps")
+
+    await fireEvent.click(screen.getByRole("tab", { name: "Files" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Shared brief" })
+    )
+    expect(mocks.viewArtifact).toHaveBeenCalledWith(
+      "telegram-file",
+      "telegram-agent"
+    )
+  })
+})
