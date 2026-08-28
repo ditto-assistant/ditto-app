@@ -1,0 +1,19 @@
+@media (min-width: 1024px) {
+  .v2-product-shell {
+    gap: 0;
+    padding: 0;
+    background: var(--v2-surface);
+  }
+
+  .v2-desktop-sidebar {
+    margin-block: 0;
+    border: 0;
+    border-right: 1px solid var(--v2-line);
+    border-radius: 0;
+  }
+
+  .v2-shell-stage {
+    border: 0;
+    border-radius: 0;
+  }
+}

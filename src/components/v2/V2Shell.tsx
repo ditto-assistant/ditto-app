@@ -65,6 +65,7 @@ import {
   v2DestinationForSurface,
 } from "@/lib/v2Shell"
 import "./v2.css"
+import "./V2DesktopWorkspaceEdge.css"
 
 const V2_MOBILE_SIDEBAR_TRANSITION_MS = 240
 const V2_MOBILE_SIDEBAR_EDGE_WIDTH = 24
