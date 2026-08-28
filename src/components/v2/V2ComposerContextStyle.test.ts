@@ -87,7 +87,9 @@ describe("V2 composer context style contract", () => {
     expect(scrollChip).toContain("width: auto")
     expect(scrollChip).toContain("max-width: calc(100% - 16px)")
     expect(styles).toMatch(
-      /\.v2-composer-context-deck\[data-layout="scroll"\][\s\S]*?\.v2-composer-context-panel,[\s\S]*?\.v2-composer-context-deck\[data-layout="context"\] \.v2-composer-scroll-panel,[\s\S]*?\.v2-composer-context-deck\[data-layout="model"\] \.v2-composer-scroll-panel \{[\s\S]*?display: none;/
+      // Idle joins the list: with no control on offer the scroll panel used to
+      // stay in flow as a dimmed, unclickable pill.
+      /\.v2-composer-context-deck\[data-layout="scroll"\][\s\S]*?\.v2-composer-context-panel,[\s\S]*?\.v2-composer-context-deck\[data-layout="context"\] \.v2-composer-scroll-panel,[\s\S]*?\.v2-composer-context-deck\[data-layout="model"\] \.v2-composer-scroll-panel,[\s\S]*?\.v2-composer-context-deck\[data-layout="idle"\] \.v2-composer-scroll-panel \{[\s\S]*?display: none;/
     )
     expect(styles).toMatch(
       /\.v2-composer-context-deck:is\([\s\S]*?\[data-layout="context"\],[\s\S]*?\[data-layout="scroll"\][\s\S]*?\) \{[\s\S]*?visibility: visible;/

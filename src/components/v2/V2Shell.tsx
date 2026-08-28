@@ -18,6 +18,7 @@ import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
+import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
 import V2SidebarContext, {
   V2SettingsSidebarContext,
@@ -238,7 +239,19 @@ export default function V2Shell(props: V2ShellProps) {
             loadOlderMessagesControl={props.loadOlderMessagesControl}
           />
           <main id="main-content" class="v2-main-content">
-            {props.chatFeed}
+            {/* The boundary belongs INSIDE #main-content, not above it.
+                Without one here the nearest boundary for everything in the
+                shell was the app-wide AppSkeleton in FullApp, so a single cold
+                query read anywhere below detached this <main> and remounted
+                it — losing scroll position and input focus across every
+                surface at once (AGENTS.md, "#main-content is never removed").
+                Catching it here keeps the element itself mounted, so a
+                suspension swaps the content instead of tearing down the shell.
+                The per-surface boundaries inside ChatFeed still handle their
+                own regions first; this only catches what escapes them. */}
+            <Suspense fallback={<V2SurfaceSkeleton />}>
+              {props.chatFeed}
+            </Suspense>
           </main>
         </div>
 
