@@ -128,6 +128,18 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     const userID = user()?.uid
     if (!userID) return
 
+    // A re-ask supersedes the previous turn: without this stop, the old
+    // stream kept running server-side, the new request tripped the backend's
+    // single-prompt lock (208), and the user saw an empty "no answer" while
+    // the superseded stream delivered the real card to a stale sequence.
+    if (status() === "working") {
+      try {
+        await cancelPrompt()
+      } catch {
+        // The lock also frees when the old stream ends on its own.
+      }
+    }
+
     const seq = ++requestSeq
     const isCurrent = (): boolean => seq === requestSeq && !disposed
 
