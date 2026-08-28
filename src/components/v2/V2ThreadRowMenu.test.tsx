@@ -36,7 +36,7 @@ describe("V2ThreadRowMenu", () => {
   // Kobalte menus open on pointerdown, not click.
   const openMenu = async () => {
     fireEvent.pointerDown(
-      screen.getByRole("button", { name: "Chat actions" }),
+      screen.getByRole("button", { name: /^Chat actions for / }),
       {
         button: 0,
         pointerType: "mouse",

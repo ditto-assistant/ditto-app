@@ -92,7 +92,10 @@ export default function V2ThreadRowMenu(props: {
           as="button"
           type="button"
           class="v2-thread-row-menu"
-          aria-label={t(msg("Chat actions"))}
+          // Named after the chat it acts on. A sidebar of 100 chats otherwise
+          // presents 100 buttons all called "Chat actions", which tells a
+          // screen-reader user nothing about which one they are on.
+          aria-label={t(msg("Chat actions for {{title}}"), { title: title() })}
           onClick={(event: MouseEvent) => event.stopPropagation()}
         >
           <V2Icon name="more" />

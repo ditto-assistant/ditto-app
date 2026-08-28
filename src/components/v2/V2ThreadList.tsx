@@ -174,7 +174,12 @@ export default function V2ThreadList(props: {
                   aria-expanded={isFolderOpen(folder.key)}
                   aria-controls={`v2-connector-folder-${folder.key}`}
                 >
-                  <ConnectorLogo logoKey={folder.logoKey} size={16} />
+                  {/* Decorative: the folder name sits right beside it, so a
+                      screen reader announcing "telegram logo Telegram" says
+                      the same thing twice. */}
+                  <span aria-hidden="true">
+                    <ConnectorLogo logoKey={folder.logoKey} size={16} />
+                  </span>
                   <span class="v2-connector-folder-label">{folder.label}</span>
                   <span class="v2-connector-folder-count">
                     {folder.sessions.length}
@@ -204,7 +209,10 @@ export default function V2ThreadList(props: {
                           }}
                           onClick={() => openSession(session.id)}
                         >
-                          <span class="v2-thread-mark">
+                          {/* Decorative for the same reason, and louder: every
+                              row in the folder carries the same mark, so it
+                              prefixes "telegram logo" to all twelve names. */}
+                          <span class="v2-thread-mark" aria-hidden="true">
                             <ConnectorLogo logoKey={folder.logoKey} size={14} />
                           </span>
                           <span>

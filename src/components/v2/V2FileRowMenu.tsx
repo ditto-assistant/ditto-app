@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { track } from "@/lib/analytics"
+import { msg, useT } from "@/i18n"
 
 /**
  * Per-file overflow menu, matching the affordance production carries on its
@@ -30,6 +31,7 @@ export default function V2FileRowMenu(props: {
   artifact: AgentArtifact
   onOpen: () => void
 }) {
+  const t = useT()
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
 
   // Same descriptor prod builds, so the V2 dialog shows the identical fields
@@ -78,7 +80,9 @@ export default function V2FileRowMenu(props: {
       <DropdownMenu>
         <DropdownMenuTrigger
           class="v2-file-row-menu"
-          aria-label={`File actions for ${props.artifact.title || props.artifact.path}`}
+          aria-label={t(msg("File actions for {{name}}"), {
+            name: props.artifact.title || props.artifact.path,
+          })}
           onClick={(event: MouseEvent) => event.stopPropagation()}
         >
           <V2Icon name="more" />
