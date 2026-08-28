@@ -811,14 +811,19 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (pendingId && !prevPendingId) {
           // Leave the New Chat surface when user sends a message.
           setMainSurface("chat")
-          // Keep the caret and viewport steady while the user types/queues a
-          // follow-up. The sticky composer is already visible; forcing the new
-          // prompt to the top at the same time makes focus appear to jump and
-          // fights the textarea's own keyboard visibility adjustment.
-          if (!isComposerFocused()) {
+          const isRemote = pendingId.startsWith("remote-")
+          // A LOCAL send is explicit intent to see the new turn, so always
+          // slide the just-sent prompt into view — the composer keeps (or
+          // regains) focus on every Enter/tap send, and the sticky composer
+          // sits outside the scroll view, so scrolling the feed never moves
+          // the caret. Only a REMOTE stream detected from another device
+          // must keep the viewport steady while the user is typing here:
+          // yanking the feed under an unrelated stream fights the reader
+          // and the textarea's own keyboard visibility adjustment.
+          if (!isRemote || !isComposerFocused()) {
             scrollPendingMessageIntoView(
               pendingId,
-              pendingId.startsWith("remote-") ? "auto" : undefined
+              isRemote ? "auto" : undefined
             )
           }
         }
