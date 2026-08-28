@@ -927,6 +927,16 @@ export async function prompt(opts: {
       body: JSON.stringify(body),
       onopen: async (response) => {
         if (response.status === 402) throw ErrorPaymentRequired
+        // The backend refuses a concurrent prompt with 208 Already Reported —
+        // a SUCCESS-class status, so `response.ok` is true and the refusal
+        // used to read as an opened stream with zero events: the send
+        // resolved as an empty answer (Search rendered "Ditto did not return
+        // an answer" while the FIRST request streamed the real one).
+        if (response.status === 208) {
+          throw new Error(
+            "Ditto is already answering. Stop the current response or wait for it to finish."
+          )
+        }
         if (!response.ok) throw await parsePromptErrorResponse(response)
         opts.onOpen?.()
       },
