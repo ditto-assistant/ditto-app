@@ -236,6 +236,30 @@ body.platform-android.platform-pwa textarea {
   touch-action: pan-y !important;
 }
 
+/* Keep pinch-zoom available (WCAG 1.4.4 Resize Text).
+ *
+ * The viewport meta used to carry `maximum-scale=1.0, user-scalable=no`, which
+ * locks zoom out entirely — a 1.4.4 failure on every surface at once. The usual
+ * reason to lock it is iOS Safari's focus-zoom: tapping into a control whose
+ * font is under 16px scales the whole page up and never scales it back.
+ *
+ * This rule removes that reason instead of removing zoom. On coarse pointers
+ * every text-entry control renders at >=16px, so Safari has nothing to zoom
+ * toward, and pinch-zoom stays available to everyone who needs it. Pointer-fine
+ * (desktop) keeps the smaller `md:text-sm` sizing the design calls for.
+ */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(
+      [type="button"]
+    ):not([type="submit"]):not([type="reset"]):not([type="color"]):not(
+      [type="file"]
+    ),
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
+}
+
 code {
   font-family:
     source-code-pro, Menlo, Monaco, Consolas, "Courier New", monospace;
