@@ -16645,6 +16645,186 @@
     "@friend": {
       "hash": "f467cf8778207189",
       "source": "@friend"
+    },
+    "24 hours": {
+      "hash": "f0514e8df84107f4",
+      "source": "24 hours"
+    },
+    "Add Ditto as a custom connector on grok.com so Grok web and the Grok app can use your memory. OAuth handles sign-in, so no API key is required. Grok CLI's /mcps command opens this same page.": {
+      "hash": "1d29f7377ee0fac1",
+      "source": "Add Ditto as a custom connector on grok.com so Grok web and the Grok app can use your memory. OAuth handles sign-in, so no API key is required. Grok CLI's /mcps command opens this same page."
+    },
+    "Choose between 1 hour and 30 days.": {
+      "hash": "b10460a9741d216f",
+      "source": "Choose between 1 hour and 30 days."
+    },
+    "Choose New Connector, then Custom.": {
+      "hash": "9a8ac31f4c6c02d9",
+      "source": "Choose New Connector, then Custom."
+    },
+    "Cloud": {
+      "hash": "b977b950c1ae31e5",
+      "source": "Cloud"
+    },
+    "Complete the browser OAuth flow on first use.": {
+      "hash": "59a346b115e915dc",
+      "source": "Complete the browser OAuth flow on first use."
+    },
+    "Confirm Ditto appears in grok mcp list, or open /mcps in the TUI.": {
+      "hash": "b8921b3e0622a4a2",
+      "source": "Confirm Ditto appears in grok mcp list, or open /mcps in the TUI."
+    },
+    "Connect Claude, Grok, Cursor, Codex, OpenCode, and other MCP clients to your Ditto memories.": {
+      "hash": "02bf4f7a0eddb959",
+      "source": "Connect Claude, Grok, Cursor, Codex, OpenCode, and other MCP clients to your Ditto memories."
+    },
+    "Copy Grok CLI command": {
+      "hash": "04591aa7d2a0dc60",
+      "source": "Copy Grok CLI command"
+    },
+    "Copy Grok CLI token command": {
+      "hash": "158ac7cb5dba2af9",
+      "source": "Copy Grok CLI token command"
+    },
+    "Couldn't dismiss this message.": {
+      "hash": "f511d678ab496578",
+      "source": "Couldn't dismiss this message."
+    },
+    "Couldn't retry this message": {
+      "hash": "a9ddec1549d28feb",
+      "source": "Couldn't retry this message"
+    },
+    "Custom duration": {
+      "hash": "37421efc80dd02c1",
+      "source": "Custom duration"
+    },
+    "Custom duration unit": {
+      "hash": "591b1cd51521f234",
+      "source": "Custom duration unit"
+    },
+    "Days": {
+      "hash": "e08c0aa8f558f39f",
+      "source": "Days"
+    },
+    "Dismiss failed message": {
+      "hash": "c9fd41f3f549507f",
+      "source": "Dismiss failed message"
+    },
+    "Dismissing…": {
+      "hash": "fb6d39dff4c1018c",
+      "source": "Dismissing…"
+    },
+    "Ditto couldn't generate a response. Your message is saved and can be retried.": {
+      "hash": "ac75389fda2ac829",
+      "source": "Ditto couldn't generate a response. Your message is saved and can be retried."
+    },
+    "Ditto couldn't generate a response. Your message is saved below and can be retried.": {
+      "hash": "ea3fd13c64c6842b",
+      "source": "Ditto couldn't generate a response. Your message is saved below and can be retried."
+    },
+    "Ditto uses short-lived access tokens and can renew them during this period. You can revoke access at any time.": {
+      "hash": "64252307db6271da",
+      "source": "Ditto uses short-lived access tokens and can renew them during this period. You can revoke access at any time."
+    },
+    "Failed message": {
+      "hash": "a02f7d612b85afb8",
+      "source": "Failed message"
+    },
+    "Files this run created are saved in {0} and open in Files. Connected repositories remain on GitHub; unlinked repositories are stored in Ditto. Build outputs and ignored files are skipped.": {
+      "hash": "bdd2437a935ffa8c",
+      "source": "Files this run created are saved in {0} and open in Files. Connected repositories remain on GitHub; unlinked repositories are stored in Ditto. Build outputs and ignored files are skipped."
+    },
+    "Hours": {
+      "hash": "21e8492938abc179",
+      "source": "Hours"
+    },
+    "I couldn't start that Word edit. Please try sending it again.": {
+      "hash": "45a50634d174aba1",
+      "source": "I couldn't start that Word edit. Please try sending it again."
+    },
+    "Keep this connection authorized for": {
+      "hash": "c2d757651ca81e85",
+      "source": "Keep this connection authorized for"
+    },
+    "Manage Grok connectors": {
+      "hash": "6c77d309aa6d5692",
+      "source": "Manage Grok connectors"
+    },
+    "Message not sent": {
+      "hash": "6602ae42fdd5e352",
+      "source": "Message not sent"
+    },
+    "Message queued": {
+      "hash": "7e07674b6cc73300",
+      "source": "Message queued"
+    },
+    "Name it Ditto, paste the MCP URL, and complete the OAuth sign-in flow.": {
+      "hash": "9e8129f102337a46",
+      "source": "Name it Ditto, paste the MCP URL, and complete the OAuth sign-in flow."
+    },
+    "No conversations tagged with this subject — it came from your files.": {
+      "hash": "922cb083734dbde0",
+      "source": "No conversations tagged with this subject — it came from your files."
+    },
+    "Not sent": {
+      "hash": "cd5f943d586317a0",
+      "source": "Not sent"
+    },
+    "One day": {
+      "hash": "a8893946ca6cdb8b",
+      "source": "One day"
+    },
+    "Open Grok connectors": {
+      "hash": "09379fbbe4ad4593",
+      "source": "Open Grok connectors"
+    },
+    "Open grok.com/connectors — the same page Grok CLI opens from /mcps.": {
+      "hash": "3d7b06c589fbfbe6",
+      "source": "Open grok.com/connectors — the same page Grok CLI opens from /mcps."
+    },
+    "Register Ditto in Grok CLI over streamable HTTP. Grok opens a browser OAuth flow on first use, then stores the token locally.": {
+      "hash": "031421b7f586d659",
+      "source": "Register Ditto in Grok CLI over streamable HTTP. Grok opens a browser OAuth flow on first use, then stores the token locally."
+    },
+    "Retry failed message": {
+      "hash": "3eea030402bc8e85",
+      "source": "Retry failed message"
+    },
+    "Retry is available after chat reconnects.": {
+      "hash": "0063060fc3dad233",
+      "source": "Retry is available after chat reconnects."
+    },
+    "Retry unavailable": {
+      "hash": "13ec46e5edd159f1",
+      "source": "Retry unavailable"
+    },
+    "Retrying…": {
+      "hash": "a16c8b1c95956fba",
+      "source": "Retrying…"
+    },
+    "Run the command below in a terminal.": {
+      "hash": "48eb753e556195c5",
+      "source": "Run the command below in a terminal."
+    },
+    "This document revision is saved in {0} and opens in Files.": {
+      "hash": "714f67ae3012f1b3",
+      "source": "This document revision is saved in {0} and opens in Files."
+    },
+    "This saved message couldn't be identified.": {
+      "hash": "13fe25363c0412a5",
+      "source": "This saved message couldn't be identified."
+    },
+    "Try again in a moment.": {
+      "hash": "29cc3339fce99f05",
+      "source": "Try again in a moment."
+    },
+    "Use this only if OAuth is unavailable or you need a long-lived service token. Grok accepts a repeatable --header flag.": {
+      "hash": "86f55bb81c3d327a",
+      "source": "Use this only if OAuth is unavailable or you need a long-lived service token. Grok accepts a repeatable --header flag."
+    },
+    "You're signed in with X. Open Grok connectors to add Ditto as a custom MCP connector, or manage the connectors already on your Grok account. OAuth handles sign-in, so no API key is required.": {
+      "hash": "a592a0731ee039ba",
+      "source": "You're signed in with X. Open Grok connectors to add Ditto as a custom MCP connector, or manage the connectors already on your Grok account. OAuth handles sign-in, so no API key is required."
     }
   }
 }

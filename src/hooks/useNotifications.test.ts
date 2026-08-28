@@ -6,7 +6,14 @@ import {
 } from "@/lib/activityIslandNotifications"
 import { handleNotificationEvent } from "./useNotifications"
 
-vi.mock("sonner-solid", () => ({ toast: vi.fn() }))
+const toast = vi.hoisted(() =>
+  Object.assign(vi.fn(), {
+    error: vi.fn(),
+    warning: vi.fn(),
+  })
+)
+
+vi.mock("sonner-solid", () => ({ toast }))
 
 vi.mock("@/lib/platform", () => ({
   isNativeIOSPlatform: () => true,
@@ -19,11 +26,12 @@ vi.mock("@/lib/queryClient", () => ({
   },
 }))
 
-describe("friend request notifications", () => {
-  beforeEach(() => {
-    resetActivityIslandNotificationsForTests()
-  })
+beforeEach(() => {
+  vi.clearAllMocks()
+  resetActivityIslandNotificationsForTests()
+})
 
+describe("friend request notifications", () => {
   it("shows a realtime friend request in the liquid island", () => {
     handleNotificationEvent({
       type: "notification",
@@ -48,5 +56,45 @@ describe("friend request notifications", () => {
         body: "@alan wants to be friends.",
       }),
     ])
+  })
+})
+
+describe("workflow notifications", () => {
+  it("shows a detailed workflow alert without treating it as a file", () => {
+    const event = {
+      data: {
+        notificationId: "workflow-alert-warning",
+        type: "workflow_alert",
+        title: "OpenRouter balance low",
+        body: "$23.50 remains. Top up OpenRouter.",
+        severity: "warning",
+      },
+    } as ChatSocketEvent
+
+    handleNotificationEvent(event)
+    handleNotificationEvent(event)
+
+    expect(toast.warning).toHaveBeenCalledTimes(1)
+    expect(toast.warning).toHaveBeenCalledWith("OpenRouter balance low", {
+      description: "$23.50 remains. Top up OpenRouter.",
+      duration: 15_000,
+    })
+  })
+
+  it("uses the critical toast treatment for exhausted balances", () => {
+    handleNotificationEvent({
+      data: {
+        notificationId: "workflow-alert-critical",
+        type: "workflow_alert",
+        title: "OpenRouter credits exhausted",
+        body: "Inference is blocked until the account is topped up.",
+        severity: "critical",
+      },
+    } as ChatSocketEvent)
+
+    expect(toast.error).toHaveBeenCalledWith("OpenRouter credits exhausted", {
+      description: "Inference is blocked until the account is topped up.",
+      duration: 15_000,
+    })
   })
 })

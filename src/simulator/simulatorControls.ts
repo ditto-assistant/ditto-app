@@ -14,6 +14,8 @@ import {
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import { requestV2FilePreview } from "@/lib/v2FilePreview"
+import { connectSimulatorGoogle } from "./mockGoogleState"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
 import {
@@ -43,7 +45,7 @@ declare global {
       openNewChat: () => void
       openFilesSurface: () => void
       openFilesSurfacePreservingThread: () => void
-      openFilesPreview: () => void
+      openFilesPreview: (artifactId?: string, agentId?: string) => void
       openSettingsTab: (tab: SettingsSurfaceTab) => void
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
@@ -58,6 +60,12 @@ declare global {
       refetchDeveloperApps: () => Promise<void>
       refetchAppReview: () => Promise<void>
       refetchFeatures: () => Promise<void>
+      /**
+       * Complete a Google connection the way a finished OAuth round trip
+       * would, so the onboarding deck's connected state and completion card
+       * are drivable without a real provider.
+       */
+      connectGoogle: () => Promise<void>
       /**
        * Simulate an image content mutation in a conversation message.
        * Changes the image URL of the first image part in the specified message,
@@ -136,7 +144,14 @@ export function installSimulatorControls(
       setRightSidebarOpen(false)
       requestFiles()
     },
-    openFilesPreview: () => {
+    openFilesPreview: (artifactId, agentId) => {
+      // With an id this is the by-id route every chat-feed artifact card,
+      // markdown ditto:// link, agent-task output and share notification
+      // takes: publish the request and let the Folders surface open it.
+      if (artifactId) {
+        requestV2FilePreview(artifactId, agentId ?? null)
+        return
+      }
       requestArtifactWorkspaceMode("artifacts")
       withScrollPreservationSync(() => setRightSidebarOpen(true))
     },
@@ -174,6 +189,10 @@ export function installSimulatorControls(
     },
     refetchFeatures: async () => {
       await queryClient.refetchQueries({ queryKey: ["features"] })
+    },
+    connectGoogle: async () => {
+      connectSimulatorGoogle()
+      await queryClient.invalidateQueries({ queryKey: ["google-status"] })
     },
     mutateImageInConversation: async ({ threadId, messageId, newImageUrl }) => {
       const conversations = simulatorConversationsBySession.get(threadId)

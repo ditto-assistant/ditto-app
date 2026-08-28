@@ -1408,3 +1408,32 @@ describe("prompt complex scenarios", () => {
     expect(body.input[1].type).toBe("image")
   })
 })
+
+describe("prompt concurrent-send refusal (HTTP 208)", () => {
+  let promptFn: typeof import("./LLM").prompt
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    mockGetNativeEventSourceFetch.mockReturnValue(undefined)
+    mockGetToken.mockResolvedValue(tokenSuccess())
+    const mod = await import("./LLM")
+    promptFn = mod.prompt
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // The backend's single-prompt lock answers 208 Already Reported — a
+  // success-class status. response.ok is TRUE for it, so without an explicit
+  // check the refusal looked like an opened stream with zero events and the
+  // send resolved as an EMPTY SUCCESS (Search rendered "no answer" while the
+  // first, superseded request streamed the real card). Observed on staging-7:
+  // "request aborted: already streaming" answered three of four rapid sends.
+  it("rejects with a human message instead of resolving empty", async () => {
+    simulateSSE([], { status: 208, ok: true, statusText: "Already Reported" })
+    await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
+      /already answering/i
+    )
+  })
+})

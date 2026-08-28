@@ -39,6 +39,7 @@ import {
   simulatorAgentWorkflowList,
 } from "./simulatorAgentData"
 import { getSimulatorGoogleStatus } from "./mockGoogleState"
+import { isNewUserScenario } from "./simulatorScenario"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -268,6 +269,32 @@ let simulatorArtifacts = [
       }
     )
   ),
+  // Agent-written docs nest several levels deep, so the Docs tree needs real
+  // depth to browse: sibling subfolders under one root plus a single-child
+  // chain that collapses into one row.
+  ...[
+    ["notes/ditto-app/AGENTS.md", "# Agents\n\nHouse rules for this repo."],
+    ["notes/ditto-app/README.md", "# Ditto App\n\nStart here."],
+    ["notes/ditto-app/cmd/worker/queue.md", "# Queue\n\nDrains agent jobs."],
+    ["notes/ditto-app/cmd/worker/retries.md", "# Retries\n\nBackoff policy."],
+    ["notes/ditto-app/cmd/share/links.md", "# Links\n\nShare link format."],
+    ["notes/ditto-app/cmd/share/scopes.md", "# Scopes\n\nWho can read what."],
+    [
+      "notes/ditto-app/skills/impeccable/checklist.md",
+      "# Checklist\n\n- Hierarchy\n- Contrast\n- Motion",
+    ],
+    [
+      "notes/ditto-app/skills/impeccable/review.md",
+      "# Review\n\nWhat to look at first.",
+    ],
+  ].map(([path, content]) =>
+    makeArtifact(
+      `sim-nested-${path.replace(/[^a-z0-9]+/gi, "-")}`,
+      path,
+      path.slice(path.lastIndexOf("/") + 1),
+      content
+    )
+  ),
 ]
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
@@ -336,6 +363,11 @@ type SimulatorFeatureFlag = {
 }
 
 const simulatorFeatureFlagSeedKeys = [
+  // The simulator represents an account that HAS V2 — every scroll/stability
+  // harness drives the real app shell. Without this seed `v2` resolves
+  // undefined, V2AccessGate reads "waitlisted", and every harness would drive
+  // the waitlist screen instead. The waitlist state has its own unit coverage.
+  "v2",
   "apps",
   "companies",
   "dedicated_graphs",
@@ -356,6 +388,12 @@ const simulatorFeatureFlagSeedKeys = [
   "memory_insights",
   "multi_harness",
   "gen_ui",
+  // Settings → Apps and the chat-app bots it lists. Seeded so the Apps tab
+  // renders its real content in the simulator instead of the
+  // "not enabled for this account" empty state.
+  "chat_connectors",
+  "slack",
+  "discord",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -378,6 +416,15 @@ let simulatorFeatureFlags: SimulatorFeatureFlag[] =
           ]
         : [],
   }))
+
+// V2 waitlist state. `total` seeds above zero so the screen's social-proof
+// line has something to render when driven directly.
+const simulatorV2Waitlist = {
+  joined: false,
+  joinedAt: "",
+  position: 0,
+  total: 1284,
+}
 
 const resolvedSimulatorFeatures = () =>
   Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true]))
@@ -476,10 +523,16 @@ const simulatorUsageBlocked = (): boolean =>
   typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).get("simUsage") === "blocked"
 
+let simulatorHandleClaimed = false
+
 const simulatorUserResponse = () => {
   const base = {
     ...simulatorUser,
     avatarURL: getSimulatorProfileAvatarURL(),
+    // A brand-new account has claimed no handle yet, so onboarding can ask.
+    ...(isNewUserScenario() && !simulatorHandleClaimed
+      ? { username: "", handle: "" }
+      : {}),
   }
   if (!simulatorUsageBlocked()) return base
   return {
@@ -1427,6 +1480,107 @@ type SimulatorCrossAppGrant = {
 
 let simulatorCrossAppGrantCounter = 0
 let simulatorCrossAppGrants: SimulatorCrossAppGrant[] = []
+
+// --- Chat connectors (Settings → Apps) ---
+// The catalog mirrors the shapes the backend advertises: a live OAuth provider
+// (Slack), a live phone/challenge provider (Telegram), and a scaffolded one
+// (WhatsApp) so the "coming soon" branch renders without a backend. Discord is
+// live but starts unconnected, which is what makes the mixed connected/not
+// connected list worth looking at in the simulator.
+const simulatorConnectorCatalog = [
+  {
+    id: "slack",
+    name: "Slack",
+    authKind: "oauth",
+    logoKey: "slack",
+    description: "Sync channel and DM history from your Slack workspaces.",
+    enabled: true,
+    comingSoon: false,
+    officialApi: true,
+    setupSummary: "",
+    setupUrl: "",
+  },
+  {
+    id: "discord",
+    name: "Discord",
+    authKind: "oauth",
+    logoKey: "discord",
+    description: "Sync server channel history. Discord DMs stay private.",
+    enabled: true,
+    comingSoon: false,
+    officialApi: true,
+    setupSummary: "",
+    setupUrl: "",
+  },
+  {
+    id: "telegram",
+    name: "Telegram",
+    authKind: "phone",
+    logoKey: "telegram",
+    description: "Sync your Telegram chats, groups, and channels.",
+    enabled: true,
+    comingSoon: false,
+    officialApi: true,
+    setupSummary: "",
+    setupUrl: "",
+  },
+  {
+    id: "whatsapp",
+    name: "WhatsApp",
+    authKind: "qr",
+    logoKey: "whatsapp",
+    description: "Link a device to bring WhatsApp conversations into Ditto.",
+    enabled: true,
+    comingSoon: true,
+    officialApi: false,
+    risk: "medium",
+    setupSummary: "Scan a QR code from WhatsApp → Linked devices.",
+    setupUrl: "https://faq.whatsapp.com/",
+  },
+]
+
+type SimulatorConnection = {
+  id: string
+  provider: string
+  name: string
+  displayName: string
+  status: string
+  graphId: string
+  agentId: string
+  messageCount: number
+  lastSyncedAt: string | null
+  lastError: string
+  logoKey: string
+}
+
+let simulatorConnections: SimulatorConnection[] = [
+  {
+    id: "sim-connection-slack",
+    provider: "slack",
+    name: "omniaura",
+    displayName: "Omni Aura",
+    status: "active",
+    graphId: "app_slack_simulator",
+    agentId: "sim-agent-slack",
+    messageCount: 4821,
+    lastSyncedAt: simulatorTimestamp,
+    lastError: "",
+    logoKey: "slack",
+  },
+  {
+    id: "sim-connection-telegram",
+    provider: "telegram",
+    name: "+15550100",
+    displayName: "Telegram (personal)",
+    status: "error",
+    graphId: "app_telegram_simulator",
+    agentId: "sim-agent-telegram",
+    messageCount: 1290,
+    lastSyncedAt: simulatorTimestamp,
+    lastError: "Session expired — reconnect to keep syncing.",
+    logoKey: "telegram",
+  },
+]
 
 const handleSimulatorRequest = (
   path: string,
@@ -2481,6 +2635,198 @@ const handleSimulatorRequest = (
     }
   }
 
+  // The per-user tool catalog, reached from the Slack workspace settings inside
+  // Settings → Apps (and from Workflows). Unmocked it falls through to
+  // the network and the tool matrix spins forever.
+  if (
+    method === "GET" &&
+    /\/api\/v2\/users\/[^/]+\/automation-tools(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        tools: [
+          {
+            name: "search_memories",
+            label: "Search memories",
+            group: "Memory",
+            description: "Search the user's memory graph.",
+            requiresApproval: false,
+          },
+          {
+            name: "save_memory",
+            label: "Save memory",
+            group: "Memory",
+            description: "Write a memory to the graph.",
+            requiresApproval: false,
+          },
+          {
+            name: "send_email",
+            label: "Send email",
+            group: "Google",
+            description: "Send mail as the connected Google account.",
+            requiresApproval: true,
+          },
+        ],
+        defaultModel: "openai/gpt-5.6-luna",
+      },
+    }
+  }
+
+  // --- Chat connectors (Settings → Apps) ---
+  // Without these the Apps tab falls through to a real backend from
+  // inside the simulator, so its list, per-app sheet, and row-level Sync have
+  // no harness coverage.
+  if (method === "GET" && /\/api\/v5\/users\/[^/]+\/connectors$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { connectors: simulatorConnectorCatalog },
+    }
+  }
+  if (method === "GET" && /\/api\/v5\/users\/[^/]+\/connections$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { connections: simulatorConnections },
+    }
+  }
+  const connectorConnectMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connectors\/([^/?]+)\/connect$/
+  )
+  if (method === "POST" && connectorConnectMatch) {
+    const provider = decodeURIComponent(connectorConnectMatch[1])
+    const catalogEntry = simulatorConnectorCatalog.find(
+      (entry) => entry.id === provider
+    )
+    const creds = (options.body ?? {}) as Record<string, string>
+    // Telegram's two-round login: phone first, then the code challenge.
+    if (catalogEntry?.authKind === "phone" && !creds._state) {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          challenge: {
+            field: "code",
+            kind: "code",
+            prompt: "Enter the login code Telegram just sent you",
+            state: "simulator-challenge-state",
+          },
+        },
+      }
+    }
+    const connection: SimulatorConnection = {
+      id: `sim-connection-${provider}`,
+      provider,
+      name: provider,
+      displayName: catalogEntry?.name ?? provider,
+      status: "active",
+      graphId: `app_${provider}_simulator`,
+      agentId: `sim-agent-${provider}`,
+      messageCount: 0,
+      lastSyncedAt: simulatorTimestamp,
+      lastError: "",
+      logoKey: catalogEntry?.logoKey ?? provider,
+    }
+    simulatorConnections = [
+      ...simulatorConnections.filter((entry) => entry.provider !== provider),
+      connection,
+    ]
+    return { handled: true, status: 200, body: { connection } }
+  }
+  const connectionSyncMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connections\/([^/?]+)\/sync$/
+  )
+  if (method === "POST" && connectionSyncMatch) {
+    const id = decodeURIComponent(connectionSyncMatch[1])
+    const existing = simulatorConnections.find((entry) => entry.id === id)
+    if (!existing) return { handled: true, status: 404, body: {} }
+    const synced = 12
+    const connection: SimulatorConnection = {
+      ...existing,
+      status: "active",
+      lastError: "",
+      messageCount: existing.messageCount + synced,
+      lastSyncedAt: simulatorTimestamp,
+    }
+    simulatorConnections = simulatorConnections.map((entry) =>
+      entry.id === id ? connection : entry
+    )
+    return { handled: true, status: 200, body: { synced, connection } }
+  }
+  const connectionDeleteMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connections\/([^/?]+)$/
+  )
+  if (method === "DELETE" && connectionDeleteMatch) {
+    const id = decodeURIComponent(connectionDeleteMatch[1])
+    simulatorConnections = simulatorConnections.map((entry) =>
+      entry.id === id
+        ? { ...entry, status: "disconnected", lastError: "" }
+        : entry
+    )
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+
+  // The V2 pre-auth door. Mirrors the server: an address the flag is on for
+  // goes through (and writes nothing), anything else takes a waitlist seat.
+  // `v2` is seeded on for the simulator, so an address at the simulator's own
+  // domain passes and everything else is waitlisted — enough to drive both
+  // branches from a test without a backend.
+  if (method === "POST" && path === "/api/v5/v2-access") {
+    const body = options.body as { email?: string } | undefined
+    const email = (body?.email ?? "").trim().toLowerCase()
+    const allowed =
+      resolvedSimulatorFeatures().v2 === true && email.endsWith("@omniaura.ai")
+    if (!allowed && !simulatorV2Waitlist.joined) {
+      simulatorV2Waitlist.joined = true
+      simulatorV2Waitlist.joinedAt = simulatorTimestamp
+      simulatorV2Waitlist.position = simulatorV2Waitlist.total + 1
+      simulatorV2Waitlist.total += 1
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        email,
+        joinedAt: allowed ? "" : simulatorV2Waitlist.joinedAt,
+        position: allowed ? 0 : simulatorV2Waitlist.position,
+        total: simulatorV2Waitlist.total,
+        allowed,
+        joined: allowed ? false : simulatorV2Waitlist.joined,
+      },
+    }
+  }
+
+  // V2 early-access waitlist. The simulator account has the `v2` flag, so the
+  // gate never renders the screen in the harnesses — but these routes are
+  // mocked (and stateful) so the waitlist can be driven directly, and so a
+  // stray fetch never falls through to a real backend. POST is idempotent here
+  // exactly as it is on the server: joining twice keeps the original joinedAt.
+  if (
+    path === "/api/v5/v2-waitlist" &&
+    (method === "GET" || method === "POST")
+  ) {
+    if (method === "POST" && !simulatorV2Waitlist.joined) {
+      simulatorV2Waitlist.joined = true
+      simulatorV2Waitlist.joinedAt = simulatorTimestamp
+      simulatorV2Waitlist.position = simulatorV2Waitlist.total + 1
+      simulatorV2Waitlist.total += 1
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        email: SIMULATOR_EMAIL,
+        joinedAt: simulatorV2Waitlist.joinedAt,
+        position: simulatorV2Waitlist.position,
+        total: simulatorV2Waitlist.total,
+        joined: simulatorV2Waitlist.joined,
+        v2Enabled: resolvedSimulatorFeatures().v2 === true,
+      },
+    }
+  }
+
   // Ditto Admin (developer) surfaces. The simulator account is enabled with no
   // apps, so the Admin tab renders its "Create your first app" empty state.
   if (method === "GET" && path === "/api/v5/admin/account") {
@@ -2883,6 +3229,7 @@ const handleSimulatorRequest = (
     }
 
     simulatorUser.username = handle
+    simulatorHandleClaimed = true
     return {
       handled: true,
       status: 200,
@@ -2995,22 +3342,6 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: getSimulatorGoogleStatus(),
-    }
-  }
-
-  if (/^\/api\/v2\/users\/[^/]+\/github\/status/.test(path)) {
-    return {
-      handled: true,
-      status: 200,
-      body: { connected: false, connection: null },
-    }
-  }
-
-  if (/^\/api\/v2\/users\/[^/]+\/github\/repos/.test(path)) {
-    return {
-      handled: true,
-      status: 200,
-      body: { repos: [] },
     }
   }
 
@@ -3743,6 +4074,46 @@ const handleSimulatorRequest = (
     const artifactId = decodeURIComponent(artifactSubjectsMatch[2])
     // Distinct fixtures per artifact so the simulator exercises the states the
     // panel exists to distinguish, not just the happy path.
+    // A file that produced a lot of long subjects — the state that pushed the
+    // details dialog past both edges of a phone screen before it could scroll.
+    if (artifactId.endsWith("AGENTS-md")) {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          artifactId,
+          status: "extracted",
+          summary:
+            "House rules for the repo: how agents plan work, what they must verify before reporting, and which surfaces carry regression risk.",
+          revision: 1,
+          attempts: 0,
+          extractedAt: "2026-08-01T12:00:00Z",
+          subjects: Array.from({ length: 8 }, (_, index) => ({
+            id: `sim-subject-long-${index}`,
+            subjectText: [
+              "Suspense boundary invariants",
+              "Scroll preservation",
+              "Solid Query guards",
+              "Simulator harnesses",
+              "Accessibility baseline",
+              "Graph and company model",
+              "Release process",
+              "Codex delegation",
+            ][index],
+            description:
+              "A deliberately long description, because real extractions " +
+              "return paragraphs rather than labels: it explains what the " +
+              "subject covers, why it matters to the surface it came from, " +
+              "and which decisions downstream depend on it.",
+            subjectType: index % 2 === 0 ? "topic" : "project",
+            originKind: index % 3 === 0 ? "mixed" : "artifact",
+            isKeySubject: index === 0,
+            sources: ["artifact"],
+            linkedAt: "2026-08-01T12:00:00Z",
+          })),
+        },
+      }
+    }
     if (artifactId === "sim-artifact-short") {
       return {
         handled: true,

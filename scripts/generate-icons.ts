@@ -1,26 +1,63 @@
-import { createCanvas, loadImage } from "@napi-rs/canvas"
-import { existsSync, mkdirSync, readFileSync, rmSync } from "fs"
+import { createCanvas, type Image, loadImage } from "@napi-rs/canvas"
+import { existsSync, mkdirSync, readFileSync } from "fs"
 import { dirname } from "path"
+import {
+  APPLE_SPLASH_MARKER_END,
+  APPLE_SPLASH_MARKER_START,
+  APPLE_SPLASH_TARGETS,
+  appleSplashFileName,
+  renderAppleStartupImageLinks,
+} from "../src/lib/appleSplashTargets"
 
 const baseIconsDir = "public/icons"
 const roundIconsDir = `${baseIconsDir}/round`
 const squareIconsDir = `${baseIconsDir}/square`
 const clearIconsDir = `${baseIconsDir}/clear`
+const splashIconsDir = `${baseIconsDir}/splash`
 const placeholdersDir = "public/placeholders"
+const brandDir = "public/assets/v2-onboarding"
 
 const androidResDir = "android/app/src/main/res"
 const iosAppIconDir = "ios/App/App/Assets.xcassets/AppIcon.appiconset"
 const iosSplashDir = "ios/App/App/Assets.xcassets/Splash.imageset"
 
-const dittoGlyphSource = "public/assets/v2-onboarding/ditto-glyph.svg"
-const userAvatarSource = "public/assets/v2-onboarding/user-avatar.svg"
-const neutralBackground = "#f7f7f8"
+const dittoGlyphSource = `${brandDir}/ditto-glyph.svg`
+const dittoGlyphStatic = `${brandDir}/ditto-glyph-static.svg`
+const userAvatarSource = `${brandDir}/user-avatar.svg`
+
+// Field colours. These are the two `theme-color` values index.html paints
+// before hydration, so an icon or splash sitting on them is continuous with
+// the first frame of the app instead of a light square on a dark screen.
+const lightField = "#f7f7f8"
+const darkField = "#161618"
+
+// How much of a canvas the MARK ITSELF occupies, measured on its real
+// bounding box (see markBox below), not on the glyph's 96x96 viewBox — the
+// artwork is inset and off-centre inside that viewBox, so scaling the viewBox
+// leaves the mark visually high and to the right.
+//
+//  - `any` icons keep a margin so a launcher's own rounding never bites the
+//    outline. They used to be drawn full-bleed and the top folds were clipped.
+//  - Apple clips to a squircle; 0.78 keeps every fold inside it.
+//  - A maskable icon must survive a circular crop of 80% of the canvas. The
+//    inscribed square of that circle is 0.8/sqrt(2) = 0.566; the mark is
+//    round enough to afford 0.64, but not the 0.8 this used to ship, which
+//    put the folds outside the safe zone on every circle-masked launcher.
+//  - Favicons are 16px of screen. Padding there is spent on nothing, so they
+//    run nearly full-bleed.
+const anyScale = 0.82
+const appleScale = 0.78
+const maskableScale = 0.64
+const faviconScale = 0.94
+const splashScale = 0.24
+
 const iconsOnly = process.argv.includes("--icons-only")
 
 for (const directory of [
   roundIconsDir,
   squareIconsDir,
   clearIconsDir,
+  splashIconsDir,
   placeholdersDir,
 ]) {
   mkdirSync(directory, { recursive: true })
@@ -34,8 +71,11 @@ for (const source of [dittoGlyphSource, userAvatarSource]) {
 }
 
 // The canonical mark is animated and CSS-variable driven. Native rasterizers
-// sample it at t=0 and do not consistently apply its embedded stylesheet, so
-// freeze the same geometry in its documented resting state before exporting.
+// sample it at t=0 — where the entrance still holds the body at opacity 0 and
+// the outline at stroke-dashoffset 1 — and do not consistently apply its
+// embedded stylesheet. Rasterizing it as-authored yields a hollow, dotted
+// outline with no paper fill, which is what shipped as the SVG favicon and the
+// OpenGraph image. Freeze the documented resting state first.
 const staticDittoGlyph = readFileSync(dittoGlyphSource, "utf8")
   .replace(
     '<path class="pd-body"',
@@ -66,61 +106,132 @@ const staticDittoGlyph = readFileSync(dittoGlyphSource, "utf8")
     '<path class="pd-smile pd-ink" style="fill:none;stroke:#111111;stroke-dasharray:none;stroke-dashoffset:0;animation:none"'
   )
 
-const [dittoGlyph, userAvatar] = await Promise.all([
-  loadImage(Buffer.from(staticDittoGlyph)),
-  loadImage(userAvatarSource),
-])
+// An SVG with no width/height rasterizes at its viewBox size — 96x96 — and
+// every icon was then a bitmap UPSCALE of that 96px tile: the 1024 maskable
+// was a 10.7x blow-up. Pin the intrinsic size to the exact pixel size the
+// mark will be drawn at, so each output is a fresh vector render.
+const glyphCache = new Map<number, Promise<Image>>()
+const glyphAt = (px: number): Promise<Image> => {
+  const size = Math.max(1, Math.round(px))
+  let pending = glyphCache.get(size)
+  if (!pending) {
+    pending = loadImage(
+      Buffer.from(
+        staticDittoGlyph.replace(
+          "<svg ",
+          `<svg width="${size}" height="${size}" `
+        )
+      )
+    )
+    glyphCache.set(size, pending)
+  }
+  return pending
+}
+
+const userAvatar = await loadImage(userAvatarSource)
+
+// The mark's true extent inside its 96x96 viewBox, as fractions of the box.
+// Measured rather than hard-coded so editing the glyph re-centres the icons
+// instead of silently drifting them.
+const markBox = await (async () => {
+  const probe = 512
+  const canvas = createCanvas(probe, probe)
+  const context = canvas.getContext("2d")
+  context.drawImage(await glyphAt(probe), 0, 0, probe, probe)
+  const { data } = context.getImageData(0, 0, probe, probe)
+  let minX = probe
+  let minY = probe
+  let maxX = -1
+  let maxY = -1
+  for (let y = 0; y < probe; y++) {
+    for (let x = 0; x < probe; x++) {
+      if (data[(y * probe + x) * 4 + 3] > 8) {
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+      }
+    }
+  }
+  if (maxX < 0) {
+    console.error("Error: the frozen glyph rasterized to nothing.")
+    process.exit(1)
+  }
+  return {
+    x: minX / probe,
+    y: minY / probe,
+    width: (maxX + 1 - minX) / probe,
+    height: (maxY + 1 - minY) / probe,
+  }
+})()
+
+type Context = ReturnType<ReturnType<typeof createCanvas>["getContext"]>
 
 const writePng = async (
   width: number,
   height: number,
   output: string,
-  draw: (
-    context: ReturnType<ReturnType<typeof createCanvas>["getContext"]>
-  ) => void
+  draw: (context: Context) => void | Promise<void>
 ): Promise<void> => {
   mkdirSync(dirname(output), { recursive: true })
   const canvas = createCanvas(width, height)
   const context = canvas.getContext("2d")
-  draw(context)
+  await draw(context)
   await Bun.write(output, canvas.toBuffer("image/png"))
+}
+
+/**
+ * Draw the mark so its bounding box is centred on (cx, cy) and its longest
+ * side measures `box` pixels. The glyph is rasterized at the size it is drawn,
+ * never resampled.
+ */
+const drawMark = async (
+  context: Context,
+  box: number,
+  cx: number,
+  cy: number
+): Promise<void> => {
+  const drawSize = box / Math.max(markBox.width, markBox.height)
+  const image = await glyphAt(drawSize)
+  context.drawImage(
+    image,
+    cx - (markBox.x + markBox.width / 2) * drawSize,
+    cy - (markBox.y + markBox.height / 2) * drawSize,
+    drawSize,
+    drawSize
+  )
 }
 
 const transparentIcon = (
   size: number,
   output: string,
-  scale = 1
-): Promise<void> => {
-  const iconSize = Math.round(size * scale)
-  const offset = (size - iconSize) / 2
-  return writePng(size, size, output, (context) => {
-    context.drawImage(dittoGlyph, offset, offset, iconSize, iconSize)
-  })
-}
+  scale = faviconScale
+): Promise<void> =>
+  writePng(size, size, output, (context) =>
+    drawMark(context, size * scale, size / 2, size / 2)
+  )
 
-const neutralIcon = (
+const fieldIcon = (
   size: number,
   output: string,
-  scale = 1
-): Promise<void> => {
-  const iconSize = Math.round(size * scale)
-  const offset = (size - iconSize) / 2
-  return writePng(size, size, output, (context) => {
-    context.fillStyle = neutralBackground
+  scale = anyScale,
+  field = lightField
+): Promise<void> =>
+  writePng(size, size, output, async (context) => {
+    context.fillStyle = field
     context.fillRect(0, 0, size, size)
-    context.drawImage(dittoGlyph, offset, offset, iconSize, iconSize)
+    await drawMark(context, size * scale, size / 2, size / 2)
   })
-}
 
 const roundIcon = (size: number, output: string): Promise<void> =>
-  writePng(size, size, output, (context) => {
+  writePng(size, size, output, async (context) => {
     context.save()
     context.beginPath()
     context.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2)
     context.clip()
-    context.fillStyle = neutralBackground
+    context.fillStyle = lightField
     context.fillRect(0, 0, size, size)
-    context.drawImage(dittoGlyph, 0, 0, size, size)
+    await drawMark(context, size * maskableScale, size / 2, size / 2)
     context.restore()
   })
 
@@ -132,48 +243,155 @@ const userIcon = (size: number, output: string): Promise<void> =>
 const splashScreen = (
   width: number,
   height: number,
-  output: string
-): Promise<void> => {
-  const iconSize = Math.round(Math.min(width, height) * 0.35)
-  return writePng(width, height, output, (context) => {
-    context.fillStyle = neutralBackground
+  output: string,
+  field = lightField
+): Promise<void> =>
+  writePng(width, height, output, async (context) => {
+    context.fillStyle = field
     context.fillRect(0, 0, width, height)
-    context.drawImage(
-      dittoGlyph,
-      (width - iconSize) / 2,
-      (height - iconSize) / 2,
-      iconSize,
-      iconSize
+    await drawMark(
+      context,
+      Math.min(width, height) * splashScale,
+      width / 2,
+      height / 2
     )
   })
+
+/**
+ * A .ico is a tiny directory in front of ordinary PNG blobs. Writing it here
+ * keeps the toolchain to the one rasterizer we already depend on.
+ */
+const writeIco = async (output: string, sizes: number[]): Promise<void> => {
+  const images = await Promise.all(
+    sizes.map(async (size) => {
+      const canvas = createCanvas(size, size)
+      const context = canvas.getContext("2d")
+      await drawMark(context, size * faviconScale, size / 2, size / 2)
+      return { size, png: canvas.toBuffer("image/png") }
+    })
+  )
+  const header = Buffer.alloc(6)
+  header.writeUInt16LE(0, 0) // reserved
+  header.writeUInt16LE(1, 2) // type: icon
+  header.writeUInt16LE(images.length, 4)
+
+  let offset = 6 + images.length * 16
+  const entries: Buffer[] = []
+  for (const { size, png } of images) {
+    const entry = Buffer.alloc(16)
+    entry.writeUInt8(size >= 256 ? 0 : size, 0)
+    entry.writeUInt8(size >= 256 ? 0 : size, 1)
+    entry.writeUInt8(0, 2) // palette size
+    entry.writeUInt8(0, 3) // reserved
+    entry.writeUInt16LE(1, 4) // colour planes
+    entry.writeUInt16LE(32, 6) // bits per pixel
+    entry.writeUInt32LE(png.length, 8)
+    entry.writeUInt32LE(offset, 12)
+    entries.push(entry)
+    offset += png.length
+  }
+  mkdirSync(dirname(output), { recursive: true })
+  await Bun.write(
+    output,
+    Buffer.concat([header, ...entries, ...images.map((image) => image.png)])
+  )
 }
 
-console.log("Generating monochrome V2 web icons...")
+const openGraphImage = (output: string): Promise<void> =>
+  writePng(1200, 630, output, async (context) => {
+    context.fillStyle = lightField
+    context.fillRect(0, 0, 1200, 630)
+    await drawMark(context, 320, 600, 315)
+  })
+
+console.log("Generating V2 web icons...")
+
+// The static twin of the animated mark, for every consumer that renders a
+// single frame: the SVG favicon, OpenGraph, and anything embedding the file
+// without a running stylesheet.
+await Bun.write(
+  dittoGlyphStatic,
+  `<!-- GENERATED by scripts/generate-icons.ts from ditto-glyph.svg. Do not edit.\n     The resting state of the animated mark, for static rasterizers. -->\n${staticDittoGlyph}`
+)
 
 await Promise.all([
   transparentIcon(16, `${roundIconsDir}/favicon-16x16.png`),
   transparentIcon(32, `${roundIconsDir}/favicon-32x32.png`),
   transparentIcon(64, `${roundIconsDir}/favicon-64x64.png`),
-  transparentIcon(192, `${roundIconsDir}/android-chrome-192x192.png`),
-  transparentIcon(512, `${roundIconsDir}/ditto-icon-512x512.png`),
+  writeIco(`${roundIconsDir}/favicon.ico`, [16, 32, 48]),
+  fieldIcon(192, `${roundIconsDir}/android-chrome-192x192.png`),
+  fieldIcon(512, `${roundIconsDir}/ditto-icon-512x512.png`),
   transparentIcon(192, `${roundIconsDir}/ditto-avatar-192x192.png`),
   userIcon(192, `${roundIconsDir}/user-avatar-192x192.png`),
   transparentIcon(192, `${clearIconsDir}/ditto-icon-192x192.png`),
-  neutralIcon(180, `${squareIconsDir}/apple-touch-icon.png`),
-  neutralIcon(180, `${squareIconsDir}/apple-touch-icon-180x180.png`),
-  neutralIcon(167, `${squareIconsDir}/apple-touch-icon-167x167.png`),
-  neutralIcon(152, `${squareIconsDir}/apple-touch-icon-152x152.png`),
-  neutralIcon(512, `${squareIconsDir}/ditto-icon-512x512.png`),
-  neutralIcon(1024, `${squareIconsDir}/ditto-icon-square.png`),
-  neutralIcon(512, `${squareIconsDir}/ditto-icon-maskable-512x512.png`, 0.8),
-  neutralIcon(1024, `${squareIconsDir}/ditto-icon-maskable-1024x1024.png`, 0.8),
-  neutralIcon(192, `${placeholdersDir}/not-found-192.png`, 0.62),
-  neutralIcon(192, `${placeholdersDir}/image-loading-192.png`, 0.62),
+  fieldIcon(180, `${squareIconsDir}/apple-touch-icon.png`, appleScale),
+  fieldIcon(180, `${squareIconsDir}/apple-touch-icon-180x180.png`, appleScale),
+  fieldIcon(167, `${squareIconsDir}/apple-touch-icon-167x167.png`, appleScale),
+  fieldIcon(152, `${squareIconsDir}/apple-touch-icon-152x152.png`, appleScale),
+  fieldIcon(512, `${squareIconsDir}/ditto-icon-512x512.png`),
+  fieldIcon(1024, `${squareIconsDir}/ditto-icon-square.png`),
+  fieldIcon(
+    512,
+    `${squareIconsDir}/ditto-icon-maskable-512x512.png`,
+    maskableScale
+  ),
+  fieldIcon(
+    1024,
+    `${squareIconsDir}/ditto-icon-maskable-1024x1024.png`,
+    maskableScale
+  ),
+  openGraphImage(`${squareIconsDir}/ditto-og-1200x630.png`),
+  fieldIcon(192, `${placeholdersDir}/not-found-192.png`, 0.62),
+  fieldIcon(192, `${placeholdersDir}/image-loading-192.png`, 0.62),
 ])
 
-// The app no longer references the legacy ICO or themed splash artifact.
-rmSync(`${roundIconsDir}/favicon.ico`, { force: true })
-rmSync(`${squareIconsDir}/apple-splash-dark.png`, { force: true })
+// Real iOS launch images, in place of the blown-up home-screen icon iOS
+// synthesises when nothing matches. APPLE_SPLASH_TARGETS is the single source
+// of truth shared with the <link> block in index.html, written below.
+await Promise.all(
+  APPLE_SPLASH_TARGETS.flatMap(({ width, height }) =>
+    (["light", "dark"] as const).flatMap((scheme) => {
+      const field = scheme === "dark" ? darkField : lightField
+      return [
+        splashScreen(
+          width,
+          height,
+          `${splashIconsDir}/${appleSplashFileName(width, height, scheme)}`,
+          field
+        ),
+        splashScreen(
+          height,
+          width,
+          `${splashIconsDir}/${appleSplashFileName(height, width, scheme)}`,
+          field
+        ),
+      ]
+    })
+  )
+)
+
+// Keep index.html's startup-image links in step with the files just written.
+// A hand-maintained block silently rots: a stale or missing href is not an
+// error, it just drops the device back to the synthesised splash.
+const indexHtmlPath = "index.html"
+const indexHtml = readFileSync(indexHtmlPath, "utf8")
+const blockStart = indexHtml.indexOf(APPLE_SPLASH_MARKER_START)
+const blockEnd = indexHtml.indexOf(APPLE_SPLASH_MARKER_END)
+if (blockStart === -1 || blockEnd === -1) {
+  console.error(
+    `Error: ${indexHtmlPath} is missing the APPLE-SPLASH markers; cannot write startup-image links.`
+  )
+  process.exit(1)
+}
+await Bun.write(
+  indexHtmlPath,
+  indexHtml.slice(0, blockStart) +
+    APPLE_SPLASH_MARKER_START +
+    "\n" +
+    renderAppleStartupImageLinks() +
+    "\n    " +
+    indexHtml.slice(blockEnd)
+)
 
 console.log("Web icon generation completed.")
 
@@ -185,7 +403,7 @@ if (!hasAndroid && !hasIos) {
   process.exit(0)
 }
 
-console.log("Generating monochrome V2 native icons...")
+console.log("Generating V2 native icons...")
 const mobileJobs: Promise<void>[] = []
 
 if (hasAndroid) {
@@ -200,9 +418,11 @@ if (hasAndroid) {
   for (const { dir, launcher, foreground } of mipmapSizes) {
     const base = `${androidResDir}/${dir}`
     mobileJobs.push(
-      neutralIcon(launcher, `${base}/ic_launcher.png`),
+      fieldIcon(launcher, `${base}/ic_launcher.png`, appleScale),
       roundIcon(launcher, `${base}/ic_launcher_round.png`),
-      transparentIcon(foreground, `${base}/ic_launcher_foreground.png`, 2 / 3)
+      // An adaptive foreground is cropped to the inner 72/108 of the layer,
+      // so the mark may only occupy that fraction of what is drawn.
+      transparentIcon(foreground, `${base}/ic_launcher_foreground.png`, 0.44)
     )
   }
 
@@ -230,7 +450,9 @@ if (hasAndroid) {
 }
 
 if (hasIos) {
-  mobileJobs.push(neutralIcon(1024, `${iosAppIconDir}/AppIcon-512@2x.png`))
+  mobileJobs.push(
+    fieldIcon(1024, `${iosAppIconDir}/AppIcon-512@2x.png`, appleScale)
+  )
   if (!iconsOnly) {
     for (const filename of [
       "splash-2732x2732.png",

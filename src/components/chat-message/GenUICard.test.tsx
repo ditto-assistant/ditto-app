@@ -1,5 +1,5 @@
-import { fireEvent, render, waitFor } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import { GenUICard, type GenUICardValue } from "./GenUICard"
 
@@ -38,6 +38,7 @@ const reviewCard: GenUICardValue = {
       style: "primary",
     },
   ],
+  inputs: [],
 }
 
 describe("GenUICard", () => {
@@ -136,5 +137,629 @@ describe("GenUICard", () => {
       view.getByRole("article", { name: "Review the brief" })
     ).toBeInTheDocument()
     expect(view.queryByRole("heading", { name: "Review the brief" })).toBeNull()
+  })
+})
+
+const proseCard: GenUICardValue = {
+  ...reviewCard,
+  uiId: "ui_prose",
+  actions: [],
+  inputs: [],
+}
+
+describe("GenUICard free-text reply", () => {
+  // Cards routinely ask an open question no preset action answers. Without a
+  // way to type, the card can be read but not responded to.
+  it("sends typed text through the same respond path as an action", async () => {
+    const seen: Array<{ actionId: string; response: string }> = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push({ actionId: request.actionId, response: request.response })
+      return { status: "started" }
+    })
+
+    const { getByPlaceholderText, getByLabelText } = render(() => (
+      <GenUICard value={proseCard} />
+    ))
+
+    const input = getByPlaceholderText("Type your answer…")
+    fireEvent.input(input, { target: { value: "Call it the Q3 brief" } })
+    fireEvent.click(getByLabelText("Send reply"))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toEqual({
+      actionId: "free_text_reply",
+      response: "Call it the Q3 brief",
+    })
+    // Clearing on success stops a resend from double-posting the same answer.
+    await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(""))
+    stop()
+  })
+
+  it("submits on Enter but not on Shift+Enter", async () => {
+    const seen: string[] = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push(request.response)
+      return { status: "started" }
+    })
+
+    const { getByPlaceholderText } = render(() => (
+      <GenUICard value={proseCard} />
+    ))
+    const input = getByPlaceholderText("Type your answer…")
+
+    fireEvent.input(input, { target: { value: "multi" } })
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true })
+    expect(seen).toHaveLength(0)
+
+    fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(seen).toEqual(["multi"]))
+    stop()
+  })
+
+  // A resolved card has nothing left to answer, so offering an input would
+  // invite a reply that goes nowhere.
+  it("hides the reply composer once the card is resolved", () => {
+    const { queryByPlaceholderText } = render(() => (
+      <GenUICard value={{ ...proseCard, state: "complete" }} />
+    ))
+    expect(queryByPlaceholderText("Type your answer…")).toBeNull()
+  })
+})
+
+describe("GenUICard structured inputs", () => {
+  // A failing assertion must not leave a listener registered: onGenUIResponse
+  // marks the event handled, so a leaked handler silently swallows every later
+  // test's submit and turns one failure into three.
+  const stops: Array<() => void> = []
+  const listen = (handler: (request: { response: string }) => void): void => {
+    stops.push(
+      onGenUIResponse(async (request) => {
+        handler(request)
+        return { status: "started" }
+      })
+    )
+  }
+  afterEach(() => {
+    while (stops.length) stops.pop()?.()
+  })
+
+  const formCard: GenUICardValue = {
+    ...reviewCard,
+    uiId: "ui_form",
+    inputs: [
+      {
+        id: "name",
+        label: "Project name",
+        kind: "text",
+        placeholder: "Q3 brief",
+        help: "Shown on the cover",
+        required: true,
+        value: "",
+        options: [],
+      },
+      {
+        id: "headcount",
+        label: "Headcount",
+        kind: "number",
+        placeholder: "",
+        help: "",
+        required: false,
+        value: "",
+        options: [],
+      },
+    ],
+  }
+
+  it("blocks submit and flags the field when a required input is empty", async () => {
+    const seen: string[] = []
+    listen((request) => seen.push(request.response))
+
+    const { getByRole, findByText } = render(() => (
+      <GenUICard value={formCard} />
+    ))
+    fireEvent.click(getByRole("button", { name: /Approve/ }))
+
+    expect(await findByText("Project name is required.")).toBeInTheDocument()
+    // The turn must not be spent on an invalid form.
+    expect(seen).toHaveLength(0)
+  })
+
+  // A number input discards non-numeric typing, so this guards a value the
+  // card shipped with rather than one the user could type.
+  it("rejects a non-numeric value seeded into a number field", async () => {
+    listen(() => {})
+    const seeded: GenUICardValue = {
+      ...formCard,
+      inputs: [formCard.inputs[0], { ...formCard.inputs[1], value: "many" }],
+    }
+    const { getByRole, getByLabelText, findByText } = render(() => (
+      <GenUICard value={seeded} />
+    ))
+
+    fireEvent.input(getByLabelText(/Project name/), {
+      target: { value: "Q3 brief" },
+    })
+    fireEvent.click(getByRole("button", { name: /Approve/ }))
+
+    expect(await findByText("Headcount must be a number.")).toBeInTheDocument()
+  })
+
+  it("appends the filled values to the response the action sends", async () => {
+    const seen: string[] = []
+    listen((request) => seen.push(request.response))
+
+    const { getByRole, getByLabelText } = render(() => (
+      <GenUICard value={formCard} />
+    ))
+    fireEvent.input(getByLabelText(/Project name/), {
+      target: { value: "Q3 brief" },
+    })
+    fireEvent.input(getByLabelText(/Headcount/), { target: { value: "12" } })
+    fireEvent.click(getByRole("button", { name: /Approve/ }))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toContain("Project name: Q3 brief")
+    expect(seen[0]).toContain("Headcount: 12")
+  })
+
+  it("clears a field error as soon as the user edits that field", async () => {
+    listen(() => {})
+    const { getByRole, getByLabelText, findByText, queryByText } = render(
+      () => <GenUICard value={formCard} />
+    )
+
+    fireEvent.click(getByRole("button", { name: /Approve/ }))
+    expect(await findByText("Project name is required.")).toBeInTheDocument()
+
+    fireEvent.input(getByLabelText(/Project name/), { target: { value: "Q" } })
+    await waitFor(() =>
+      expect(queryByText("Project name is required.")).toBeNull()
+    )
+  })
+
+  // Cards with no inputs must behave exactly as before this existed.
+  it("leaves an input-free card unchanged", async () => {
+    const seen: string[] = []
+    listen((request) => seen.push(request.response))
+
+    const { getByRole } = render(() => <GenUICard value={reviewCard} />)
+    fireEvent.click(getByRole("button", { name: /Approve/ }))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toBe(reviewCard.actions[0].response)
+  })
+})
+
+describe("GenUICard in-flight feedback", () => {
+  // Found by using the app: a slow action left both buttons disabled with the
+  // label still reading "Approve", which looks like a card that has stopped
+  // responding rather than one that is working.
+  it("says it is sending while the action is in flight", async () => {
+    let release: ((value: { status: string }) => void) | undefined
+    const stop = onGenUIResponse(
+      () =>
+        new Promise((resolve) => {
+          release = resolve as (value: { status: string }) => void
+        }) as never
+    )
+
+    const { getByRole, findByText } = render(() => (
+      <GenUICard value={reviewCard} />
+    ))
+    fireEvent.click(getByRole("button", { name: /Approve/ }))
+
+    expect(await findByText("Sending…")).toBeInTheDocument()
+
+    release?.({ status: "started" })
+    await waitFor(() => expect(screen.queryByText("Sending…")).toBeNull())
+    stop()
+  })
+})
+
+describe("GenUICard answer affordances", () => {
+  const formCard: GenUICardValue = {
+    ...reviewCard,
+    uiId: "ui_two_ways",
+    inputs: [
+      {
+        id: "name",
+        label: "Release name",
+        kind: "text",
+        placeholder: "",
+        help: "",
+        required: true,
+        value: "",
+        options: [],
+      },
+    ],
+  }
+
+  // Found by using the app: a card with fields also showed the free-text box,
+  // so there were two ways to answer one card — and only the fields travel
+  // with the action.
+  it("offers fields or prose, never both", () => {
+    const { queryByPlaceholderText } = render(() => (
+      <GenUICard value={formCard} />
+    ))
+    expect(queryByPlaceholderText("Type your answer…")).toBeNull()
+  })
+
+  // Prose is the fallback for a card that offers nothing else. A card with
+  // actions answers through them plus Submit, so no second input appears.
+  it("offers prose only when the card has neither fields nor actions", () => {
+    const { queryByPlaceholderText, unmount } = render(() => (
+      <GenUICard value={reviewCard} />
+    ))
+    expect(queryByPlaceholderText("Type your answer…")).toBeNull()
+    unmount()
+
+    const prose = render(() => <GenUICard value={proseCard} />)
+    expect(prose.getByPlaceholderText("Type your answer…")).toBeInTheDocument()
+  })
+})
+
+describe("GenUICard single submit", () => {
+  const choiceCard: GenUICardValue = {
+    ...reviewCard,
+    uiId: "ui_choice",
+    actions: [
+      {
+        id: "approve",
+        label: "Approve",
+        kind: "respond",
+        response: "Approve it.",
+        style: "primary",
+      },
+      {
+        id: "hold",
+        label: "Hold",
+        kind: "respond",
+        response: "Hold it.",
+        style: "secondary",
+      },
+    ],
+  }
+
+  // The core of the redesign: buttons select, they do not send. Only Submit
+  // talks to the agent, so there is exactly one way to answer a card.
+  it("does not send when a choice is clicked", async () => {
+    const seen: string[] = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push(request.response)
+      return { status: "started" }
+    })
+
+    const { getByRole } = render(() => <GenUICard value={choiceCard} />)
+    fireEvent.click(getByRole("button", { name: "Hold" }))
+
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(seen).toHaveLength(0)
+    expect(getByRole("button", { name: "Hold" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    stop()
+  })
+
+  it("submits the selected choice", async () => {
+    const seen: Array<{ actionId: string; response: string }> = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push({ actionId: request.actionId, response: request.response })
+      return { status: "started" }
+    })
+
+    const { getByRole } = render(() => <GenUICard value={choiceCard} />)
+    fireEvent.click(getByRole("button", { name: "Hold" }))
+    fireEvent.click(getByRole("button", { name: "Submit" }))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toEqual({ actionId: "hold", response: "Hold it." })
+    stop()
+  })
+
+  it("asks for a choice before submitting when none is selected", async () => {
+    const seen: string[] = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push(request.response)
+      return { status: "started" }
+    })
+
+    const { getByRole, findByText } = render(() => (
+      <GenUICard value={choiceCard} />
+    ))
+    fireEvent.click(getByRole("button", { name: "Submit" }))
+
+    expect(await findByText("Choose an option first.")).toBeInTheDocument()
+    expect(seen).toHaveLength(0)
+    stop()
+  })
+
+  // Selections and typed fields travel together in the one submit — the whole
+  // answer reaches the agent at once, not in pieces.
+  it("sends the selection and the filled fields as one answer", async () => {
+    const formChoiceCard: GenUICardValue = {
+      ...choiceCard,
+      inputs: [
+        {
+          id: "why",
+          label: "Why",
+          kind: "text",
+          placeholder: "",
+          help: "",
+          required: true,
+          value: "",
+          options: [],
+        },
+      ],
+    }
+    const seen: string[] = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push(request.response)
+      return { status: "started" }
+    })
+
+    const { getByRole, getByLabelText } = render(() => (
+      <GenUICard value={formChoiceCard} />
+    ))
+    fireEvent.click(getByRole("button", { name: "Hold" }))
+    fireEvent.input(getByLabelText(/Why/), {
+      target: { value: "Perf is over budget" },
+    })
+    fireEvent.click(getByRole("button", { name: "Submit" }))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toContain("Hold it.")
+    expect(seen[0]).toContain("Why: Perf is over budget")
+    stop()
+  })
+
+  // A pure form card has no authored action; the synthetic submit carries the
+  // answers on its own.
+  it("submits a form card with no actions at all", async () => {
+    const pureForm: GenUICardValue = {
+      ...reviewCard,
+      uiId: "ui_pure_form",
+      actions: [],
+      inputs: [
+        {
+          id: "name",
+          label: "Name",
+          kind: "text",
+          placeholder: "",
+          help: "",
+          required: true,
+          value: "",
+          options: [],
+        },
+      ],
+    }
+    const seen: Array<{ actionId: string; response: string }> = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push({ actionId: request.actionId, response: request.response })
+      return { status: "started" }
+    })
+
+    const { getByRole, getByLabelText } = render(() => (
+      <GenUICard value={pureForm} />
+    ))
+    fireEvent.input(getByLabelText(/Name/), { target: { value: "Q3" } })
+    fireEvent.click(getByRole("button", { name: "Submit" }))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0].actionId).toBe("form_submit")
+    expect(seen[0].response).toContain("Name: Q3")
+    stop()
+  })
+})
+
+describe("GenUICard options sections", () => {
+  // The shape the real model emits for "ask me about my hobbies": choices as
+  // an `options` section, no inputs, one action. These rows used to render
+  // read-only, so the card asked a question that could not be answered.
+  const hobbiesCard: GenUICardValue = {
+    ...reviewCard,
+    uiId: "ui_hobbies",
+    presentation: "choice",
+    title: "What hobbies do you enjoy?",
+    sections: [
+      {
+        type: "options",
+        title: "Pick any that apply",
+        body: "",
+        items: ["Reading", "Music", "Cooking"].map((label) => ({
+          id: label.toLowerCase(),
+          label,
+          value: label,
+          description: "",
+          status: "ready" as const,
+        })),
+      },
+    ],
+    actions: [
+      {
+        id: "share",
+        label: "Share hobbies",
+        kind: "respond",
+        response: "Here are the hobbies I enjoy.",
+        style: "primary",
+      },
+    ],
+    inputs: [],
+  }
+
+  it("lets the user pick options and sends them with the submit", async () => {
+    const seen: string[] = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push(request.response)
+      return { status: "started" }
+    })
+
+    const { getByRole } = render(() => <GenUICard value={hobbiesCard} />)
+    fireEvent.click(getByRole("button", { name: /Reading/ }))
+    fireEvent.click(getByRole("button", { name: /Cooking/ }))
+    fireEvent.click(getByRole("button", { name: /Share hobbies/ }))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toContain("Here are the hobbies I enjoy.")
+    expect(seen[0]).toContain("Pick any that apply: Reading, Cooking")
+    expect(seen[0]).not.toContain("Music")
+    stop()
+  })
+
+  it("marks a picked option as pressed and lets it be unpicked", () => {
+    const { getByRole } = render(() => <GenUICard value={hobbiesCard} />)
+    const reading = getByRole("button", { name: /Reading/ })
+    expect(reading).toHaveAttribute("aria-pressed", "false")
+    fireEvent.click(reading)
+    expect(reading).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(reading)
+    expect(reading).toHaveAttribute("aria-pressed", "false")
+  })
+
+  // Sending the action's canned line alone would tell Ditto "shared hobbies"
+  // and name none of them.
+  it("refuses to submit a choice card with nothing picked", async () => {
+    const seen: string[] = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push(request.response)
+      return { status: "started" }
+    })
+
+    const { getByRole, findByText } = render(() => (
+      <GenUICard value={hobbiesCard} />
+    ))
+    fireEvent.click(getByRole("button", { name: /Share hobbies/ }))
+
+    expect(
+      await findByText("Pick at least one option first.")
+    ).toBeInTheDocument()
+    expect(seen).toHaveLength(0)
+    stop()
+  })
+
+  // checklist items carry pending/working/complete marks — that section
+  // reports what Ditto is doing, so it must stay read-only.
+  it("leaves checklist sections read-only", () => {
+    const statusCard: GenUICardValue = {
+      ...hobbiesCard,
+      uiId: "ui_checklist",
+      sections: [
+        {
+          type: "checklist",
+          title: "Progress",
+          body: "",
+          items: [
+            {
+              id: "step",
+              label: "Uploading",
+              value: "",
+              description: "",
+              status: "working" as const,
+            },
+          ],
+        },
+      ],
+    }
+    const { queryByRole } = render(() => <GenUICard value={statusCard} />)
+    expect(queryByRole("button", { name: /Uploading/ })).toBeNull()
+  })
+
+  it("does not print the value when it just repeats the label", () => {
+    const { getByRole } = render(() => <GenUICard value={hobbiesCard} />)
+    const reading = getByRole("button", { name: /Reading/ })
+    expect(reading.textContent?.match(/Reading/g)).toHaveLength(1)
+  })
+  // A card can offer choices AND actions that already name the answer ("Pick
+  // the split you ran" + "Log pull day"). An explicitly chosen action says
+  // what the user meant, so it must not also demand a pick.
+  it("accepts an explicitly chosen action instead of a pick", async () => {
+    const bothCard: GenUICardValue = {
+      ...hobbiesCard,
+      uiId: "ui_both",
+      actions: [
+        {
+          id: "log-pull",
+          label: "Log pull day",
+          kind: "respond",
+          response: "Log a pull day.",
+          style: "primary",
+        },
+        {
+          id: "skip",
+          label: "Skip",
+          kind: "respond",
+          response: "Skip today.",
+          style: "secondary",
+        },
+      ],
+    }
+    const seen: string[] = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push(request.response)
+      return { status: "started" }
+    })
+
+    const { getByRole } = render(() => <GenUICard value={bothCard} />)
+    fireEvent.click(getByRole("button", { name: "Log pull day" }))
+    fireEvent.click(getByRole("button", { name: "Submit" }))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toBe("Log a pull day.")
+    stop()
+  })
+
+  // Picks alone are a complete answer too — no action chip required.
+  it("submits picks alone on a card that also has actions", async () => {
+    const bothCard: GenUICardValue = {
+      ...hobbiesCard,
+      uiId: "ui_both2",
+      actions: [
+        {
+          id: "a",
+          label: "A",
+          kind: "respond",
+          response: "A.",
+          style: "primary",
+        },
+        {
+          id: "b",
+          label: "B",
+          kind: "respond",
+          response: "B.",
+          style: "secondary",
+        },
+      ],
+    }
+    const seen: string[] = []
+    const stop = onGenUIResponse(async (request) => {
+      seen.push(request.response)
+      return { status: "started" }
+    })
+
+    const { getByRole } = render(() => <GenUICard value={bothCard} />)
+    fireEvent.click(getByRole("button", { name: /Music/ }))
+    fireEvent.click(getByRole("button", { name: "Submit" }))
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toContain("Music")
+    stop()
+  })
+
+  // A sent card must stop looking answerable.
+  it("stops offering picks once the card is sent", async () => {
+    const stop = onGenUIResponse(async () => ({ status: "started" }))
+    const { getByRole, container } = render(() => (
+      <GenUICard value={hobbiesCard} />
+    ))
+    fireEvent.click(getByRole("button", { name: /Reading/ }))
+    fireEvent.click(getByRole("button", { name: /Share hobbies/ }))
+
+    await waitFor(() =>
+      expect(getByRole("button", { name: "Sent" })).toBeInTheDocument()
+    )
+    expect(
+      container.querySelectorAll(".v2-gen-ui-item.is-selectable")
+    ).toHaveLength(0)
+    stop()
   })
 })

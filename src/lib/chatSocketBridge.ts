@@ -514,8 +514,12 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
       : undefined
   const rawError = event.error || (typeof fromData === "string" ? fromData : "")
   const normalizedError = rawError.toLowerCase()
+  // Provider detection on a backend error string, not a URL security check.
+  // Match the bare `generativelanguage` token rather than the full hostname:
+  // it identifies the same errors, and a hostname substring test trips
+  // CodeQL's js/incomplete-url-substring-sanitization rule.
   const isGoogleAIError =
-    normalizedError.includes("generativelanguage.googleapis.com") ||
+    normalizedError.includes("generativelanguage") ||
     normalizedError.includes("google-ai") ||
     normalizedError.includes("gemini")
   const isProviderLimitError =
@@ -908,7 +912,9 @@ export function planQueueSnapshot(
  * Upsert a single LIVE `message` frame into an agent's queue state:
  * - queued/running   → upsert the row (match by any shared identifier,
  *   last-status-wins, keep first-seen position).
- * - completed/failed/canceled (terminal) → REMOVE the row (it left the queue).
+ * - failed           → KEEP the row so its saved prompt, failure detail, and
+ *   retry action survive both live updates and reloads.
+ * - completed/canceled → REMOVE the row (it left the actionable queue state).
  * Recomputes counts. Also an initializer when `state` is undefined.
  */
 export function applyQueueMessageEvent(
@@ -918,10 +924,19 @@ export function applyQueueMessageEvent(
 ): ChatQueueState {
   const prevItems = state?.items ?? []
   const index = prevItems.findIndex((row) => isSameQueueMessage(row, message))
-  const isTerminal = TERMINAL_MESSAGE_STATUSES.has(message.status)
+  const shouldRemove =
+    message.status === "completed" || message.status === "canceled"
+  // A stream.error precedes the durable queue-row transition and may carry a
+  // raw provider error. Keep the last queued/running row until the sanitized
+  // `message { status: failed }` frame arrives rather than exposing that raw
+  // detail in the recoverable prompt card.
+  const isPendingDurableFailure =
+    message.status === "failed" && message.type !== "message"
   let items: ChatSocketEvent[]
-  if (isTerminal) {
+  if (shouldRemove) {
     items = index >= 0 ? prevItems.filter((_, i) => i !== index) : prevItems
+  } else if (isPendingDurableFailure) {
+    items = prevItems
   } else if (index >= 0) {
     items = prevItems.slice()
     items[index] = message

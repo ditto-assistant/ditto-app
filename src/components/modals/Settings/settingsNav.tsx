@@ -6,7 +6,6 @@ import {
   CalendarClock,
   Code2,
   CompaniesSettings,
-  ConnectionsSettings,
   DangerZoneSettings,
   DeveloperSettings,
   DevSettings,
@@ -156,11 +155,31 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
+    // Every integration lives here: chat apps, GitHub, Google Workspace. The
+    // separate "Connections" tab folded into this one, so its aliases have to
+    // keep resolving or search stops finding Slack/Telegram/etc.
     id: "apps",
     label: msg("Apps"),
     icon: <LayoutGrid size={16} />,
     section: "Connections",
-    aliases: ["applications", "extensions", "integrations"],
+    aliases: [
+      "applications",
+      "extensions",
+      "integrations",
+      "connections",
+      "connect",
+      "chat apps",
+      "telegram",
+      "whatsapp",
+      "slack",
+      "discord",
+      "signal",
+      "messenger",
+      "github",
+      "google",
+      "workspace",
+      "gmail",
+    ],
   },
   {
     id: "agents",
@@ -299,26 +318,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <ExportBackupSettings size={16} />,
     section: "Connections",
     aliases: ["passport", "export", "backup"],
-  },
-  {
-    id: "connections",
-    label: msg("Connections"),
-    icon: <ConnectionsSettings size={16} />,
-    // main groups this under its "Integrations & Developer" section; v2's
-    // section taxonomy calls that group "Connections".
-    section: "Connections",
-    aliases: [
-      "connect",
-      "chat apps",
-      "bluesky",
-      "telegram",
-      "whatsapp",
-      "slack",
-      "discord",
-      "signal",
-      "messenger",
-      "integrations",
-    ],
   },
   ...(isDevSettingsTabVisible()
     ? [

@@ -81,14 +81,74 @@ vi.mock("./MessagePartsRenderer", () => ({
   default: () => <div data-testid="message-parts" />,
 }))
 
-vi.mock("./TypingIndicator", () => ({
-  default: () => <div data-testid="typing-indicator" />,
-}))
-
 describe("ChatMessage", () => {
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+  })
+
+  // Regression: the transcript renderer was originally placed in the
+  // "no v2 parts" markdown fallback, but connector memories always arrive WITH
+  // outputParts — so the feature was dead on every real payload while the
+  // component's own unit tests passed. Assert through ChatMessage with parts.
+  it("renders a connector transcript as individual bubbles when output arrives as v2 parts", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[
+          {
+            type: "text",
+            content: "Alan: hello there\nOmar: hi\nOmar: how are you?",
+          },
+        ]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        source="chat:slack:channel"
+        sourceContext="#frontend"
+        menuProps={{ id: "connector-1" }}
+      />
+    ))
+
+    const transcript = container.querySelector(".connector-transcript")
+    expect(transcript).not.toBeNull()
+    expect(transcript?.getAttribute("data-platform")).toBe("slack")
+    expect(container.querySelectorAll(".connector-bubble")).toHaveLength(3)
+    // Omar speaks twice in a row: named once, second bubble is a continuation.
+    expect(container.querySelectorAll(".is-continuation")).toHaveLength(1)
+  })
+
+  it("renders the connector provenance header as a chip, not bracket text", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        inputParts={[
+          {
+            type: "text",
+            content: "[slack \u00b7 #frontend \u00b7 2026-08-06 21:44]",
+          },
+        ]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        source="chat:slack:channel"
+        menuProps={{ id: "connector-2" }}
+      />
+    ))
+
+    const chip = container.querySelector(".connector-header-chip")
+    expect(chip).not.toBeNull()
+    expect(chip?.textContent).toContain("#frontend")
+    expect(chip?.textContent).not.toContain("[")
+  })
+
+  it("leaves a non-connector source on the normal markdown path", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[{ type: "text", content: "Alan: hello there" }]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        source="claude-code"
+        menuProps={{ id: "plain-1" }}
+      />
+    ))
+    expect(container.querySelector(".connector-transcript")).toBeNull()
   })
 
   it("uses the provided profile avatar for user messages", () => {
@@ -394,5 +454,68 @@ describe("ChatMessage", () => {
     ))
 
     expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+  })
+})
+
+describe("gen UI provenance chip", () => {
+  // The durable path: the backend stamps a2ui on the pair's first text part
+  // (backend#2224) and the bubble reads it — no in-memory record needed, so
+  // the chip survives a reload.
+  it("renders the chip from the pair's a2ui echo", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        inputParts={[
+          {
+            type: "text",
+            content: "Hold the launch.",
+            a2ui: {
+              uiId: "call_777",
+              actionId: "hold",
+              cardTitle: "Review the launch checklist",
+              actionLabel: "Hold",
+            },
+          },
+        ]}
+        timestamp={new Date("2026-08-28T12:00:00Z")}
+        isUser={true}
+        menuProps={{ id: "pair-echo-1" }}
+      />
+    ))
+    const chip = container.querySelector(".v2-gen-ui-provenance")
+    expect(chip).not.toBeNull()
+    expect(chip?.textContent).toContain("Review the launch checklist")
+    expect(chip?.textContent).toContain("Hold")
+  })
+
+  it("labels an echo without display copy from history, else generically", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        inputParts={[
+          {
+            type: "text",
+            content: "Hold the launch.",
+            a2ui: { uiId: "call_unknown" },
+          },
+        ]}
+        timestamp={new Date("2026-08-28T12:00:00Z")}
+        isUser={true}
+        menuProps={{ id: "pair-echo-2" }}
+      />
+    ))
+    expect(
+      container.querySelector(".v2-gen-ui-provenance")?.textContent
+    ).toContain("Answered a card")
+  })
+
+  it("shows no chip on assistant messages or unmarked user turns", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        inputParts={[{ type: "text", content: "plain message" }]}
+        timestamp={new Date("2026-08-28T12:00:00Z")}
+        isUser={true}
+        menuProps={{ id: "pair-plain" }}
+      />
+    ))
+    expect(container.querySelector(".v2-gen-ui-provenance")).toBeNull()
   })
 })

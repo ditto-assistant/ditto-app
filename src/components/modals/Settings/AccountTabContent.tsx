@@ -28,6 +28,10 @@ import {
   uploadProfileAvatar,
 } from "@/api/profile"
 import { updateUserName } from "@/api/updateUserName"
+import {
+  firstNameFromDisplayName,
+  lastNameFromDisplayName,
+} from "@/lib/displayName"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -78,10 +82,10 @@ const profileLinksEqual = (left: ProfileLink[], right: ProfileLink[]) =>
   JSON.stringify(cleanProfileLinks(right))
 
 const displayFirstName = (user: User, displayName: string | null | undefined) =>
-  user.firstName || displayName?.split(" ")[0] || ""
+  user.firstName || firstNameFromDisplayName(displayName)
 
 const displayLastName = (user: User, displayName: string | null | undefined) =>
-  user.lastName || displayName?.split(" ").slice(1).join(" ") || ""
+  user.lastName || lastNameFromDisplayName(displayName)
 
 const userHandle = (user: User) => user.handle || user.username || ""
 

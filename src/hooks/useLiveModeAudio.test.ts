@@ -15,12 +15,43 @@ vi.mock("@ricky0123/vad-web", () => ({
 }))
 
 class MockAnalyserNode {
+  static instances: MockAnalyserNode[] = []
+
   fftSize = 0
   frequencyBinCount = 2
   getByteTimeDomainData = vi.fn((array: Uint8Array) => {
     array.fill(128)
   })
+  connect = vi.fn()
   disconnect = vi.fn()
+
+  constructor() {
+    MockAnalyserNode.instances.push(this)
+  }
+}
+
+class MockAudioBuffer {
+  copyToChannel = vi.fn()
+
+  constructor(public readonly duration: number) {}
+}
+
+class MockAudioBufferSourceNode {
+  static instances: MockAudioBufferSourceNode[] = []
+
+  buffer: AudioBuffer | null = null
+  onended: (() => void) | null = null
+  connect = vi.fn()
+  start = vi.fn()
+  stop = vi.fn()
+
+  constructor() {
+    MockAudioBufferSourceNode.instances.push(this)
+  }
+
+  finish(): void {
+    this.onended?.()
+  }
 }
 
 class MockScriptProcessorNode {
@@ -38,6 +69,7 @@ class MockAudioContext {
 
   destination = {}
   state: AudioContextState = "running"
+  currentTime = 10
   close = vi.fn(async () => {
     this.state = "closed"
   })
@@ -55,6 +87,13 @@ class MockAudioContext {
   )
   createScriptProcessor = vi.fn(
     () => new MockScriptProcessorNode() as unknown as ScriptProcessorNode
+  )
+  createBuffer = vi.fn(
+    (_channels: number, length: number, sampleRate: number) =>
+      new MockAudioBuffer(length / sampleRate) as unknown as AudioBuffer
+  )
+  createBufferSource = vi.fn(
+    () => new MockAudioBufferSourceNode() as unknown as AudioBufferSourceNode
   )
 }
 
@@ -101,11 +140,13 @@ function createMockMediaStream(): MediaStream {
   } as unknown as MediaStream
 }
 
-function renderLiveModeAudio(): () => ReturnType<typeof useLiveModeAudio> {
+function renderLiveModeAudio(
+  handlers?: Parameters<typeof useLiveModeAudio>[0]
+): () => ReturnType<typeof useLiveModeAudio> {
   let audio!: ReturnType<typeof useLiveModeAudio>
 
   const Harness = () => {
-    audio = useLiveModeAudio()
+    audio = useLiveModeAudio(handlers)
     return null
   }
 
@@ -115,6 +156,11 @@ function renderLiveModeAudio(): () => ReturnType<typeof useLiveModeAudio> {
 
 function frame(value: number): Float32Array {
   return new Float32Array([value, value])
+}
+
+function pcmBase64(values: number[]): string {
+  const pcm = new Int16Array(values)
+  return btoa(String.fromCharCode(...new Uint8Array(pcm.buffer)))
 }
 
 function mockSuccessfulVad(): () => MockVadOptions {
@@ -157,6 +203,8 @@ describe("useLiveModeAudio", () => {
     rafCallbacks = new Map()
     nextFrameId = 1
     MockAudioContext.instances = []
+    MockAnalyserNode.instances = []
+    MockAudioBufferSourceNode.instances = []
     lastAudioTracks = []
     lastMockVad = null
 
@@ -320,5 +368,45 @@ describe("useLiveModeAudio", () => {
     expect(cancelAnimationFrame).toHaveBeenCalledWith(frameId)
     expect(requestAnimationFrame).toHaveBeenCalledTimes(1)
     expect(MockAudioContext.instances[0].close).toHaveBeenCalledOnce()
+  })
+
+  it("keeps playback active until the final scheduled PCM source ends", () => {
+    const onPlaybackStart = vi.fn()
+    const onPlaybackEnd = vi.fn()
+    const audio = renderLiveModeAudio({ onPlaybackStart, onPlaybackEnd })
+
+    audio().playPCM(pcmBase64([0, 1000, -1000, 0]))
+    audio().playPCM(pcmBase64([0, 2000, -2000, 0]))
+
+    expect(audio().isPlaying()).toBe(true)
+    expect(onPlaybackStart).toHaveBeenCalledOnce()
+
+    MockAudioBufferSourceNode.instances[0].finish()
+    expect(audio().isPlaying()).toBe(true)
+    expect(onPlaybackEnd).not.toHaveBeenCalled()
+
+    MockAudioBufferSourceNode.instances[1].finish()
+    expect(audio().isPlaying()).toBe(false)
+    expect(onPlaybackEnd).toHaveBeenCalledOnce()
+  })
+
+  it("samples the audible output and clears its amplitude when playback ends", () => {
+    const audio = renderLiveModeAudio()
+
+    audio().playPCM(pcmBase64([0, 4000, -4000, 0]))
+    MockAnalyserNode.instances[0].getByteTimeDomainData.mockImplementation(
+      (array: Uint8Array) => {
+        array[0] = 255
+        array[1] = 0
+      }
+    )
+
+    const playbackFrame = Array.from(rafCallbacks.values())[0]
+    playbackFrame(0)
+
+    expect(audio().playbackAmplitude()).toBeGreaterThan(0.5)
+
+    MockAudioBufferSourceNode.instances[0].finish()
+    expect(audio().playbackAmplitude()).toBe(0)
   })
 })

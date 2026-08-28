@@ -21,6 +21,22 @@ const mocks = vi.hoisted(() => ({
   memoryClear: vi.fn(),
 }))
 
+// The Search panel always spawns a Ditto turn; stubbing the hook keeps these
+// tests on surface behavior instead of auth/network, and leaving it "idle" with
+// no card exercises the provisional-card path that renders the instant hits.
+vi.mock("@/hooks/useSearchCardAnswer", () => ({
+  useSearchCardAnswer: () => ({
+    card: () => null,
+    status: () => "idle",
+    error: () => "",
+    sessionID: () => null,
+    askedQuery: () => "",
+    ask: vi.fn(),
+    cancel: vi.fn(),
+    clear: vi.fn(),
+  }),
+}))
+
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     searchQuery: () => mocks.query,
@@ -96,43 +112,45 @@ describe("V2 search surface", () => {
     vi.clearAllMocks()
   })
 
-  it("renders one retained search field and every useful scope", () => {
+  // Search is always "all" now. The scope picker made the user choose a bucket
+  // before searching and hid matches in whichever ones they did not pick; the
+  // empty state teaches the two modes instead.
+  it("renders no field of its own and teaches both search modes", () => {
     render(() => <V2SearchSurface />)
 
     expect(screen.getByRole("heading", { name: "Find anything" })).toBeVisible()
-    expect(
-      screen.getAllByRole("searchbox", { name: "Search Ditto" })
-    ).toHaveLength(1)
+    // The composer supplies the input; this surface contributes none.
+    expect(screen.queryByRole("searchbox")).toBeNull()
     expect(screen.queryByRole("button", { name: "Back to chats" })).toBeNull()
 
-    for (const label of [
-      "All",
-      "Chats",
-      "People",
-      "Files",
-      "Memories",
-      "Settings",
-    ]) {
-      expect(screen.getByRole("button", { name: label })).toBeVisible()
+    expect(
+      screen.getByRole("heading", { name: "What are you looking for?" })
+    ).toBeVisible()
+    expect(screen.getByText("Start typing")).toBeVisible()
+    expect(screen.getByText(/Ditto reads your memories/)).toBeVisible()
+    // The composer hint is redundant while the empty state is teaching it.
+    expect(screen.queryByText("Press Enter to ask Ditto")).toBeNull()
+
+    // No scope chips survive.
+    for (const label of ["All", "Chats", "People", "Files", "Settings"]) {
+      expect(screen.queryByRole("button", { name: label })).toBeNull()
     }
   })
 
-  it("retains the staged term and writes input changes to the coordinator", () => {
+  // The surface no longer carries its own field: the composer is the search
+  // box, so two boxes on one screen — neither obviously the one to type in —
+  // collapsed into one. The staged term still drives what renders here.
+  it("renders no field of its own and reads the staged term", () => {
     mocks.query = "quarterly plan"
     render(() => <V2SearchSurface />)
 
-    const input = screen.getByRole("searchbox", { name: "Search Ditto" })
-    expect(input).toHaveValue("quarterly plan")
-    fireEvent.input(input, { target: { value: "new query" } })
-    expect(mocks.setSearchQuery).toHaveBeenCalledWith("new query")
+    expect(screen.queryByRole("searchbox")).toBeNull()
+    expect(screen.getByText(/Results for/)).toBeInTheDocument()
   })
 
-  it("filters in place and opens matching chat results", () => {
+  it("opens a matching chat result straight from the panel", () => {
     mocks.query = "quarterly"
     render(() => <V2SearchSurface />)
-
-    fireEvent.click(screen.getByRole("button", { name: "Chats" }))
-    expect(mocks.setSearchFilter).toHaveBeenCalledWith("chats")
 
     fireEvent.click(screen.getByRole("button", { name: /Quarterly plan/i }))
     expect(mocks.openThread).toHaveBeenCalledWith("thread-1")
