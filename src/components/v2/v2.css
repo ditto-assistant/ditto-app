@@ -14644,6 +14644,22 @@ html.dark
   padding-left: calc(18px * var(--v2-file-row-depth, 0) + 6px);
 }
 
+/* Folder rows expand in place, so the trailing chevron turns to point at the
+   children instead of leaving open and closed folders looking identical. */
+.v2-file-row > .v2-icon {
+  transition: transform 160ms ease;
+}
+
+.v2-file-row.is-expanded > .v2-icon {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-file-row > .v2-icon {
+    transition: none;
+  }
+}
+
 .v2-file-row-menu {
   display: inline-flex;
   height: 36px;
