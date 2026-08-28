@@ -118,8 +118,14 @@
   --v2-font-title: 28px;
   --v2-focus-ring: 0 0 0 2px color-mix(in oklch, var(--v2-ink) 58%, transparent);
   --v2-elevation-float: 0 12px 32px rgb(0 0 0 / 0.1);
+  /* Reading rails. Every use site is `min(100%, <rail>)`, so on phones these
+     caps never bind and the rail is simply the surface width. The command
+     rail is the header/composer pill silhouette, held a constant 100px inside
+     the content rail so the top and bottom controls stay a matched pair. */
   --v2-content-rail-max: 820px;
   --v2-message-rail-max: 780px;
+  --v2-command-rail-max: 720px;
+  --v2-surface-rail-max: 1080px;
   --v2-message-inset: 24px;
 
   --v2-motion-fast: 120ms;
@@ -128,6 +134,30 @@
   --v2-ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
   --v2-ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --v2-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Wide windows: the rails track the stage instead of staying pinned to the
+   caps a laptop needs, so a large display fills with content rather than
+   margin. `100vw - 420px` approximates the stage — the desktop sidebar is
+   clamp(272px, 22vw, 296px) and the shell adds 24px of padding — plus the
+   ~100px of breathing room the rail already keeps at each edge. The floor
+   means nothing changes below a ~1240px window; the ceiling stops prose from
+   running to ultrawide line lengths. The message and command rails are
+   derived, so the three stay in the same relationship they have today: the
+   message rail sits inside the list's 24px inset, the command pill 100px
+   inside that. */
+@media (min-width: 1024px) {
+  :where(.v2-product-shell, .v2-portal-scope) {
+    --v2-content-rail-max: clamp(820px, calc(100vw - 420px), 1280px);
+    --v2-message-rail-max: calc(
+      var(--v2-content-rail-max) - 2 * var(--v2-message-inset)
+    );
+    --v2-command-rail-max: calc(var(--v2-content-rail-max) - 100px);
+    /* The full-width surfaces (Files, Memories, storage, the chat zero state)
+       already ran wider than the transcript, so they only grow once the chat
+       rail overtakes them — never narrower than the 1080px they use today. */
+    --v2-surface-rail-max: max(1080px, var(--v2-content-rail-max));
+  }
 }
 
 /* Light mode preserves the same monochrome hierarchy through inversion. */
