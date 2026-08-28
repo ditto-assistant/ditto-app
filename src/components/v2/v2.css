@@ -15498,7 +15498,7 @@ html.dark
   .v2-product-shell {
     grid-template-columns: clamp(272px, 22vw, 296px) minmax(0, 1fr);
     gap: 8px;
-    padding: 8px;
+    padding: 8px 8px 8px 0;
     background: var(--v2-canvas);
     background-image: none;
   }
@@ -15514,6 +15514,11 @@ html.dark
     box-shadow: none !important;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+
+  .v2-desktop-sidebar {
+    margin-block: -8px;
+    border-radius: 0 var(--v2-radius-panel) var(--v2-radius-panel) 0;
   }
 
   .v2-main-content {
@@ -18244,7 +18249,7 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   }
 
   .v2-desktop-sidebar {
-    border-radius: 16px;
+    border-radius: 0 var(--v2-radius-panel) var(--v2-radius-panel) 0;
   }
 
   .v2-desktop-sidebar-layout {
