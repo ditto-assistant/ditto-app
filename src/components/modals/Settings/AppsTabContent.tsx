@@ -288,6 +288,24 @@ const AppsTabContent: Component = () => {
               </div>
             }
           >
+            <Show when={chat.error()}>
+              <div
+                class="flex items-center justify-between gap-2 border-b px-4 py-3"
+                role="alert"
+              >
+                <p class="text-sm text-destructive">
+                  <T>We couldn't load your chat apps.</T>
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="relative z-10"
+                  onClick={() => chat.retryLists()}
+                >
+                  <T>Try again</T>
+                </Button>
+              </div>
+            </Show>
             <For each={chat.apps()}>
               {(app) => (
                 <SettingsAppRow

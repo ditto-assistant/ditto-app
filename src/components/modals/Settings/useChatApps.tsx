@@ -44,26 +44,39 @@ export function useChatApps() {
   const slackStatus = useSlackStatus()
   const discordStatus = useDiscordStatus()
 
-  const [connectorsResource] = createResource(async () => {
-    const result = await listConnectors()
-    if (result.err) throw result.err
-    return result.ok
-  })
+  // A list load that NEVER rejects. These fetchers used to `throw result.err`
+  // into their resources to mark them errored — but any read of an errored
+  // Solid resource (`.latest` included, when there is no prior value) re-throws
+  // inside whatever render touches it, and with no boundary short of the
+  // chat-level one, a single failed request replaced the whole settings surface
+  // with "Something went wrong — Reload Chat" (reported as: open Settings →
+  // Apps, screen flashes, then dies; reload, same thing). The resources now
+  // resolve to an outcome and the failure is surfaced as retryable state.
+  type ListOutcome<T> = { ok: T } | { err: Error }
+  const [connectorsResource, { refetch: refetchConnectors }] = createResource(
+    async (): Promise<ListOutcome<Connector[]>> => {
+      const result = await listConnectors()
+      return result.err ? { err: result.err } : { ok: result.ok }
+    }
+  )
 
   const [connectionsResource, { refetch: refetchConnections }] = createResource(
-    async () => {
+    async (): Promise<ListOutcome<Connection[]>> => {
       const result = await listConnections()
-      if (result.err) throw result.err
-      return result.ok
+      return result.err ? { err: result.err } : { ok: result.ok }
     }
   )
 
   // Per-connection in-flight sync ids, so each row spins independently.
   const [syncing, setSyncing] = createSignal<Set<string>>(new Set())
 
-  const connections = createMemo<Connection[]>(() =>
-    connectionsResource.loading ? [] : (connectionsResource() ?? [])
-  )
+  const unwrap = <T,>(outcome: ListOutcome<T> | undefined): T | null =>
+    outcome && "ok" in outcome ? outcome.ok : null
+
+  const connections = createMemo<Connection[]>(() => {
+    if (connectionsResource.loading) return []
+    return unwrap(connectionsResource.latest) ?? []
+  })
 
   // Map provider id to its LIVE connection, so a row knows whether to offer
   // "Connect" or the connected state.
@@ -82,9 +95,25 @@ export function useChatApps() {
     return map
   })
 
-  const allConnectors = createMemo<Connector[]>(() =>
-    connectorsResource.loading ? [] : (connectorsResource() ?? [])
-  )
+  const allConnectors = createMemo<Connector[]>(() => {
+    if (connectorsResource.loading) return []
+    return unwrap(connectorsResource.latest) ?? []
+  })
+
+  /** The first failed list load, if either list errored. */
+  const listError = createMemo<Error | null>(() => {
+    if (connectorsResource.loading || connectionsResource.loading) return null
+    for (const resource of [connectorsResource, connectionsResource]) {
+      const outcome = resource.latest
+      if (outcome && "err" in outcome) return outcome.err
+    }
+    return null
+  })
+
+  const retryLists = () => {
+    void refetchConnectors()
+    void refetchConnections()
+  }
 
   const botInstallCount = (kind: BotKind): number => {
     const status = kind === "slack" ? slackStatus : discordStatus
@@ -268,6 +297,8 @@ export function useChatApps() {
   return {
     apps,
     loading: () => connectorsResource.loading,
+    error: listError,
+    retryLists,
     isSyncing: (conn?: Connection) => syncing().has(conn?.id ?? ""),
     handleConnect,
     handleSync,
