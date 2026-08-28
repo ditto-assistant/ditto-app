@@ -84,7 +84,12 @@ describe("V2ThreadList", () => {
     const header = screen.getByRole("button", { name: /External agents/ })
     expect(header).toHaveAttribute("aria-expanded", "false")
     expect(header.textContent).toContain("Telegram")
-    expect(header.textContent).toContain("Synced")
+    // Compact recency, not the rows' full "Synced <date>, <time>": the header
+    // shares one line with the count and chevron in a ~180px sidebar.
+    expect(header.textContent).toMatch(
+      /Telegram · (Jul 20|today|just now|\d+ min ago)/
+    )
+    expect(header.textContent).not.toContain("Synced")
     expect(container.querySelector(".v2-external-agents-list")).toBeNull()
     expect(container.querySelector(".v2-source-filters")).toBeNull()
 
@@ -93,7 +98,7 @@ describe("V2ThreadList", () => {
     expect(header).toHaveAttribute("aria-expanded", "true")
     expect(localStorage.getItem("ditto:sidebar:external-agents-open")).toBe("1")
     // The summary belongs to the collapsed state; every row says it expanded.
-    expect(header.textContent).not.toContain("Synced")
+    expect(header.textContent).not.toContain("Jul 20")
 
     const telegram = screen.getByRole("button", { name: /Telegram.*Synced/ })
     expect(telegram).toHaveClass("v2-thread-row")

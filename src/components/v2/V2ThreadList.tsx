@@ -201,7 +201,7 @@ export default function V2ThreadList(props: {
                 {(latest) => (
                   <small>
                     {latest().title || "Connected source"} ·{" "}
-                    {formatSourceSubtitle(latest().updatedAt)}
+                    {formatSourceRecency(latest().updatedAt)}
                   </small>
                 )}
               </Show>
@@ -347,6 +347,24 @@ function V2SourceMark(props: { title: string }): JSX.Element {
       </Show>
     </span>
   )
+}
+
+/**
+ * Compact recency for the collapsed header. The rows can afford the full
+ * "Synced Apr 30, 3:30 AM"; the header shares one line with the source name,
+ * the count and the chevron inside a ~180px sidebar, where the long form is
+ * ellipsed away exactly at the part that carries the information.
+ */
+function formatSourceRecency(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return "connected"
+  const elapsed = Date.now() - date.getTime()
+  if (elapsed < 60_000) return "just now"
+  if (elapsed < 3_600_000) {
+    return `${Math.max(1, Math.floor(elapsed / 60_000))} min ago`
+  }
+  if (elapsed < 86_400_000) return "today"
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
 function formatSourceSubtitle(value: string): string {
