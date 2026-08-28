@@ -1,9 +1,61 @@
 import { Code2 } from "lucide-solid"
 import { Component, createMemo } from "solid-js"
 import type { AutomationTool } from "@/api/automations"
+import { Switch } from "@/components/ui/switch"
 import { useAutomationTools } from "@/hooks/useAutomations"
-import { msg, T, useT } from "@/i18n"
+import { useCodeModePreference } from "@/hooks/useCodeModePreference"
+import { msg, T, useT, Var } from "@/i18n"
 import { CodeModeReference } from "./CodeModeReference"
+
+// Number of connected tools above which the backend auto-enables Code Mode.
+// Mirrors `codeModeToolThreshold` in the backend (pkg/api/v2/chatv2.go); keep in
+// sync if that changes.
+const CODE_MODE_AUTO_THRESHOLD = 40
+
+/**
+ * The Code Mode switch, on the page that explains Code Mode.
+ *
+ * It used to sit at the bottom of Settings → Apps, a lone card about the agent's
+ * tool-calling strategy under a list of accounts, with nothing to explain it.
+ * Here the reference below is the explanation.
+ */
+const CodeModeToggle: Component = () => {
+  const t = useT()
+  const codeMode = useCodeModePreference()
+  return (
+    <div class="rounded-lg border bg-muted/30 p-4">
+      <div class="flex items-start justify-between gap-4">
+        <div class="min-w-0 space-y-1">
+          <div class="text-sm font-medium">
+            <T>Use Code Mode for tools</T>
+          </div>
+          <p class="text-xs leading-relaxed text-muted-foreground">
+            <T>
+              Have the agent discover and call tools by writing code in a
+              sandbox instead of receiving every tool's schema. Scales to many
+              connected tools and apps. When off, Ditto turns this on
+              automatically once you have more than{" "}
+              <Var>{CODE_MODE_AUTO_THRESHOLD}</Var> connected tools.
+            </T>
+          </p>
+        </div>
+        <div class="flex shrink-0 flex-col items-end gap-1.5">
+          <Switch
+            checked={codeMode.codeMode()}
+            onChange={(v) => codeMode.setCodeMode(v)}
+            disabled={codeMode.isPending()}
+            aria-label={t(msg("Use Code Mode for tools"))}
+          />
+          {/* The switch alone reads as a faint pill on this surface, so the
+              state is also spelled out. */}
+          <span class="text-[11px] font-medium text-muted-foreground">
+            {codeMode.codeMode() ? <T>On</T> : <T>Off</T>}
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 /**
  * CodeModeDocsSurface is the "Code Mode scripting" documentation page, shown as
@@ -44,6 +96,7 @@ export const CodeModeDocsSurface: Component = () => {
               every tool available to you with its exact call signature.
             </T>
           </p>
+          <CodeModeToggle />
           <CodeModeReference
             catalog={catalog()}
             loading={toolsQuery.isLoading}

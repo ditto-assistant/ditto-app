@@ -362,8 +362,8 @@ const simulatorFeatureFlagSeedKeys = [
   "memory_insights",
   "multi_harness",
   "gen_ui",
-  // Settings → Connections and the chat-app bots it lists. Seeded so the
-  // Connections tab renders its real content in the simulator instead of the
+  // Settings → Apps and the chat-app bots it lists. Seeded so the Apps tab
+  // renders its real content in the simulator instead of the
   // "not enabled for this account" empty state.
   "chat_connectors",
   "slack",
@@ -1455,7 +1455,7 @@ type SimulatorCrossAppGrant = {
 let simulatorCrossAppGrantCounter = 0
 let simulatorCrossAppGrants: SimulatorCrossAppGrant[] = []
 
-// --- Chat connectors (Settings → Connections) ---
+// --- Chat connectors (Settings → Apps) ---
 // The catalog mirrors the shapes the backend advertises: a live OAuth provider
 // (Slack), a live phone/challenge provider (Telegram), and a scaffolded one
 // (WhatsApp) so the "coming soon" branch renders without a backend. Discord is
@@ -2610,7 +2610,7 @@ const handleSimulatorRequest = (
   }
 
   // The per-user tool catalog, reached from the Slack workspace settings inside
-  // Settings → Connections (and from Workflows). Unmocked it falls through to
+  // Settings → Apps (and from Workflows). Unmocked it falls through to
   // the network and the tool matrix spins forever.
   if (
     method === "GET" &&
@@ -2648,8 +2648,8 @@ const handleSimulatorRequest = (
     }
   }
 
-  // --- Chat connectors (Settings → Connections) ---
-  // Without these the Connections tab falls through to a real backend from
+  // --- Chat connectors (Settings → Apps) ---
+  // Without these the Apps tab falls through to a real backend from
   // inside the simulator, so its list, per-app sheet, and row-level Sync have
   // no harness coverage.
   if (method === "GET" && /\/api\/v5\/users\/[^/]+\/connectors$/.test(path)) {
@@ -3316,22 +3316,6 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: getSimulatorGoogleStatus(),
-    }
-  }
-
-  if (/^\/api\/v2\/users\/[^/]+\/github\/status/.test(path)) {
-    return {
-      handled: true,
-      status: 200,
-      body: { connected: false, connection: null },
-    }
-  }
-
-  if (/^\/api\/v2\/users\/[^/]+\/github\/repos/.test(path)) {
-    return {
-      handled: true,
-      status: 200,
-      body: { repos: [] },
     }
   }
 

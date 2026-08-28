@@ -50,7 +50,6 @@ type SettingsAppsLayoutSnapshot = {
   settingsSurfaceBottom: number
   appsHeight: number
   appsScrollHeight: number
-  codeModeConnected: boolean
   githubConnected: boolean
 }
 
@@ -519,19 +518,6 @@ async function settingsAppsLayoutSnapshot(
     const appsContent = document.querySelector(
       ".settings-apps-content"
     ) as HTMLElement | null
-    const cards = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        ".settings-apps-content > [data-slot='card']"
-      )
-    )
-    const cardNamed = (name: string) =>
-      cards.find(
-        (card) =>
-          card
-            .querySelector("[data-slot='card-title']")
-            ?.textContent?.trim() === name
-      )
-
     if (!chatFeed || !settingsScroll || !settingsSurface || !appsContent) {
       throw new Error("Settings Apps layout probe targets are not mounted")
     }
@@ -544,8 +530,14 @@ async function settingsAppsLayoutSnapshot(
       settingsSurfaceBottom: settingsRect.bottom,
       appsHeight: appsContent.getBoundingClientRect().height,
       appsScrollHeight: appsContent.scrollHeight,
-      codeModeConnected: cardNamed("Code Mode")?.isConnected ?? false,
-      githubConnected: cardNamed("GitHub")?.isConnected ?? false,
+      // GitHub is a row in the consolidated Apps list rather than its own card
+      // since the Connections tab folded in here; the invariant is the same,
+      // that node must survive a Google toggle.
+      githubConnected:
+        Array.from(
+          appsContent.querySelectorAll<HTMLElement>(".v2-app-row-open")
+        ).find((open) => open.getAttribute("aria-label") === "Open GitHub")
+          ?.isConnected ?? false,
     }
   })
 }
@@ -568,7 +560,6 @@ function assertSettingsAppsLayoutStable(
     after.chatFeedScrollTop !== 0 ||
     geometryDelta > 2 ||
     settingsScrollDelta > 2 ||
-    !after.codeModeConnected ||
     !after.githubConnected
   ) {
     throw new Error(
@@ -586,6 +577,13 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
     state: "visible",
     timeout: 30_000,
   })
+  // Google's accounts and per-service toggles moved into the Google Workspace
+  // app dialog when Apps absorbed the Connections tab. Open it, then drive the
+  // same toggle: the invariant under test is that the settings shell BEHIND the
+  // dialog neither scrolls nor remounts.
+  await page
+    .locator('.v2-app-row-open[aria-label="Open Google Workspace"]')
+    .click()
   await page.getByText("maya@omniaura.ai", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
@@ -617,21 +615,17 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
   // outer ChatFeed shell at zero. A switch click may focus Kobalte's visually
   // hidden input, but that focus must never scroll the non-scrolling shell.
   await page.evaluate(() => {
-    const settingsScroll = document.querySelector(
-      ".settings-surface-scroll"
-    ) as HTMLElement | null
     const gmailControl = document.querySelector(
       '[role="group"][aria-label="Toggle Gmail"] [id$="-control"]'
     ) as HTMLElement | null
     const chatFeed = document.querySelector(
       ".chat-feed-container"
     ) as HTMLElement | null
-    if (!settingsScroll || !gmailControl || !chatFeed) return
+    if (!gmailControl || !chatFeed) return
 
-    const scrollRect = settingsScroll.getBoundingClientRect()
-    const controlRect = gmailControl.getBoundingClientRect()
-    settingsScroll.scrollTop +=
-      controlRect.top - scrollRect.top - settingsScroll.clientHeight / 2
+    // Inside the dialog's own scroller. A switch click may focus Kobalte's
+    // visually hidden input, and that focus must not scroll the shell behind.
+    gmailControl.scrollIntoView({ block: "center" })
     chatFeed.scrollTop = 0
   })
   await installSettingsAppsToggleProbe(page)
@@ -648,10 +642,10 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
     undefined,
     { timeout: 10_000 }
   )
-  await page.getByText("1 active", { exact: true }).waitFor({
-    state: "visible",
-    timeout: 10_000,
-  })
+  await page
+    .locator(".v2-settings-row-description", { hasText: "1 service on" })
+    .first()
+    .waitFor({ state: "visible", timeout: 10_000 })
   const afterEnableLayout = await settingsAppsLayoutSnapshot(page)
   assertSettingsAppsLayoutStable(beforeLayout, afterEnableLayout, "on")
 

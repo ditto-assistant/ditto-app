@@ -113,7 +113,6 @@ export type SettingsSurfaceTab =
   | "companies"
   | "import"
   | "passport"
-  | "connections"
   | "dev"
   | "about"
   | "danger"
@@ -143,7 +142,6 @@ export const normalizeSettingsSurfaceTab = (
     case "companies":
     case "import":
     case "passport":
-    case "connections":
     case "dev":
     case "about":
     case "danger":
@@ -154,6 +152,10 @@ export const normalizeSettingsSurfaceTab = (
     case "automations":
     case "recipes":
       return "workflows"
+    // Chat connections folded into Apps, which now lists every integration.
+    // Old deep links and the stored last-tab value still resolve.
+    case "connections":
+      return "apps"
     // The Graphs settings tab was renamed to Groups. Keep old deep links and
     // stored tab values working while canonicalizing them to the new URL.
     case "graphs":
