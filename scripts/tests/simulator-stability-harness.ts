@@ -989,7 +989,7 @@ async function runV2IOSNativeSafeAreaLayout(page: Page) {
   await page.getByRole("button", { name: "Search" }).click()
   const searchHeading = page
     .locator("#main-content")
-    .getByRole("heading", { name: "Search" })
+    .getByRole("heading", { name: "Find anything" })
   await searchHeading.waitFor({ state: "visible", timeout: 30_000 })
   const searchBox = await searchHeading.boundingBox()
   if (!searchBox || searchBox.y < safeAreaTop) {
