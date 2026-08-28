@@ -2416,6 +2416,55 @@ async function main() {
         },
       },
       {
+        id: "send-while-focused-scrolls-prompt-into-view",
+        // Regression: the slide-up-on-send scroll was suppressed whenever the
+        // composer held focus — which is every keyboard send, since the
+        // textarea keeps focus through Enter. A mid-history reader who sent a
+        // prompt stayed parked in history while the response streamed out of
+        // view below. Local sends must always bring the just-sent prompt into
+        // view (remote-* streams keep the old keep-steady behavior).
+        run: async () => {
+          const before = await setScrollFraction(page, 0.25)
+          const textarea = page.getByTestId("chat-composer-textarea")
+          await textarea.waitFor({ state: "visible", timeout: 45_000 })
+          await dismissBlockingOverlays(page)
+          await textarea.click()
+          await textarea.fill(`send-scroll ${viewport.id}`)
+          // Keyboard send: composer keeps focus — the exact suppressed path.
+          await textarea.press("Enter")
+          await page.waitForTimeout(1_400)
+          const after = await readScroll(page)
+          if (after.scrollTop - before.scrollTop < 150) {
+            throw new Error(
+              `expected send to scroll the prompt into view, scrollTop ${before.scrollTop.toFixed(1)} -> ${after.scrollTop.toFixed(1)}`
+            )
+          }
+          const promptVisible = await page.evaluate(() => {
+            const view = document.querySelector(".messages-scroll-view")
+            if (!view) return false
+            const rows = view.querySelectorAll("[data-message-id]")
+            let lastUser: Element | null = null
+            rows.forEach((row) => {
+              if (row.querySelector(".items-end")) lastUser = row
+            })
+            if (!lastUser) return false
+            const rowRect = (lastUser as Element).getBoundingClientRect()
+            const viewRect = view.getBoundingClientRect()
+            return (
+              rowRect.bottom > viewRect.top && rowRect.top < viewRect.bottom
+            )
+          })
+          if (!promptVisible) {
+            throw new Error("sent prompt is not visible after send")
+          }
+          return {
+            beforeTop: before.scrollTop,
+            afterTop: after.scrollTop,
+            fractionFromTop: after.fractionFromTop,
+          }
+        },
+      },
+      {
         id: "thread-switch-scrolls-to-bottom",
         run: async () => {
           await setScrollFraction(page, 0.35)
