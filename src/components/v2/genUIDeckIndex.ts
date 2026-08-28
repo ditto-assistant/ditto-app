@@ -1,8 +1,5 @@
-import {
-  selectV2Card,
-  showV2AttentionCards,
-  showV2Cards,
-} from "@/components/v2/v2CardSurfaceState"
+import { openV2CardModal } from "@/components/v2/v2CardModal"
+import { toggleV2NotificationsPopover } from "@/components/v2/v2Notifications"
 
 /**
  * uiId → attention-deck card id.
@@ -39,22 +36,17 @@ export function deckCardIdForUI(uiId: string): string | undefined {
 }
 
 /**
- * Open the drawer on a specific card. Selecting a dismissed card un-dismisses
- * it (the deck watches the selection), so a chip tap always lands on a live,
- * answerable card rather than an empty drawer. Falls back to just opening the
- * drawer when the card is no longer in this conversation.
+ * Open a specific card as the Gen UI modal over the conversation. A chip tap
+ * always lands on a live, answerable card. When the card is no longer in the
+ * loaded history, the notification popover is the closest useful surface.
  */
 export function reviveV2GenUICard(uiId: string): void {
   const deckId = uiId ? deckCardIdForUI(uiId) : undefined
   if (deckId) {
-    // showV2AttentionCards clears the selection as it opens — that is its
-    // job for the generic entry point — so a targeted revive must select
-    // and then open through showV2Cards, which leaves the selection alone.
-    selectV2Card(deckId)
-    showV2Cards()
+    openV2CardModal(deckId)
     return
   }
-  showV2AttentionCards()
+  toggleV2NotificationsPopover(true)
 }
 
 /** Test-only reset. */
