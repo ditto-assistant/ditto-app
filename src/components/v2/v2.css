@@ -9121,21 +9121,104 @@ button.v2-search-result {
 }
 
 /* External agents (claude.ai, Cursor, an MCP client) list as ordinary chat
-   rows in their own labelled section — same row metrics as a Ditto thread, so
-   the two read as one list with a distinct mark rather than a chip rail. */
+   rows — same row metrics as a Ditto thread — inside one collapsible section.
+   The rule above and the tinted mark separate it from the connector folders
+   without turning it into a second kind of list. */
 .v2-external-agents {
   display: grid;
   align-content: start;
   gap: 3px;
-  padding-bottom: 4px;
+  margin: 4px 8px 6px;
+  border-top: 1px solid var(--v2-line);
+  padding-top: 6px;
 }
 
-.v2-external-agents > p {
-  margin: 0;
-  padding: 4px 9px 2px;
+.v2-external-agents-header {
+  display: grid;
+  min-height: var(--v2-directory-row-min);
+  grid-template-columns: 26px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  border-radius: 12px;
+  padding: 5px 4px 5px 5px;
+  background: transparent;
+  color: var(--v2-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.v2-external-agents-header:hover {
+  background: var(--v2-raised);
+}
+
+.v2-external-agents-mark {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--v2-raised);
+  color: var(--v2-muted);
+}
+
+.v2-external-agents-mark .v2-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.v2-external-agents-title {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.v2-external-agents-title strong {
+  overflow: hidden;
+  font-size: var(--v2-font-body);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Collapsed summary: which source synced last, and when. */
+.v2-external-agents-title small {
+  overflow: hidden;
   color: var(--v2-muted);
   font-size: var(--v2-font-meta);
-  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-external-agents-count {
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-external-agents-chevron {
+  display: grid;
+  place-items: center;
+  color: var(--v2-muted);
+  transition: transform 150ms ease;
+}
+
+.v2-external-agents-chevron .v2-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.v2-external-agents-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+/* Indented under the header, same as a connector folder's threads, so the
+   rows read as the section's contents rather than more top-level chats. */
+.v2-external-agents-list {
+  display: grid;
+  margin-left: 13px;
+  border-left: 1px solid var(--v2-line);
+  padding-left: 4px;
 }
 
 /* Brand-tinted variant of the standard round row mark. The plug keeps the
