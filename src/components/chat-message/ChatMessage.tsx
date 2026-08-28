@@ -679,7 +679,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         {/* Unified flex container for both optimistic and non-optimistic states */}
         <div
           class={cn(
-            "flex items-center gap-1.5 flex-1",
+            // min-w-0 so this wrapper can shrink below its content width on a
+            // narrow phone. Without it the automatic minimum size keeps the row
+            // at full content width and the action rail overhangs the viewport.
+            "flex items-center gap-1.5 flex-1 min-w-0",
             props.isUser ? "flex-row-reverse" : "flex-row"
           )}
         >
@@ -690,7 +693,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           {/* No `opacity-70` here. The row already renders in muted foreground;
               dimming muted text a second time took the timestamp to 3.9:1,
               under the 4.5:1 floor. Muted alone is the intended weight. */}
-          <div class="text-xs shrink-0">
+          <div class="text-xs min-w-0 truncate">
             {formatChatTimestamp(props.timestamp)}
           </div>
 
