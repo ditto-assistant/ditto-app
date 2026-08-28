@@ -13447,7 +13447,10 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   body.platform-ios.platform-native.ios-keyboard-open
     .v2-product-shell
     .v2-mobile-command-region
-    .composer-form-body[data-v2-composer-layout="context"] {
+    .composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="scroll"]
+    ) {
     min-height: 96px !important;
     grid-template-rows: 44px auto;
     row-gap: 4px;
@@ -13462,13 +13465,16 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     row-gap: 4px;
   }
 
-  /* The jump control is useful while reading, but obscures the active input and
-     edit controls in constrained composer states. It returns automatically as
-     soon as the keyboard closes or editing ends. */
-  body.platform-ios.ios-keyboard-open .v2-product-shell .follow-button,
-  .v2-product-shell:has(.composer-form-body[data-editing-message="true"])
-    .follow-button {
-    display: none !important;
+  /* Jump to latest now lives inside the composer's context deck. Keep the
+     current V2 scroll-layout priority while removing that control from the
+     constrained keyboard and message-edit states. */
+  body.platform-ios.ios-keyboard-open
+    .v2-product-shell
+    .v2-composer-scroll-panel,
+  .v2-product-shell
+    .composer-form-body[data-editing-message="true"]
+    .v2-composer-scroll-panel {
+    display: none;
   }
 }
 

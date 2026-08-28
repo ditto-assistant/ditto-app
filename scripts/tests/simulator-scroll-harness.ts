@@ -701,9 +701,11 @@ async function main() {
               )
             }
 
+            await textarea.fill("")
+            await textarea.blur()
             await setScrollFraction(iosPage, 0.45)
-            const followButton = iosPage.locator(".follow-button")
-            await followButton.waitFor({ state: "visible", timeout: 5_000 })
+            const jumpControl = iosPage.getByTestId("composer-scroll-to-bottom")
+            await jumpControl.waitFor({ state: "visible", timeout: 5_000 })
             await textarea.fill("Keyboard geometry check")
             await textarea.focus()
             await iosPage.evaluate(() => {
@@ -712,9 +714,7 @@ async function main() {
             await iosPage.waitForTimeout(250)
 
             const keyboard = await readGeometry()
-            const followDisplayWithKeyboard = await followButton.evaluate(
-              (button) => getComputedStyle(button).display
-            )
+            const jumpVisibleWithKeyboard = await jumpControl.isVisible()
             if (Math.abs(keyboard.topPadding - 4) > 1) {
               throw new Error(
                 `keyboard-open composer top padding is ${keyboard.topPadding.toFixed(1)}px; expected 4px`
@@ -735,9 +735,9 @@ async function main() {
                 `keyboard-open composer is ${keyboard.form.height.toFixed(1)}px tall; expected no more than 100px`
               )
             }
-            if (followDisplayWithKeyboard !== "none") {
+            if (jumpVisibleWithKeyboard) {
               throw new Error(
-                `scroll-to-bottom remained ${followDisplayWithKeyboard} while the iOS keyboard was open`
+                "jump to latest remained visible while the iOS keyboard was open"
               )
             }
 
@@ -752,7 +752,6 @@ async function main() {
             const actionGroup = message
               .getByRole("group", { name: "Message actions" })
               .first()
-            await actionGroup.locator(".v2-response-actions-toggle").tap()
             await actionGroup
               .getByRole("button", { name: "Edit message" })
               .tap()
@@ -775,8 +774,9 @@ async function main() {
               const command = document.querySelector<HTMLElement>(
                 ".v2-mobile-command-region"
               )
-              const follow =
-                document.querySelector<HTMLElement>(".follow-button")
+              const jump = document.querySelector<HTMLElement>(
+                '[data-testid="composer-scroll-to-bottom"]'
+              )
               if (!form || !status || !cancel || !dock || !command) {
                 throw new Error("message-edit composer geometry is incomplete")
               }
@@ -800,7 +800,7 @@ async function main() {
                   cancelBox.bottom <= statusBox.bottom + 1,
                 bottomPadding: commandBox.bottom - dockBox.bottom,
                 editingAttribute: form.dataset.editingMessage,
-                followDisplay: follow ? getComputedStyle(follow).display : null,
+                jumpVisible: !!jump && jump.getClientRects().length > 0,
               }
             })
 
@@ -821,10 +821,8 @@ async function main() {
             if (editing.editingAttribute !== "true") {
               throw new Error("composer did not expose its message-edit state")
             }
-            if (editing.followDisplay && editing.followDisplay !== "none") {
-              throw new Error(
-                `scroll-to-bottom remained ${editing.followDisplay} during message editing`
-              )
+            if (editing.jumpVisible) {
+              throw new Error("jump to latest remained visible during editing")
             }
             if (Math.abs(editing.bottomPadding - 8) > 1) {
               throw new Error(
