@@ -269,6 +269,32 @@ let simulatorArtifacts = [
       }
     )
   ),
+  // Agent-written docs nest several levels deep, so the Docs tree needs real
+  // depth to browse: sibling subfolders under one root plus a single-child
+  // chain that collapses into one row.
+  ...[
+    ["notes/ditto-app/AGENTS.md", "# Agents\n\nHouse rules for this repo."],
+    ["notes/ditto-app/README.md", "# Ditto App\n\nStart here."],
+    ["notes/ditto-app/cmd/worker/queue.md", "# Queue\n\nDrains agent jobs."],
+    ["notes/ditto-app/cmd/worker/retries.md", "# Retries\n\nBackoff policy."],
+    ["notes/ditto-app/cmd/share/links.md", "# Links\n\nShare link format."],
+    ["notes/ditto-app/cmd/share/scopes.md", "# Scopes\n\nWho can read what."],
+    [
+      "notes/ditto-app/skills/impeccable/checklist.md",
+      "# Checklist\n\n- Hierarchy\n- Contrast\n- Motion",
+    ],
+    [
+      "notes/ditto-app/skills/impeccable/review.md",
+      "# Review\n\nWhat to look at first.",
+    ],
+  ].map(([path, content]) =>
+    makeArtifact(
+      `sim-nested-${path.replace(/[^a-z0-9]+/gi, "-")}`,
+      path,
+      path.slice(path.lastIndexOf("/") + 1),
+      content
+    )
+  ),
 ]
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
