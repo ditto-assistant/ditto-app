@@ -1,11 +1,13 @@
 import {
   Bookmark,
   BookmarkCheck,
+  ClipboardCopy,
   Loader2,
   Trash,
   Volume2,
 } from "@/components/v2/V2AppIcons"
 import { Component, createSignal, Show } from "solid-js"
+import { marked } from "marked"
 import { toast } from "sonner-solid"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
@@ -25,6 +27,7 @@ import { msg, T, useT } from "@/i18n"
 import { usePairFeedback } from "@/hooks/usePairFeedback"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
@@ -33,6 +36,10 @@ import FeedbackFlagDialog from "./FeedbackFlagDialog"
 
 interface MessageActionsProps {
   isUser: boolean
+  /** Whether this row currently contains rendered Markdown that can be flattened. */
+  canCopyUnformatted?: boolean
+  /** Canonical final-answer Markdown, used even when its disclosure is collapsed. */
+  copyUnformattedSource?: string
   pairID: string
   /** Immutable canonical KG of the rendered source pair. */
   kgID?: string
@@ -57,6 +64,57 @@ interface MessageActionsProps {
   onEdit?: () => void
 }
 
+const paragraphTags = "h1, h2, h3, h4, h5, h6, p, blockquote, pre, table"
+
+/**
+ * Extract the text people see after Markdown rendering. Using the semantic DOM
+ * keeps source punctuation out of the clipboard while retaining useful block
+ * spacing and link destinations for plain-text destinations such as email.
+ */
+export const renderedMarkdownToPlainText = (element: HTMLElement): string => {
+  const clone = element.cloneNode(true) as HTMLElement
+
+  clone
+    .querySelectorAll("script, style, [aria-hidden='true']")
+    .forEach((node) => node.remove())
+  clone
+    .querySelectorAll(".copy-button, .quote-copy-button, .inline-copy-button")
+    .forEach((button) => button.remove())
+  clone.querySelectorAll("button").forEach((button) => {
+    button.replaceWith(document.createTextNode(button.textContent ?? ""))
+  })
+  clone.querySelectorAll("img").forEach((image) => {
+    image.replaceWith(document.createTextNode(image.getAttribute("alt") ?? ""))
+  })
+  clone.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((link) => {
+    const label = (link.textContent ?? "").trim()
+    const href = (link.getAttribute("href") ?? "").trim()
+    const text = !href || href === label ? label : `${label} (${href})`
+    link.replaceWith(document.createTextNode(text))
+  })
+  clone
+    .querySelectorAll("br")
+    .forEach((lineBreak) => lineBreak.replaceWith("\n"))
+  clone.querySelectorAll("th, td").forEach((cell) => cell.append("\t"))
+  clone.querySelectorAll("tr").forEach((row) => row.append("\n"))
+  clone.querySelectorAll(paragraphTags).forEach((block) => block.append("\n\n"))
+  clone.querySelectorAll("li").forEach((item) => item.append("\n"))
+  clone.querySelectorAll("ul, ol").forEach((list) => list.append("\n"))
+
+  return (clone.textContent ?? "")
+    .replace(/\u00a0/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+}
+
+export const markdownSourceToPlainText = (source: string): string => {
+  const root = document.createElement("div")
+  root.innerHTML = marked.parse(source, { async: false }) as string
+  return renderedMarkdownToPlainText(root)
+}
+
 const MessageActions: Component<MessageActionsProps> = (props) => {
   const t = useT()
   // On a read-only graph (a subscribed/viewer graph you don't own) the memories
@@ -66,6 +124,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const isWritable = useSelectedKgWritable()
   const [copied, setCopied] = createSignal(false)
   const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
+  let actionsRoot: HTMLDivElement | undefined
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
   // Show toast with option to add comment after feedback is submitted
@@ -135,6 +194,32 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     }
   }
 
+  const handlePlainTextCopy = async () => {
+    triggerLightHaptic()
+    track("conversation", { action: "copy_unformatted" })
+
+    const source = props.copyUnformattedSource?.trim()
+    const messageRow = actionsRoot?.closest<HTMLElement>(".chat-message-row")
+    const markdownElements = messageRow?.querySelectorAll<HTMLElement>(
+      ".chat-message-bubble .markdown-content"
+    )
+    const plainText = source
+      ? markdownSourceToPlainText(source)
+      : Array.from(markdownElements ?? [])
+          .filter((element) => !element.closest(".chat-activity-group"))
+          .map(renderedMarkdownToPlainText)
+          .filter(Boolean)
+          .join("\n\n")
+
+    if (!plainText || !(await copyTextToClipboard(plainText))) {
+      toast.error(t(msg("Failed to copy to clipboard")))
+      return
+    }
+
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
   const handleEditClick = () => {
     triggerLightHaptic()
     track("conversation", { action: "edit" })
@@ -170,6 +255,9 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
 
   return (
     <div
+      ref={(element) => {
+        actionsRoot = element
+      }}
       class={cn(
         // shrink-0: the rail carries fixed 44px tap targets that cannot
         // compress, so it must never be the flex item that gives way. On a
@@ -281,6 +369,19 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             align={props.isUser ? "end" : "start"}
             class="min-w-[160px]"
           >
+            <Show when={!props.isUser && props.canCopyUnformatted}>
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={props.isOptimistic}
+                onSelect={() => void handlePlainTextCopy()}
+              >
+                <ClipboardCopy class="h-4 w-4" />
+                <span>
+                  <T>Copy unformatted</T>
+                </span>
+              </DropdownMenuItem>
+            </Show>
+
             {/* Read Aloud */}
             <Show when={readAloud.isSupported()}>
               <DropdownMenuItem

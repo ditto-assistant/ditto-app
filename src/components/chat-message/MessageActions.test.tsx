@@ -6,14 +6,30 @@
  * knowledge graph is writable, and clicking it must trigger haptic feedback,
  * analytics tracking, and the caller's onEdit callback.
  */
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import MessageActions from "./MessageActions"
+import MessageActions, { renderedMarkdownToPlainText } from "./MessageActions"
 
-const { triggerHapticMock, trackMock, isWritableMock } = vi.hoisted(() => ({
+const {
+  copyTextToClipboardMock,
+  triggerHapticMock,
+  trackMock,
+  isWritableMock,
+} = vi.hoisted(() => ({
+  copyTextToClipboardMock: vi.fn(async () => true),
   triggerHapticMock: vi.fn(),
   trackMock: vi.fn(),
   isWritableMock: vi.fn(() => true),
+}))
+
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: copyTextToClipboardMock,
 }))
 
 vi.mock("@/lib/haptics", () => ({
@@ -188,5 +204,175 @@ describe("MessageActions - Edit button", () => {
     expect(triggerHapticMock).toHaveBeenCalledWith("light")
     expect(trackMock).toHaveBeenCalledWith("conversation", { action: "edit" })
     expect(onEdit).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("MessageActions - plain-text copy", () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it("copies rendered assistant Markdown as readable unformatted text", async () => {
+    render(() => (
+      <div class="chat-message-row">
+        <div class="chat-message-bubble">
+          <div class="markdown-content">
+            <h2>
+              Launch <em>plan</em>
+            </h2>
+            <p>
+              Review the <a href="https://example.com/brief">brief</a> today.
+            </p>
+            <ul>
+              <li>Confirm scope</li>
+              <li>
+                Send <strong>email</strong>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div class="chat-message-meta">
+          <MessageActions {...baseProps} isUser={false} canCopyUnformatted />
+        </div>
+      </div>
+    ))
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    const copyPlainItem = await screen.findByRole("menuitem", {
+      name: "Copy unformatted",
+    })
+    fireEvent.pointerDown(copyPlainItem, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(copyPlainItem, { button: 0, pointerType: "mouse" })
+    fireEvent.click(copyPlainItem)
+
+    await waitFor(() => {
+      expect(copyTextToClipboardMock).toHaveBeenCalledWith(
+        [
+          "Launch plan",
+          "",
+          "Review the brief (https://example.com/brief) today.",
+          "",
+          "Confirm scope",
+          "Send email",
+        ].join("\n")
+      )
+    })
+    expect(trackMock).toHaveBeenCalledWith("conversation", {
+      action: "copy_unformatted",
+    })
+  })
+
+  it("copies canonical Markdown when the rendered summary is collapsed", async () => {
+    render(() => (
+      <div class="chat-message-row">
+        <div class="chat-message-bubble" />
+        <MessageActions
+          {...baseProps}
+          isUser={false}
+          canCopyUnformatted
+          copyUnformattedSource={"## Final answer\n\nReady to ship."}
+        />
+      </div>
+    ))
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    const copyPlainItem = await screen.findByRole("menuitem", {
+      name: "Copy unformatted",
+    })
+    fireEvent.pointerDown(copyPlainItem, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(copyPlainItem, { button: 0, pointerType: "mouse" })
+    fireEvent.click(copyPlainItem)
+
+    await waitFor(() => {
+      expect(copyTextToClipboardMock).toHaveBeenCalledWith(
+        "Final answer\n\nReady to ship."
+      )
+    })
+  })
+
+  it("keeps Ditto link labels and table cell boundaries", () => {
+    const rendered = document.createElement("div")
+    rendered.innerHTML = `
+      <p>Open <button data-ditto-kind="artifact"><svg aria-hidden="true"></svg>Shared roadmap</button></p>
+      <table><tr><th>Name</th><th>Age</th></tr><tr><td>Ada</td><td>37</td></tr></table>
+    `
+
+    expect(renderedMarkdownToPlainText(rendered)).toBe(
+      "Open Shared roadmap\n\nName\tAge\nAda\t37"
+    )
+  })
+
+  it("excludes hidden activity Markdown from the DOM fallback", async () => {
+    render(() => (
+      <div class="chat-message-row">
+        <div class="chat-message-bubble">
+          <div class="chat-activity-group">
+            <div class="markdown-content">Private reasoning</div>
+          </div>
+          <div class="markdown-content">Final answer</div>
+        </div>
+        <MessageActions {...baseProps} isUser={false} canCopyUnformatted />
+      </div>
+    ))
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    const copyPlainItem = await screen.findByRole("menuitem", {
+      name: "Copy unformatted",
+    })
+    fireEvent.pointerDown(copyPlainItem, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(copyPlainItem, { button: 0, pointerType: "mouse" })
+    fireEvent.click(copyPlainItem)
+
+    await waitFor(() => {
+      expect(copyTextToClipboardMock).toHaveBeenCalledWith("Final answer")
+    })
+  })
+
+  it("does not offer plain-text copy for user-authored messages", () => {
+    render(() => <MessageActions {...baseProps} />)
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+
+    expect(screen.queryByText("Copy unformatted")).not.toBeInTheDocument()
+  })
+
+  it("does not offer plain-text copy for assistant rows without rendered Markdown", () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        canCopyUnformatted={false}
+      />
+    ))
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+
+    expect(screen.queryByText("Copy unformatted")).not.toBeInTheDocument()
+    expect(copyTextToClipboardMock).not.toHaveBeenCalled()
   })
 })
