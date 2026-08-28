@@ -1,11 +1,7 @@
 import { type Accessor, createSignal } from "solid-js"
-import { isActiveSearchCardSession } from "@/api/sessions"
 import {
-  selectV2Card,
-  showV2Cards,
   showV2Chat,
   v2CardSurfaceView,
-  v2SelectedCardID,
 } from "@/components/v2/v2CardSurfaceState"
 import {
   mainSurface,
@@ -90,7 +86,7 @@ export interface SurfaceCoordinator {
  * ThreadContext independently.
  */
 export function useSurfaceCoordinator(): SurfaceCoordinator {
-  const { activeThreadId, sessions, setActiveThreadId } = useThreads()
+  const { activeThreadId, setActiveThreadId } = useThreads()
   const leaveCardSurface = (): void => {
     if (v2CardSurfaceView() !== "cards") return
     const target = showV2Chat()
@@ -113,22 +109,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openThread = (threadId: string): void => {
-    const session = sessions().find((candidate) => candidate.id === threadId)
-    const isOptimisticSelectedCard =
-      v2CardSurfaceView() === "cards" && v2SelectedCardID() === threadId
-    if (
-      isOptimisticSelectedCard ||
-      (session && isActiveSearchCardSession(session))
-    ) {
-      const surface = mainSurface()
-      showV2Cards({
-        threadId: activeThreadId(),
-        surface: surface === "search" ? "new-chat" : surface,
-      })
-      selectV2Card(threadId)
-    } else {
-      showV2Chat()
-    }
+    // Historical Search-card sessions open as ordinary conversations now —
+    // the Cards surface hosts notifications, not threads (Aug 28 redesign).
+    showV2Chat()
     setActiveThreadId(threadId)
     requestMainAgent()
   }

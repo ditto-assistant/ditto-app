@@ -5,18 +5,17 @@ import {
   registerGenUIDeckCard,
   reviveV2GenUICard,
 } from "./genUIDeckIndex"
+import { closeV2CardModal, v2OpenCardModalID } from "./v2CardModal"
 import {
-  clearV2CardSelection,
-  showV2Chat,
-  v2CardSurfaceView,
-  v2SelectedCardID,
-} from "./v2CardSurfaceState"
+  resetV2NotificationsForTest,
+  v2NotificationsPopoverOpen,
+} from "./v2Notifications"
 
 describe("genUIDeckIndex", () => {
   afterEach(() => {
     clearGenUIDeckIndex()
-    clearV2CardSelection()
-    showV2Chat()
+    closeV2CardModal()
+    resetV2NotificationsForTest()
   })
 
   it("maps a uiId to its deck slot", () => {
@@ -24,16 +23,16 @@ describe("genUIDeckIndex", () => {
     expect(deckCardIdForUI("ui_1")).toBe("msg:tool:gen_ui")
   })
 
-  it("revive selects the card and opens the drawer", () => {
+  it("revive opens the card as a modal over the conversation", () => {
     registerGenUIDeckCard("ui_1", "msg:tool:gen_ui")
     reviveV2GenUICard("ui_1")
-    expect(v2SelectedCardID()).toBe("msg:tool:gen_ui")
-    expect(v2CardSurfaceView()).toBe("cards")
+    expect(v2OpenCardModalID()).toBe("msg:tool:gen_ui")
+    expect(v2NotificationsPopoverOpen()).toBe(false)
   })
 
-  it("still opens the drawer for an unknown card", () => {
+  it("falls back to the notifications popover for an unknown card", () => {
     reviveV2GenUICard("ui_unknown")
-    expect(v2SelectedCardID()).toBe("")
-    expect(v2CardSurfaceView()).toBe("cards")
+    expect(v2OpenCardModalID()).toBe("")
+    expect(v2NotificationsPopoverOpen()).toBe(true)
   })
 })

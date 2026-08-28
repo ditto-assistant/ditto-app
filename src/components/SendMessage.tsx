@@ -175,6 +175,7 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { onGenUIResponse } from "@/lib/genUIEvents"
+import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type GenUIProvenance,
   recordGenUIProvenance,
@@ -4338,6 +4339,18 @@ export default function SendMessage(props: SendMessageProps) {
               uiId,
               cardTitle,
               actionLabel: actionLabel ?? "",
+            })
+          }
+          if (
+            receipt.status === "started" ||
+            receipt.status === "queued" ||
+            receipt.status === "completed"
+          ) {
+            // The card's "You answered" footer shows immediately, without
+            // waiting for the refetched pair's a2ui echo.
+            registerGenUIAnswer(uiId, {
+              label: actionLabel ?? "",
+              response,
             })
           }
           return receipt
