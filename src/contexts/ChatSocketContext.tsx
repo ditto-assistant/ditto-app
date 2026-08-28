@@ -64,6 +64,7 @@ import {
   planStreamEvent,
   type QueueSnapshotPatch,
 } from "@/lib/chatSocketBridge"
+import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 
 interface ChatSocketContextValue {
   /** Live connection status (idle when signed out). */
@@ -164,13 +165,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   }
 
   function surfaceFailedMessage(event: ChatSocketEvent, uid: string) {
-    if (
-      event.type !== "message" ||
-      event.status !== "failed" ||
-      (event.authorUID && event.authorUID !== uid)
-    ) {
-      return
-    }
+    if (!shouldToastFailedMessage(event, uid)) return
     const messageID = event.messageID || event.id || event.clientMessageID
     if (!messageID || failedMessageToasts.has(messageID)) return
     failedMessageToasts.add(messageID)

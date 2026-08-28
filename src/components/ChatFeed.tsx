@@ -94,6 +94,7 @@ import {
   type ChatQueueState,
   MAIN_SESSION_ID,
 } from "@/lib/chatSocketBridge"
+import { buildChatTimeline } from "@/lib/chatTimeline"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import {
   installScrollResetGuard,
@@ -1360,6 +1361,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                         {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
                         <MessagesList
                           messages={chatDisplayMessages()}
+                          failedPrompts={failedPrompts()}
                           streamingAssistant={streamingAssistant()}
                           userAvatarSrc={userAvatarSrc()}
                           ownerName={ownerName()}
@@ -1370,31 +1372,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           genUIEnabled={genUIEnabled()}
                           isStreaming={!!streamingAssistant()}
                           isSummarizing={liveMode.isSummarizing()}
+                          retryAvailable={chatSocket.supports(
+                            CHAT_FAILED_TURN_RETRY_CAPABILITY
+                          )}
+                          onRetryFailed={retryFailedPrompt}
+                          onDismissFailed={dismissFailedPrompt}
                         />
-                        <Show when={failedPrompts().length > 0}>
-                          <div
-                            class="mx-auto flex w-full max-w-3xl flex-col gap-3 px-3 pb-4 sm:px-4"
-                            aria-label={t(msg("Failed messages"))}
-                          >
-                            <For each={failedPrompts()}>
-                              {(failedPrompt) => (
-                                <FailedChatPrompt
-                                  message={failedPrompt}
-                                  userAvatarSrc={userAvatarSrc()}
-                                  retryAvailable={chatSocket.supports(
-                                    CHAT_FAILED_TURN_RETRY_CAPABILITY
-                                  )}
-                                  onRetry={() =>
-                                    retryFailedPrompt(failedPrompt)
-                                  }
-                                  onDismiss={() =>
-                                    dismissFailedPrompt(failedPrompt)
-                                  }
-                                />
-                              )}
-                            </For>
-                          </div>
-                        </Show>
                       </Match>
                     </Switch>
                     <Show when={hasGenUICardSurface()}>
@@ -1536,6 +1519,7 @@ const SettingsSurface: Component = () => {
 
 interface MessagesListProps {
   messages: Memory[]
+  failedPrompts: ChatSocketEvent[]
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   ownerName?: string
@@ -1546,6 +1530,9 @@ interface MessagesListProps {
   genUIEnabled: boolean
   isStreaming: boolean
   isSummarizing: boolean
+  retryAvailable: boolean
+  onRetryFailed: (message: ChatSocketEvent) => Promise<void>
+  onDismissFailed: (message: ChatSocketEvent) => Promise<void>
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
@@ -1785,6 +1772,9 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     on(
       () => [
         props.messages.map((message) => message.id).join("|"),
+        props.failedPrompts
+          .map((message) => message.messageID || message.id)
+          .join("|"),
         props.streamingAssistant?.output.length ?? 0,
       ],
       () => {
@@ -1822,6 +1812,10 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         canModerate={props.canModerate}
         genUIEnabled={props.genUIEnabled}
         latestMessageId={latestMessageId()}
+        failedPrompts={props.failedPrompts}
+        retryAvailable={props.retryAvailable}
+        onRetryFailed={props.onRetryFailed}
+        onDismissFailed={props.onDismissFailed}
       />
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
@@ -1873,6 +1867,7 @@ const SummarizingIndicator: Component = () => {
 
 interface ServerMessagesProps {
   messages: Memory[]
+  failedPrompts: ChatSocketEvent[]
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   ownerName?: string
@@ -1883,6 +1878,9 @@ interface ServerMessagesProps {
   genUIEnabled: boolean
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
+  retryAvailable: boolean
+  onRetryFailed: (message: ChatSocketEvent) => Promise<void>
+  onDismissFailed: (message: ChatSocketEvent) => Promise<void>
 }
 
 // ----------------------------------------------------------------------------
@@ -2092,32 +2090,63 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // With normal column flow, content grows downward (away from scroll origin)
   // No spacer or ResizeObserver needed - scroll position is structurally stable
   //
-  // Keep row identity tied to message IDs, not Memory object references.
-  // Background refetches parse fresh Memory objects from the conversations API;
-  // Solid's <For> keys by item identity, so using objects here remounts every
-  // row and can clamp scrollTop while the DOM list is replaced.
-  const messageIds = createMemo(() =>
-    props.messages.map((message) => message.id)
+  // Keep row identity tied to prefixed durable IDs, not Memory/event object
+  // references. Background refetches parse fresh objects from both APIs;
+  // Solid's <For> keys by item identity, so using those objects here would
+  // remount every row and could clamp scrollTop while the timeline is replaced.
+  const timeline = createMemo(() =>
+    buildChatTimeline(props.messages, props.failedPrompts)
   )
-  const messagesById = createMemo(
-    () => new Map(props.messages.map((message) => [message.id, message]))
+  const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
+  const timelineByKey = createMemo(
+    () => new Map(timeline().map((entry) => [entry.key, entry]))
   )
 
   return (
-    <For each={messageIds()}>
-      {(messageId) => (
-        <MessageRow
-          message={messagesById().get(messageId)!}
-          streamingAssistant={props.streamingAssistant}
-          userAvatarSrc={props.userAvatarSrc}
-          resolveSender={props.resolveSender}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          canModerate={props.canModerate}
-          genUIEnabled={props.genUIEnabled}
-          latestMessageId={props.latestMessageId}
-        />
-      )}
+    <For each={timelineKeys()}>
+      {(entryKey) => {
+        const entry = () => timelineByKey().get(entryKey)
+        const memory = () => {
+          const current = entry()
+          return current?.kind === "memory" ? current.message : undefined
+        }
+        const failedMessage = () => {
+          const current = entry()
+          return current?.kind === "failed" ? current.message : undefined
+        }
+        return (
+          <>
+            <Show when={memory()}>
+              {(message) => (
+                <MessageRow
+                  message={message()}
+                  streamingAssistant={props.streamingAssistant}
+                  userAvatarSrc={props.userAvatarSrc}
+                  resolveSender={props.resolveSender}
+                  actorUID={props.actorUID}
+                  kgID={props.kgID}
+                  canModerate={props.canModerate}
+                  genUIEnabled={props.genUIEnabled}
+                  latestMessageId={props.latestMessageId}
+                />
+              )}
+            </Show>
+            <Show when={failedMessage()}>
+              {(message) => (
+                <div class="message-pair">
+                  <FailedChatPrompt
+                    message={message()}
+                    userAvatarSrc={props.userAvatarSrc}
+                    retryAvailable={props.retryAvailable}
+                    onRetry={() => props.onRetryFailed(message())}
+                    onDismiss={() => props.onDismissFailed(message())}
+                  />
+                </div>
+              )}
+            </Show>
+          </>
+        )
+      }}
     </For>
   )
 }
