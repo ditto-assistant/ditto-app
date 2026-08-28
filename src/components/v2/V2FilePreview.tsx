@@ -60,6 +60,7 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useFriends } from "@/hooks/useFriends"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useThreads } from "@/hooks/useThreads"
+import { msg, T, useT } from "@/i18n"
 import {
   artifactDisplayKind,
   artifactOpenURL,
@@ -87,14 +88,15 @@ const DocxArtifactViewer = lazy(() => import("@/components/DocxArtifactViewer"))
  * Chrome is deliberately one bar. The previous layout stacked a 64px header, a
  * 68px Preview/Source segmented control and a 64px footer above a file that
  * often had only ~40% of a phone screen left to render into; the bar now folds
- * the mode toggle into a single pressed-state button, moves the file's actions
- * into an overflow menu, and shows save state inline instead of in a footer.
+ * the mode toggle into a single pressed-state button, keeps file actions
+ * compact on narrow surfaces, and shows save state inline instead of a footer.
  */
 export default function V2FilePreview(props: {
   target: V2FilePreviewTarget
   onBack: () => void
   onArtifactResolved?: (artifact: AgentArtifact) => void
 }) {
+  const t = useT()
   const [draft, setDraft] = createSignal(props.target.artifact?.content || "")
   const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
   const [shareOpen, setShareOpen] = createSignal(false)
@@ -437,6 +439,54 @@ export default function V2FilePreview(props: {
               Save
             </button>
           </Show>
+          <div
+            class="v2-preview-ribbon"
+            role="group"
+            aria-label={t(msg("File actions"))}
+          >
+            <button
+              type="button"
+              class="v2-preview-ribbon-action"
+              onClick={() => setShareOpen(true)}
+            >
+              <V2Icon name="share" />
+              <span>
+                <T>Share</T>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="v2-preview-ribbon-action"
+              onClick={openDetails}
+            >
+              <V2Icon name="info" />
+              <span>
+                <T>Details</T>
+              </span>
+            </button>
+            <Show when={canCopyContent()}>
+              <button
+                type="button"
+                class="v2-preview-ribbon-action"
+                onClick={() => void copy(draft(), "Contents")}
+              >
+                <V2Icon name="copy" />
+                <span>
+                  <T>Copy contents</T>
+                </span>
+              </button>
+            </Show>
+            <button
+              type="button"
+              class="v2-preview-ribbon-action"
+              onClick={download}
+            >
+              <V2Icon name="down" />
+              <span>
+                <T>Download</T>
+              </span>
+            </button>
+          </div>
           <button
             type="button"
             class="v2-preview-action"
@@ -453,8 +503,10 @@ export default function V2FilePreview(props: {
             <DropdownMenuTrigger
               as="button"
               type="button"
-              class="v2-preview-action"
-              aria-label={`File actions for ${title()}`}
+              class="v2-preview-action v2-preview-overflow"
+              aria-label={t(msg("More file actions for {{title}}"), {
+                title: title(),
+              })}
             >
               <V2Icon name="more" />
             </DropdownMenuTrigger>

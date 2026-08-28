@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import V2FilePreview from "./V2FilePreview"
@@ -105,6 +105,30 @@ describe("V2FilePreview", () => {
     expect(document.querySelectorAll(".v2-preview-bar")).toHaveLength(1)
     expect(document.querySelector(".v2-editor-tools")).toBeNull()
     expect(document.querySelector(".v2-editor-footer")).toBeNull()
+  })
+
+  it("exposes common file actions in a desktop ribbon", () => {
+    renderPreview()
+
+    const ribbon = screen.getByRole("group", { name: "File actions" })
+    expect(
+      within(ribbon).getByRole("button", { name: "Share" })
+    ).toBeInTheDocument()
+    expect(
+      within(ribbon).getByRole("button", { name: "Details" })
+    ).toBeInTheDocument()
+    expect(
+      within(ribbon).getByRole("button", { name: "Copy contents" })
+    ).toBeInTheDocument()
+    expect(
+      within(ribbon).getByRole("button", { name: "Download" })
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+    ).toHaveClass("v2-preview-overflow")
   })
 
   it("offers a labelled fullscreen toggle that reports its state", async () => {
