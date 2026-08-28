@@ -30,13 +30,20 @@ import { useMediaQuery, useReducedMotion } from "@/hooks/useMediaQuery"
 import { localeEndonym, msg, T, useAppLocale, useT } from "@/i18n"
 import {
   type AppearancePatch,
+  clampTextScale,
   CUSTOM_PALETTE_KEYS,
   type Density,
+  FONT_SIZE_SCALE_VALUE,
   type FontSize,
+  fontSizePresetFor,
   type Radius,
+  TEXT_SCALE_MAX,
+  TEXT_SCALE_MIN,
+  TEXT_SCALE_STEP,
   type TextSpacing,
   type Theme,
 } from "@/lib/appearance"
+import { textScalePercent } from "@/lib/pinchTextScale"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 interface Choice<T extends string> {
@@ -161,7 +168,8 @@ function RovingRadioGroup<T extends string>(props: {
 }
 
 function SegmentedChoices<T extends string>(props: {
-  value: T
+  /** null renders every stop unselected — the pinch gesture lands between them. */
+  value: T | null
   choices: Choice<T>[]
   onChange: (value: T) => void
   disabled?: boolean
@@ -398,6 +406,52 @@ function AppearancePreview() {
         </div>
       </div>
     </section>
+  )
+}
+
+/**
+ * The keyboard- and screen-reader-operable path to the same `textScale` the
+ * pinch gesture writes. Native browser zoom is off app-wide, so this control is
+ * load-bearing for WCAG 1.4.4 — a gesture alone would leave anyone who cannot
+ * perform it with no way to reach 200%.
+ */
+function TextScaleSlider(props: {
+  value: number
+  onChange: (value: number) => void
+}) {
+  const t = useT()
+  const percent = () => textScalePercent(props.value)
+  return (
+    <div class="flex items-center gap-3">
+      <label
+        for="appearance-text-scale"
+        class="shrink-0 text-xs font-medium text-muted-foreground"
+      >
+        <T>Text size</T>
+      </label>
+      <input
+        id="appearance-text-scale"
+        type="range"
+        class="min-w-0 flex-1"
+        min={TEXT_SCALE_MIN}
+        max={TEXT_SCALE_MAX}
+        step={TEXT_SCALE_STEP}
+        value={props.value}
+        aria-label={t(msg("Text size"))}
+        aria-valuetext={t(msg("{{percent}} percent"), {
+          percent: String(percent()),
+        })}
+        onInput={(event) =>
+          props.onChange(clampTextScale(event.currentTarget.valueAsNumber))
+        }
+      />
+      <output
+        for="appearance-text-scale"
+        class="w-12 shrink-0 text-right text-xs tabular-nums text-muted-foreground"
+      >
+        {percent()}%
+      </output>
+    </div>
   )
 }
 
@@ -724,10 +778,19 @@ const PreferencesTabContent: Component<{
             icon={Type}
           >
             <SegmentedChoices
-              value={current().fontSize}
+              value={fontSizePresetFor(current().textScale)}
               choices={fontSizeChoices}
-              onChange={(fontSize) => setAppearance({ fontSize })}
+              onChange={(fontSize) =>
+                setAppearance({
+                  fontSize,
+                  textScale: FONT_SIZE_SCALE_VALUE[fontSize],
+                })
+              }
               ariaLabel={t(msg("Global font size"))}
+            />
+            <TextScaleSlider
+              value={current().textScale}
+              onChange={(textScale) => setAppearance({ textScale })}
             />
           </SettingsSection>
           <SettingsSection

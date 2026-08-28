@@ -9,6 +9,7 @@ import PageLoader from "@/components/ui/loading/PageLoader"
 import { AuthProvider } from "@/hooks/useAuth"
 import { AppTranslationProvider } from "@/i18n"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+import PinchTextScale from "@/components/PinchTextScale"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
@@ -296,6 +297,7 @@ function App() {
                     {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
                   </Suspense>
                 </AppErrorBoundary>
+                <PinchTextScale />
                 <UpdateNotificationWrapper />
                 <ToasterWrapper />
               </ConfirmationDialogProvider>

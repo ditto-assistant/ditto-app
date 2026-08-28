@@ -47,8 +47,17 @@ export interface Appearance {
   accent: Accent | null
   /** Font for the rest of the UI (chrome, settings, sidebar). */
   fontFamily: FontFamily
-  /** Global font size — scales the entire UI, conversations included. */
+  /**
+   * Global font size preset. Retained so stored appearances keep parsing and
+   * the segmented control has labelled stops; `textScale` is what gets applied.
+   */
   fontSize: FontSize
+  /**
+   * Continuous text scale (see TEXT_SCALE_MIN/MAX) applied to the root
+   * font-size. Set by the segmented presets, the Settings slider, and the
+   * pinch gesture, which all write the same value.
+   */
+  textScale: number
   textSpacing: TextSpacing
   density: Density
   radius: Radius
@@ -109,9 +118,59 @@ export const FONT_FAMILIES: Record<FontFamily, string> = {
  * (no change), so the default appearance is layout-neutral.
  */
 export const FONT_SIZE_SCALE: Record<FontSize, string> = {
-  small: "93.75%",
+  small: "90%",
   medium: "100%",
-  large: "112.5%",
+  large: "115%",
+}
+
+/**
+ * The same three presets as multipliers, which is what the app actually
+ * applies. `textScale` below is the continuous value; these are the labelled
+ * stops the segmented control offers on top of it.
+ *
+ * These sit on the slider's TEXT_SCALE_STEP grid, which the older percentages
+ * (93.75% / 112.5%) did not — off-grid presets could never be re-selected by
+ * dragging, and the segmented control would drop its selection the moment the
+ * slider moved. Aligning them costs an existing small/large reader under 3% of
+ * a size change, less than one step of the slider they now share.
+ */
+export const FONT_SIZE_SCALE_VALUE: Record<FontSize, number> = {
+  small: 0.9,
+  medium: 1,
+  large: 1.15,
+}
+
+/**
+ * Bounds for the continuous text scale.
+ *
+ * The ceiling is 2 because WCAG 1.4.4 (Resize Text) asks that text reach 200%
+ * without assistive technology. Native browser zoom is disabled app-wide — the
+ * pinch gesture drives this value instead — so this range, and the Settings
+ * slider that shares it, is the whole of our 1.4.4 story. It has to reach 200%.
+ *
+ * The floor is 0.85 rather than something smaller because the layout stops
+ * being legible below it, and 1.4.4 makes no demand about shrinking.
+ */
+export const TEXT_SCALE_MIN = 0.85
+export const TEXT_SCALE_MAX = 2
+/** Slider granularity, and the quantum the pinch gesture settles onto. */
+export const TEXT_SCALE_STEP = 0.05
+
+export function clampTextScale(value: number): number {
+  if (!Number.isFinite(value)) return 1
+  return Math.min(TEXT_SCALE_MAX, Math.max(TEXT_SCALE_MIN, value))
+}
+
+/**
+ * The named preset a scale corresponds to, or null when the user has landed
+ * somewhere between the stops — which pinching makes easy and which the
+ * segmented control renders as "no preset selected" rather than lying about it.
+ */
+export function fontSizePresetFor(scale: number): FontSize | null {
+  for (const [name, value] of Object.entries(FONT_SIZE_SCALE_VALUE)) {
+    if (Math.abs(scale - value) < 0.001) return name as FontSize
+  }
+  return null
 }
 
 /** Line-height + letter-spacing pairs for the text-spacing axis. */
@@ -157,6 +216,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   accent: null,
   fontFamily: "system",
   fontSize: "medium",
+  textScale: 1,
   textSpacing: "normal",
   density: "comfortable",
   radius: "default",
@@ -205,6 +265,12 @@ export function normalizeAppearance(input: unknown): Appearance {
     a.fontSize && a.fontSize in FONT_SIZE_SCALE
       ? a.fontSize
       : DEFAULT_APPEARANCE.fontSize
+  // An appearance saved before the scale went continuous has no `textScale`.
+  // Derive it from the preset it did store so nobody's text jumps on upgrade.
+  const textScale =
+    typeof a.textScale === "number" && Number.isFinite(a.textScale)
+      ? clampTextScale(a.textScale)
+      : FONT_SIZE_SCALE_VALUE[fontSize]
   const textSpacing =
     a.textSpacing && a.textSpacing in TEXT_SPACING
       ? a.textSpacing
@@ -223,6 +289,7 @@ export function normalizeAppearance(input: unknown): Appearance {
     accent,
     fontFamily,
     fontSize,
+    textScale,
     textSpacing,
     density,
     radius,
@@ -311,7 +378,7 @@ export function applyAppearance(
 
   // Global font size — scale the root font-size so every rem-based surface
   // (UI chrome + chat) grows together. `medium` resolves to 100% (no change).
-  root.style.fontSize = FONT_SIZE_SCALE[appearance.fontSize]
+  root.style.fontSize = `${(appearance.textScale * 100).toFixed(4)}%`
 
   // UI and chat roles share the canonical system stack. Older stored family
   // values remain parseable but resolve to the same V2 typography.
