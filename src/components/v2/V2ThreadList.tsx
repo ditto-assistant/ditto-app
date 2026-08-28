@@ -1,13 +1,4 @@
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  type JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { isSearchCardSession } from "@/api/sessions"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
@@ -34,9 +25,6 @@ export default function V2ThreadList(props: {
 }) {
   const { activeThreadId, isError, isPending, sessions } = useThreads()
   const surfaces = useSurfaceCoordinator()
-  const [sourceScrollOverflow, setSourceScrollOverflow] = createSignal(false)
-  let sourceFilters: HTMLDivElement | undefined
-  let sourceResizeObserver: ResizeObserver | undefined
   const visibleSessions = createMemo(() =>
     sessions().filter(
       (session) =>
@@ -59,7 +47,11 @@ export default function V2ThreadList(props: {
   const connectorFolders = createMemo(() =>
     groupConnectorSessions(externalSessions())
   )
-  const connectedSources = createMemo(() =>
+  // External agents (claude.ai, Cursor, an MCP client — one thread per source)
+  // carry no connector origin, so they get their own section of ordinary rows
+  // rather than a horizontal chip rail: a rail hides everything past the fold,
+  // can't be scanned, and reads as a filter bar instead of a list of chats.
+  const externalAgents = createMemo(() =>
     ungroupedConnectorSessions(externalSessions())
   )
   const [collapsedFolders, setCollapsedFolders] = createSignal<Set<string>>(
@@ -77,75 +69,12 @@ export default function V2ThreadList(props: {
     persistCollapsedConnectorFolders(next)
   }
 
-  const readSourceScroll = (): void => {
-    if (!sourceFilters) return
-    const maxScroll = Math.max(
-      0,
-      sourceFilters.scrollWidth - sourceFilters.clientWidth
-    )
-    const hasOverflow = maxScroll > 1
-    setSourceScrollOverflow(hasOverflow)
-  }
-
-  const handleSourceWheel = (event: WheelEvent): void => {
-    if (!sourceFilters || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
-      return
-    }
-
-    const maxScroll = Math.max(
-      0,
-      sourceFilters.scrollWidth - sourceFilters.clientWidth
-    )
-    if (maxScroll <= 1) return
-
-    const deltaScale =
-      event.deltaMode === 1
-        ? 16
-        : event.deltaMode === 2
-          ? sourceFilters.clientWidth
-          : 1
-    const nextScrollLeft = Math.min(
-      maxScroll,
-      Math.max(0, sourceFilters.scrollLeft + event.deltaY * deltaScale)
-    )
-
-    if (nextScrollLeft === sourceFilters.scrollLeft) return
-
-    event.preventDefault()
-    sourceFilters.scrollLeft = nextScrollLeft
-  }
-
-  createEffect(() => {
-    if (connectedSources().length === 0) {
-      setSourceScrollOverflow(false)
-      return
-    }
-    queueMicrotask(readSourceScroll)
-  })
-
-  onMount(() => {
-    readSourceScroll()
-    if (typeof ResizeObserver !== "undefined") {
-      sourceResizeObserver = new ResizeObserver(readSourceScroll)
-      if (sourceFilters) sourceResizeObserver.observe(sourceFilters)
-    }
-  })
-
-  onCleanup(() => {
-    sourceResizeObserver?.disconnect()
-  })
-
   const openMain = (): void => {
     surfaces.openMainAgent()
     props.onNavigate?.()
   }
 
   const openSession = (sessionID: string): void => {
-    surfaces.openThread(sessionID)
-    props.onNavigate?.()
-  }
-
-  const openConnectedSource = (sessionID: string): void => {
     surfaces.openThread(sessionID)
     props.onNavigate?.()
   }
@@ -159,9 +88,7 @@ export default function V2ThreadList(props: {
         </Show>
       </header>
 
-      <Show
-        when={connectorFolders().length > 0 || connectedSources().length > 0}
-      >
+      <Show when={connectorFolders().length > 0}>
         <section class="v2-connected-sources" aria-label="Connections">
           <p>Connections</p>
           <For each={connectorFolders()}>
@@ -229,33 +156,35 @@ export default function V2ThreadList(props: {
               </div>
             )}
           </For>
-          <Show when={connectedSources().length > 0}>
-            <div
-              ref={(element) => {
-                sourceFilters = element
-              }}
-              class="v2-source-filters"
-              classList={{ "has-overflow": sourceScrollOverflow() }}
-              onWheel={handleSourceWheel}
-            >
-              <For each={connectedSources()}>
-                {(session) => (
-                  <button
-                    type="button"
-                    classList={{
-                      "is-selected": activeThreadId() === session.id,
-                    }}
-                    aria-pressed={activeThreadId() === session.id}
-                    title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
-                    onClick={() => openConnectedSource(session.id)}
-                  >
-                    <V2SourceIcon title={session.title} />
-                    <span>{session.title || "Connected source"}</span>
-                  </button>
-                )}
-              </For>
-            </div>
-          </Show>
+        </section>
+      </Show>
+
+      {/* External agents read as chats, because that is what they are: one
+          conversation per source. Same row, same rhythm as a Ditto thread —
+          only the mark differs, so the origin stays legible at a glance. */}
+      <Show when={externalAgents().length > 0}>
+        <section class="v2-external-agents" aria-label="External agents">
+          <p>External agents</p>
+          <For each={externalAgents()}>
+            {(session) => (
+              <button
+                type="button"
+                class="v2-thread-row"
+                classList={{
+                  "is-selected":
+                    mainSurface() === "chat" && activeThreadId() === session.id,
+                }}
+                title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
+                onClick={() => openSession(session.id)}
+              >
+                <V2SourceMark title={session.title} />
+                <span>
+                  <strong>{session.title || "Connected source"}</strong>
+                  <small>{formatSourceSubtitle(session.updatedAt)}</small>
+                </span>
+              </button>
+            )}
+          </For>
         </section>
       </Show>
 
@@ -329,14 +258,21 @@ function sourceKindFromTitle(title: string): V2SourceKind {
   return "generic"
 }
 
-function V2SourceIcon(props: { title: string }): JSX.Element {
+/**
+ * The row's leading mark. A recognised source keeps its brand glyph; anything
+ * else gets the plug — one distinct icon type that separates an external agent
+ * from a Ditto chat (speech bubble) or Main Ditto (the Ditto glyph) without
+ * inventing a per-source letter tile.
+ */
+function V2SourceMark(props: { title: string }): JSX.Element {
   const kind = sourceKindFromTitle(props.title)
   return (
-    <span class="v2-source-icon" data-source-kind={kind} aria-hidden="true">
-      <Show
-        when={kind !== "generic"}
-        fallback={(props.title.trim().slice(0, 1) || "D").toUpperCase()}
-      >
+    <span
+      class="v2-thread-mark is-source"
+      data-source-kind={kind}
+      aria-hidden="true"
+    >
+      <Show when={kind !== "generic"} fallback={<V2Icon name="plug" />}>
         <svg viewBox="0 0 24 24">
           <Show when={kind === "telegram"}>
             <path d="M3.3 11.3 20.2 4.8l-3.1 14.3-5.2-4.1-2.7 2.6.4-4.3 7.8-5.1-9.7 3.8-4.4-1.4Z" />
@@ -354,6 +290,11 @@ function V2SourceIcon(props: { title: string }): JSX.Element {
       </Show>
     </span>
   )
+}
+
+function formatSourceSubtitle(value: string): string {
+  const synced = formatSourceSync(value)
+  return synced === "unknown" ? "Connected" : `Synced ${synced}`
 }
 
 function formatSourceSync(value: string): string {

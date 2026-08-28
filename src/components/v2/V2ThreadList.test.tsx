@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import V2ThreadList from "./V2ThreadList"
 
@@ -74,23 +74,59 @@ describe("V2ThreadList", () => {
     expect(create.closest("header")).toBeTruthy()
   })
 
-  it("separates connected sources from chat conversations", () => {
-    render(() => <V2ThreadList />)
+  it("lists external agents as chat rows in their own section", () => {
+    const { container } = render(() => <V2ThreadList />)
 
-    expect(
-      screen.getByRole("region", { name: "Connections" })
-    ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Telegram" })).toBeInTheDocument()
+    const external = screen.getByRole("region", { name: "External agents" })
+    expect(external).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: /Roadmap.*Updated/ })
     ).toBeInTheDocument()
 
-    const telegram = screen.getByRole("button", { name: "Telegram" })
+    // Same row primitive as a Ditto thread — no horizontal chip rail.
+    const telegram = screen.getByRole("button", { name: /Telegram.*Synced/ })
+    expect(telegram).toHaveClass("v2-thread-row")
+    expect(external.contains(telegram)).toBe(true)
+    expect(container.querySelector(".v2-source-filters")).toBeNull()
+
+    // The mark is what distinguishes an external agent from a chat.
     expect(
-      telegram.querySelector('[data-source-kind="telegram"]')
+      telegram.querySelector(
+        '.v2-thread-mark.is-source[data-source-kind="telegram"]'
+      )
     ).toBeInTheDocument()
     fireEvent.click(telegram)
     expect(mocks.openThread).toHaveBeenCalledWith("source-1")
+  })
+
+  it("keeps connector folders out of the external agents section", () => {
+    mocks.sessions = [
+      ...BASE_SESSIONS,
+      {
+        id: "tg-1",
+        type: "external",
+        title: "Mom",
+        status: "connected",
+        updatedAt: "2026-07-21T12:00:00Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+    ]
+    try {
+      render(() => <V2ThreadList />)
+
+      const connections = screen.getByRole("region", { name: "Connections" })
+      const external = screen.getByRole("region", { name: "External agents" })
+      expect(
+        connections.contains(screen.getByRole("button", { name: /Mom/ }))
+      ).toBe(true)
+      expect(
+        external.contains(
+          screen.getByRole("button", { name: /Telegram.*Synced/ })
+        )
+      ).toBe(true)
+    } finally {
+      mocks.sessions = BASE_SESSIONS
+    }
   })
 
   it("keeps Search-card sessions out of the ordinary Chats directory", () => {
@@ -121,7 +157,7 @@ describe("V2ThreadList", () => {
     // Connector threads carry metadata.provider (from #2185/#2236); one
     // Telegram account can contribute dozens of chats, so they group under a
     // collapsible folder instead of flooding the pane. Sources with no
-    // provider stay in the loose chip row.
+    // provider list under External agents.
     mocks.sessions = [
       ...BASE_SESSIONS,
       {
@@ -145,7 +181,10 @@ describe("V2ThreadList", () => {
       localStorage.removeItem("ditto:sidebar:collapsed-connector-folders")
       render(() => <V2ThreadList />)
 
-      const folder = screen.getByRole("button", {
+      // Scoped to Connections: the External agents section holds a loose
+      // "Telegram" source row of its own.
+      const connections = screen.getByRole("region", { name: "Connections" })
+      const folder = within(connections).getByRole("button", {
         name: (accessibleName) =>
           accessibleName.includes("Telegram") && accessibleName.includes("2"),
       })
@@ -162,8 +201,8 @@ describe("V2ThreadList", () => {
       fireEvent.click(screen.getByRole("button", { name: /Mom/ }))
       expect(mocks.openThread).toHaveBeenCalledWith("tg-1")
 
-      // The connector threads do NOT leak into the loose chip row or the
-      // regular conversation list.
+      // The connector threads do NOT leak into the External agents section or
+      // the regular conversation list.
       expect(screen.queryByRole("button", { name: "Mom" })).toBeNull()
     } finally {
       mocks.sessions = BASE_SESSIONS
@@ -174,46 +213,5 @@ describe("V2ThreadList", () => {
   it("does not add a stray scrollbar marker below connected sources", () => {
     const { container } = render(() => <V2ThreadList />)
     expect(container.querySelector(".v2-source-scroll-indicator")).toBeNull()
-  })
-
-  it("maps a vertical mouse wheel to the horizontal source rail", () => {
-    const { container } = render(() => <V2ThreadList />)
-    const sourceFilters =
-      container.querySelector<HTMLDivElement>(".v2-source-filters")
-    expect(sourceFilters).not.toBeNull()
-
-    let scrollLeft = 0
-    Object.defineProperties(sourceFilters!, {
-      clientWidth: { configurable: true, value: 200 },
-      scrollLeft: {
-        configurable: true,
-        get: () => scrollLeft,
-        set: (value: number) => {
-          scrollLeft = value
-        },
-      },
-      scrollWidth: { configurable: true, value: 400 },
-    })
-
-    const wheelEvent = new WheelEvent("wheel", {
-      bubbles: true,
-      cancelable: true,
-      deltaY: 40,
-    })
-    sourceFilters!.dispatchEvent(wheelEvent)
-
-    expect(scrollLeft).toBe(40)
-    expect(wheelEvent.defaultPrevented).toBe(true)
-
-    scrollLeft = 200
-    const edgeWheelEvent = new WheelEvent("wheel", {
-      bubbles: true,
-      cancelable: true,
-      deltaY: 40,
-    })
-    sourceFilters!.dispatchEvent(edgeWheelEvent)
-
-    expect(scrollLeft).toBe(200)
-    expect(edgeWheelEvent.defaultPrevented).toBe(false)
   })
 })
