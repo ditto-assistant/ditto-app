@@ -16,17 +16,19 @@
   /* Speaker accents. Each accent does double duty — it tints the speaker's
      name against the page, and it fills the avatar behind `--connector-ink`.
      Contrast is symmetric, so one target covers both: every light-theme accent
-     clears 7:1 against white, which is WCAG 1.4.6 (AAA) for the name and for
-     the avatar initials at once.
+     clears 7:1 against the warmest card the transcript actually renders on,
+     which is WCAG 1.4.6 (AAA) for the name and the avatar initials at once.
+     Solving against pure white instead is not enough — sepia's #fbf3e3 costs
+     about 0.9 of a ratio point, which left every accent near 6.3:1 in place.
 
      The previous set was picked for AA and did not reach it everywhere: the
      teal sat at 3.74:1, below even the 4.5:1 floor, at 12px. */
-  --connector-accent-0: #0d4ad1; /* 7.20:1 on white */
-  --connector-accent-1: #6e23db; /* 7.18:1 on white */
-  --connector-accent-2: #006359; /* 7.17:1 on white */
-  --connector-accent-3: #a72500; /* 7.22:1 on white */
-  --connector-accent-4: #b10032; /* 7.20:1 on white */
-  --connector-accent-5: #356300; /* 7.15:1 on white */
+  --connector-accent-0: #0340c7; /* 7.19:1 worst case */
+  --connector-accent-1: #6610d1; /* 7.20:1 worst case */
+  --connector-accent-2: #005950; /* 7.24:1 worst case */
+  --connector-accent-3: #9d1900; /* 7.16:1 worst case */
+  --connector-accent-4: #a20027; /* 7.18:1 worst case */
+  --connector-accent-5: #2d5a00; /* 7.16:1 worst case */
   /* Avatar initials. Light theme fills with a dark accent, so they are white. */
   --connector-ink: #fff;
 }
