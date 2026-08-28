@@ -1,7 +1,9 @@
 import { render } from "@solidjs/testing-library"
 import { createSignal, type Setter } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import CustomScrollToBottom from "./CustomScrollToBottom"
+import CustomScrollToBottom, {
+  type ScrollToBottomControl,
+} from "./CustomScrollToBottom"
 
 const rafQueue: FrameRequestCallback[] = []
 
@@ -252,5 +254,73 @@ describe("CustomScrollToBottom", () => {
     flushRaf()
 
     expect(state.scrollTop).toBe(1800)
+  })
+
+  it("hands the jump affordance to an external owner without duplicating it", async () => {
+    const state = {
+      scrollTop: 500,
+      scrollHeight: 2400,
+      clientHeight: 600,
+    }
+    const controls: Array<ScrollToBottomControl | null> = []
+
+    const { container } = render(() => (
+      <CustomScrollToBottom
+        class="messages-container"
+        scrollViewClassName="messages-scroll-view"
+        externalScrollControl
+        onScrollControlChange={(nextControl) => {
+          controls.push(nextControl)
+        }}
+      >
+        <div>Loaded chat</div>
+      </CustomScrollToBottom>
+    ))
+
+    const scrollView = container.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )
+    expect(scrollView).not.toBeNull()
+    setScrollGeometry(scrollView!, state)
+
+    scrollView!.dispatchEvent(new Event("scroll"))
+    await Promise.resolve()
+
+    expect(controls.at(-1)?.visible).toBe(true)
+    expect(container.querySelector(".follow-button")).toBeNull()
+  })
+
+  it("reports the oldest edge for an external header control", async () => {
+    const state = {
+      scrollTop: 180,
+      scrollHeight: 2400,
+      clientHeight: 600,
+    }
+    const topReadings: boolean[] = []
+
+    const { container } = render(() => (
+      <CustomScrollToBottom
+        class="messages-container"
+        scrollViewClassName="messages-scroll-view"
+        onAtTopChange={(atTop) => topReadings.push(atTop)}
+      >
+        <div>Loaded chat</div>
+      </CustomScrollToBottom>
+    ))
+
+    const scrollView = container.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )
+    expect(scrollView).not.toBeNull()
+    setScrollGeometry(scrollView!, state)
+
+    scrollView!.dispatchEvent(new Event("scroll"))
+    await Promise.resolve()
+    expect(topReadings.at(-1)).toBe(false)
+
+    state.scrollTop = 0
+    scrollView!.dispatchEvent(new Event("scroll"))
+    await Promise.resolve()
+    expect(topReadings.at(-1)).toBe(true)
   })
 })

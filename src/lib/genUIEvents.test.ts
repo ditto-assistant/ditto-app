@@ -152,3 +152,66 @@ describe("genUIEvents", () => {
     stop()
   })
 })
+
+describe("onGenUIResponse claiming", () => {
+  const baseRequest = {
+    uiId: "ui_search",
+    actionId: "approve",
+    response: "yes",
+    a2uiAction: {} as never,
+  }
+
+  // The bug this fixes: a card rendered outside the chat composer had no
+  // listener willing to take it, so the user got "The active composer is not
+  // ready" instead of an answer.
+  it("lets a declining listener pass the event to the next one", async () => {
+    const taken: string[] = []
+    const stopChat = onGenUIResponse(
+      async () => {
+        taken.push("chat")
+        return { status: "started" }
+      },
+      (request) => request.uiId === "ui_chat"
+    )
+    const stopSearch = onGenUIResponse(
+      async () => {
+        taken.push("search")
+        return { status: "started" }
+      },
+      (request) => request.uiId === "ui_search"
+    )
+
+    const receipt = await requestGenUIResponse(baseRequest)
+
+    expect(taken).toEqual(["search"])
+    expect(receipt.status).toBe("started")
+    stopChat()
+    stopSearch()
+  })
+
+  it("still reports unavailable when nobody claims the card", async () => {
+    const stop = onGenUIResponse(
+      async () => ({ status: "started" }),
+      (request) => request.uiId === "ui_other"
+    )
+
+    const receipt = await requestGenUIResponse(baseRequest)
+
+    expect(receipt.status).toBe("unavailable")
+    stop()
+  })
+
+  // A listener with no predicate keeps the original take-everything behavior.
+  it("treats an absent predicate as claiming everything", async () => {
+    const taken: string[] = []
+    const stop = onGenUIResponse(async () => {
+      taken.push("any")
+      return { status: "started" }
+    })
+
+    await requestGenUIResponse(baseRequest)
+
+    expect(taken).toEqual(["any"])
+    stop()
+  })
+})

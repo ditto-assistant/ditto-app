@@ -176,6 +176,7 @@ interface LiveModeContextValue {
   approvalResolution: Accessor<ApprovalResolution | null>
   respondToApproval: (approved: boolean) => void
   amplitude: Accessor<number>
+  speechAmplitude: Accessor<number>
   /** True while the backend is generating a session summary after voice mode ends */
   isSummarizing: Accessor<boolean>
   /** Call to dismiss the summarizing indicator (e.g. when new messages arrive) */
@@ -211,7 +212,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const t = useT()
   const auth = useAuth()
   const aiDataConsent = useAIDataConsent()
-  const audio = useLiveModeAudio()
   const camera = useLiveModeCamera()
   const userQuery = useUser()
   const queryClient = useQueryClient()
@@ -239,6 +239,17 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const [approvalResolution, setApprovalResolution] =
     createSignal<ApprovalResolution | null>(null)
   const [isSummarizing, setIsSummarizing] = createSignal(false)
+
+  const audio = useLiveModeAudio({
+    onPlaybackStart: () => {
+      if (isActive() && state() !== "speaking") setState("speaking")
+    },
+    onPlaybackEnd: () => {
+      if (isActive() && state() === "speaking") {
+        setState(activeToolCall() ? "tool_calling" : "listening")
+      }
+    },
+  })
 
   createEffect(() => {
     const resolution = approvalResolution()
@@ -279,8 +290,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Track last audio received time to detect silence after tool responses
   let lastAudioTime = 0
   let silenceCheckTimer: ReturnType<typeof setTimeout> | null = null
-  // Timer to transition from "speaking" back to "listening" when audio stops
-  let speakingEndTimer: ReturnType<typeof setTimeout> | null = null
   // Timer to leave the tool state if Gemini does not emit audio/transcript after a tool result
   let toolResultGraceTimer: ReturnType<typeof setTimeout> | null = null
   // Polling timer for summary generation detection
@@ -315,7 +324,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   })
 
   const SILENCE_TIMEOUT_MS = 8_000 // 8s with no audio after tool = likely stuck
-  const SPEAKING_GAP_MS = 300 // 300ms gap in audio chunks = done speaking
   const TOOL_RESULT_GRACE_MS = 700
 
   function resetSilenceTimer() {
@@ -587,18 +595,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "audio":
         resetToolResultGraceTimer()
-        if (state() !== "speaking") setState("speaking")
         lastAudioTime = Date.now()
         resetSilenceTimer()
-        // Reset the speaking-end timer — when audio stops arriving for
-        // SPEAKING_GAP_MS, transition back to "listening".
-        if (speakingEndTimer) clearTimeout(speakingEndTimer)
-        speakingEndTimer = setTimeout(() => {
-          if (state() === "speaking") {
-            setState("listening")
-          }
-        }, SPEAKING_GAP_MS)
         if (typeof data.data === "string") {
+          // playPCM owns the speaking lifecycle. Its playback callbacks follow
+          // the Web Audio queue, so network and transcript completion cannot
+          // close the mouth while buffered output is still audible.
           audio.playPCM(data.data)
         }
         break
@@ -615,22 +617,18 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             resetToolResultGraceTimer()
             setState("listening")
           }
-          // turnComplete on assistant transcript means model is done speaking
-          if (role === "assistant" && state() === "speaking") {
-            setState("listening")
-          }
         }
         break
       }
 
       case "tool_call":
         resetToolResultGraceTimer()
-        setState("tool_calling")
         setActiveToolCall({
           id: (data.id as string) ?? "",
           name: (data.name as string) ?? "tool",
           args: (data.args as Record<string, unknown>) ?? {},
         })
+        if (!audio.isPlaying()) setState("tool_calling")
         break
 
       case "user_approval_request":
@@ -940,8 +938,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     resetSilenceTimer()
     resetToolResultGraceTimer()
     clearReconnectTimer()
-    if (speakingEndTimer) clearTimeout(speakingEndTimer)
-    speakingEndTimer = null
     pendingClientMessages.length = 0
     camera.stopCamera()
     audio.stopCapture()
@@ -1061,6 +1057,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     approvalResolution,
     respondToApproval,
     amplitude: audio.amplitude,
+    speechAmplitude: audio.playbackAmplitude,
     isSummarizing,
     clearSummarizing,
     startLiveMode,

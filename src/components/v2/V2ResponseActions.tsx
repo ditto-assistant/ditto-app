@@ -1,4 +1,4 @@
-import { createSignal, createUniqueId, type JSX } from "solid-js"
+import type { JSX } from "solid-js"
 import {
   Check,
   Copy,
@@ -29,38 +29,27 @@ const actionIcons = {
   positive: ThumbsUp,
 }
 
+/**
+ * The per-message action rail (copy / edit / feedback / overflow "…").
+ *
+ * The rail renders INLINE at every breakpoint. It used to collapse behind its
+ * own "…" toggle under 1024px, which stacked a second ellipsis in front of the
+ * overflow menu's ellipsis: on a phone you tapped "…" to reveal the rail, then
+ * tapped the rail's "…" to reach Read aloud / Bookmark / Delete. Mobile now
+ * matches desktop — every primary action is one tap away, and only the
+ * secondary actions live behind the single overflow menu.
+ */
 export function V2ResponseActions(props: {
   isUser?: boolean
   children: JSX.Element
 }) {
-  const [expanded, setExpanded] = createSignal(false)
-  const actionsId = `v2-response-actions-${createUniqueId()}`
-
   return (
     <div
       class={cn("v2-response-actions", props.isUser && "is-user")}
       role="group"
       aria-label="Message actions"
     >
-      <button
-        type="button"
-        class="v2-response-actions-toggle"
-        aria-controls={actionsId}
-        aria-expanded={expanded()}
-        aria-label={
-          expanded() ? "Hide message actions" : "Show message actions"
-        }
-        onClick={() => setExpanded((value) => !value)}
-      >
-        <V2ResponseActionIcon name="more" />
-      </button>
-      <div
-        id={actionsId}
-        class="v2-response-actions-items"
-        data-expanded={expanded() ? "true" : "false"}
-      >
-        {props.children}
-      </div>
+      {props.children}
     </div>
   )
 }

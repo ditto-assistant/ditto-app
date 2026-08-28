@@ -1,21 +1,31 @@
 import {
   createEffect,
   createMemo,
+  createResource,
   createSignal,
   For,
   Match,
+  onMount,
   Show,
   Switch,
 } from "solid-js"
+import { type Connector, listConnectors } from "@/api/connectors"
 import { validateDittoHandle } from "@/api/handle"
 import {
   nativeNotificationPermission,
   requestNativeNotificationPermission,
 } from "@/components/NativeNotificationsController"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useAgentAccountsList } from "@/hooks/useAgentAccounts"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
+import {
+  requestFiles,
+  requestMemories,
+  requestSettings,
+  setSettingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useSlackOAuth, useSlackStatus } from "@/hooks/useSlack"
 import {
@@ -23,20 +33,23 @@ import {
   useSetDittoHandle,
   useUser,
 } from "@/hooks/useUser"
-import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
+import { SiGoogleColor } from "@/lib/brand-icons"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativeIOSPlatform } from "@/lib/platform"
 import {
   isV2OnboardingCardResolved,
   resolveV2OnboardingCard,
+  skipRemainingV2OnboardingCards,
   type V2OnboardingCardID,
+  v2OnboardingCardResolution,
   type V2OnboardingSetup,
   v2OnboardingStateRevision,
+  v2OnboardingTaskCardIDs,
 } from "./v2OnboardingState"
 
 type AgentChoice = "codex" | "claude"
-type ChatProvider = "google" | "slack"
+type OAuthProvider = "google" | "slack"
 
 type CardSwipeGesture = {
   intent: "pending" | "horizontal" | "vertical"
@@ -84,18 +97,63 @@ function agentCommand(choice: AgentChoice): string {
     : `claude mcp add --transport http ditto ${mcpURL}`
 }
 
-function ChatProviderMark(props: { provider: ChatProvider }) {
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback
+}
+
+/**
+ * One row in the chat-app list. Google and Slack connect from the card itself
+ * (their OAuth flows already live in hooks the app owns); everything the
+ * backend advertises in the connector catalog hands off to Settings →
+ * Connections, which owns the phone/QR/token forms. Duplicating those forms in
+ * a card is how they drift.
+ */
+type ChatOption = {
+  id: string
+  /** Full name, used for labels and announcements. */
+  name: string
+  /** Short name for the tile face, where a wrapped label reads as a bug. */
+  short: string
+  logoKey: string
+  inline: OAuthProvider | null
+  comingSoon: boolean
+}
+
+const GOOGLE_OPTION: ChatOption = {
+  id: "google",
+  name: "Google Workspace",
+  short: "Google",
+  logoKey: "google",
+  inline: "google",
+  comingSoon: false,
+}
+
+const SLACK_OPTION: ChatOption = {
+  id: "slack",
+  name: "Slack",
+  short: "Slack",
+  logoKey: "slack",
+  inline: "slack",
+  comingSoon: false,
+}
+
+function OptionMark(props: { option: ChatOption }) {
   return (
     <span
       class="v2-onboarding-provider-mark"
-      data-provider={props.provider}
+      data-provider={props.option.id}
       aria-hidden="true"
     >
       <Show
-        when={props.provider === "slack"}
+        when={props.option.id !== "google"}
         fallback={<SiGoogleColor class="v2-onboarding-provider-logo" />}
       >
-        <SiSlackColor class="v2-onboarding-provider-logo" />
+        <ConnectorLogo
+          logoKey={props.option.logoKey}
+          provider={props.option.id}
+          size={24}
+          class="v2-onboarding-provider-logo"
+        />
       </Show>
     </span>
   )
@@ -112,8 +170,24 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
   const handleAvailability = useHandleAvailability()
   const setHandle = useSetDittoHandle()
 
-  const [selectedChatProvider, setSelectedChatProvider] =
-    createSignal<ChatProvider | null>(null)
+  // The catalog is the honest answer to "what can Ditto connect to?" — it is
+  // whatever this backend advertises, so a newly shipped adapter shows up in
+  // onboarding without a frontend change. `.loading` is read before the
+  // resource value so a cold fetch renders the two inline providers rather
+  // than suspending the surrounding boundary.
+  const [connectorsResource] = createResource(async () => {
+    const result = await listConnectors()
+    if (result.err) throw result.err
+    return result.ok
+  })
+  const catalog = createMemo<Connector[]>(() =>
+    connectorsResource.loading || connectorsResource.error
+      ? []
+      : (connectorsResource() ?? [])
+  )
+
+  const [selectedChatOption, setSelectedChatOption] = createSignal<string>("")
+  const [chatError, setChatError] = createSignal("")
   const [selectedAgent, setSelectedAgent] = createSignal<AgentChoice | null>(
     null
   )
@@ -122,11 +196,50 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
   const [handleError, setHandleError] = createSignal("")
   const [claimedHandle, setClaimedHandle] = createSignal("")
   const [notificationStatus, setNotificationStatus] = createSignal("")
-  const [pulledCardID, setPulledCardID] =
-    createSignal<V2OnboardingCardID | null>(null)
+  // "Later" is a rotation, not a resolution: the card goes to the back of the
+  // deck for this session so nothing is ever lost to a stray swipe.
+  const [snoozed, setSnoozed] = createSignal<V2OnboardingCardID[]>([])
   const [swipeOffsetX, setSwipeOffsetX] = createSignal(0)
   const [isSwiping, setIsSwiping] = createSignal(false)
   let swipeGesture: CardSwipeGesture | null = null
+  const refs: { deck?: HTMLDivElement } = {}
+
+  // The onboarding rows are injected into a conversation that has already
+  // settled its own scroll position, so the deck can land off-screen: below the
+  // fold on a fresh account (the welcome text fills the viewport), or far above
+  // it on an established one opened for review, where the deck sits at the top
+  // of real history. Bring it into view exactly once, on first mount; after
+  // that the person's scrolling is their own.
+  onMount(() => {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const deck = refs.deck
+        if (!deck) return
+        for (let node = deck.parentElement; node; node = node.parentElement) {
+          const overflowY = getComputedStyle(node).overflowY
+          if (overflowY !== "auto" && overflowY !== "scroll") continue
+          if (node.scrollHeight <= node.clientHeight + 4) return
+
+          const deckBottom =
+            deck.getBoundingClientRect().bottom -
+            node.getBoundingClientRect().top +
+            node.scrollTop
+          // When the deck is the last thing in the feed, pinning to the bottom
+          // beats aligning to it: the feed's own bottom padding clears the
+          // composer, and `scrollIntoView` would tuck the card underneath it.
+          node.scrollTop =
+            node.scrollHeight - deckBottom <= 160
+              ? node.scrollHeight
+              : deckBottom - deck.getBoundingClientRect().height - 12
+          return
+        }
+      })
+    )
+  })
+
+  const [chatsConnectedAtStart, setChatsConnectedAtStart] = createSignal<
+    boolean | null
+  >(null)
 
   const uid = () => auth.user()?.uid ?? ""
   const googlePending = () =>
@@ -156,8 +269,27 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
     return userQuery.data
   }
   const existingHandle = () => profile()?.handle?.trim() ?? ""
+  const currentHandle = () => existingHandle() || claimedHandle()
 
-  const isReallyComplete = (cardID: V2OnboardingCardID): boolean => {
+  const chatOptions = createMemo<ChatOption[]>(() => [
+    GOOGLE_OPTION,
+    SLACK_OPTION,
+    ...catalog()
+      .filter(
+        (connector) => connector.id !== "slack" && connector.id !== "google"
+      )
+      .map<ChatOption>((connector) => ({
+        id: connector.id,
+        name: connector.name,
+        short: connector.name,
+        logoKey: connector.logoKey || connector.id,
+        inline: null,
+        comingSoon: connector.comingSoon || !connector.enabled,
+      })),
+  ])
+
+  /** Live truth: does the account satisfy this card right now? */
+  const cardSatisfied = (cardID: V2OnboardingCardID): boolean => {
     if (cardID === "connect-chats") return hasConnectedChat()
     if (cardID === "connect-agents") return hasConnectedAgent()
     if (cardID === "enable-notifications") {
@@ -165,38 +297,113 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
         !isNativeIOSPlatform() || nativeNotificationPermission() === "granted"
       )
     }
-    return Boolean(existingHandle() || claimedHandle())
+    if (cardID === "claim-handle") return Boolean(currentHandle())
+    return false
   }
 
-  const remainingCards = createMemo(() => {
+  /**
+   * Whether a card should never have been dealt at all.
+   *
+   * Chats latches on the value observed when the deck opened. Connecting an app
+   * while the card is on screen should show the win and leave room to add
+   * another — not pull the card out from under the tap that earned it.
+   */
+  const isReallyComplete = (cardID: V2OnboardingCardID): boolean =>
+    cardID === "connect-chats"
+      ? chatsConnectedAtStart() === true
+      : cardSatisfied(cardID)
+
+  const taskCards = createMemo(() => {
     v2OnboardingStateRevision()
     const currentUID = uid()
     if (!currentUID) return []
     return props.setup.cards.filter(
       (card) =>
+        card.id !== "setup-complete" &&
         !isV2OnboardingCardResolved(currentUID, card.id) &&
         !isReallyComplete(card.id)
     )
   })
+
+  // Snoozed cards keep their relative order but sit behind everything still
+  // waiting for a first answer.
+  const remainingCards = createMemo(() => {
+    const later = snoozed()
+    const pending = taskCards()
+    const ordered = [
+      ...pending.filter((card) => !later.includes(card.id)),
+      ...pending.filter((card) => later.includes(card.id)),
+    ]
+    if (ordered.length > 0) return ordered
+    const currentUID = uid()
+    const closing = props.setup.cards.find(
+      (card) => card.id === "setup-complete"
+    )
+    if (!closing || !currentUID) return []
+    return isV2OnboardingCardResolved(currentUID, closing.id) ? [] : [closing]
+  })
+
   const currentCard = createMemo(() => remainingCards()[0])
-  const currentCardIsPulled = createMemo(
-    () => currentCard()?.id === pulledCardID()
-  )
-  const queuedCardCount = createMemo(() =>
-    Math.max(0, remainingCards().length - (currentCardIsPulled() ? 1 : 0))
-  )
+  const isClosingCard = createMemo(() => currentCard()?.id === "setup-complete")
   const backingLayerCount = createMemo(() =>
     Math.min(2, Math.max(0, remainingCards().length - 1))
   )
 
-  const resolveCard = (
-    cardID: V2OnboardingCardID,
-    resolution: "completed" | "dismissed"
-  ) => {
+  /** Progress is measured against real setup work, never the closing card. */
+  const progress = createMemo(() => {
+    v2OnboardingStateRevision()
     const currentUID = uid()
-    if (!currentUID) return
-    resolveV2OnboardingCard(currentUID, cardID, resolution)
-    setSelectedChatProvider(null)
+    const ids = v2OnboardingTaskCardIDs()
+    const done = ids.filter(
+      (cardID) =>
+        cardSatisfied(cardID) ||
+        (currentUID &&
+          v2OnboardingCardResolution(currentUID, cardID) !== undefined)
+    )
+    const active = currentCard()?.id
+    const index = active ? ids.indexOf(active as V2OnboardingCardID) : -1
+    return {
+      total: ids.length,
+      resolved: done.length,
+      completed: ids.filter((cardID) => cardSatisfied(cardID)).length,
+      step: index >= 0 ? index + 1 : ids.length,
+      ids,
+    }
+  })
+
+  // The closing card has to tell the truth about what actually happened. An
+  // account that skipped every step is not "set up", and saying so is what
+  // earns the offer to pick one of those steps back up.
+  const closingTitle = () => {
+    const { completed, total } = progress()
+    if (completed >= total) return "You're all set"
+    if (completed > 0) return "Good start"
+    return "Ready when you are"
+  }
+  const closingSummary = () => {
+    const { completed, total } = progress()
+    if (completed >= total) {
+      return "Everything is connected. Here's where to go."
+    }
+    if (completed > 0) {
+      return `${completed} of ${total} connected. Here's where to go next.`
+    }
+    return "Nothing is connected yet — that's fine. Start anywhere."
+  }
+
+  const stepState = (cardID: V2OnboardingCardID): string => {
+    if (cardSatisfied(cardID)) return "done"
+    if (currentCard()?.id === cardID) return "current"
+    const currentUID = uid()
+    if (currentUID && v2OnboardingCardResolution(currentUID, cardID)) {
+      return "skipped"
+    }
+    return "todo"
+  }
+
+  const resetCardDrafts = () => {
+    setSelectedChatOption("")
+    setChatError("")
     setSelectedAgent(null)
     setAgentStatus("")
     setHandleError("")
@@ -220,28 +427,56 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
     )
   }
 
-  const dismissCurrentCard = () => {
-    const card = currentCard()
-    if (!card) return
-    if (pulledCardID() === card.id) setPulledCardID(null)
-    resolveCard(card.id, "dismissed")
+  const resolveCard = (
+    cardID: V2OnboardingCardID,
+    resolution: "completed" | "skipped"
+  ) => {
+    const currentUID = uid()
+    if (!currentUID) return
+    resolveV2OnboardingCard(currentUID, cardID, resolution)
+    setSnoozed((current) => current.filter((id) => id !== cardID))
+    resetCardDrafts()
   }
 
-  const pullCurrentCard = (cardElement: HTMLElement) => {
+  const snoozeCurrentCard = () => {
     const card = currentCard()
-    if (!card) return
-    setPulledCardID(card.id)
-    cardElement
-      .querySelector<HTMLElement>(
-        ".v2-onboarding-card-controls button:not(:disabled), .v2-onboarding-card-controls input:not(:disabled), .v2-onboarding-card-controls select:not(:disabled), .v2-onboarding-card-controls textarea:not(:disabled)"
-      )
-      ?.focus({ preventScroll: true })
+    if (!card || card.id === "setup-complete") return
+    // A lone remaining card has nowhere to rotate to; skipping it is the only
+    // honest reading of "Later" there, and it stays recoverable from the
+    // unfinished-setup prompt on the empty conversation.
+    if (remainingCards().length <= 1) {
+      resolveCard(card.id, "skipped")
+      return
+    }
+    setSnoozed((current) => [
+      ...current.filter((id) => id !== card.id),
+      card.id,
+    ])
+    resetCardDrafts()
+  }
+
+  const skipEverything = () => {
+    const currentUID = uid()
+    if (!currentUID) return
+    skipRemainingV2OnboardingCards(currentUID)
+    setSnoozed([])
+    resetCardDrafts()
+  }
+
+  const closeDeck = () => {
+    const currentUID = uid()
+    if (!currentUID) return
+    resolveV2OnboardingCard(currentUID, "setup-complete", "completed")
   }
 
   // Existing account state is the authority. These effects merely persist the
   // fact that a real query or mutation has verified completion.
   createEffect(() => {
-    if (uid() && !googlePending() && !slackPending() && hasConnectedChat()) {
+    if (!uid() || googlePending() || slackPending()) return
+    if (chatsConnectedAtStart() === null) {
+      setChatsConnectedAtStart(hasConnectedChat())
+    }
+    if (chatsConnectedAtStart() === true) {
       resolveCard("connect-chats", "completed")
     }
   })
@@ -256,38 +491,51 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
     }
   })
 
-  createEffect(() => {
-    const selected = selectedChatProvider()
-    if (
-      (selected === "google" && googleConnected()) ||
-      (selected === "slack" && slackConnected())
-    ) {
-      setSelectedChatProvider(null)
-    }
-  })
-
-  const providerConnected = (provider: ChatProvider): boolean =>
-    provider === "google" ? googleConnected() : slackConnected()
-  const providerConnecting = (provider: ChatProvider): boolean =>
-    provider === "google"
-      ? googleOAuth.isConnecting()
-      : slackOAuth.isConnecting()
-
-  const toggleChatProvider = (provider: ChatProvider) => {
-    if (providerConnected(provider) || providerConnecting(provider)) return
-    setSelectedChatProvider((current) =>
-      current === provider ? null : provider
-    )
+  const optionConnected = (option: ChatOption): boolean => {
+    if (option.inline === "google") return googleConnected()
+    if (option.inline === "slack") return slackConnected()
+    return false
+  }
+  const optionConnecting = (option: ChatOption): boolean => {
+    if (option.inline === "google") return googleOAuth.isConnecting()
+    if (option.inline === "slack") return slackOAuth.isConnecting()
+    return false
   }
 
-  const runChatPrimaryAction = () => {
-    const provider = selectedChatProvider()
-    if (!provider) return
-    if (provider === "google") {
-      void googleOAuth.connect()
+  const openConnectionsSettings = () => {
+    // Chat connections live in Settings → Apps, alongside GitHub and Google.
+    setSettingsSurfaceTab("apps")
+    requestSettings()
+  }
+
+  const selectChatOption = (option: ChatOption) => {
+    if (optionConnected(option) || optionConnecting(option)) return
+    setChatError("")
+    setSelectedChatOption((current) => (current === option.id ? "" : option.id))
+  }
+
+  const runChatPrimaryAction = async () => {
+    const option = chatOptions().find(
+      (candidate) => candidate.id === selectedChatOption()
+    )
+    if (!option) return
+    if (!option.inline) {
+      openConnectionsSettings()
       return
     }
-    void slackOAuth.connect()
+    setChatError("")
+    try {
+      await (option.inline === "google"
+        ? googleOAuth.connect()
+        : slackOAuth.connect())
+    } catch (error) {
+      setChatError(
+        errorMessage(
+          error,
+          `Ditto could not start the ${option.name} sign-in. Try again, or set it up from Settings → Connections.`
+        )
+      )
+    }
   }
 
   const copyAgentSetup = async () => {
@@ -299,7 +547,7 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
       }
       await navigator.clipboard.writeText(agentCommand(choice))
       setAgentStatus(
-        "Copied. Finish the claim flow from your agent, then check the connection."
+        "Copied. Run it in your terminal, finish the claim link, then check the connection."
       )
     } catch {
       setAgentStatus(
@@ -319,9 +567,13 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
       return
     }
     setAgentStatus(
-      "No claimed agent is connected yet. Complete the claim link from your agent and check again."
+      "No claimed agent yet. Finish the claim link your agent printed, then check again."
     )
   }
+
+  const handleDraftError = createMemo(() =>
+    handleDraft().trim() ? validateDittoHandle(handleDraft().trim()) : ""
+  )
 
   const claimHandle = async (event: SubmitEvent) => {
     event.preventDefault()
@@ -343,11 +595,7 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
       setClaimedHandle(response.handle)
       resolveCard("claim-handle", "completed")
     } catch (error) {
-      setHandleError(
-        error instanceof Error
-          ? error.message
-          : "Ditto could not claim that handle"
-      )
+      setHandleError(errorMessage(error, "Ditto could not claim that handle"))
     }
   }
 
@@ -432,27 +680,19 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
     clearSwipeGesture(cardElement, event.pointerId)
 
     if (intent !== "horizontal") return
-    if (deltaX <= -CARD_SWIPE_COMMIT_PX) {
-      dismissCurrentCard()
-      return
-    }
-    if (deltaX >= CARD_SWIPE_COMMIT_PX) pullCurrentCard(cardElement)
+    if (Math.abs(deltaX) < CARD_SWIPE_COMMIT_PX) return
+    snoozeCurrentCard()
   }
 
   return (
     <Show when={currentCard()}>
       {(card) => (
-        <section class="v2-onboarding" aria-label="New user setup">
-          <Show when={queuedCardCount() > 0}>
-            <div class="v2-onboarding-count" aria-live="polite">
-              <span aria-hidden="true">▦</span>
-              <strong>
-                {queuedCardCount()} {queuedCardCount() === 1 ? "Card" : "Cards"}
-              </strong>
-            </div>
-          </Show>
-
-          <div class="v2-onboarding-deck" data-remaining={queuedCardCount()}>
+        <section class="v2-onboarding" aria-label="New account setup">
+          <div
+            ref={(element) => (refs.deck = element)}
+            class="v2-onboarding-deck"
+            data-remaining={remainingCards().length}
+          >
             <For each={Array.from({ length: backingLayerCount() })}>
               {(_, index) => (
                 <span
@@ -465,12 +705,8 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
 
             <article
               class="v2-onboarding-card"
-              classList={{
-                "is-pulled": currentCardIsPulled(),
-                "is-swiping": isSwiping(),
-              }}
+              classList={{ "is-swiping": isSwiping() }}
               data-card-id={card().id}
-              data-card-state={currentCardIsPulled() ? "active" : "queued"}
               style={`--v2-onboarding-swipe-x: ${swipeOffsetX()}px`}
               tabIndex={0}
               aria-describedby="v2-onboarding-gesture-help"
@@ -485,188 +721,191 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
               }
               onKeyDown={(event) => {
                 if (event.target !== event.currentTarget) return
-                if (event.key === "ArrowLeft") {
-                  event.preventDefault()
-                  dismissCurrentCard()
-                } else if (event.key === "ArrowRight") {
-                  event.preventDefault()
-                  pullCurrentCard(event.currentTarget)
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+                  return
                 }
+                event.preventDefault()
+                snoozeCurrentCard()
               }}
             >
               <div class="v2-onboarding-card-header">
-                <div class="v2-onboarding-card-progress" aria-hidden="true">
-                  <For each={props.setup.cards}>
-                    {(setupCard) => (
-                      <span
-                        classList={{ "is-current": setupCard.id === card().id }}
-                      />
+                <ol
+                  class="v2-onboarding-card-progress"
+                  aria-label={`Setup progress: step ${progress().step} of ${progress().total}`}
+                >
+                  <For each={progress().ids}>
+                    {(cardID) => (
+                      <li data-state={stepState(cardID)}>
+                        <span class="sr-only">{stepState(cardID)}</span>
+                      </li>
                     )}
                   </For>
-                </div>
-                <button
-                  type="button"
-                  class="v2-onboarding-card-close"
-                  onClick={dismissCurrentCard}
-                  aria-label={`Dismiss ${card().title}`}
+                </ol>
+                <p class="v2-onboarding-card-step">
+                  <Show
+                    when={!isClosingCard()}
+                    fallback={
+                      <>
+                        {progress().completed}/{progress().total}
+                      </>
+                    }
+                  >
+                    {progress().step}/{progress().total}
+                  </Show>
+                </p>
+                <Show
+                  when={!isClosingCard()}
+                  fallback={
+                    <button
+                      type="button"
+                      class="v2-onboarding-card-close"
+                      onClick={closeDeck}
+                      aria-label="Close setup"
+                    >
+                      <V2Icon name="close" />
+                    </button>
+                  }
                 >
-                  <V2Icon name="close" />
-                </button>
+                  <button
+                    type="button"
+                    class="v2-onboarding-card-close"
+                    onClick={snoozeCurrentCard}
+                    aria-label={`Show ${card().title} later`}
+                  >
+                    <V2Icon name="close" />
+                  </button>
+                </Show>
               </div>
-              <h2>{card().title}</h2>
-              <p class="v2-onboarding-card-summary">{card().summary}</p>
+
+              <h2>{isClosingCard() ? closingTitle() : card().title}</h2>
+              <p class="v2-onboarding-card-summary">
+                {isClosingCard() ? closingSummary() : card().summary}
+              </p>
 
               <div class="v2-onboarding-card-controls">
                 <Switch>
                   <Match when={card().id === "connect-chats"}>
                     <div class="v2-onboarding-control-section v2-onboarding-chat-controls">
-                      <Show
-                        when={!googlePending() && !slackPending()}
-                        fallback={
-                          <p role="status">Checking your connections…</p>
-                        }
-                      >
-                        <div
-                          class="v2-onboarding-provider-list"
-                          role="group"
-                          aria-label="Available chat connections"
+                      <div class="v2-onboarding-card-body">
+                        <Show
+                          when={!googlePending() && !slackPending()}
+                          fallback={
+                            <p role="status">Checking your connections…</p>
+                          }
                         >
-                          <For each={["google", "slack"] as const}>
-                            {(provider) => {
-                              const label =
-                                provider === "google"
-                                  ? "Google Workspace"
-                                  : "Slack"
-                              const connected = () =>
-                                providerConnected(provider)
-                              const connecting = () =>
-                                providerConnecting(provider)
-                              const selected = () =>
-                                selectedChatProvider() === provider
+                          <div
+                            class="v2-onboarding-provider-list"
+                            role="group"
+                            aria-label="Chat apps Ditto can connect to"
+                          >
+                            <For each={chatOptions()}>
+                              {(option) => {
+                                const connected = () => optionConnected(option)
+                                const connecting = () =>
+                                  optionConnecting(option)
+                                const selected = () =>
+                                  selectedChatOption() === option.id
+                                const state = () =>
+                                  connected()
+                                    ? "connected"
+                                    : connecting()
+                                      ? "connecting"
+                                      : option.comingSoon
+                                        ? "soon"
+                                        : selected()
+                                          ? "selected"
+                                          : "idle"
 
-                              return (
-                                <div
-                                  class="v2-onboarding-provider-row"
-                                  data-provider={provider}
-                                >
-                                  <ChatProviderMark provider={provider} />
-                                  <span class="v2-onboarding-provider-copy">
-                                    <strong>{label}</strong>
-                                    <Show when={connecting()}>
-                                      <small role="status">Connecting…</small>
-                                    </Show>
-                                  </span>
+                                return (
                                   <button
                                     type="button"
-                                    class="v2-onboarding-provider-action"
-                                    classList={{
-                                      "is-selected": selected(),
-                                      "is-connected": connected(),
-                                    }}
+                                    class="v2-onboarding-provider-tile"
+                                    data-provider={option.id}
+                                    data-state={state()}
                                     aria-label={
                                       connected()
-                                        ? `${label} connected`
-                                        : selected()
-                                          ? `Deselect ${label}`
-                                          : `Select ${label}`
+                                        ? `${option.name} connected`
+                                        : option.comingSoon
+                                          ? `${option.name} coming soon`
+                                          : selected()
+                                            ? `Deselect ${option.name}`
+                                            : `Select ${option.name}`
                                     }
                                     aria-pressed={connected() || selected()}
-                                    disabled={connected() || connecting()}
-                                    onClick={() => toggleChatProvider(provider)}
+                                    disabled={
+                                      connected() ||
+                                      connecting() ||
+                                      option.comingSoon
+                                    }
+                                    onClick={() => selectChatOption(option)}
                                   >
-                                    <V2Icon
-                                      name={
-                                        connected() || selected()
-                                          ? "check"
-                                          : "plus"
+                                    <OptionMark option={option} />
+                                    <span class="v2-onboarding-provider-name">
+                                      {option.short}
+                                    </span>
+                                    <Show
+                                      when={
+                                        connected() ||
+                                        selected() ||
+                                        option.comingSoon
                                       }
-                                    />
+                                    >
+                                      <span
+                                        class="v2-onboarding-provider-badge"
+                                        aria-hidden="true"
+                                      >
+                                        <Show
+                                          when={!option.comingSoon}
+                                          fallback="Soon"
+                                        >
+                                          <V2Icon name="check" />
+                                        </Show>
+                                      </span>
+                                    </Show>
                                   </button>
-                                </div>
-                              )
-                            }}
-                          </For>
-                        </div>
-                      </Show>
-                      <p class="v2-onboarding-truth-note">
-                        Nothing connects until you approve its real sign-in
-                        flow.
-                      </p>
+                                )
+                              }}
+                            </For>
+                          </div>
+                        </Show>
+                        <Show when={chatError()}>
+                          <p class="v2-onboarding-card-error" role="alert">
+                            {chatError()}
+                          </p>
+                        </Show>
+                      </div>
                       <div class="v2-onboarding-card-actions">
                         <button
                           type="button"
                           class="v2-onboarding-action v2-onboarding-action-secondary"
-                          onClick={dismissCurrentCard}
-                          aria-label="Dismiss Connect Chats"
+                          onClick={snoozeCurrentCard}
                         >
-                          Dismiss
+                          {hasConnectedChat() ? "Add later" : "Later"}
                         </button>
-                        <button
-                          type="button"
-                          class="v2-onboarding-action v2-onboarding-action-primary"
-                          aria-label="Connect selected chat"
-                          disabled={!selectedChatProvider()}
-                          onClick={runChatPrimaryAction}
-                        >
-                          Connect <span aria-hidden="true">→</span>
-                        </button>
-                      </div>
-                    </div>
-                  </Match>
-
-                  <Match when={card().id === "connect-agents"}>
-                    <div class="v2-onboarding-control-section">
-                      <div
-                        class="v2-onboarding-choice-grid"
-                        role="group"
-                        aria-label="Choose an agent"
-                      >
-                        <For each={Object.keys(AGENT_LABELS) as AgentChoice[]}>
-                          {(choice) => (
+                        <Show
+                          when={!hasConnectedChat()}
+                          fallback={
                             <button
                               type="button"
-                              class="v2-onboarding-choice"
-                              aria-pressed={selectedAgent() === choice}
-                              onClick={() => {
-                                setSelectedAgent(choice)
-                                setAgentStatus("")
-                              }}
+                              class="v2-onboarding-action v2-onboarding-action-primary"
+                              onClick={() =>
+                                resolveCard("connect-chats", "completed")
+                              }
                             >
-                              {AGENT_LABELS[choice]}
+                              Done <span aria-hidden="true">→</span>
                             </button>
-                          )}
-                        </For>
-                      </div>
-                      <Show when={selectedAgent()}>
-                        {(choice) => (
-                          <code class="v2-onboarding-command">
-                            {agentCommand(choice())}
-                          </code>
-                        )}
-                      </Show>
-                      <div class="v2-onboarding-card-actions">
-                        <button
-                          type="button"
-                          class="v2-onboarding-action v2-onboarding-action-secondary"
-                          disabled={!selectedAgent()}
-                          onClick={() => void copyAgentSetup()}
+                          }
                         >
-                          Copy setup command
-                        </button>
-                        <button
-                          type="button"
-                          class="v2-onboarding-action v2-onboarding-action-primary"
-                          disabled={agentsPending()}
-                          onClick={() => void checkAgentConnection()}
-                        >
-                          {agentsPending() ? "Checking…" : "Check connection"}
-                        </button>
+                          <button
+                            type="button"
+                            class="v2-onboarding-action v2-onboarding-action-primary"
+                            disabled={!selectedChatOption()}
+                            onClick={() => void runChatPrimaryAction()}
+                          >
+                            Connect <span aria-hidden="true">→</span>
+                          </button>
+                        </Show>
                       </div>
-                      <Show when={agentStatus()}>
-                        <p role="status" class="v2-onboarding-truth-note">
-                          {agentStatus()}
-                        </p>
-                      </Show>
                     </div>
                   </Match>
 
@@ -675,38 +914,71 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
                       class="v2-onboarding-control-section"
                       onSubmit={claimHandle}
                     >
-                      <label class="v2-onboarding-field">
-                        <span>Ditto handle</span>
-                        <span class="v2-onboarding-handle-input">
-                          <span aria-hidden="true">@</span>
-                          <input
-                            value={handleDraft()}
-                            onInput={(event) =>
-                              setHandleDraft(event.currentTarget.value)
-                            }
-                            autocomplete="username"
-                            inputmode="text"
-                            aria-invalid={Boolean(handleError())}
-                            aria-describedby="v2-onboarding-handle-error"
-                          />
-                        </span>
-                      </label>
-                      <button
-                        type="submit"
-                        class="v2-onboarding-action v2-onboarding-action-primary"
-                        disabled={
-                          handleAvailability.isPending || setHandle.isPending
-                        }
-                      >
-                        {handleAvailability.isPending || setHandle.isPending
-                          ? "Checking…"
-                          : "Claim handle"}
-                      </button>
-                      <Show when={handleError()}>
-                        <p id="v2-onboarding-handle-error" role="alert">
-                          {handleError()}
+                      <div class="v2-onboarding-card-body">
+                        <label class="v2-onboarding-field">
+                          <span>Ditto handle</span>
+                          <span class="v2-onboarding-handle-input">
+                            <span aria-hidden="true">@</span>
+                            <input
+                              value={handleDraft()}
+                              onInput={(event) => {
+                                setHandleDraft(event.currentTarget.value)
+                                setHandleError("")
+                              }}
+                              autocomplete="username"
+                              inputmode="text"
+                              placeholder="yourname"
+                              aria-invalid={Boolean(handleError())}
+                              aria-describedby="v2-onboarding-handle-hint"
+                            />
+                          </span>
+                        </label>
+                        <p class="v2-onboarding-handle-preview">
+                          <span aria-hidden="true">
+                            @{handleDraft().trim() || "yourname"}
+                          </span>
+                          <small>
+                            How friends and anything you share will show you.
+                          </small>
                         </p>
-                      </Show>
+                        <p
+                          id="v2-onboarding-handle-hint"
+                          class="v2-onboarding-truth-note"
+                          classList={{
+                            "v2-onboarding-card-error": Boolean(
+                              handleError() || handleDraftError()
+                            ),
+                          }}
+                          role={handleError() ? "alert" : "status"}
+                        >
+                          {handleError() ||
+                            handleDraftError() ||
+                            "3–20 letters, numbers, or underscores."}
+                        </p>
+                      </div>
+                      <div class="v2-onboarding-card-actions">
+                        <button
+                          type="button"
+                          class="v2-onboarding-action v2-onboarding-action-secondary"
+                          onClick={snoozeCurrentCard}
+                        >
+                          Later
+                        </button>
+                        <button
+                          type="submit"
+                          class="v2-onboarding-action v2-onboarding-action-primary"
+                          disabled={
+                            !handleDraft().trim() ||
+                            Boolean(handleDraftError()) ||
+                            handleAvailability.isPending ||
+                            setHandle.isPending
+                          }
+                        >
+                          {handleAvailability.isPending || setHandle.isPending
+                            ? "Claiming…"
+                            : "Claim handle"}
+                        </button>
+                      </div>
                     </form>
                   </Match>
 
@@ -731,9 +1003,9 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
                         <button
                           type="button"
                           class="v2-onboarding-action v2-onboarding-action-secondary"
-                          onClick={dismissCurrentCard}
+                          onClick={snoozeCurrentCard}
                         >
-                          Not now
+                          Later
                         </button>
                         <button
                           type="button"
@@ -752,15 +1024,237 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
                       </Show>
                     </div>
                   </Match>
+
+                  <Match when={card().id === "connect-agents"}>
+                    <div class="v2-onboarding-control-section">
+                      <div class="v2-onboarding-card-body">
+                        <div
+                          class="v2-onboarding-choice-grid"
+                          role="group"
+                          aria-label="Choose an agent"
+                        >
+                          <For
+                            each={Object.keys(AGENT_LABELS) as AgentChoice[]}
+                          >
+                            {(choice) => (
+                              <button
+                                type="button"
+                                class="v2-onboarding-choice"
+                                aria-pressed={selectedAgent() === choice}
+                                onClick={() => {
+                                  setSelectedAgent(choice)
+                                  setAgentStatus("")
+                                }}
+                              >
+                                {AGENT_LABELS[choice]}
+                              </button>
+                            )}
+                          </For>
+                        </div>
+                        <Show
+                          when={selectedAgent()}
+                          fallback={
+                            <p class="v2-onboarding-truth-note">
+                              Pick an agent to get its one-line setup command.
+                            </p>
+                          }
+                        >
+                          {(choice) => (
+                            <>
+                              <div class="v2-onboarding-command-row">
+                                <code class="v2-onboarding-command">
+                                  {agentCommand(choice())}
+                                </code>
+                                <button
+                                  type="button"
+                                  class="v2-onboarding-command-copy"
+                                  onClick={() => void copyAgentSetup()}
+                                  aria-label="Copy setup command"
+                                >
+                                  <V2Icon name="copy" />
+                                </button>
+                              </div>
+                              <ol class="v2-onboarding-steps">
+                                <li>Run it in your terminal.</li>
+                                <li>
+                                  Open the claim link {AGENT_LABELS[choice()]}{" "}
+                                  prints.
+                                </li>
+                                <li>Come back and check the connection.</li>
+                              </ol>
+                            </>
+                          )}
+                        </Show>
+                        <Show when={agentStatus()}>
+                          <p class="v2-onboarding-truth-note" role="status">
+                            {agentStatus()}
+                          </p>
+                        </Show>
+                      </div>
+                      <div class="v2-onboarding-card-actions">
+                        <button
+                          type="button"
+                          class="v2-onboarding-action v2-onboarding-action-secondary"
+                          onClick={snoozeCurrentCard}
+                        >
+                          Later
+                        </button>
+                        <button
+                          type="button"
+                          class="v2-onboarding-action v2-onboarding-action-primary"
+                          disabled={agentsPending() || !selectedAgent()}
+                          onClick={() => void checkAgentConnection()}
+                        >
+                          {agentsPending() ? "Checking…" : "Check connection"}
+                        </button>
+                      </div>
+                    </div>
+                  </Match>
+
+                  <Match when={card().id === "setup-complete"}>
+                    <div class="v2-onboarding-control-section">
+                      <div class="v2-onboarding-card-body">
+                        <ul class="v2-onboarding-summary">
+                          <li data-state={hasConnectedChat() ? "done" : "todo"}>
+                            <V2Icon
+                              name={hasConnectedChat() ? "check" : "minus"}
+                            />
+                            <span>
+                              {hasConnectedChat()
+                                ? "Chats connected"
+                                : "No chat app connected yet"}
+                            </span>
+                          </li>
+                          <li data-state={currentHandle() ? "done" : "todo"}>
+                            <V2Icon
+                              name={currentHandle() ? "check" : "minus"}
+                            />
+                            <span>
+                              {currentHandle()
+                                ? `@${currentHandle()} is yours`
+                                : "Handle not claimed yet"}
+                            </span>
+                          </li>
+                          <li
+                            data-state={hasConnectedAgent() ? "done" : "todo"}
+                          >
+                            <V2Icon
+                              name={hasConnectedAgent() ? "check" : "minus"}
+                            />
+                            <span>
+                              {hasConnectedAgent()
+                                ? "Coding agent connected"
+                                : "No coding agent connected yet"}
+                            </span>
+                          </li>
+                        </ul>
+                        <div
+                          class="v2-onboarding-explore"
+                          role="group"
+                          aria-label="Where to go next"
+                        >
+                          <Show when={!hasConnectedChat()}>
+                            <button
+                              type="button"
+                              class="v2-onboarding-explore-item"
+                              onClick={() => {
+                                closeDeck()
+                                openConnectionsSettings()
+                              }}
+                            >
+                              <V2Icon name="plug" />
+                              <span>
+                                <strong>Connect an app</strong>
+                                <small>
+                                  Slack, Discord, Telegram and the rest, in one
+                                  list.
+                                </small>
+                              </span>
+                              <V2Icon name="forward" />
+                            </button>
+                          </Show>
+                          <button
+                            type="button"
+                            class="v2-onboarding-explore-item"
+                            onClick={() => {
+                              closeDeck()
+                              requestMemories()
+                            }}
+                          >
+                            <V2Icon name="knowledge-graph" />
+                            <span>
+                              <strong>Memory</strong>
+                              <small>
+                                Everything Ditto knows, and where it learned it.
+                              </small>
+                            </span>
+                            <V2Icon name="forward" />
+                          </button>
+                          <button
+                            type="button"
+                            class="v2-onboarding-explore-item"
+                            onClick={() => {
+                              closeDeck()
+                              requestFiles()
+                            }}
+                          >
+                            <V2Icon name="folder" />
+                            <span>
+                              <strong>Files</strong>
+                              <small>
+                                Drop in documents and ask questions about them.
+                              </small>
+                            </span>
+                            <V2Icon name="forward" />
+                          </button>
+                          <Show when={hasConnectedChat()}>
+                            <button
+                              type="button"
+                              class="v2-onboarding-explore-item"
+                              onClick={() => {
+                                closeDeck()
+                                openConnectionsSettings()
+                              }}
+                            >
+                              <V2Icon name="plug" />
+                              <span>
+                                <strong>More apps</strong>
+                                <small>
+                                  Every chat app Ditto can read, in one list.
+                                </small>
+                              </span>
+                              <V2Icon name="forward" />
+                            </button>
+                          </Show>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        class="v2-onboarding-action v2-onboarding-action-primary v2-onboarding-card-actions"
+                        onClick={closeDeck}
+                      >
+                        Start chatting
+                      </button>
+                    </div>
+                  </Match>
                 </Switch>
               </div>
+
+              <Show when={!isClosingCard()}>
+                <button
+                  type="button"
+                  class="v2-onboarding-skip"
+                  onClick={skipEverything}
+                >
+                  Skip setup
+                </button>
+              </Show>
             </article>
           </div>
 
           <p id="v2-onboarding-gesture-help" class="sr-only">
-            Swipe right or press Right Arrow to pull this card into active work.
-            Swipe left or press Left Arrow to dismiss it. Vertical gestures
-            scroll the conversation.
+            Swipe sideways, or press Left or Right Arrow, to move this card to
+            the back of the deck. Vertical gestures scroll the conversation.
           </p>
         </section>
       )}

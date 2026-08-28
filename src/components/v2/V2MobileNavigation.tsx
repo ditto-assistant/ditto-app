@@ -20,7 +20,10 @@ import {
 export default function V2MobileNavigation() {
   return (
     <Show when={shouldShowV2Dock(mainSurface())}>
-      <nav class="v2-tab-bar" aria-label="Primary">
+      {/* Distinct from the sidebar's "Primary navigation": two landmarks whose
+          names differ only by a word are the same problem as two identical
+          ones when you are moving by landmark. */}
+      <nav class="v2-tab-bar" aria-label="Primary tabs">
         <div class="v2-dock-cluster">
           <For each={V2_DOCK_DESTINATIONS}>
             {(destination) => (

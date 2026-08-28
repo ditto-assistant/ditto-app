@@ -71,7 +71,9 @@
   --v2-dark-line: oklch(32% 0.006 265);
   --v2-dark-line-strong: oklch(46% 0.006 265);
   --v2-dark-text: oklch(94% 0.006 265);
-  --v2-dark-muted: oklch(69% 0.006 265);
+  /* 80% (not 69%) so muted text clears 7:1 — WCAG 1.4.6 (AAA) — on the
+     dark panels it lands on, down to 7.20:1 on --v2-dark-panel-strong. */
+  --v2-dark-muted: oklch(80% 0.006 265);
   --v2-dark-quiet: oklch(54% 0.006 265);
 
   --background: var(--neutral-ground);
@@ -451,7 +453,7 @@
   --neutral-line: oklch(75% 0.036 78);
   --neutral-line-strong: oklch(56% 0.04 72);
   --neutral-text: oklch(27% 0.035 58);
-  --neutral-muted: oklch(45% 0.035 62);
+  --neutral-muted: oklch(37% 0.035 62); /* 7.56:1 on the warmest panel */
   --neutral-quiet: oklch(56% 0.032 66);
 
   --primary-hover: oklch(34% 0.04 58);

@@ -87,15 +87,10 @@ export async function exchangeGitHubCode(
 }
 
 export async function getGitHubStatus(userId: string): Promise<GitHubStatus> {
-  if (import.meta.env.VITE_SIMULATOR) {
-    return {
-      connected: false,
-      reauthorizationRequired: false,
-      connection: null,
-      dittoAccounts: [],
-    }
-  }
-
+  // No simulator short-circuit: `fetchWithDittoHeaders` is aliased to the
+  // simulator mock in simulator builds, and that mock serves a connected
+  // account, so Settings → Apps exercises the connected branch there instead of
+  // hard-coding "never connected" and leaving that whole panel unreachable.
   const res = await fetchWithDittoHeaders(
     `${getAPIBaseURL()}/api/v2/users/${userId}/github/status`
   )
@@ -119,10 +114,7 @@ export async function disconnectGitHub(userId: string): Promise<void> {
 }
 
 export async function listGitHubRepos(userId: string): Promise<GitHubRepo[]> {
-  if (import.meta.env.VITE_SIMULATOR) {
-    return []
-  }
-
+  // See getGitHubStatus: the simulator serves a small repo list from its mock.
   const res = await fetchWithDittoHeaders(
     `${getAPIBaseURL()}/api/v2/users/${userId}/github/repos`
   )
