@@ -271,7 +271,7 @@ describe("V2OnboardingDeck", () => {
 
     // A catalog connector owns its credential form in Settings; onboarding
     // hands off rather than duplicating it.
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("connections")
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("apps")
     expect(mocks.requestSettings).toHaveBeenCalledOnce()
     expect(storedState()).toBeNull()
   })
