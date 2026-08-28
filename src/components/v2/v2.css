@@ -11287,17 +11287,8 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
   gap: 1px;
 }
 
-.v2-response-actions-items {
-  display: contents;
-}
-
-.v2-response-actions.is-user,
-.v2-response-actions.is-user .v2-response-actions-items {
+.v2-response-actions.is-user {
   flex-direction: row-reverse;
-}
-
-.v2-response-actions-toggle {
-  display: none;
 }
 
 .v2-product-shell .v2-response-actions button {
@@ -12785,53 +12776,11 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     display: none;
   }
 
+  /* The rail stays inline on narrow screens, exactly as on desktop, with
+     full-size 44px tap targets. */
   .v2-response-actions {
-    position: relative;
     min-height: var(--v2-target-min);
     gap: 0;
-  }
-
-  .v2-response-actions-toggle {
-    display: grid;
-    place-items: center;
-  }
-
-  .v2-response-actions-items {
-    position: absolute;
-    z-index: 44;
-    bottom: calc(100% + 4px);
-    left: 0;
-    display: flex;
-    align-items: center;
-    visibility: hidden;
-    overflow: hidden;
-    border: 1px solid var(--v2-line);
-    border-radius: 999px;
-    padding: 2px;
-    background: var(--v2-surface);
-    box-shadow: 0 12px 30px rgb(0 0 0 / 0.24);
-    opacity: 0;
-    pointer-events: none;
-    transform: translate3d(0, 6px, 0) scale(0.96);
-    transform-origin: bottom left;
-    transition:
-      opacity var(--v2-motion-state) var(--v2-ease-out-quart),
-      transform var(--v2-motion-state) var(--v2-ease-out-expo),
-      visibility 0s linear var(--v2-motion-state);
-  }
-
-  .v2-response-actions.is-user .v2-response-actions-items {
-    right: 0;
-    left: auto;
-    transform-origin: bottom right;
-  }
-
-  .v2-response-actions-items[data-expanded="true"] {
-    visibility: visible;
-    opacity: 1;
-    pointer-events: auto;
-    transform: translate3d(0, 0, 0) scale(1);
-    transition-delay: 0s;
   }
 
   .v2-product-shell .v2-response-actions button {
