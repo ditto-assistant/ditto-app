@@ -132,7 +132,10 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
           "is-compact": !!props.compact,
           "is-header-drawer": isHeaderDrawer(),
         }}
-        aria-label="Memory"
+        // Deliberately unnamed. A named <section> is a landmark, and this strip
+        // renders twice (header drawer + menu drawer) — two identical "Memory"
+        // landmarks pointing at the same control. The trigger below carries the
+        // full name, so the grouping needs none.
       >
         <Show
           when={isHeaderDrawer()}
