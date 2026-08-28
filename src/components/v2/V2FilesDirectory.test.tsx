@@ -10,6 +10,7 @@ import {
   resetV2FilePreviewRequests,
   v2FilePreviewRequest,
 } from "@/lib/v2FilePreview"
+import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import V2FileDirectoryList, { v2ArtifactIcon } from "./V2FileDirectoryList"
 
 const artifact = {
@@ -326,6 +327,7 @@ describe("V2FilesDirectory", () => {
     vi.clearAllMocks()
     window.localStorage.clear()
     resetV2FilePreviewRequests()
+    setRightSidebarOpen(false)
   })
 
   it("shares one query owner and opens the exact selected artifact", async () => {
@@ -400,6 +402,24 @@ describe("V2FilesDirectory", () => {
       "artifact-99/agent-3"
     )
     expect(v2FilePreviewRequest()).toBeNull()
+    expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: "agent-3" })
+  })
+
+  it("keeps a desktop pane request on the current chat surface", async () => {
+    setRightSidebarOpen(true)
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    requestV2FilePreview("artifact-from-chat", "agent-3")
+    await Promise.resolve()
+
+    expect(screen.getByTestId("preview-target")).toHaveTextContent(
+      "artifact-from-chat/agent-3"
+    )
+    expect(mocks.openFiles).not.toHaveBeenCalled()
   })
 
   it("clears the open file when returning to the list", async () => {

@@ -36,6 +36,12 @@ import { track } from "@/lib/analytics"
 import { useThreads } from "@/hooks/useThreads"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import {
+  rightPaneTab,
+  rightSidebarOpen,
+  setRightSidebarOpen,
+} from "@/hooks/useArtifactViewer"
+import { msg, T, useT } from "@/i18n"
+import {
   activateModalFocusTrap,
   restoreFocusAfterModalClose,
 } from "@/lib/modal-accessibility"
@@ -49,6 +55,8 @@ const V2MobileSettingsSurface = lazy(async () => {
   return { default: settings.SettingsSurfaceContent }
 })
 
+const V2FilesRightPane = lazy(() => import("@/components/v2/V2FilesRightPane"))
+
 interface V2ShellProps {
   chatFeed: JSX.Element
   loadOlderMessagesControl?: LoadOlderMessagesControl | null
@@ -56,6 +64,7 @@ interface V2ShellProps {
 
 export default function V2Shell(props: V2ShellProps) {
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const t = useT()
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
   const [sidebarClosing, setSidebarClosing] = createSignal(false)
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
@@ -104,6 +113,11 @@ export default function V2Shell(props: V2ShellProps) {
   }
   const sidebarMounted = (): boolean =>
     !isDesktop() && (sidebarOpen() || sidebarClosing())
+  const desktopFilePaneOpen = (): boolean =>
+    isDesktop() &&
+    mainSurface() !== "files" &&
+    rightPaneTab() === "files" &&
+    rightSidebarOpen()
 
   const chatSearchInput = (): HTMLInputElement | undefined =>
     Array.from(
@@ -192,6 +206,23 @@ export default function V2Shell(props: V2ShellProps) {
     setSidebarDragging(false)
     setSidebarDragOffset(0)
     sidebarReturnFocus = null
+  })
+
+  createEffect(() => {
+    if (
+      isDesktop() ||
+      !rightSidebarOpen() ||
+      rightPaneTab() !== "files" ||
+      mainSurface() === "files"
+    ) {
+      return
+    }
+
+    // A desktop preview cannot simply disappear when the viewport crosses the
+    // shell breakpoint. Keep the requested artifact intact and hand ownership
+    // to the narrow layout's full Files surface.
+    setRightSidebarOpen(false)
+    shellSurfaces.openFiles()
   })
 
   // The global shortcuts that used to live in TopBar, which V2 deleted
@@ -295,6 +326,11 @@ export default function V2Shell(props: V2ShellProps) {
 
         <div
           class="v2-shell-stage"
+          style={{
+            "grid-template-columns": desktopFilePaneOpen()
+              ? "minmax(0, 1fr) clamp(360px, 42vw, 680px)"
+              : undefined,
+          }}
           aria-hidden={sidebarMounted() ? "true" : undefined}
           inert={sidebarMounted() ? true : undefined}
         >
@@ -318,6 +354,21 @@ export default function V2Shell(props: V2ShellProps) {
               {props.chatFeed}
             </Suspense>
           </main>
+          <Show when={desktopFilePaneOpen()}>
+            <Suspense
+              fallback={
+                <aside
+                  class="relative z-20 col-start-2 row-start-1 row-end-3 flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-l border-border bg-background text-sm text-muted-foreground"
+                  aria-label={t(msg("File preview"))}
+                  role="complementary"
+                >
+                  <T>Opening file…</T>
+                </aside>
+              }
+            >
+              <V2FilesRightPane />
+            </Suspense>
+          </Show>
         </div>
 
         <Show when={sidebarOpen()}>
