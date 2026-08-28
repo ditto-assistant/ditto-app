@@ -33,6 +33,8 @@ import {
 } from "@/lib/connectorTranscript"
 import MessageActions from "./MessageActions"
 import MessagePartsRenderer from "./MessagePartsRenderer"
+import { genUIProvenanceFor } from "@/lib/genUIProvenance"
+import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
 import SenderTag, {
   senderHue,
   type SenderIdentity,
@@ -378,6 +380,36 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                               </span>
                             )}
                           </Show>
+                        </Show>
+                        {/* A turn born from a Gen UI card says so, and the
+                            chip walks back to that card (reviving it if it
+                            was dismissed). In-memory provenance: present for
+                            the live session; a backend echo on the pair is
+                            the durable half. */}
+                        <Show
+                          when={
+                            props.isUser
+                              ? genUIProvenanceFor(props.menuProps.id)
+                              : undefined
+                          }
+                        >
+                          {(provenance) => (
+                            <button
+                              type="button"
+                              class="v2-gen-ui-provenance"
+                              onClick={() =>
+                                reviveV2GenUICard(provenance().uiId)
+                              }
+                            >
+                              <span aria-hidden="true">▣</span>
+                              {provenance().cardTitle}
+                              <Show when={provenance().actionLabel}>
+                                <span class="v2-gen-ui-provenance-action">
+                                  · {provenance().actionLabel}
+                                </span>
+                              </Show>
+                            </button>
+                          )}
                         </Show>
                         <Show when={props.outputParts && !props.isUser}>
                           <Show

@@ -1,3 +1,4 @@
+import { registerGenUIDeckCard } from "@/components/v2/genUIDeckIndex"
 import {
   type Component,
   createEffect,
@@ -46,6 +47,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import ErrorState from "@/components/ui/ErrorState"
+import { v2SearchCardFlowActive } from "@/components/v2/v2SearchComposer"
 import { LazyShow } from "@/lib/LazyShow"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
@@ -202,7 +204,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const filesDirectory = useV2FilesDirectory()
   const showComposer = () =>
     shouldShowV2Composer(mainSurface(), filesDirectory.view()) &&
-    (v2CardSurfaceView() !== "cards" || v2CardAttentionCount() > 0)
+    (v2CardSurfaceView() !== "cards" || v2CardAttentionCount() > 0) &&
+    // Once a Search turn is running or answered, the cards are the
+    // conversation: follow-ups happen inside them, and the composer below
+    // was a second input the agent was not listening to.
+    !(mainSurface() === "search" && v2SearchCardFlowActive())
   const attentionCardCache = new Map<
     string,
     { fingerprint: string; card: V2AttentionCard }
@@ -923,6 +929,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           return
         }
 
+        // Chat chips and the sent bubble's provenance chip address cards by
+        // uiId; only this collector knows the deck id they map to.
+        const uiId = (match.record as { uiId?: unknown }).uiId
+        if (typeof uiId === "string") registerGenUIDeckCard(uiId, id)
+
         const card: V2AttentionCard = {
           id,
           kind: match.kind,
@@ -932,13 +943,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               toolCallId: toolCallID,
               placement: "deck",
               onResponseSubmitted: ({ label }) => {
-                // acknowledge, not resolve: the card keeps its slot in the
-                // drawer until the user dismisses it, so acting on one does
-                // not make it vanish mid-read.
-                controls.acknowledge({
+                // Submitting IS the resolution: the card clears its deck slot
+                // and the drawer hands the conversation back, with the receipt
+                // as confirmation. Answering a card and then standing in an
+                // open drawer made it feel like nothing happened. The chat
+                // chip (and the bubble's provenance chip) can revive it.
+                controls.resolve({
                   title: "Sent to Ditto",
                   detail: `${metadata.title} · ${label}`,
                 })
+                returnToRegularConversation()
               },
             }),
         }
@@ -973,7 +987,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     if (
       v2CardSurfaceView() !== "cards" ||
       !selectedCardID ||
-      searchCardSessions().some((session) => session.id === selectedCardID)
+      searchCardSessions().some((session) => session.id === selectedCardID) ||
+      // A generated card is a legitimate selection too — a chat chip or a
+      // sent bubble's provenance chip lands here. This guard predates those
+      // and used to bounce the drawer shut the moment it opened on one.
+      attentionCards().some((card) => card.id === selectedCardID)
     ) {
       return
     }
@@ -1019,8 +1037,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       const control = mainScrollToBottomControl()
       if (!control) return null
 
+      // The Cards drawer overlays the chat surface, so mainSurface() still
+      // reads "chat" while it is open — "Jump to latest" was floating over a
+      // card deck that has no conversation to jump within.
       const isConversationVisible =
         (mainSurface() === "chat" || mainSurface() === "new-chat") &&
+        v2CardSurfaceView() !== "cards" &&
         !showHome() &&
         showComposer()
 
@@ -1375,19 +1397,31 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 </CustomScrollToBottom>
               </div>
               <Show when={hasGenUICardSurface()}>
-                <V2AttentionDeck
-                  cards={attentionCards()}
-                  cardsPending={threadsPending() || creatingSearchCard()}
-                  startingSearch={creatingSearchCard()}
-                  onActiveCardChange={(card) => {
-                    const targetThreadID = card?.conversationThreadID
-                    if (targetThreadID && targetThreadID !== activeThreadId()) {
-                      setActiveThreadId(targetThreadID)
-                    }
-                  }}
-                  onDismissCard={dismissSearchCard}
-                  onQueueEmpty={returnToRegularConversation}
-                />
+                {/* The Cards drawer is a top-level surface — it takes over the
+                    main pane — but it was the one that owned no boundary, so a
+                    cold read inside it suspended the app-wide AppSkeleton and
+                    remounted #main-content, losing scroll and focus everywhere
+                    at once. Every sibling surface in the Switch above already
+                    has this; the drawer sits outside that Switch and was
+                    missed. See AGENTS.md. */}
+                <Suspense fallback={<V2SurfaceSkeleton />}>
+                  <V2AttentionDeck
+                    cards={attentionCards()}
+                    cardsPending={threadsPending() || creatingSearchCard()}
+                    startingSearch={creatingSearchCard()}
+                    onActiveCardChange={(card) => {
+                      const targetThreadID = card?.conversationThreadID
+                      if (
+                        targetThreadID &&
+                        targetThreadID !== activeThreadId()
+                      ) {
+                        setActiveThreadId(targetThreadID)
+                      }
+                    }}
+                    onDismissCard={dismissSearchCard}
+                    onQueueEmpty={returnToRegularConversation}
+                  />
+                </Suspense>
               </Show>
             </div>
           </Match>

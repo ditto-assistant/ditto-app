@@ -24,14 +24,17 @@ afterEach(() => {
 })
 
 describe("V2AttentionDeck", () => {
-  it("points an empty queue back to Search without fabricating a count", () => {
+  // The drawer holds the cards Ditto builds during a chat. It once also held
+  // Search conversations, and the copy still sent people to Search for cards
+  // that Search no longer puts here.
+  it("describes what the drawer holds without fabricating a count", () => {
     render(() => <V2AttentionDeck cards={[]} />)
     showV2Cards()
 
-    expect(screen.getByText("No Search cards yet")).toBeInTheDocument()
+    expect(screen.getByText("No cards yet")).toBeInTheDocument()
     expect(
       screen.getByText(
-        "Press Search to start an adaptive conversation with Ditto."
+        "When Ditto builds something you can act on, it appears here."
       )
     ).toBeInTheDocument()
     expect(v2CardAttentionCount()).toBe(0)
@@ -88,6 +91,24 @@ describe("V2AttentionDeck", () => {
     expect(
       screen.queryByRole("heading", { name: "Send the final deck" })
     ).toBeNull()
+  })
+
+  // The queue rotates, so indexing into it always reported "1 of N" — paging
+  // changed the card while the counter insisted you had not moved.
+  it("advances the position readout as you page", async () => {
+    render(() => <V2AttentionDeck cards={createV2GenerativeCardDemo()} />)
+    showV2Cards()
+
+    await screen.findByRole("heading", { name: "Send the final deck" })
+    expect(screen.getByText("1 of 3")).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Next card" }))
+    await screen.findByRole("heading", { name: "Review three changes" })
+    expect(screen.getByText("2 of 3")).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Previous card" }))
+    await screen.findByRole("heading", { name: "Send the final deck" })
+    expect(screen.getByText("1 of 3")).toBeInTheDocument()
   })
 
   it("hides the paging controls when only one card is stacked", async () => {

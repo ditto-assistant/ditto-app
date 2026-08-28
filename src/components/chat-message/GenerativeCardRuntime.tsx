@@ -2,10 +2,10 @@ import type { JSX } from "solid-js"
 import type { ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { ContentV2 } from "@/types/memory"
-import { Check, ChevronRight } from "@/components/v2/V2AppIcons"
+import { AlertCircle, Check, ChevronRight } from "@/components/v2/V2AppIcons"
 import V2OnboardingDeck from "@/components/v2/V2OnboardingDeck"
 import { V2OnboardingSetupSchema } from "@/components/v2/v2OnboardingState"
-import { showV2AttentionCards } from "@/components/v2/v2CardSurfaceState"
+import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
 import { UIActionSchema } from "@/lib/uiAction"
 import {
   findStructuredOutputRecord,
@@ -500,20 +500,59 @@ export function renderGenerativeCard(
     shouldQueueGenerativeCard(match)
   ) {
     const metadata = generativeCardMetadata(match)
+    // Only a card that actually asks something says "Needs you". An
+    // informational card — progress with no actions — was claiming it wanted a
+    // decision it had no way to accept.
+    const parsedReceipt = GenUICardTransportSchema.safeParse(match.record)
+    const needsDecision =
+      !metadata.complete &&
+      parsedReceipt.success &&
+      parsedReceipt.data.actions.length > 0
     return (
       <button
         type="button"
         class="v2-card-chat-receipt"
         data-generative-card-kind={match.kind}
-        onClick={() => showV2AttentionCards()}
+        onClick={() =>
+          // Land on THIS card — reviving it if it was dismissed — rather than
+          // opening the drawer at whatever happens to be on top (or empty).
+          reviveV2GenUICard(
+            typeof (match.record as { uiId?: unknown }).uiId === "string"
+              ? ((match.record as { uiId: string }).uiId ?? "")
+              : ""
+          )
+        }
         aria-label={`Open card: ${metadata.title}`}
       >
-        <span class="v2-card-chat-receipt-mark" aria-hidden="true">
-          <Check />
+        {/* A check reads as "done". These receipts are usually for cards that
+            still need a decision, so a settled tick told the exact opposite of
+            what the card wanted — the mark now follows the card's state. */}
+        <span
+          class="v2-card-chat-receipt-mark"
+          data-state={
+            metadata.complete
+              ? "complete"
+              : needsDecision
+                ? "attention"
+                : "working"
+          }
+          aria-hidden="true"
+        >
+          {needsDecision ? <AlertCircle /> : <Check />}
         </span>
         <span class="v2-card-chat-receipt-copy">
           <strong>{metadata.title}</strong>
-          <span>{metadata.complete ? metadata.status : "Open in Cards"}</span>
+          {/* metadata.status is itself "Needs you" for anything incomplete, so
+              an actionless card needs its own label taken from card state. */}
+          <span>
+            {needsDecision
+              ? "Needs you"
+              : metadata.complete
+                ? metadata.status
+                : parsedReceipt.success
+                  ? sentenceCase(parsedReceipt.data.state)
+                  : metadata.status}
+          </span>
         </span>
         <ChevronRight aria-hidden="true" />
       </button>
