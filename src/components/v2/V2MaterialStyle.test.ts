@@ -122,7 +122,7 @@ describe("V2 material style contract", () => {
     expect(end).toBeGreaterThan(start)
     expect(desktopComposer).toContain("@media (min-width: 1024px)")
     expect(desktopComposer).toMatch(
-      /\.composer-form-body,[\s\S]*?width: min\(calc\(100% - 24px\), 720px\) !important;[\s\S]*?border-radius: 28px;[\s\S]*?background: var\(--v2-surface\) !important;/
+      /\.composer-form-body,[\s\S]*?width: min\(calc\(100% - 24px\), var\(--v2-command-rail-max\)\) !important;[\s\S]*?border-radius: 28px;[\s\S]*?background: var\(--v2-surface\) !important;/
     )
     expect(desktopComposer).toMatch(
       /grid-template-columns:[\s\S]*?var\(--v2-composer-control\) minmax\(0, 1fr\)[\s\S]*?var\(--v2-composer-control\);/

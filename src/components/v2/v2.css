@@ -2711,7 +2711,7 @@ button.v2-search-result {
 
 .v2-storage-overview {
   display: flex;
-  width: min(100%, 1080px);
+  width: min(100%, var(--v2-surface-rail-max));
   min-height: 100%;
   margin-inline: auto;
   flex-direction: column;
@@ -5769,7 +5769,7 @@ button.v2-search-result {
 
 @media (min-width: 1024px) {
   .v2-memory-folder-surface {
-    width: min(100%, 1080px);
+    width: min(100%, var(--v2-surface-rail-max));
   }
 
   .v2-memory-folder-header {
@@ -11822,7 +11822,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   /* Opening Model keeps the context controls as the drawer's attached handle
-     and grows the choices upward inside the same 720px card. This mirrors the
+     and grows the choices upward inside the same composer card. This mirrors the
      header memory drawer: no portaled popover and no second floating surface. */
   .v2-composer-context-deck[data-layout="model"] {
     height: min(236px, 52vh);
@@ -12153,7 +12153,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   .v2-depth-surface,
   .v2-surface-skeleton {
-    width: min(100%, 1080px);
+    width: min(100%, var(--v2-surface-rail-max));
   }
 
   .v2-depth-scroll {
@@ -12161,7 +12161,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-home-surface {
-    width: min(100%, 1080px);
+    width: min(100%, var(--v2-surface-rail-max));
     left: 50%;
     right: auto;
     transform: translateX(-50%);
@@ -15439,7 +15439,7 @@ html:is(.dark, :not(.dark))
 
 @media (min-width: 1024px) {
   .v2-shell-header {
-    width: min(calc(100% - 24px), 720px);
+    width: min(calc(100% - 24px), var(--v2-command-rail-max));
     min-height: 56px;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     margin: 12px auto 0;
@@ -15517,7 +15517,9 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
 /* End chat history header shelf. */
 
 /* Desktop composer card -----------------------------------------------------
-   The chat's top and bottom controls share one 720px pill silhouette. Search
+   The chat's top and bottom controls share one command-rail pill silhouette,
+   which widens with the window on large displays (see --v2-command-rail-max
+   in v2-tokens.css). Search
    belongs to the act of composing on desktop, so it sits immediately before
    Send inside this card instead of consuming a fourth sidebar destination.
    Mobile keeps its existing dock and split composer controls. */
@@ -15528,7 +15530,7 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
 @media (min-width: 1024px) {
   .v2-product-shell .composer-form-body,
   html:not(.dark) .v2-product-shell .composer-form-body {
-    width: min(calc(100% - 24px), 720px) !important;
+    width: min(calc(100% - 24px), var(--v2-command-rail-max)) !important;
     grid-template-columns:
       var(--v2-composer-control) minmax(0, 1fr) var(--v2-composer-control)
       var(--v2-composer-control);
