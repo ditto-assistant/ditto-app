@@ -175,24 +175,6 @@ describe("settingsNavItems", () => {
     expect(exportIcon?.querySelectorAll("path")).toHaveLength(3)
   })
 
-  it("uses the supplied Connections glyph only for the Connections destination", () => {
-    const connectionsItem = settingsNavItems().find(
-      (item) => item.id === "connections"
-    )
-    const { container } = render(() => <>{connectionsItem?.icon}</>)
-
-    const icon = container.querySelector(
-      '[data-v2-icon="connections-settings"]'
-    )
-    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
-    expect(icon).toHaveAttribute(
-      "data-v2-provided-icon",
-      "connections-settings-linked-nodes"
-    )
-    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
-    expect(icon?.querySelectorAll("path")).toHaveLength(3)
-  })
-
   it("uses the supplied Archived glyph only for the Archived destination", () => {
     const archivedItem = settingsNavItems().find(
       (item) => item.id === "archived"

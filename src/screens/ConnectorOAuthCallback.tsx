@@ -19,7 +19,7 @@ type Phase = "working" | "choose" | "done" | "error"
  * them to the connect endpoint. The exchange may finish the connection
  * directly (Slack) or hand back a "select" challenge first (Discord's
  * choose-your-servers step — nothing syncs until the user picks), then lands
- * the user back on Settings → Connections.
+ * the user back on Settings → Apps.
  *
  * Same-tab flow by design — no popup/postMessage machinery — so it behaves on
  * mobile browsers where popups are unreliable.
@@ -36,9 +36,9 @@ export default function ConnectorOAuthCallback() {
   const [submitting, setSubmitting] = createSignal(false)
 
   const finishToConnections = () => {
-    // Open the Settings surface directly on the Connections tab, so the user
-    // lands looking at their new connection rather than at the home screen.
-    setSettingsSurfaceTab("connections")
+    // Open the Settings surface directly on the Apps tab, so the user lands
+    // looking at their new connection rather than at the home screen.
+    setSettingsSurfaceTab("apps")
     requestSettings()
     navigate("/", { replace: true })
   }
@@ -118,7 +118,7 @@ export default function ConnectorOAuthCallback() {
       const pending = takePendingConnectorOAuth(provider)
       if (!code || !pending) {
         setDetail(
-          "This authorization link is incomplete or expired. Start the connection again from Settings → Connections."
+          "This authorization link is incomplete or expired. Start the connection again from Settings → Apps."
         )
         setPhase("error")
         return

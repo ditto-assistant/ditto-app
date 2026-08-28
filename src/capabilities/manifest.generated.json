@@ -1801,19 +1801,23 @@
     {
       "id": "settings.apps",
       "title": "Apps",
-      "summary": "Connect Google Workspace apps — Gmail, Calendar, Docs, and Sheets — so Ditto can act on your behalf.",
+      "summary": "Every app Ditto connects to, in one list: chat apps (Telegram, Slack, Discord) whose history syncs into your memory read-only, GitHub for Ditto Code, and Google Workspace — Gmail, Calendar, Docs, Sheets, and Drive — so Ditto can act on your behalf.",
       "category": "integrations",
       "kind": "settings-tab",
       "deepLink": "/settings/apps",
       "exampleQueries": [
         "connect my Gmail",
+        "connect my Telegram",
+        "let Ditto read my Slack",
         "let Ditto use my Google Calendar",
-        "enable Google Docs"
+        "connect GitHub",
+        "how do I connect a chat app"
       ],
       "howTo": [
         "Open Settings → Apps",
-        "Find the Google app you want (Gmail, Calendar, Docs, or Sheets)",
-        "Toggle it on and approve access in the Google sign-in popup",
+        "Pick the app you want; its status says whether it is connected",
+        "Open it to connect or change what Ditto can do there (chat apps sync history and can host a /ditto bot; Google exposes per-service tools; GitHub scopes to the repositories you install it on)",
+        "Chat apps sync on demand, so press Sync on the row to pull new messages",
         "Back in chat, just ask Ditto to use it — e.g. 'add lunch to my calendar tomorrow at noon'"
       ],
       "keywords": [
@@ -1821,13 +1825,23 @@
         "applications",
         "extensions",
         "integrations",
+        "connections",
+        "connect",
+        "chat apps",
+        "telegram",
+        "whatsapp",
+        "slack",
+        "discord",
+        "signal",
+        "messenger",
+        "github",
         "google",
         "workspace",
         "gmail",
         "calendar",
         "docs",
         "sheets",
-        "connect"
+        "connectors"
       ],
       "requires": [],
       "platforms": [
@@ -1870,18 +1884,20 @@
     {
       "id": "settings.code-mode",
       "title": "Code Mode",
-      "summary": "The Code Mode reference — runtime rules, a worked example, and a live searchable catalog of every tool your scripts can call, generated from your connected apps.",
+      "summary": "Turn Code Mode on or off for the chat agent, plus the Code Mode reference — runtime rules, a worked example, and a live searchable catalog of every tool your scripts can call, generated from your connected apps.",
       "category": "code",
       "kind": "settings-tab",
       "deepLink": "/settings/code-mode",
       "exampleQueries": [
+        "turn on code mode",
         "what tools can my scripts call",
         "code mode documentation",
         "how do I write a workflow script"
       ],
       "howTo": [
-        "Open Settings → Code Mode to browse the tool reference",
-        "Each tool shows its exact call path, typed inputs, and returns",
+        "Open Settings → Code Mode",
+        "Use the Code Mode for tools switch at the top to turn it on or off; left off, Ditto enables it automatically once you pass 40 connected tools",
+        "Below it, each tool shows its exact call path, typed inputs, and returns",
         "The same reference is available beside the script editors in Workflows"
       ],
       "keywords": [
@@ -1928,47 +1944,6 @@
         "org",
         "members",
         "invite"
-      ],
-      "requires": [],
-      "platforms": [
-        "web",
-        "ios",
-        "android"
-      ],
-      "source": "settingsNav"
-    },
-    {
-      "id": "settings.connections",
-      "title": "Connections",
-      "summary": "Connect your own chat apps (Telegram, Slack, Discord) so Ditto can read them. Their conversations land in your memory as their own threads you can search and ask about. Read-only: Ditto never sends messages.",
-      "category": "integrations",
-      "kind": "settings-tab",
-      "deepLink": "/settings/connections",
-      "exampleQueries": [
-        "connect my Telegram",
-        "let Ditto read my Telegram",
-        "how do I connect a chat app",
-        "import my messages into Ditto"
-      ],
-      "howTo": [
-        "Open Settings → Connections",
-        "Pick a chat app and follow its sign-in (Telegram sends a login code; Slack and Discord use OAuth)",
-        "Ditto reads your recent messages and files them into a per-app memory graph",
-        "Ask Ditto about something you said there to confirm it recalls it"
-      ],
-      "keywords": [
-        "connections",
-        "connect",
-        "chat apps",
-        "telegram",
-        "whatsapp",
-        "slack",
-        "discord",
-        "signal",
-        "messenger",
-        "integrations",
-        "connectors",
-        "google messages"
       ],
       "requires": [],
       "platforms": [

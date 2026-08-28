@@ -68,7 +68,7 @@ const simulatorProfileUploadResponse = () => ({
 // --- Slack / Discord bot installs ---
 // The workspace/server side of a chat app (the /ditto bot), as opposed to the
 // history-sync connector mocked in mockFetchDittoAPI. Slack starts with one
-// workspace installed and Discord with none, so Settings → Connections shows a
+// workspace installed and Discord with none, so Settings → Apps shows a
 // connected app and an unconnected one side by side.
 type SimulatorSlackInstall = {
   id: string
@@ -304,7 +304,7 @@ export async function fetchWithDittoHeadersForUser(
     }
   }
 
-  // Slack/Discord bot installs behind Settings → Connections. The connector
+  // Slack/Discord bot installs behind Settings → Apps. The connector
   // half of each app is mocked in mockFetchDittoAPI; without these the bot half
   // falls through to the network and the tab renders a permanent spinner.
   const slackInstallMatch = parsedURL.pathname.match(
@@ -342,6 +342,60 @@ export async function fetchWithDittoHeadersForUser(
     /^\/api\/v2\/users\/[^/]+\/discord\/status$/.test(parsedURL.pathname)
   ) {
     return simulatorRawResponse(simulatorDiscordStatus())
+  }
+
+  // GitHub, connected with an app installation. github.ts reaches the network
+  // through this same helper, so Settings → Apps renders its connected branch
+  // (login, repo picker, tool preferences) in the simulator instead of a
+  // permanently disconnected panel.
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/github\/status$/.test(parsedURL.pathname)
+  ) {
+    return simulatorRawResponse({
+      connected: true,
+      reauthorizationRequired: false,
+      connection: {
+        id: "sim-github-connection",
+        githubLogin: "mayarivera",
+        githubUserId: 4242,
+        avatarUrl: "",
+        installationId: 99001,
+        createdAt: "2026-02-11T09:14:00.000Z",
+      },
+      dittoAccounts: [{ username: "mayarivera", current: true }],
+    })
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/github\/repos$/.test(parsedURL.pathname)
+  ) {
+    return simulatorRawResponse({
+      repos: [
+        {
+          id: 1,
+          name: "ditto-app",
+          fullName: "omniaura/ditto-app",
+          private: false,
+          description: "The Ditto web app.",
+          htmlUrl: "https://github.com/omniaura/ditto-app",
+          cloneUrl: "https://github.com/omniaura/ditto-app.git",
+          language: "TypeScript",
+          defaultBranch: "main",
+        },
+        {
+          id: 2,
+          name: "backend",
+          fullName: "omniaura/backend",
+          private: true,
+          description: "Ditto's Go backend.",
+          htmlUrl: "https://github.com/omniaura/backend",
+          cloneUrl: "https://github.com/omniaura/backend.git",
+          language: "Go",
+          defaultBranch: "main",
+        },
+      ],
+    })
   }
 
   return fetch(url, { ...options, headers })

@@ -22,18 +22,22 @@ const Switch: Component<{
       class={cn("relative inline-flex items-center", props.class)}
     >
       <SwitchPrimitive.Input />
+      {/* The OFF state is the base class list, not a `data-[unchecked]:`
+          variant: Kobalte only stamps `data-checked`, so every off-state
+          variant here silently never matched. That is why the track rendered
+          transparent and the control vanished into the panel behind it. */}
       <SwitchPrimitive.Control
         class={cn(
-          "inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent shadow-xs transition-colors",
+          "inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-border bg-muted shadow-xs transition-colors",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           "disabled:cursor-not-allowed disabled:opacity-50",
-          "data-[checked]:bg-primary data-[unchecked]:bg-input"
+          "data-[checked]:border-transparent data-[checked]:bg-primary"
         )}
       >
         <SwitchPrimitive.Thumb
           class={cn(
-            "pointer-events-none block h-4 w-4 rounded-full bg-background shadow-lg ring-0 transition-transform",
-            "data-[checked]:translate-x-4 data-[unchecked]:translate-x-0"
+            "pointer-events-none block h-4 w-4 translate-x-0 rounded-full bg-foreground shadow-lg ring-0 transition-transform",
+            "data-[checked]:translate-x-4 data-[checked]:bg-primary-foreground"
           )}
         />
       </SwitchPrimitive.Control>
