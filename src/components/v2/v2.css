@@ -7036,57 +7036,173 @@ button.v2-search-result {
   white-space: nowrap !important;
 }
 
-.v2-editor-header {
-  border-bottom: 1px solid var(--v2-line);
+/* One bar, not three. The previewer used to stack a 64px header, a 68px
+   Preview/Source segmented control and a 64px footer — ~196px of chrome before
+   a phone rendered a single line of the file. The bar below folds the mode
+   toggle into a pressed-state icon button, moves per-file actions into an
+   overflow menu, and reports save state inline, so the canvas keeps the height
+   the footer used to spend on the words "MD PREVIEW". */
+.v2-file-preview {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  outline: 0;
 }
 
-.v2-editor-tools {
-  display: grid;
+.v2-file-preview.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  width: 100%;
+  height: 100dvh;
+  background: var(--v2-surface);
+}
+
+.v2-preview-bar {
+  display: flex;
+  min-height: calc(52px + env(safe-area-inset-top));
   flex: none;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px;
-  margin: 12px 16px;
-  border: 1px solid var(--v2-line);
-  border-radius: 14px;
-  padding: 4px;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--v2-line);
+  padding: calc(4px + env(safe-area-inset-top)) 8px 4px;
 }
 
-.v2-editor-tools button {
-  min-height: 44px;
+.v2-file-preview.is-fullscreen .v2-preview-bar {
+  padding-inline: max(8px, env(safe-area-inset-left))
+    max(8px, env(safe-area-inset-right));
+}
+
+.v2-preview-back,
+.v2-preview-action {
+  display: grid;
+  width: var(--v2-target-min, 44px);
+  height: var(--v2-target-min, 44px);
+  flex: none;
+  place-items: center;
   border: 0;
-  border-radius: 10px;
+  border-radius: 50%;
   background: transparent;
-  color: var(--v2-muted);
-  font-size: 12px;
+  color: var(--v2-ink);
+  cursor: pointer;
 }
 
-.v2-editor-tools button.is-active {
+.v2-preview-back .v2-icon,
+.v2-preview-action .v2-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.v2-preview-back:is(:hover, :focus-visible),
+.v2-preview-action:is(:hover, :focus-visible) {
+  background: var(--v2-raised);
+}
+
+.v2-preview-action[aria-pressed="true"],
+.v2-preview-action.is-active {
   background: var(--v2-raised);
   color: var(--v2-ink);
-  font-weight: 720;
 }
 
-.v2-editor-tools button:disabled {
-  opacity: 0.45;
+.v2-preview-identity {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
 }
 
-.v2-editor-canvas {
+.v2-preview-title {
+  /* A rename trigger is a real control, so it carries a real touch target
+     even though it reads as a title. */
+  min-width: 0;
+  min-height: var(--v2-target-min, 44px);
+  max-width: 100%;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 640;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-preview-title:disabled {
+  cursor: default;
+}
+
+.v2-preview-title:not(:disabled):is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.v2-preview-rename {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--v2-line);
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font-size: 14px;
+}
+
+.v2-preview-status {
+  flex: none;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  white-space: nowrap;
+}
+
+.v2-preview-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.v2-preview-save {
+  min-width: 64px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 12px;
+  padding-inline: 12px;
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 730;
+}
+
+.v2-preview-save:disabled {
+  opacity: 0.5;
+}
+
+.v2-preview-canvas {
   min-height: 0;
   flex: 1;
   overflow: hidden;
-  margin: 0 16px;
-  border-radius: 16px;
-  padding: 12px;
+  margin: 8px;
+  border-radius: 14px;
   background: var(--v2-raised);
 }
 
-.v2-editor-canvas textarea {
+.v2-file-preview.is-fullscreen .v2-preview-canvas {
+  margin: 8px max(8px, env(safe-area-inset-left))
+    max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-right));
+}
+
+.v2-preview-canvas textarea {
   width: 100%;
   height: 100%;
   resize: none;
   border: 1px solid var(--v2-line);
   border-radius: 11px;
-  padding: 20px;
+  padding: 16px;
   background: var(--v2-surface);
   color: var(--v2-ink);
   outline: 0;
@@ -7095,6 +7211,18 @@ button.v2-search-result {
     SFMono-Regular,
     Menlo,
     monospace;
+}
+
+.v2-pdf-preview {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  border-radius: 11px;
+  background: var(--v2-surface);
+}
+
+.v2-menu-danger {
+  color: var(--v2-danger, oklch(62% 0.2 25));
 }
 
 .v2-binary-file {
@@ -7121,30 +7249,6 @@ button.v2-search-result {
   padding: 12px 16px;
   color: var(--v2-ink);
   text-decoration: none;
-}
-
-.v2-editor-footer {
-  display: flex;
-  min-height: 64px;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 16px;
-  color: var(--v2-muted);
-  font-size: var(--v2-font-meta);
-}
-
-.v2-editor-footer button {
-  min-width: 72px;
-  min-height: 44px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--v2-ink);
-  color: var(--v2-surface);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 730;
 }
 
 .v2-sheet-overlay {
@@ -7687,8 +7791,7 @@ button.v2-search-result {
   color: var(--v2-ink);
 }
 
-.v2-html-preview,
-.v2-document-frame {
+.v2-html-preview {
   width: 100%;
   height: 100%;
   border: 1px solid var(--v2-line);
@@ -7738,6 +7841,16 @@ button.v2-search-result {
   height: 100%;
   place-items: center;
   overflow: auto;
+}
+
+.v2-media-preview > button {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  padding: 0;
 }
 
 .v2-media-preview img {
@@ -13784,7 +13897,6 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented,
     .v2-search-filters,
     .v2-sidebar-segmented,
-    .v2-editor-tools,
     .v2-profile-tabs
   ) {
   gap: 4px;
@@ -13800,7 +13912,6 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-editor-tools > button,
     .v2-profile-tabs > button
   ) {
   min-height: var(--v2-target-min) !important;
@@ -13821,7 +13932,6 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-editor-tools > button,
     .v2-profile-tabs > button
   ):is(:hover, :focus-visible):not(
     .is-selected,
@@ -13839,7 +13949,6 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-editor-tools > button,
     .v2-profile-tabs > button
   ):is(
     .is-selected,
@@ -14019,7 +14128,6 @@ html.dark
     .v2-segmented,
     .v2-sidebar-segmented,
     .v2-search-filters,
-    .v2-editor-tools,
     .v2-profile-tabs,
     .v2-icon-action,
     .v2-settings-trigger,
@@ -14692,7 +14800,6 @@ html.dark
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-editor-tools > button,
     .v2-profile-tabs > button,
     .v2-dock-cluster .v2-tab-button,
     .v2-tab-button.is-detached-search,

@@ -184,6 +184,52 @@ export const isHtmlArtifact = (artifact: AgentArtifact) => {
   )
 }
 
+/**
+ * Only hand the browser a URL it can actually navigate to. Artifact metadata
+ * is server-supplied, so a `javascript:` or `data:` value must never reach an
+ * `href`, `src` or `window.open`.
+ */
+export const safeBrowserURL = (value: string | undefined): string => {
+  if (!value) return ""
+  try {
+    const base =
+      typeof window === "undefined"
+        ? "https://localhost/"
+        : window.location.href
+    const url = new URL(value, base)
+    return ["http:", "https:", "blob:"].includes(url.protocol) ? url.href : ""
+  } catch {
+    return ""
+  }
+}
+
+/**
+ * The best URL for showing or downloading a file, preferring a render-ready
+ * preview over the raw original.
+ */
+export const artifactOpenURL = (
+  artifact?: {
+    previewURL?: string
+    fileURL?: string
+    downloadURL?: string
+  } | null,
+  attachment?: {
+    previewURL?: string
+    fileURL?: string
+    url?: string
+  } | null
+): string => {
+  if (!artifact) return ""
+  return safeBrowserURL(
+    artifact.previewURL ||
+      attachment?.previewURL ||
+      artifact.fileURL ||
+      attachment?.fileURL ||
+      artifact.downloadURL ||
+      attachment?.url
+  )
+}
+
 export const hasArtifactOpenURL = (
   artifact: AgentArtifact,
   attachment?: AgentArtifactAttachment | null

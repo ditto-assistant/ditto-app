@@ -12,6 +12,7 @@ import { requestArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
 import { setFilesSurfaceWorkspaceId } from "@/hooks/useFilesSurfaceSelection"
 import { queryClient } from "@/lib/queryClient"
+import { requestV2FilePreview } from "@/lib/v2FilePreview"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 /**
@@ -75,8 +76,12 @@ export function openFileNotification(notification: FileNotification) {
   // what the in-surface `switchFilesWorkspace` writes to).
   requestFiles({ workspaceId: agentId })
   setFilesSurfaceWorkspaceId(agentId)
-  // Deep-link the specific artifact by id (opens + highlights it in the viewer).
+  // Deep-link the specific artifact by id (opens it in the V2 previewer). The
+  // sharer's agentId is the artifact's read scope, not a session the recipient
+  // has, so this must not depend on the file being in the current listing.
   requestArtifactViewer(notification.artifactId || null, agentId)
+  const artifactId = notification.artifactId?.trim()
+  if (artifactId) requestV2FilePreview(artifactId, agentId)
   void markFileNotificationRead(notification.notificationId)
 }
 
