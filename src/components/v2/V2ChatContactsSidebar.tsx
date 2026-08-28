@@ -116,54 +116,45 @@ export default function V2ChatContactsSidebar(props: {
       <Show
         when={selectedContact()}
         fallback={
-          <>
-            <header class="v2-chat-contacts__directory-header">
-              <span>
-                <strong>Chats</strong>
-                <small>Agents and connected apps</small>
-              </span>
-            </header>
-
-            <nav class="v2-chat-contacts__directory" aria-label="Chat contacts">
-              <Show when={isPending()}>
-                <div class="v2-chat-contacts__state" role="status">
-                  Loading chat contacts…
-                </div>
-              </Show>
-              <Show when={isError() && contacts().length === 1}>
-                <div class="v2-chat-contacts__state">
-                  Some chat contacts could not be loaded.
-                </div>
-              </Show>
-              <For each={contacts()}>
-                {(contact) => {
-                  const isActive = () =>
-                    contact.conversations.some(
-                      (conversation) => conversation.id === activeThreadId()
-                    )
-                  return (
-                    <button
-                      ref={(element) => rowRefs.set(contact.id, element)}
-                      type="button"
-                      class="v2-chat-contact-row"
-                      classList={{ "is-active": isActive() }}
-                      aria-label={`Open ${contact.name} details`}
-                      aria-current={isActive() ? "page" : undefined}
-                      data-chat-contact-kind={contact.kind}
-                      onClick={() => openContact(contact)}
-                    >
-                      <ContactMark contact={contact} />
-                      <span class="v2-chat-contact-row__copy">
-                        <strong>{contact.name}</strong>
-                        <small>{contact.subtitle}</small>
-                      </span>
-                      <V2Icon name="forward" />
-                    </button>
+          <nav class="v2-chat-contacts__directory" aria-label="Chat contacts">
+            <Show when={isPending()}>
+              <div class="v2-chat-contacts__state" role="status">
+                Loading chat contacts…
+              </div>
+            </Show>
+            <Show when={isError() && contacts().length === 1}>
+              <div class="v2-chat-contacts__state">
+                Some chat contacts could not be loaded.
+              </div>
+            </Show>
+            <For each={contacts()}>
+              {(contact) => {
+                const isActive = () =>
+                  contact.conversations.some(
+                    (conversation) => conversation.id === activeThreadId()
                   )
-                }}
-              </For>
-            </nav>
-          </>
+                return (
+                  <button
+                    ref={(element) => rowRefs.set(contact.id, element)}
+                    type="button"
+                    class="v2-chat-contact-row"
+                    classList={{ "is-active": isActive() }}
+                    aria-label={`Open ${contact.name} details`}
+                    aria-current={isActive() ? "page" : undefined}
+                    data-chat-contact-kind={contact.kind}
+                    onClick={() => openContact(contact)}
+                  >
+                    <ContactMark contact={contact} />
+                    <span class="v2-chat-contact-row__copy">
+                      <strong>{contact.name}</strong>
+                      <small>{contact.subtitle}</small>
+                    </span>
+                    <V2Icon name="forward" />
+                  </button>
+                )
+              }}
+            </For>
+          </nav>
         }
       >
         {(contact) => (

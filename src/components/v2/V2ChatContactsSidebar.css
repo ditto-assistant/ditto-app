@@ -6,29 +6,12 @@
   color: var(--v2-ink);
 }
 
-.v2-chat-contacts__directory-header,
 .v2-chat-contact-detail__topbar {
   min-height: 58px;
   display: flex;
   align-items: center;
   padding: 8px 10px 8px 14px;
   border-bottom: 1px solid var(--v2-line);
-}
-
-.v2-chat-contacts__directory-header > span {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-
-.v2-chat-contacts__directory-header strong {
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.v2-chat-contacts__directory-header small {
-  color: var(--v2-muted);
-  font-size: 11px;
 }
 
 .v2-chat-contacts__directory,
