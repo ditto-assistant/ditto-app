@@ -9,13 +9,18 @@ import { Result } from "@/types/common"
 //   phone        → phone number (Telegram; scaffolded server-side)
 //   oauth        → server-driven redirect flow (Slack; no inline form)
 //   qr           → scan a QR to link a device (WhatsApp, Google Messages)
-export const ConnectorAuthKindSchema = z.enum([
-  "app_password",
-  "token",
-  "phone",
-  "oauth",
-  "qr",
-])
+//   unknown      → a kind this build predates; that one card degrades
+//
+// Deliberately not a bare enum: the catalog is a single array, so one
+// unrecognized value would fail the whole parse and blank the ENTIRE
+// Apps tab. That is not hypothetical — dropping "app_password" from the
+// frontend while a backend still advertised it did exactly that, and any
+// backend that adds a kind before the frontend ships would do it again.
+// Degrade the one connector instead of the page; `unknown` has no form branch,
+// so it renders read-only and existing switches stay exhaustive.
+export const ConnectorAuthKindSchema = z
+  .enum(["token", "phone", "oauth", "qr", "unknown"])
+  .catch("unknown")
 export type ConnectorAuthKind = z.infer<typeof ConnectorAuthKindSchema>
 
 // ToS/ban exposure of linking an account, surfaced as a badge on scaffolds.
@@ -123,7 +128,7 @@ export const SyncResultSchema = z.object({
 })
 export type SyncResult = z.infer<typeof SyncResultSchema>
 
-// Credential shapes by authKind. The Connections tab builds the matching one
+// Credential shapes by authKind. The Apps tab builds the matching one
 // from its inline form before calling connectProvider.
 export interface BlueskyCredentials {
   handle: string
@@ -150,7 +155,7 @@ export function listConnectors(): Promise<Result<Connector[]>> {
 
 /**
  * Lists the user's live connections. Each entry is a per-app agent with its own
- * graph; the Connections tab renders status, message counts, and sync controls.
+ * graph; the Apps tab renders status, message counts, and sync controls.
  */
 export function listConnections(): Promise<Result<Connection[]>> {
   return fetchDittoAPI(

@@ -473,7 +473,8 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
   }
 
   const openConnectionsSettings = () => {
-    setSettingsSurfaceTab("connections")
+    // Chat connections live in Settings → Apps, alongside GitHub and Google.
+    setSettingsSurfaceTab("apps")
     requestSettings()
   }
 

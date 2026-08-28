@@ -14,10 +14,11 @@ type Phase = "working" | "done" | "error"
  *
  * The provider redirected here with ?code&state after the user authorized.
  * Completes the connector's challenge flow: pairs the code + returned state
- * param with the encrypted challenge blob saved before the redirect, posts
- * them to the connect endpoint, then lands the user back on
- * Settings → Connections where the new connection (and its initial background
- * sync) is visible.
+ * param with the encrypted challenge blob saved before the redirect and posts
+ * them to the connect endpoint. The exchange may finish the connection
+ * directly (Slack) or hand back a "select" challenge first (Discord's
+ * choose-your-servers step — nothing syncs until the user picks), then lands
+ * the user back on Settings → Apps.
  *
  * Same-tab flow by design — no popup/postMessage machinery — so it behaves on
  * mobile browsers where popups are unreliable.
@@ -29,9 +30,9 @@ export default function ConnectorOAuthCallback() {
   const [detail, setDetail] = createSignal("")
 
   const finishToConnections = () => {
-    // Open the Settings surface directly on the Connections tab, so the user
-    // lands looking at their new connection rather than at the home screen.
-    setSettingsSurfaceTab("connections")
+    // Open the Settings surface directly on the Apps tab, so the user lands
+    // looking at their new connection rather than at the home screen.
+    setSettingsSurfaceTab("apps")
     requestSettings()
     navigate("/", { replace: true })
   }
@@ -57,7 +58,7 @@ export default function ConnectorOAuthCallback() {
       const pending = takePendingConnectorOAuth(provider)
       if (!code || !pending) {
         setDetail(
-          "This authorization link is incomplete or expired. Start the connection again from Settings → Connections."
+          "This authorization link is incomplete or expired. Start the connection again from Settings → Apps."
         )
         setPhase("error")
         return
