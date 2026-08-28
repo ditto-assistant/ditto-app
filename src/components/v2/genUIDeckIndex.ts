@@ -14,10 +14,24 @@ import {
  * revives when it sees the selection.
  */
 const deckIdByUI = new Map<string, string>()
+const titleByUI = new Map<string, string>()
 
-export function registerGenUIDeckCard(uiId: string, deckCardId: string): void {
+export function registerGenUIDeckCard(
+  uiId: string,
+  deckCardId: string,
+  title?: string
+): void {
   if (!uiId || !deckCardId) return
   deckIdByUI.set(uiId, deckCardId)
+  if (title) titleByUI.set(uiId, title)
+}
+
+/**
+ * Title for a card by uiId, when it is in the loaded history. Lets a pair
+ * whose backend echo has no cardTitle still label its provenance chip.
+ */
+export function genUICardTitleForUI(uiId: string): string | undefined {
+  return titleByUI.get(uiId)
 }
 
 export function deckCardIdForUI(uiId: string): string | undefined {
@@ -46,4 +60,5 @@ export function reviveV2GenUICard(uiId: string): void {
 /** Test-only reset. */
 export function clearGenUIDeckIndex(): void {
   deckIdByUI.clear()
+  titleByUI.clear()
 }
