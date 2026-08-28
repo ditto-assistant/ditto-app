@@ -142,7 +142,11 @@ const SETUP: V2OnboardingSetup = {
 /** Cards that represent real setup work, excluding the closing summary. */
 export function v2OnboardingTaskCardIDs(): V2OnboardingCardID[] {
   return SETUP.cards
-    .filter((card) => card.id !== "setup-complete")
+    .filter(
+      (card) =>
+        card.id !== "setup-complete" &&
+        (card.id !== "enable-notifications" || isNativeIOSPlatform())
+    )
     .map((card) => card.id)
 }
 
