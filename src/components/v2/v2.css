@@ -3396,6 +3396,44 @@ button.v2-search-result {
 /* Ditto's working state in Search. Instant hits land in milliseconds, so the
    slower agent turn needs its own visible signal or it reads as nothing
    happening. */
+/* Selection chips. With more than one action, buttons choose rather than
+   send — the single Submit below is the only thing that talks to the agent,
+   so a card is answered the same way whether it offers buttons, fields, or
+   both. */
+.v2-gen-ui-choices {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  gap: 8px;
+}
+
+.v2-gen-ui-choice {
+  padding: 8px 16px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.v2-gen-ui-choice:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-choice.is-selected {
+  border-color: currentcolor;
+  background: var(--v2-chat-card-ink);
+  color: var(--v2-chat-card-surface);
+}
+
+.v2-gen-ui-choice:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
 /* Structured fields on a card. Free-text reply answers a question; these
    exist for cards that need several typed values at once. */
 .v2-gen-ui-fields {
@@ -3613,8 +3651,64 @@ button.v2-search-result {
    was asked — the search field stays editable while the turn runs. */
 .v2-search-queued {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   margin-bottom: 10px;
+  gap: 10px;
+}
+
+/* "This message answered a card" chip on a sent bubble; tapping it walks
+   back to (and revives) the card it answered. */
+.v2-gen-ui-provenance {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 5px;
+}
+
+.v2-gen-ui-provenance:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-gen-ui-provenance:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+.v2-gen-ui-provenance-action {
+  font-weight: 400;
+}
+
+.v2-search-new {
+  padding: 5px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.v2-search-new:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-search-new:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
 }
 
 .v2-search-queued-bubble {
@@ -4392,6 +4486,15 @@ button.v2-search-result {
   color: var(--v2-chat-card-surface);
 }
 
+/* One filled mark for every state made a pending decision look identical to a
+   finished one at a glance. A card that wants something stays solid; one that
+   is merely working recedes, so the eye lands on what is actually waiting. */
+.v2-card-chat-receipt-mark[data-state="working"] {
+  border: 1px solid var(--v2-line);
+  background: transparent;
+  color: var(--v2-muted);
+}
+
 .v2-card-chat-receipt-mark .v2-icon,
 .v2-card-chat-receipt > .v2-icon {
   width: 18px;
@@ -4431,6 +4534,10 @@ button.v2-search-result {
   padding: 15px 17px 17px;
   background: var(--v2-chat-card-surface);
   color: var(--v2-chat-card-ink);
+  /* Cards are content, and content reads from the left. Some hosts of this
+     card centre their own text, which the card inherited — list rows with
+     centred labels are far harder to scan down. */
+  text-align: left;
 }
 
 .v2-gen-ui-header {
@@ -4535,6 +4642,39 @@ button.v2-search-result {
   background: var(--v2-chat-card-surface);
 }
 
+/* An options row the user can pick. Full-width button reset so the grid
+   layout above still applies, plus a clear picked state — a card asking a
+   question must look answerable. */
+.v2-gen-ui-item.is-selectable {
+  width: 100%;
+  border: none;
+  border-left: 2px solid transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.v2-gen-ui-item.is-selectable:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-item.is-selectable:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: -2px;
+}
+
+.v2-gen-ui-item.is-picked {
+  border-left-color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-item.is-picked .v2-gen-ui-item-mark {
+  border-color: var(--v2-ink);
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+}
+
 .v2-gen-ui-item-mark {
   display: grid;
   width: 30px;
@@ -4593,8 +4733,15 @@ button.v2-search-result {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: auto;
   padding-top: 2px;
+}
+
+/* Actions sit under the content they act on. They used to be pinned to the
+   bottom of a stretched card (margin-top: auto), which opened a ~180px void
+   between a short checklist and its own Approve button — the two things you
+   need to read together were the furthest apart on screen. */
+.v2-gen-ui-card > .v2-gen-ui-actions {
+  margin-top: 0;
 }
 
 .v2-gen-ui-action {
@@ -11036,7 +11183,12 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
    never crossfade over each other. The incoming panel still grows into place. */
 .v2-composer-context-deck[data-layout="scroll"] .v2-composer-context-panel,
 .v2-composer-context-deck[data-layout="context"] .v2-composer-scroll-panel,
-.v2-composer-context-deck[data-layout="model"] .v2-composer-scroll-panel {
+.v2-composer-context-deck[data-layout="model"] .v2-composer-scroll-panel,
+/* Idle means no control is on offer. The scroll panel was only hidden for the
+   two competing layouts, so in idle it still painted a dimmed, unclickable
+   "Jump to latest" — most visibly floating over the Cards drawer, which has no
+   conversation to jump within. */
+.v2-composer-context-deck[data-layout="idle"] .v2-composer-scroll-panel {
   display: none;
 }
 

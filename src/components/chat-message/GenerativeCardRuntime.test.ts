@@ -353,3 +353,70 @@ describe("GenerativeCardRuntime", () => {
     ).toBeNull()
   })
 })
+
+describe("receipt state signalling", () => {
+  // A settled tick on a card that still needs a decision told the opposite of
+  // what the card wanted. Found by using the app: the chat receipt for an
+  // unresolved approval showed a check and read "Open in Cards".
+  it("marks an unresolved card as needing you, not as done", () => {
+    render(() =>
+      renderGenerativeCard(genUICard("attention"), {
+        placement: "chat",
+        attentionDeckEnabled: true,
+      })
+    )
+
+    const mark = document.querySelector(".v2-card-chat-receipt-mark")
+    expect(mark).toHaveAttribute("data-state", "attention")
+    expect(document.body).toHaveTextContent("Needs you")
+  })
+
+  // Completed cards are queued too (they stack in the drawer until dismissed),
+  // so both states share the receipt — which is exactly why the mark has to
+  // distinguish them.
+  it("keeps the settled mark for a card that is genuinely finished", () => {
+    render(() =>
+      renderGenerativeCard(
+        { ...genUICard("attention"), state: "complete" },
+        { placement: "chat", attentionDeckEnabled: true }
+      )
+    )
+
+    const mark = document.querySelector(".v2-card-chat-receipt-mark")
+    expect(mark).toHaveAttribute("data-state", "complete")
+    expect(document.body).not.toHaveTextContent("Needs you")
+  })
+})
+
+describe("receipt copy matches what the card wants", () => {
+  // An informational card — progress, no actions — claimed it wanted a
+  // decision it had no way to accept. Found by asking the app for one.
+  it("does not claim an actionless card needs you", () => {
+    render(() =>
+      renderGenerativeCard(
+        {
+          ...genUICard("attention"),
+          state: "working",
+          title: "Indexing your workspace",
+          actions: [],
+        },
+        { placement: "chat", attentionDeckEnabled: true }
+      )
+    )
+
+    expect(document.body).not.toHaveTextContent("Needs you")
+    expect(
+      document.querySelector(".v2-card-chat-receipt-mark")
+    ).toHaveAttribute("data-state", "working")
+  })
+
+  it("still asks for a decision when the card offers one", () => {
+    render(() =>
+      renderGenerativeCard(genUICard("attention"), {
+        placement: "chat",
+        attentionDeckEnabled: true,
+      })
+    )
+    expect(document.body).toHaveTextContent("Needs you")
+  })
+})

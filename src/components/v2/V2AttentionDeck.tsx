@@ -116,6 +116,38 @@ export const V2AttentionDeck: Component<V2AttentionDeckProps> = (props) => {
   )
   const activeId = createMemo(() => queueIds()[0] ?? "")
 
+  /**
+   * Position of the active card in a stable order, for the "N of M" readout.
+   *
+   * The queue rotates — later() moves the front card to the back — so the
+   * active card is always queueIds()[0] and indexing into it always reported
+   * "1 of N". Paging changed the card while the counter insisted you had not
+   * moved. Card arrival order does not rotate, so it can be counted against.
+   */
+  const activePosition = createMemo(() => {
+    const stable = props.cards
+      .map((card) => card.id)
+      .filter((id) => !dismissedIds().has(id))
+    const index = stable.indexOf(activeId())
+    return { index: index === -1 ? 0 : index + 1, total: stable.length }
+  })
+
+  // Selecting a dismissed card revives it. A chat chip (or the sent bubble's
+  // provenance chip) targets a specific card; if the user dismissed it, the
+  // drawer used to open on a count with nothing in it. Selection is an
+  // explicit "show me that card again", so the dismissal yields.
+  createEffect(() => {
+    const selected = v2SelectedCardID()
+    if (!selected || !dismissedIds().has(selected)) return
+    if (!props.cards.some((card) => card.id === selected)) return
+    setDismissedIds((current) => {
+      const next = new Set(current)
+      next.delete(selected)
+      saveDismissedCardIDs(userID(), next)
+      return next
+    })
+  })
+
   createEffect(() => {
     const available = props.cards
       .map((card) => card.id)
@@ -327,7 +359,7 @@ export const V2AttentionDeck: Component<V2AttentionDeckProps> = (props) => {
               <ChevronLeft aria-hidden="true" />
             </button>
             <span class="v2-attention-nav-position" aria-live="polite">
-              {queueIds().indexOf(activeId()) + 1} of {queueIds().length}
+              {activePosition().index} of {activePosition().total}
             </span>
             <button
               type="button"
@@ -347,19 +379,17 @@ export const V2AttentionDeck: Component<V2AttentionDeckProps> = (props) => {
             <span class="v2-attention-empty-mark" aria-hidden="true">
               {props.cardsPending ? <Menu /> : <Search />}
             </span>
+            {/* This drawer holds the cards Ditto builds during a chat. It
+                used to also hold Search conversations, and the copy still
+                pointed there — telling someone to press Search for cards that
+                Search no longer puts here. */}
             <strong>
-              {props.startingSearch
-                ? "Starting Search"
-                : props.cardsPending
-                  ? "Loading cards"
-                  : "No Search cards yet"}
+              {props.cardsPending ? "Loading cards" : "No cards yet"}
             </strong>
             <span>
-              {props.startingSearch
-                ? "Creating a stable place to ask Ditto."
-                : props.cardsPending
-                  ? "Restoring your Search conversations."
-                  : "Press Search to start an adaptive conversation with Ditto."}
+              {props.cardsPending
+                ? "Restoring your cards."
+                : "When Ditto builds something you can act on, it appears here."}
             </span>
           </div>
         }

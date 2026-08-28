@@ -30,7 +30,10 @@ import {
   mergeInstantResultsIntoCard,
   provisionalInstantCard,
 } from "@/components/v2/v2SearchCardMerge"
-import { v2SearchAskRequest } from "@/components/v2/v2SearchComposer"
+import {
+  setV2SearchCardFlowActive,
+  v2SearchAskRequest,
+} from "@/components/v2/v2SearchComposer"
 import { getMemoryText } from "@/lib/memory-utils"
 
 function memoryTitle(memory: Memory): string {
@@ -233,6 +236,15 @@ export default function V2SearchSurface() {
     return provisionalInstantCard(query().trim(), instantGroups(), phase)
   })
 
+  // While a turn runs or an answer card is up, the composer hides and the
+  // cards are the conversation. Status drives it rather than askedQuery so a
+  // stopped or failed turn hands the composer back for a retry.
+  createEffect(() => {
+    const status = dittoAnswer.status()
+    setV2SearchCardFlowActive(status === "working" || status === "ready")
+  })
+  onCleanup(() => setV2SearchCardFlowActive(false))
+
   // The composer is this surface's input, and it lives in ChatFeed's chrome
   // rather than here, so its submit arrives as a bumped counter.
   createEffect(
@@ -245,6 +257,11 @@ export default function V2SearchSurface() {
       { defer: true }
     )
   )
+
+  const startNewSearch = (): void => {
+    dittoAnswer.clear()
+    surfaces.setSearchQuery("")
+  }
 
   const askDitto = (): void => {
     const value = query().trim()
@@ -360,7 +377,10 @@ export default function V2SearchSurface() {
                   }}
                 >
                   <Show when={dittoAnswer.askedQuery()}>
-                    <QueuedQuery query={dittoAnswer.askedQuery()} />
+                    <QueuedQuery
+                      query={dittoAnswer.askedQuery()}
+                      onNewSearch={startNewSearch}
+                    />
                   </Show>
                   <Show when={dittoAnswer.status() === "working"}>
                     <DittoThinking
@@ -392,7 +412,10 @@ export default function V2SearchSurface() {
             <Match when={dittoAnswer.status() === "working"}>
               <div class="v2-search-panel is-thinking">
                 <Show when={dittoAnswer.askedQuery()}>
-                  <QueuedQuery query={dittoAnswer.askedQuery()} />
+                  <QueuedQuery
+                    query={dittoAnswer.askedQuery()}
+                    onNewSearch={startNewSearch}
+                  />
                 </Show>
                 <DittoThinking
                   query={dittoAnswer.askedQuery()}
@@ -451,9 +474,18 @@ function DittoThinking(props: { query: string; onStop: () => void }) {
  * the answer to what was asked — the search field can be edited freely while
  * the turn runs.
  */
-function QueuedQuery(props: { query: string }) {
+function QueuedQuery(props: { query: string; onNewSearch: () => void }) {
   return (
     <div class="v2-search-queued">
+      {/* The composer is hidden while cards are the conversation, so this is
+          the way out: drop the flow and get the search box back. */}
+      <button
+        type="button"
+        class="v2-search-new"
+        onClick={() => props.onNewSearch()}
+      >
+        New search
+      </button>
       <span class="v2-search-queued-bubble">{props.query}</span>
     </div>
   )
