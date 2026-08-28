@@ -174,7 +174,16 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   }
 
   return (
-    <div class={cn("flex flex-col gap-2 w-full", props.isUser && "items-end")}>
+    <div
+      class={cn(
+        // shrink-0: the rail carries fixed 44px tap targets that cannot
+        // compress, so it must never be the flex item that gives way. On a
+        // narrow phone the timestamp truncates instead of the overflow "…"
+        // button being clipped off the edge of the row.
+        "flex flex-col gap-2 shrink-0",
+        props.isUser && "items-end"
+      )}
+    >
       <V2ResponseActions isUser={props.isUser}>
         {/* Copy button - always visible, always enabled */}
         <Button

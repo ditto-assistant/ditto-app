@@ -1,10 +1,4 @@
-import {
-  createEffect,
-  createSignal,
-  createUniqueId,
-  type JSX,
-  onCleanup,
-} from "solid-js"
+import type { JSX } from "solid-js"
 import {
   Check,
   Copy,
@@ -35,86 +29,27 @@ const actionIcons = {
   positive: ThumbsUp,
 }
 
+/**
+ * The per-message action rail (copy / edit / feedback / overflow "…").
+ *
+ * The rail renders INLINE at every breakpoint. It used to collapse behind its
+ * own "…" toggle under 1024px, which stacked a second ellipsis in front of the
+ * overflow menu's ellipsis: on a phone you tapped "…" to reveal the rail, then
+ * tapped the rail's "…" to reach Read aloud / Bookmark / Delete. Mobile now
+ * matches desktop — every primary action is one tap away, and only the
+ * secondary actions live behind the single overflow menu.
+ */
 export function V2ResponseActions(props: {
   isUser?: boolean
   children: JSX.Element
 }) {
-  const [expanded, setExpanded] = createSignal(false)
-  const actionsId = `v2-response-actions-${createUniqueId()}`
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let actionsRef!: HTMLDivElement
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let triggerRef!: HTMLButtonElement
-
-  const collapse = () => setExpanded(false)
-
-  const handleActionClick = (event: MouseEvent) => {
-    const target = event.target
-    if (!(target instanceof Element)) return
-
-    const action = target.closest("button")
-    if (
-      !action ||
-      action === triggerRef ||
-      action.hasAttribute("data-v2-response-actions-overflow-trigger")
-    ) {
-      return
-    }
-
-    collapse()
-  }
-
-  createEffect(() => {
-    if (!expanded()) return
-
-    const handleOutsidePointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !actionsRef.contains(event.target)) {
-        collapse()
-      }
-    }
-
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
-      collapse()
-      triggerRef.focus()
-    }
-
-    document.addEventListener("pointerdown", handleOutsidePointerDown)
-    document.addEventListener("keydown", handleEscape)
-    onCleanup(() => {
-      document.removeEventListener("pointerdown", handleOutsidePointerDown)
-      document.removeEventListener("keydown", handleEscape)
-    })
-  })
-
   return (
     <div
-      ref={actionsRef}
       class={cn("v2-response-actions", props.isUser && "is-user")}
       role="group"
       aria-label="Message actions"
-      onClick={handleActionClick}
     >
-      <button
-        ref={triggerRef}
-        type="button"
-        class="v2-response-actions-toggle"
-        aria-controls={actionsId}
-        aria-expanded={expanded()}
-        aria-label={
-          expanded() ? "Hide message actions" : "Show message actions"
-        }
-        onClick={() => setExpanded((value) => !value)}
-      >
-        <V2ResponseActionIcon name="more" />
-      </button>
-      <div
-        id={actionsId}
-        class="v2-response-actions-items"
-        data-expanded={expanded() ? "true" : "false"}
-      >
-        {props.children}
-      </div>
+      {props.children}
     </div>
   )
 }

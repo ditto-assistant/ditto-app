@@ -77,3 +77,31 @@ export function persistCollapsedConnectorFolders(keys: Set<string>): void {
     /* private mode / quota — collapse state just won't persist */
   }
 }
+
+/**
+ * Whether the External agents section is expanded.
+ *
+ * Unlike a connector folder, this one defaults to COLLAPSED: an account that
+ * has ever pointed an MCP client at Ditto accumulates a row per source
+ * (claude-code, cursor, ditto-home, …), and expanded they push Main Ditto and
+ * every real conversation below the fold. Collapsed, the header still reports
+ * the most recent source and when it last synced, so the section stays
+ * informative without costing the list its top.
+ */
+export const EXTERNAL_AGENTS_OPEN_KEY = "ditto:sidebar:external-agents-open"
+
+export function loadExternalAgentsOpen(): boolean {
+  try {
+    return localStorage.getItem(EXTERNAL_AGENTS_OPEN_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
+export function persistExternalAgentsOpen(open: boolean): void {
+  try {
+    localStorage.setItem(EXTERNAL_AGENTS_OPEN_KEY, open ? "1" : "0")
+  } catch {
+    /* private mode / quota — the section just reverts to collapsed */
+  }
+}

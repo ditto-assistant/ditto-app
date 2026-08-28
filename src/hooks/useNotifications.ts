@@ -17,6 +17,7 @@ import {
 } from "@/lib/activityIslandNotifications"
 import { isNativeIOSPlatform } from "@/lib/platform"
 import { queryClient } from "@/lib/queryClient"
+import { requestV2FilePreview } from "@/lib/v2FilePreview"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 /**
@@ -39,6 +40,7 @@ export const notificationsUnreadCountKey = [
 const [fileNotifications, setFileNotifications] = createSignal<
   FileNotification[]
 >([])
+const seenWorkflowAlertIDs = new Set<string>()
 
 export { fileNotifications }
 
@@ -79,8 +81,12 @@ export function openFileNotification(notification: FileNotification) {
   // what the in-surface `switchFilesWorkspace` writes to).
   requestFiles({ workspaceId: agentId })
   setFilesSurfaceWorkspaceId(agentId)
-  // Deep-link the specific artifact by id (opens + highlights it in the viewer).
+  // Deep-link the specific artifact by id (opens it in the V2 previewer). The
+  // sharer's agentId is the artifact's read scope, not a session the recipient
+  // has, so this must not depend on the file being in the current listing.
   requestArtifactViewer(notification.artifactId || null, agentId)
+  const artifactId = notification.artifactId?.trim()
+  if (artifactId) requestV2FilePreview(artifactId, agentId)
   void markFileNotificationRead(notification.notificationId)
 }
 
@@ -126,6 +132,20 @@ export async function markAllFileNotificationsRead() {
 export function handleIncomingNotification(
   notification: FileNotification
 ): boolean {
+  // Workflow alerts are self-scoped operational notices, not shared files.
+  // Toast them immediately but keep them out of the Files store/unread badge;
+  // the backend separately saves a durable copy in the user's main chat.
+  if (notification.type === "workflow_alert") {
+    if (seenWorkflowAlertIDs.has(notification.notificationId)) return false
+    seenWorkflowAlertIDs.add(notification.notificationId)
+    const show =
+      notification.severity === "critical" ? toast.error : toast.warning
+    show(notification.title || "Workflow alert", {
+      description: notification.body,
+      duration: 15_000,
+    })
+    return true
+  }
   // De-dupe: the `user:<uid>` topic replays frames on reconnect/resync, so the
   // same notification can be redelivered. Track whether THIS frame is new inside
   // the store updater (Solid runs the updater synchronously, so `isNew` is set

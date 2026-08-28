@@ -77,6 +77,7 @@ import {
 } from "@/lib/model-families"
 import {
   buildGithubTemplates,
+  buildPlatformTemplates,
   RECIPE_TEMPLATE_CATEGORIES,
   RECIPE_TEMPLATES,
   RECIPE_TIPS,
@@ -1431,6 +1432,7 @@ export const RecipeForm: Component<{
   // MCP actually supports (empty when GitHub isn't connected).
   const allTemplates = createMemo<RecipeTemplate[]>(() => [
     ...RECIPE_TEMPLATES,
+    ...buildPlatformTemplates(toolCatalog()),
     ...buildGithubTemplates(toolCatalog()),
   ])
   // Categories present in the template set, in the preferred display order.

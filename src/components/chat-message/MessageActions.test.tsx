@@ -198,16 +198,11 @@ describe("MessageActions - Edit button", () => {
       <MessageActions {...baseProps} canEdit={true} onEdit={onEdit} />
     ))
 
-    const railTrigger = screen.getByRole("button", {
-      name: "Show message actions",
-    })
-    fireEvent.click(railTrigger)
-    screen.getByRole("button", { name: "Edit message" }).click()
+    fireEvent.click(screen.getByRole("button", { name: "Edit message" }))
 
     expect(triggerHapticMock).toHaveBeenCalledWith("light")
     expect(trackMock).toHaveBeenCalledWith("conversation", { action: "edit" })
     expect(onEdit).toHaveBeenCalledTimes(1)
-    expect(railTrigger).toHaveAttribute("aria-expanded", "false")
   })
 })
 
@@ -222,30 +217,20 @@ describe("MessageActions - Copy feedback", () => {
     const onCopy = vi.fn(async () => true)
     render(() => <MessageActions {...baseProps} onCopy={onCopy} />)
 
-    const railTrigger = screen.getByRole("button", {
-      name: "Show message actions",
-    })
-    fireEvent.click(railTrigger)
     fireEvent.click(screen.getByRole("button", { name: "Copy message" }))
 
-    expect(railTrigger).toHaveAttribute("aria-expanded", "false")
     await waitFor(() => expect(onCopy).toHaveBeenCalledTimes(1))
     expect(toastSuccessMock).toHaveBeenCalledWith("Copied!")
   })
 
-  it("keeps the rail open for its nested More trigger", () => {
+  it("keeps the More trigger directly available in the inline rail", () => {
     render(() => <MessageActions {...baseProps} />)
 
-    const railTrigger = screen.getByRole("button", {
-      name: "Show message actions",
-    })
-    fireEvent.click(railTrigger)
     const moreTrigger = screen.getByRole("button", { name: "More actions" })
 
     expect(moreTrigger).toHaveAttribute(
       "data-v2-response-actions-overflow-trigger"
     )
-    fireEvent.click(moreTrigger)
-    expect(railTrigger).toHaveAttribute("aria-expanded", "true")
+    expect(moreTrigger).toBeEnabled()
   })
 })

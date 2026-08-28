@@ -2,6 +2,7 @@ import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { isNewUserScenario } from "./simulatorScenario"
 
 export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
 
@@ -247,7 +248,23 @@ export const simulatorSessions: Session[] = [
   // once one service contributes more than a couple of conversations. Kept ahead
   // of the 96 filler agents so they land on the first page of the paginated
   // session list (a freshly synced connector is recent anyway).
-  ...["Ditto Execs", "Ditto Board", "omar peyton jared", "Jared <> Ditto"].map(
+  // 12 threads: above FOLDER_AUTO_COLLAPSE_ABOVE (8), so the sidebar's
+  // size-based default renders this folder COLLAPSED — the case that matters
+  // once a real Telegram account contributes a hundred conversations.
+  ...[
+    "Ditto Execs",
+    "Ditto Board",
+    "omar peyton jared",
+    "Jared <> Ditto",
+    "Ditto <> Nomad",
+    "Nomad <> Ditto",
+    "Peyton & Seby, Omar",
+    "Ditto Team",
+    "Leadpoet <> Ditto",
+    "Desearch <> Ditto",
+    "Affine <> Ditto",
+    "Stillcore <> Ditto",
+  ].map(
     (chat, index): Session => ({
       id: `external:telegram-sim-${index + 1}`,
       type: "external",
@@ -265,18 +282,20 @@ export const simulatorSessions: Session[] = [
       updatedAt: `2026-04-30T1${index}:30:00.000Z`,
     })
   ),
-  // An external thread with NO connector origin (an MCP-saved source): stays a
-  // loose row beneath the folders, since foldering a single thread adds nothing.
-  {
-    id: "external:claude-ai-sim",
-    type: "external",
-    title: "claude.ai",
-    status: "active",
-    pinned: false,
-    metadata: { source: "claude.ai" },
-    createdAt: "2026-04-30T08:00:00.000Z",
-    updatedAt: "2026-04-30T08:30:00.000Z",
-  },
+  // External threads with NO connector origin (MCP-saved sources): one per
+  // agent, listed under External agents rather than folded by service.
+  ...["claude.ai", "cursor", "ditto-code", "mcp"].map(
+    (source, index): Session => ({
+      id: `external:${source}-sim`,
+      type: "external",
+      title: source,
+      status: "active",
+      pinned: false,
+      metadata: { source },
+      createdAt: "2026-04-30T08:00:00.000Z",
+      updatedAt: `2026-04-30T0${8 - index}:30:00.000Z`,
+    })
+  ),
   ...Array.from(
     { length: 96 },
     (_, index): Session => ({
@@ -355,6 +374,54 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
           ),
         ],
         output: [],
+      },
+      // Chat-connector ingests: Slack and Telegram each fold a whole group of
+      // platform messages into ONE pair, with the transcript on the assistant
+      // side. These drive the bubble renderer (ConnectorTranscript) — including
+      // a repeated speaker (grouping), Slack entity markup, and a message from
+      // the reading user (right-aligned).
+      {
+        id: "sim-main-slack-connector",
+        score: 1,
+        timestamp: new Date("2026-04-30T00:22:00.000Z"),
+        vector_distance: 0.82,
+        depth: 0,
+        source: "chat:slack:channel",
+        sourceContext: "#frontend",
+        input: [makeText("[slack \u00b7 #frontend \u00b7 2026-04-30 00:22]")],
+        output: [
+          makeText(
+            [
+              "Seby Rubino: <@U0AV3JCSKGX> do you have a link for the front end?",
+              "Alan: <https://ditto-app-dev--pr2177.web.app/|the preview build>",
+              "Omar Barazanji: It needs the V2 url tag",
+              "Omar Barazanji: It's still very much WIP \u2014 layout is there, textures aren't.",
+              "Seby Rubino: When should I expect to do a review?",
+            ].join("\n")
+          ),
+        ],
+      },
+      {
+        id: "sim-main-telegram-connector",
+        score: 1,
+        timestamp: new Date("2026-04-30T00:18:00.000Z"),
+        vector_distance: 0.82,
+        depth: 0,
+        source: "chat:telegram:group",
+        sourceContext: "Ditto Execs",
+        input: [
+          makeText("[telegram \u00b7 Ditto Execs \u00b7 2026-04-30 00:18]"),
+        ],
+        output: [
+          makeText(
+            [
+              "Jared: are we still on for the board update Thursday?",
+              "Omar Barazanji: yes \u2014 deck is 80% done",
+              "Omar Barazanji: I'll send it tonight for comments",
+              "Peyton: perfect, I'll add the infra slide",
+            ].join("\n")
+          ),
+        ],
       },
       makeSimulatorMemory(
         "sim-main-1",
@@ -530,6 +597,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
 ])
 
 export const listSimulatorSessions = (params = new URLSearchParams()) => {
+  if (isNewUserScenario()) return { items: [], nextCursor: "" }
   const status = params.get("status") ?? "active"
   const limit = Math.max(Number(params.get("limit") ?? "50") || 50, 1)
   const cursor = Math.max(Number(params.get("cursor") ?? "0") || 0, 0)
@@ -587,13 +655,21 @@ export const deleteSimulatorSession = (sessionId: string) => {
   return true
 }
 
+/**
+ * The new-user scenario starts every thread empty; turns the tester sends are
+ * appended here so a fresh account can still hold a conversation.
+ */
+const newUserConversations = new Map<string, Memory[]>()
+
 export const listSimulatorConversations = (
   sessionId: string,
   params: URLSearchParams
 ) => {
   const limit = Math.max(Number(params.get("limit") ?? "5") || 5, 1)
   const cursor = Math.max(Number(params.get("cursor") ?? "0") || 0, 0)
-  const items = simulatorConversationsBySession.get(sessionId) ?? []
+  const items = isNewUserScenario()
+    ? (newUserConversations.get(sessionId) ?? [])
+    : (simulatorConversationsBySession.get(sessionId) ?? [])
   const pageItems = items.slice(cursor, cursor + limit)
   const nextCursor =
     cursor + pageItems.length < items.length
@@ -632,8 +708,11 @@ export const addSimulatorConversation = (
     new Date().toISOString()
   )
   memory.input = input
-  const list = simulatorConversationsBySession.get(targetSessionId) ?? []
-  simulatorConversationsBySession.set(targetSessionId, [memory, ...list])
+  const store = isNewUserScenario()
+    ? newUserConversations
+    : simulatorConversationsBySession
+  const list = store.get(targetSessionId) ?? []
+  store.set(targetSessionId, [memory, ...list])
   updateSimulatorSession(targetSessionId, {})
   return memory
 }

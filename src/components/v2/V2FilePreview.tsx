@@ -1,0 +1,1050 @@
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  lazy,
+  Match,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  Suspense,
+  Switch,
+} from "solid-js"
+import { toast } from "sonner-solid"
+import type {
+  AgentArtifact,
+  AgentArtifactAttachment,
+} from "@/api/agentArtifacts"
+import type { ShareVisibility } from "@/api/artifactShares"
+import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
+import { friendDisplayName, friendshipCounterpart } from "@/api/friends"
+import MarkdownRenderer from "@/components/MarkdownRenderer"
+import {
+  type ArtifactDetailsData,
+  ArtifactDetailsDialog,
+} from "@/components/artifacts/ArtifactDetailsDialog"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { V2Icon } from "@/components/v2/V2Brand"
+import { v2FileKind } from "@/components/v2/V2FileDirectoryControls"
+import type { V2FilePreviewTarget } from "@/components/v2/V2FilesDirectory"
+import {
+  useAgentArtifactRead,
+  useAgentArtifactShare,
+  useDeleteAgentArtifact,
+  useGrantShareAccess,
+  usePublishAgentArtifactShare,
+  useRenameAgentArtifact,
+  useRevokeShareAccess,
+  useShareAccessList,
+  useUnpublishAgentArtifactShare,
+  useUpdateAgentArtifactContent,
+} from "@/hooks/useAgentArtifacts"
+import { useFeature } from "@/hooks/useFeatures"
+import { useFriends } from "@/hooks/useFriends"
+import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
+import { useThreads } from "@/hooks/useThreads"
+import {
+  artifactDisplayKind,
+  artifactOpenURL,
+  getArtifactKindLabel,
+  safeBrowserURL,
+} from "@/lib/artifactTypes"
+import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { parseCsv } from "@/lib/csvUtils"
+import { formatTimestamp } from "@/lib/time"
+import {
+  v2PreviewDownloadName,
+  v2PreviewStatusLabel,
+  v2PreviewTitle,
+} from "@/components/v2/v2FilePreviewChrome"
+
+const PdfPreview = lazy(() => import("@/components/PdfPreview"))
+const DocxArtifactViewer = lazy(() => import("@/components/DocxArtifactViewer"))
+
+/**
+ * The single V2 file previewer. Every "open this file" affordance in the app
+ * lands here — Folders rows, search hits, chat-feed artifact cards, markdown
+ * `ditto://artifact` links, agent-task outputs and share notifications.
+ *
+ * Chrome is deliberately one bar. The previous layout stacked a 64px header, a
+ * 68px Preview/Source segmented control and a 64px footer above a file that
+ * often had only ~40% of a phone screen left to render into; the bar now folds
+ * the mode toggle into a single pressed-state button, moves the file's actions
+ * into an overflow menu, and shows save state inline instead of in a footer.
+ */
+export default function V2FilePreview(props: {
+  target: V2FilePreviewTarget
+  onBack: () => void
+  onArtifactResolved?: (artifact: AgentArtifact) => void
+}) {
+  const [draft, setDraft] = createSignal(props.target.artifact?.content || "")
+  const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
+  const [shareOpen, setShareOpen] = createSignal(false)
+  const [fullscreen, setFullscreen] = createSignal(false)
+  const [renaming, setRenaming] = createSignal(false)
+  const [confirmingDelete, setConfirmingDelete] = createSignal(false)
+  const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
+
+  const { sessions } = useThreads()
+  const { handleImageClick } = useImageViewerHandler()
+  const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const allAgentIds = () => sessions().map((session) => session.id)
+
+  const readQuery = useAgentArtifactRead(
+    () => props.target.agentId,
+    () => props.target.artifactId,
+    () => true,
+    { allAgentIds }
+  )
+  const updateArtifact = useUpdateAgentArtifactContent()
+  const renameArtifact = useRenameAgentArtifact()
+  const deleteArtifact = useDeleteAgentArtifact()
+  const shareQuery = useAgentArtifactShare(
+    () => props.target.agentId,
+    () => props.target.artifactId
+  )
+
+  // `isPending || isLoading` rather than `isLoading` alone: a rehydrated query
+  // is pending with fetchStatus idle, and reading `.data` there would suspend
+  // the surface boundary.
+  const detail = createMemo(() =>
+    readQuery.isPending || readQuery.isLoading ? undefined : readQuery.data
+  )
+  const artifact = createMemo<AgentArtifact | undefined>(
+    () => detail()?.artifact ?? props.target.artifact ?? undefined
+  )
+  const attachment = createMemo<AgentArtifactAttachment | undefined>(
+    () => detail()?.attachment
+  )
+  const shareURL = createMemo(() =>
+    shareQuery.isPending || shareQuery.isLoading
+      ? ""
+      : shareQuery.data?.publicUrl || ""
+  )
+
+  const displayKind = createMemo(() => {
+    const current = artifact()
+    if (!current) return "unknown" as const
+    const detected = artifactDisplayKind(current, {
+      content: draft(),
+      attachment: attachment(),
+    })
+    if (
+      detected === "unknown" &&
+      ["md", "markdown"].includes(current.fileType.toLowerCase())
+    ) {
+      return "markdown" as const
+    }
+    return detected
+  })
+  const isPlainText = createMemo(() => {
+    const current = artifact()
+    if (!current) return false
+    return (
+      displayKind() === "unknown" &&
+      (current.contentType.startsWith("text/") ||
+        ["css", "js", "json", "jsonl", "ts", "txt"].includes(
+          current.fileType.toLowerCase()
+        ))
+    )
+  })
+  const canShowSource = createMemo(
+    () => ["html", "markdown", "csv"].includes(displayKind()) || isPlainText()
+  )
+  const canCopyContent = createMemo(() => canShowSource() && !!draft())
+  const editable = () => !!artifact()?.editable
+  const title = createMemo(() => v2PreviewTitle(artifact()))
+  const openURL = createMemo(() => artifactOpenURL(artifact(), attachment()))
+  const status = createMemo(() =>
+    v2PreviewStatusLabel({
+      saving: updateArtifact.isPending,
+      renaming: renameArtifact.isPending,
+      deleting: deleteArtifact.isPending,
+      sourceMode: viewMode() === "source",
+      editable: editable(),
+    })
+  )
+
+  createEffect(() => {
+    const content = detail()?.content
+    if (content !== undefined) setDraft(content)
+  })
+  createEffect(
+    on(
+      () => props.target.artifactId,
+      () => {
+        setViewMode("preview")
+        setRenaming(false)
+      },
+      { defer: true }
+    )
+  )
+  // A by-id open (chat card, deep link, notification) has no artifact in hand,
+  // so Recents can only learn about it once the detail read lands.
+  createEffect(() => {
+    const resolved = detail()?.artifact
+    if (resolved) props.onArtifactResolved?.(resolved)
+  })
+
+  let rootRef: HTMLDivElement | undefined
+  let fullscreenRef: HTMLButtonElement | undefined
+  let renameInputRef: HTMLInputElement | undefined
+
+  const toggleFullscreen = (): void => {
+    const next = !fullscreen()
+    setFullscreen(next)
+    track("files", { action: next ? "fullscreen_on" : "fullscreen_off" })
+  }
+
+  // Focus follows the mode change so a keyboard user is not stranded on a
+  // button that just moved out from under them.
+  createEffect(
+    on(
+      fullscreen,
+      (isFullscreen) => {
+        if (isFullscreen) rootRef?.focus()
+        else fullscreenRef?.focus()
+      },
+      { defer: true }
+    )
+  )
+
+  onMount(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || !fullscreen()) return
+      // A dialog or share sheet on top owns Escape first.
+      if (shareOpen() || confirmingDelete() || details() !== null) return
+      event.preventDefault()
+      setFullscreen(false)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    onCleanup(() => window.removeEventListener("keydown", onKeyDown))
+  })
+
+  createEffect(
+    on(
+      renaming,
+      (isRenaming) => {
+        if (!isRenaming) return
+        renameInputRef?.focus()
+        renameInputRef?.select()
+      },
+      { defer: true }
+    )
+  )
+
+  const save = (): void => {
+    const current = detail()
+    const file = artifact()
+    if (!current || !file) return
+    updateArtifact.mutate({
+      agentId: file.agentId,
+      artifactId: file.id,
+      content: draft(),
+      baseRevision: current.revision,
+    })
+  }
+
+  const commitRename = (nextPath: string): void => {
+    const file = artifact()
+    const trimmed = nextPath.trim()
+    setRenaming(false)
+    if (!file || !trimmed || trimmed === file.path) return
+    renameArtifact.mutate({
+      agentId: file.agentId,
+      artifactId: file.id,
+      path: trimmed,
+      title: trimmed.split("/").pop() || trimmed,
+      baseRevision: detail()?.revision,
+    })
+    track("files", { action: "rename", entry: "v2_preview" })
+  }
+
+  const copy = async (value: string, label: string): Promise<void> => {
+    if (!value) return
+    const copied = await copyTextToClipboard(value)
+    toast[copied ? "success" : "error"](
+      copied ? `${label} copied` : `Could not copy the ${label.toLowerCase()}`
+    )
+  }
+
+  const download = (): void => {
+    const file = artifact()
+    if (!file) return
+    track("files", { action: "download", entry: "v2_preview" })
+    const remote = file.downloadURL || file.fileURL || openURL()
+    if (remote) {
+      window.open(remote, "_blank", "noopener,noreferrer")
+      return
+    }
+    // Text files are only ever in memory as a draft; there is no URL to hand
+    // the browser, so build one.
+    const blob = new Blob([draft()], {
+      type: file.contentType || "text/plain",
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = v2PreviewDownloadName(file)
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const openDetails = (): void => {
+    const file = artifact()
+    if (!file) return
+    const fields: ArtifactDetailsData["fields"] = [
+      { label: "Type", value: getArtifactKindLabel(file) || "File" },
+      { label: "Path", value: file.path, mono: true },
+    ]
+    if (file.totalLines)
+      fields.push({ label: "Lines", value: String(file.totalLines) })
+    if (file.sizeBytes)
+      fields.push({ label: "Size", value: `${file.sizeBytes} bytes` })
+    if (file.updatedAt)
+      fields.push({ label: "Updated", value: formatTimestamp(file.updatedAt) })
+    if (file.createdAt)
+      fields.push({ label: "Created", value: formatTimestamp(file.createdAt) })
+    setDetails({
+      kind: "file",
+      title: title(),
+      fields,
+      agentId: file.agentId,
+      artifactId: file.id,
+    })
+    track("files", { action: "details", entry: "v2_preview" })
+  }
+
+  const remove = async (): Promise<void> => {
+    const file = artifact()
+    if (!file) return
+    await deleteArtifact.mutateAsync({
+      agentId: file.agentId,
+      artifactId: file.id,
+    })
+    setConfirmingDelete(false)
+    props.onBack()
+  }
+
+  return (
+    <div
+      class="v2-file-preview"
+      classList={{ "is-fullscreen": fullscreen() }}
+      ref={(element) => {
+        rootRef = element
+      }}
+      tabindex="-1"
+    >
+      <header class="v2-preview-bar">
+        <button
+          type="button"
+          class="v2-preview-back"
+          aria-label="Back to files"
+          onClick={props.onBack}
+        >
+          <V2Icon name="back" />
+        </button>
+
+        <div class="v2-preview-identity">
+          <Show
+            when={renaming()}
+            fallback={
+              <button
+                type="button"
+                class="v2-preview-title"
+                disabled={!editable()}
+                title={artifact()?.path || title()}
+                aria-label={
+                  editable() ? `Rename ${title()}` : `File: ${title()}`
+                }
+                onClick={() => {
+                  if (editable()) setRenaming(true)
+                }}
+              >
+                {title()}
+              </button>
+            }
+          >
+            <input
+              ref={(element) => {
+                renameInputRef = element
+              }}
+              class="v2-preview-rename"
+              value={artifact()?.path ?? ""}
+              aria-label="File path"
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault()
+                  commitRename(event.currentTarget.value)
+                }
+                if (event.key === "Escape") {
+                  event.preventDefault()
+                  setRenaming(false)
+                }
+              }}
+              onBlur={(event) => commitRename(event.currentTarget.value)}
+            />
+          </Show>
+          <Show when={status()}>
+            {(label) => (
+              <span class="v2-preview-status" role="status" aria-live="polite">
+                {label()}
+              </span>
+            )}
+          </Show>
+        </div>
+
+        <div class="v2-preview-actions">
+          <Show when={canShowSource()}>
+            <button
+              type="button"
+              class="v2-preview-action"
+              aria-pressed={viewMode() === "source"}
+              aria-label="Show file source"
+              classList={{ "is-active": viewMode() === "source" }}
+              onClick={() =>
+                setViewMode(viewMode() === "source" ? "preview" : "source")
+              }
+            >
+              <V2Icon name="code-mode" />
+            </button>
+          </Show>
+          <Show when={editable() && canShowSource() && viewMode() === "source"}>
+            <button
+              type="button"
+              class="v2-preview-save"
+              disabled={updateArtifact.isPending}
+              onClick={save}
+            >
+              Save
+            </button>
+          </Show>
+          <button
+            type="button"
+            class="v2-preview-action"
+            ref={(element) => {
+              fullscreenRef = element
+            }}
+            aria-pressed={fullscreen()}
+            aria-label={fullscreen() ? "Exit full screen" : "View full screen"}
+            onClick={toggleFullscreen}
+          >
+            <V2Icon name={fullscreen() ? "collapse" : "expand"} />
+          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              as="button"
+              type="button"
+              class="v2-preview-action"
+              aria-label={`File actions for ${title()}`}
+            >
+              <V2Icon name="more" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" class="v2-portal-scope">
+              <DropdownMenuItem onClick={() => setShareOpen(true)}>
+                <V2Icon name="share" />
+                <span>Share</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={openDetails}>
+                <V2Icon name="info" />
+                <span>Details</span>
+              </DropdownMenuItem>
+              <Show when={editable()}>
+                <DropdownMenuItem onClick={() => setRenaming(true)}>
+                  <V2Icon name="edit" />
+                  <span>Rename</span>
+                </DropdownMenuItem>
+              </Show>
+              <DropdownMenuSeparator />
+              <Show when={canCopyContent()}>
+                <DropdownMenuItem
+                  onClick={() => void copy(draft(), "Contents")}
+                >
+                  <V2Icon name="copy" />
+                  <span>Copy contents</span>
+                </DropdownMenuItem>
+              </Show>
+              <DropdownMenuItem
+                onClick={() => void copy(artifact()?.path || title(), "Path")}
+              >
+                <V2Icon name="copy" />
+                <span>Copy path</span>
+              </DropdownMenuItem>
+              <Show when={shareURL()}>
+                {(url) => (
+                  <DropdownMenuItem
+                    onClick={() => void copy(url(), "Share link")}
+                  >
+                    <V2Icon name="link" />
+                    <span>Copy share link</span>
+                  </DropdownMenuItem>
+                )}
+              </Show>
+              <DropdownMenuItem onClick={download}>
+                <V2Icon name="down" />
+                <span>Download</span>
+              </DropdownMenuItem>
+              <Show when={openURL()}>
+                {(url) => (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      window.open(url(), "_blank", "noopener,noreferrer")
+                    }
+                  >
+                    <V2Icon name="forward" />
+                    <span>Open in new tab</span>
+                  </DropdownMenuItem>
+                )}
+              </Show>
+              <Show when={editable()}>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  class="v2-menu-danger"
+                  onClick={() => setConfirmingDelete(true)}
+                >
+                  <V2Icon name="trash" />
+                  <span>Delete</span>
+                </DropdownMenuItem>
+              </Show>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </header>
+
+      <div class="v2-preview-canvas">
+        <Switch>
+          <Match when={readQuery.isPending || readQuery.isLoading}>
+            <div class="v2-directory-state" role="status">
+              Opening file…
+            </div>
+          </Match>
+          <Match when={readQuery.isError && !artifact()}>
+            <div class="v2-directory-state is-error">
+              This file could not be opened.
+            </div>
+          </Match>
+          <Match when={viewMode() === "source" && canShowSource()}>
+            <textarea
+              value={draft()}
+              onInput={(event) => setDraft(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key === "s") {
+                  event.preventDefault()
+                  if (editable()) save()
+                }
+              }}
+              readOnly={!editable()}
+              aria-label={`Edit ${title()}`}
+            />
+          </Match>
+          <Match when={artifact()}>
+            {(file) => (
+              <V2ArtifactPreview
+                artifact={file()}
+                attachment={attachment()}
+                content={draft()}
+                displayKind={displayKind()}
+                plainText={isPlainText()}
+                docxEnabled={docxEnabled()}
+                onOpenImage={handleImageClick}
+              />
+            )}
+          </Match>
+        </Switch>
+      </div>
+
+      <Show when={shareOpen() && artifact()}>
+        {(file) => (
+          <V2FileShare artifact={file()} onClose={() => setShareOpen(false)} />
+        )}
+      </Show>
+
+      <ArtifactDetailsDialog
+        data={details()}
+        onClose={() => setDetails(null)}
+      />
+
+      <Show when={confirmingDelete()}>
+        <Dialog
+          open={confirmingDelete()}
+          onOpenChange={(open) => {
+            if (!deleteArtifact.isPending) setConfirmingDelete(open)
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete this file?</DialogTitle>
+              <DialogDescription>
+                “{title()}” is removed from your files. This cannot be undone.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter class="flex-row gap-2 sm:flex-row">
+              <Button
+                variant="outline"
+                disabled={deleteArtifact.isPending}
+                onClick={() => setConfirmingDelete(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={deleteArtifact.isPending}
+                onClick={() => void remove()}
+              >
+                {deleteArtifact.isPending ? "Deleting…" : "Delete"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </Show>
+    </div>
+  )
+}
+
+function extractHtmlDocument(content: string): string {
+  const match = /^```html?\s*\r?\n([\s\S]*?)\r?\n?```$/i.exec(content.trim())
+  return match?.[1] ?? content
+}
+
+function V2ArtifactPreview(props: {
+  artifact: AgentArtifact
+  attachment?: AgentArtifactAttachment
+  content: string
+  displayKind: ReturnType<typeof artifactDisplayKind> | "markdown"
+  plainText: boolean
+  docxEnabled: boolean
+  onOpenImage: (src: string) => void
+}) {
+  const openURL = () => artifactOpenURL(props.artifact, props.attachment)
+  const storedHtml = () =>
+    props.displayKind === "html" && props.content.trim()
+      ? extractHtmlDocument(props.content)
+      : ""
+  const serviceURL = () => {
+    const raw = props.artifact.metadata?.serviceUrl
+    const legacy = props.artifact.metadata?.serviceURL
+    return safeBrowserURL(
+      typeof raw === "string"
+        ? raw
+        : typeof legacy === "string"
+          ? legacy
+          : undefined
+    )
+  }
+  const csvRows = createMemo(() =>
+    props.displayKind === "csv" ? parseCsv(props.content) : []
+  )
+
+  return (
+    <Switch
+      fallback={
+        <div class="v2-binary-file">
+          <span class="v2-file-kind">{v2FileKind(props.artifact)}</span>
+          <strong>
+            {props.artifact.title || props.artifact.originalFilename}
+          </strong>
+          <small>
+            {openURL()
+              ? props.artifact.contentType || "File"
+              : "No browser preview is available for this file."}
+          </small>
+          <Show when={openURL()}>
+            {(url) => (
+              <a href={url()} target="_blank" rel="noreferrer">
+                Open file
+              </a>
+            )}
+          </Show>
+        </div>
+      }
+    >
+      <Match when={props.displayKind === "html" && !!storedHtml()}>
+        <iframe
+          class="v2-html-preview"
+          title={props.artifact.title || "HTML preview"}
+          sandbox="allow-forms allow-modals allow-popups allow-scripts"
+          srcdoc={storedHtml()}
+        />
+      </Match>
+      <Match
+        when={
+          props.displayKind === "html" &&
+          !storedHtml() &&
+          (serviceURL() || openURL())
+        }
+      >
+        {(url) => (
+          <iframe
+            class="v2-html-preview"
+            title={props.artifact.title || "HTML preview"}
+            sandbox="allow-forms allow-modals allow-popups allow-same-origin allow-scripts"
+            src={url()}
+          />
+        )}
+      </Match>
+      <Match when={props.displayKind === "markdown"}>
+        <article class="v2-document-preview">
+          <MarkdownRenderer>{props.content}</MarkdownRenderer>
+        </article>
+      </Match>
+      <Match when={props.displayKind === "csv"}>
+        <div class="v2-csv-preview">
+          <table>
+            <tbody>
+              <For each={csvRows()}>
+                {(row) => (
+                  <tr>
+                    <For each={row}>{(cell) => <td>{cell}</td>}</For>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+        </div>
+      </Match>
+      <Match when={props.displayKind === "image" && !!openURL()}>
+        {/* Click-to-zoom matches the legacy viewer: the image lightbox owns
+            zoom, pan and pinch, which no inline preview provides. */}
+        <div class="v2-media-preview">
+          <button
+            type="button"
+            aria-label="Open image viewer"
+            onClick={() => props.onOpenImage(openURL())}
+          >
+            <img src={openURL()} alt={props.artifact.title || "File preview"} />
+          </button>
+        </div>
+      </Match>
+      <Match when={props.displayKind === "audio" && !!openURL()}>
+        <div class="v2-audio-preview">
+          <V2Icon name="audio" />
+          <strong>
+            {props.artifact.title || props.artifact.originalFilename}
+          </strong>
+          <audio controls preload="metadata" src={openURL()} />
+        </div>
+      </Match>
+      <Match when={props.displayKind === "document" && props.docxEnabled}>
+        <Suspense
+          fallback={
+            <div class="v2-directory-state" role="status">
+              Opening document…
+            </div>
+          }
+        >
+          <DocxArtifactViewer artifact={props.artifact} />
+        </Suspense>
+      </Match>
+      <Match when={props.displayKind === "document"}>
+        <div class="v2-binary-file">
+          <span class="v2-file-kind">{v2FileKind(props.artifact)}</span>
+          <strong>Word preview is in early access</strong>
+          <small>DOCX preview is not enabled for this account yet.</small>
+          <Show when={openURL()}>
+            {(url) => (
+              <a href={url()} target="_blank" rel="noreferrer">
+                Open file
+              </a>
+            )}
+          </Show>
+        </div>
+      </Match>
+      <Match when={props.displayKind === "pdf" && !!openURL()}>
+        {/* pdf.js rasterisation rather than an <iframe>: mobile Safari and
+            Android WebView refuse to render PDFs inline in a frame. */}
+        <Suspense
+          fallback={
+            <div class="v2-directory-state" role="status">
+              Rendering PDF…
+            </div>
+          }
+        >
+          <PdfPreview
+            url={openURL()}
+            filename={props.artifact.title || props.artifact.path}
+            class="v2-pdf-preview"
+          />
+        </Suspense>
+      </Match>
+      <Match when={props.plainText}>
+        <pre class="v2-plain-text-preview">{props.content}</pre>
+      </Match>
+    </Switch>
+  )
+}
+
+function V2FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
+  const [specificOpen, setSpecificOpen] = createSignal(false)
+  const [specificShareId, setSpecificShareId] = createSignal("")
+  const shareQuery = useAgentArtifactShare(
+    () => props.artifact.agentId,
+    () => props.artifact.id
+  )
+  const publish = usePublishAgentArtifactShare()
+  const unpublish = useUnpublishAgentArtifactShare()
+  const share = createMemo(() =>
+    shareQuery.isPending || shareQuery.isLoading ? undefined : shareQuery.data
+  )
+  const currentVisibility = createMemo(() =>
+    !share()?.published ? "private" : share()?.visibility || "public"
+  )
+
+  const setVisibility = async (
+    visibility: "private" | ShareVisibility
+  ): Promise<void> => {
+    const input = {
+      agentId: props.artifact.agentId,
+      artifactId: props.artifact.id,
+    }
+    if (visibility === "private") {
+      if (share()?.published) unpublish.mutate(input)
+      return
+    }
+    if (visibility === "shared") {
+      const result = await publish.mutateAsync({ ...input, visibility })
+      if (result.shareId) {
+        setSpecificShareId(result.shareId)
+        setSpecificOpen(true)
+      }
+      return
+    }
+    publish.mutate({ ...input, visibility })
+  }
+
+  return (
+    <Show
+      when={!specificOpen()}
+      fallback={
+        <V2SpecificFriendsShare
+          shareId={specificShareId() || share()?.shareId || ""}
+          onBack={() => setSpecificOpen(false)}
+          onClose={props.onClose}
+        />
+      }
+    >
+      <div
+        class="v2-sheet-overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Share file"
+      >
+        <button
+          type="button"
+          class="v2-sheet-scrim"
+          onClick={props.onClose}
+          aria-label="Close share settings"
+        />
+        <section class="v2-share-sheet">
+          <header>
+            <strong>Share</strong>
+            <button type="button" onClick={props.onClose}>
+              Done
+            </button>
+          </header>
+          <p>General access</p>
+          <div class="v2-share-options">
+            <For
+              each={[
+                {
+                  id: "private" as const,
+                  label: "Private",
+                  detail: "Only you",
+                },
+                {
+                  id: "shared" as const,
+                  label: "Specific people",
+                  detail: "Choose Ditto friends",
+                },
+                {
+                  id: "friends" as const,
+                  label: "Friends",
+                  detail: "Your Ditto friends",
+                },
+                {
+                  id: "public" as const,
+                  label: "Public",
+                  detail: "Anyone with the link",
+                },
+              ]}
+            >
+              {(option) => (
+                <button
+                  type="button"
+                  aria-pressed={currentVisibility() === option.id}
+                  classList={{
+                    "is-active": currentVisibility() === option.id,
+                  }}
+                  disabled={
+                    shareQuery.isPending ||
+                    shareQuery.isLoading ||
+                    publish.isPending ||
+                    unpublish.isPending
+                  }
+                  onClick={() => void setVisibility(option.id)}
+                >
+                  <span class="v2-person-copy">
+                    <strong>{option.label}</strong>
+                    <small>{option.detail}</small>
+                  </span>
+                  <Show when={currentVisibility() === option.id}>
+                    <V2Icon name="check" />
+                  </Show>
+                </button>
+              )}
+            </For>
+          </div>
+          <Show when={share()?.publicUrl}>
+            {(url) => (
+              <a
+                class="v2-share-link"
+                href={url()}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open share link
+              </a>
+            )}
+          </Show>
+        </section>
+      </div>
+    </Show>
+  )
+}
+
+function V2SpecificFriendsShare(props: {
+  shareId: string
+  onBack: () => void
+  onClose: () => void
+}) {
+  const friendsQuery = useFriends()
+  const grantsQuery = useShareAccessList(
+    () => props.shareId,
+    () => !!props.shareId
+  )
+  const grantAccess = useGrantShareAccess()
+  const revokeAccess = useRevokeShareAccess()
+
+  const friends = createMemo(() =>
+    friendsQuery.isPending || friendsQuery.isLoading
+      ? []
+      : (friendsQuery.data ?? [])
+  )
+  const grants = createMemo(() =>
+    grantsQuery.isPending || grantsQuery.isLoading
+      ? []
+      : (grantsQuery.data ?? [])
+  )
+  const grantForUid = (uid: string) =>
+    grants().find((grant) => grant.granted_to_user_id === uid)
+  const busy = () => grantAccess.isPending || revokeAccess.isPending
+
+  const toggleFriend = (uid: string, username: string): void => {
+    const grant = grantForUid(uid)
+    if (grant) {
+      revokeAccess.mutate({ shareId: props.shareId, accessId: grant.id })
+      return
+    }
+    grantAccess.mutate({ shareId: props.shareId, username })
+  }
+
+  return (
+    <div
+      class="v2-sheet-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Share with specific friends"
+    >
+      <button
+        type="button"
+        class="v2-sheet-scrim"
+        onClick={props.onClose}
+        aria-label="Close specific friend sharing"
+      />
+      <section class="v2-share-sheet">
+        <header>
+          <button type="button" onClick={props.onBack}>
+            Back
+          </button>
+          <strong>Specific people</strong>
+          <button type="button" onClick={props.onClose}>
+            Done
+          </button>
+        </header>
+        <p>Only the friends you select can open this file.</p>
+        <div class="v2-share-options" aria-label="Ditto friends">
+          <Switch>
+            <Match
+              when={
+                friendsQuery.isPending ||
+                friendsQuery.isLoading ||
+                grantsQuery.isPending ||
+                grantsQuery.isLoading
+              }
+            >
+              <div class="v2-directory-state" role="status">
+                Loading friends…
+              </div>
+            </Match>
+            <Match when={friends().length === 0}>
+              <div class="v2-directory-state">
+                Add friends in Ditto before sharing with specific people.
+              </div>
+            </Match>
+            <Match when={friends().length > 0}>
+              <For each={friends()}>
+                {(friendship) => {
+                  const counterpart = () => friendshipCounterpart(friendship)
+                  return (
+                    <Show when={counterpart()}>
+                      {(friend) => (
+                        <label class="v2-share-person">
+                          <span class="v2-person-copy">
+                            <strong>{friendDisplayName(friend())}</strong>
+                            <small>
+                              {friend().username
+                                ? `@${friend().username}`
+                                : "Username required to share"}
+                            </small>
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={!!grantForUid(friend().uid)}
+                            disabled={busy() || !friend().username}
+                            onChange={() =>
+                              toggleFriend(
+                                friend().uid,
+                                friend().username ?? ""
+                              )
+                            }
+                          />
+                        </label>
+                      )}
+                    </Show>
+                  )
+                }}
+              </For>
+            </Match>
+          </Switch>
+        </div>
+      </section>
+    </div>
+  )
+}

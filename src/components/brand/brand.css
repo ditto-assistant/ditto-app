@@ -6,7 +6,7 @@
 
   Kept as a CSS file (not Tailwind) because the animations target SVG
   sub-parts through keyframes. Rule order matters: the idle wink comes
-  first so stateful animations (thinking, loader, assemble) override it.
+  first so stateful animations (thinking and loader) override it.
 
 */
 
@@ -97,7 +97,7 @@ html.dark .ditto-paper-mark > image {
   }
 }
 
-/* One quick wink, used as the assemble sign-off and on hover. */
+/* One quick wink, used on hover. */
 @keyframes ditto-wink-once {
   0%,
   100% {
@@ -109,163 +109,10 @@ html.dark .ditto-paper-mark > image {
   }
 }
 
-/* --- Assemble: the wordmark builds itself --------------------------------
-   Dots pop, the bowl sweeps around, stems draw down, crossbars stretch out,
-   the o draws shut. Left to right, ease-out-quint, ~1.2s total. Stroke parts
-   carry pathLength="1" so one dash value drives every draw. */
-
-.ditto-assemble .ditto-stroke-part {
-  stroke-dasharray: 1;
-}
-
-/* Dots pop in, then sign the reveal off with a single wink once the o
-   finishes drawing (~1.3s). */
-.ditto-assemble .ditto-dot-1 {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation:
-    ditto-part-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1) both,
-    ditto-wink-once 0.4s ease-in-out 1.45s;
-}
-
-.ditto-assemble .ditto-dot-2 {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation:
-    ditto-part-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both,
-    ditto-wink-once 0.4s ease-in-out 1.45s;
-}
-
-.ditto-assemble .ditto-bowl {
-  animation: ditto-part-draw 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
-}
-
-.ditto-assemble .ditto-i-stem {
-  animation: ditto-part-draw 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.34s both;
-}
-
-.ditto-assemble .ditto-t1-stem {
-  animation: ditto-part-draw 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.5s both;
-}
-
-.ditto-assemble .ditto-t1-bar {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: ditto-part-bar 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.6s both;
-}
-
-.ditto-assemble .ditto-t1-foot {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: ditto-part-pop 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.68s both;
-}
-
-.ditto-assemble .ditto-t2-stem {
-  animation: ditto-part-draw 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.62s both;
-}
-
-.ditto-assemble .ditto-t2-bar {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: ditto-part-bar 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.72s both;
-}
-
-.ditto-assemble .ditto-t2-foot {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: ditto-part-pop 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.8s both;
-}
-
-/* The o begins at the top center, draws counterclockwise, then becomes one
-   continuous stroke so the closing join cannot retain a dashed seam. */
-.ditto-assemble .ditto-o {
-  transform-box: fill-box;
-  transform-origin: center;
-  transform: rotate(-90deg);
-  animation: ditto-o-draw 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.9s both;
-}
-
-/* Assemble + wink on the same dots: pop, sign-off wink, then the idle
-   blink joins later. They share the transform slot, so one list. */
-.ditto-wordmark.ditto-assemble.ditto-wink .ditto-dot-1 {
-  animation:
-    ditto-part-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1) both,
-    ditto-wink-once 0.4s ease-in-out 1.45s,
-    ditto-wink-blink 6s ease-in-out 2.4s infinite;
-}
-
-.ditto-wordmark.ditto-assemble.ditto-wink .ditto-dot-2 {
-  animation:
-    ditto-part-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both,
-    ditto-wink-once 0.4s ease-in-out 1.45s,
-    ditto-wink-blink 6s ease-in-out 2.4s infinite;
-}
-
-/* Hover: the wordmark winks back. Declared after assemble so a hover can
-   always answer, and before thinking/loader so working states keep their
-   own motion. */
+/* Hover: the wordmark winks back. Thinking/loader states declared later keep
+   ownership of their own motion. */
 .ditto-wordmark:hover .ditto-dot {
   animation: ditto-wink-once 0.5s ease-in-out;
-}
-
-@keyframes ditto-part-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.3);
-  }
-
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes ditto-part-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes ditto-o-draw {
-  0% {
-    opacity: 0;
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: -1;
-  }
-
-  1% {
-    opacity: 1;
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: -0.992;
-  }
-
-  99.8% {
-    opacity: 1;
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: 0;
-  }
-
-  100% {
-    opacity: 1;
-    stroke-dasharray: none;
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes ditto-part-bar {
-  from {
-    opacity: 0;
-    transform: scaleX(0.1);
-  }
-
-  to {
-    opacity: 1;
-    transform: scaleX(1);
-  }
 }
 
 /* --- Entrance for the standalone glyph: types itself in ------------------ */
@@ -835,9 +682,6 @@ html.dark .ditto-paper-mark > image {
   .ditto-wink .ditto-dot,
   .ditto-smiley.ditto-wink .ditto-dot,
   .ditto-wordmark:hover .ditto-dot,
-  .ditto-assemble .ditto-dot,
-  .ditto-assemble .ditto-stroke-part,
-  .ditto-assemble .ditto-foot,
   .ditto-glyph-type-in .ditto-dot,
   .ditto-glyph-type-in .ditto-bowl,
   .ditto-glyph-thinking .ditto-dot,
