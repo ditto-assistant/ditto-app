@@ -63,6 +63,22 @@ export function closeV2Door(): void {
 export type V2AccessState = "resolving" | "granted" | "waitlisted"
 
 /**
+ * Local Vite sessions are development fixtures, not rollout audiences.
+ * Preview deployments and production continue to require backend access.
+ */
+export function shouldBypassV2Access(
+  isDev = import.meta.env.DEV,
+  hostname = typeof window === "undefined" ? "" : window.location.hostname
+): boolean {
+  return (
+    isDev &&
+    (hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "[::1]")
+  )
+}
+
+/**
  * useV2Access resolves whether the caller may use the V2 shell.
  *
  * Deliberately NOT built on `useFeature(FLAG_V2)`. That helper fails closed —
@@ -91,9 +107,13 @@ export type V2AccessState = "resolving" | "granted" | "waitlisted"
  * `v2-persisted-reload-features-refetch-keeps-main-content` reproduces this
  * deterministically; do not re-track this read without running it.
  */
-export function useV2Access(): Accessor<V2AccessState> {
+export function useV2Access(options?: {
+  localDevBypass?: boolean
+}): Accessor<V2AccessState> {
   const features = useFeatures()
+  const localDevBypass = options?.localDevBypass ?? shouldBypassV2Access()
   return () => {
+    if (localDevBypass) return "granted"
     if (!features.isSuccess) return "resolving"
     void features.dataUpdatedAt
     const granted = untrack(() => features.data?.features?.[FLAG_V2] === true)

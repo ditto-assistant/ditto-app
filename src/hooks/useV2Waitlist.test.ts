@@ -12,7 +12,7 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => mocks.features,
 }))
 
-const { useV2Access } = await import("./useV2Waitlist")
+const { shouldBypassV2Access, useV2Access } = await import("./useV2Waitlist")
 
 describe("useV2Access", () => {
   it("stays 'resolving' while the features query is pending", () => {
@@ -23,7 +23,7 @@ describe("useV2Access", () => {
     mocks.features.data = undefined
 
     createRoot((dispose) => {
-      expect(useV2Access()()).toBe("resolving")
+      expect(useV2Access({ localDevBypass: false })()).toBe("resolving")
       dispose()
     })
   })
@@ -33,7 +33,7 @@ describe("useV2Access", () => {
     mocks.features.data = { features: { v2: true } }
 
     createRoot((dispose) => {
-      expect(useV2Access()()).toBe("granted")
+      expect(useV2Access({ localDevBypass: false })()).toBe("granted")
       dispose()
     })
   })
@@ -43,7 +43,7 @@ describe("useV2Access", () => {
     mocks.features.data = { features: { v2: false } }
 
     createRoot((dispose) => {
-      expect(useV2Access()()).toBe("waitlisted")
+      expect(useV2Access({ localDevBypass: false })()).toBe("waitlisted")
       dispose()
     })
   })
@@ -55,7 +55,25 @@ describe("useV2Access", () => {
     mocks.features.data = { features: {} }
 
     createRoot((dispose) => {
-      expect(useV2Access()()).toBe("waitlisted")
+      expect(useV2Access({ localDevBypass: false })()).toBe("waitlisted")
+      dispose()
+    })
+  })
+
+  it("bypasses the rollout gate only for local development origins", () => {
+    expect(shouldBypassV2Access(true, "localhost")).toBe(true)
+    expect(shouldBypassV2Access(true, "127.0.0.1")).toBe(true)
+    expect(shouldBypassV2Access(true, "[::1]")).toBe(true)
+    expect(shouldBypassV2Access(false, "localhost")).toBe(false)
+    expect(shouldBypassV2Access(true, "staging.heydittomobile.com")).toBe(false)
+  })
+
+  it("grants a local development session while flags are unresolved", () => {
+    mocks.features.isSuccess = false
+    mocks.features.data = undefined
+
+    createRoot((dispose) => {
+      expect(useV2Access({ localDevBypass: true })()).toBe("granted")
       dispose()
     })
   })
