@@ -4074,6 +4074,46 @@ const handleSimulatorRequest = (
     const artifactId = decodeURIComponent(artifactSubjectsMatch[2])
     // Distinct fixtures per artifact so the simulator exercises the states the
     // panel exists to distinguish, not just the happy path.
+    // A file that produced a lot of long subjects — the state that pushed the
+    // details dialog past both edges of a phone screen before it could scroll.
+    if (artifactId.endsWith("AGENTS-md")) {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          artifactId,
+          status: "extracted",
+          summary:
+            "House rules for the repo: how agents plan work, what they must verify before reporting, and which surfaces carry regression risk.",
+          revision: 1,
+          attempts: 0,
+          extractedAt: "2026-08-01T12:00:00Z",
+          subjects: Array.from({ length: 8 }, (_, index) => ({
+            id: `sim-subject-long-${index}`,
+            subjectText: [
+              "Suspense boundary invariants",
+              "Scroll preservation",
+              "Solid Query guards",
+              "Simulator harnesses",
+              "Accessibility baseline",
+              "Graph and company model",
+              "Release process",
+              "Codex delegation",
+            ][index],
+            description:
+              "A deliberately long description, because real extractions " +
+              "return paragraphs rather than labels: it explains what the " +
+              "subject covers, why it matters to the surface it came from, " +
+              "and which decisions downstream depend on it.",
+            subjectType: index % 2 === 0 ? "topic" : "project",
+            originKind: index % 3 === 0 ? "mixed" : "artifact",
+            isKeySubject: index === 0,
+            sources: ["artifact"],
+            linkedAt: "2026-08-01T12:00:00Z",
+          })),
+        },
+      }
+    }
     if (artifactId === "sim-artifact-short") {
       return {
         handled: true,
