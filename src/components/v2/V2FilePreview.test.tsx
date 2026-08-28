@@ -1,5 +1,12 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import V2FilePreview from "./V2FilePreview"
@@ -24,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   rename: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
+  readArtifact: vi.fn(),
   openImage: vi.fn(),
   read: {
     data: undefined as unknown,
@@ -36,6 +44,19 @@ const mocks = vi.hoisted(() => ({
     isPending: false,
     isLoading: false,
   },
+  readAccessor: vi.fn<
+    () => {
+      data: unknown
+      isPending: boolean
+      isLoading: boolean
+      isError: boolean
+    }
+  >(),
+}))
+
+vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
+  readAgentArtifact: mocks.readArtifact,
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -46,12 +67,28 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => true,
 }))
 
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
 vi.mock("@/hooks/useFriends", () => ({
   useFriends: () => ({ data: [], isPending: false, isLoading: false }),
 }))
 
 vi.mock("@/hooks/useImageViewerHandler", () => ({
   useImageViewerHandler: () => ({ handleImageClick: mocks.openImage }),
+}))
+
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
+}))
+
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({ viewMemory: vi.fn() }),
+}))
+
+vi.mock("@/hooks/useSubjectViewer", () => ({
+  useSubjectViewer: () => ({ viewSubjectById: vi.fn() }),
 }))
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
@@ -64,12 +101,26 @@ const idleQuery = { data: undefined, isPending: false, isLoading: false }
 
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   ALL_AGENT_ARTIFACTS_ID: "all",
-  useAgentArtifactRead: () => mocks.read,
+  useAgentArtifactRead: () => ({
+    get data() {
+      return mocks.readAccessor().data
+    },
+    get isPending() {
+      return mocks.readAccessor().isPending
+    },
+    get isLoading() {
+      return mocks.readAccessor().isLoading
+    },
+    get isError() {
+      return mocks.readAccessor().isError
+    },
+  }),
   useAgentArtifactShare: () => mocks.share,
   useShareAccessList: () => idleQuery,
   useUpdateAgentArtifactContent: () => ({
     isPending: false,
     mutate: mocks.update,
+    mutateAsync: mocks.update,
   }),
   useRenameAgentArtifact: () => ({ isPending: false, mutate: mocks.rename }),
   useDeleteAgentArtifact: () => ({
@@ -106,6 +157,9 @@ describe("V2FilePreview", () => {
       isPending: false,
       isLoading: false,
     }
+    mocks.readAccessor.mockImplementation(() => mocks.read)
+    mocks.update.mockResolvedValue({ ...artifact, revision: 4 })
+    mocks.readArtifact.mockReset()
   })
 
   // The point of the redesign: chrome is one bar, not header + segmented
@@ -244,6 +298,160 @@ describe("V2FilePreview", () => {
 
     expect(toggle).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByRole("textbox", { name: /Edit/ })).toBeInTheDocument()
+  })
+
+  it("edits rendered Markdown in place with a source-mode escape hatch", async () => {
+    renderPreview()
+
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    expect(editor).toHaveAttribute("contenteditable", "true")
+    expect(within(editor).getByRole("heading", { name: "Brief" })).toBeVisible()
+    expect(
+      screen.queryByRole("textbox", { name: "Edit Project brief" })
+    ).toBeNull()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show file source" })
+    )
+
+    expect(
+      screen.getByRole("textbox", { name: "Edit Project brief" })
+    ).toHaveValue("# Brief")
+    expect(
+      screen.getByRole("button", { name: "Show visual editor" })
+    ).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("saves the visual Markdown draft on Cmd+S", async () => {
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.innerHTML = "<p>Revised brief</p>"
+
+    await fireEvent.input(editor)
+    await fireEvent.keyDown(editor, { key: "s", metaKey: true })
+
+    expect(mocks.update).toHaveBeenCalledWith({
+      agentId: "agent-9",
+      artifactId: "artifact-1",
+      content: "Revised brief",
+      baseRevision: 3,
+    })
+  })
+
+  it("keeps the original revision and blocks save when a focused draft conflicts with a remote read", async () => {
+    const [read, setRead] = createSignal(mocks.read)
+    mocks.readAccessor.mockImplementation(read)
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.innerHTML = "<p>My local draft</p>"
+    editor.focus()
+    await fireEvent.input(editor)
+
+    setRead({
+      ...mocks.read,
+      data: { artifact, content: "Remote revision", revision: 4 },
+    })
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This file changed elsewhere"
+      )
+    )
+    expect(editor).toHaveTextContent("My local draft")
+
+    await fireEvent.keyDown(editor, { key: "s", metaKey: true })
+
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole("button", { name: "Keep my edits" })
+    ).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Load latest" }))
+
+    await waitFor(() => expect(editor).toHaveTextContent("Remote revision"))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("hydrates ditto artifact image embeds through the active graph", async () => {
+    const imageId = "22222222-2222-4222-8222-222222222222"
+    mocks.read = {
+      ...mocks.read,
+      data: {
+        artifact,
+        content: `![Generated chart](ditto://artifact/image-agent/${imageId})`,
+        revision: 3,
+      },
+    }
+    mocks.readArtifact.mockResolvedValue({
+      artifact: {
+        ...artifact,
+        id: imageId,
+        agentId: "image-agent",
+        fileType: "png",
+        contentType: "image/png",
+        previewURL: "https://cdn.example.com/chart.png",
+      },
+    })
+    renderPreview()
+
+    const image = screen.getByRole("img", { name: "Generated chart" })
+    await waitFor(() =>
+      expect(image).toHaveAttribute("src", "https://cdn.example.com/chart.png")
+    )
+    expect(mocks.readArtifact).toHaveBeenCalledWith("image-agent", imageId, "")
+    expect(screen.getByText("Loading image artifact")).toHaveClass("hidden")
+  })
+
+  it("shows a real failure when a ditto artifact image cannot be loaded", async () => {
+    const imageId = "33333333-3333-4333-8333-333333333333"
+    mocks.read = {
+      ...mocks.read,
+      data: {
+        artifact,
+        content: `![Missing chart](ditto://artifact/image-agent/${imageId})`,
+        revision: 3,
+      },
+    }
+    mocks.readArtifact.mockRejectedValue(new Error("missing"))
+    renderPreview()
+
+    await waitFor(() =>
+      expect(
+        screen.getByText("Image artifact preview is unavailable")
+      ).toBeVisible()
+    )
+    expect(screen.getByRole("img", { name: "Missing chart" })).toHaveClass(
+      "hidden"
+    )
+  })
+
+  it("applies Markdown block shortcuts inside the visual editor", async () => {
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.innerHTML = "<p>#</p>"
+    editor.focus()
+    const shortcutText = editor.querySelector("p")?.firstChild
+    if (!shortcutText) throw new Error("Expected shortcut text")
+
+    const range = document.createRange()
+    range.setStart(shortcutText, 1)
+    range.collapse(true)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    await fireEvent.keyDown(editor, { key: " " })
+
+    expect(editor.querySelector("h1")).not.toBeNull()
+    expect(editor.querySelector("p")).toBeNull()
   })
 
   it("saves the source draft on Cmd+S", async () => {

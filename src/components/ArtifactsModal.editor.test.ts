@@ -19,14 +19,10 @@ import {
   canBeginHippiusPublish,
   classifyArtifactEditPlanRecovery,
   deployableArtifactProjectTarget,
-  editableElementToMarkdown,
   groupArtifactsByProject,
-  handleArtifactSaveShortcut,
   hippiusBucketItemsForRender,
   hippiusBucketViewerRead,
-  insertMarkdownPaste,
   loadedQueryDataOrNull,
-  markdownToEditableHtml,
   nextImageEditVersionsForSelection,
   organizeHippiusBucketItemsByPrefix,
   reconcileArtifactEditorRead,
@@ -40,6 +36,12 @@ import {
   shouldUseFlatArtifactList,
   shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
+import {
+  editableElementToMarkdown,
+  handleArtifactSaveShortcut,
+  insertMarkdownPaste,
+  markdownToEditableHtml,
+} from "./artifacts/MarkdownWysiwygEditor"
 
 describe("DOCX task isolation", () => {
   it("binds activity to the selected document's own task", () => {
@@ -1259,6 +1261,64 @@ describe("markdownToEditableHtml — blank line handling", () => {
       expect(p.children).toHaveLength(1)
       expect(p.firstElementChild?.tagName).toBe("BR")
     }
+  })
+})
+
+describe("markdownToEditableHtml — untouched structure fidelity", () => {
+  it("preserves an ordered list start number when another block changes", () => {
+    const source = ["Intro", "", "7. Seventh", "8. Eighth"].join("\n")
+    const host = loadIntoDom(source)
+    const intro = host.querySelector("p")
+    if (!intro) throw new Error("Expected intro paragraph")
+    intro.textContent = "Updated intro"
+
+    expect(editableElementToMarkdown(host)).toBe(
+      ["Updated intro", "", "7. Seventh", "8. Eighth"].join("\n")
+    )
+  })
+
+  it("preserves table alignment markers when another block changes", () => {
+    const source = [
+      "| Left | Center | Right |",
+      "| :--- | :---: | ---: |",
+      "| A | B | C |",
+      "",
+      "Tail",
+    ].join("\n")
+    const host = loadIntoDom(source)
+    const tail = host.querySelector("p:last-child")
+    if (!tail) throw new Error("Expected tail paragraph")
+    tail.textContent = "Updated tail"
+
+    expect(editableElementToMarkdown(host)).toBe(
+      [
+        "| Left | Center | Right |",
+        "| :--- | :---: | ---: |",
+        "| A | B | C |",
+        "",
+        "Updated tail",
+      ].join("\n")
+    )
+  })
+
+  it("uses caller-provided localized labels in generated editor HTML", () => {
+    const html = markdownToEditableHtml(
+      [
+        "- [ ] Ship it",
+        "",
+        "![Chart](ditto://artifact/image-agent/image-id)",
+      ].join("\n"),
+      undefined,
+      {
+        toggleTask: "Aufgabe umschalten",
+        loadingImageArtifact: "Bildartefakt wird geladen",
+      }
+    )
+
+    expect(html).toContain('aria-label="Aufgabe umschalten"')
+    expect(html).toContain("Bildartefakt wird geladen")
+    expect(html).not.toContain('aria-label="Toggle task"')
+    expect(html).not.toContain("Loading image artifact")
   })
 })
 
