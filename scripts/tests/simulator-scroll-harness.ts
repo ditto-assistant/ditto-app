@@ -677,6 +677,80 @@ async function main() {
         },
       },
       {
+        id: "v2-mobile-chat-directory-meets-command-drawer",
+        run: async () => {
+          if (viewport.id === "desktop") {
+            return { skipped: "mobile chat directory geometry" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only directory geometry" }
+          }
+
+          await page.locator(".v2-header-back").click()
+          const directory = page.locator(".v2-mobile-chat-directory")
+          await directory.waitFor({ state: "visible", timeout: 45_000 })
+
+          const metrics = await page.evaluate(async () => {
+            const home = document.querySelector(".v2-home-surface")
+            const directory = document.querySelector(
+              ".v2-mobile-chat-directory"
+            ) as HTMLElement | null
+            const command = document.querySelector(".v2-mobile-command-region")
+            if (!home || !directory || !command) {
+              throw new Error("mobile Chats shell is incomplete")
+            }
+
+            directory.scrollTop = directory.scrollHeight
+            await new Promise<void>((resolve) =>
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => resolve())
+              )
+            )
+
+            const rows = directory.querySelectorAll(".v2-thread-row")
+            const finalRow = rows.item(rows.length - 1)
+            if (!finalRow) throw new Error("Chats directory has no rows")
+
+            const homeBox = home.getBoundingClientRect()
+            const directoryBox = directory.getBoundingClientRect()
+            const commandBox = command.getBoundingClientRect()
+            const finalRowBox = finalRow.getBoundingClientRect()
+            return {
+              homeBottom: homeBox.bottom,
+              directoryBottom: directoryBox.bottom,
+              commandTop: commandBox.top,
+              finalRowBottom: finalRowBox.bottom,
+              homePaddingBottom: getComputedStyle(home).paddingBottom,
+              directoryScrollTop: directory.scrollTop,
+              directoryMaxScroll:
+                directory.scrollHeight - directory.clientHeight,
+            }
+          })
+
+          const shellGap = metrics.commandTop - metrics.directoryBottom
+          if (Math.abs(shellGap) > 1) {
+            throw new Error(
+              `Chats directory stops ${shellGap.toFixed(1)}px above the command drawer`
+            )
+          }
+          if (Math.abs(metrics.commandTop - metrics.homeBottom) > 1) {
+            throw new Error("Chats surface does not meet the command drawer")
+          }
+          if (metrics.finalRowBottom > metrics.directoryBottom + 1) {
+            throw new Error(
+              "final Chats row is clipped below its scroll viewport"
+            )
+          }
+          if (metrics.directoryBottom - metrics.finalRowBottom > 16) {
+            throw new Error(
+              `final Chats row leaves ${(metrics.directoryBottom - metrics.finalRowBottom).toFixed(1)}px of unused space above the command drawer`
+            )
+          }
+
+          return { ...metrics, shellGap }
+        },
+      },
+      {
         // The mobile command drawer: one full-bleed surface holding the
         // composer row above the primary dock. This scenario pins the geometry
         // that reads as a single object — shared left edge and width between

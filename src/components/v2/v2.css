@@ -16364,6 +16364,10 @@ html.dark .v2-product-shell .v2-mobile-chat-directory {
 @media (max-width: 1023px) {
   .v2-product-shell .v2-home-surface {
     padding-block-start: 0;
+    /* The command drawer is the next flex sibling and already reserves its
+       own height. A second 32px bottom inset ended the Chats scroller early,
+       clipping the final visible row above the message box. */
+    padding-block-end: 0;
   }
 
   .v2-product-shell .v2-mobile-chat-directory {
