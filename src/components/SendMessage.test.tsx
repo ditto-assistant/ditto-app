@@ -1151,6 +1151,11 @@ import {
   ModerationBlockedError,
 } from "@/types/errors"
 import SendMessage, { queuedPromptMetadata } from "./SendMessage"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  requestV2SearchClear,
+  v2SearchAskRequest,
+} from "@/components/v2/v2SearchComposer"
 
 // ============================================================================
 // Test Utilities
@@ -7075,5 +7080,64 @@ describe("SendMessage", () => {
 
       expect(mockDispatchMemoryUpdated).not.toHaveBeenCalled()
     })
+  })
+})
+
+// ============================================================================
+// Search composer: the box must not carry text between searches
+// ============================================================================
+
+describe("Search composer text lifecycle", () => {
+  const openSearchSurface = () => {
+    const surfaces = useSurfaceCoordinator()
+    surfaces.openSearch()
+    return surfaces
+  }
+
+  afterEach(() => {
+    useSurfaceCoordinator().openNewChat()
+  })
+
+  it("hands the submitted text to the Search surface and empties the box", () => {
+    openSearchSurface()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "message-textarea"
+    ) as HTMLTextAreaElement
+    expect(textarea).toHaveAttribute("placeholder", "Search Ditto")
+
+    const before = v2SearchAskRequest().seq
+    fireEvent.input(textarea, { target: { value: "world news" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+
+    // The text has to travel WITH the request: the clear below would otherwise
+    // race the surface re-reading the shared query signal, asking Ditto "".
+    expect(v2SearchAskRequest().seq).toBe(before + 1)
+    expect(v2SearchAskRequest().text).toBe("world news")
+    expect(textarea.value).toBe("")
+  })
+
+  // The regression behind the looping. "New search" lives on the Search surface
+  // and only cleared the surface's copy of the query; the composer kept its own
+  // text, so the next search was appended to it and "world news" then
+  // "food near me" asked Ditto "world newsfood near me". Ditto answered the
+  // mash-up with another clarifying card, which is what the loop was.
+  it("empties the box when the Search surface asks for a reset", () => {
+    openSearchSurface()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "message-textarea"
+    ) as HTMLTextAreaElement
+
+    fireEvent.input(textarea, { target: { value: "world news" } })
+    expect(textarea.value).toBe("world news")
+
+    requestV2SearchClear() // what "New search" fires
+    expect(textarea.value).toBe("")
+
+    // And the next search stands alone rather than being appended to the last.
+    fireEvent.input(textarea, { target: { value: "food near me" } })
+    expect(textarea.value).toBe("food near me")
+    expect(textarea.value).not.toContain("world news")
   })
 })
