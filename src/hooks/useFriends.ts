@@ -2,6 +2,7 @@ import { createMutation, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
 import {
+  FriendProfileSchema,
   FriendshipsSchema,
   removeFriendship,
   sendFriendRequest,
@@ -15,6 +16,8 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const friendsQueryKey = ["friends"] as const
 export const friendRequestsQueryKey = ["friend-requests"] as const
+export const friendProfileQueryKey = (username: string) =>
+  ["friend-profile", username] as const
 
 /** Accepted friendships for the current user. Data is undefined until success. */
 export function useFriends() {
@@ -33,6 +36,20 @@ export function useFriendRequests() {
     url: (userId) => `/api/v4/users/${userId}/friends/requests?direction=all`,
     schema: FriendshipsSchema,
     staleTime: 30 * 1000,
+  })
+}
+
+/** Public profile metadata used to render a friend's avatar. */
+export function useFriendProfile(username: Accessor<string>) {
+  const normalizedUsername = () => username().trim().toLowerCase()
+
+  return useDittoQuery({
+    queryKey: () => friendProfileQueryKey(normalizedUsername()),
+    url: () => `/api/v4/profile/${encodeURIComponent(normalizedUsername())}`,
+    schema: FriendProfileSchema,
+    enabled: () => normalizedUsername().length > 0,
+    fallback: { avatarURL: "" },
+    staleTime: 5 * 60 * 1000,
   })
 }
 

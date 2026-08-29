@@ -2922,6 +2922,7 @@ button.v2-person-row {
   display: grid;
   width: 42px;
   height: 42px;
+  overflow: hidden;
   place-items: center;
   border-radius: 50%;
   background: var(--v2-ink);
@@ -2939,6 +2940,13 @@ button.v2-person-row {
 .v2-person-avatar .v2-icon {
   width: 18px;
   height: 18px;
+}
+
+.v2-person-avatar img,
+.v2-friend-profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .v2-person-copy {
@@ -2982,6 +2990,7 @@ button.v2-person-row {
   display: grid;
   width: 92px;
   height: 92px;
+  overflow: hidden;
   place-items: center;
   border-radius: 50%;
   background: var(--v2-ink);
@@ -16375,6 +16384,11 @@ html.dark .v2-product-shell .v2-mobile-chat-directory {
 
   .v2-product-shell .v2-friends-header {
     padding: 1px 16px;
+  }
+
+  body.platform-ios .v2-product-shell .v2-friends-header {
+    min-height: calc(var(--v2-mobile-surface-header) + var(--v2-space-2));
+    padding-block: calc(1px + var(--v2-space-2)) 1px;
   }
 
   .v2-product-shell .v2-friends-header .v2-segmented {
