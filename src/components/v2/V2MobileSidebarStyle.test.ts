@@ -97,4 +97,10 @@ describe("V2 mobile sidebar reveal style contract", () => {
       /\.v2-mobile-settings-directory \{[\s\S]*?padding: calc\(10px \+ env\(safe-area-inset-top\)\) 12px 14px;/
     )
   })
+
+  it("pins the root header actions to the viewport edge", () => {
+    expect(revealStyles).toMatch(
+      /\.v2-mobile-utility-header\.is-root\.has-chat-action \{[\s\S]*?width: 100vw;/
+    )
+  })
 })

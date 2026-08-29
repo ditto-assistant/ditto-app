@@ -12123,6 +12123,10 @@ html.dark
     border-bottom: 0;
   }
 
+  .v2-mobile-utility-header.is-root.has-chat-action {
+    width: 100vw;
+  }
+
   .v2-mobile-sidebar .v2-mobile-settings-header::after,
   .v2-mobile-utility-header::after {
     content: "";
