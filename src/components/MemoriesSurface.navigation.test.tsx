@@ -163,7 +163,7 @@ describe("MemoriesSurface V2 navigation", () => {
     expect(mocks.openMemories).toHaveBeenCalledWith("map")
   })
 
-  it("keeps graph sharing attached to the unopened graph file", async () => {
+  it("uses the folder-share icon for unopened graph sharing", async () => {
     mocks.desktop = true
     render(() => <MemoriesSurface />)
 
@@ -171,9 +171,12 @@ describe("MemoriesSurface V2 navigation", () => {
     expect(screen.getByText("Team Graph")).toBeInTheDocument()
     expect(screen.getByText("1 subject")).toBeInTheDocument()
 
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Share Team Graph" })
-    )
+    const shareButton = screen.getByRole("button", { name: "Share Team Graph" })
+    expect(
+      shareButton.querySelector('svg path[d^="M18.1574 14.171"]')
+    ).toBeInTheDocument()
+
+    await fireEvent.click(shareButton)
     expect(mocks.selectWorkspace).toHaveBeenCalledWith(teamGraph)
     expect(mocks.openSettings).toHaveBeenCalledWith("groups")
   })
