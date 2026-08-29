@@ -186,6 +186,83 @@ const workflowProposalParts: ContentV2[] = [
   },
 ]
 
+// Every tool call status the unified row can show: MCP success (wrapped
+// {result} envelope), MCP boolean-error envelope ({error:true,message} — the
+// shape that used to render as "true"), a success payload that merely carries
+// error:false, and a call whose result never arrived (interrupted turn).
+const toolStatusParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-tool-status-ok",
+      name: "github__pull_request_read",
+      args: JSON.stringify({ pullNumber: 42, method: "get" }),
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-tool-status-ok",
+      output: JSON.stringify({
+        result: { number: 42, state: "open", title: "fix: stream statuses" },
+      }),
+    },
+  },
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-tool-status-error",
+      name: "github__pull_request_read",
+      args: JSON.stringify({ pullNumber: 9000, method: "get" }),
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-tool-status-error",
+      output: JSON.stringify({
+        error: true,
+        message: "GitHub API rate limit exceeded for installation",
+      }),
+    },
+  },
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-tool-status-error-false",
+      name: "github__list_pull_requests",
+      args: JSON.stringify({ state: "open" }),
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-tool-status-error-false",
+      output: JSON.stringify({
+        result: { error: false, pullRequests: [{ number: 42 }] },
+      }),
+    },
+  },
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-tool-status-no-result",
+      name: "github__pull_request_read",
+      args: JSON.stringify({ pullNumber: 43, method: "get" }),
+    },
+  },
+  makeText(
+    "PR #42 is open. I couldn't read PR #9000 — GitHub rate-limited the app — and the last read was interrupted."
+  ),
+]
+
 const slowImage = (name: string, variant: string) =>
   `/assets/simulator/${name}.svg?variant=${variant}`
 
@@ -249,6 +326,16 @@ export const simulatorSessions: Session[] = [
     metadata: null,
     createdAt: "2026-04-30T01:25:00.000Z",
     updatedAt: "2026-04-30T01:25:00.000Z",
+  },
+  {
+    id: "sim-tool-status",
+    type: "chat",
+    title: "Tool Status QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:30:00.000Z",
+    updatedAt: "2026-04-30T01:30:00.000Z",
   },
   // Connector-backed external threads (chatconnect). These carry provider/logoKey
   // metadata, so the sidebar groups them under a collapsible per-service folder
@@ -320,6 +407,17 @@ export const simulatorSessions: Session[] = [
 ]
 
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
+  [
+    "sim-tool-status",
+    [
+      makeSimulatorPartsMemory(
+        "sim-tool-status-memory",
+        [makeText("Check PRs #42, #9000, and #43 on the backend repo.")],
+        toolStatusParts,
+        "2026-04-30T01:30:00.000Z"
+      ),
+    ],
+  ],
   [
     "sim-workflow-proposal",
     [
