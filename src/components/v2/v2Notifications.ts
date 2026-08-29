@@ -330,6 +330,12 @@ export function ingestV2SocketNotification(event: {
       body?: string
       href?: string
       severity?: string
+      // The server's JSON tag is `refId`; `refID` was the client's original
+      // spelling and never matched, so an alert with no notificationId fell
+      // through to keying on its TITLE and two same-title alerts collapsed
+      // into one row. Read both: the durable inbox always sends
+      // notificationId, but workflow alerts identify themselves by ref.
+      refId?: string
       refID?: string
       agentId?: string
       kgId?: string
@@ -341,7 +347,7 @@ export function ingestV2SocketNotification(event: {
     const serverId = data.notificationId ?? ""
     const serverKind = data.kind || data.type || "system"
     upsertV2Notification({
-      id: `srv:${serverId || data.refID || event.eventID || event.id || data.title}`,
+      id: `srv:${serverId || data.refId || data.refID || event.eventID || event.id || data.title}`,
       kind: v2KindFromServerKind(serverKind),
       serverKind,
       serverId: serverId || undefined,

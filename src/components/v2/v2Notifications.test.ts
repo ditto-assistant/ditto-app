@@ -297,3 +297,39 @@ describe("turn_completed presence suppression", () => {
     expect(v2UnreadNotificationCount()).toBe(1)
   })
 })
+
+describe("socket notification identity", () => {
+  it("keys a server alert by refId, not by its title", () => {
+    setV2NotificationScope("user-1")
+    // Two alerts with the SAME title and different refs must stay two rows.
+    // The client originally read `refID` while the server sends `refId`, so
+    // both fell through to the title and collapsed into one.
+    ingestV2SocketNotification({
+      type: "notification",
+      data: { title: "Workflow needs you", body: "Run A", refId: "run-a" },
+    })
+    ingestV2SocketNotification({
+      type: "notification",
+      data: { title: "Workflow needs you", body: "Run B", refId: "run-b" },
+    })
+    expect(v2Notifications()).toHaveLength(2)
+  })
+
+  it("still accepts the legacy refID spelling", () => {
+    setV2NotificationScope("user-1")
+    ingestV2SocketNotification({
+      type: "notification",
+      data: { title: "Legacy", refID: "legacy-1" },
+    })
+    expect(v2Notifications()[0].id).toBe("srv:legacy-1")
+  })
+
+  it("notificationId wins over any ref", () => {
+    setV2NotificationScope("user-1")
+    ingestV2SocketNotification({
+      type: "notification",
+      data: { title: "Durable", notificationId: "row-1", refId: "ignored" },
+    })
+    expect(v2Notifications()[0].id).toBe("srv:row-1")
+  })
+})
