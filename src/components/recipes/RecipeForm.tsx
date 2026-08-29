@@ -334,6 +334,8 @@ function blankStepSpec(): RecipeStepDraft {
     outputKey: "",
     control: null,
     allowedTools: [],
+    // Nothing is pre-authorized by default; the user opts in explicitly.
+    autoApproveTools: [],
     onError: "stop",
     condition: null,
   }
