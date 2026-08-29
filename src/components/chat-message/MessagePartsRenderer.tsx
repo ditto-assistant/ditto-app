@@ -510,6 +510,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const t = useT()
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
+
+  /**
+   * An image that was materialized as an artifact belongs in the V2 file
+   * previewer — the same place its Files row opens, with rename, share,
+   * download and details on it. Only a plain inline image (a remote markdown
+   * asset, an upload still in flight) has no file behind it, and those keep
+   * the zoom lightbox.
+   */
+  const openImagePart = (image: ContentV2): void => {
+    if (image.artifactId) viewArtifact(image.artifactId)
+    else handleImageClick(image.content)
+  }
   const [collapsedStates, setCollapsedStates] = createSignal<
     Record<string, boolean>
   >({})
@@ -1067,7 +1079,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         draggable={false}
                         onClick={(e) => {
                           e.stopPropagation()
-                          handleImageClick(imageURL()!)
+                          const agentId =
+                            imageArtifactLink?.kind === "artifact"
+                              ? imageArtifactLink.agentId
+                              : undefined
+                          if (imageArtifactId)
+                            viewArtifact(imageArtifactId, agentId)
+                          else handleImageClick(imageURL()!)
                         }}
                       />
                     </div>
@@ -1977,7 +1995,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         draggable={false}
         onClick={(e) => {
           e.stopPropagation()
-          handleImageClick(image.content)
+          openImagePart(image)
         }}
       />
     </div>
@@ -2229,7 +2247,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <ImageCarousel
                 images={imageParts()}
                 keyPrefix={props.keyPrefix}
-                onImageClick={handleImageClick}
+                onImageClick={openImagePart}
               />
             </Show>
           </Show>
