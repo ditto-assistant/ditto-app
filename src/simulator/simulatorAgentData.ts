@@ -229,6 +229,96 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       createdAt: "2026-06-07T17:26:52.000Z",
     },
   ],
+  "sim-job-003": [
+    {
+      id: 1,
+      jobId: "sim-job-003",
+      eventType: "status_change",
+      payload: {
+        status: "running",
+        message: "Codex session started on your OpenAI key.",
+      },
+      createdAt: "2026-06-07T16:40:00.000Z",
+    },
+    {
+      id: 2,
+      jobId: "sim-job-003",
+      eventType: "agent_action",
+      payload: {
+        label: "Run",
+        content: "bunx knip — 23 unused exports across 11 files.",
+      },
+      createdAt: "2026-06-07T16:40:45.000Z",
+    },
+    {
+      id: 3,
+      jobId: "sim-job-003",
+      eventType: "agent_action",
+      payload: {
+        label: "Edit",
+        content:
+          "Removed the unused exports and deleted two dead fetch wrappers in src/api.",
+      },
+      createdAt: "2026-06-07T16:42:10.000Z",
+    },
+    {
+      id: 4,
+      jobId: "sim-job-003",
+      eventType: "agent_action",
+      payload: {
+        label: "Run",
+        content: "bunx knip && bun run typecheck — both clean.",
+      },
+      createdAt: "2026-06-07T16:43:05.000Z",
+    },
+    {
+      id: 5,
+      jobId: "sim-job-003",
+      eventType: "status_change",
+      payload: { from: "running", to: "completed" },
+      createdAt: "2026-06-07T16:43:17.000Z",
+    },
+  ],
+  "sim-job-004": [
+    {
+      id: 1,
+      jobId: "sim-job-004",
+      eventType: "status_change",
+      payload: {
+        status: "running",
+        message: "Antigravity session started on your Google AI Studio key.",
+      },
+      createdAt: "2026-06-07T15:55:00.000Z",
+    },
+    {
+      id: 2,
+      jobId: "sim-job-004",
+      eventType: "agent_action",
+      payload: {
+        label: "Read",
+        content: "Collected the last twelve merged PRs and their descriptions.",
+      },
+      createdAt: "2026-06-07T15:55:30.000Z",
+    },
+    {
+      id: 3,
+      jobId: "sim-job-004",
+      eventType: "agent_action",
+      payload: {
+        label: "Edit",
+        content:
+          "reports/release-notes-draft.md — grouped into Features / Fixes / Performance with user-facing notes.",
+      },
+      createdAt: "2026-06-07T15:56:40.000Z",
+    },
+    {
+      id: 4,
+      jobId: "sim-job-004",
+      eventType: "status_change",
+      payload: { from: "running", to: "completed" },
+      createdAt: "2026-06-07T15:57:01.000Z",
+    },
+  ],
 }
 
 export const simulatorAgentJobList = (): AgentJobListResponse => ({
