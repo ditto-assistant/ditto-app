@@ -547,7 +547,7 @@ const simulatorSearchCard = (query: string): Record<string, unknown> => ({
     {
       type: "text",
       title: "Answer",
-      body: `“${query}” came up in four places over the last two weeks. The short version: the direction was agreed in #launch-room on Tuesday, the working doc lives in plans/launch-brief.md, and the Beta Testers group still has two open questions waiting on an answer. The most recent activity was yesterday afternoon.`,
+      body: `“${query}” came up in four places over the last two weeks. The short version: the direction was agreed in #launch-room on Tuesday, the working doc lives in plans/launch-partner-checklist.md, and the Beta Testers group still has two open questions waiting on an answer. The most recent activity was yesterday afternoon.`,
       items: [],
     },
     {
@@ -571,7 +571,7 @@ const simulatorSearchCard = (query: string): Record<string, unknown> => ({
         },
         {
           id: "src-3",
-          label: "plans/launch-brief.md",
+          label: "plans/launch-partner-checklist.md",
           value: "Apr 27",
           description:
             "Working doc — latest revision covers the rollout order.",
