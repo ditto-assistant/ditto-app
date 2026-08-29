@@ -87,13 +87,22 @@ export function AgentJobsList() {
   createEffect(
     on(
       () => [user()?.uid ?? "", activeGraph(), requestedAgentTask()] as const,
-      ([uid, graph]) => {
+      ([uid, graph, requested]) => {
         if (!uid || !graph.ready) {
           setSelectedWorkflowId(undefined)
           setSelectedJobId(undefined)
           return
         }
         const kgID = graph.kgID
+        if (
+          requested?.workflowId &&
+          requested.userId === uid &&
+          requested.kgID === kgID
+        ) {
+          setSelectedJobId(undefined)
+          setSelectedWorkflowId(requested.workflowId)
+          return
+        }
         const jobId = selectedAgentTaskForScope(uid, kgID)
         setSelectedWorkflowId(undefined)
         setSelectedJobId(jobId)

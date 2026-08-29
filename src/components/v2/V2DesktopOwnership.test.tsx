@@ -419,7 +419,7 @@ describe("V2 desktop content ownership", () => {
     expect(within(main).queryByRole("heading", { name: "Folders" })).toBeNull()
     expect(
       sidebarQueries.getAllByRole("button", { name: /Open .+ folder/ })
-    ).toHaveLength(6)
+    ).toHaveLength(7)
     const fileButton = within(main).getByRole("button", {
       name: "Open Project brief",
     })
@@ -586,7 +586,7 @@ describe("V2 desktop content ownership", () => {
       screen.getByRole("region", { name: "Folders carousel" })
     ).toHaveAttribute("aria-roledescription", "carousel")
     expect(screen.queryByText("Swipe to browse")).not.toBeInTheDocument()
-    expect(container.querySelectorAll("[data-v2-folder-index]")).toHaveLength(6)
+    expect(container.querySelectorAll("[data-v2-folder-index]")).toHaveLength(7)
     expect(
       screen
         .getAllByRole("button", { name: /Open .+ folder/ })
@@ -598,6 +598,7 @@ describe("V2 desktop content ownership", () => {
       "Open Audio folder",
       "Open Docs folder",
       "Open Projects folder",
+      "Open Tasks folder",
     ])
     const filesHeading = screen.getByRole("heading", { name: "Docs" })
     expect(filesHeading.closest(".v2-storage-files-tray")).toBeInTheDocument()
@@ -645,7 +646,7 @@ describe("V2 desktop content ownership", () => {
       <V2Shell chatFeed={<V2FilesSurface />} />
     ))
     const rail = screen.getByRole("region", { name: "Folders carousel" })
-    expect(container.querySelectorAll("[data-v2-folder-index]")).toHaveLength(6)
+    expect(container.querySelectorAll("[data-v2-folder-index]")).toHaveLength(7)
     expect(rail.scrollLeft).toBe(0)
     expect(
       container.querySelector('[data-v2-folder-index="1"]')
@@ -720,7 +721,7 @@ describe("V2 desktop content ownership", () => {
         container.querySelectorAll<HTMLElement>("[data-v2-folder-index]")
       ).map((folder) => folder.dataset.v2FolderSlot)
 
-    expect(slots()).toEqual(["-1", "0", "1", "2", "3", "-2"])
+    expect(slots()).toEqual(["-1", "0", "1", "2", "3", "-3", "-2"])
     expect(rail).toHaveAttribute("data-v2-carousel-position", "1.0000")
 
     await fireEvent.pointerDown(imagesFolder, {
@@ -752,7 +753,7 @@ describe("V2 desktop content ownership", () => {
     await fireEvent.click(imagesFolder)
 
     expect(mocks.selectFileCategory).toHaveBeenCalledWith("images")
-    expect(slots()).toEqual(["-1", "0", "1", "2", "3", "-2"])
+    expect(slots()).toEqual(["-1", "0", "1", "2", "3", "-3", "-2"])
     expect(rail).toHaveAttribute("data-v2-carousel-position", "1.0000")
     expect(rail.scrollLeft).toBe(0)
   })
