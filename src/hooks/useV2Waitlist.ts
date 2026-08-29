@@ -1,5 +1,5 @@
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createSignal } from "solid-js"
+import { type Accessor, createSignal, untrack } from "solid-js"
 import { FLAG_V2 } from "@/api/features"
 import {
   checkV2Access,
@@ -75,14 +75,29 @@ export type V2AccessState = "resolving" | "granted" | "waitlisted"
  * Reads are guarded with `isSuccess` per AGENTS.md, so this is safe to call
  * from an always-mounted shell position without suspending the app-wide
  * boundary.
+ *
+ * The `.data` read itself is UNTRACKED (reactivity comes from `isSuccess` +
+ * `dataUpdatedAt`, which are plain store props). An `isSuccess` guard is not
+ * enough here: after a boot with a persisted cache, `data` is hydrated before
+ * the solid-query resource behind the `.data` proxy resolves its first
+ * promise, so a *tracked* first-render read goes through `resource.latest` →
+ * `read()` and permanently registers this scope with the nearest `<Suspense>`
+ * — V2AccessGate's own boundary, which wraps the entire shell. Every later
+ * observer emission (the 30s staleTime timer, an invalidate) then re-runs the
+ * resource fetcher, whose promise is unresolved for one microtask — long
+ * enough to flip that boundary to its fallback and back, detaching and
+ * re-attaching `#main-content` and losing scroll + focus everywhere. The
+ * simulator-stability harness scenario
+ * `v2-persisted-reload-features-refetch-keeps-main-content` reproduces this
+ * deterministically; do not re-track this read without running it.
  */
 export function useV2Access(): Accessor<V2AccessState> {
   const features = useFeatures()
   return () => {
     if (!features.isSuccess) return "resolving"
-    return features.data?.features?.[FLAG_V2] === true
-      ? "granted"
-      : "waitlisted"
+    void features.dataUpdatedAt
+    const granted = untrack(() => features.data?.features?.[FLAG_V2] === true)
+    return granted ? "granted" : "waitlisted"
   }
 }
 

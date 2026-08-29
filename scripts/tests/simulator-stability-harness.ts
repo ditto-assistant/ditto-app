@@ -1269,6 +1269,57 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   }
 }
 
+/**
+ * Reproduces the persisted-cache boot remount: with a warm IndexedDB query
+ * cache, first-render `.data` reads happen while the solid-query resource
+ * behind the `.data` proxy has not yet resolved its first promise, so tracked
+ * reads in always-mounted gate positions (useV2Access on the features query)
+ * register with the Suspense boundary that wraps the entire shell. Any later
+ * observer emission on that query — the 30s staleTime timer during real usage
+ * (the "#main-content remounted ~20s after a cold boot" report), or the
+ * explicit refetch used here for determinism — re-runs the resource fetcher,
+ * whose promise is unresolved for one microtask: long enough to flip that
+ * boundary to its fallback and back, detaching and re-attaching #main-content
+ * and losing scroll + focus everywhere. Guarded at the source by UNTRACKING
+ * the gate-level `.data` reads (useV2Access, useRegionStatus); this scenario
+ * pins that fix.
+ */
+async function runV2PersistedReloadFeaturesRefetchStability(page: Page) {
+  // The harness's waitForSimulator already loaded the app once; give the
+  // persister's 1s write throttle time to flush the warm cache to IndexedDB.
+  await page.waitForTimeout(3_000)
+  // Reload: hydration now restores query data BEFORE the per-hook solid-query
+  // resources resolve — the exact window that registers the gate reads.
+  await page.reload({ waitUntil: "commit" })
+  await page.waitForFunction(
+    () =>
+      !!window.__dittoSimulator && !!document.querySelector("#main-content"),
+    undefined,
+    { timeout: 30_000 }
+  )
+  await dismissBlockingOverlays(page)
+  // Let the shell settle past the boot-churn window the guard also ignores.
+  await page.waitForTimeout(2_500)
+  await installStabilityProbe(page)
+
+  // Stand-in for the 30s staleTime timer: any observer emission on the
+  // features query triggers the same resource refetch.
+  await page.evaluate(() => window.__dittoSimulator!.refetchFeatures())
+  await page.waitForTimeout(1_200)
+
+  const snapshot = await stabilitySnapshot(page)
+  if (snapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${snapshot.mainContentRemovals} time(s) after a persisted-cache reload + features refetch; pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
+    )
+  }
+
+  return {
+    mainContentRemovals: snapshot.mainContentRemovals,
+    composerRemovals: snapshot.composerRemovals,
+  }
+}
+
 async function runScenario(
   page: Page,
   id: string,
@@ -1384,6 +1435,11 @@ async function main() {
       id: "v2-settings-return-keeps-composer-focus-stable",
       shell: "v2",
       run: () => runNewChatSettingsReturnFocusStability(page, "v2"),
+    },
+    {
+      id: "v2-persisted-reload-features-refetch-keeps-main-content",
+      shell: "v2",
+      run: () => runV2PersistedReloadFeaturesRefetchStability(page),
     },
     {
       id: "v2-mobile-sidebar-cold-settings-keeps-main-content",
