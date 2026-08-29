@@ -35,6 +35,11 @@ const queryClientMocks = vi.hoisted(() => ({
   clearQueryCaches: vi.fn(),
 }))
 
+const firstPartySessionMocks = vi.hoisted(() => ({
+  clear: vi.fn(() => Promise.resolve()),
+  sync: vi.fn(() => Promise.resolve()),
+}))
+
 vi.mock("@capacitor/core", () => ({
   Capacitor: {
     isNativePlatform: () => capacitorMocks.isNativePlatform,
@@ -68,6 +73,11 @@ vi.mock("../lib/revenueCatPurchases", () => ({
 
 vi.mock("../lib/queryClient", () => ({
   clearQueryCaches: queryClientMocks.clearQueryCaches,
+}))
+
+vi.mock("../lib/firstPartySession", () => ({
+  clearFirstPartySession: firstPartySessionMocks.clear,
+  syncFirstPartySession: firstPartySessionMocks.sync,
 }))
 
 function SignOutButton() {
@@ -126,6 +136,7 @@ describe("AuthProvider signOut", () => {
     await waitFor(() => {
       expect(queryClientMocks.clearQueryCaches).toHaveBeenCalledTimes(1)
     })
+    expect(firstPartySessionMocks.clear).toHaveBeenCalledTimes(1)
   })
 
   it("resets the Capacitor native auth bridge before adding another account on native", async () => {
