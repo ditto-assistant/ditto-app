@@ -13984,6 +13984,17 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
+  /* WKWebView can retain the textarea caret at its pre-keyboard viewport
+     position during the first focus transition. A textarea-local layer makes
+     WebKit repaint the caret with the field without changing shell geometry. */
+  body.platform-native.platform-ios
+    .v2-product-shell
+    .v2-mobile-command-region
+    .composer-message-box-row
+    textarea {
+    transform: translateZ(0);
+  }
+
   .v2-product-shell .v2-primary-compose-shell {
     width: 100%;
     height: auto;

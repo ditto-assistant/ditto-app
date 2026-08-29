@@ -25,6 +25,12 @@ describe("V2 mobile composer drawer styles", () => {
       /\.v2-mobile-command-region \.v2-composer-plus-slot button \{[\s\S]*?width: var\(--v2-composer-plus-control\) !important;[\s\S]*?min-height: var\(--v2-composer-plus-control\) !important;/
     )
   })
+
+  it("keeps the native iOS first-focus caret on the textarea layer", () => {
+    expect(styles).toMatch(
+      /body\.platform-native\.platform-ios\s+\.v2-product-shell\s+\.v2-mobile-command-region\s+\.composer-message-box-row\s+textarea \{[\s\S]*?transform: translateZ\(0\);/
+    )
+  })
 })
 
 describe("V2 composer auto-grow", () => {
