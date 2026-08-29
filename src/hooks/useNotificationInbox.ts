@@ -189,6 +189,18 @@ export function useNotificationInbox() {
 }
 
 /**
+ * Pull the durable list again. Call this when a realtime `notification` frame
+ * lands: the frame puts the row in the store immediately, but a refetch that
+ * was ALREADY IN FLIGHT when the row was written resolves without it, and
+ * `replaceV2ServerNotifications` would then wipe it back out — a notification
+ * that appears and then vanishes for up to a poll interval. Re-fetching after
+ * the write closes that window.
+ */
+export function refreshNotificationInbox(): void {
+  void queryClient.invalidateQueries({ queryKey: notificationInboxKey })
+}
+
+/**
  * Dismiss one durable notification: optimistic removal, then the DELETE.
  *
  * A plain function rather than a mutation hook on purpose. Dismiss has no

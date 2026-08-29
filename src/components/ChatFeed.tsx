@@ -133,7 +133,10 @@ import {
   setV2VisibleThread,
   upsertV2Notification,
 } from "@/components/v2/v2Notifications"
-import { useNotificationInbox } from "@/hooks/useNotificationInbox"
+import {
+  refreshNotificationInbox,
+  useNotificationInbox,
+} from "@/hooks/useNotificationInbox"
 import {
   consumeV2SearchCardRequest,
   setV2CardReceiptScope,
@@ -356,6 +359,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     if (!client) return
     const stop = client.onEvent((event) => {
       ingestV2SocketNotification(event)
+      // The frame already put the row in the store; this reconciles the
+      // durable list so an in-flight refetch (started before the row was
+      // written) can't resolve without it and wipe it back out.
+      if (event.type === "notification") refreshNotificationInbox()
     })
     onCleanup(stop)
   })
