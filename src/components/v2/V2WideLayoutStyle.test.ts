@@ -65,4 +65,29 @@ describe("V2 wide-window reading rails", () => {
       ...styles.matchAll(/width: min\(100%, var\(--v2-surface-rail-max\)\)/g),
     ]).toHaveLength(4)
   })
+
+  // An assistant turn fills the message rail. The rail is the reading measure;
+  // a second shrink-wrap inside it leaves the width we just bought unused. This
+  // regressed twice from later blocks quietly restoring `width: auto` on top of
+  // the base rule, so assert on every rule that sizes the assistant bubble
+  // rather than on the base rule alone.
+  const assistantBubbleRules = [
+    ...styles.matchAll(
+      /\.chat-message-row\.is-assistant\s*\n?\s*\.chat-message-bubble \{([^}]*)\}/g
+    ),
+  ].map((match) => match[1])
+
+  it("has every assistant bubble rule fill the rail", () => {
+    expect(assistantBubbleRules.length).toBeGreaterThanOrEqual(3)
+    for (const body of assistantBubbleRules) {
+      expect(body).toContain("width: 100%")
+      expect(body).not.toContain("width: auto")
+    }
+  })
+
+  it("never caps the assistant bubble below the rail", () => {
+    for (const body of assistantBubbleRules) {
+      expect(body).toMatch(/max-width: 100% !important/)
+    }
+  })
 })
