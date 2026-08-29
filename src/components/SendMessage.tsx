@@ -425,7 +425,7 @@ export function routeAttachmentFiles(
 }
 
 /** True when `documents` contains a .docx needing async structural validation. */
-export function needsDocxValidation(documents: File[]): boolean {
+function needsDocxValidation(documents: File[]): boolean {
   return documents.some(isDocxFile)
 }
 
@@ -434,7 +434,7 @@ export function needsDocxValidation(documents: File[]): boolean {
  * needsDocxValidation is true — awaiting it unconditionally would defer every
  * attachment by a microtask.
  */
-export async function validateDocxDocuments(
+async function validateDocxDocuments(
   documents: File[],
   onFileError: (message: string) => void
 ): Promise<File[]> {
