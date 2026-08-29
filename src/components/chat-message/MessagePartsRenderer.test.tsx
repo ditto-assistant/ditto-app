@@ -740,8 +740,10 @@ describe("MessagePartsRenderer activity grouping", () => {
 
     fireEvent.click(activityToggle)
 
+    // The unified row's accessible name includes its status label
+    // (e.g. "Create Automation Completed"), so match on the prefix.
     const proposalButtons = screen.getAllByRole("button", {
-      name: /^Create automation$/i,
+      name: /^Create automation/i,
     })
     expect(
       proposalButtons.every((button) => button.hasAttribute("aria-expanded"))
@@ -1134,10 +1136,10 @@ describe("MessagePartsRenderer tool call statuses", () => {
     ).toBeInTheDocument()
     expect(screen.getAllByText("rate limited").length).toBeGreaterThan(0)
     expect(screen.queryByText("true")).not.toBeInTheDocument()
-    expect(screen.getByLabelText("Failed")).toBeInTheDocument()
+    expect(screen.getByText(/1 failed/)).toBeInTheDocument()
   })
 
-  it("treats error:false payloads as successes", () => {
+  it("treats error:false payloads as successes, absorbed into the call row", () => {
     const parts: ContentV2[] = [
       mcpCall("call-mcp-ok"),
       {
@@ -1155,10 +1157,14 @@ describe("MessagePartsRenderer tool call statuses", () => {
     ))
     openActivity()
 
+    // One unified row plus the group summary label — no duplicate standalone
+    // result card, and nothing rendered as an error.
+    expect(screen.getAllByText("Github: Pull Request Read")).toHaveLength(2)
     expect(screen.getByLabelText("Completed")).toBeInTheDocument()
     expect(
       screen.queryByText("Github: Pull Request Read error")
     ).not.toBeInTheDocument()
+    expect(screen.queryByText(/failed/)).not.toBeInTheDocument()
   })
 
   it("marks calls without results as 'no result' on finalized messages instead of running forever", () => {
@@ -1171,6 +1177,29 @@ describe("MessagePartsRenderer tool call statuses", () => {
     openActivity()
     expect(screen.getByText("No result recorded")).toBeInTheDocument()
     expect(screen.getByLabelText("No result")).toBeInTheDocument()
+  })
+
+  it("registers completion for empty tool outputs", () => {
+    const parts: ContentV2[] = [
+      mcpCall("call-empty"),
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id: "call-empty", output: "" },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="mcp-empty"
+        isMessageStreaming
+      />
+    ))
+    openActivity()
+
+    expect(screen.getByLabelText("Completed")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Running")).not.toBeInTheDocument()
   })
 })
 
