@@ -1,27 +1,52 @@
 import { type Component, For, Show } from "solid-js"
 import { Portal } from "solid-js/web"
-import { Bell, Bot, Check, Info, Link2, Users } from "lucide-solid"
 import {
+  AlertTriangle,
+  Bell,
+  Bot,
+  Check,
+  FolderTree,
+  Info,
+  Link2,
+  Share2,
+  Users,
+  X,
+} from "lucide-solid"
+import {
+  isV2NotificationUnread,
   markAllV2NotificationsSeen,
+  markV2NotificationSeen,
   toggleV2NotificationsPopover,
   type V2Notification,
   v2Notifications,
   v2NotificationsPopoverOpen,
+  v2UnreadNotificationCount,
 } from "@/components/v2/v2Notifications"
+import { dismissV2Notification } from "@/hooks/useNotificationInbox"
 import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
 import {
   showV2Cards,
   v2CardSurfaceView,
 } from "@/components/v2/v2CardSurfaceState"
 
-const kindIcon = (kind: V2Notification["kind"]) => {
-  switch (kind) {
+const kindIcon = (entry: V2Notification) => {
+  // A failure reads as a failure regardless of which family it came from —
+  // "your agent task failed" should not wear the same neutral robot as
+  // "your agent task finished".
+  if (entry.severity === "critical" || entry.severity === "warning") {
+    return AlertTriangle
+  }
+  switch (entry.kind) {
     case "gen_ui":
       return Check
     case "agent_job":
       return Bot
     case "friend":
       return Users
+    case "share":
+      return Share2
+    case "memory":
+      return FolderTree
     case "mcp":
       return Link2
     default:
@@ -41,6 +66,9 @@ const timeAgo = (timestamp: number): string => {
 
 const activate = (entry: V2Notification): void => {
   toggleV2NotificationsPopover(false)
+  // Reading a row IS acknowledging it — for a server-backed entry this also
+  // POSTs the durable read, so the badge clears on every device, not just here.
+  markV2NotificationSeen(entry.id)
   if (entry.cardUI) {
     // Resolve uiId → the card's CURRENT deck id at tap time. Message ids
     // churn (optimistic → streamed → persisted), so a deck id captured at
@@ -52,9 +80,10 @@ const activate = (entry: V2Notification): void => {
 }
 
 /** Shared list body between the popover and the full-screen surface. */
-export const V2NotificationList: Component<{ emptyHint?: string }> = (
-  props
-) => (
+export const V2NotificationList: Component<{
+  emptyHint?: string
+  onDismiss?: (entry: V2Notification) => void
+}> = (props) => (
   <Show
     when={v2Notifications().length > 0}
     fallback={
@@ -71,13 +100,15 @@ export const V2NotificationList: Component<{ emptyHint?: string }> = (
     <ul class="v2-notifications-list">
       <For each={v2Notifications()}>
         {(entry) => {
-          const Icon = kindIcon(entry.kind)
+          const Icon = kindIcon(entry)
           return (
-            <li>
+            <li class="v2-notification-item">
               <button
                 type="button"
                 class="v2-notification-row"
                 data-kind={entry.kind}
+                data-severity={entry.severity ?? "info"}
+                data-unread={isV2NotificationUnread(entry.id)}
                 onClick={() => activate(entry)}
               >
                 <span class="v2-notification-icon" aria-hidden="true">
@@ -90,7 +121,29 @@ export const V2NotificationList: Component<{ emptyHint?: string }> = (
                 <time class="v2-notification-time">
                   {timeAgo(entry.timestamp)}
                 </time>
+                {/* Unread is carried by more than the row tint: a dot the
+                    screen reader announces, so "what's new" is not a
+                    colour-only distinction. */}
+                <Show when={isV2NotificationUnread(entry.id)}>
+                  <span class="v2-notification-unread-dot">
+                    <span class="sr-only">Unread</span>
+                  </span>
+                </Show>
               </button>
+              {/* Dismiss is only offered for durable rows: a local entry
+                  (a Gen UI card awaiting an answer) is removed by answering
+                  it, and a dismiss button there would look like a way to
+                  decline that silently drops the card instead. */}
+              <Show when={entry.serverId}>
+                <button
+                  type="button"
+                  class="v2-notification-dismiss"
+                  aria-label={`Dismiss: ${entry.title}`}
+                  onClick={() => props.onDismiss?.(entry)}
+                >
+                  <X aria-hidden="true" />
+                </button>
+              </Show>
             </li>
           )
         }}
@@ -125,18 +178,33 @@ export const V2NotificationsPopover: Component = () => (
         >
           <header class="v2-notifications-header">
             <h2>Notifications</h2>
-            <button
-              type="button"
-              class="v2-notifications-view-all"
-              onClick={() => {
-                toggleV2NotificationsPopover(false)
-                showV2Cards()
-              }}
-            >
-              View all
-            </button>
+            <div class="v2-notifications-header-actions">
+              <Show when={v2UnreadNotificationCount() > 0}>
+                <button
+                  type="button"
+                  class="v2-notifications-view-all"
+                  onClick={() => markAllV2NotificationsSeen()}
+                >
+                  Mark all read
+                </button>
+              </Show>
+              <button
+                type="button"
+                class="v2-notifications-view-all"
+                onClick={() => {
+                  toggleV2NotificationsPopover(false)
+                  showV2Cards()
+                }}
+              >
+                View all
+              </button>
+            </div>
           </header>
-          <V2NotificationList />
+          <V2NotificationList
+            onDismiss={(entry) =>
+              entry.serverId && dismissV2Notification(entry.serverId)
+            }
+          />
         </section>
       </div>
     </Portal>
@@ -173,6 +241,11 @@ export const V2NotificationsSurface: Component<{ onDone?: () => void }> = (
         </Show>
       </div>
     </header>
-    <V2NotificationList emptyHint="When Ditto has something for you — an agent finishing, a card to answer, a new connection — it appears here." />
+    <V2NotificationList
+      emptyHint="When Ditto has something for you — an agent finishing, a card to answer, a new connection — it appears here."
+      onDismiss={(entry) =>
+        entry.serverId && dismissV2Notification(entry.serverId)
+      }
+    />
   </section>
 )

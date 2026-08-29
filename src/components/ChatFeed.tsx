@@ -130,8 +130,10 @@ import {
   ingestV2SocketNotification,
   removeV2Notification,
   setV2NotificationScope,
+  setV2VisibleThread,
   upsertV2Notification,
 } from "@/components/v2/v2Notifications"
+import { useNotificationInbox } from "@/hooks/useNotificationInbox"
 import {
   consumeV2SearchCardRequest,
   setV2CardReceiptScope,
@@ -329,6 +331,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     // agent finish is seen regardless of which workspace is active.
     setV2NotificationScope(uid ?? "")
   })
+  // The DURABLE half of the same feed. Mounted next to the socket wiring below
+  // on purpose: one place owns both halves of the notification store, so the
+  // live frames and the rehydrated history can't drift apart.
+  //
+  // This is safe on an always-mounted path because the hook never reads
+  // `.data` during render — it consumes its query inside a createEffect, and
+  // effects don't participate in suspense. A `.data` read here would suspend
+  // the app-wide boundary and remount `#main-content`, losing scroll and focus
+  // on every surface at once.
+  useNotificationInbox()
   // Live server-side notifications ride the existing chat WebSocket user
   // topic — the same pipeline agent-job realtime already publishes on. The
   // generic "notification" envelope and "agent.job" events both map in.
@@ -343,6 +355,20 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   createEffect(() => {
     setV2CardReceiptScope(
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? ""}`
+    )
+  })
+  // Tell the notification store which conversation is on screen. The server
+  // writes a turn_completed row for every queued turn — it cannot know whether
+  // anyone is watching, because the chat broker's subscriber registry is
+  // per-replica — so the client decides, here, where the answer is exact: a
+  // reply that lands on the thread you are reading arrives already-read
+  // instead of lighting the bell. Anything but an open conversation clears it,
+  // so a reply that finishes while you are in Files or Settings still counts.
+  createEffect(() => {
+    const onAConversation = mainSurface() === "chat"
+    setV2VisibleThread(
+      onAConversation ? (activeKgID() ?? "") : "",
+      onAConversation ? (activeThreadId() ?? "") : ""
     )
   })
 

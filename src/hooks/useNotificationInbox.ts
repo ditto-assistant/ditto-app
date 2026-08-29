@@ -1,0 +1,250 @@
+import { createEffect, createMemo, onCleanup } from "solid-js"
+import { createMutation, useQuery } from "@tanstack/solid-query"
+import {
+  dismissNotification,
+  getNotificationPreferences,
+  listNotifications,
+  markAllRead,
+  markNotificationRead,
+  normalizeInboxRow,
+  putNotificationPreferences,
+} from "@/api/notifications"
+import { FLAG_NOTIFICATIONS } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
+import { useAuth } from "@/hooks/useAuth"
+import { queryClient } from "@/lib/queryClient"
+import {
+  removeV2Notification,
+  replaceV2ServerNotifications,
+  setV2NotificationReadSync,
+  v2KindFromServerKind,
+  type V2Notification,
+} from "@/components/v2/v2Notifications"
+
+/**
+ * The durable half of the v2 notification center.
+ *
+ * The center's store (v2Notifications.ts) is an in-memory feed fed by Gen UI
+ * cards and live socket frames. That is fine for something you are looking at,
+ * and useless for the case this feature exists for: an agent finished, a friend
+ * asked to connect, a merge is waiting — and you were not in the app. This hook
+ * is what makes those survive a reload and follow you between devices.
+ *
+ * Everything here is gated on the `notifications` flag. With the flag off, no
+ * query runs, no read-sync is installed, and the store behaves exactly as it
+ * did before — which is the whole prod-safety story on the client side.
+ */
+
+const notificationInboxKey = ["notifications", "inbox"] as const
+const notificationPreferencesKey = ["notifications", "preferences"] as const
+
+/** The kinds the settings UI exposes, in the order it lists them. */
+export const NOTIFICATION_KINDS = [
+  {
+    kind: "turn_completed",
+    label: "Replies",
+    hint: "When a message finishes while you're somewhere else.",
+  },
+  {
+    kind: "agent_job_completed",
+    label: "Agent tasks finished",
+    hint: "A Ditto Code task completed.",
+  },
+  {
+    kind: "agent_job_failed",
+    label: "Agent tasks failed",
+    hint: "A Ditto Code task stopped with an error.",
+  },
+  {
+    kind: "workflow_run_finished",
+    label: "Workflow runs",
+    hint: "A scheduled workflow finished a run.",
+  },
+  {
+    kind: "friend_request",
+    label: "Friend requests",
+    hint: "Someone asked to connect.",
+  },
+  {
+    kind: "friend_accepted",
+    label: "Friend requests accepted",
+    hint: "Someone accepted your request.",
+  },
+  {
+    kind: "file_shared",
+    label: "Files shared with you",
+    hint: "Someone shared a file.",
+  },
+  {
+    kind: "folder_merge_suggested",
+    label: "File organization",
+    hint: "Ditto found a way to tidy your files.",
+  },
+  {
+    kind: "memory_merge_pending",
+    label: "Memory merges",
+    hint: "Duplicate memories are waiting for a decision.",
+  },
+  {
+    kind: "graph_transfer_requested",
+    label: "Workspace transfers",
+    hint: "Someone offered you ownership of a workspace.",
+  },
+] as const
+
+/**
+ * Turn a durable row into a store entry. `done` carries the server's read
+ * state, which is what keeps the badge honest across devices: a row read on
+ * another device arrives already `done` and never lights the bell here.
+ */
+function toStoreEntry(
+  row: ReturnType<typeof normalizeInboxRow>
+): V2Notification {
+  return {
+    id: `srv:${row.notificationId}`,
+    serverId: row.notificationId,
+    serverKind: row.kind || row.type,
+    kind: v2KindFromServerKind(row.kind || row.type),
+    title: row.title || "Notification",
+    body: row.body,
+    href: row.href || undefined,
+    severity: row.severity,
+    threadKey:
+      row.agentId || row.kgId ? `${row.kgId}:${row.agentId}` : undefined,
+    timestamp: row.createdAt
+      ? Date.parse(row.createdAt) || Date.now()
+      : Date.now(),
+    done: row.read,
+  }
+}
+
+/**
+ * Loads the durable feed into the notification store and installs the
+ * read-sync the store calls when entries are marked seen.
+ *
+ * Mount this ONCE, high in the authenticated shell. It is a side-effecting
+ * hook, not a data accessor: it never reads `.data` during render (it consumes
+ * the query inside a `createEffect`), so it cannot suspend the app-wide
+ * boundary — which is the documented hazard for an always-mounted reader.
+ */
+export function useNotificationInbox() {
+  const enabled = useFeature(FLAG_NOTIFICATIONS)
+  const { user: authUser } = useAuth()
+
+  const query = useQuery(() => ({
+    queryKey: [...notificationInboxKey, authUser()?.uid ?? ""],
+    queryFn: () => listNotifications(50),
+    // Off entirely when the flag is off: no request, no cache entry, nothing.
+    enabled: enabled() && !!authUser()?.uid,
+    // The socket delivers new rows instantly; this poll is the backstop for a
+    // dropped frame and the rehydrate after a reload, so it can be lazy.
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
+    refetchOnWindowFocus: true,
+  }))
+
+  const markRead = createMutation(() => ({
+    mutationFn: async (serverIds: string[]) => {
+      // read-all is one request instead of N; worth the branch because opening
+      // the bell on a busy account otherwise fires a dozen POSTs at once.
+      if (serverIds.length > 5) {
+        await markAllRead()
+        return
+      }
+      await Promise.all(
+        serverIds.map((id) =>
+          markNotificationRead(id).catch((error) => {
+            // One failed mark must not abandon the rest: the badge is already
+            // optimistically cleared and the next fetch reconciles.
+            console.error("Failed to mark notification read:", error)
+          })
+        )
+      )
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: notificationInboxKey })
+    },
+  }))
+
+  createEffect(() => {
+    if (!enabled()) {
+      setV2NotificationReadSync(null)
+      return
+    }
+    setV2NotificationReadSync((serverIds) => markRead.mutate(serverIds))
+    onCleanup(() => setV2NotificationReadSync(null))
+  })
+
+  createEffect(() => {
+    // `.data` is read inside an effect, never during render — effects don't
+    // participate in suspense, so this cannot blank the shell.
+    if (!enabled() || !query.isSuccess) return
+    const rows = query.data?.items ?? []
+    replaceV2ServerNotifications(
+      rows.map((row) => toStoreEntry(normalizeInboxRow(row)))
+    )
+  })
+
+  return query
+}
+
+/**
+ * Dismiss one durable notification: optimistic removal, then the DELETE.
+ *
+ * A plain function rather than a mutation hook on purpose. Dismiss has no
+ * pending or error UI — the row is simply gone — so the only thing a hook
+ * would add is a QueryClientProvider requirement on the notification panel,
+ * which is otherwise a presentational component that renders standalone in
+ * tests. The module-level `queryClient` handles the invalidate without one.
+ */
+export function dismissV2Notification(serverId: string): void {
+  removeV2Notification(`srv:${serverId}`)
+  void dismissNotification(serverId)
+    .catch((error) => {
+      // The row is already gone from the UI. A failed DELETE means the next
+      // fetch will bring it back, which is the honest outcome — better than
+      // pretending it was dismissed when the server disagrees.
+      console.error("Failed to dismiss notification:", error)
+    })
+    .finally(() => {
+      void queryClient.invalidateQueries({ queryKey: notificationInboxKey })
+    })
+}
+
+/**
+ * Per-kind mutes. The server returns ONLY explicit rows, so `isEnabled`
+ * resolves the documented default (absent = enabled) here rather than
+ * expecting the server to enumerate every kind.
+ */
+export function useNotificationPreferences() {
+  const enabled = useFeature(FLAG_NOTIFICATIONS)
+  const { user: authUser } = useAuth()
+
+  const query = useQuery(() => ({
+    queryKey: [...notificationPreferencesKey, authUser()?.uid ?? ""],
+    queryFn: () => getNotificationPreferences(),
+    enabled: enabled() && !!authUser()?.uid,
+    staleTime: 60_000,
+  }))
+
+  // Guarded at the source: a derived accessor reading `.data` suspends at the
+  // CONSUMER's call site, inheriting whatever boundary it sits under. Guarding
+  // here means every consumer is safe without knowing to be.
+  const preferences = createMemo<Record<string, boolean>>(() =>
+    query.isSuccess ? (query.data?.preferences ?? {}) : {}
+  )
+
+  const isEnabled = (kind: string): boolean => preferences()[kind] !== false
+
+  const update = createMutation(() => ({
+    mutationFn: (next: Record<string, boolean>) =>
+      putNotificationPreferences(next),
+    onSettled: () => {
+      void queryClient.invalidateQueries({
+        queryKey: notificationPreferencesKey,
+      })
+    },
+  }))
+
+  return { query, preferences, isEnabled, update }
+}

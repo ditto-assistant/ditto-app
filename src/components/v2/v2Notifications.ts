@@ -22,6 +22,34 @@ export type V2NotificationKind =
   | "mcp"
   | "system"
 
+/**
+ * Map a server notification `kind` onto the icon/grouping bucket the panel
+ * renders. The server's vocabulary is finer-grained than the panel's on
+ * purpose — it needs one mute key per event type, the panel needs one icon per
+ * family — and an unrecognized kind degrades to "system" rather than
+ * disappearing.
+ */
+export function v2KindFromServerKind(kind: string): V2NotificationKind {
+  switch (kind) {
+    case "agent_job_completed":
+    case "agent_job_failed":
+    case "turn_completed":
+    case "workflow_run_finished":
+      return "agent_job"
+    case "friend_request":
+    case "friend_accepted":
+      return "friend"
+    case "file_shared":
+    case "graph_transfer_requested":
+      return "share"
+    case "folder_merge_suggested":
+    case "memory_merge_pending":
+      return "memory"
+    default:
+      return "system"
+  }
+}
+
 export type V2Notification = {
   id: string
   kind: V2NotificationKind
@@ -34,6 +62,22 @@ export type V2Notification = {
   href?: string
   /** True once the underlying thing no longer needs the user. */
   done?: boolean
+  /**
+   * Set for entries backed by a `user_notifications` row. Its presence is what
+   * makes read-state DURABLE and cross-device: marking such an entry seen also
+   * POSTs `/notifications/{id}/read`, so opening the bell on your laptop
+   * clears the badge on your phone. Local-only entries (Gen UI cards) have no
+   * id and keep the per-browser localStorage read state.
+   */
+  serverId?: string
+  /** The server's fine-grained kind, for filtering and per-kind mutes. */
+  serverKind?: string
+  /**
+   * `${graphId}:${sessionId}` for entries about one conversation. Compared
+   * against the thread on screen to decide whether the user already saw this.
+   */
+  threadKey?: string
+  severity?: "info" | "warning" | "critical"
 }
 
 const [entries, setEntries] = createSignal<ReadonlyMap<string, V2Notification>>(
@@ -41,6 +85,18 @@ const [entries, setEntries] = createSignal<ReadonlyMap<string, V2Notification>>(
 )
 const [seenIds, setSeenIds] = createSignal<ReadonlySet<string>>(new Set())
 const [popoverOpen, setPopoverOpen] = createSignal(false)
+
+/**
+ * Pushes durable read-state to the server. Installed by the inbox hook rather
+ * than imported here: this module is a plain store with no network of its own,
+ * and its unit tests must not need a fetch mock.
+ */
+type ReadSync = (serverIds: string[]) => void
+let readSync: ReadSync | null = null
+
+export function setV2NotificationReadSync(sync: ReadSync | null): void {
+  readSync = sync
+}
 
 let seenScope = ""
 
@@ -84,7 +140,55 @@ export function setV2NotificationScope(scope: string): void {
   setPopoverOpen(false)
 }
 
+/**
+ * The thread the user is currently looking at, as `${graphId}:${sessionId}`.
+ * "" = not on a conversation.
+ *
+ * This is the client half of the turn_completed contract. The server writes
+ * that row unconditionally — it cannot tell whether you are watching, because
+ * the chat broker's subscriber registry is per-replica and your WebSocket is
+ * often on a different instance than the worker running your turn. The client
+ * CAN tell, exactly and cheaply, so the decision lives here.
+ */
+const [visibleThread, setVisibleThread] = createSignal("")
+
+export function setV2VisibleThread(graphId: string, sessionId: string): void {
+  setVisibleThread(graphId || sessionId ? `${graphId}:${sessionId}` : "")
+}
+
+/**
+ * True when this entry announces something the user is already watching, so it
+ * should land already-read rather than lighting the bell. Today that is only a
+ * finished turn on the open thread: everything else (a friend request, a
+ * finished agent task) is worth a badge even while you are in the app.
+ */
+function isAlreadyWitnessed(entry: V2Notification): boolean {
+  if (entry.serverKind !== "turn_completed") return false
+  const thread = visibleThread()
+  if (!thread) return false
+  return entry.threadKey === thread
+}
+
 export function upsertV2Notification(entry: V2Notification): void {
+  // Arriving for the thread on screen: record it (so it is still in the
+  // history) but never as unread. The read is pushed to the server too, so the
+  // badge doesn't light up on the user's other devices either.
+  if (isAlreadyWitnessed(entry)) {
+    setEntries((current) => {
+      const next = new Map(current)
+      next.set(entry.id, entry)
+      return next
+    })
+    setSeenIds((seen) => {
+      if (seen.has(entry.id)) return seen
+      const nextSeen = new Set<string>(seen)
+      nextSeen.add(entry.id)
+      return nextSeen
+    })
+    persistSeen()
+    if (entry.serverId) readSync?.([entry.serverId])
+    return
+  }
   setEntries((current) => {
     const existing = current.get(entry.id)
     if (
@@ -127,6 +231,13 @@ export const v2Notifications = createMemo<V2Notification[]>(() =>
   [...entries().values()].sort((a, b) => b.timestamp - a.timestamp)
 )
 
+/** Whether one entry still counts as new. Mirrors the badge's own rule. */
+export function isV2NotificationUnread(id: string): boolean {
+  const entry = entries().get(id)
+  if (!entry) return false
+  return !seenIds().has(id) && !entry.done
+}
+
 export const v2UnreadNotificationCount = createMemo(
   () =>
     v2Notifications().filter((entry) => !seenIds().has(entry.id) && !entry.done)
@@ -134,12 +245,61 @@ export const v2UnreadNotificationCount = createMemo(
 )
 
 export function markAllV2NotificationsSeen(): void {
+  const entries = v2Notifications()
   setSeenIds((seen) => {
     const next = new Set<string>(seen)
-    for (const entry of v2Notifications()) next.add(entry.id)
+    for (const entry of entries) next.add(entry.id)
     return next
   })
   persistSeen()
+  // Server-backed entries also get a durable read: the localStorage set alone
+  // is per-browser, so without this the badge would come back on every other
+  // device the user owns.
+  const serverIds = entries
+    .filter((entry) => entry.serverId && !entry.done)
+    .map((entry) => entry.serverId as string)
+  if (serverIds.length > 0) readSync?.(serverIds)
+}
+
+/** Mark ONE entry seen — the row-tap path, so opening a row clears its badge. */
+export function markV2NotificationSeen(id: string): void {
+  const entry = entries().get(id)
+  setSeenIds((seen) => {
+    if (seen.has(id)) return seen
+    const next = new Set<string>(seen)
+    next.add(id)
+    return next
+  })
+  persistSeen()
+  if (entry?.serverId) readSync?.([entry.serverId])
+}
+
+/**
+ * Replace every server-backed entry with `rows`, leaving local entries (Gen UI
+ * cards) untouched. A wholesale replace rather than a merge so a dismissal or
+ * a read made on another device converges on the next fetch instead of leaving
+ * a ghost row behind forever.
+ */
+export function replaceV2ServerNotifications(rows: V2Notification[]): void {
+  setEntries((current) => {
+    const next = new Map<string, V2Notification>()
+    for (const [id, entry] of current) {
+      if (!entry.serverId) next.set(id, entry)
+    }
+    for (const row of rows) next.set(row.id, row)
+    return next
+  })
+  // Rows the server already considers read must not light up the badge. Seed
+  // them into the seen set so a reload doesn't resurrect a cleared count.
+  const alreadyRead = rows.filter((row) => row.done)
+  if (alreadyRead.length > 0) {
+    setSeenIds((seen) => {
+      const next = new Set<string>(seen)
+      for (const row of alreadyRead) next.add(row.id)
+      return next
+    })
+    persistSeen()
+  }
 }
 
 export const v2NotificationsPopoverOpen = popoverOpen
@@ -163,19 +323,39 @@ export function ingestV2SocketNotification(event: {
   const at = event.createdAt ? new Date(event.createdAt).getTime() : Date.now()
   if (event.type === "notification") {
     const data = (event.data ?? {}) as {
+      notificationId?: string
       kind?: string
+      type?: string
       title?: string
       body?: string
       href?: string
+      severity?: string
       refID?: string
+      agentId?: string
+      kgId?: string
     }
     if (!data.title) return
+    // The durable inbox always sends a notificationId; it is the id the
+    // read/dismiss endpoints take. Only fall back to the frame's own id for
+    // legacy producers (workflow alerts) that carry no row.
+    const serverId = data.notificationId ?? ""
+    const serverKind = data.kind || data.type || "system"
     upsertV2Notification({
-      id: `srv:${data.refID || event.eventID || event.id || data.title}`,
-      kind: (data.kind as V2NotificationKind) || "system",
+      id: `srv:${serverId || data.refID || event.eventID || event.id || data.title}`,
+      kind: v2KindFromServerKind(serverKind),
+      serverKind,
+      serverId: serverId || undefined,
       title: data.title,
       body: data.body ?? "",
       href: data.href,
+      severity:
+        data.severity === "warning" || data.severity === "critical"
+          ? data.severity
+          : "info",
+      threadKey:
+        data.agentId || data.kgId
+          ? `${data.kgId ?? ""}:${data.agentId ?? ""}`
+          : undefined,
       timestamp: at,
     })
     return
@@ -205,6 +385,8 @@ export function ingestV2SocketNotification(event: {
 /** Test-only reset. */
 export function resetV2NotificationsForTest(): void {
   seenScope = ""
+  setVisibleThread("")
+  readSync = null
   setEntries(new Map())
   setSeenIds(new Set<string>())
   setPopoverOpen(false)
