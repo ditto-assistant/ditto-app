@@ -12,20 +12,12 @@ const [requestedArtifact, setRequestedArtifact] = createSignal<{
 const [requestedArtifactWorkspaceMode, setRequestedArtifactWorkspaceMode] =
   createSignal<"artifacts" | "bookmarks" | null>(null, { equals: false })
 
-const [rightSidebarOpen, setRightSidebarOpen] = createSignal(false)
-const [rightSidebarFullscreen, setRightSidebarFullscreen] = createSignal(false)
 const [requestedEditWithDitto, setRequestedEditWithDitto] = createSignal(false)
-
-export type RightPaneTab = "files" | "agent-tasks"
-const [rightPaneTab, setRightPaneTab] = createSignal<RightPaneTab>("files")
 
 export const selectedArtifactViewerId = () => requestedArtifact().id
 export const selectedArtifactViewerAgentId = () => requestedArtifact().agentId
 export const selectedArtifactWorkspaceMode = requestedArtifactWorkspaceMode
-export { rightSidebarOpen, setRightSidebarOpen }
-export { rightSidebarFullscreen, setRightSidebarFullscreen }
 export { requestedEditWithDitto, setRequestedEditWithDitto }
-export { rightPaneTab, setRightPaneTab }
 
 export function requestArtifactViewer(
   artifactId?: string | null,

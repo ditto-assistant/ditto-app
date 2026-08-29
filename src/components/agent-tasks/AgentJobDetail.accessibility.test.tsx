@@ -11,8 +11,6 @@ vi.mock("@/hooks/useAgentJobs", () => ({
   useAgentJobArtifacts: () => ({ isPending: false, data: { artifacts: [] } }),
 }))
 vi.mock("@/hooks/useArtifactViewer", () => ({
-  rightSidebarOpen: () => false,
-  setRightPaneTab: vi.fn(),
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({ requestFiles: vi.fn() }))
