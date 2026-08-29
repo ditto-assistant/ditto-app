@@ -3422,12 +3422,12 @@ export default function SendMessage(props: SendMessageProps) {
       // Hand the text over rather than letting the surface re-read it: the
       // clear below would otherwise race that read and ask an empty question.
       requestV2SearchAsk(searchText)
-      // Clear like any other send. This used to only be claimed in a comment,
-      // so the box silently kept the submitted text and the next search was
-      // appended to it ("world news" + "food near me" -> "world newsfood near
-      // me"). The query stays visible as the queued bubble on the panel, so
-      // what was asked is still on screen even though the box is empty.
-      setMessage("")
+      // The text deliberately STAYS so the query can be refined and re-sent.
+      // Emptying it here looks tidier but breaks the panel: `query()` mirrors
+      // this box, and the surface both hides the panel below two characters and
+      // calls `dittoAnswer.clear()` whenever the query changes — so clearing on
+      // submit wipes the answer that was just asked for. "New search" is what
+      // resets the box, via the bridge below.
       return { status: "started" }
     }
     const submittedMessageText = currentComposerMessage()

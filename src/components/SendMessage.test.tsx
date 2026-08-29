@@ -7098,7 +7098,7 @@ describe("Search composer text lifecycle", () => {
     useSurfaceCoordinator().openNewChat()
   })
 
-  it("hands the submitted text to the Search surface and empties the box", () => {
+  it("hands the submitted text over and keeps it for refining", () => {
     openSearchSurface()
     renderSendMessage()
     const textarea = screen.getByTestId(
@@ -7110,11 +7110,18 @@ describe("Search composer text lifecycle", () => {
     fireEvent.input(textarea, { target: { value: "world news" } })
     fireEvent.keyDown(textarea, { key: "Enter" })
 
-    // The text has to travel WITH the request: the clear below would otherwise
-    // race the surface re-reading the shared query signal, asking Ditto "".
+    // The text travels WITH the request rather than the surface re-reading the
+    // shared query signal, so later edits cannot affect the ask in flight.
     expect(v2SearchAskRequest().seq).toBe(before + 1)
     expect(v2SearchAskRequest().text).toBe("world news")
-    expect(textarea.value).toBe("")
+
+    // And it STAYS, so the query can be refined and re-sent. Emptying it on
+    // submit looks tidier but breaks the panel: `query()` mirrors this box, and
+    // the surface both hides the results below two characters and calls
+    // `dittoAnswer.clear()` whenever the query changes — so a submit-clear
+    // wipes the answer it just asked for. Caught in the simulator, where the
+    // queued bubble, the thinking row and the card all vanished.
+    expect(textarea.value).toBe("world news")
   })
 
   // The regression behind the looping. "New search" lives on the Search surface
