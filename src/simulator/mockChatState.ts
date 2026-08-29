@@ -252,18 +252,18 @@ export const simulatorSessions: Session[] = [
   // size-based default renders this folder COLLAPSED — the case that matters
   // once a real Telegram account contributes a hundred conversations.
   ...[
-    "Ditto Execs",
-    "Ditto Board",
-    "omar peyton jared",
-    "Jared <> Ditto",
-    "Ditto <> Nomad",
-    "Nomad <> Ditto",
-    "Peyton & Seby, Omar",
-    "Ditto Team",
-    "Leadpoet <> Ditto",
-    "Desearch <> Ditto",
-    "Affine <> Ditto",
-    "Stillcore <> Ditto",
+    "Aurora Launch Crew",
+    "Nova Robotics <> Ditto",
+    "Halcyon Capital",
+    "Beacon Studio <> Ditto",
+    "Copperline Deal Room",
+    "Juniper Analytics",
+    "Design Sync",
+    "Founders Circle",
+    "Support Rotation",
+    "Weekend Ride",
+    "Mira <> Ditto",
+    "Atlas Partners",
   ].map(
     (chat, index): Session => ({
       id: `external:telegram-sim-${index + 1}`,
@@ -289,7 +289,7 @@ export const simulatorSessions: Session[] = [
   {
     id: "external:slack-sim-frontend",
     type: "external",
-    title: "#frontend",
+    title: "#launch-week",
     status: "active",
     pinned: false,
     metadata: {
@@ -297,7 +297,7 @@ export const simulatorSessions: Session[] = [
       provider: "slack",
       logoKey: "slack",
       connector: "Slack",
-      chat: "#frontend",
+      chat: "#launch-week",
     },
     createdAt: "2026-04-29T09:00:00.000Z",
     updatedAt: "2026-04-30T11:45:00.000Z",
@@ -305,7 +305,7 @@ export const simulatorSessions: Session[] = [
   {
     id: "external:discord-sim-general",
     type: "external",
-    title: "#general",
+    title: "#community",
     status: "active",
     pinned: false,
     metadata: {
@@ -313,7 +313,7 @@ export const simulatorSessions: Session[] = [
       provider: "discord",
       logoKey: "discord",
       connector: "Discord",
-      chat: "#general",
+      chat: "#community",
     },
     createdAt: "2026-04-29T09:00:00.000Z",
     updatedAt: "2026-04-30T11:40:00.000Z",
@@ -423,16 +423,18 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         vector_distance: 0.82,
         depth: 0,
         source: "chat:slack:channel",
-        sourceContext: "#frontend",
-        input: [makeText("[slack \u00b7 #frontend \u00b7 2026-04-30 00:22]")],
+        sourceContext: "#launch-week",
+        input: [
+          makeText("[slack \u00b7 #launch-week \u00b7 2026-04-30 00:22]"),
+        ],
         output: [
           makeText(
             [
-              "Seby Rubino: <@U0AV3JCSKGX> do you have a link for the front end?",
-              "Alan: <https://ditto-app-dev--pr2177.web.app/|the preview build>",
-              "Omar Barazanji: It needs the V2 url tag",
-              "Omar Barazanji: It's still very much WIP \u2014 layout is there, textures aren't.",
-              "Seby Rubino: When should I expect to do a review?",
+              "Priya Raman: <@U0AV3JCSKGX> do you have a link for the launch page?",
+              "Marcus Webb: <https://aurora-launch--pr42.web.app/|the preview build>",
+              "Jordan Avery: It needs the launch-week banner variant",
+              "Jordan Avery: It's still very much WIP \u2014 layout is there, textures aren't.",
+              "Elena Sosa: When can I screenshot it for the announcement?",
             ].join("\n")
           ),
         ],
@@ -444,17 +446,19 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         vector_distance: 0.82,
         depth: 0,
         source: "chat:telegram:group",
-        sourceContext: "Ditto Execs",
+        sourceContext: "Aurora Launch Crew",
         input: [
-          makeText("[telegram \u00b7 Ditto Execs \u00b7 2026-04-30 00:18]"),
+          makeText(
+            "[telegram \u00b7 Aurora Launch Crew \u00b7 2026-04-30 00:18]"
+          ),
         ],
         output: [
           makeText(
             [
-              "Jared: are we still on for the board update Thursday?",
-              "Omar Barazanji: yes \u2014 deck is 80% done",
-              "Omar Barazanji: I'll send it tonight for comments",
-              "Peyton: perfect, I'll add the infra slide",
+              "Maya Chen: are we still on for the launch review Thursday?",
+              "Jordan Avery: yes \u2014 checklist is 80% done",
+              "Jordan Avery: I'll send it tonight for comments",
+              "Leo Park: perfect, I'll add the infra checks",
             ].join("\n")
           ),
         ],
@@ -811,79 +815,100 @@ export const simulatorConnectorThreadMessages = new Map<
     [
       cm(
         "tg",
-        "U-jared",
-        "Jared",
-        "are we still on for the board update Thursday?",
+        "U-maya",
+        "Maya Chen",
+        "ok launch checklist time — who owns the status page?",
         daysAgoAt(2, 9, 12)
       ),
       cm(
         "tg",
-        "U-omar",
-        "Omar Barazanji",
-        "yes — deck is 80% done",
+        "U-jordan",
+        "Jordan Avery",
+        "me — draft's done, wiring the uptime widget now",
         daysAgoAt(2, 9, 14),
         true
       ),
       cm(
         "tg",
-        "U-omar",
-        "Omar Barazanji",
-        "I'll send it tonight for comments",
+        "U-jordan",
+        "Jordan Avery",
+        "preview link by lunch",
         daysAgoAt(2, 9, 15),
         true
       ),
       cm(
         "tg",
-        "U-peyton",
-        "Peyton",
-        "perfect, I'll add the infra slide",
+        "U-leo",
+        "Leo Park",
+        "billing webhooks all green on staging 🎉",
         daysAgoAt(2, 9, 20)
       ),
       cm(
         "tg",
-        "U-jared",
-        "Jared",
-        "any update on the metrics section?",
-        daysAgoAt(1, 14, 2)
+        "U-riley",
+        "Riley Novak",
+        "heads up — signup emails are landing in spam on the test domain",
+        daysAgoAt(2, 16, 40)
       ),
       cm(
         "tg",
-        "U-peyton",
-        "Peyton",
-        "retention chart is in the shared folder",
-        daysAgoAt(1, 14, 6)
+        "U-maya",
+        "Maya Chen",
+        "yikes, that's a launch blocker",
+        daysAgoAt(2, 16, 44)
       ),
       cm(
         "tg",
-        "U-peyton",
-        "Peyton",
-        "same one we used for the investor memo",
-        daysAgoAt(1, 14, 7)
+        "U-riley",
+        "Riley Novak",
+        "found it — dkim record had a typo. fixed and verified",
+        daysAgoAt(1, 10, 2)
       ),
       cm(
         "tg",
-        "U-omar",
-        "Omar Barazanji",
-        "grabbing it now, thanks",
-        daysAgoAt(1, 14, 30),
-        true
+        "U-maya",
+        "Maya Chen",
+        "legend. taking it off the blocker list",
+        daysAgoAt(1, 10, 6)
       ),
       cm(
         "tg",
-        "U-jared",
-        "Jared",
-        "board call moved to 3pm, calendar updated",
-        daysAgoAt(0, 8, 45)
+        "U-leo",
+        "Leo Park",
+        "launch review moved to 3pm tomorrow, calendar updated",
+        daysAgoAt(1, 14, 30)
       ),
       cm(
         "tg",
-        "U-omar",
-        "Omar Barazanji",
+        "U-jordan",
+        "Jordan Avery",
         "works for me",
-        daysAgoAt(0, 8, 52),
+        daysAgoAt(1, 14, 41),
         true
       ),
-      cm("tg", "U-peyton", "Peyton", "see everyone there", daysAgoAt(0, 9, 5)),
+      cm(
+        "tg",
+        "U-maya",
+        "Maya Chen",
+        "t-minus 2 hours. everyone good?",
+        daysAgoAt(0, 9, 5)
+      ),
+      cm(
+        "tg",
+        "U-riley",
+        "Riley Novak",
+        "status page looks so clean btw",
+        daysAgoAt(0, 9, 8)
+      ),
+      cm(
+        "tg",
+        "U-jordan",
+        "Jordan Avery",
+        "launch page is live — shipping the announcement now",
+        daysAgoAt(0, 11, 2),
+        true
+      ),
+      cm("tg", "U-maya", "Maya Chen", "🚀🚀🚀", daysAgoAt(0, 11, 4)),
     ],
   ],
   [
@@ -891,75 +916,75 @@ export const simulatorConnectorThreadMessages = new Map<
     [
       cm(
         "sl",
-        "U-seby",
-        "Seby Rubino",
-        "do you have a link for the front end?",
+        "U-priya",
+        "Priya Raman",
+        "release branch is cut — launch-week freeze starts now",
         daysAgoAt(3, 21, 44)
       ),
       cm(
         "sl",
-        "U-alan",
-        "Alan",
-        "https://ditto-app-dev--pr2177.web.app/",
+        "U-marcus",
+        "Marcus Webb",
+        "https://aurora-launch--pr42.web.app/",
         daysAgoAt(3, 21, 46)
       ),
       cm(
         "sl",
-        "U-omar",
-        "Omar Barazanji",
-        "It needs the V2 url tag",
+        "U-jordan",
+        "Jordan Avery",
+        "It needs the launch-week banner variant",
         daysAgoAt(3, 21, 50),
         true
       ),
       cm(
         "sl",
-        "U-omar",
-        "Omar Barazanji",
+        "U-jordan",
+        "Jordan Avery",
         "It's still very much WIP — layout is there, textures aren't.",
         daysAgoAt(3, 21, 51),
         true
       ),
       cm(
         "sl",
-        "U-seby",
-        "Seby Rubino",
-        "When should I expect to do a review?",
+        "U-elena",
+        "Elena Sosa",
+        "When can I screenshot it for the announcement thread?",
         daysAgoAt(3, 21, 55)
       ),
       cm(
         "sl",
-        "U-alan",
-        "Alan",
-        "sidebar polish landed this morning",
+        "U-marcus",
+        "Marcus Webb",
+        "banner variant shipped this morning",
         daysAgoAt(1, 10, 15)
       ),
       cm(
         "sl",
-        "U-alan",
-        "Alan",
-        "dark mode still has the composer contrast bug",
+        "U-marcus",
+        "Marcus Webb",
+        "dark mode still has a contrast bug on the CTA",
         daysAgoAt(1, 10, 16)
       ),
       cm(
         "sl",
-        "U-omar",
-        "Omar Barazanji",
-        "on it — tracked as #2231",
+        "U-jordan",
+        "Jordan Avery",
+        "on it — tracked as #412",
         daysAgoAt(1, 10, 40),
         true
       ),
       cm(
         "sl",
-        "U-seby",
-        "Seby Rubino",
-        "review call tomorrow at 11?",
+        "U-elena",
+        "Elena Sosa",
+        "heads up: launch review moved to 3pm — decided in the Aurora Launch Crew group on Telegram",
         daysAgoAt(0, 9, 30)
       ),
       cm(
         "sl",
-        "U-omar",
-        "Omar Barazanji",
-        "works, sending an invite",
+        "U-jordan",
+        "Jordan Avery",
+        "yep — updating the run of show now",
         daysAgoAt(0, 9, 34),
         true
       ),
@@ -970,50 +995,63 @@ export const simulatorConnectorThreadMessages = new Map<
     [
       cm(
         "dc",
-        "U-nomad",
-        "nomad",
-        "anyone benchmarked the new embedding model yet?",
+        "U-starforge",
+        "starforge",
+        "is the beta waitlist still open? been refreshing all week",
         daysAgoAt(2, 19, 4)
       ),
       cm(
         "dc",
-        "U-quill",
-        "quill",
-        "ran it last night — 12% better recall on the eval set",
+        "U-pixelfox",
+        "pixelfox",
+        "signed up day one — invite came through this morning",
         daysAgoAt(2, 19, 9)
       ),
       cm(
         "dc",
-        "U-quill",
-        "quill",
-        "latency is basically unchanged",
+        "U-pixelfox",
+        "pixelfox",
+        "onboarding is smooth, the workflows tab is my favorite",
         daysAgoAt(2, 19, 10)
       ),
       cm(
         "dc",
-        "U-omar",
-        "omarz",
-        "nice, let's flip it for staging first",
+        "U-jordan",
+        "jordan_a",
+        "waitlist's open! next invite wave goes out friday",
         daysAgoAt(2, 19, 22),
         true
       ),
-      cm("dc", "U-nomad", "nomad", "staging flag is live", daysAgoAt(1, 8, 40)),
       cm(
         "dc",
-        "U-omar",
-        "omarz",
-        "watching the dashboards today",
+        "U-starforge",
+        "starforge",
+        "just got mine 🙌",
+        daysAgoAt(1, 8, 40)
+      ),
+      cm(
+        "dc",
+        "U-jordan",
+        "jordan_a",
+        "welcome aboard — drop feedback in #bug-reports",
         daysAgoAt(1, 8, 55),
         true
       ),
       cm(
         "dc",
-        "U-quill",
-        "quill",
-        "recall holding up in prod shadow traffic 🎉",
+        "U-lunarbyte",
+        "lunarbyte",
+        "launch stream today right? what time?",
         daysAgoAt(0, 11, 12)
       ),
-      cm("dc", "U-omar", "omarz", "shipping it", daysAgoAt(0, 11, 20), true),
+      cm(
+        "dc",
+        "U-jordan",
+        "jordan_a",
+        "11am PT — see you there",
+        daysAgoAt(0, 11, 20),
+        true
+      ),
     ],
   ],
 ])

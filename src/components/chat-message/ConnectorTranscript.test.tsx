@@ -6,12 +6,12 @@ vi.mock("@/components/MarkdownRenderer", () => ({
   default: (props: { children?: string }) => <span>{props.children}</span>,
 }))
 
-// Verbatim from a real ingested #frontend memory.
+// Shaped like a real ingested Slack channel memory (fictional cast).
 const SLACK = [
-  "Seby Rubino: <@U0AV3JCSKGX> do you have a link for the front end?",
-  "Alan: <https://ditto-app-dev--pr2177.web.app/|the preview>",
-  "Omar Barazanji: It needs the V2 url tag",
-  "Omar Barazanji: It's still very much WIP.",
+  "Priya Raman: <@U0AV3JCSKGX> do you have a link for the launch page?",
+  "Marcus Webb: <https://aurora-launch--pr42.web.app/|the preview>",
+  "Jordan Avery: It needs the launch-week banner variant",
+  "Jordan Avery: It's still very much WIP.",
 ].join("\n")
 
 describe("ConnectorTranscript", () => {
@@ -44,8 +44,8 @@ describe("ConnectorTranscript", () => {
     const names = Array.from(
       container.querySelectorAll(".connector-speaker")
     ).map((n) => n.textContent)
-    // Omar speaks twice in a row but is named once.
-    expect(names).toEqual(["Seby Rubino", "Alan", "Omar Barazanji"])
+    // Jordan speaks twice in a row but is named once.
+    expect(names).toEqual(["Priya Raman", "Marcus Webb", "Jordan Avery"])
     expect(container.querySelectorAll(".is-continuation")).toHaveLength(1)
   })
 
@@ -57,7 +57,7 @@ describe("ConnectorTranscript", () => {
       (n) => n.textContent
     )
     expect(srNames).toHaveLength(4)
-    expect(srNames[3]).toBe("Omar Barazanji: ")
+    expect(srNames[3]).toBe("Jordan Avery: ")
   })
 
   it("right-aligns the reading user's own messages", () => {
@@ -65,7 +65,7 @@ describe("ConnectorTranscript", () => {
       <ConnectorTranscript
         content={SLACK}
         platform="telegram"
-        ownerName="Omar Barazanji"
+        ownerName="Jordan Avery"
       />
     ))
     expect(container.querySelectorAll(".is-own")).toHaveLength(2)
@@ -74,9 +74,9 @@ describe("ConnectorTranscript", () => {
   it("matches an own message when the profile name is a prefix of the platform name", () => {
     const { container } = render(() => (
       <ConnectorTranscript
-        content={"Omar Barazanji: hi\nAlan: hello"}
+        content={"Jordan Avery: hi\nMarcus: hello"}
         platform="telegram"
-        ownerName="Omar"
+        ownerName="Jordan"
       />
     ))
     expect(container.querySelectorAll(".is-own")).toHaveLength(1)
@@ -92,9 +92,9 @@ describe("ConnectorTranscript", () => {
   it("does not mistake a different person for the owner", () => {
     const { container } = render(() => (
       <ConnectorTranscript
-        content={"Alan: hello\nAlex: hi"}
+        content={"Marcus: hello\nMarcy: hi"}
         platform="telegram"
-        ownerName="Alan"
+        ownerName="Marcus"
       />
     ))
     expect(container.querySelectorAll(".is-own")).toHaveLength(1)
