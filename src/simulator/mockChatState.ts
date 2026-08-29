@@ -761,6 +761,12 @@ export const addSimulatorConversation = (
 // Connector-thread per-message rows (native 1:1 connector chat view)
 // ---------------------------------------------------------------------------
 
+export type SimulatorConnectorAttachment = {
+  type: "image" | "video" | "audio" | "file"
+  name?: string
+  url?: string
+}
+
 export type SimulatorConnectorMessage = {
   id: string
   messageId: string
@@ -769,7 +775,16 @@ export type SimulatorConnectorMessage = {
   text: string
   sentAt: string
   isFromSelf: boolean
+  attachments?: SimulatorConnectorAttachment[]
 }
+
+// Self-contained inline image for the attachment fixtures — the simulator is
+// offline, so the "image with a url" branch needs a data: URI.
+const simulatorAttachmentImageURL =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d6df2"/><stop offset="1" stop-color="#9b59f6"/></linearGradient></defs><rect width="320" height="200" fill="url(#g)"/><text x="160" y="105" fill="#fff" font-family="sans-serif" font-size="18" text-anchor="middle">launch-hero.png</text></svg>'
+  )
 
 // Timestamps are RELATIVE to the wall clock so the day separators exercise
 // their whole range ("Today", "Yesterday", a dated older day) no matter when
@@ -788,7 +803,8 @@ const cm = (
   senderName: string,
   text: string,
   sentAt: string,
-  isFromSelf = false
+  isFromSelf = false,
+  attachments?: SimulatorConnectorAttachment[]
 ): SimulatorConnectorMessage => ({
   id: `sim-cm-${sessionKey}-${++simulatorConnectorMessageSeq}`,
   messageId: `plat-${sessionKey}-${simulatorConnectorMessageSeq}`,
@@ -797,6 +813,7 @@ const cm = (
   text,
   sentAt,
   isFromSelf,
+  ...(attachments ? { attachments } : {}),
 })
 
 /**
@@ -908,6 +925,15 @@ export const simulatorConnectorThreadMessages = new Map<
         daysAgoAt(0, 11, 2),
         true
       ),
+      // Attachment-only (text "") image with a url: the inline-image branch,
+      // and the no-empty-bubble rule.
+      cm("tg", "U-maya", "Maya Chen", "", daysAgoAt(0, 11, 3), false, [
+        {
+          type: "image",
+          name: "launch-hero.png",
+          url: simulatorAttachmentImageURL,
+        },
+      ]),
       cm("tg", "U-maya", "Maya Chen", "🚀🚀🚀", daysAgoAt(0, 11, 4)),
     ],
   ],
@@ -988,6 +1014,16 @@ export const simulatorConnectorThreadMessages = new Map<
         daysAgoAt(0, 9, 34),
         true
       ),
+      // Text + file chip: the compact-chip branch alongside a normal bubble.
+      cm(
+        "sl",
+        "U-elena",
+        "Elena Sosa",
+        "final run of show attached",
+        daysAgoAt(0, 9, 52),
+        false,
+        [{ type: "file", name: "launch-run-of-show.pdf" }]
+      ),
     ],
   ],
   [
@@ -1052,20 +1088,45 @@ export const simulatorConnectorThreadMessages = new Map<
         daysAgoAt(0, 11, 20),
         true
       ),
+      // Attachment-only video chip (no url): nameless-fallback stays covered
+      // by the unit tests; here the platform filename labels the chip.
+      cm("dc", "U-lunarbyte", "lunarbyte", "", daysAgoAt(0, 11, 26), false, [
+        { type: "video", name: "launch-teaser.mp4" },
+      ]),
     ],
   ],
 ])
 
+// The cursor is OPAQUE to the client (backend#2270): the simulator encodes the
+// boundary row's sentAt so it can resume, but the frontend must round-trip it
+// verbatim. base64 keeps it visibly not-a-timestamp in devtools.
+const encodeSimulatorConnectorCursor = (sentAt: string): string =>
+  btoa(`sim-cursor:${sentAt}`)
+const decodeSimulatorConnectorCursor = (cursor: string): string | null => {
+  try {
+    const decoded = atob(cursor)
+    return decoded.startsWith("sim-cursor:")
+      ? decoded.slice("sim-cursor:".length)
+      : null
+  } catch {
+    return null
+  }
+}
+
 /**
- * Newest-first page over a thread's rows, `before` (RFC3339) paging older —
- * the exact contract of GET /api/v5/.../connector-threads/{id}/messages.
+ * Newest-first page over a thread's rows — the exact contract of
+ * GET /api/v5/.../connector-threads/{id}/messages: `nextCursor` (opaque,
+ * present while hasMore) pages older via `?cursor=`; the deprecated
+ * `before=<RFC3339>` still works, mirroring the backend.
  */
 export const listSimulatorConnectorMessages = (
   sessionId: string,
   params: URLSearchParams
 ) => {
   const limit = Math.max(Number(params.get("limit") ?? "50") || 50, 1)
-  const before = params.get("before")
+  const cursor = params.get("cursor")
+  const cursorSentAt = cursor ? decodeSimulatorConnectorCursor(cursor) : null
+  const before = cursorSentAt ?? params.get("before")
   const beforeMs = before ? Date.parse(before) : NaN
   const all = simulatorConnectorThreadMessages.get(sessionId) ?? []
   const newestFirst = [...all].sort(
@@ -1075,14 +1136,34 @@ export const listSimulatorConnectorMessages = (
     ? newestFirst
     : newestFirst.filter((m) => Date.parse(m.sentAt) < beforeMs)
   const page = filtered.slice(0, limit)
-  return { messages: page, hasMore: filtered.length > page.length }
+  const hasMore = filtered.length > page.length
+  const oldest = page[page.length - 1]
+  return {
+    messages: page,
+    hasMore,
+    ...(hasMore && oldest
+      ? { nextCursor: encodeSimulatorConnectorCursor(oldest.sentAt) }
+      : {}),
+  }
 }
+
+// Loose echo of the backend's actionId dedup: the same actionId returns the
+// SAME stored message (same id) instead of appending a duplicate row.
+const simulatorConnectorSendsByActionId = new Map<
+  string,
+  SimulatorConnectorMessage
+>()
 
 /** POST send: append an own-message row and echo it back (the `{message}` envelope). */
 export const appendSimulatorConnectorMessage = (
   sessionId: string,
-  text: string
+  text: string,
+  actionId?: string
 ): SimulatorConnectorMessage => {
+  if (actionId) {
+    const existing = simulatorConnectorSendsByActionId.get(actionId)
+    if (existing) return existing
+  }
   const message = cm(
     "sent",
     "U-self",
@@ -1091,6 +1172,7 @@ export const appendSimulatorConnectorMessage = (
     new Date().toISOString(),
     true
   )
+  if (actionId) simulatorConnectorSendsByActionId.set(actionId, message)
   const list = simulatorConnectorThreadMessages.get(sessionId) ?? []
   simulatorConnectorThreadMessages.set(sessionId, [...list, message])
   updateSimulatorSession(sessionId, {})

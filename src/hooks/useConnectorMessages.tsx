@@ -2,7 +2,7 @@
  * Reactive per-session connector-thread messages (native 1:1 chat view).
  *
  * Backed by GET/POST /api/v5/users/{uid}/connector-threads/{session_id}/messages:
- * newest-first pages, `before=<RFC3339>` paging older, 15s polling while the
+ * newest-first pages, `cursor=<nextCursor>` paging older, 15s polling while the
  * thread is open so messages synced from the platform appear live. Also owns
  * the send mutation (optimistic append, 422 toast) and the one-shot auto-sync
  * that keeps a freshly-opened thread from showing stale history.
@@ -103,18 +103,15 @@ export function useConnectorMessages(
       if (!id) throw new Error("No connector thread selected")
       const result = await listConnectorMessages(id, {
         limit: CONNECTOR_MESSAGES_PAGE_SIZE,
-        before: (pageParam as string) || undefined,
+        cursor: (pageParam as string) || undefined,
       })
       if (result.err) throw result.err
       return result.ok
     },
     initialPageParam: "",
-    // Older pages cursor on the oldest row's sentAt (pages are newest-first).
-    getNextPageParam: (lastPage) => {
-      if (!lastPage.hasMore) return undefined
-      const oldest = lastPage.messages[lastPage.messages.length - 1]
-      return oldest?.sentAt || undefined
-    },
+    // Older pages continue from the server's opaque nextCursor.
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore ? lastPage.nextCursor || undefined : undefined,
     enabled: !!user()?.uid && !!sessionID(),
     // Poll while the thread is open so platform messages synced server-side
     // appear without a manual refresh. Paused automatically when unmounted.
@@ -132,27 +129,32 @@ export function useConnectorMessages(
       messageCount: query.isSuccess ? messages().length : 0,
     })
 
+  // One logical send = {text, actionId}. The actionId is generated ONCE in
+  // send() and rides the mutation variables, so any retry of that same message
+  // (a TanStack-level retry, or re-mutating with the same variables) carries
+  // the same id and the server dedups instead of double-posting.
   const sendMutation = useMutation(() => ({
-    mutationFn: async (text: string) => {
+    mutationFn: async (input: { text: string; actionId: string }) => {
       const id = sessionID()
       if (!id) throw new Error("No connector thread selected")
-      const result = await sendConnectorMessage(id, text)
+      const result = await sendConnectorMessage(id, input.text, input.actionId)
       if (result.err) throw result.err
       return result.ok
     },
-    onMutate: async (text: string) => {
+    onMutate: async (input: { text: string; actionId: string }) => {
       const key = messagesQueryKey(user()?.uid, sessionID())
       await queryClient.cancelQueries({ queryKey: key })
       const previous =
         queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
       const optimistic: ConnectorMessage = {
-        id: `optimistic-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        id: `optimistic-${input.actionId}`,
         messageId: "",
         senderId: "",
         senderName: "",
-        text,
+        text: input.text,
         sentAt: new Date().toISOString(),
         isFromSelf: true,
+        attachments: [],
       }
       queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
         key,
@@ -161,7 +163,9 @@ export function useConnectorMessages(
           // goes to the FRONT of the first page.
           if (!old || old.pages.length === 0) {
             return {
-              pages: [{ messages: [optimistic], hasMore: false }],
+              pages: [
+                { messages: [optimistic], hasMore: false, nextCursor: "" },
+              ],
               pageParams: [""],
             }
           }
@@ -223,7 +227,9 @@ export function useConnectorMessages(
     send: (text: string) => {
       const trimmed = text.trim()
       if (!trimmed) return
-      sendMutation.mutate(trimmed)
+      // The dedup id for this logical send; a retry of this message must
+      // reuse it (see the mutation above), a NEW send mints a new one.
+      sendMutation.mutate({ text: trimmed, actionId: crypto.randomUUID() })
     },
     isSending: () => sendMutation.isPending,
   }

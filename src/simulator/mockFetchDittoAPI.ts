@@ -1557,7 +1557,11 @@ type SimulatorConnection = {
   lastSyncedAt: string | null
   lastError: string
   logoKey: string
-  capabilities: { canSend: boolean; sendHint: string }
+  capabilities: {
+    canSend: boolean
+    sendHint: string
+    sendMode: "user" | "webhook" | "read_only"
+  }
 }
 
 let simulatorConnections: SimulatorConnection[] = [
@@ -1574,10 +1578,12 @@ let simulatorConnections: SimulatorConnection[] = [
     lastError: "",
     logoKey: "slack",
     // The read-only branch of the native connector chat composer: canSend
-    // false renders the disabled bar carrying this hint.
+    // false renders the disabled bar carrying this hint, and sendMode
+    // "read_only" keeps the header status honest.
     capabilities: {
       canSend: false,
       sendHint: "Reconnect Slack to enable sending",
+      sendMode: "read_only",
     },
   },
   {
@@ -1592,7 +1598,8 @@ let simulatorConnections: SimulatorConnection[] = [
     lastSyncedAt: simulatorTimestamp,
     lastError: "Session expired — reconnect to keep syncing.",
     logoKey: "telegram",
-    capabilities: { canSend: true, sendHint: "" },
+    // Sends post from the user's own Telegram account.
+    capabilities: { canSend: true, sendHint: "", sendMode: "user" },
   },
   {
     id: "sim-connection-discord",
@@ -1606,9 +1613,12 @@ let simulatorConnections: SimulatorConnection[] = [
     lastSyncedAt: simulatorTimestamp,
     lastError: "",
     logoKey: "discord",
+    // Discord sends go out through a bot webhook that posts as the user —
+    // the header status line labels that mechanism honestly.
     capabilities: {
       canSend: true,
-      sendHint: "Messages send as your linked Discord account",
+      sendHint: "Posts as you via a bot webhook",
+      sendMode: "webhook",
     },
   },
 ]
@@ -2759,7 +2769,7 @@ const handleSimulatorRequest = (
       lastSyncedAt: simulatorTimestamp,
       lastError: "",
       logoKey: catalogEntry?.logoKey ?? provider,
-      capabilities: { canSend: true, sendHint: "" },
+      capabilities: { canSend: true, sendHint: "", sendMode: "user" },
     }
     simulatorConnections = [
       ...simulatorConnections.filter((entry) => entry.provider !== provider),
@@ -2804,7 +2814,7 @@ const handleSimulatorRequest = (
   }
   if (method === "POST" && connectorThreadMessagesMatch) {
     const sessionId = decodeURIComponent(connectorThreadMessagesMatch[1])
-    const body = (options.body ?? {}) as { text?: string }
+    const body = (options.body ?? {}) as { text?: string; actionId?: string }
     const text = (body.text ?? "").trim()
     if (!text) {
       return { handled: true, status: 422, body: { error: "Message is empty" } }
@@ -2838,7 +2848,13 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { message: appendSimulatorConnectorMessage(sessionId, text) },
+      body: {
+        message: appendSimulatorConnectorMessage(
+          sessionId,
+          text,
+          body.actionId
+        ),
+      },
     }
   }
 

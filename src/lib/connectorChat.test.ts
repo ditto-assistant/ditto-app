@@ -5,10 +5,14 @@ import {
   connectionForProvider,
   connectionSyncIsStale,
   CONNECTOR_CONTINUATION_WINDOW_MS,
+  connectorAttachmentIsInlineImage,
+  connectorAttachmentLabel,
   connectorComposerPlaceholder,
   connectorComposerState,
   connectorDayLabel,
+  connectorMessageHasText,
   connectorPlatformForProvider,
+  connectorSendStatus,
   connectorSurfaceDecision,
   flattenConnectorPages,
 } from "./connectorChat"
@@ -24,6 +28,7 @@ const message = (
   text: "hello",
   sentAt: "2026-08-29T12:00:00Z",
   isFromSelf: false,
+  attachments: [],
   ...overrides,
 })
 
@@ -35,8 +40,8 @@ describe("flattenConnectorPages", () => {
     const middle = message({ id: "b", sentAt: "2026-08-29T12:01:00Z" })
     const oldest = message({ id: "a", sentAt: "2026-08-29T12:00:00Z" })
     const flat = flattenConnectorPages([
-      { messages: [newest, middle], hasMore: true }, // page 1: newest-first
-      { messages: [oldest], hasMore: false }, // page 2: older
+      { messages: [newest, middle], hasMore: true, nextCursor: "c1" }, // page 1: newest-first
+      { messages: [oldest], hasMore: false, nextCursor: "" }, // page 2: older
     ])
     expect(flat.map((m) => m.id)).toEqual(["a", "b", "c"])
   })
@@ -44,8 +49,12 @@ describe("flattenConnectorPages", () => {
   it("dedupes rows that appear on overlapping pages", () => {
     const shared = message({ id: "dup" })
     const flat = flattenConnectorPages([
-      { messages: [shared], hasMore: true },
-      { messages: [shared, message({ id: "old" })], hasMore: false },
+      { messages: [shared], hasMore: true, nextCursor: "c1" },
+      {
+        messages: [shared, message({ id: "old" })],
+        hasMore: false,
+        nextCursor: "",
+      },
     ])
     expect(flat.filter((m) => m.id === "dup")).toHaveLength(1)
   })
@@ -325,5 +334,78 @@ describe("misc helpers", () => {
     expect(connectorComposerPlaceholder("Alice")).toBe("Message Alice")
     expect(connectorComposerPlaceholder(undefined)).toBe("Message")
     expect(connectorComposerPlaceholder("  ")).toBe("Message")
+  })
+})
+
+describe("connectorSendStatus (header status line)", () => {
+  it("labels webhook sends honestly when the composer is enabled", () => {
+    expect(
+      connectorSendStatus({ composerEnabled: true, sendMode: "webhook" })
+    ).toBe("read-send-webhook")
+  })
+
+  it("plain user sends — and an absent sendMode (older backend) — read as read+send", () => {
+    expect(
+      connectorSendStatus({ composerEnabled: true, sendMode: "user" })
+    ).toBe("read-send")
+    expect(
+      connectorSendStatus({ composerEnabled: true, sendMode: undefined })
+    ).toBe("read-send")
+  })
+
+  it("read_only wins even if the composer gate is (incoherently) enabled", () => {
+    expect(
+      connectorSendStatus({ composerEnabled: true, sendMode: "read_only" })
+    ).toBe("read-only")
+  })
+
+  it("a disabled composer reads as read-only regardless of sendMode", () => {
+    expect(
+      connectorSendStatus({ composerEnabled: false, sendMode: "webhook" })
+    ).toBe("read-only")
+    expect(
+      connectorSendStatus({ composerEnabled: false, sendMode: undefined })
+    ).toBe("read-only")
+  })
+})
+
+describe("attachments", () => {
+  it("only an image WITH a url renders inline", () => {
+    expect(
+      connectorAttachmentIsInlineImage({
+        type: "image",
+        name: "photo.png",
+        url: "https://example.test/photo.png",
+      })
+    ).toBe(true)
+    expect(
+      connectorAttachmentIsInlineImage({
+        type: "image",
+        name: "p.png",
+        url: "",
+      })
+    ).toBe(false)
+    expect(
+      connectorAttachmentIsInlineImage({
+        type: "video",
+        name: "clip.mp4",
+        url: "https://example.test/clip.mp4",
+      })
+    ).toBe(false)
+  })
+
+  it("labels chips with the filename, falling back to Attachment", () => {
+    expect(
+      connectorAttachmentLabel({ type: "file", name: "deck.pdf", url: "" })
+    ).toBe("deck.pdf")
+    expect(connectorAttachmentLabel({ type: "audio", name: "", url: "" })).toBe(
+      "Attachment"
+    )
+  })
+
+  it("attachment-only messages (text empty/whitespace) get no text bubble", () => {
+    expect(connectorMessageHasText(message({ text: "" }))).toBe(false)
+    expect(connectorMessageHasText(message({ text: "   " }))).toBe(false)
+    expect(connectorMessageHasText(message({ text: "hi" }))).toBe(true)
   })
 })

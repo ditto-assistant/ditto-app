@@ -25,9 +25,17 @@ import {
   onMount,
   Show,
 } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import type { Session } from "@/api/sessions"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
-import { ArrowUp, Loader2 } from "@/components/v2/V2AppIcons"
+import {
+  ArrowUp,
+  AudioLines,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  Play,
+} from "@/components/v2/V2AppIcons"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { useFeature } from "@/hooks/useFeatures"
@@ -39,9 +47,13 @@ import {
 import {
   buildConnectorChatItems,
   connectionForProvider,
+  connectorAttachmentIsInlineImage,
+  connectorAttachmentLabel,
   connectorComposerPlaceholder,
   connectorComposerState,
+  connectorMessageHasText,
   connectorPlatformForProvider,
+  connectorSendStatus,
   connectorTimeLabel,
 } from "@/lib/connectorChat"
 import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
@@ -71,6 +83,23 @@ export const V2ConnectorChatSkeleton: Component = () => (
 
 interface V2ConnectorChatSurfaceProps {
   session: Session
+}
+
+/** Compact per-type mark for a non-inline attachment chip. */
+const AttachmentIcon: Component<{ type: string }> = (props) => {
+  const Icon = () => {
+    switch (props.type) {
+      case "image":
+        return ImageIcon
+      case "video":
+        return Play
+      case "audio":
+        return AudioLines
+      default:
+        return FileText
+    }
+  }
+  return <Dynamic component={Icon()} size={14} aria-hidden="true" />
 }
 
 const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
@@ -104,10 +133,25 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       connection: connection(),
     })
   )
-  const syncStatusLabel = () =>
-    composer().enabled
-      ? t(msg("Synced via Ditto · read + send"))
-      : t(msg("Synced via Ditto · read-only"))
+  const syncStatusLabel = () => {
+    switch (
+      connectorSendStatus({
+        composerEnabled: composer().enabled,
+        sendMode: connection()?.capabilities?.sendMode,
+      })
+    ) {
+      case "read-send-webhook":
+        // Honest about the mechanism: the message posts as the user via a
+        // bot webhook (Discord), not from their own account session.
+        return t(
+          msg("Synced via Ditto · read + send · posts as you via a bot webhook")
+        )
+      case "read-send":
+        return t(msg("Synced via Ditto · read + send"))
+      default:
+        return t(msg("Synced via Ditto · read-only"))
+    }
+  }
 
   const items = createMemo(() => buildConnectorChatItems(thread.messages()))
 
@@ -300,21 +344,51 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                           {senderName()}
                         </span>
                       </Show>
-                      <div class="connector-bubble">
-                        <span class="sr-only">
-                          {item.message.isFromSelf
-                            ? t(msg("You"))
-                            : senderName()}
-                          {": "}
-                        </span>
-                        <MarkdownRenderer>{item.message.text}</MarkdownRenderer>
-                        <span
-                          class="v2-connector-hover-time"
-                          aria-hidden="true"
-                        >
-                          {connectorTimeLabel(item.sentAt)}
-                        </span>
-                      </div>
+                      {/* Attachment-only messages (text "") skip the bubble
+                          entirely — their attachments stand alone. */}
+                      <Show when={connectorMessageHasText(item.message)}>
+                        <div class="connector-bubble">
+                          <span class="sr-only">
+                            {item.message.isFromSelf
+                              ? t(msg("You"))
+                              : senderName()}
+                            {": "}
+                          </span>
+                          <MarkdownRenderer>
+                            {item.message.text}
+                          </MarkdownRenderer>
+                          <span
+                            class="v2-connector-hover-time"
+                            aria-hidden="true"
+                          >
+                            {connectorTimeLabel(item.sentAt)}
+                          </span>
+                        </div>
+                      </Show>
+                      <For each={item.message.attachments}>
+                        {(attachment) => (
+                          <Show
+                            when={connectorAttachmentIsInlineImage(attachment)}
+                            fallback={
+                              <span class="v2-connector-attachment-chip">
+                                <AttachmentIcon type={attachment.type} />
+                                <span>
+                                  {connectorAttachmentLabel(attachment)}
+                                </span>
+                              </span>
+                            }
+                          >
+                            <img
+                              class="v2-connector-attachment-image"
+                              src={attachment.url}
+                              alt={
+                                attachment.name || t(msg("Image attachment"))
+                              }
+                              loading="lazy"
+                            />
+                          </Show>
+                        )}
+                      </For>
                       <Show when={item.endOfRun}>
                         <time
                           class="v2-connector-time"

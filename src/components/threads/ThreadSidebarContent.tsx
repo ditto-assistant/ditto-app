@@ -42,6 +42,11 @@ import {
   chatQueueKey,
   MAIN_SESSION_ID,
 } from "@/lib/chatSocketBridge"
+import {
+  isConnectorFolderOpen,
+  loadConnectorFolderPrefs,
+  persistConnectorFolderPrefs,
+} from "@/lib/connectorFolders"
 import { cn } from "@/lib/utils"
 
 interface ThreadSidebarContentProps {
@@ -60,51 +65,9 @@ interface ConnectorFolder {
   sessions: Session[]
 }
 
-const FOLDER_PREFS_KEY = "ditto:sidebar:connector-folder-prefs"
-
-/**
- * How many conversations a connector folder may hold before it defaults to
- * collapsed. Below this, showing the chats immediately is the friendlier
- * default; above it, an expanded folder buries the rest of the sidebar — a
- * synced Telegram account can contribute a hundred threads, which pushed every
- * other connector so far down that they read as missing entirely.
- */
-const FOLDER_AUTO_COLLAPSE_ABOVE = 8
-
-/**
- * Explicit per-folder open/closed choices, persisted across reloads.
- *
- * Only folders the user has actually toggled appear here. Anything absent
- * follows the size-based default above, so a newly connected service behaves
- * sensibly without the user configuring it — while a folder they deliberately
- * opened or closed stays that way regardless of how it grows.
- */
-function loadFolderPrefs(): Record<string, boolean> {
-  try {
-    const raw = localStorage.getItem(FOLDER_PREFS_KEY)
-    if (!raw) return {}
-    const parsed: unknown = JSON.parse(raw)
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-      return {}
-    const out: Record<string, boolean> = {}
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof v === "boolean") out[k] = v
-    }
-    return out
-  } catch {
-    // Private mode / disabled storage / corrupt value: folder state is a
-    // convenience, never a correctness requirement.
-    return {}
-  }
-}
-
-function persistFolderPrefs(prefs: Record<string, boolean>) {
-  try {
-    localStorage.setItem(FOLDER_PREFS_KEY, JSON.stringify(prefs))
-  } catch {
-    // Ignore: the sidebar still works, it just won't remember on next load.
-  }
-}
+// Folder open/closed prefs + the size-based auto-collapse default live in
+// connectorFolders.ts, shared with the V2 sidebar so collapsing Telegram in
+// one shell keeps it collapsed in the other.
 
 export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const t = useT()
@@ -189,23 +152,21 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     externalSessions().filter((s) => !s.metadata?.provider)
   )
 
-  // Collapsed (not expanded) keys are persisted, so a newly connected service
-  // shows its conversations without the user hunting for a chevron.
-  const [folderPrefs, setFolderPrefs] =
-    createSignal<Record<string, boolean>>(loadFolderPrefs())
+  // Explicit choices persist; anything absent follows the size-based default.
+  const [folderPrefs, setFolderPrefs] = createSignal<Record<string, boolean>>(
+    loadConnectorFolderPrefs()
+  )
   const isFolderOpen = (key: string, size: number) => {
     // While searching, force every folder open: a match hidden inside a
     // collapsed folder reads as "search is broken".
     if (props.searchFilter?.trim()) return true
-    const explicit = folderPrefs()[key]
-    if (explicit !== undefined) return explicit
-    return size <= FOLDER_AUTO_COLLAPSE_ABOVE
+    return isConnectorFolderOpen(folderPrefs(), key, size)
   }
 
   const toggleFolder = (key: string, size: number) => {
     const next = { ...folderPrefs(), [key]: !isFolderOpen(key, size) }
     setFolderPrefs(next)
-    persistFolderPrefs(next)
+    persistConnectorFolderPrefs(next)
     track("threads", { action: "toggle_connector_folder", entry: "sidebar" })
   }
 

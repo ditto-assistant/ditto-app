@@ -12,8 +12,10 @@
 import type {
   Connection,
   ConnectionCapabilities,
+  ConnectorAttachment,
   ConnectorMessage,
   ConnectorMessagesPage,
+  ConnectorSendMode,
 } from "@/api/connectors"
 import type { ConnectorPlatform } from "@/lib/connectorTranscript"
 
@@ -203,6 +205,53 @@ export function connectorComposerState(opts: {
 export function connectorComposerPlaceholder(chat: string | undefined): string {
   const target = chat?.trim()
   return target ? `Message ${target}` : "Message"
+}
+
+/**
+ * The header's sync-status flavor. `webhook` is called out honestly — the
+ * message posts as the user via a bot webhook, not from their own account —
+ * and everything else collapses to plain read+send vs read-only. A composer
+ * that is disabled for ANY reason reads as read-only regardless of sendMode.
+ */
+export type ConnectorSendStatus =
+  | "read-send"
+  | "read-send-webhook"
+  | "read-only"
+
+export function connectorSendStatus(opts: {
+  composerEnabled: boolean
+  sendMode: ConnectorSendMode | undefined
+}): ConnectorSendStatus {
+  if (!opts.composerEnabled || opts.sendMode === "read_only") return "read-only"
+  return opts.sendMode === "webhook" ? "read-send-webhook" : "read-send"
+}
+
+// ---------------------------------------------------------------------------
+// Attachments
+// ---------------------------------------------------------------------------
+
+/** An image the backend can serve renders inline; everything else is a chip. */
+export function connectorAttachmentIsInlineImage(
+  attachment: ConnectorAttachment
+): boolean {
+  return attachment.type === "image" && attachment.url.length > 0
+}
+
+/** Chip label: the platform filename, or a generic fallback. */
+export function connectorAttachmentLabel(
+  attachment: ConnectorAttachment
+): string {
+  return attachment.name || "Attachment"
+}
+
+/**
+ * Whether the message has text worth a bubble. Attachment-only messages
+ * (text "") render their attachments alone — never an empty bubble.
+ */
+export function connectorMessageHasText(
+  message: Pick<ConnectorMessage, "text">
+): boolean {
+  return message.text.trim().length > 0
 }
 
 // ---------------------------------------------------------------------------

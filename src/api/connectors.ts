@@ -61,10 +61,23 @@ export const ConnectionStatusSchema = z.enum([
 ])
 export type ConnectionStatus = z.infer<typeof ConnectionStatusSchema>
 
+// How a send actually reaches the platform, for honest status labeling:
+//   user      → posts as the user's own account
+//   webhook   → posts as the user via a bot webhook (e.g. Discord)
+//   read_only → the connection cannot send at all
+// Tolerant end to end: absent (older backend) or an unrecognized future value
+// degrades to undefined rather than failing the whole connections parse.
+export const ConnectorSendModeSchema = z
+  .enum(["user", "webhook", "read_only"])
+  .optional()
+  .catch(undefined)
+export type ConnectorSendMode = z.infer<typeof ConnectorSendModeSchema>
+
 // What the user can DO on this connection beyond reading. `canSend` gates the
 // native connector-chat composer; `sendHint` explains a false (e.g. "Reconnect
-// Slack to enable sending"). Optional end to end: an older backend that omits
-// the object simply reads as read-only.
+// Slack to enable sending"); `sendMode` labels HOW a send posts (header status
+// line) without changing the gating. Optional end to end: an older backend
+// that omits the object simply reads as read-only.
 export const ConnectionCapabilitiesSchema = z.object({
   canSend: z
     .boolean()
@@ -72,6 +85,7 @@ export const ConnectionCapabilitiesSchema = z.object({
     .optional()
     .transform((v) => v ?? false),
   sendHint: z.string().optional().default(""),
+  sendMode: ConnectorSendModeSchema,
 })
 export type ConnectionCapabilities = z.infer<
   typeof ConnectionCapabilitiesSchema
@@ -225,9 +239,19 @@ export function disconnectConnection(id: string): Promise<Result<void>> {
 // Per-message connector threads (native 1:1 chat view)
 // ---------------------------------------------------------------------------
 
+// A media/file attachment on a platform message. `type` is tolerant of future
+// kinds (degrades to "file" so the chip still renders); `url` is present when
+// the backend can serve the asset (an image with a url renders inline).
+export const ConnectorAttachmentSchema = z.object({
+  type: z.enum(["image", "video", "audio", "file"]).catch("file"),
+  name: z.string().optional().default(""),
+  url: z.string().optional().default(""),
+})
+export type ConnectorAttachment = z.infer<typeof ConnectorAttachmentSchema>
+
 // One platform message inside a connector thread. `id` is the backend row id
-// (stable across pages); `messageId` is the platform's own id. `sentAt` stays a
-// string so it round-trips into the `before` cursor byte-for-byte.
+// (stable across pages); `messageId` is the platform's own id. `text` may be
+// "" for attachment-only messages.
 export const ConnectorMessageSchema = z.object({
   id: z.string(),
   messageId: z.string().optional().default(""),
@@ -240,10 +264,16 @@ export const ConnectorMessageSchema = z.object({
     .nullable()
     .optional()
     .transform((v) => v ?? false),
+  attachments: z
+    .array(ConnectorAttachmentSchema)
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
 })
 export type ConnectorMessage = z.infer<typeof ConnectorMessageSchema>
 
-// Newest-first page; `before` on the next request pages older.
+// Newest-first page; `nextCursor` (opaque, present while hasMore) goes back as
+// `?cursor=` to page older.
 export const ConnectorMessagesPageSchema = z.object({
   messages: z
     .array(ConnectorMessageSchema)
@@ -254,6 +284,11 @@ export const ConnectorMessagesPageSchema = z.object({
     .nullable()
     .optional()
     .transform((v) => v ?? false),
+  nextCursor: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? ""),
 })
 export type ConnectorMessagesPage = z.infer<typeof ConnectorMessagesPageSchema>
 
@@ -263,16 +298,17 @@ export const ConnectorMessageEnvelopeSchema = z.object({
 
 /**
  * Lists the per-message rows of one connector thread, newest first.
- * `before` (an RFC3339 `sentAt` from a previous page) pages older history.
+ * `cursor` (the opaque `nextCursor` from a previous page) pages older history;
+ * the older `before=<RFC3339>` param still works server-side but is deprecated.
  * An empty first page is the signal to fall back to the legacy batch-card view
  * (connections synced before per-message storage existed have no rows).
  */
 export function listConnectorMessages(
   sessionID: string,
-  opts: { limit?: number; before?: string } = {}
+  opts: { limit?: number; cursor?: string } = {}
 ): Promise<Result<ConnectorMessagesPage>> {
   const params = new URLSearchParams({ limit: String(opts.limit ?? 50) })
-  if (opts.before) params.set("before", opts.before)
+  if (opts.cursor) params.set("cursor", opts.cursor)
   return fetchDittoAPI(
     (uid) =>
       `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/messages?${params}`,
@@ -282,17 +318,21 @@ export function listConnectorMessages(
 
 /**
  * Sends a message into a connector thread through the linked connection.
+ * `actionId` is a client-generated UUID the server dedups on: generate it once
+ * per logical send and REUSE it when retrying that same message, so a retry
+ * after an ambiguous failure can never double-post.
  * 422 carries a connector-level `{error}` meant for the user (rate limits,
  * revoked scopes, …); 403 means the send flag is off for this account.
  */
 export function sendConnectorMessage(
   sessionID: string,
-  text: string
+  text: string,
+  actionId: string
 ): Promise<Result<ConnectorMessage>> {
   return fetchDittoAPI(
     (uid) =>
       `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/messages`,
     ConnectorMessageEnvelopeSchema,
-    { method: "POST", body: { text } }
+    { method: "POST", body: { text, actionId } }
   ).then((r) => (r.err ? r : { ok: r.ok.message }))
 }

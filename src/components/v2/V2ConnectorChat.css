@@ -174,6 +174,57 @@
   opacity: 1;
 }
 
+/* --- Attachments -------------------------------------------------------- */
+
+/* An image with a served URL renders inline, constrained so a full-size photo
+   never dominates the stream. Rounded like a bubble so it reads as part of
+   the message run; attachment-only messages show just this (no empty bubble). */
+.v2-connector-attachment-image {
+  display: block;
+  max-width: min(260px, 100%);
+  max-height: 240px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  object-fit: cover;
+  margin-top: 2px;
+}
+
+.connector-message.is-own .v2-connector-attachment-image {
+  margin-left: auto;
+}
+
+/* Everything else (video/audio/file, or an image the backend can't serve)
+   renders as a compact chip: type icon + filename fallback "Attachment". */
+.v2-connector-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(260px, 100%);
+  margin-top: 2px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.connector-message.is-own .v2-connector-attachment-chip {
+  margin-left: auto;
+}
+
+.v2-connector-attachment-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-connector-attachment-chip svg {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
 /* ----------------------------------------------------------------- Discord */
 /* Approximate Discord's look with the shared primitives: flat slate cards
    edge-to-edge (no tail, minimal radius), colored author names from the same
