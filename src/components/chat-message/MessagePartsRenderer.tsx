@@ -391,7 +391,21 @@ const getToolResultError = (
   const record = parseStructuredRecord(parsedOutput)
   if (!record || !("error" in record)) return null
 
-  const errorRecord = parseStructuredRecord(record.error)
+  // `error: false` / `error: null` / `error: ""` mark SUCCESS payloads that
+  // merely carry an error field — they must never render as failures.
+  const rawError = record.error
+  if (rawError === false || rawError == null || rawError === "") return null
+
+  // MCP failures arrive as {"error": true, "message": "..."} — the detail is a
+  // SIBLING of the boolean flag, so stringifying the flag itself ("true") is
+  // never the message the user should read.
+  const errorRecord = parseStructuredRecord(rawError)
+  const firstText = (...values: unknown[]) => {
+    for (const value of values) {
+      if (typeof value === "string" && value.trim()) return value
+    }
+    return ""
+  }
   const message =
     typeof rawError === "string"
       ? rawError
@@ -697,7 +711,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const isToolCallDone = (part: ContentV2) =>
     part.toolCall ? completedToolCallIds().has(part.toolCall.id) : false
 
-  // tool_result parts by tool call id, to surface success/failure on the row.
+  // tool_result parts by tool call id (image results complete via
+  // completedToolCallIds and keep their standalone rendering).
   const toolResultPartsById = createMemo(() => {
     const map = new Map<string, ContentV2>()
     for (const p of props.parts) {
@@ -708,21 +723,36 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     return map
   })
 
+  const parseToolResultOutput = (part: ContentV2) => {
+    const rawOutput: unknown = part.toolCallResponse?.output
+    const output =
+      typeof rawOutput === "string"
+        ? rawOutput
+        : (() => {
+            try {
+              return JSON.stringify(rawOutput)
+            } catch {
+              return String(rawOutput ?? "")
+            }
+          })()
+    let parsedOutput: any
+    let isStringFallback = false
+    try {
+      parsedOutput = JSON.parse(output)
+    } catch {
+      parsedOutput = output
+      isStringFallback = true
+    }
+    return { rawOutput, output, parsedOutput, isStringFallback }
+  }
+
   type ToolCallStatus = "running" | "done" | "error" | "no_result"
 
   const getToolCallStatus = (part: ContentV2): ToolCallStatus => {
     if (!part.toolCall) return "done"
     const result = toolResultPartsById().get(part.toolCall.id)
     if (result) {
-      const rawOutput: unknown = result.toolCallResponse?.output
-      let parsedOutput: unknown = rawOutput
-      if (typeof rawOutput === "string") {
-        try {
-          parsedOutput = JSON.parse(rawOutput)
-        } catch {
-          parsedOutput = rawOutput
-        }
-      }
+      const { parsedOutput } = parseToolResultOutput(result)
       return getToolResultError(parsedOutput, t, part.toolCall.name)
         ? "error"
         : "done"
@@ -735,6 +765,32 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     part.type === "tool_call" &&
     !!part.toolCall &&
     getToolCallStatus(part) === "running"
+
+  // A result is absorbed into its tool call row when it has no rich standalone
+  // rendering (search/memory cards, artifacts, run_code, generative cards).
+  // Generic MCP payloads and error envelopes read better as the call row's
+  // status + expandable detail than as a second, near-identical card.
+  const isAbsorbedToolResult = (part: ContentV2): boolean => {
+    if (part.type !== "tool_result" || !part.toolCallResponse?.id) return false
+    const originToolName = toolCallNames().get(part.toolCallResponse.id)
+    // Orphan results (call missing from this message) keep their own card.
+    if (!originToolName) return false
+    if (isGenerativeToolResult(part)) return false
+    const { parsedOutput, isStringFallback } = parseToolResultOutput(part)
+    if (getToolResultError(parsedOutput, t, originToolName)) return true
+    if (originToolName === "artifacts" && !isStringFallback) return false
+    if (originToolName === "run_code" && !isStringFallback) return false
+    if (!isStringFallback && parsedOutput && typeof parsedOutput === "object") {
+      if (
+        Array.isArray(parsedOutput.queries) ||
+        Array.isArray(parsedOutput.memories) ||
+        Array.isArray(parsedOutput.results)
+      ) {
+        return false
+      }
+    }
+    return true
+  }
 
   const getToolCallArgsText = (part: ContentV2) => {
     if (!part.toolCall) return ""
@@ -896,11 +952,59 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const toolCallKey = `${key}-tool-call`
         const meta = getToolMeta(name)
         const ToolIcon = meta.icon
-        // Tool is complete once its matching tool_result arrives; still pending otherwise
-        // Must be reactive getters (not plain booleans) so SolidJS re-evaluates
-        // when completedToolCallIds memo updates during streaming
-        const isStreaming = () => isToolCallStreaming(part)
+        // All of these must be reactive getters (not plain values) so SolidJS
+        // re-evaluates as tool_result parts stream into props.parts.
         const status = () => getToolCallStatus(part)
+        const isStreaming = () => status() === "running"
+        // The matching generic/error result renders INSIDE this row (see
+        // isAbsorbedToolResult) so a tool call reads as one unit: status on
+        // the row, input + result in the disclosure.
+        const absorbedResult = () => {
+          const result = part.toolCall
+            ? toolResultPartsById().get(part.toolCall.id)
+            : undefined
+          return result && isAbsorbedToolResult(result) ? result : undefined
+        }
+        const resultError = () => {
+          const result = absorbedResult()
+          if (!result) return null
+          return getToolResultError(
+            parseToolResultOutput(result).parsedOutput,
+            t,
+            name
+          )
+        }
+        const absorbedResultText = () => {
+          const result = absorbedResult()
+          if (!result || resultError()) return ""
+          const { parsedOutput, isStringFallback } =
+            parseToolResultOutput(result)
+          if (isStringFallback) {
+            return typeof parsedOutput === "string" ? parsedOutput.trim() : ""
+          }
+          // Backend MCP successes arrive wrapped as {"result": ...}; show the
+          // payload, not the envelope.
+          const record = parseStructuredRecord(parsedOutput)
+          const inner =
+            record && "result" in record && Object.keys(record).length === 1
+              ? record.result
+              : parsedOutput
+          if (inner == null || inner === "") return ""
+          return typeof inner === "string"
+            ? inner.trim()
+            : JSON.stringify(inner, null, 2)
+        }
+        // A failed call must not read as its success label ("Deleted artifact"
+        // when the delete errored) — use the error title instead.
+        const rowLabel = () =>
+          (status() === "error" && resultError()?.title) ||
+          getToolCallLabel(part)
+        const statusSubtitle = () => {
+          const error = resultError()
+          if (error) return error.code || error.message
+          if (status() === "no_result") return t(msg("No result recorded"))
+          return ""
+        }
         // Use getter function to maintain reactivity when accessing signal
         const getToolCallOpen = () =>
           collapsedStates()[toolCallKey] !== undefined
@@ -911,20 +1015,45 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             open={getToolCallOpen()}
             onOpenChange={(isOpen) => setOpenState(toolCallKey, isOpen)}
           >
-            <div class="bg-muted/30 rounded-md border border-border">
+            <div
+              class={cn(
+                "rounded-md border",
+                status() === "error"
+                  ? "border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"
+                  : "bg-muted/30 border-border"
+              )}
+            >
               <CollapsibleTrigger asChild>
-                <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
-                  <ToolIcon
-                    size={16}
-                    class={`shrink-0 text-muted-foreground ${isStreaming() ? "animate-pulse" : ""}`}
-                  />
+                <div
+                  class={cn(
+                    "flex items-center gap-2 p-3 cursor-pointer transition-colors",
+                    status() === "error"
+                      ? "hover:bg-red-100 dark:hover:bg-red-950/30"
+                      : "hover:bg-muted/50"
+                  )}
+                >
+                  <ToolIcon size={16} class="shrink-0 text-muted-foreground" />
                   <div class="min-w-0 flex-1">
-                    <span class="text-sm font-medium text-muted-foreground">
-                      {getToolCallLabel(part)}
+                    <span
+                      class={cn(
+                        "text-sm font-medium",
+                        status() === "error"
+                          ? "text-red-700 dark:text-red-300"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {rowLabel()}
                     </span>
-                    <Show when={status() === "no_result"}>
-                      <div class="truncate text-xs text-muted-foreground/70">
-                        <T>No result recorded</T>
+                    <Show when={statusSubtitle()}>
+                      <div
+                        class={cn(
+                          "truncate text-xs",
+                          status() === "error"
+                            ? "text-red-600/80 dark:text-red-400/80"
+                            : "text-muted-foreground/70"
+                        )}
+                      >
+                        {statusSubtitle()}
                       </div>
                     </Show>
                   </div>
@@ -932,28 +1061,28 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     <Loader2
                       size={14}
                       class="shrink-0 animate-spin text-muted-foreground"
-                      aria-label={t(msg("Running"))}
+                      label={t(msg("Running"))}
                     />
                   </Show>
                   <Show when={status() === "done"}>
                     <Check
                       size={14}
                       class="shrink-0 text-green-600 dark:text-green-400"
-                      aria-label={t(msg("Completed"))}
+                      label={t(msg("Completed"))}
                     />
                   </Show>
                   <Show when={status() === "error"}>
                     <AlertCircle
                       size={14}
                       class="shrink-0 text-red-600 dark:text-red-400"
-                      aria-label={t(msg("Failed"))}
+                      label={t(msg("Failed"))}
                     />
                   </Show>
                   <Show when={status() === "no_result"}>
                     <Minus
                       size={14}
                       class="shrink-0 text-muted-foreground/60"
-                      aria-label={t(msg("No result"))}
+                      label={t(msg("No result"))}
                     />
                   </Show>
                   <Show
@@ -973,27 +1102,61 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 </div>
               </CollapsibleTrigger>
               <CollapsibleContent class="px-3 pb-3">
-                <Show
-                  when={getRunCodeSource(part)}
-                  fallback={
-                    <div class="text-xs text-muted-foreground">
-                      <pre class="whitespace-pre-wrap wrap-break-word font-mono">
-                        {getToolCallArgsText(part)}
-                      </pre>
-                    </div>
-                  }
-                >
-                  {(code) => (
+                <div class="space-y-2">
+                  <Show
+                    when={getRunCodeSource(part)}
+                    fallback={
+                      <Show when={getToolCallArgsText(part)}>
+                        <div class="space-y-1">
+                          <div class="text-xs font-medium text-muted-foreground">
+                            <T>Input</T>
+                          </div>
+                          <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs text-muted-foreground">
+                            {getToolCallArgsText(part)}
+                          </pre>
+                        </div>
+                      </Show>
+                    }
+                  >
+                    {(code) => (
+                      <div class="space-y-1">
+                        <div class="text-xs font-medium text-muted-foreground">
+                          <T>Code</T>
+                        </div>
+                        <MarkdownRenderer>
+                          {"```js\n" + code() + "\n```"}
+                        </MarkdownRenderer>
+                      </div>
+                    )}
+                  </Show>
+                  <Show when={resultError()}>
+                    {(error) => (
+                      <div class="space-y-2 text-sm text-red-900 dark:text-red-100">
+                        <div class="text-xs font-medium text-red-600 dark:text-red-400">
+                          <T>Error</T>
+                        </div>
+                        <p class="whitespace-pre-wrap wrap-break-word">
+                          {error().message}
+                        </p>
+                        <Show when={error().hint}>
+                          <p class="rounded border border-red-200/70 bg-background/60 p-2 text-xs text-muted-foreground dark:border-red-800/70">
+                            {error().hint}
+                          </p>
+                        </Show>
+                      </div>
+                    )}
+                  </Show>
+                  <Show when={absorbedResultText()}>
                     <div class="space-y-1">
                       <div class="text-xs font-medium text-muted-foreground">
-                        <T>Code</T>
+                        <T>Result</T>
                       </div>
-                      <MarkdownRenderer>
-                        {"```js\n" + code() + "\n```"}
-                      </MarkdownRenderer>
+                      <pre class="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word rounded bg-muted/50 p-2 font-mono text-xs">
+                        {absorbedResultText()}
+                      </pre>
                     </div>
-                  )}
-                </Show>
+                  </Show>
+                </div>
               </CollapsibleContent>
             </div>
           </Collapsible>
@@ -1156,28 +1319,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
       case "tool_result":
         if (!part.toolCallResponse) return null
-        const rawOutput: unknown = part.toolCallResponse.output
-        const output =
-          typeof rawOutput === "string"
-            ? rawOutput
-            : (() => {
-                try {
-                  return JSON.stringify(rawOutput)
-                } catch {
-                  return String(rawOutput ?? "")
-                }
-              })()
+        // Generic and error results render inside their tool call row (status
+        // + disclosure); a second standalone card would just duplicate it.
+        if (isAbsorbedToolResult(part)) return null
+        const { rawOutput, output, parsedOutput, isStringFallback } =
+          parseToolResultOutput(part)
         const toolResultKey = `${key}-tool-result`
-
-        // Parse output
-        let parsedOutput: any
-        let isStringFallback = false
-        try {
-          parsedOutput = JSON.parse(output)
-        } catch {
-          parsedOutput = output
-          isStringFallback = true
-        }
         const originToolName = part.toolCallResponse?.id
           ? toolCallNames().get(part.toolCallResponse.id)
           : undefined
@@ -2116,6 +2263,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       let seedMemoryCount = 0
       let toolCallCount = 0
       let toolResultCount = 0
+      let failedCount = 0
       let activeTool: ActivityPartItem | undefined
       let latestTool: ActivityPartItem | undefined
       let hasStreamingReasoning = false
@@ -2132,6 +2280,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           latestTool = item
           if (item.part.toolCall?.name) {
             toolNames.push(item.part.toolCall.name)
+          }
+          if (getToolCallStatus(item.part) === "error") {
+            failedCount += 1
           }
           if (isToolCallStreaming(item.part)) {
             activeTool = item
@@ -2174,6 +2325,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           : "",
         reasoningCount ? t(msg("reasoning")) : "",
         actionDetail,
+        failedCount
+          ? failedCount === 1
+            ? t(msg("1 failed"))
+            : t(msg("{{count}} failed"), { count: failedCount })
+          : "",
       ].filter(Boolean)
 
       return {
@@ -2182,6 +2338,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           (groupProps.items.length === 1
             ? t(msg("1 event"))
             : t(msg("{{count}} events"), { count: groupProps.items.length })),
+        failedCount,
         isActive,
         label,
         title,
@@ -2197,9 +2354,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         (item.part.type === "reasoning" && item.part.isStreaming) ||
           isToolCallStreaming(item.part)
           ? "bg-primary animate-pulse"
-          : item.part.type === "tool_result"
-            ? "bg-muted-foreground/50"
-            : "bg-muted-foreground/30"
+          : item.part.type === "tool_call" &&
+              getToolCallStatus(item.part) === "error"
+            ? "bg-red-500/80"
+            : item.part.type === "tool_result"
+              ? "bg-muted-foreground/50"
+              : "bg-muted-foreground/30"
       )
     const handleActivityOpenChange = (isOpen: boolean) => {
       if (isOpen) setHasOpened(true)
@@ -2225,7 +2385,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 class={cn(
                   "flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-muted/35 text-muted-foreground",
                   activitySummary().isActive &&
-                    "border-primary/30 bg-primary/10 text-primary"
+                    "border-primary/30 bg-primary/10 text-primary",
+                  !activitySummary().isActive &&
+                    activitySummary().failedCount > 0 &&
+                    "bg-red-500/10 text-red-600 dark:text-red-400"
                 )}
               >
                 <Brain

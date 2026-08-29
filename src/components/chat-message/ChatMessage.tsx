@@ -440,6 +440,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                 keyPrefix="out"
                                 streamingArgs={props.streamingArgs}
                                 genUIEnabled={props.genUIEnabled}
+                                isMessageStreaming={props.isOptimistic}
                               />
                             }
                           >
@@ -554,6 +555,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         parts={props.outputParts!}
                         keyPrefix="out"
                         genUIEnabled={props.genUIEnabled}
+                        isMessageStreaming={props.isOptimistic}
                       />
                     </Show>
                     <Show
@@ -596,6 +598,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     parts={props.outputParts!}
                     keyPrefix="out"
                     genUIEnabled={props.genUIEnabled}
+                    isMessageStreaming={props.isOptimistic}
                   />
                 </Show>
                 <Show
