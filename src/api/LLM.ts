@@ -733,7 +733,9 @@ export async function prompt(opts: {
                 const output = stringifyToolOutput(
                   toolResultData.output ?? toolResultData.Output
                 )
-                if (id && output) {
+                // An empty output is still a completion — dropping it leaves
+                // the tool call spinning forever in the UI.
+                if (id) {
                   devLog("✅ [LLM] Tool result received", { id })
                   opts.onToolResult({ id, output })
                 }

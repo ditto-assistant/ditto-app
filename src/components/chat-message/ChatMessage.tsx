@@ -307,6 +307,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             parts={props.outputParts!}
                             keyPrefix="out"
                             streamingArgs={props.streamingArgs}
+                            isMessageStreaming={props.isOptimistic}
                           />
                         </Show>
                         <Show when={shouldShowPendingModerationSmoke()}>
@@ -392,6 +393,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       <MessagePartsRenderer
                         parts={props.outputParts!}
                         keyPrefix="out"
+                        isMessageStreaming={props.isOptimistic}
                       />
                     </Show>
                     <Show
@@ -454,6 +456,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       <MessagePartsRenderer
                         parts={props.outputParts!}
                         keyPrefix="out"
+                        isMessageStreaming={props.isOptimistic}
                       />
                     </Show>
                     <Show

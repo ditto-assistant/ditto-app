@@ -4,6 +4,7 @@ import {
   BookOpen,
   Brain,
   Briefcase,
+  Check,
   ChevronDown,
   ChevronRight,
   Database,
@@ -12,7 +13,9 @@ import {
   Hash,
   Image as ImageIcon,
   Link,
+  Loader2,
   Megaphone,
+  Minus,
   Palette,
   Pause,
   Play,
@@ -414,13 +417,33 @@ const getToolResultError = (
   const record = parseRecord(parsedOutput)
   if (!record || !("error" in record)) return null
 
-  const errorRecord = parseRecord(record.error)
+  // `error: false` / `error: null` / `error: ""` mark SUCCESS payloads that
+  // merely carry an error field — they must never render as failures.
+  const rawError = record.error
+  if (rawError === false || rawError == null || rawError === "") return null
+
+  // MCP failures arrive as {"error": true, "message": "..."} — the detail is a
+  // SIBLING of the boolean flag, so stringifying the flag itself ("true") is
+  // never the message the user should read.
+  const errorRecord = parseRecord(rawError)
+  const firstText = (...values: unknown[]) => {
+    for (const value of values) {
+      if (typeof value === "string" && value.trim()) return value
+    }
+    return ""
+  }
   const message =
-    typeof record.error === "string"
-      ? record.error
-      : typeof errorRecord?.message === "string"
-        ? errorRecord.message
-        : JSON.stringify(record.error)
+    typeof rawError === "string"
+      ? rawError
+      : firstText(
+          errorRecord?.message,
+          errorRecord?.detail,
+          record.message,
+          record.detail
+        ) ||
+        (typeof rawError === "boolean"
+          ? t(msg("The tool reported a failure without details."))
+          : JSON.stringify(rawError))
   if (!message) return null
 
   const toolLabel =
@@ -433,8 +456,8 @@ const getToolResultError = (
   return {
     title: t(msg("{{tool}} error"), { tool: toolLabel }),
     message,
-    code: typeof errorRecord?.code === "string" ? errorRecord.code : undefined,
-    hint: typeof errorRecord?.hint === "string" ? errorRecord.hint : undefined,
+    code: firstText(errorRecord?.code, record.code) || undefined,
+    hint: firstText(errorRecord?.hint, record.hint) || undefined,
   }
 }
 
@@ -470,6 +493,12 @@ interface MessagePartsRendererProps {
   keyPrefix: string
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
+  /**
+   * True while this message's turn is still streaming. A tool call without a
+   * result is "running" only then; on a finalized message it is "no result"
+   * (interrupted/failed turn) — without this, historical calls pulse forever.
+   */
+  isMessageStreaming?: boolean
 }
 
 type ActivityPartItem = {
@@ -673,8 +702,44 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const isToolCallDone = (part: ContentV2) =>
     part.toolCall ? completedToolCallIds().has(part.toolCall.id) : false
 
+  // tool_result parts by tool call id, to surface success/failure on the row.
+  const toolResultPartsById = createMemo(() => {
+    const map = new Map<string, ContentV2>()
+    for (const p of props.parts) {
+      if (p.type === "tool_result" && p.toolCallResponse?.id) {
+        map.set(p.toolCallResponse.id, p)
+      }
+    }
+    return map
+  })
+
+  type ToolCallStatus = "running" | "done" | "error" | "no_result"
+
+  const getToolCallStatus = (part: ContentV2): ToolCallStatus => {
+    if (!part.toolCall) return "done"
+    const result = toolResultPartsById().get(part.toolCall.id)
+    if (result) {
+      const rawOutput: unknown = result.toolCallResponse?.output
+      let parsedOutput: unknown = rawOutput
+      if (typeof rawOutput === "string") {
+        try {
+          parsedOutput = JSON.parse(rawOutput)
+        } catch {
+          parsedOutput = rawOutput
+        }
+      }
+      return getToolResultError(parsedOutput, t, part.toolCall.name)
+        ? "error"
+        : "done"
+    }
+    if (isToolCallDone(part)) return "done"
+    return props.isMessageStreaming ? "running" : "no_result"
+  }
+
   const isToolCallStreaming = (part: ContentV2) =>
-    part.type === "tool_call" && !!part.toolCall && !isToolCallDone(part)
+    part.type === "tool_call" &&
+    !!part.toolCall &&
+    getToolCallStatus(part) === "running"
 
   const getToolCallArgsText = (part: ContentV2) => {
     if (!part.toolCall) return ""
@@ -843,6 +908,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         // Must be reactive getters (not plain booleans) so SolidJS re-evaluates
         // when completedToolCallIds memo updates during streaming
         const isStreaming = () => isToolCallStreaming(part)
+        const status = () => getToolCallStatus(part)
         // Use getter function to maintain reactivity when accessing signal
         const getToolCallOpen = () =>
           collapsedStates()[toolCallKey] !== undefined
@@ -858,20 +924,59 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
                   <ToolIcon
                     size={16}
-                    class={`text-muted-foreground ${isStreaming() ? "animate-pulse" : ""}`}
+                    class={`shrink-0 text-muted-foreground ${isStreaming() ? "animate-pulse" : ""}`}
                   />
-                  <div class="flex-1">
+                  <div class="min-w-0 flex-1">
                     <span class="text-sm font-medium text-muted-foreground">
                       {getToolCallLabel(part)}
                     </span>
+                    <Show when={status() === "no_result"}>
+                      <div class="truncate text-xs text-muted-foreground/70">
+                        <T>No result recorded</T>
+                      </div>
+                    </Show>
                   </div>
+                  <Show when={status() === "running"}>
+                    <Loader2
+                      size={14}
+                      class="shrink-0 animate-spin text-muted-foreground"
+                      aria-label={t(msg("Running"))}
+                    />
+                  </Show>
+                  <Show when={status() === "done"}>
+                    <Check
+                      size={14}
+                      class="shrink-0 text-green-600 dark:text-green-400"
+                      aria-label={t(msg("Completed"))}
+                    />
+                  </Show>
+                  <Show when={status() === "error"}>
+                    <AlertCircle
+                      size={14}
+                      class="shrink-0 text-red-600 dark:text-red-400"
+                      aria-label={t(msg("Failed"))}
+                    />
+                  </Show>
+                  <Show when={status() === "no_result"}>
+                    <Minus
+                      size={14}
+                      class="shrink-0 text-muted-foreground/60"
+                      aria-label={t(msg("No result"))}
+                    />
+                  </Show>
                   <Show
                     when={getToolCallOpen()}
                     fallback={
-                      <ChevronRight size={16} class="text-muted-foreground" />
+                      <ChevronRight
+                        size={16}
+                        class="shrink-0 text-muted-foreground"
+                      />
                     }
                   >
-                    <ChevronDown size={16} class="text-muted-foreground" />
+                    <ChevronDown
+                      size={16}
+                      class="shrink-0 text-muted-foreground"
+                    />
                   </Show>
                 </div>
               </CollapsibleTrigger>
