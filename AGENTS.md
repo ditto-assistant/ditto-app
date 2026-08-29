@@ -193,6 +193,36 @@ const status = () =>
 
 Any hook exposing `data`, a derived accessor over `.data`, or a `get`-property over `.data` must guard internally with `isPending` or read only in an `isSuccess` branch. Hooks already hardened this way (use as reference): `useAIDataConsent`, `useUserAvatar`, `useModelsSync`, `useTermsOfService`, `useRunningJobCount` (in `useAgentJobs`), plus `useSubjectGraph`, `useTopSubjects`, `useMemorySearch`. When you guard a derived accessor, return the **same** value the accessor already yields for the empty case (`[]`, `0`, `""`, `null`, `EMPTY_*`) — that keeps behavior identical, swapping only "suspend" for "show the empty state briefly."
 
+### Gate hooks above the shell must UNTRACK their `.data` reads (persisted-cache flash)
+
+An `isSuccess`/`isPending` guard is **not sufficient** for a hook whose tracked
+`.data` read sits between the app-wide `<Suspense>` and the shell — today that
+is `useV2Access` (V2AccessGate) and `useRegionStatus` (RegionGate). After a boot
+with a **persisted query cache**, `data` is hydrated before the solid-query
+resource behind the `.data` proxy resolves its first promise, so the guard
+passes and the first-render read goes `resource.latest` → `read()`, permanently
+registering that scope with the boundary that wraps the entire shell. Every
+later observer emission on that query (the 30s `staleTime` timer, an
+invalidate) re-runs the resource fetcher, whose promise is unresolved for one
+microtask — long enough to flip the boundary to its fallback and back,
+detaching and re-attaching `#main-content` (the "cold boot remounts the shell
+~20s after load" report). The fix is to keep reactivity on plain store props
+and read `.data` untracked:
+
+```typescript
+// ✅ Track isSuccess + dataUpdatedAt (plain store props); read data untracked
+if (!q.isSuccess) return "resolving"
+void q.dataUpdatedAt
+return untrack(() => q.data)?.features?.[FLAG] === true
+```
+
+Regression coverage: the stability-harness scenario
+`v2-persisted-reload-features-refetch-keeps-main-content` reproduces the flash
+deterministically (persisted reload + `__dittoSimulator.refetchFeatures()`).
+This applies only to reads whose nearest boundary contains `#main-content`;
+surface-level consumers under their own inner `<Suspense>` keep using the
+normal `isPending`/`isSuccess` guards above.
+
 ### Every top-level surface MUST own its `<Suspense>` boundary (defense-in-depth)
 
 "Guard at the source" is necessary but **not sufficient by itself** — it demands perfect discipline across every shared hook forever, and a single unguarded `.data` read on a hot path silently regresses the **whole app**. This is not hypothetical: the app-wide scroll-reset + focus-loss bug was fixed and then **reintroduced 17 minutes later** by an unrelated "QA remediations" commit. The durable defense is structural, not vigilance.
