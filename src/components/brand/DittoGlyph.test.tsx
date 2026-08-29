@@ -20,7 +20,7 @@ const wordmarkAsset = readFileSync(
   "utf8"
 )
 const paperDittoAsset = readFileSync(
-  resolve("public/assets/v2-onboarding/ditto-glyph.svg"),
+  resolve("public/assets/v2-onboarding/ditto-glyph-static.svg"),
   "utf8"
 )
 
@@ -55,9 +55,11 @@ describe("DittoGlyph", () => {
     expect(svg).toHaveAttribute("viewBox", "0 0 96 96")
     expect(svg).toHaveAttribute("data-ditto-mark", "paperditto")
     expect(svg).toHaveClass("ditto-paper-mark")
+    // The static (frozen) variant: SVG <image> rasterizes at t=0, where the
+    // animated source's entrance animation still hides every element.
     expect(image).toHaveAttribute(
       "href",
-      "/assets/v2-onboarding/ditto-glyph.svg"
+      "/assets/v2-onboarding/ditto-glyph-static.svg"
     )
     expect(image).toHaveAttribute("aria-hidden", "true")
     expect(paperDittoAsset).toContain('class="paperditto"')
