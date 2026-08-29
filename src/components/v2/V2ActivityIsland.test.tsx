@@ -7,17 +7,20 @@ import {
   v2NotificationsPopoverOpen,
 } from "./v2Notifications"
 
+// The bell serves two independent flags, so the mock must distinguish them —
+// a single shared accessor would make "gen_ui off" and "notifications off"
+// indistinguishable and hide the notifications-only path entirely.
 const mocks = vi.hoisted(() => ({
-  genUIEnabled: vi.fn(() => true),
+  flags: { gen_ui: true, notifications: false } as Record<string, boolean>,
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => mocks.genUIEnabled,
+  useFeature: (key: string) => () => mocks.flags[key] ?? false,
 }))
 
 afterEach(() => {
   resetV2NotificationsForTest()
-  mocks.genUIEnabled.mockReturnValue(true)
+  mocks.flags = { gen_ui: true, notifications: false }
 })
 
 describe("V2ActivityIsland", () => {
@@ -58,9 +61,20 @@ describe("V2ActivityIsland", () => {
     expect(screen.getByRole("button", { name: "View all" })).toBeInTheDocument()
   })
 
-  it("renders nothing without the gen_ui flag", () => {
-    mocks.genUIEnabled.mockReturnValue(false)
+  it("renders nothing when both flags are off", () => {
+    mocks.flags = { gen_ui: false, notifications: false }
     const { container } = render(() => <V2ActivityIsland />)
     expect(container.querySelector("button")).toBeNull()
+  })
+
+  // The durable inbox is a feature in its own right: someone can have it
+  // without ever being in the Gen UI experiment, and the bell is their ONLY
+  // way to reach it.
+  it("shows the bell for a notifications-only user", () => {
+    mocks.flags = { gen_ui: false, notifications: true }
+    render(() => <V2ActivityIsland />)
+    expect(
+      screen.getByRole("button", { name: "Notifications" })
+    ).toBeInTheDocument()
   })
 })

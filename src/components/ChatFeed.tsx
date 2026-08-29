@@ -30,7 +30,7 @@ import {
 import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import { FLAG_GEN_UI } from "@/api/features"
+import { FLAG_GEN_UI, FLAG_NOTIFICATIONS } from "@/api/features"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
@@ -191,6 +191,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const cardCollectorMountedAt = Date.now()
   const hasGenUICardSurface = () => genUIEnabled()
+  const notificationsEnabled = useFeature(FLAG_NOTIFICATIONS)
+  // The full-screen Notifications pane serves BOTH features, so it must render
+  // whenever either can put something in it. Gating it on gen_ui alone left the
+  // durable-inbox user with a working bell and popover whose "View all" opened
+  // nothing. The card COLLECTOR below stays gen_ui-only — that part really is
+  // Gen UI's.
+  const hasNotificationsSurface = () => genUIEnabled() || notificationsEnabled()
   const { activeThreadId, setActiveThreadId } = useThreads()
   const filesDirectory = useV2FilesDirectory()
   const showComposer = () =>
@@ -901,11 +908,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // Backroom can revoke the experiment while the app is open. Return to the
   // stable chat surface immediately so a stale module-level Cards selection
   // cannot leave the conversation hidden.
+  //
+  // The pane is now shared: it holds Gen UI cards AND the full-screen
+  // notification inbox. Revoking gen_ui must therefore only reclaim it when
+  // nothing else can fill it — gated on gen_ui alone, this effect slammed the
+  // pane shut on every render for a notifications-only user, so "View all"
+  // opened and closed in the same tick and the surface never appeared.
   createEffect(() => {
     if (
       !featuresQuery.isPending &&
       featuresQuery.status === "success" &&
-      !genUIEnabled()
+      !hasNotificationsSurface()
     ) {
       if (v2CardSurfaceView() === "cards") returnToRegularConversation()
       else showV2Chat()
@@ -1128,7 +1141,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
           <Match when={true}>
             <div
-              class={hasGenUICardSurface() ? "v2-chat-card-stage" : "contents"}
+              class={
+                hasNotificationsSurface() ? "v2-chat-card-stage" : "contents"
+              }
             >
               {/*
                 One expression owns the whole class string. A dynamic `class`
@@ -1141,17 +1156,23 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               */}
               <div
                 class={
-                  !hasGenUICardSurface()
+                  // The stage and this layer must use the SAME predicate as the
+                  // surface's own <Show>: they are what makes the pane a stack
+                  // rather than a column. Gated on gen_ui alone, a
+                  // notifications-only user got the surface rendered UNDER a
+                  // still-active transcript, so "View all" hid the composer and
+                  // otherwise appeared to do nothing.
+                  !hasNotificationsSurface()
                     ? "contents"
                     : v2CardSurfaceView() === "chat"
                       ? "v2-chat-transcript-layer is-active"
                       : "v2-chat-transcript-layer"
                 }
                 aria-hidden={
-                  hasGenUICardSurface() && v2CardSurfaceView() === "cards"
+                  hasNotificationsSurface() && v2CardSurfaceView() === "cards"
                 }
                 inert={
-                  hasGenUICardSurface() && v2CardSurfaceView() === "cards"
+                  hasNotificationsSurface() && v2CardSurfaceView() === "cards"
                     ? true
                     : undefined
                 }
@@ -1259,7 +1280,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 </CustomScrollToBottom>
               </div>
               <Show
-                when={hasGenUICardSurface() && v2CardSurfaceView() === "cards"}
+                when={
+                  hasNotificationsSurface() && v2CardSurfaceView() === "cards"
+                }
               >
                 {/* The old Cards drawer slot, repurposed: full-screen
                     Notifications (Aug 28 redesign — swipe deck removed). The
