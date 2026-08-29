@@ -347,18 +347,18 @@ export const simulatorSessions: Session[] = [
   // size-based default renders this folder COLLAPSED — the case that matters
   // once a real Telegram account contributes a hundred conversations.
   ...[
-    "Ditto Execs",
-    "Ditto Board",
-    "omar peyton jared",
-    "Jared <> Ditto",
-    "Ditto <> Nomad",
-    "Nomad <> Ditto",
-    "Peyton & Seby, Omar",
-    "Ditto Team",
-    "Leadpoet <> Ditto",
-    "Desearch <> Ditto",
-    "Affine <> Ditto",
-    "Stillcore <> Ditto",
+    "Ops Standup",
+    "Meridian Labs <> Ditto",
+    "Growth Weekly",
+    "Priya & Marcus",
+    "Northwind <> Ditto",
+    "Design Crit",
+    "Atlas Partners",
+    "Sales Pipeline",
+    "Copperline <> Ditto",
+    "Beta Testers",
+    "Content Calendar",
+    "Vendor Intros",
   ].map(
     (chat, index): Session => ({
       id: `external:telegram-sim-${index + 1}`,
@@ -375,6 +375,52 @@ export const simulatorSessions: Session[] = [
       },
       createdAt: "2026-04-30T09:00:00.000Z",
       updatedAt: `2026-04-30T1${index}:30:00.000Z`,
+    })
+  ),
+  // Slack and Discord folders stay at or below FOLDER_AUTO_COLLAPSE_ABOVE so
+  // at least one connector folder renders expanded by default — the sidebar
+  // must handle both states at once.
+  ...[
+    "#launch-room",
+    "#eng-frontend",
+    "#support-triage",
+    "#wins",
+    "#general",
+    "#random",
+  ].map(
+    (chat, index): Session => ({
+      id: `external:slack-sim-${index + 1}`,
+      type: "external",
+      title: chat,
+      status: "active",
+      pinned: false,
+      metadata: {
+        source: "slack",
+        provider: "slack",
+        logoKey: "slack",
+        connector: "Slack",
+        chat,
+      },
+      createdAt: "2026-04-30T09:05:00.000Z",
+      updatedAt: `2026-04-30T0${9 - index}:45:00.000Z`,
+    })
+  ),
+  ...["announcements", "community-help", "feature-requests", "beta-lounge"].map(
+    (chat, index): Session => ({
+      id: `external:discord-sim-${index + 1}`,
+      type: "external",
+      title: chat,
+      status: "active",
+      pinned: false,
+      metadata: {
+        source: "discord",
+        provider: "discord",
+        logoKey: "discord",
+        connector: "Discord",
+        chat,
+      },
+      createdAt: "2026-04-30T09:10:00.000Z",
+      updatedAt: `2026-04-30T0${8 - index}:15:00.000Z`,
     })
   ),
   // External threads with NO connector origin (MCP-saved sources): one per
