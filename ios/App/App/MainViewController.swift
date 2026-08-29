@@ -10,6 +10,12 @@ class MainViewController: CAPBridgeViewController {
         // document remains viewport-locked; its chat/list elements continue to
         // own content scrolling.
         webView?.scrollView.keyboardDismissMode = .interactive
+        // The outer UIScrollView otherwise holds a touch-down while deciding
+        // whether tiny finger movement is a keyboard pan. Deliver the down event
+        // to WebKit immediately so ordinary controls receive taps; a real drag
+        // can still cancel that touch after it crosses UIKit's pan threshold.
+        webView?.scrollView.delaysContentTouches = false
+        webView?.scrollView.canCancelContentTouches = true
 
         bridge?.registerPluginInstance(DittoNativeHttpStreamPlugin())
         bridge?.registerPluginInstance(DittoSubscriptionManagementPlugin())
