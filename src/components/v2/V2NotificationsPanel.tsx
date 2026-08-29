@@ -1,6 +1,6 @@
 import { type Component, For, Show } from "solid-js"
 import { Portal } from "solid-js/web"
-import { Bell, Bot, Check, Info, Link2, Users } from "lucide-solid"
+import { Bell, Bot, Check, Info, Link2, Users, Workflow } from "lucide-solid"
 import {
   markAllV2NotificationsSeen,
   toggleV2NotificationsPopover,
@@ -20,6 +20,8 @@ const kindIcon = (kind: V2Notification["kind"]) => {
       return Check
     case "agent_job":
       return Bot
+    case "workflow":
+      return Workflow
     case "friend":
       return Users
     case "mcp":

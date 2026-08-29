@@ -16,6 +16,10 @@ import { createMemo, createSignal } from "solid-js"
 export type V2NotificationKind =
   | "gen_ui"
   | "agent_job"
+  // A workflow run paused waiting for the user to approve a gated action. It
+  // makes no progress until they act, so it is the one kind that is genuinely
+  // blocking rather than informational.
+  | "workflow"
   | "friend"
   | "share"
   | "memory"
@@ -167,11 +171,16 @@ export function ingestV2SocketNotification(event: {
       title?: string
       body?: string
       href?: string
+      // The server sends refId; refID was accepted but never populated, so every
+      // server notification fell through to keying on its TITLE — two alerts
+      // with the same title collapsed into one row.
+      refId?: string
       refID?: string
     }
     if (!data.title) return
+    const ref = data.refId || data.refID
     upsertV2Notification({
-      id: `srv:${data.refID || event.eventID || event.id || data.title}`,
+      id: `srv:${ref || event.eventID || event.id || data.title}`,
       kind: (data.kind as V2NotificationKind) || "system",
       title: data.title,
       body: data.body ?? "",
