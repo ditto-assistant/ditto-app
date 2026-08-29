@@ -17,6 +17,10 @@ import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
 export type V2NotificationKind =
   | "gen_ui"
   | "agent_job"
+  // A workflow run paused waiting for the user to approve a gated action. It
+  // makes no progress until they act, so it is the one kind that is genuinely
+  // blocking rather than informational.
+  | "workflow"
   | "friend"
   | "share"
   | "memory"
@@ -37,6 +41,10 @@ export function v2KindFromServerKind(kind: string): V2NotificationKind {
     case "turn_completed":
     case "workflow_run_finished":
       return "agent_job"
+    // A parked run is blocking: it makes no progress until the user approves,
+    // so it gets its own kind rather than falling through to system noise.
+    case "workflow":
+      return "workflow"
     case "friend_request":
     case "friend_accepted":
       return "friend"
