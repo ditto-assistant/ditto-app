@@ -1077,7 +1077,11 @@ vi.mock("lucide-solid", () => ({
 import { toast } from "sonner-solid"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { ErrorPaymentRequired, ModerationBlockedError } from "@/types/errors"
-import SendMessage, { queuedPromptMetadata } from "./SendMessage"
+import SendMessage, {
+  documentContentTypeFor,
+  queuedPromptMetadata,
+  routeAttachmentFiles,
+} from "./SendMessage"
 
 // ============================================================================
 // Test Utilities
@@ -5523,6 +5527,111 @@ describe("SendMessage", () => {
   })
 
   // --------------------------------------------------------------------------
+  // Attachment routing (shared by the file pickers and drag-drop)
+  // --------------------------------------------------------------------------
+  describe("routeAttachmentFiles", () => {
+    const allCapabilities = {
+      supportsImageInput: true,
+      supportsFileInput: true,
+      supportsAudioInput: true,
+      docxEnabled: true,
+    }
+
+    it("routes each file by its real type regardless of entry point", () => {
+      const routing = routeAttachmentFiles(
+        [
+          createTestFile("shot.png", "image/png"),
+          createTestFile("paper.pdf", "application/pdf"),
+          createTestFile("notes.md", "text/markdown"),
+          createTestFile("song.mp3", "audio/mpeg"),
+        ],
+        allCapabilities,
+        () => {}
+      )
+
+      expect(routing.images.map((f) => f.name)).toEqual(["shot.png"])
+      expect(routing.documents.map((f) => f.name)).toEqual([
+        "paper.pdf",
+        "notes.md",
+      ])
+      expect(routing.audios.map((f) => f.name)).toEqual(["song.mp3"])
+      expect(routing.unsupported).toEqual([])
+    })
+
+    it("reports genuinely unsupported files instead of guessing PDF", () => {
+      const routing = routeAttachmentFiles(
+        [createTestFile("archive.zip", "application/zip")],
+        allCapabilities,
+        () => {}
+      )
+
+      expect(routing.documents).toEqual([])
+      expect(routing.unsupported.map((f) => f.name)).toEqual(["archive.zip"])
+    })
+
+    it("counts supported kinds the model cannot accept", () => {
+      const routing = routeAttachmentFiles(
+        [
+          createTestFile("shot.png", "image/png"),
+          createTestFile("paper.pdf", "application/pdf"),
+          createTestFile("song.mp3", "audio/mpeg"),
+        ],
+        {
+          supportsImageInput: false,
+          supportsFileInput: false,
+          supportsAudioInput: false,
+          docxEnabled: true,
+        },
+        () => {}
+      )
+
+      expect(routing.images).toEqual([])
+      expect(routing.documents).toEqual([])
+      expect(routing.audios).toEqual([])
+      expect(routing.unsupportedImageCount).toBe(1)
+      expect(routing.unsupportedDocumentCount).toBe(1)
+      expect(routing.unsupportedAudioCount).toBe(1)
+    })
+
+    // Previously only the picker enforced the docx flag, so a drag-drop could
+    // slip a .docx past it. One shared router closes that.
+    it("enforces the docx flag for every entry point", () => {
+      const routing = routeAttachmentFiles(
+        [createTestFile("report.docx", "")],
+        { ...allCapabilities, docxEnabled: false },
+        () => {}
+      )
+
+      expect(routing.documents).toEqual([])
+      expect(routing.docxDisabledCount).toBe(1)
+    })
+  })
+
+  describe("documentContentTypeFor", () => {
+    it("labels real documents by their type", () => {
+      expect(
+        documentContentTypeFor(createTestFile("a.pdf", "application/pdf"), "")
+      ).toBe("application/pdf")
+      expect(
+        documentContentTypeFor(createTestFile("a.md", ""), "text/markdown")
+      ).toBe("text/markdown")
+      expect(
+        documentContentTypeFor(createTestFile("a.csv", "text/csv"), "")
+      ).toBe("text/csv")
+    })
+
+    // The old blind `return "application/pdf"` is what mislabeled screenshots.
+    it("returns null rather than guessing PDF for a non-document", () => {
+      expect(
+        documentContentTypeFor(createTestFile("shot.png", "image/png"), "")
+      ).toBeNull()
+      expect(
+        documentContentTypeFor(createTestFile("archive.zip", ""), "")
+      ).toBeNull()
+    })
+  })
+
+  // --------------------------------------------------------------------------
   // File Upload Handlers
   // --------------------------------------------------------------------------
   describe("file upload handlers", () => {
@@ -5565,6 +5674,37 @@ describe("SendMessage", () => {
       fireEvent.input(pdfInput)
 
       expect(mockTrack).toHaveBeenCalledWith("compose", {
+        action: "attach",
+        context: "document",
+      })
+    })
+
+    // Regression: Android's system document picker ignores the `accept`
+    // filter, so screenshots arrive on the document input. They used to be
+    // labeled application/pdf, which failed the ENTIRE turn server-side.
+    it("routes images picked from the document input into the image lane", () => {
+      const { container } = renderSendMessage()
+
+      const pdfInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+
+      const screenshot = createTestFile(
+        "Screenshot_20260828-000419.png",
+        "image/png"
+      )
+      Object.defineProperty(pdfInput, "files", {
+        value: createMockFileList([screenshot]),
+        writable: true,
+      })
+
+      fireEvent.input(pdfInput)
+
+      expect(mockTrack).toHaveBeenCalledWith("compose", {
+        action: "attach",
+        context: "image",
+      })
+      expect(mockTrack).not.toHaveBeenCalledWith("compose", {
         action: "attach",
         context: "document",
       })
@@ -5764,6 +5904,52 @@ describe("SendMessage", () => {
           originalFilename: "notes.md",
         },
       ])
+    })
+
+    // End-to-end guard on the exact prod failure (turn 5f06657b, 2026-08-28):
+    // a PNG picked from the document input reached the backend as
+    // `application/pdf`, which base64s the PNG bytes into a corrupt PDF part
+    // and makes the provider reject the whole turn. The wire payload must say
+    // "image".
+    it("sends images picked from the document input as image parts, never PDF", async () => {
+      const { container } = renderSendMessage()
+      const documentInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      const screenshot = createTestFile(
+        "Screenshot_20260828-000419.png",
+        "image/png"
+      )
+
+      Object.defineProperty(documentInput, "files", {
+        value: createMockFileList([screenshot]),
+        writable: true,
+      })
+      fireEvent.input(documentInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const promptCall = mockPrompt.mock.calls[0]![0] as {
+        input: Array<{ type: string; content: string }>
+      }
+      expect(promptCall.input).toEqual([
+        {
+          type: "text",
+          content: "Please see the attached files in this message",
+        },
+        { type: "image", content: "https://example.com/uploaded-image.png" },
+      ])
+      expect(
+        promptCall.input.some((part) => part.type === "application/pdf")
+      ).toBe(false)
+      // It must go through the image uploader, not the document uploader.
+      expect(mockUploadImage).toHaveBeenCalled()
+      expect(mockUploadFile).not.toHaveBeenCalled()
     })
 
     it("shows the active file name while uploads are in flight", async () => {

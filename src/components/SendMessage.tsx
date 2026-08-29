@@ -293,10 +293,20 @@ function isMarkdownContentType(contentType: string): boolean {
   return normalized === "text/markdown" || normalized === "text/x-markdown"
 }
 
-function documentContentTypeFor(
+// Returns the document content type to send as the attachment's `type`, or null
+// when the file is not a document at all.
+//
+// Returning null matters: this value becomes `metadata.input[].type` verbatim,
+// and the backend's PDF encoder base64s whatever bytes it downloads into a
+// `data:application/pdf` part WITHOUT sniffing them. Defaulting an unrecognized
+// file to "application/pdf" therefore ships a corrupt PDF that makes the
+// provider reject the ENTIRE turn, not just the attachment. Never guess PDF —
+// routeAttachmentFiles should have kept non-documents out of this lane, and if
+// one still arrives the caller surfaces an upload failure instead of lying.
+export function documentContentTypeFor(
   file: File,
   responseContentType: string
-): UploadedDocument["contentType"] {
+): UploadedDocument["contentType"] | null {
   if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
     return "text/markdown"
   }
@@ -306,7 +316,142 @@ function documentContentTypeFor(
     return "text/csv"
   }
   if (isDocxFile(file)) return DOCX_CONTENT_TYPE
-  return "application/pdf"
+  if (normalizedResponseType === "application/pdf" || isPDFFile(file)) {
+    return "application/pdf"
+  }
+  return null
+}
+
+/** Which lane each picked file belongs in, plus why anything was rejected. */
+export type AttachmentRouting = {
+  images: File[]
+  documents: File[]
+  audios: File[]
+  /** Files of a kind Ditto never accepts (e.g. a .zip). */
+  unsupported: File[]
+  /** Supported kinds the SELECTED MODEL can't take. */
+  unsupportedImageCount: number
+  unsupportedDocumentCount: number
+  unsupportedAudioCount: number
+  /** .docx files rejected because the docx flag is off for this account. */
+  docxDisabledCount: number
+}
+
+export type AttachmentRoutingCapabilities = {
+  supportsImageInput: boolean
+  supportsFileInput: boolean
+  supportsAudioInput: boolean
+  docxEnabled: boolean
+}
+
+/**
+ * Routes picked files into lanes by their ACTUAL type.
+ *
+ * Every attachment entry point (file picker, drag-drop) must go through this.
+ * Routing on which control was used is unsafe: `<input accept>` is a hint, not
+ * a guarantee, and Android's system document picker ignores it outright — so
+ * the "document" picker hands back PNG screenshots. Those used to land in the
+ * document lane and get labeled application/pdf, which failed the whole turn.
+ *
+ * `onFileError` reports per-file problems (a malformed .docx name) as they're
+ * found; counts are returned so the caller can summarize the rest in one toast
+ * per category.
+ *
+ * Deliberately SYNCHRONOUS: attaching a file must not be deferred by a
+ * microtask. Deep .docx inspection is the only async check and lives in
+ * validateDocxDocuments, which callers invoke only when a .docx is present.
+ */
+export function routeAttachmentFiles(
+  files: File[],
+  capabilities: AttachmentRoutingCapabilities,
+  onFileError: (message: string) => void
+): AttachmentRouting {
+  const routing: AttachmentRouting = {
+    images: [],
+    documents: [],
+    audios: [],
+    unsupported: [],
+    unsupportedImageCount: 0,
+    unsupportedDocumentCount: 0,
+    unsupportedAudioCount: 0,
+    docxDisabledCount: 0,
+  }
+
+  for (const file of files) {
+    if (!validateFileSizeCallback(file)) continue
+
+    const wordFormatError = validateDocxFilename(file)
+    if (wordFormatError) {
+      onFileError(wordFormatError)
+      continue
+    }
+
+    // Images first: an image is an image no matter which control produced it.
+    if (isImageFile(file)) {
+      if (capabilities.supportsImageInput) routing.images.push(file)
+      else routing.unsupportedImageCount += 1
+      continue
+    }
+
+    if (
+      isPDFFile(file) ||
+      isMarkdownFile(file) ||
+      isCsvFile(file) ||
+      isDocxFile(file)
+    ) {
+      if (!capabilities.supportsFileInput) {
+        routing.unsupportedDocumentCount += 1
+        continue
+      }
+      // Gate the flag here so drag-drop can't bypass what the picker enforces.
+      if (isDocxFile(file) && !capabilities.docxEnabled) {
+        routing.docxDisabledCount += 1
+        continue
+      }
+      routing.documents.push(file)
+      continue
+    }
+
+    if (isAudioFile(file)) {
+      if (capabilities.supportsAudioInput) routing.audios.push(file)
+      else routing.unsupportedAudioCount += 1
+      continue
+    }
+
+    routing.unsupported.push(file)
+  }
+
+  return routing
+}
+
+/** True when `documents` contains a .docx needing async structural validation. */
+export function needsDocxValidation(documents: File[]): boolean {
+  return documents.some(isDocxFile)
+}
+
+/**
+ * Drops .docx files that fail deep validation, reporting each. Call ONLY when
+ * needsDocxValidation is true — awaiting it unconditionally would defer every
+ * attachment by a microtask.
+ */
+export async function validateDocxDocuments(
+  documents: File[],
+  onFileError: (message: string) => void
+): Promise<File[]> {
+  const valid: File[] = []
+  for (const file of documents) {
+    if (!isDocxFile(file)) {
+      valid.push(file)
+      continue
+    }
+    try {
+      await validateDocxFileAsync(file)
+      valid.push(file)
+    } catch (error) {
+      onFileError(getErrorMessage(error))
+    }
+  }
+  return valid
 }
 
 function formatMarkdownPasteFilename(date = new Date()): string {
@@ -2299,10 +2444,21 @@ export default function SendMessage(props: SendMessageProps) {
           async () => {
             const res = await uploadFile(doc, "gallery")
             if (res instanceof Error) return res
+            const contentType = documentContentTypeFor(doc, res.contentType)
+            if (!contentType) {
+              // Routing should have kept this out of the document lane. Fail
+              // the upload loudly rather than mislabeling it and poisoning the
+              // whole turn server-side.
+              return new Error(
+                t(msg('"{{name}}" is not a supported document type.'), {
+                  name: doc.name,
+                })
+              )
+            }
             return {
               url: res.downloadURL,
               originalFilename: res.filename,
-              contentType: documentContentTypeFor(doc, res.contentType),
+              contentType,
             }
           }
         )
@@ -3745,40 +3901,101 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  const attachmentCapabilities = (): AttachmentRoutingCapabilities => ({
+    supportsImageInput: supportsImageInput(),
+    supportsFileInput: supportsFileInput(),
+    supportsAudioInput: supportsAudioInput(),
+    docxEnabled: !!docxEnabled(),
+  })
+
+  /**
+   * Applies a routing to the compose state and reports what was rejected.
+   *
+   * Stays synchronous unless a .docx needs deep validation — the `await` below
+   * is evaluated only on that branch, so ordinary attachments still land in the
+   * same tick the user picked or dropped them.
+   */
+  const commitAttachmentRouting = async (
+    routing: AttachmentRouting,
+    source: "picker" | "drop"
+  ) => {
+    const suffix = source === "drop" ? "_drop" : ""
+    if (routing.images.length > 0) {
+      track("compose", { action: "attach", context: `image${suffix}` })
+      setImages((prev) => [...prev, ...routing.images])
+    }
+    if (routing.audios.length > 0) {
+      track("compose", { action: "attach", context: `audio${suffix}` })
+      setAudios((prev) => [...prev, ...routing.audios])
+    }
+    reportAttachmentRoutingRejections(routing)
+
+    const documents = needsDocxValidation(routing.documents)
+      ? await validateDocxDocuments(routing.documents, (message) =>
+          toast.error(message)
+        )
+      : routing.documents
+    if (documents.length > 0) {
+      track("compose", { action: "attach", context: `document${suffix}` })
+      setDocuments((prev) => [...prev, ...documents])
+    }
+  }
+
+  /** One toast per rejection category, shared by every attachment entry point. */
+  const reportAttachmentRoutingRejections = (routing: AttachmentRouting) => {
+    if (routing.unsupportedImageCount > 0) {
+      toast.error(
+        t(msg("{{model}} does not support image input"), {
+          model: currentModelLabel(),
+        })
+      )
+    }
+    if (routing.unsupportedAudioCount > 0) {
+      toast.error(
+        t(msg("{{model}} does not support audio input"), {
+          model: currentModelLabel(),
+        })
+      )
+    }
+    if (routing.unsupportedDocumentCount > 0) {
+      toast.error(
+        t(msg("{{model}} does not support file input"), {
+          model: currentModelLabel(),
+        })
+      )
+    }
+    if (routing.docxDisabledCount > 0) {
+      toast.error(
+        t(msg("Word document support is not enabled for this account yet."))
+      )
+    }
+    if (routing.unsupported.length > 0) {
+      toast.error(
+        t(
+          msg(
+            "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files."
+          ),
+          { count: routing.unsupported.length }
+        )
+      )
+    }
+  }
+
   const handleDocumentUpload = async (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
-    const validFiles: File[] = []
-    for (const file of Array.from(files)) {
-      if (!validateFileSizeCallback(file)) continue
-      const filenameError = validateDocxFilename(file)
-      if (filenameError) {
-        toast.error(filenameError)
-        continue
-      }
-      if (isDocxFile(file)) {
-        if (!docxEnabled()) {
-          toast.error(
-            t(msg("Word document support is not enabled for this account yet."))
-          )
-          continue
-        }
-        try {
-          await validateDocxFileAsync(file)
-        } catch (error) {
-          toast.error(getErrorMessage(error))
-          continue
-        }
-      }
-      validFiles.push(file)
-    }
-    if (validFiles.length > 0) {
-      track("compose", { action: "attach", context: "document" })
-      setDocuments((prev) => [...prev, ...validFiles])
-    }
+    // Route by real file type, NOT by the fact that this is the document
+    // picker. Android's system picker ignores our `accept` filter, so users
+    // routinely pick screenshots here; those belong in the image lane.
+    const routing = routeAttachmentFiles(
+      Array.from(files),
+      attachmentCapabilities(),
+      (message) => toast.error(message)
+    )
+    await commitAttachmentRouting(routing, "picker")
   }
 
   const handleAudioUpload = (
@@ -4045,109 +4262,14 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.dataTransfer?.files
     if (!files || files.length === 0) return
 
-    // Categorize files by type
-    const imageFiles: File[] = []
-    const documentFiles: File[] = []
-    const audioFiles: File[] = []
-    const unsupportedFiles: File[] = []
-    let unsupportedImageCount = 0
-    let unsupportedDocumentCount = 0
-    let unsupportedAudioCount = 0
-
-    for (const file of Array.from(files)) {
-      if (!validateFileSizeCallback(file)) {
-        continue // Skip files that are too large
-      }
-
-      const wordFormatError = validateDocxFilename(file)
-      if (wordFormatError) {
-        toast.error(wordFormatError)
-        continue
-      }
-
-      if (isImageFile(file)) {
-        if (supportsImageInput()) {
-          imageFiles.push(file)
-        } else {
-          unsupportedImageCount += 1
-        }
-      } else if (
-        isPDFFile(file) ||
-        isMarkdownFile(file) ||
-        isCsvFile(file) ||
-        isDocxFile(file)
-      ) {
-        if (!supportsFileInput()) {
-          unsupportedDocumentCount += 1
-          continue
-        }
-        if (isDocxFile(file)) {
-          try {
-            await validateDocxFileAsync(file)
-          } catch (error) {
-            toast.error(getErrorMessage(error))
-            continue
-          }
-        }
-        documentFiles.push(file)
-      } else if (isAudioFile(file)) {
-        if (supportsAudioInput()) {
-          audioFiles.push(file)
-        } else {
-          unsupportedAudioCount += 1
-        }
-      } else {
-        unsupportedFiles.push(file)
-      }
-    }
-
-    // Add valid files to their respective lists
-    if (imageFiles.length > 0) {
-      track("compose", { action: "attach", context: "image_drop" })
-      setImages((prev) => [...prev, ...imageFiles])
-    }
-    if (documentFiles.length > 0) {
-      track("compose", { action: "attach", context: "document_drop" })
-      setDocuments((prev) => [...prev, ...documentFiles])
-    }
-    if (audioFiles.length > 0) {
-      track("compose", { action: "attach", context: "audio_drop" })
-      setAudios((prev) => [...prev, ...audioFiles])
-    }
-
-    if (unsupportedImageCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support image input"), {
-          model: currentModelLabel(),
-        })
-      )
-    }
-    if (unsupportedAudioCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support audio input"), {
-          model: currentModelLabel(),
-        })
-      )
-    }
-    if (unsupportedDocumentCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support file input"), {
-          model: currentModelLabel(),
-        })
-      )
-    }
-
-    // Show toast for unsupported files
-    if (unsupportedFiles.length > 0) {
-      toast.error(
-        t(
-          msg(
-            "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files."
-          ),
-          { count: unsupportedFiles.length }
-        )
-      )
-    }
+    // Same routing as the file pickers — one implementation so the two entry
+    // points can never disagree about what a file is.
+    const routing = routeAttachmentFiles(
+      Array.from(files),
+      attachmentCapabilities(),
+      (message) => toast.error(message)
+    )
+    await commitAttachmentRouting(routing, "drop")
   }
 
   const handleGalleryClick = () => {
