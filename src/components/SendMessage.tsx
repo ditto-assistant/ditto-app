@@ -182,7 +182,10 @@ import {
   recordGenUIProvenance,
 } from "@/lib/genUIProvenance"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { requestV2SearchAsk } from "@/components/v2/v2SearchComposer"
+import {
+  requestV2SearchAsk,
+  v2SearchClearRequest,
+} from "@/components/v2/v2SearchComposer"
 import {
   type A2UIClientAction,
   A2UIClientActionSchema,
@@ -1755,6 +1758,19 @@ export default function SendMessage(props: SendMessageProps) {
     if (!searchComposerActive()) return
     composerSurfaces.setSearchQuery(message())
   })
+  // "New search" lives on the Search surface but the text lives here, so the
+  // reset arrives as a bumped counter. Without this the surface cleared only
+  // its own copy of the query and the composer kept the old text.
+  createEffect(
+    on(
+      v2SearchClearRequest,
+      (count) => {
+        if (count === 0) return
+        setMessage("")
+      },
+      { defer: true }
+    )
+  )
   const defaultComposerPlaceholder = (): string =>
     searchComposerActive() ? "Search Ditto" : "Message Ditto"
   // Keep the local "running" override until the authoritative row disappears.
@@ -3403,10 +3419,15 @@ export default function SendMessage(props: SendMessageProps) {
       if (!searchText) {
         return { status: "blocked", reason: "Nothing to search for." }
       }
-      requestV2SearchAsk()
-      // The composer clears on submit like any other send. The query stays
-      // visible as the queued bubble on the panel, so what was asked is still
-      // on screen even though the box is empty.
+      // Hand the text over rather than letting the surface re-read it: the
+      // clear below would otherwise race that read and ask an empty question.
+      requestV2SearchAsk(searchText)
+      // Clear like any other send. This used to only be claimed in a comment,
+      // so the box silently kept the submitted text and the next search was
+      // appended to it ("world news" + "food near me" -> "world newsfood near
+      // me"). The query stays visible as the queued bubble on the panel, so
+      // what was asked is still on screen even though the box is empty.
+      setMessage("")
       return { status: "started" }
     }
     const submittedMessageText = currentComposerMessage()

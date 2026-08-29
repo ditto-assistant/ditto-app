@@ -34,6 +34,7 @@ import {
   provisionalInstantCard,
 } from "@/components/v2/v2SearchCardMerge"
 import {
+  requestV2SearchClear,
   setV2SearchCardFlowActive,
   v2SearchAskRequest,
 } from "@/components/v2/v2SearchComposer"
@@ -296,12 +297,18 @@ export default function V2SearchSurface() {
     return provisionalInstantCard(query().trim(), instantGroups(), phase)
   })
 
-  // While a turn runs or an answer card is up, the composer hides and the
-  // cards are the conversation. Status drives it rather than askedQuery so a
-  // stopped or failed turn hands the composer back for a retry.
+  // The composer hides while a turn is actually running — there is nothing to
+  // say to a card that is still thinking, and a second input the agent was not
+  // listening to was confusing.
+  //
+  // It comes BACK once the card is up and waiting. Hiding it then left cards
+  // that ask for something they gave no field for ("Add a city or
+  // neighborhood") with no way to answer at all: the only control was a
+  // Continue button that re-asked the same question, which is the loop people
+  // hit. A card can only offer what the model thought to put in it; the
+  // composer is the escape hatch for everything else.
   createEffect(() => {
-    const status = dittoAnswer.status()
-    setV2SearchCardFlowActive(status === "working" || status === "ready")
+    setV2SearchCardFlowActive(dittoAnswer.status() === "working")
   })
   onCleanup(() => setV2SearchCardFlowActive(false))
 
@@ -310,9 +317,9 @@ export default function V2SearchSurface() {
   createEffect(
     on(
       v2SearchAskRequest,
-      (count) => {
-        if (count === 0) return
-        askDitto()
+      (request) => {
+        if (request.seq === 0) return
+        askDitto(request.text)
       },
       { defer: true }
     )
@@ -321,10 +328,13 @@ export default function V2SearchSurface() {
   const startNewSearch = (): void => {
     dittoAnswer.clear()
     surfaces.setSearchQuery("")
+    // The composer owns its own text; clearing only the shared query left the
+    // old term in the box for the next search to be appended to.
+    requestV2SearchClear()
   }
 
-  const askDitto = (): void => {
-    const value = query().trim()
+  const askDitto = (text: string): void => {
+    const value = text.trim()
     if (value.length < 2) return
     void dittoAnswer.ask(value)
   }

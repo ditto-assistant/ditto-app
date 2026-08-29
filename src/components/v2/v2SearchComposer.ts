@@ -13,13 +13,42 @@ import { createSignal } from "solid-js"
  * chrome and the surface inside its Switch, so there is no shared provider to
  * hang this on without restructuring both.
  */
-const [searchAskRequest, setSearchAskRequest] = createSignal(0)
+const [searchAskRequest, setSearchAskRequest] = createSignal<{
+  seq: number
+  text: string
+}>({ seq: 0, text: "" })
 
-/** Bumped when the composer submits on the Search surface. */
+/**
+ * Bumped when the composer submits on the Search surface, carrying the text it
+ * submitted.
+ *
+ * The text rides along rather than being re-read from the shared query signal
+ * because the composer clears itself on submit. Reading the signal afterwards
+ * raced that clear and asked Ditto an empty question.
+ */
 export const v2SearchAskRequest = searchAskRequest
 
-export function requestV2SearchAsk(): void {
-  setSearchAskRequest((current) => current + 1)
+export function requestV2SearchAsk(text: string): void {
+  setSearchAskRequest((current) => ({ seq: current.seq + 1, text }))
+}
+
+/**
+ * Bumped when Search wants the composer emptied — "New search", and every
+ * submit.
+ *
+ * The composer owns its own text, and the Search surface only ever wrote to the
+ * shared query signal. So "New search" cleared the surface's copy while the
+ * composer silently kept the old text, and the next thing typed was appended to
+ * it: searching "world news" and then "food near me" asked Ditto
+ * "world newsfood near me". The agent answered the mash-up with another
+ * clarifying card, which is what the looping felt like.
+ */
+const [searchClearRequest, setSearchClearRequest] = createSignal(0)
+
+export const v2SearchClearRequest = searchClearRequest
+
+export function requestV2SearchClear(): void {
+  setSearchClearRequest((current) => current + 1)
 }
 
 /**
