@@ -4,7 +4,12 @@ import { createSignal, Match, onMount, Switch } from "solid-js"
 import { connectProvider } from "@/api/connectors"
 import { Button } from "@/components/ui/button"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { takePendingConnectorOAuth } from "@/lib/connectorOAuth"
+import {
+  markConnectorOAuthComplete,
+  takePendingConnectorOAuth,
+  wasConnectorOAuthCompleted,
+} from "@/lib/connectorOAuth"
+import { nextConnectorChallengeSelection } from "@/lib/connectorChallengeSelection"
 import { track } from "@/lib/analytics"
 
 type Phase = "working" | "done" | "error"
@@ -29,12 +34,71 @@ export default function ConnectorOAuthCallback() {
   const [phase, setPhase] = createSignal<Phase>("working")
   const [detail, setDetail] = createSignal("")
 
+  const authorizationCode = (): string =>
+    new URLSearchParams(window.location.search).get("code") ?? ""
+
   const finishToConnections = () => {
     // Open the Settings surface directly on the Apps tab, so the user lands
     // looking at their new connection rather than at the home screen.
     setSettingsSurfaceTab("apps")
     requestSettings()
     navigate("/", { replace: true })
+  }
+
+  const succeed = (code: string) => {
+    markConnectorOAuthComplete(params.provider, code)
+    track("connectors", {
+      action: "oauth_callback_succeeded",
+      provider: params.provider,
+    })
+    setPhase("done")
+    // Brief beat so the success state is perceivable, then back to settings.
+    window.setTimeout(finishToConnections, 900)
+  }
+
+  const fail = (message: string) => {
+    track("connectors", {
+      action: "oauth_callback_failed",
+      provider: params.provider,
+    })
+    setDetail(message)
+    setPhase("error")
+  }
+
+  const togglePick = (id: string) => {
+    setPicked((prev) =>
+      nextConnectorChallengeSelection(
+        prev,
+        id,
+        selectChallenge()?.multiSelect !== false
+      )
+    )
+  }
+
+  // Submits the "select" challenge answer (e.g. chosen Discord servers) as the
+  // comma-joined option ids under the challenge's field.
+  const submitSelection = async () => {
+    const ch = selectChallenge()
+    if (!ch || picked().size === 0) return
+    const code = authorizationCode()
+    setSubmitting(true)
+    try {
+      const result = await connectProvider(params.provider, {
+        [ch.field]: [...picked()].join(","),
+        _state: ch.state,
+      })
+      if (result.err) {
+        fail(result.err.message)
+        return
+      }
+      if (!result.ok.connection) {
+        fail("No connection was returned. Start over and try again.")
+        return
+      }
+      succeed(code)
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   onMount(() => {
@@ -56,6 +120,14 @@ export default function ConnectorOAuthCallback() {
         return
       }
       const pending = takePendingConnectorOAuth(provider)
+      if (!pending && code && wasConnectorOAuthCompleted(provider, code)) {
+        // This tab already exchanged THIS code. The pending state is single-use,
+        // so a repeat load of the callback URL would otherwise report the
+        // finished connection as expired. Show it for what it is and move on.
+        setPhase("done")
+        window.setTimeout(finishToConnections, 900)
+        return
+      }
       if (!code || !pending) {
         setDetail(
           "This authorization link is incomplete or expired. Start the connection again from Settings → Apps."
@@ -81,10 +153,7 @@ export default function ConnectorOAuthCallback() {
         setPhase("error")
         return
       }
-      track("connectors", { action: "oauth_callback_succeeded", provider })
-      setPhase("done")
-      // Brief beat so the success state is perceivable, then back to settings.
-      window.setTimeout(finishToConnections, 900)
+      succeed(code)
     })()
   })
 
