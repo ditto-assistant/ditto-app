@@ -10665,9 +10665,8 @@ button.v2-search-result {
   height: 100%;
   min-height: 0;
   flex-direction: column;
-  gap: 12px;
-  padding: calc(10px + env(safe-area-inset-top)) 12px
-    calc(14px + env(safe-area-inset-bottom));
+  gap: 0;
+  padding: 0;
 }
 
 .v2-mobile-utility-sidebar.is-detail {
@@ -10675,10 +10674,15 @@ button.v2-search-result {
 }
 
 .v2-mobile-utility-header {
+  box-sizing: border-box;
+  position: relative;
   display: grid;
-  min-height: 44px;
+  width: 100%;
+  min-height: calc(64px + env(safe-area-inset-top));
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
+  border-bottom: 1px solid var(--v2-line);
+  padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
 }
 
 .v2-mobile-utility-header.is-root > span {
@@ -10836,8 +10840,8 @@ button.v2-search-result {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-top: 1px solid var(--v2-line);
-  padding: 8px 2px 20px;
+  border-top: 0;
+  padding: 8px 14px 20px;
   scrollbar-width: none;
 }
 
@@ -10855,7 +10859,7 @@ button.v2-search-result {
 
 .v2-mobile-sidebar-settings-entry {
   display: grid;
-  width: 100%;
+  width: calc(100% - 24px);
   min-height: 48px;
   grid-template-columns: 20px minmax(0, 1fr) 16px;
   align-items: center;
@@ -10866,6 +10870,7 @@ button.v2-search-result {
   background: transparent;
   color: var(--v2-muted);
   cursor: pointer;
+  margin: 0 12px calc(14px + env(safe-area-inset-bottom));
   text-align: left;
 }
 
@@ -11987,7 +11992,7 @@ html.dark
     inset: 0;
     isolation: isolate;
     z-index: 1;
-    width: var(--v2-mobile-sidebar-reveal-width);
+    width: 100%;
     overflow: hidden;
     background: var(--v2-canvas);
     pointer-events: auto;
@@ -12007,8 +12012,8 @@ html.dark
   .v2-sidebar-overlay::before {
     z-index: -2;
     background-image: url("/assets/v2-waitlist/wave-grid.webp");
-    background-position: 82% center;
-    background-size: auto 100%;
+    background-position: center;
+    background-size: cover;
     background-repeat: no-repeat;
     opacity: 0.78;
     filter: grayscale(1) contrast(1.16) brightness(0.86);
@@ -12061,12 +12066,29 @@ html.dark
     display: none;
   }
 
+  /* The controls stay on the reveal rail, but the divider belongs to the
+     stationary canvas and must remain visible above the scaled app stage. */
+  .v2-mobile-utility-header {
+    border-bottom: 0;
+  }
+
+  .v2-mobile-utility-header::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 100vw;
+    border-bottom: 1px solid var(--v2-line);
+    pointer-events: none;
+  }
+
   .v2-mobile-sidebar,
   .v2-mobile-sidebar.is-utility-sidebar,
   .v2-mobile-sidebar.is-utility-sidebar:has(
       .v2-mobile-utility-sidebar.is-detail
     ) {
-    width: 100%;
+    width: var(--v2-mobile-sidebar-reveal-width);
+    overflow: visible;
     border: 0;
     border-radius: 0;
     background: transparent;

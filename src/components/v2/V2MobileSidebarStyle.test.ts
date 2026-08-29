@@ -44,10 +44,31 @@ describe("V2 mobile sidebar reveal style contract", () => {
     )
   })
 
-  it("keeps the mobile menu distinct from the foreground sheet", () => {
-    expect(revealStyles).toContain("background: var(--v2-canvas)")
-    expect(revealStyles).toContain("box-shadow: none")
-    expect(revealStyles).toContain("width: 100%")
+  it("fills the stationary viewport while keeping content on the reveal rail", () => {
+    expect(revealStyles).toMatch(
+      /\.v2-sidebar-overlay \{[\s\S]*?width: 100%;[\s\S]*?background: var\(--v2-canvas\);/
+    )
+    expect(revealStyles).toMatch(
+      /\.v2-mobile-sidebar,[\s\S]*?\.v2-mobile-sidebar\.is-utility-sidebar:has\([\s\S]*?\) \{[\s\S]*?width: var\(--v2-mobile-sidebar-reveal-width\);[\s\S]*?overflow: visible;[\s\S]*?box-shadow: none;/
+    )
+  })
+
+  it("lets the drawer chrome span the full reveal width", () => {
+    expect(styles).toMatch(
+      /\.v2-mobile-utility-sidebar \{[\s\S]*?gap: 0;[\s\S]*?padding: 0;/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-utility-header \{[\s\S]*?position: relative;[\s\S]*?width: 100%;[\s\S]*?padding: calc\(10px \+ env\(safe-area-inset-top\)\) 12px 10px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-utility-directory \{[\s\S]*?border-top: 0;[\s\S]*?padding: 8px 14px 20px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-sidebar-settings-entry \{[\s\S]*?width: calc\(100% - 24px\);[\s\S]*?margin: 0 12px calc\(14px \+ env\(safe-area-inset-bottom\)\);/
+    )
+    expect(revealStyles).toMatch(
+      /\.v2-mobile-utility-header \{[\s\S]*?border-bottom: 0;[\s\S]*?\.v2-mobile-utility-header::after \{[\s\S]*?position: absolute;[\s\S]*?width: 100vw;[\s\S]*?border-bottom: 1px solid var\(--v2-line\);/
+    )
   })
 
   it("keeps the sidebar at least 320px wide without overflowing the viewport", () => {

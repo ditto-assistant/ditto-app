@@ -7,7 +7,7 @@ const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
 describe("V2 mobile sidebar wave material", () => {
   it("uses the canonical wave-grid still behind the revealed sidebar", () => {
     expect(styles).toMatch(
-      /\.v2-sidebar-overlay::before \{[\s\S]*?background-image: url\("\/assets\/v2-waitlist\/wave-grid\.webp"\);/
+      /\.v2-sidebar-overlay::before \{[\s\S]*?background-image: url\("\/assets\/v2-waitlist\/wave-grid\.webp"\);[\s\S]*?background-position: center;[\s\S]*?background-size: cover;/
     )
     expect(styles).toMatch(
       /\.v2-mobile-sidebar,[\s\S]*?background: transparent;/
