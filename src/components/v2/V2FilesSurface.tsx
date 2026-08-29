@@ -21,7 +21,11 @@ import V2FileDirectoryList from "@/components/v2/V2FileDirectoryList"
 import V2FilePreview from "@/components/v2/V2FilePreview"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import V2MemoryGraphFiles from "@/components/v2/V2MemoryGraphFiles"
-import { filesMemoryView, setFilesMemoryView } from "@/hooks/useHomeScreen"
+import {
+  filesMemoryView,
+  requestAgentTasks,
+  setFilesMemoryView,
+} from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
   useWorkspaceDirectory,
@@ -284,7 +288,7 @@ function V2FilesDesktopLanding(props: {
   )
 }
 
-type V2StorageFolderId = V2FileCategory | "memories"
+type V2StorageFolderId = V2FileCategory | "memories" | "tasks"
 
 const V2_STORAGE_FOLDERS: ReadonlyArray<{
   id: V2StorageFolderId
@@ -330,6 +334,12 @@ const V2_STORAGE_FOLDERS: ReadonlyArray<{
     detail: "Apps and sites",
     icon: "projects-folder",
   },
+  {
+    id: "tasks",
+    label: "Tasks",
+    detail: "Agent runs",
+    icon: "code-mode",
+  },
 ]
 
 export function V2FilesSidebarDirectory() {
@@ -337,10 +347,12 @@ export function V2FilesSidebarDirectory() {
   const workspaces = useWorkspaceDirectory()
   const memoriesSelected = () => filesMemoryView() !== "closed"
 
-  const isSelected = (id: V2StorageFolderId): boolean =>
-    id === "memories"
+  const isSelected = (id: V2StorageFolderId): boolean => {
+    if (id === "tasks") return false
+    return id === "memories"
       ? memoriesSelected()
       : !memoriesSelected() && directory.category() === id
+  }
 
   const folderDetail = (
     folder: (typeof V2_STORAGE_FOLDERS)[number]
@@ -364,6 +376,10 @@ export function V2FilesSidebarDirectory() {
   }
 
   const openFolder = (id: V2StorageFolderId): void => {
+    if (id === "tasks") {
+      requestAgentTasks()
+      return
+    }
     if (id === "memories") {
       directory.showList()
       setFilesMemoryView("list")
@@ -457,6 +473,7 @@ export function selectV2FolderThumbnail(
   memoryPreviewLabel: string,
   memoryGraphCount: number
 ): V2FolderThumbnail | null {
+  if (folderId === "tasks") return null
   if (folderId === "memories") {
     if (!memoryPreviewLabel && memoryGraphCount === 0) return null
     return {
@@ -872,7 +889,8 @@ function V2StorageFolders(props: {
             event.preventDefault()
             return
           }
-          if (folder.id === "memories") props.onOpenMemories()
+          if (folder.id === "tasks") requestAgentTasks()
+          else if (folder.id === "memories") props.onOpenMemories()
           else props.onSelect(folder.id)
         }}
       >
