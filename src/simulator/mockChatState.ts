@@ -11,10 +11,18 @@ const makeText = (content: string): PromptV2Content => ({
   content,
 })
 
-const makeImage = (content: string, alt: string): ContentV2 => ({
+// artifactId is what tells the transcript this image is a real file: clicking
+// one opens the V2 file previewer, while an image without it opens the zoom
+// lightbox. One fixture carries it so both paths are drivable.
+const makeImage = (
+  content: string,
+  alt: string,
+  artifactId?: string
+): ContentV2 => ({
   type: "image",
   content,
   alt,
+  ...(artifactId ? { artifactId } : {}),
 })
 
 export const makeSimulatorMemory = (
@@ -470,7 +478,8 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
           ),
           makeImage(
             slowImage("slow-portrait", "gallery-7"),
-            "Tall portrait simulator reference"
+            "Tall portrait simulator reference",
+            "sim-image-1"
           ),
         ],
         [

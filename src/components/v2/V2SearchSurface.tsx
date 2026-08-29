@@ -180,7 +180,10 @@ export default function V2SearchSurface() {
       groups.push({
         title: "Files",
         hits: artifacts().map((artifact) => ({
-          id: `file:${artifact.path || artifact.title}`,
+          // Keyed by artifact id, not by path: two files can share a path
+          // (or have none), and the lookup on activation then opened the wrong
+          // one — or silently nothing.
+          id: `file:${artifact.id}`,
           label:
             artifact.title ||
             artifact.originalFilename ||
@@ -284,10 +287,15 @@ export default function V2SearchSurface() {
         surfaces.openFriends("explore")
         return
       case "file": {
-        const artifact = artifacts().find(
-          (candidate) => (candidate.path || candidate.title) === id
-        )
-        if (artifact) files.openArtifact(artifact)
+        const artifact = artifacts().find((candidate) => candidate.id === id)
+        if (artifact) {
+          files.openArtifact(artifact)
+          return
+        }
+        // The results list moved on between render and activation. Landing on
+        // Files is a worse answer than the file itself, but it beats a tap
+        // that does nothing at all.
+        surfaces.openFiles({ workspaceId: null })
         return
       }
       case "subject": {
