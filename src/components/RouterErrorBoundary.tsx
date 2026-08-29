@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { msg, T, useT, Var } from "@/i18n"
+import { track } from "@/lib/analytics"
 import { applyUpdate, isOutdatedChunkError } from "@/lib/updateService"
 import { cn } from "@/lib/utils"
 
@@ -33,6 +34,11 @@ function recentlyAutoReloaded(): boolean {
 // stranding the user on a dead-end "Something Went Wrong" page.
 function AppUpdatingScreen() {
   onMount(() => {
+    // A stale-chunk auto-update is a RECOVERY, not a crash, and it is invisible
+    // to the user (a flash, then the app works). Counting it separately is what
+    // tells deploy churn apart from a real fault — without it, a rise in router
+    // errors reads as a regression when it is just a rollout.
+    track("error", { component: "Router", action: "auto_update" })
     try {
       sessionStorage.setItem(CHUNK_RELOAD_GUARD_KEY, String(Date.now()))
     } catch {
@@ -88,11 +94,13 @@ export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
     }
 
     const handleGoHome = () => {
+      track("error", { component: "Router", action: "go_home" })
       // Hard navigation so a stale shell fetches fresh assets for "/".
       window.location.href = "/"
     }
 
     const handleReload = () => {
+      track("error", { component: "Router", action: "retry" })
       // A soft reset() just re-runs the same failed import. For a stale-chunk
       // error pull the new version; otherwise hard-reload the SAME URL (which
       // preserves query params like an in-progress OAuth flow).
@@ -104,6 +112,7 @@ export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
     }
 
     const handleReportIssue = () => {
+      track("error", { component: "Router", action: "report_issue" })
       const issueTitle = encodeURIComponent(
         `Routing Error: ${getErrorMessage()}`
       )
@@ -149,6 +158,24 @@ The routing failed with the error shown above.`
     console.error("Router error caught:", error)
 
     const [errorId] = createSignal(Date.now().toString(36).toUpperCase())
+
+    // This screen used to be the app's one totally silent dead end: it is the
+    // outermost route boundary, so a crash that reaches it takes the WHOLE app,
+    // and it reported nothing at all. The connector OAuth callback had the same
+    // shape of hole (#2343) and it hid a bug from every dashboard for a month
+    // until a user reported it by hand.
+    //
+    // `errorId` is the code printed at the bottom of this screen, so a user's
+    // screenshot ties straight back to the event. `outdated` separates a stale
+    // deploy chunk that got past the auto-update guard from a real fault.
+    track("error", {
+      component: "Router",
+      error: getErrorMessage(),
+      stack:
+        error instanceof Error ? (error.stack ?? "").substring(0, 500) : "",
+      outdated: isOutdatedChunkError(error),
+      errorId: errorId(),
+    })
 
     return (
       <div class="min-h-screen flex items-center justify-center p-4 bg-background">
