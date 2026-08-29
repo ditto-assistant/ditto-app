@@ -1,10 +1,7 @@
 import type { QueryClient } from "@tanstack/solid-query"
+import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
 import {
-  requestArtifactWorkspaceMode,
-  setRightPaneTab,
-  setRightSidebarOpen,
-} from "@/hooks/useArtifactViewer"
-import {
+  requestAgentTasks,
   requestFiles,
   requestMainAgent,
   requestNewChat,
@@ -148,27 +145,22 @@ export function installSimulatorControls(
 
   window.__dittoSimulator = {
     openThread: (threadId) => {
-      setRightSidebarOpen(false)
       requestMainAgent()
       threads.setActiveThreadId(threadId === "main" ? null : threadId)
     },
     openMainThread: () => {
-      setRightSidebarOpen(false)
       requestMainAgent()
       threads.setActiveThreadId(null)
     },
     openNewChat: () => {
-      setRightSidebarOpen(false)
       requestNewChat()
       threads.setActiveThreadId(null, { invalidateConversations: false })
     },
     openFilesSurface: () => {
-      setRightSidebarOpen(false)
       requestFiles()
       threads.setActiveThreadId(null, { invalidateConversations: false })
     },
     openFilesSurfacePreservingThread: () => {
-      setRightSidebarOpen(false)
       requestFiles()
     },
     openFilesPreview: (artifactId, agentId) => {
@@ -180,10 +172,9 @@ export function installSimulatorControls(
         return
       }
       requestArtifactWorkspaceMode("artifacts")
-      withScrollPreservationSync(() => setRightSidebarOpen(true))
+      withScrollPreservationSync(() => requestFiles())
     },
     openSettingsTab: (tab) => {
-      setRightSidebarOpen(false)
       setSettingsSurfaceTab(tab)
       requestSettings()
     },
@@ -275,8 +266,7 @@ export function installSimulatorControls(
       })
     },
     openAgentTasks: () => {
-      setRightPaneTab("agent-tasks")
-      setRightSidebarOpen(true)
+      requestAgentTasks()
     },
     refetchAgentTasks: async () => {
       await Promise.all([
