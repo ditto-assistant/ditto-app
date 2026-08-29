@@ -33,6 +33,7 @@ import {
   V2ShellNavigationContext,
 } from "@/components/v2/V2ShellNavigationContext"
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
+import V2MobileSidebarWave from "@/components/v2/V2MobileSidebarWave"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
@@ -1067,6 +1068,7 @@ function V2MobileSidebar(props: { onClose: () => void; open: boolean }) {
       data-modal-root="true"
       data-modal-z-index="120"
     >
+      <V2MobileSidebarWave />
       <div
         ref={setPanelRef}
         id="v2-mobile-sidebar"
