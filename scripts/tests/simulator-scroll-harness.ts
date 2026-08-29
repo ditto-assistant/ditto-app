@@ -2303,6 +2303,17 @@ async function main() {
       {
         id: "sidebar-open-mid-scroll",
         run: async () => {
+          // V2 has no right-hand sidebar: what used to slide a pane over the
+          // thread is now a surface navigation to Files, so there is no chat
+          // anchor left on screen to preserve. This scenario passed only while
+          // the control it drives was inert; a V2 equivalent belongs in a
+          // separate scenario that asserts the anchor across leave-and-return.
+          if ((await page.locator('[data-app-shell="v2"]').count()) > 0) {
+            return {
+              skipped:
+                "V2 opens Files as a surface, not a sidebar over the thread",
+            }
+          }
           const before = await setScrollFraction(page, 0.45)
           await page.evaluate(() => {
             window.__dittoSimulator!.openFilesPreview()
@@ -2382,6 +2393,17 @@ async function main() {
       {
         id: "sidebar-open-while-streaming",
         run: async () => {
+          // V2 has no right-hand sidebar: what used to slide a pane over the
+          // thread is now a surface navigation to Files, so there is no chat
+          // anchor left on screen to preserve. This scenario passed only while
+          // the control it drives was inert; a V2 equivalent belongs in a
+          // separate scenario that asserts the anchor across leave-and-return.
+          if ((await page.locator('[data-app-shell="v2"]').count()) > 0) {
+            return {
+              skipped:
+                "V2 opens Files as a surface, not a sidebar over the thread",
+            }
+          }
           await sendMessage(page, `sidebar-stream ${viewport.id}`)
           await page.waitForTimeout(500)
           const before = await setScrollFraction(page, 0.35)
