@@ -228,7 +228,11 @@ describe("MessagePartsRenderer activity grouping", () => {
     ]
 
     render(() => (
-      <MessagePartsRenderer parts={parts} keyPrefix="working-activity" />
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="working-activity"
+        isMessageStreaming
+      />
     ))
 
     const activityToggle = screen.getByRole("button", { name: /Working/i })
@@ -566,7 +570,11 @@ describe("MessagePartsRenderer activity grouping", () => {
     ]
 
     const { container } = render(() => (
-      <MessagePartsRenderer parts={parts} keyPrefix="generate-docx" />
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="generate-docx"
+        isMessageStreaming
+      />
     ))
 
     openActivity()
@@ -890,6 +898,80 @@ describe("MessagePartsRenderer artifact tool labels", () => {
       screen.getAllByText('unsupported artifacts operation "delete"').length
     ).toBeGreaterThan(0)
     expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+  })
+})
+
+describe("MessagePartsRenderer tool call statuses", () => {
+  const mcpCall = (id: string): ContentV2 => ({
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id,
+      name: "github__pull_request_read",
+      args: `{"pullNumber":42}`,
+    },
+  })
+
+  it("shows the sibling message for boolean MCP error envelopes, never 'true'", () => {
+    const parts: ContentV2[] = [
+      mcpCall("call-mcp-err"),
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-mcp-err",
+          output: JSON.stringify({ error: true, message: "rate limited" }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="mcp-bool-error" />
+    ))
+    openActivity()
+
+    expect(
+      screen.getByText("Github: Pull Request Read error")
+    ).toBeInTheDocument()
+    expect(screen.getAllByText("rate limited").length).toBeGreaterThan(0)
+    expect(screen.queryByText("true")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Failed")).toBeInTheDocument()
+  })
+
+  it("treats error:false payloads as successes", () => {
+    const parts: ContentV2[] = [
+      mcpCall("call-mcp-ok"),
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-mcp-ok",
+          output: JSON.stringify({ result: { error: false, state: "open" } }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="mcp-error-false" />
+    ))
+    openActivity()
+
+    expect(screen.getByLabelText("Completed")).toBeInTheDocument()
+    expect(
+      screen.queryByText("Github: Pull Request Read error")
+    ).not.toBeInTheDocument()
+  })
+
+  it("marks calls without results as 'no result' on finalized messages instead of running forever", () => {
+    const parts: ContentV2[] = [mcpCall("call-orphan")]
+
+    render(() => <MessagePartsRenderer parts={parts} keyPrefix="mcp-orphan" />)
+
+    // Finalized message: summary reads Worked, not Working.
+    expect(screen.getByRole("button", { name: /Worked/i })).toBeInTheDocument()
+    openActivity()
+    expect(screen.getByText("No result recorded")).toBeInTheDocument()
+    expect(screen.getByLabelText("No result")).toBeInTheDocument()
   })
 })
 
