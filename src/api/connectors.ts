@@ -61,6 +61,22 @@ export const ConnectionStatusSchema = z.enum([
 ])
 export type ConnectionStatus = z.infer<typeof ConnectionStatusSchema>
 
+// What the user can DO on this connection beyond reading. `canSend` gates the
+// native connector-chat composer; `sendHint` explains a false (e.g. "Reconnect
+// Slack to enable sending"). Optional end to end: an older backend that omits
+// the object simply reads as read-only.
+export const ConnectionCapabilitiesSchema = z.object({
+  canSend: z
+    .boolean()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? false),
+  sendHint: z.string().optional().default(""),
+})
+export type ConnectionCapabilities = z.infer<
+  typeof ConnectionCapabilitiesSchema
+>
+
 // A live connection between the user and a chat app. Each connection becomes a
 // per-app agent (its own knowledge graph `graphId` + `agentId`) the user can
 // talk to. Counts/timestamps are tolerant of older/partial backend responses.
@@ -82,6 +98,7 @@ export const ConnectionSchema = z.object({
   lastSyncedAt: z.coerce.date().nullable().optional(),
   lastError: z.string().optional().default(""),
   logoKey: z.string().optional().default(""),
+  capabilities: ConnectionCapabilitiesSchema.optional(),
 })
 export type Connection = z.infer<typeof ConnectionSchema>
 
@@ -202,4 +219,80 @@ export function disconnectConnection(id: string): Promise<Result<void>> {
     z.unknown().transform((): void => undefined),
     { method: "DELETE" }
   )
+}
+
+// ---------------------------------------------------------------------------
+// Per-message connector threads (native 1:1 chat view)
+// ---------------------------------------------------------------------------
+
+// One platform message inside a connector thread. `id` is the backend row id
+// (stable across pages); `messageId` is the platform's own id. `sentAt` stays a
+// string so it round-trips into the `before` cursor byte-for-byte.
+export const ConnectorMessageSchema = z.object({
+  id: z.string(),
+  messageId: z.string().optional().default(""),
+  senderId: z.string().optional().default(""),
+  senderName: z.string().optional().default(""),
+  text: z.string().optional().default(""),
+  sentAt: z.string(),
+  isFromSelf: z
+    .boolean()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? false),
+})
+export type ConnectorMessage = z.infer<typeof ConnectorMessageSchema>
+
+// Newest-first page; `before` on the next request pages older.
+export const ConnectorMessagesPageSchema = z.object({
+  messages: z
+    .array(ConnectorMessageSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+  hasMore: z
+    .boolean()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? false),
+})
+export type ConnectorMessagesPage = z.infer<typeof ConnectorMessagesPageSchema>
+
+export const ConnectorMessageEnvelopeSchema = z.object({
+  message: ConnectorMessageSchema,
+})
+
+/**
+ * Lists the per-message rows of one connector thread, newest first.
+ * `before` (an RFC3339 `sentAt` from a previous page) pages older history.
+ * An empty first page is the signal to fall back to the legacy batch-card view
+ * (connections synced before per-message storage existed have no rows).
+ */
+export function listConnectorMessages(
+  sessionID: string,
+  opts: { limit?: number; before?: string } = {}
+): Promise<Result<ConnectorMessagesPage>> {
+  const params = new URLSearchParams({ limit: String(opts.limit ?? 50) })
+  if (opts.before) params.set("before", opts.before)
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/messages?${params}`,
+    ConnectorMessagesPageSchema
+  )
+}
+
+/**
+ * Sends a message into a connector thread through the linked connection.
+ * 422 carries a connector-level `{error}` meant for the user (rate limits,
+ * revoked scopes, …); 403 means the send flag is off for this account.
+ */
+export function sendConnectorMessage(
+  sessionID: string,
+  text: string
+): Promise<Result<ConnectorMessage>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/messages`,
+    ConnectorMessageEnvelopeSchema,
+    { method: "POST", body: { text } }
+  ).then((r) => (r.err ? r : { ok: r.ok.message }))
 }

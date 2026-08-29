@@ -282,6 +282,42 @@ export const simulatorSessions: Session[] = [
       updatedAt: `2026-04-30T1${index}:30:00.000Z`,
     })
   ),
+  // Slack + Discord connector threads with PER-MESSAGE rows (see
+  // simulatorConnectorThreadMessages below): these open in the native 1:1
+  // connector chat view. Only telegram-sim-1 of the Telegram folder has rows —
+  // the other Telegram threads exercise the legacy batch-card fallback.
+  {
+    id: "external:slack-sim-frontend",
+    type: "external",
+    title: "#frontend",
+    status: "active",
+    pinned: false,
+    metadata: {
+      source: "slack",
+      provider: "slack",
+      logoKey: "slack",
+      connector: "Slack",
+      chat: "#frontend",
+    },
+    createdAt: "2026-04-29T09:00:00.000Z",
+    updatedAt: "2026-04-30T11:45:00.000Z",
+  },
+  {
+    id: "external:discord-sim-general",
+    type: "external",
+    title: "#general",
+    status: "active",
+    pinned: false,
+    metadata: {
+      source: "discord",
+      provider: "discord",
+      logoKey: "discord",
+      connector: "Discord",
+      chat: "#general",
+    },
+    createdAt: "2026-04-29T09:00:00.000Z",
+    updatedAt: "2026-04-30T11:40:00.000Z",
+  },
   // External threads with NO connector origin (MCP-saved sources): one per
   // agent, listed under External agents rather than folded by service.
   ...["claude.ai", "cursor", "ditto-code", "mcp"].map(
@@ -715,6 +751,312 @@ export const addSimulatorConversation = (
   store.set(targetSessionId, [memory, ...list])
   updateSimulatorSession(targetSessionId, {})
   return memory
+}
+
+// ---------------------------------------------------------------------------
+// Connector-thread per-message rows (native 1:1 connector chat view)
+// ---------------------------------------------------------------------------
+
+export type SimulatorConnectorMessage = {
+  id: string
+  messageId: string
+  senderId: string
+  senderName: string
+  text: string
+  sentAt: string
+  isFromSelf: boolean
+}
+
+// Timestamps are RELATIVE to the wall clock so the day separators exercise
+// their whole range ("Today", "Yesterday", a dated older day) no matter when
+// the simulator runs.
+const daysAgoAt = (days: number, hour: number, minute: number): string => {
+  const d = new Date()
+  d.setDate(d.getDate() - days)
+  d.setHours(hour, minute, 0, 0)
+  return d.toISOString()
+}
+
+let simulatorConnectorMessageSeq = 0
+const cm = (
+  sessionKey: string,
+  senderId: string,
+  senderName: string,
+  text: string,
+  sentAt: string,
+  isFromSelf = false
+): SimulatorConnectorMessage => ({
+  id: `sim-cm-${sessionKey}-${++simulatorConnectorMessageSeq}`,
+  messageId: `plat-${sessionKey}-${simulatorConnectorMessageSeq}`,
+  senderId,
+  senderName,
+  text,
+  sentAt,
+  isFromSelf,
+})
+
+/**
+ * Per-message rows for the connector threads that open in the NATIVE chat
+ * view, oldest→newest. Multi-sender, multi-day, own messages included, and
+ * consecutive same-sender runs so continuation grouping renders. Threads
+ * absent from this map (e.g. telegram-sim-2..12) return an empty page, which
+ * is the legacy batch-card fallback path.
+ */
+export const simulatorConnectorThreadMessages = new Map<
+  string,
+  SimulatorConnectorMessage[]
+>([
+  [
+    "external:telegram-sim-1",
+    [
+      cm(
+        "tg",
+        "U-jared",
+        "Jared",
+        "are we still on for the board update Thursday?",
+        daysAgoAt(2, 9, 12)
+      ),
+      cm(
+        "tg",
+        "U-omar",
+        "Omar Barazanji",
+        "yes — deck is 80% done",
+        daysAgoAt(2, 9, 14),
+        true
+      ),
+      cm(
+        "tg",
+        "U-omar",
+        "Omar Barazanji",
+        "I'll send it tonight for comments",
+        daysAgoAt(2, 9, 15),
+        true
+      ),
+      cm(
+        "tg",
+        "U-peyton",
+        "Peyton",
+        "perfect, I'll add the infra slide",
+        daysAgoAt(2, 9, 20)
+      ),
+      cm(
+        "tg",
+        "U-jared",
+        "Jared",
+        "any update on the metrics section?",
+        daysAgoAt(1, 14, 2)
+      ),
+      cm(
+        "tg",
+        "U-peyton",
+        "Peyton",
+        "retention chart is in the shared folder",
+        daysAgoAt(1, 14, 6)
+      ),
+      cm(
+        "tg",
+        "U-peyton",
+        "Peyton",
+        "same one we used for the investor memo",
+        daysAgoAt(1, 14, 7)
+      ),
+      cm(
+        "tg",
+        "U-omar",
+        "Omar Barazanji",
+        "grabbing it now, thanks",
+        daysAgoAt(1, 14, 30),
+        true
+      ),
+      cm(
+        "tg",
+        "U-jared",
+        "Jared",
+        "board call moved to 3pm, calendar updated",
+        daysAgoAt(0, 8, 45)
+      ),
+      cm(
+        "tg",
+        "U-omar",
+        "Omar Barazanji",
+        "works for me",
+        daysAgoAt(0, 8, 52),
+        true
+      ),
+      cm("tg", "U-peyton", "Peyton", "see everyone there", daysAgoAt(0, 9, 5)),
+    ],
+  ],
+  [
+    "external:slack-sim-frontend",
+    [
+      cm(
+        "sl",
+        "U-seby",
+        "Seby Rubino",
+        "do you have a link for the front end?",
+        daysAgoAt(3, 21, 44)
+      ),
+      cm(
+        "sl",
+        "U-alan",
+        "Alan",
+        "https://ditto-app-dev--pr2177.web.app/",
+        daysAgoAt(3, 21, 46)
+      ),
+      cm(
+        "sl",
+        "U-omar",
+        "Omar Barazanji",
+        "It needs the V2 url tag",
+        daysAgoAt(3, 21, 50),
+        true
+      ),
+      cm(
+        "sl",
+        "U-omar",
+        "Omar Barazanji",
+        "It's still very much WIP — layout is there, textures aren't.",
+        daysAgoAt(3, 21, 51),
+        true
+      ),
+      cm(
+        "sl",
+        "U-seby",
+        "Seby Rubino",
+        "When should I expect to do a review?",
+        daysAgoAt(3, 21, 55)
+      ),
+      cm(
+        "sl",
+        "U-alan",
+        "Alan",
+        "sidebar polish landed this morning",
+        daysAgoAt(1, 10, 15)
+      ),
+      cm(
+        "sl",
+        "U-alan",
+        "Alan",
+        "dark mode still has the composer contrast bug",
+        daysAgoAt(1, 10, 16)
+      ),
+      cm(
+        "sl",
+        "U-omar",
+        "Omar Barazanji",
+        "on it — tracked as #2231",
+        daysAgoAt(1, 10, 40),
+        true
+      ),
+      cm(
+        "sl",
+        "U-seby",
+        "Seby Rubino",
+        "review call tomorrow at 11?",
+        daysAgoAt(0, 9, 30)
+      ),
+      cm(
+        "sl",
+        "U-omar",
+        "Omar Barazanji",
+        "works, sending an invite",
+        daysAgoAt(0, 9, 34),
+        true
+      ),
+    ],
+  ],
+  [
+    "external:discord-sim-general",
+    [
+      cm(
+        "dc",
+        "U-nomad",
+        "nomad",
+        "anyone benchmarked the new embedding model yet?",
+        daysAgoAt(2, 19, 4)
+      ),
+      cm(
+        "dc",
+        "U-quill",
+        "quill",
+        "ran it last night — 12% better recall on the eval set",
+        daysAgoAt(2, 19, 9)
+      ),
+      cm(
+        "dc",
+        "U-quill",
+        "quill",
+        "latency is basically unchanged",
+        daysAgoAt(2, 19, 10)
+      ),
+      cm(
+        "dc",
+        "U-omar",
+        "omarz",
+        "nice, let's flip it for staging first",
+        daysAgoAt(2, 19, 22),
+        true
+      ),
+      cm("dc", "U-nomad", "nomad", "staging flag is live", daysAgoAt(1, 8, 40)),
+      cm(
+        "dc",
+        "U-omar",
+        "omarz",
+        "watching the dashboards today",
+        daysAgoAt(1, 8, 55),
+        true
+      ),
+      cm(
+        "dc",
+        "U-quill",
+        "quill",
+        "recall holding up in prod shadow traffic 🎉",
+        daysAgoAt(0, 11, 12)
+      ),
+      cm("dc", "U-omar", "omarz", "shipping it", daysAgoAt(0, 11, 20), true),
+    ],
+  ],
+])
+
+/**
+ * Newest-first page over a thread's rows, `before` (RFC3339) paging older —
+ * the exact contract of GET /api/v5/.../connector-threads/{id}/messages.
+ */
+export const listSimulatorConnectorMessages = (
+  sessionId: string,
+  params: URLSearchParams
+) => {
+  const limit = Math.max(Number(params.get("limit") ?? "50") || 50, 1)
+  const before = params.get("before")
+  const beforeMs = before ? Date.parse(before) : NaN
+  const all = simulatorConnectorThreadMessages.get(sessionId) ?? []
+  const newestFirst = [...all].sort(
+    (a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt)
+  )
+  const filtered = Number.isNaN(beforeMs)
+    ? newestFirst
+    : newestFirst.filter((m) => Date.parse(m.sentAt) < beforeMs)
+  const page = filtered.slice(0, limit)
+  return { messages: page, hasMore: filtered.length > page.length }
+}
+
+/** POST send: append an own-message row and echo it back (the `{message}` envelope). */
+export const appendSimulatorConnectorMessage = (
+  sessionId: string,
+  text: string
+): SimulatorConnectorMessage => {
+  const message = cm(
+    "sent",
+    "U-self",
+    "You",
+    text,
+    new Date().toISOString(),
+    true
+  )
+  const list = simulatorConnectorThreadMessages.get(sessionId) ?? []
+  simulatorConnectorThreadMessages.set(sessionId, [...list, message])
+  updateSimulatorSession(sessionId, {})
+  return message
 }
 
 /**

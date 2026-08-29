@@ -30,7 +30,7 @@ import {
 import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import { FLAG_GEN_UI } from "@/api/features"
+import { FLAG_CHAT_CONNECTORS, FLAG_GEN_UI } from "@/api/features"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
@@ -119,6 +119,10 @@ import V2HomeSurface, {
   V2ThreadEmptyState,
 } from "@/components/v2/V2HomeSurface"
 import V2SearchSurface from "@/components/v2/V2SearchSurface"
+import V2ConnectorChatSurface, {
+  V2ConnectorChatSkeleton,
+} from "@/components/v2/V2ConnectorChatSurface"
+import { useConnectorMessages } from "@/hooks/useConnectorMessages"
 import V2MobileNavigation from "@/components/v2/V2MobileNavigation"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import { type V2AttentionCard } from "@/components/v2/v2AttentionCard"
@@ -189,10 +193,43 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const cardCollectorMountedAt = Date.now()
   const hasGenUICardSurface = () => genUIEnabled()
-  const { activeThreadId, setActiveThreadId } = useThreads()
+  const { activeThreadId, setActiveThreadId, sessions } = useThreads()
   const filesDirectory = useV2FilesDirectory()
+
+  // --- Native connector chat (external threads with a connector origin) ---
+  // A connector-backed thread renders the dedicated 1:1 view when the v5
+  // per-message endpoint has rows; empty (pre per-message-storage connections)
+  // or errored falls through to the legacy batch-card ChatFeed unchanged. The
+  // hook here and the one inside V2ConnectorChatSurface share a query key, so
+  // this branch decision costs no extra fetch.
+  const chatConnectorsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
+  const activeConnectorSession = createMemo(() => {
+    if (mainSurface() !== "chat") return null
+    const id = activeThreadId()
+    if (!id) return null
+    const session = sessions().find((s) => s.id === id)
+    return session?.type === "external" && session.metadata?.provider
+      ? session
+      : null
+  })
+  const connectorThread = useConnectorMessages(() =>
+    chatConnectorsEnabled() ? (activeConnectorSession()?.id ?? null) : null
+  )
+  // Session to hand the native surface: non-null while the decision is
+  // "native" (render it) or still "pending" (hold a skeleton rather than
+  // flashing the legacy cards and swapping). "legacy" — including flag off,
+  // empty thread, or endpoint error — falls through to the normal feed.
+  const connectorChatSession = createMemo(() => {
+    const session = activeConnectorSession()
+    if (!session || !chatConnectorsEnabled()) return null
+    return connectorThread.decision() === "legacy" ? null : session
+  })
+
   const showComposer = () =>
     shouldShowV2Composer(mainSurface(), filesDirectory.view()) &&
+    // The native connector chat surface brings its own platform composer;
+    // the Ditto composer would send to the Ditto agent, not the platform.
+    !connectorChatSession() &&
     // Full-screen Notifications owns the pane without a composer.
     v2CardSurfaceView() !== "cards" &&
     // Once a Search turn is running or answered, the cards are the
@@ -1098,6 +1135,25 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             <Suspense fallback={<MemoriesSkeleton />}>
               <MemoriesSurface />
             </Suspense>
+          </Match>
+
+          {/* Native connector chat: a connector-backed external thread whose
+              per-message endpoint has rows renders the dedicated 1:1 view.
+              Own <Suspense> per the surface-boundary rule, so a cold read here
+              can never reach the app-wide AppSkeleton and remount
+              #main-content. While the messages query is still deciding, hold
+              the surface skeleton instead of flashing the legacy cards. */}
+          <Match when={connectorChatSession()}>
+            {(session) => (
+              <Suspense fallback={<V2ConnectorChatSkeleton />}>
+                <Show
+                  when={connectorThread.decision() === "native"}
+                  fallback={<V2ConnectorChatSkeleton />}
+                >
+                  <V2ConnectorChatSurface session={session()} />
+                </Show>
+              </Suspense>
+            )}
           </Match>
 
           <Match when={true}>
