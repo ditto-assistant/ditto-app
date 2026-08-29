@@ -13,6 +13,8 @@ const badgeVariants = cva(
           "border-transparent bg-primary text-primary-foreground [a&]:hover:bg-primary/90",
         success:
           "border-transparent bg-[var(--status-positive)] text-[var(--status-positive-foreground)] [a&]:hover:opacity-90",
+        warning:
+          "border-transparent bg-[var(--status-warning)] text-[var(--status-warning-foreground)] [a&]:hover:opacity-90",
         secondary:
           "border-transparent bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90",
         destructive:

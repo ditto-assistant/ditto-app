@@ -82,3 +82,33 @@ describe("buildWorkflowRows", () => {
     expect(rows.map((r) => r.id)).toEqual(["r1", "a1"])
   })
 })
+
+describe("buildWorkflowRows — backing recipe", () => {
+  // The automation row is only the ~25ms trigger; without its recipe attached
+  // the list can only show that trigger's "completed".
+  it("attaches the recipe a scheduled workflow drives", () => {
+    const rows = buildWorkflowRows(
+      [auto({ id: "a1", executionMode: "recipe", recipeId: "r1" })],
+      [recipe({ id: "r1", lastRunStatus: "awaiting_approval" })]
+    )
+    expect(rows).toHaveLength(1)
+    const row = rows[0] as { kind: string; recipe?: { id: string } }
+    expect(row.kind).toBe("automation")
+    expect(row.recipe?.id).toBe("r1")
+  })
+
+  it("leaves a non-recipe automation without one", () => {
+    const rows = buildWorkflowRows([auto({ id: "a1" })], [])
+    expect((rows[0] as { recipe?: unknown }).recipe).toBeUndefined()
+  })
+
+  // A dangling recipeId must not throw or fabricate a row.
+  it("tolerates a recipeId with no matching recipe", () => {
+    const rows = buildWorkflowRows(
+      [auto({ id: "a1", executionMode: "recipe", recipeId: "missing" })],
+      []
+    )
+    expect(rows).toHaveLength(1)
+    expect((rows[0] as { recipe?: unknown }).recipe).toBeUndefined()
+  })
+})
