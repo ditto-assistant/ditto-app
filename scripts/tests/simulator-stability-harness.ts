@@ -901,12 +901,14 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   await dismissBlockingOverlays(page)
   await installStabilityProbe(page)
 
+  // V2_DESKTOP_MEDIA_QUERY — below it the drawer is the sole route into
+  // settings, which is exactly the path this scenario protects.
   const isMobileLayout = await page.evaluate(
-    () => !matchMedia("(min-width: 960px)").matches
+    () => !matchMedia("(min-width: 1024px)").matches
   )
   if (!isMobileLayout) {
     throw new Error(
-      "expected the V2 mobile layout (viewport must be narrower than 960px)"
+      "expected the V2 mobile layout (viewport must be narrower than 1024px)"
     )
   }
 
@@ -919,29 +921,48 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   await sidebar.waitFor({ state: "visible", timeout: 30_000 })
   await page.waitForTimeout(700)
 
-  // Navigate a real destination from the drawer, which closes it.
-  await sidebar.locator("button.v2-sidebar-search-entry").click()
+  // Walk two cold Settings tabs. On mobile the drawer hosts settings inline:
+  // tapping a settings link swaps the drawer to the production Settings panel
+  // (lazy-loaded, cold queries) — the step that previously suspended the
+  // app-wide boundary.
+  for (const label of ["Interface", "Models"]) {
+    await sidebar
+      .locator("button.v2-sidebar-settings-link", { hasText: label })
+      .click()
+    await sidebar.locator(".v2-mobile-settings-inline").waitFor({
+      state: "visible",
+      timeout: 30_000,
+    })
+    await page.waitForTimeout(700)
+    await sidebar.locator("button.v2-mobile-utility-back").click()
+    await sidebar.locator("button.v2-sidebar-settings-link").first().waitFor({
+      state: "visible",
+      timeout: 30_000,
+    })
+  }
+
+  // Close the drawer, then navigate real primary destinations from the dock —
+  // the surface-navigation path that used to remount .main-layout under
+  // ?shell=v2 (the reason this scenario was knownFailing).
+  await sidebar.locator("button.v2-sidebar-close").click()
+  await page.locator(".v2-sidebar-overlay").waitFor({
+    state: "detached",
+    timeout: 30_000,
+  })
+  await page
+    .locator(".v2-tab-bar button.v2-tab-button", { hasText: "Folders" })
+    .click()
+  await page.locator("[data-main-surface='files']").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.waitForTimeout(700)
+  await page.locator(".v2-tab-bar button.is-detached-search").click()
   await page.locator("[data-main-surface='search']").waitFor({
     state: "visible",
     timeout: 30_000,
   })
   await page.waitForTimeout(700)
-
-  // Walk two cold Settings tabs, the step that previously suspended the
-  // app-wide boundary on a cold cache.
-  for (const tab of ["interface", "models"]) {
-    await page.evaluate(
-      (settingsTab) => window.__dittoSimulator!.openSettingsTab(settingsTab),
-      tab
-    )
-    // V2 renders the production Settings panel *inside* its own settings
-    // surface, so both carry data-main-surface="settings". Target the V2 root.
-    await page.locator(".v2-settings-surface").waitFor({
-      state: "visible",
-      timeout: 30_000,
-    })
-    await page.waitForTimeout(700)
-  }
 
   await page.evaluate(() => window.__dittoSimulator!.openNewChat())
   await page.getByTestId("chat-composer-textarea").waitFor({
@@ -1132,14 +1153,6 @@ async function main() {
       id: "v2-mobile-sidebar-cold-settings-keeps-main-content",
       page: mobilePage,
       shell: "v2",
-      knownFailing:
-        "V2 primary-surface navigation remounts .main-layout (and with it " +
-        "#main-content). Reproduces with ?shell=v2 on a plain " +
-        "__dittoSimulator.openFilesSurface() call; the same call under " +
-        "?shell=legacy records zero removals. The app-wide Suspense fallback " +
-        "never paints, so this is a control-flow re-create above <Layout>, " +
-        "not a cold-query suspension. Must be fixed before V2 ships — it is " +
-        "the scroll+focus-loss regression class AGENTS.md is built around.",
       run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
     },
   ].filter((scenario) => selected(scenario.id))
