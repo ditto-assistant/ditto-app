@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   openThread: vi.fn(),
   openSettings: vi.fn(),
   openArtifact: vi.fn(),
+  openFiles: vi.fn(),
+  artifacts: [] as Array<Record<string, unknown>>,
   memorySearch: vi.fn(),
   memoryClear: vi.fn(),
 }))
@@ -49,6 +51,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openSearch: mocks.openSearch,
     openThread: mocks.openThread,
     openSettings: mocks.openSettings,
+    openFiles: mocks.openFiles,
   }),
 }))
 
@@ -79,7 +82,7 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   useAgentArtifactsInfinite: () => ({
     isPending: false,
     isLoading: false,
-    data: { pages: [{ items: [] }] },
+    data: { pages: [{ items: mocks.artifacts }] },
   }),
 }))
 
@@ -109,7 +112,31 @@ describe("V2 search surface", () => {
   afterEach(() => {
     mocks.query = ""
     mocks.filter = "all"
+    mocks.artifacts = []
     vi.clearAllMocks()
+  })
+
+  /**
+   * File hits were keyed by path, and activation looked the artifact back up
+   * by that path — so two files sharing one (or a file with none) opened the
+   * wrong result, or nothing at all.
+   */
+  it("opens the file a hit actually points at, not the first path match", () => {
+    mocks.artifacts = [
+      { id: "artifact-1", title: "Older draft", path: "notes/plan.md" },
+      { id: "artifact-2", title: "Current plan", path: "notes/plan.md" },
+    ]
+
+    mocks.query = "plan"
+    render(() => <V2SearchSurface />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Current plan/i }))
+
+    expect(mocks.openArtifact).toHaveBeenCalledTimes(1)
+    expect(mocks.openArtifact.mock.calls[0][0]).toMatchObject({
+      id: "artifact-2",
+    })
+    expect(mocks.openFiles).not.toHaveBeenCalled()
   })
 
   // Search is always "all" now. The scope picker made the user choose a bucket
