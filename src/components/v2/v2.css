@@ -13976,6 +13976,14 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     backdrop-filter: blur(22px) saturate(1.08);
   }
 
+  /* Native iOS already reserves the home-indicator inset. Keep that OS-owned
+     clearance without adding the browser/PWA breathing room below the dock. */
+  body.platform-native.platform-ios
+    .v2-product-shell
+    .v2-mobile-command-region {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
   .v2-product-shell .v2-primary-compose-shell {
     width: 100%;
     height: auto;
