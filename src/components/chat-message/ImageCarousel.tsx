@@ -11,7 +11,9 @@ import {
 interface ImageCarouselProps {
   images: ContentV2[]
   keyPrefix: string
-  onImageClick: (url: string) => void
+  /** Receives the part, not just its URL: an image backed by an artifact
+   * opens the file previewer, a plain one opens the zoom lightbox. */
+  onImageClick: (image: ContentV2) => void
 }
 
 export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
@@ -116,7 +118,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
                 class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
                 onClick={(e) => {
                   e.stopPropagation()
-                  props.onImageClick(image.content)
+                  props.onImageClick(image)
                 }}
               />
             </div>

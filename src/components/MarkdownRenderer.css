@@ -1060,6 +1060,21 @@
     color 0.15s ease;
 }
 
+/* The chip stays 28px so it does not crowd the quote, but a finger needs 44px.
+   On touch pointers an invisible centred pseudo-element supplies that target
+   without changing what the eye sees; mouse pointers keep the exact hit area. */
+@media (pointer: coarse) {
+  .quote-copy-button::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+}
+
 .blockquote-wrapper:hover .quote-copy-button,
 .blockquote-wrapper:focus-within .quote-copy-button,
 .quote-copy-button.copied {
