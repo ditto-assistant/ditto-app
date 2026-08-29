@@ -14,6 +14,7 @@ import {
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
+import { consoleSurfaceForSettingsTab, openConsole } from "@/lib/consoleLinks"
 
 const WalkthroughCapabilitySchema = z.object({
   title: z.string(),
@@ -90,6 +91,11 @@ export const WalkthroughCard: Component<{
     const tab = settingsTabFor(cap.deep_link)
     if (!tab) return
     track("capability_walkthrough", { action: "open", context: tab })
+    const consoleSurface = consoleSurfaceForSettingsTab(tab)
+    if (consoleSurface) {
+      void openConsole(consoleSurface)
+      return
+    }
     setSettingsSurfaceTab(tab)
     requestSettings()
   }

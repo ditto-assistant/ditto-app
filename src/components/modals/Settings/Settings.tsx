@@ -31,8 +31,7 @@ import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardSh
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
-import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
-import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
+import ConsoleHandoff from "@/components/modals/Settings/ConsoleHandoff"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
@@ -235,9 +234,9 @@ function useSettingsContent() {
       case "mcp":
         return mcpTabContent
       case "developer":
-        return <AdminTabContent />
+        return <ConsoleHandoff surface="developer" />
       case "companies":
-        return <CompaniesTabContent />
+        return <ConsoleHandoff surface="admin" />
       case "import":
         return <ImportTabContent />
       case "passport":

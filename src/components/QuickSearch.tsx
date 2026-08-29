@@ -44,6 +44,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
+import { openConsole } from "@/lib/consoleLinks"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
 import type { Subject } from "@/types/common"
@@ -452,6 +453,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const handleSettingsClick = (setting: SettingsNavItem) => {
     track("quick_search", { action: "settings_click", context: setting.id })
     props.onClose()
+    if (setting.consoleSurface) {
+      void openConsole(setting.consoleSurface)
+      return
+    }
     setSettingsSurfaceTab(setting.id)
     requestSettings()
   }
