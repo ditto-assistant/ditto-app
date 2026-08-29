@@ -1,5 +1,5 @@
-import { Route, Router } from "@solidjs/router"
-import { lazy, Suspense } from "solid-js"
+import { Route, Router, useLocation } from "@solidjs/router"
+import { lazy, onMount, Suspense } from "solid-js"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import Layout from "@/components/ui/Layout"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
@@ -21,13 +21,32 @@ const DiscordLinkScreen = lazy(() => import("@/screens/DiscordLinkScreen"))
  * they navigate to the main app surface from here, force a full page load
  * so FullApp's heavier provider tree (modals, conversation, threads, etc.)
  * is actually present.
+ *
+ * The target MUST come from the router's own location, not `window.location`.
+ * A client-side `navigate("/")` renders the matched route (this `*` fallback)
+ * before the browser URL is committed, so reading `window.location` here gets
+ * the route we are leaving and hard-loads it again. That turned every
+ * "finished, take me back to the app" hand-off in this shell into a reload of
+ * the entry URL — and because those entry URLs carry SINGLE-USE credentials
+ * (the OAuth callback's `?code`, the account-link `?token`), the second load
+ * found them spent and showed "couldn't finish connecting" / "link already
+ * used" on top of a connection the backend had already created successfully.
+ * Only leaving the app cleared it, since the error screen is what every reload
+ * of that URL now produces.
  */
-const HardReloadFallback = () => {
-  if (typeof window !== "undefined") {
-    window.location.assign(
+export const HardReloadFallback = () => {
+  const location = useLocation()
+  // A side effect, not render output: assigning during render is what made the
+  // stale read above so easy to introduce.
+  onMount(() => {
+    const target = location.pathname + location.search + location.hash
+    const current =
       window.location.pathname + window.location.search + window.location.hash
-    )
-  }
+    // Self-assign would spin forever (a flickering, never-loading page). That
+    // only happens for a /mcp*|/connect/* URL this shell has no route for, and
+    // the full app tree is the one that can render it — so send them home.
+    window.location.assign(target === current ? "/" : target)
+  })
   return <PageLoader />
 }
 
