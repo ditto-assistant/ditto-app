@@ -2760,6 +2760,15 @@ button.v2-search-result {
   color: var(--v2-ink);
 }
 
+.v2-files-nested-task-return {
+  display: flex;
+  min-height: 52px;
+  flex: none;
+  align-items: center;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
 .v2-storage-overview-header p,
 .v2-storage-overview-header h1,
 .v2-storage-overview-header span {

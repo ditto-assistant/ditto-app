@@ -1,4 +1,11 @@
-import { type Component, createEffect, For, onCleanup, Show } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { Portal } from "solid-js/web"
 import {
   AlertTriangle,
@@ -73,6 +80,8 @@ export const V2NotificationList: Component<{
   onDismiss?: (entry: V2Notification) => void
 }> = (props) => {
   const workspaceDirectory = useWorkspaceDirectory()
+  const [pendingTaskEntry, setPendingTaskEntry] =
+    createSignal<V2Notification | null>(null)
 
   const workspaceMatchesTaskScope = (
     workspace: ReturnType<typeof workspaceDirectory.activeWorkspace>,
@@ -81,6 +90,14 @@ export const V2NotificationList: Component<{
     !!workspace && (kgID === "" ? workspace.isMain : workspace.kgID === kgID)
 
   const activate = (entry: V2Notification): void => {
+    if (entry.taskTarget && workspaceDirectory.isPending()) {
+      // The graph list is still loading, so an empty workspaces() result does
+      // not mean access was revoked. Keep the row mounted and retry as soon as
+      // its reactive pending accessor settles instead of opening the wrong
+      // generic task list.
+      setPendingTaskEntry(entry)
+      return
+    }
     toggleV2NotificationsPopover(false)
     // Reading a row IS acknowledging it — for a server-backed entry this also
     // POSTs the durable read, so the badge clears on every device, not just here.
@@ -134,6 +151,13 @@ export const V2NotificationList: Component<{
       window.location.assign(entry.href)
     }
   }
+
+  createEffect(() => {
+    const entry = pendingTaskEntry()
+    if (!entry || workspaceDirectory.isPending()) return
+    setPendingTaskEntry(null)
+    activate(entry)
+  })
 
   return (
     <Show

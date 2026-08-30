@@ -129,6 +129,10 @@ export default function V2FilesSurface() {
         </Match>
 
         <Match when={directory.view() === "create"}>
+          <FilesNestedTaskReturn
+            visible={canReturnToTasks()}
+            onReturn={returnFromFiles}
+          />
           <V2FileCreate
             busy={directory.createPending()}
             onBack={directory.showList}
@@ -141,19 +145,25 @@ export default function V2FilesSurface() {
           when={directory.view() === "editor" && directory.previewTarget()}
         >
           {(target) => (
-            <Suspense
-              fallback={
-                <div class="v2-directory-state" role="status">
-                  Opening file…
-                </div>
-              }
-            >
-              <V2FilePreview
-                target={target()}
-                onBack={directory.showList}
-                onArtifactResolved={directory.noteOpenedArtifact}
+            <>
+              <FilesNestedTaskReturn
+                visible={canReturnToTasks()}
+                onReturn={returnFromFiles}
               />
-            </Suspense>
+              <Suspense
+                fallback={
+                  <div class="v2-directory-state" role="status">
+                    Opening file…
+                  </div>
+                }
+              >
+                <V2FilePreview
+                  target={target()}
+                  onBack={directory.showList}
+                  onArtifactResolved={directory.noteOpenedArtifact}
+                />
+              </Suspense>
+            </>
           )}
         </Match>
       </Switch>
@@ -311,6 +321,19 @@ function FilesReturnToTasksButton(props: { onClick: () => void }) {
       <V2Icon name="back" />
       <span>Back to tasks</span>
     </button>
+  )
+}
+
+function FilesNestedTaskReturn(props: {
+  visible: boolean
+  onReturn: () => void
+}) {
+  return (
+    <Show when={props.visible}>
+      <div class="v2-files-nested-task-return">
+        <FilesReturnToTasksButton onClick={props.onReturn} />
+      </div>
+    </Show>
   )
 }
 

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   selectWorkspace: vi.fn(),
   activeWorkspace: vi.fn(),
   workspaces: vi.fn(),
+  workspacePending: false,
 }))
 
 vi.mock("@/hooks/useAgentTaskNavigation", () => ({
@@ -26,6 +27,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   useWorkspaceDirectory: () => ({
     activeWorkspace: mocks.activeWorkspace,
+    isPending: () => mocks.workspacePending,
     workspaces: mocks.workspaces,
     selectWorkspace: mocks.selectWorkspace,
   }),
@@ -48,6 +50,7 @@ const sharedWorkspace = {
 describe("V2 notification navigation", () => {
   afterEach(() => {
     resetV2NotificationsForTest()
+    mocks.workspacePending = false
     vi.clearAllMocks()
   })
 
@@ -103,6 +106,35 @@ describe("V2 notification navigation", () => {
 
     expect(mocks.selectWorkspace).toHaveBeenCalledWith(sharedWorkspace)
     expect(mocks.requestAgentTask).toHaveBeenCalledWith(taskTarget)
+  })
+
+  it("does not misroute a scoped task while workspaces are loading", async () => {
+    const taskTarget = {
+      jobId: "shared-job",
+      userId: "sim-user-001",
+      kgID: "graph-b",
+    }
+    upsertV2Notification({
+      id: "srv:pending-shared-task",
+      kind: "agent_job",
+      title: "Pending shared workspace task",
+      body: "Your task finished.",
+      timestamp: Date.now(),
+      taskTarget,
+      href: "/agents?job=shared-job",
+    })
+    mocks.workspacePending = true
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    render(() => <V2NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Pending shared workspace task/ })
+    )
+
+    expect(mocks.requestAgentTasks).not.toHaveBeenCalled()
+    expect(mocks.requestAgentTask).not.toHaveBeenCalled()
+    expect(mocks.selectWorkspace).not.toHaveBeenCalled()
   })
 
   it("opens the task list when a live event has no authoritative graph", async () => {

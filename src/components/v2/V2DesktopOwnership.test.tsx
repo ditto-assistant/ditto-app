@@ -26,6 +26,8 @@ const mocks = vi.hoisted(() => ({
   openFileArtifact: vi.fn(),
   filesMemoryView: undefined as unknown as () => "closed" | "list" | "graph",
   filesReturnSurface: "new-chat",
+  directoryView: "list",
+  previewTarget: null as Record<string, unknown> | null,
   setFilesMemoryView: undefined as unknown as (
     view: "closed" | "list" | "graph"
   ) => void,
@@ -255,9 +257,14 @@ vi.mock("@/components/memories/MemoryMapView", () => ({
   default: () => <div role="application" aria-label="Knowledge graph viewer" />,
 }))
 
+vi.mock("./V2FilePreview", () => ({
+  default: () => <div>File preview</div>,
+}))
+
 vi.mock("./V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({
-    view: () => "list",
+    view: () => mocks.directoryView,
+    previewTarget: () => mocks.previewTarget,
     category: () => "docs",
     selectedArtifact: () => null,
     query: () => "",
@@ -331,6 +338,8 @@ describe("V2 desktop content ownership", () => {
     mocks.fileArtifacts = []
     mocks.searchArtifacts = []
     mocks.filesReturnSurface = "new-chat"
+    mocks.directoryView = "list"
+    mocks.previewTarget = null
     mocks.isDesktop.mockReturnValue(true)
     vi.clearAllMocks()
   })
@@ -471,6 +480,23 @@ describe("V2 desktop content ownership", () => {
 
     desktop.unmount()
     mocks.isDesktop.mockReturnValue(false)
+    render(() => <V2FilesSurface />)
+
+    await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
+    expect(mocks.returnFromFiles).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps the Tasks return available in create and preview views", async () => {
+    mocks.filesReturnSurface = "agent-tasks"
+    mocks.directoryView = "create"
+    const createView = render(() => <V2FilesSurface />)
+
+    await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
+    expect(mocks.returnFromFiles).toHaveBeenCalledTimes(1)
+
+    createView.unmount()
+    mocks.directoryView = "editor"
+    mocks.previewTarget = { agentId: "main", artifactId: "artifact-1" }
     render(() => <V2FilesSurface />)
 
     await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
