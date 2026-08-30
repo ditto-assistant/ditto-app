@@ -86,13 +86,41 @@ const PIN_THRESHOLD_PX = 48
  */
 const composerModeChoices = new Map<string, ConnectorComposerMode>()
 
+/**
+ * Loading wireframe for the native connector chat.
+ *
+ * It carries a placeholder composer footer — including the Thread | Ditto
+ * toggle — because that control must never blink out of the surface: the
+ * skeleton→loaded swap is the one path that could remove it, and a toggle
+ * that appears late also shifts the composer's layout under the user's thumb.
+ * Inert and aria-hidden; the real toggle takes over on the next frame.
+ */
 export const V2ConnectorChatSkeleton: Component = () => (
-  <div class="v2-connector-chat-skeleton" aria-hidden="true">
-    <div class="is-bar" />
-    <div class="is-bar is-own" />
-    <div class="is-bar" />
-    <div class="is-bar" />
-    <div class="is-bar is-own" />
+  <div class="v2-connector-chat-skeleton-surface" aria-hidden="true">
+    <div class="v2-connector-chat-skeleton">
+      <div class="is-bar" />
+      <div class="is-bar is-own" />
+      <div class="is-bar" />
+      <div class="is-bar" />
+      <div class="is-bar is-own" />
+    </div>
+    <div class="v2-connector-composer">
+      <div class="v2-connector-composer-meta">
+        <div class="v2-connector-mode-toggle">
+          <span class="v2-connector-mode-option" aria-pressed="true">
+            <span>Thread</span>
+          </span>
+          <span class="v2-connector-mode-option">
+            <span>Ditto</span>
+          </span>
+        </div>
+      </div>
+      <div class="v2-connector-composer-row">
+        <div class="v2-connector-composer-fieldwrap">
+          <div class="v2-connector-composer-field" />
+        </div>
+      </div>
+    </div>
   </div>
 )
 

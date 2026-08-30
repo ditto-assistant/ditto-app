@@ -507,6 +507,27 @@
 
 /* --------------------------------------------------------------- skeleton */
 
+/* Mirrors .v2-connector-chat so the placeholder composer (with its mode
+   toggle) sits exactly where the real one lands — no jump on the swap. */
+.v2-connector-chat-skeleton-surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.v2-connector-chat-skeleton-surface .v2-connector-mode-option {
+  pointer-events: none;
+}
+
+.v2-connector-chat-skeleton-surface .v2-connector-composer-field {
+  height: 44px;
+  background: var(--muted);
+  opacity: 0.5;
+}
+
 .v2-connector-chat-skeleton {
   display: flex;
   flex-direction: column;
