@@ -1,4 +1,13 @@
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  type JSX,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { isSearchCardSession, type Session } from "@/api/sessions"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
@@ -29,20 +38,31 @@ export default function V2ThreadList(props: {
 }) {
   const { activeThreadId, isError, isPending, sessions } = useThreads()
   const surfaces = useSurfaceCoordinator()
+  const searchInputId = createUniqueId()
+  let searchInputRef: HTMLInputElement | undefined
+  const [searchQuery, setSearchQuery] = createSignal("")
+  const normalizedSearchQuery = createMemo(() =>
+    searchQuery().trim().toLocaleLowerCase()
+  )
+  const isSearching = createMemo(() => normalizedSearchQuery().length > 0)
   const visibleSessions = createMemo(() =>
-    sessions().filter(
-      (session) =>
-        session.id !== "main" &&
-        session.type !== "external" &&
-        !isSearchCardSession(session)
+    sortSessionsByRecency(
+      sessions().filter(
+        (session) =>
+          session.id !== "main" &&
+          session.type !== "external" &&
+          !isSearchCardSession(session)
+      )
     )
   )
   const externalSessions = createMemo(() =>
-    sessions().filter(
-      (session) =>
-        session.id !== "main" &&
-        session.type === "external" &&
-        !isSearchCardSession(session)
+    sortSessionsByRecency(
+      sessions().filter(
+        (session) =>
+          session.id !== "main" &&
+          session.type === "external" &&
+          !isSearchCardSession(session)
+      )
     )
   )
   // Connector-backed threads (metadata.provider set — Telegram, Slack, …)
@@ -55,7 +75,7 @@ export default function V2ThreadList(props: {
   // carry no connector origin, so they get their own collapsible section of
   // ordinary rows, folded the same way a connector is.
   const externalAgents = createMemo(() =>
-    ungroupedConnectorSessions(externalSessions())
+    sortSessionsByRecency(ungroupedConnectorSessions(externalSessions()))
   )
   // Two conversations inside one connector folder can carry the same name (a
   // group and a channel both called "Ditto Board"), and every DM whose contact
@@ -65,6 +85,16 @@ export default function V2ThreadList(props: {
   const connectorTitles = createMemo(() =>
     disambiguateConnectorTitles(externalSessions())
   )
+  const searchableSessions = createMemo(() =>
+    sortSessionsByRecency([...visibleSessions(), ...externalSessions()])
+  )
+  const searchResults = createMemo(() => {
+    const query = normalizedSearchQuery()
+    if (!query) return []
+    return searchableSessions().filter((session) =>
+      sessionSearchText(session).includes(query)
+    )
+  })
   // Sessions arrive newest-first, but sort defensively: the collapsed header
   // is only useful if it names the source that actually synced last.
   const latestExternalAgent = createMemo(() =>
@@ -114,218 +144,355 @@ export default function V2ThreadList(props: {
         </Show>
       </header>
 
-      <Show when={connectorFolders().length > 0}>
-        <section class="v2-connected-sources" aria-label="Connections">
-          <p>Connections</p>
-          <For each={connectorFolders()}>
-            {(folder) => (
-              <div class="v2-connector-folder">
+      <div class="v2-chat-search" role="search">
+        <label class="sr-only" for={searchInputId}>
+          Search chats
+        </label>
+        <V2Icon name="search" />
+        <input
+          ref={(element) => {
+            searchInputRef = element
+          }}
+          id={searchInputId}
+          type="text"
+          role="searchbox"
+          inputmode="search"
+          value={searchQuery()}
+          placeholder="Search chats"
+          autocomplete="off"
+          spellcheck={false}
+          onInput={(event) => setSearchQuery(event.currentTarget.value)}
+        />
+        <Show when={isSearching()}>
+          <button
+            type="button"
+            aria-label="Clear chat search"
+            onClick={() => {
+              setSearchQuery("")
+              searchInputRef?.focus()
+            }}
+          >
+            <V2Icon name="close" />
+          </button>
+        </Show>
+      </div>
+
+      <Show when={isSearching()}>
+        <section
+          class="v2-chat-search-results"
+          aria-label="Chat search results"
+        >
+          <p aria-live="polite">
+            {searchResults().length}{" "}
+            {searchResults().length === 1 ? "chat" : "chats"}
+          </p>
+          <Show
+            when={searchResults().length > 0}
+            fallback={
+              <div class="v2-thread-state">
+                No chats found for “{searchQuery().trim()}”.
+              </div>
+            }
+          >
+            <For each={searchResults()}>
+              {(session) => (
                 <button
                   type="button"
-                  class="v2-connector-folder-header"
-                  onClick={() =>
-                    toggleFolder(folder.key, folder.sessions.length)
-                  }
-                  aria-expanded={isFolderOpen(
-                    folder.key,
-                    folder.sessions.length
-                  )}
-                  aria-controls={`v2-connector-folder-${folder.key}`}
+                  class="v2-thread-row"
+                  classList={{
+                    "is-selected":
+                      mainSurface() === "chat" &&
+                      activeThreadId() === session.id,
+                  }}
+                  onClick={() => openSession(session.id)}
                 >
-                  {/* Decorative: the folder name sits right beside it, so a
-                      screen reader announcing "telegram logo Telegram" says
-                      the same thing twice. */}
-                  <span aria-hidden="true">
-                    <ConnectorLogo logoKey={folder.logoKey} size={16} />
+                  <span class="v2-thread-mark" aria-hidden="true">
+                    <Switch fallback={<V2Icon name="chat" />}>
+                      <Match when={session.metadata?.provider}>
+                        <ConnectorLogo
+                          logoKey={
+                            session.metadata?.logoKey ||
+                            session.metadata?.provider ||
+                            ""
+                          }
+                          size={16}
+                        />
+                      </Match>
+                      <Match when={session.type === "external"}>
+                        <V2Icon name="plug" />
+                      </Match>
+                    </Switch>
                   </span>
-                  <span class="v2-connector-folder-label">{folder.label}</span>
-                  <span class="v2-connector-folder-count">
-                    {folder.sessions.length}
-                  </span>
-                  <span
-                    class="v2-connector-folder-chevron"
-                    classList={{
-                      "is-open": isFolderOpen(
-                        folder.key,
-                        folder.sessions.length
-                      ),
-                    }}
-                    aria-hidden="true"
-                  >
-                    <V2Icon name="forward" />
+                  <span>
+                    <strong>
+                      {connectorTitles().get(session.id) ||
+                        session.title ||
+                        "Untitled chat"}
+                    </strong>
+                    <small>{formatSearchResultSubtitle(session)}</small>
                   </span>
                 </button>
-                <Show when={isFolderOpen(folder.key, folder.sessions.length)}>
-                  <div
-                    id={`v2-connector-folder-${folder.key}`}
-                    class="v2-connector-folder-list"
-                  >
-                    <For each={folder.sessions}>
-                      {(session) => (
-                        <button
-                          type="button"
-                          class="v2-thread-row is-connector-thread"
-                          classList={{
-                            "is-selected":
-                              mainSurface() === "chat" &&
-                              activeThreadId() === session.id,
-                          }}
-                          onClick={() => openSession(session.id)}
-                        >
-                          {/* Decorative for the same reason, and louder: every
-                              row in the folder carries the same mark, so it
-                              prefixes "telegram logo" to all twelve names. */}
-                          <span class="v2-thread-mark" aria-hidden="true">
-                            <ConnectorLogo logoKey={folder.logoKey} size={14} />
-                          </span>
-                          <span>
-                            <strong>
-                              {connectorTitles().get(session.id) ||
-                                session.title ||
-                                "Untitled chat"}
-                            </strong>
-                            <small>
-                              {formatThreadUpdatedAt(session.updatedAt)}
-                            </small>
-                          </span>
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </Show>
-              </div>
-            )}
-          </For>
+              )}
+            </For>
+          </Show>
         </section>
       </Show>
 
-      {/* External agents read as chats, because that is what they are: one
+      <Show when={!isSearching()}>
+        <Show when={connectorFolders().length > 0}>
+          <section class="v2-connected-sources" aria-label="Connections">
+            <p>Connections</p>
+            <For each={connectorFolders()}>
+              {(folder) => (
+                <div class="v2-connector-folder">
+                  <button
+                    type="button"
+                    class="v2-connector-folder-header"
+                    onClick={() =>
+                      toggleFolder(folder.key, folder.sessions.length)
+                    }
+                    aria-expanded={isFolderOpen(
+                      folder.key,
+                      folder.sessions.length
+                    )}
+                    aria-controls={`v2-connector-folder-${folder.key}`}
+                  >
+                    {/* Decorative: the folder name sits right beside it, so a
+                      screen reader announcing "telegram logo Telegram" says
+                      the same thing twice. */}
+                    <span aria-hidden="true">
+                      <ConnectorLogo logoKey={folder.logoKey} size={16} />
+                    </span>
+                    <span class="v2-connector-folder-label">
+                      {folder.label}
+                    </span>
+                    <span class="v2-connector-folder-count">
+                      {folder.sessions.length}
+                    </span>
+                    <span
+                      class="v2-connector-folder-chevron"
+                      classList={{
+                        "is-open": isFolderOpen(
+                          folder.key,
+                          folder.sessions.length
+                        ),
+                      }}
+                      aria-hidden="true"
+                    >
+                      <V2Icon name="forward" />
+                    </span>
+                  </button>
+                  <Show when={isFolderOpen(folder.key, folder.sessions.length)}>
+                    <div
+                      id={`v2-connector-folder-${folder.key}`}
+                      class="v2-connector-folder-list"
+                    >
+                      <For each={folder.sessions}>
+                        {(session) => (
+                          <button
+                            type="button"
+                            class="v2-thread-row is-connector-thread"
+                            classList={{
+                              "is-selected":
+                                mainSurface() === "chat" &&
+                                activeThreadId() === session.id,
+                            }}
+                            onClick={() => openSession(session.id)}
+                          >
+                            {/* Decorative for the same reason, and louder: every
+                              row in the folder carries the same mark, so it
+                              prefixes "telegram logo" to all twelve names. */}
+                            <span class="v2-thread-mark" aria-hidden="true">
+                              <ConnectorLogo
+                                logoKey={folder.logoKey}
+                                size={14}
+                              />
+                            </span>
+                            <span>
+                              <strong>
+                                {connectorTitles().get(session.id) ||
+                                  session.title ||
+                                  "Untitled chat"}
+                              </strong>
+                              <small>
+                                {formatThreadUpdatedAt(session.updatedAt)}
+                              </small>
+                            </span>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </div>
+              )}
+            </For>
+          </section>
+        </Show>
+
+        {/* External agents read as chats, because that is what they are: one
           conversation per source. Same row, same rhythm as a Ditto thread —
           only the mark differs, so the origin stays legible at a glance. The
           section folds like a connector, and starts folded: a long-lived
           account collects a row per MCP client, and expanded they bury Main
           Ditto and every real conversation. */}
-      <Show when={externalAgents().length > 0}>
-        <section class="v2-external-agents" aria-label="External agents">
-          <button
-            type="button"
-            class="v2-external-agents-header"
-            onClick={toggleExternal}
-            aria-expanded={externalOpen()}
-            aria-controls="v2-external-agents-list"
-          >
-            <span class="v2-external-agents-mark" aria-hidden="true">
-              <V2Icon name="plug" />
-            </span>
-            <span class="v2-external-agents-title">
-              <strong>External agents</strong>
-              {/* Collapsed, the header carries the section's news: which source
-                  spoke last, and when. Expanded, every row says it already. */}
-              <Show when={!externalOpen() && latestExternalAgent()}>
-                {(latest) => (
-                  <small>
-                    {latest().title || "Connected source"} ·{" "}
-                    {formatSourceRecency(latest().updatedAt)}
-                  </small>
-                )}
-              </Show>
-            </span>
-            <span class="v2-external-agents-count">
-              {externalAgents().length}
-            </span>
-            <span
-              class="v2-external-agents-chevron"
-              classList={{ "is-open": externalOpen() }}
-              aria-hidden="true"
-            >
-              <V2Icon name="forward" />
-            </span>
-          </button>
-          <Show when={externalOpen()}>
-            <div id="v2-external-agents-list" class="v2-external-agents-list">
-              <For each={externalAgents()}>
-                {(session) => (
-                  <button
-                    type="button"
-                    class="v2-thread-row"
-                    classList={{
-                      "is-selected":
-                        mainSurface() === "chat" &&
-                        activeThreadId() === session.id,
-                    }}
-                    title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
-                    onClick={() => openSession(session.id)}
-                  >
-                    <V2SourceMark title={session.title} />
-                    <span>
-                      <strong>{session.title || "Connected source"}</strong>
-                      <small>{formatSourceSubtitle(session.updatedAt)}</small>
-                    </span>
-                  </button>
-                )}
-              </For>
-            </div>
-          </Show>
-        </section>
-      </Show>
-
-      <button
-        type="button"
-        class="v2-thread-row"
-        classList={{
-          "is-selected": mainSurface() === "chat" && activeThreadId() === null,
-        }}
-        onClick={openMain}
-      >
-        <span class="v2-thread-mark">
-          <V2Glyph />
-        </span>
-        <span>
-          <strong>Main Ditto</strong>
-          <small>All conversations</small>
-        </span>
-      </button>
-
-      <Show when={isPending()}>
-        <div class="v2-thread-state" role="status">
-          Loading conversations…
-        </div>
-      </Show>
-      <Show when={isError() && visibleSessions().length === 0}>
-        <div class="v2-thread-state">Conversations could not be loaded.</div>
-      </Show>
-      <Show when={!isPending() && !isError() && visibleSessions().length === 0}>
-        <div class="v2-thread-state">New chats will appear here.</div>
-      </Show>
-
-      <For each={visibleSessions()}>
-        {(session) => (
-          // The menu is a sibling of the row, not a child: nesting a button
-          // inside a button is invalid and would swallow the row's click.
-          <div class="v2-thread-row-wrap">
+        <Show when={externalAgents().length > 0}>
+          <section class="v2-external-agents" aria-label="External agents">
             <button
               type="button"
-              class="v2-thread-row"
-              classList={{
-                "is-selected":
-                  mainSurface() === "chat" && activeThreadId() === session.id,
-              }}
-              onClick={() => openSession(session.id)}
+              class="v2-external-agents-header"
+              onClick={toggleExternal}
+              aria-expanded={externalOpen()}
+              aria-controls="v2-external-agents-list"
             >
-              <span class="v2-thread-mark">
-                <V2Icon name="chat" />
+              <span class="v2-external-agents-mark" aria-hidden="true">
+                <V2Icon name="plug" />
               </span>
-              <span>
-                <strong>{session.title || "Untitled chat"}</strong>
-                <small>{formatThreadUpdatedAt(session.updatedAt)}</small>
+              <span class="v2-external-agents-title">
+                <strong>External agents</strong>
+                {/* Collapsed, the header carries the section's news: which source
+                  spoke last, and when. Expanded, every row says it already. */}
+                <Show when={!externalOpen() && latestExternalAgent()}>
+                  {(latest) => (
+                    <small>
+                      {latest().title || "Connected source"} ·{" "}
+                      {formatSourceRecency(latest().updatedAt)}
+                    </small>
+                  )}
+                </Show>
+              </span>
+              <span class="v2-external-agents-count">
+                {externalAgents().length}
+              </span>
+              <span
+                class="v2-external-agents-chevron"
+                classList={{ "is-open": externalOpen() }}
+                aria-hidden="true"
+              >
+                <V2Icon name="forward" />
               </span>
             </button>
-            <V2ThreadRowMenu session={session} onArchived={props.onNavigate} />
+            <Show when={externalOpen()}>
+              <div id="v2-external-agents-list" class="v2-external-agents-list">
+                <For each={externalAgents()}>
+                  {(session) => (
+                    <button
+                      type="button"
+                      class="v2-thread-row"
+                      classList={{
+                        "is-selected":
+                          mainSurface() === "chat" &&
+                          activeThreadId() === session.id,
+                      }}
+                      title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
+                      onClick={() => openSession(session.id)}
+                    >
+                      <V2SourceMark title={session.title} />
+                      <span>
+                        <strong>{session.title || "Connected source"}</strong>
+                        <small>{formatSourceSubtitle(session.updatedAt)}</small>
+                      </span>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </section>
+        </Show>
+
+        <button
+          type="button"
+          class="v2-thread-row"
+          classList={{
+            "is-selected":
+              mainSurface() === "chat" && activeThreadId() === null,
+          }}
+          onClick={openMain}
+        >
+          <span class="v2-thread-mark">
+            <V2Glyph />
+          </span>
+          <span>
+            <strong>Main Ditto</strong>
+            <small>All conversations</small>
+          </span>
+        </button>
+
+        <Show when={isPending()}>
+          <div class="v2-thread-state" role="status">
+            Loading conversations…
           </div>
-        )}
-      </For>
+        </Show>
+        <Show when={isError() && visibleSessions().length === 0}>
+          <div class="v2-thread-state">Conversations could not be loaded.</div>
+        </Show>
+        <Show
+          when={!isPending() && !isError() && visibleSessions().length === 0}
+        >
+          <div class="v2-thread-state">New chats will appear here.</div>
+        </Show>
+
+        <For each={visibleSessions()}>
+          {(session) => (
+            // The menu is a sibling of the row, not a child: nesting a button
+            // inside a button is invalid and would swallow the row's click.
+            <div class="v2-thread-row-wrap">
+              <button
+                type="button"
+                class="v2-thread-row"
+                classList={{
+                  "is-selected":
+                    mainSurface() === "chat" && activeThreadId() === session.id,
+                }}
+                onClick={() => openSession(session.id)}
+              >
+                <span class="v2-thread-mark">
+                  <V2Icon name="chat" />
+                </span>
+                <span>
+                  <strong>{session.title || "Untitled chat"}</strong>
+                  <small>{formatThreadUpdatedAt(session.updatedAt)}</small>
+                </span>
+              </button>
+              <V2ThreadRowMenu
+                session={session}
+                onArchived={props.onNavigate}
+              />
+            </div>
+          )}
+        </For>
+      </Show>
     </section>
   )
+}
+
+function sortSessionsByRecency(items: Session[]): Session[] {
+  return [...items].sort(
+    (a, b) => sessionUpdatedAtTime(b) - sessionUpdatedAtTime(a)
+  )
+}
+
+function sessionUpdatedAtTime(session: Session): number {
+  const value = Date.parse(session.updatedAt)
+  return Number.isNaN(value) ? 0 : value
+}
+
+function sessionSearchText(session: Session): string {
+  return [
+    session.title,
+    session.metadata?.chat,
+    session.metadata?.connector,
+    session.metadata?.provider,
+    session.metadata?.source,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLocaleLowerCase()
+}
+
+function formatSearchResultSubtitle(session: Session): string {
+  const provider = session.metadata?.connector || session.metadata?.provider
+  const updated = formatThreadUpdatedAt(session.updatedAt)
+  return provider ? `${provider} · ${updated}` : updated
 }
 
 type V2SourceKind = "telegram" | "slack" | "gmail" | "messages" | "generic"
