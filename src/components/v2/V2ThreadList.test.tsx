@@ -199,6 +199,7 @@ describe("V2ThreadList", () => {
     ]
     try {
       localStorage.removeItem("ditto:sidebar:collapsed-connector-folders")
+      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
       render(() => <V2ThreadList />)
 
       // Scoped to Connections: the External agents section holds a loose
@@ -227,6 +228,94 @@ describe("V2ThreadList", () => {
     } finally {
       mocks.sessions = BASE_SESSIONS
       localStorage.removeItem("ditto:sidebar:collapsed-connector-folders")
+      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
+    }
+  })
+
+  it("auto-collapses a large connector folder and a tap expands it (mobile regression)", () => {
+    // Over the size threshold (8) a folder defaults to COLLAPSED — on mobile
+    // this directory IS the Chats surface, and 12 expanded Telegram threads
+    // buried Main Ditto and every conversation below the fold. The tap on the
+    // collapsed header must expand it and its threads must open: this is the
+    // regression test for the narrow-layout "folder unreachable" report.
+    mocks.sessions = [
+      ...BASE_SESSIONS,
+      ...Array.from({ length: 12 }, (_, index) => ({
+        id: `tg-${index + 1}`,
+        type: "external",
+        title: `Telegram chat ${index + 1}`,
+        status: "connected",
+        updatedAt: "2026-07-21T12:00:00Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      })),
+    ]
+    try {
+      localStorage.removeItem("ditto:sidebar:collapsed-connector-folders")
+      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
+      render(() => <V2ThreadList showCreate />)
+
+      const connections = screen.getByRole("region", { name: "Connections" })
+      const folder = within(connections).getByRole("button", {
+        name: (accessibleName) =>
+          accessibleName.includes("Telegram") && accessibleName.includes("12"),
+      })
+      // Size-based default: collapsed, threads hidden.
+      expect(folder).toHaveAttribute("aria-expanded", "false")
+      expect(
+        screen.queryByRole("button", { name: /Telegram chat 3/ })
+      ).toBeNull()
+
+      // Tapping the collapsed header expands the folder…
+      fireEvent.click(folder)
+      expect(folder).toHaveAttribute("aria-expanded", "true")
+      // …the explicit choice persists (survives the size-based default)…
+      expect(
+        JSON.parse(
+          localStorage.getItem("ditto:sidebar:connector-folder-prefs") ?? "{}"
+        )
+      ).toMatchObject({ telegram: true })
+      // …and its threads open like any conversation.
+      fireEvent.click(screen.getByRole("button", { name: /Telegram chat 3/ }))
+      expect(mocks.openThread).toHaveBeenCalledWith("tg-3")
+    } finally {
+      mocks.sessions = BASE_SESSIONS
+      localStorage.removeItem("ditto:sidebar:collapsed-connector-folders")
+      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
+    }
+  })
+
+  it("migrates the legacy V2 collapsed-keys array as explicit closed prefs", () => {
+    mocks.sessions = [
+      ...BASE_SESSIONS,
+      {
+        id: "tg-1",
+        type: "external",
+        title: "Mom",
+        status: "connected",
+        updatedAt: "2026-07-21T12:00:00Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+    ]
+    try {
+      localStorage.setItem(
+        "ditto:sidebar:collapsed-connector-folders",
+        JSON.stringify(["telegram"])
+      )
+      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
+      render(() => <V2ThreadList />)
+
+      const connections = screen.getByRole("region", { name: "Connections" })
+      const folder = within(connections).getByRole("button", {
+        name: (accessibleName) => accessibleName.includes("Telegram"),
+      })
+      // One thread would default open; the migrated collapse wins.
+      expect(folder).toHaveAttribute("aria-expanded", "false")
+      fireEvent.click(folder)
+      expect(folder).toHaveAttribute("aria-expanded", "true")
+    } finally {
+      mocks.sessions = BASE_SESSIONS
+      localStorage.removeItem("ditto:sidebar:collapsed-connector-folders")
+      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
     }
   })
 

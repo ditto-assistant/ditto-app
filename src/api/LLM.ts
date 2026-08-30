@@ -984,6 +984,25 @@ export async function prompt(opts: {
       return text
     }
 
+    // Private "silent Ditto" turns inside connector threads: a short grounded
+    // reply streamed in a few chunks, instead of the 14-paragraph scroll-QA
+    // stream, so the private rail reads like a real answer about the chat.
+    if (opts.sessionId?.startsWith("external:")) {
+      const text =
+        "Here's my private read on this chat: launch prep is on track. The " +
+        "status page shipped, the signup-email DKIM issue is fixed and " +
+        "verified, and the launch review moved to 3pm today. Nothing is on " +
+        "the blocker list — and none of this is posted to the chat."
+      const chunks = text.match(/.{1,28}(?:\s|$)/g) ?? [text]
+      for (const chunk of chunks) {
+        await new Promise((resolve) => setTimeout(resolve, 45))
+        opts.textCallback?.(chunk)
+      }
+      const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
     const genUICard = simulatorGenUIForPrompt(inputText)
     if (genUICard) {
       await new Promise((resolve) => setTimeout(resolve, 400))

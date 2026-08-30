@@ -1,0 +1,322 @@
+/**
+ * Silent-Ditto composer routing on the native connector chat surface.
+ *
+ * The load-bearing assertions: a Ditto-mode send must NEVER reach the
+ * platform send path (and vice versa), the @ditto prefix switches the mode
+ * live and is stripped from what Ditto receives, and a read-only connection
+ * defaults the composer to Ditto with the Thread toggle disabled-with-hint.
+ */
+
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { Session } from "@/api/sessions"
+import type { ConnectorPrivateExchange } from "@/lib/connectorChat"
+import V2ConnectorChatSurface, {
+  V2ConnectorChatSkeleton,
+} from "./V2ConnectorChatSurface"
+
+const mocks = vi.hoisted(() => ({
+  threadSend: vi.fn(),
+  dittoSend: vi.fn(),
+  connection: {
+    id: "conn-1",
+    provider: "telegram",
+    status: "active",
+    capabilities: { canSend: true, sendHint: "", sendMode: "user" },
+  } as Record<string, unknown>,
+  exchanges: [] as ConnectorPrivateExchange[],
+  messages: [] as Record<string, unknown>[],
+  messagesPending: false,
+  messagesError: false,
+  threadSending: false,
+  dittoSending: false,
+  pendingExchange: null as ConnectorPrivateExchange | null,
+}))
+
+const platformMessage = {
+  id: "m1",
+  messageId: "p1",
+  senderId: "U1",
+  senderName: "Maya Chen",
+  text: "who owns the status page?",
+  sentAt: "2026-08-29T09:00:00Z",
+  isFromSelf: false,
+  attachments: [],
+}
+
+vi.mock("@/hooks/useConnectorMessages", () => ({
+  useConnectorMessages: () => ({
+    messages: () => mocks.messages,
+    hasMore: () => false,
+    fetchOlder: () => Promise.resolve(),
+    isFetchingOlder: () => false,
+    isPending: () => mocks.messagesPending,
+    isError: () => mocks.messagesError,
+    decision: () => "native" as const,
+    send: mocks.threadSend,
+    isSending: () => mocks.threadSending,
+  }),
+  useConnectorConnections: () => ({
+    isPending: false,
+    data: [mocks.connection],
+  }),
+  useConnectorAutoSync: () => {},
+}))
+
+vi.mock("@/hooks/useConnectorDittoChat", () => ({
+  useConnectorDittoChat: () => ({
+    exchanges: () => mocks.exchanges,
+    pendingExchange: () => mocks.pendingExchange,
+    send: mocks.dittoSend,
+    isSending: () => mocks.dittoSending,
+  }),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => true,
+}))
+
+vi.mock("@/components/connectors/ConnectorLogo", () => ({
+  default: () => <span data-testid="connector-logo" />,
+}))
+
+vi.mock("@/components/v2/V2Brand", () => ({
+  V2Glyph: () => <svg data-testid="ditto-glyph" />,
+  V2Icon: (props: { name: string }) => (
+    <svg aria-hidden="true" data-v2-icon={props.name} />
+  ),
+}))
+
+vi.mock("@/components/MarkdownRenderer", () => ({
+  default: (props: { children?: string }) => <div>{props.children}</div>,
+}))
+
+let sessionSeq = 0
+const session = (overrides: Partial<Session> = {}): Session => ({
+  // Unique per test: the surface persists the chosen mode per session id in a
+  // module-level map for the app session, and tests must not share it.
+  id: `external:telegram-test-${++sessionSeq}`,
+  type: "external",
+  title: "Aurora Launch Crew",
+  status: "active",
+  pinned: false,
+  metadata: {
+    source: "telegram",
+    provider: "telegram",
+    logoKey: "telegram",
+    connector: "Telegram",
+    chat: "Aurora Launch Crew",
+  },
+  createdAt: "2026-08-29T08:00:00Z",
+  updatedAt: "2026-08-29T09:00:00Z",
+  ...overrides,
+})
+
+const field = () =>
+  screen.getByRole("textbox") as unknown as HTMLTextAreaElement
+
+const composer = () => screen.getByTestId("v2-connector-composer")
+
+const type = (value: string) => {
+  fireEvent.input(field(), { target: { value } })
+}
+
+const submitViaEnter = () => {
+  fireEvent.keyDown(field(), { key: "Enter" })
+}
+
+beforeEach(() => {
+  mocks.threadSend.mockClear()
+  mocks.dittoSend.mockClear()
+  mocks.connection.capabilities = {
+    canSend: true,
+    sendHint: "",
+    sendMode: "user",
+  }
+  mocks.exchanges = []
+  mocks.messages = [platformMessage]
+  mocks.messagesPending = false
+  mocks.messagesError = false
+  mocks.threadSending = false
+  mocks.dittoSending = false
+  mocks.pendingExchange = null
+})
+
+/**
+ * The Thread | Ditto toggle is the only affordance that tells a user where
+ * their next keystroke goes, so it is unconditional by contract: no message
+ * state, capability, or in-flight send may remove it from the composer.
+ */
+describe("V2ConnectorChatSurface mode toggle is always visible", () => {
+  const expectToggleVisible = () => {
+    expect(screen.getByRole("group", { name: "Send to" })).toBeTruthy()
+    expect(screen.getByTestId("composer-mode-thread")).toBeTruthy()
+    expect(screen.getByTestId("composer-mode-ditto")).toBeTruthy()
+  }
+
+  it("renders in an empty thread with no messages at all", () => {
+    mocks.messages = []
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    expectToggleVisible()
+  })
+
+  it("renders while the messages query is still pending", () => {
+    mocks.messages = []
+    mocks.messagesPending = true
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    expectToggleVisible()
+  })
+
+  it("renders when the messages query errored", () => {
+    mocks.messages = []
+    mocks.messagesError = true
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    expectToggleVisible()
+  })
+
+  it("renders in a read-only thread, with Thread visibly disabled + hinted", () => {
+    mocks.connection.capabilities = {
+      canSend: false,
+      sendHint: "Reconnect Telegram to enable sending",
+      sendMode: "read_only",
+    }
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    expectToggleVisible()
+    const threadToggle = screen.getByTestId(
+      "composer-mode-thread"
+    ) as unknown as HTMLButtonElement
+    // Disabled, never hidden: the user must still see where Thread went.
+    expect(threadToggle.disabled).toBe(true)
+    expect(threadToggle.title).toBe("Reconnect Telegram to enable sending")
+  })
+
+  it("renders mid-stream while a platform send is in flight", () => {
+    mocks.threadSending = true
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    expectToggleVisible()
+  })
+
+  it("renders mid-stream while a private Ditto turn is streaming", () => {
+    mocks.dittoSending = true
+    mocks.pendingExchange = {
+      id: "pending",
+      prompt: "what did we decide?",
+      response: "Checking…",
+      sentAt: new Date("2026-08-29T10:05:00Z"),
+    }
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+    expect(composer().getAttribute("data-mode")).toBe("ditto")
+    expectToggleVisible()
+  })
+
+  it("keeps the toggle in the loading skeleton so it never blinks out", () => {
+    render(() => <V2ConnectorChatSkeleton />)
+    expect(document.querySelector(".v2-connector-mode-toggle")).toBeTruthy()
+  })
+})
+
+describe("V2ConnectorChatSurface silent Ditto mode", () => {
+  it("defaults to Thread mode and routes sends ONLY to the platform", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    expect(composer().getAttribute("data-mode")).toBe("thread")
+    type("shipping now")
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledWith("shipping now")
+    expect(mocks.dittoSend).not.toHaveBeenCalled()
+  })
+
+  it("the toggle switches to Ditto mode and routes ONLY to Ditto", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+    expect(composer().getAttribute("data-mode")).toBe("ditto")
+    expect(screen.getByTestId("private-mode-note").textContent).toContain(
+      "Aurora Launch Crew"
+    )
+    type("what did we decide?")
+    submitViaEnter()
+    expect(mocks.dittoSend).toHaveBeenCalledWith("what did we decide?")
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+  })
+
+  it("an @Ditto prefix switches the mode LIVE and is stripped on send", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    expect(composer().getAttribute("data-mode")).toBe("thread")
+    type("@Ditto what did we decide?")
+    expect(composer().getAttribute("data-mode")).toBe("ditto")
+    submitViaEnter()
+    expect(mocks.dittoSend).toHaveBeenCalledWith("what did we decide?")
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+  })
+
+  it("deleting the @ditto prefix reverts to the previous mode", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    type("@ditto hm")
+    expect(composer().getAttribute("data-mode")).toBe("ditto")
+    type("hm actually")
+    expect(composer().getAttribute("data-mode")).toBe("thread")
+  })
+
+  it("a read-only connection defaults to Ditto with Thread disabled-with-hint", () => {
+    mocks.connection.capabilities = {
+      canSend: false,
+      sendHint: "Reconnect Slack to enable sending",
+      sendMode: "read_only",
+    }
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    expect(composer().getAttribute("data-mode")).toBe("ditto")
+    const threadToggle = screen.getByTestId(
+      "composer-mode-thread"
+    ) as unknown as HTMLButtonElement
+    expect(threadToggle.disabled).toBe(true)
+    expect(threadToggle.title).toBe("Reconnect Slack to enable sending")
+    // The fallback into Ditto mode is EXPLICIT: the private note plus the
+    // reason platform send is unavailable — never a composer that silently
+    // accepts text the user thinks goes to the platform.
+    expect(screen.getByTestId("private-mode-note")).toBeTruthy()
+    expect(screen.getByTestId("thread-send-unavailable-hint").textContent).toBe(
+      "Reconnect Slack to enable sending"
+    )
+    type("summarize this thread")
+    submitViaEnter()
+    expect(mocks.dittoSend).toHaveBeenCalledWith("summarize this thread")
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+  })
+
+  it("does not send on Enter during IME composition", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    type("こんにちは")
+    fireEvent.keyDown(field(), { key: "Enter", isComposing: true })
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+    expect(mocks.dittoSend).not.toHaveBeenCalled()
+    expect(field().value).toBe("こんにちは")
+  })
+
+  it("clears the draft when the surface switches to another thread", () => {
+    const [current, setCurrent] = createSignal(session())
+    render(() => <V2ConnectorChatSurface session={current()} />)
+    type("half-typed message")
+    expect(field().value).toBe("half-typed message")
+    setCurrent(session())
+    expect(field().value).toBe("")
+  })
+
+  it("renders stored private exchanges as segregated private-rail cards", () => {
+    mocks.exchanges = [
+      {
+        id: "e1",
+        prompt: "Summarize where launch prep stands",
+        response: "Launch prep is on track.",
+        sentAt: new Date("2026-08-29T10:00:00Z"),
+      },
+    ]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const card = screen.getByTestId("private-exchange")
+    expect(card.textContent).toContain("Private · Ditto")
+    expect(card.textContent).toContain("Summarize where launch prep stands")
+    expect(card.textContent).toContain("Launch prep is on track.")
+    // The platform message renders outside the card, never inside it.
+    expect(card.textContent).not.toContain("who owns the status page?")
+  })
+})

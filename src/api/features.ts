@@ -13,6 +13,10 @@ export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
 // Gates the chat apps in Settings → Apps and every connector route. Ships off;
 // verified @omniaura.ai staff get it via the backend's staff bypass.
 export const FLAG_CHAT_CONNECTORS = "chat_connectors"
+// Gates SENDING from the native connector chat view (composer). Read + the
+// native view itself ride on chat_connectors; this one fails closed so the
+// composer shows its "Sending not enabled" state until rollout flips it.
+export const FLAG_CHAT_CONNECTORS_SEND = "chat_connectors_send"
 // Gates BYO execution harnesses (Claude Code / Codex / Cursor / Antigravity) for
 // agent jobs. Off = Ditto Code only (the always-available default).
 export const FLAG_MULTI_HARNESS = "multi_harness"

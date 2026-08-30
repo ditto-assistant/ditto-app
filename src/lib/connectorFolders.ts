@@ -19,11 +19,27 @@ export interface ConnectorFolder {
 
 /**
  * One storage key across shells, so collapsing Telegram in one sidebar keeps
- * it collapsed in the other. Collapsed (not expanded) keys are persisted, so a
- * newly connected service shows its conversations without hunting a chevron.
+ * it collapsed in the other. Explicit per-folder open/closed choices persist;
+ * anything absent follows the size-based default below.
+ */
+export const CONNECTOR_FOLDER_PREFS_KEY = "ditto:sidebar:connector-folder-prefs"
+
+/**
+ * The V2 sidebar's original storage: an array of explicitly COLLAPSED keys.
+ * Read once for migration into the shared prefs record, never written again.
  */
 export const COLLAPSED_CONNECTOR_FOLDERS_KEY =
   "ditto:sidebar:collapsed-connector-folders"
+
+/**
+ * How many conversations a connector folder may hold before it defaults to
+ * collapsed. Below this, showing the chats immediately is the friendlier
+ * default; above it, an expanded folder buries the rest of the list — a
+ * synced Telegram account can contribute a hundred threads, which pushes
+ * Main Ditto and every other conversation below the fold (worst on a phone,
+ * where the directory IS the Chats surface).
+ */
+export const CONNECTOR_FOLDER_AUTO_COLLAPSE_ABOVE = 8
 
 export function groupConnectorSessions(sessions: Session[]): ConnectorFolder[] {
   const groups = new Map<string, ConnectorFolder>()
@@ -53,29 +69,76 @@ export function ungroupedConnectorSessions(sessions: Session[]): Session[] {
   return sessions.filter((session) => !session.metadata?.provider)
 }
 
-export function loadCollapsedConnectorFolders(): Set<string> {
+/**
+ * Explicit per-folder open/closed choices, persisted across reloads and
+ * shared by both sidebars (legacy ThreadSidebarContent and V2ThreadList).
+ *
+ * Only folders the user has actually toggled appear here. Anything absent
+ * follows the size-based default (`connectorFolderDefaultOpen`), so a newly
+ * connected service behaves sensibly without configuration — while a folder
+ * the user deliberately opened or closed stays that way regardless of how it
+ * grows. Folds the V2 sidebar's legacy collapsed-keys array in as explicit
+ * "closed" choices so an existing collapse survives the model change.
+ */
+export function loadConnectorFolderPrefs(): Record<string, boolean> {
   try {
-    const raw = localStorage.getItem(COLLAPSED_CONNECTOR_FOLDERS_KEY)
-    if (!raw) return new Set()
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return new Set()
-    return new Set(
-      parsed.filter((key): key is string => typeof key === "string")
-    )
+    const out: Record<string, boolean> = {}
+    // Migration first, so a real pref written under the shared key wins.
+    const legacyRaw = localStorage.getItem(COLLAPSED_CONNECTOR_FOLDERS_KEY)
+    if (legacyRaw) {
+      const legacy: unknown = JSON.parse(legacyRaw)
+      if (Array.isArray(legacy)) {
+        for (const key of legacy) {
+          if (typeof key === "string") out[key] = false
+        }
+      }
+    }
+    const raw = localStorage.getItem(CONNECTOR_FOLDER_PREFS_KEY)
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw)
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const [k, v] of Object.entries(
+          parsed as Record<string, unknown>
+        )) {
+          if (typeof v === "boolean") out[k] = v
+        }
+      }
+    }
+    return out
   } catch {
-    return new Set()
+    // Private mode / disabled storage / corrupt value: folder state is a
+    // convenience, never a correctness requirement.
+    return {}
   }
 }
 
-export function persistCollapsedConnectorFolders(keys: Set<string>): void {
+export function persistConnectorFolderPrefs(
+  prefs: Record<string, boolean>
+): void {
   try {
-    localStorage.setItem(
-      COLLAPSED_CONNECTOR_FOLDERS_KEY,
-      JSON.stringify([...keys])
-    )
+    localStorage.setItem(CONNECTOR_FOLDER_PREFS_KEY, JSON.stringify(prefs))
   } catch {
     /* private mode / quota — collapse state just won't persist */
   }
+}
+
+/** Size-based default for a folder with no explicit pref. */
+export function connectorFolderDefaultOpen(size: number): boolean {
+  return size <= CONNECTOR_FOLDER_AUTO_COLLAPSE_ABOVE
+}
+
+/**
+ * Whether a folder renders open: the user's explicit choice when one exists,
+ * otherwise the size-based default.
+ */
+export function isConnectorFolderOpen(
+  prefs: Record<string, boolean>,
+  key: string,
+  size: number
+): boolean {
+  const explicit = prefs[key]
+  if (explicit !== undefined) return explicit
+  return connectorFolderDefaultOpen(size)
 }
 
 /**

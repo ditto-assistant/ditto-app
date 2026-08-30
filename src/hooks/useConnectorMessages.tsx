@@ -1,0 +1,309 @@
+/**
+ * Reactive per-session connector-thread messages (native 1:1 chat view).
+ *
+ * Backed by GET/POST /api/v5/users/{uid}/connector-threads/{session_id}/messages:
+ * newest-first pages, `cursor=<nextCursor>` paging older, 15s polling while the
+ * thread is open so messages synced from the platform appear live. Also owns
+ * the send mutation (optimistic append, 422 toast) and the one-shot auto-sync
+ * that keeps a freshly-opened thread from showing stale history.
+ *
+ * ChatFeed and V2ConnectorChatSurface both call useConnectorMessages for the
+ * same session — the shared query key dedupes them into one cache entry, so
+ * the branch decision and the surface render from the same data.
+ */
+
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/solid-query"
+import { type Accessor, createEffect } from "solid-js"
+import { toast } from "sonner-solid"
+import {
+  type Connection,
+  ConnectionListSchema,
+  type ConnectorMessage,
+  type ConnectorMessagesPage,
+  listConnectorMessages,
+  sendConnectorMessage,
+  syncConnection,
+} from "@/api/connectors"
+import type { Session } from "@/api/sessions"
+import {
+  connectionForProvider,
+  connectionSyncIsStale,
+  connectorSurfaceDecision,
+  type ConnectorSurfaceDecision,
+  flattenConnectorPages,
+} from "@/lib/connectorChat"
+import { useAuth } from "@/hooks/useAuth"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+const CONNECTOR_MESSAGES_PAGE_SIZE = 50
+const CONNECTOR_MESSAGES_POLL_MS = 15_000
+
+const messagesQueryKey = (uid: string | undefined, sessionID: string | null) =>
+  ["connector-messages", uid, sessionID] as const
+
+/**
+ * The user's live connections, for the chat surface. Deliberately NOT the
+ * Settings useChatApps hook (a createResource tangled with dialog state) — the
+ * surface only needs the list, cached and shared, to resolve capabilities and
+ * sync staleness. `fallback: []` is acceptable here: on error the composer
+ * degrades to its "no connection" state instead of blanking the thread.
+ */
+export function useConnectorConnections(enabled?: Accessor<boolean>) {
+  return useDittoQuery({
+    queryKey: "connector-connections",
+    url: (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connections`,
+    schema: ConnectionListSchema,
+    transform: (data) => data.connections,
+    fallback: [] as Connection[],
+    enabled,
+    staleTime: 60 * 1000,
+  })
+}
+
+/** Strip the transport prefix off a Ditto error for user-facing toasts. */
+export function connectorSendErrorMessage(error: unknown): string {
+  const raw =
+    error instanceof Error ? error.message : "Message could not be sent"
+  return raw.replace(/^HTTP \d+:\s*/, "") || "Message could not be sent"
+}
+
+export interface UseConnectorMessagesResult {
+  /** Flat oldest→newest list, deduped. [] until the first page resolves. */
+  messages: Accessor<ConnectorMessage[]>
+  /** Older history exists — show the "load older" affordance. */
+  hasMore: Accessor<boolean>
+  fetchOlder: () => Promise<unknown>
+  isFetchingOlder: Accessor<boolean>
+  isPending: Accessor<boolean>
+  isError: Accessor<boolean>
+  /** native | legacy | pending — drives the ChatFeed branch. */
+  decision: Accessor<ConnectorSurfaceDecision>
+  /** Send with optimistic append; 422 surfaces the server message via toast. */
+  send: (text: string) => void
+  isSending: Accessor<boolean>
+}
+
+/**
+ * One logical send, fully captured at call time. sessionID and the query key
+ * ride the mutation variables (never re-read from the accessor) because
+ * onMutate awaits cancelQueries — switching threads during that await would
+ * otherwise post the message to the NEW thread while the optimistic bubble
+ * stayed on the old one.
+ */
+interface ConnectorSendVariables {
+  text: string
+  actionId: string
+  sessionID: string
+  key: ReturnType<typeof messagesQueryKey>
+}
+
+export function useConnectorMessages(
+  sessionID: Accessor<string | null>,
+  opts?: {
+    /** Called when a platform send fails, with the text and the thread it
+     *  targeted — so the composer can restore the draft (into that thread
+     *  only). */
+    onSendError?: (text: string, sessionID: string) => void
+  }
+): UseConnectorMessagesResult {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  const query = useInfiniteQuery<ConnectorMessagesPage, Error>(() => ({
+    // Function-form options so uid and the active session are TRACKED — a
+    // frozen key would keep serving thread A's messages after a switch.
+    queryKey: messagesQueryKey(user()?.uid, sessionID()),
+    queryFn: async ({ pageParam }) => {
+      const id = sessionID()
+      if (!id) throw new Error("No connector thread selected")
+      const result = await listConnectorMessages(id, {
+        limit: CONNECTOR_MESSAGES_PAGE_SIZE,
+        cursor: (pageParam as string) || undefined,
+      })
+      if (result.err) throw result.err
+      return result.ok
+    },
+    initialPageParam: "",
+    // Older pages continue from the server's opaque nextCursor.
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore ? lastPage.nextCursor || undefined : undefined,
+    enabled: !!user()?.uid && !!sessionID(),
+    // Poll while the thread is open so platform messages synced server-side
+    // appear without a manual refresh. Paused automatically when unmounted.
+    refetchInterval: CONNECTOR_MESSAGES_POLL_MS,
+    staleTime: 5_000,
+  }))
+
+  const messages = () =>
+    query.isPending ? [] : flattenConnectorPages(query.data?.pages)
+
+  const decision = () =>
+    connectorSurfaceDecision({
+      isSuccess: query.isSuccess,
+      isError: query.isError,
+      messageCount: query.isSuccess ? messages().length : 0,
+    })
+
+  // One logical send = {text, actionId}. The actionId is generated ONCE in
+  // send() and rides the mutation variables, so any retry of that same message
+  // (a TanStack-level retry, or re-mutating with the same variables) carries
+  // the same id and the server dedups instead of double-posting.
+  const sendMutation = useMutation(() => ({
+    mutationFn: async (input: ConnectorSendVariables) => {
+      const result = await sendConnectorMessage(
+        input.sessionID,
+        input.text,
+        input.actionId
+      )
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onMutate: async (input: ConnectorSendVariables) => {
+      const key = input.key
+      await queryClient.cancelQueries({ queryKey: key })
+      const previous =
+        queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
+      const optimistic: ConnectorMessage = {
+        id: `optimistic-${input.actionId}`,
+        messageId: "",
+        senderId: "",
+        senderName: "",
+        text: input.text,
+        sentAt: new Date().toISOString(),
+        isFromSelf: true,
+        attachments: [],
+      }
+      queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
+        key,
+        (old) => {
+          // Pages are newest-first, and so is each page: the optimistic row
+          // goes to the FRONT of the first page.
+          if (!old || old.pages.length === 0) {
+            return {
+              pages: [
+                { messages: [optimistic], hasMore: false, nextCursor: "" },
+              ],
+              pageParams: [""],
+            }
+          }
+          return {
+            ...old,
+            pages: old.pages.map((page, index) =>
+              index === 0
+                ? { ...page, messages: [optimistic, ...page.messages] }
+                : page
+            ),
+          }
+        }
+      )
+      return { previous, optimisticID: optimistic.id, key }
+    },
+    onError: (error, variables, context) => {
+      // Roll the optimistic bubble back and surface the connector-level
+      // message (422 body) — "Slack rejected this message", rate limits, etc.
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(context.key, context.previous)
+      }
+      toast.error(connectorSendErrorMessage(error))
+      opts?.onSendError?.(variables.text, variables.sessionID)
+    },
+    onSuccess: (message, _text, context) => {
+      // Reconcile: swap the optimistic row for the server's row in place, so
+      // the bubble never flickers out and back in.
+      queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
+        context.key,
+        (old) => {
+          if (!old) return old
+          return {
+            ...old,
+            pages: old.pages.map((page) => ({
+              ...page,
+              messages: page.messages.map((m) =>
+                m.id === context.optimisticID ? message : m
+              ),
+            })),
+          }
+        }
+      )
+      // A successful send can create/reorder sidebar conversations.
+      queryClient.invalidateQueries({ queryKey: ["sessions"] })
+    },
+    onSettled: (_message, _error, _text, context) => {
+      if (!context) return
+      void queryClient.invalidateQueries({ queryKey: context.key })
+    },
+  }))
+
+  return {
+    messages,
+    hasMore: () => (query.isPending ? false : !!query.hasNextPage),
+    fetchOlder: () => query.fetchNextPage(),
+    isFetchingOlder: () => query.isFetchingNextPage,
+    isPending: () => query.isPending,
+    isError: () => query.isError,
+    decision,
+    send: (text: string) => {
+      const trimmed = text.trim()
+      if (!trimmed) return
+      const id = sessionID()
+      if (!id) return
+      sendMutation.mutate({
+        text: trimmed,
+        // The dedup id for this logical send; a retry of this message must
+        // reuse it (see the mutation above), a NEW send mints a new one.
+        actionId: crypto.randomUUID(),
+        // Captured HERE: the send targets the thread the user was on when
+        // they hit send, no matter what they switch to afterwards.
+        sessionID: id,
+        key: messagesQueryKey(user()?.uid, id),
+      })
+    },
+    isSending: () => sendMutation.isPending,
+  }
+}
+
+// One flight per session-open across every hook instance: ChatFeed and the
+// surface both mount hooks over the same thread, and a module-level registry
+// is what keeps the "sync once" promise honest between them.
+const autoSyncAttempted = new Set<string>()
+
+/**
+ * One-shot auto-freshness: when a connector thread opens and its connection
+ * last synced more than ~2 minutes ago, fire a single POST sync and refresh
+ * the messages + sessions + connections queries when it lands. Debounced per
+ * session id for the app's lifetime — never a loop.
+ */
+export function useConnectorAutoSync(session: Accessor<Session | null>) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const connections = useConnectorConnections(() => !!session())
+
+  createEffect(() => {
+    const current = session()
+    const provider = current?.metadata?.provider
+    if (!current || !provider) return
+    if (connections.isPending) return
+    const connection = connectionForProvider(connections.data ?? [], provider)
+    if (!connection || connection.status !== "active") return
+    if (!connectionSyncIsStale(connection)) return
+    if (autoSyncAttempted.has(current.id)) return
+    autoSyncAttempted.add(current.id)
+
+    const uid = user()?.uid
+    void syncConnection(connection.id).then((result) => {
+      if (result.err) return // stale-but-visible beats an error interstitial
+      void queryClient.invalidateQueries({
+        queryKey: messagesQueryKey(uid, current.id),
+      })
+      void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+      void queryClient.invalidateQueries({
+        queryKey: ["connector-connections"],
+      })
+    })
+  })
+}
