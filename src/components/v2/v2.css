@@ -6071,7 +6071,10 @@ button.v2-search-result {
 .v2-file-filter-popover {
   z-index: 180;
   width: min(360px, calc(100vw - 32px));
-  overflow: hidden;
+  max-height: var(--kb-popper-content-available-height);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: 18px;
   padding: 0;
   color: var(--v2-ink);

@@ -1314,6 +1314,33 @@ async function main() {
           ) {
             throw new Error("Arrow keys did not select the Launch agent filter")
           }
+          const menuLayout = await page.evaluate(() => {
+            const menu = document.querySelector<HTMLElement>(
+              ".v2-file-filter-popover"
+            )
+            const sortHeader = menu?.querySelector<HTMLElement>(
+              ".v2-file-filter-section.is-sort > header"
+            )
+            if (!menu || !sortHeader) return null
+
+            const menuRect = menu.getBoundingClientRect()
+            menu.scrollTop = menu.scrollHeight
+            const sortRect = sortHeader.getBoundingClientRect()
+            return {
+              fitsViewport:
+                menuRect.top >= 0 && menuRect.bottom <= window.innerHeight,
+              sortReachable:
+                sortRect.top >= menuRect.top &&
+                sortRect.bottom <= menuRect.bottom,
+              scrollable: menu.scrollHeight > menu.clientHeight,
+            }
+          })
+          if (!menuLayout?.fitsViewport) {
+            throw new Error("The Files filter menu overflows the viewport")
+          }
+          if (!menuLayout.sortReachable) {
+            throw new Error("The Files Sort controls are not reachable")
+          }
           await page.keyboard.press("Escape")
           await page.getByRole("button", { name: "Expand plans" }).click()
           await page
@@ -1338,7 +1365,7 @@ async function main() {
             )
           }
 
-          return filtered
+          return { ...filtered, menuLayout }
         },
       },
       {

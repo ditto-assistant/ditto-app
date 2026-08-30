@@ -122,7 +122,11 @@ export function V2FileFilterMenu(props: { class?: string }) {
   }
 
   return (
-    <Popover gutter={8} placement={isDesktop() ? "right-start" : "bottom-end"}>
+    <Popover
+      fitViewport
+      gutter={8}
+      placement={isDesktop() ? "right-start" : "bottom-end"}
+    >
       <PopoverTrigger
         class={`v2-file-filter-trigger ${props.class ?? ""}`}
         aria-label={`Filter and sort files. Agent: ${directory.agentFilterLabel()}. Source: ${sourceLabel()}. Sort: ${sortLabel()}`}
