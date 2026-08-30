@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   openArtifact: vi.fn(),
   openFiles: vi.fn(),
   artifacts: [] as Array<Record<string, unknown>>,
+  people: [] as Array<Record<string, unknown>>,
   memorySearch: vi.fn(),
   memoryClear: vi.fn(),
   askDitto: vi.fn(),
@@ -83,7 +84,7 @@ vi.mock("@/hooks/useFriends", () => ({
   useUserSearch: () => ({
     isPending: false,
     isLoading: false,
-    data: [],
+    data: mocks.people,
   }),
 }))
 
@@ -123,6 +124,7 @@ describe("V2 search surface", () => {
     mocks.query = ""
     mocks.filter = "all"
     mocks.artifacts = []
+    mocks.people = []
     mocks.answerStatus = "idle"
     vi.clearAllMocks()
   })
@@ -233,6 +235,28 @@ describe("V2 search surface", () => {
     expect(resolveQuickSelection(direct.domId, [direct, ask])).toBe(
       direct.domId
     )
+  })
+
+  it("keeps people without usernames distinct by uid", () => {
+    mocks.query = "maya"
+    mocks.people = [
+      { uid: "person-1", username: "", firstName: "Maya", lastName: "One" },
+      { uid: "person-2", username: "", firstName: "Maya", lastName: "Two" },
+    ]
+    render(() => <V2SearchSurface />)
+
+    const first = screen.getByRole("button", { name: /Maya One/i })
+    const second = screen.getByRole("button", { name: /Maya Two/i })
+    expect(first.id).not.toBe(second.id)
+  })
+
+  it("does not ask on plain Enter when there is no direct destination", () => {
+    mocks.query = "no literal match"
+    render(() => <V2SearchSurface />)
+
+    requestV2SearchNavigation("activate")
+
+    expect(mocks.askDitto).not.toHaveBeenCalled()
   })
 
   it("cancels a working answer when direct navigation unmounts Search", () => {

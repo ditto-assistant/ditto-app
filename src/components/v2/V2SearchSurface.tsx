@@ -281,7 +281,7 @@ export default function V2SearchSurface() {
       groups.push({
         title: "People",
         hits: people().map((person) => ({
-          id: `person:${person.username}`,
+          id: `person:${person.uid}`,
           label: friendDisplayName(person) || `@${person.username}`,
           description: person.username
             ? `@${person.username}`
@@ -527,10 +527,10 @@ export default function V2SearchSurface() {
     const items = quickNavigationItems()
     const selected =
       items.find((item) => item.domId === selectedItemID()) ?? items[0]
-    if (!selected || selected.domId === ASK_DITTO_ITEM_ID) {
-      askDitto(query())
-      return
-    }
+    // Asking is deliberately explicit: Cmd/Ctrl+Enter or the Ask row itself.
+    // Plain Enter only opens a direct destination, so a query with no literal
+    // match cannot silently switch modes and start an answer turn.
+    if (!selected || selected.domId === ASK_DITTO_ITEM_ID) return
     activateInstantHit(selected.id)
   }
 
