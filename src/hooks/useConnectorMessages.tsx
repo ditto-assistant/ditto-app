@@ -88,8 +88,28 @@ export interface UseConnectorMessagesResult {
   isSending: Accessor<boolean>
 }
 
+/**
+ * One logical send, fully captured at call time. sessionID and the query key
+ * ride the mutation variables (never re-read from the accessor) because
+ * onMutate awaits cancelQueries — switching threads during that await would
+ * otherwise post the message to the NEW thread while the optimistic bubble
+ * stayed on the old one.
+ */
+interface ConnectorSendVariables {
+  text: string
+  actionId: string
+  sessionID: string
+  key: ReturnType<typeof messagesQueryKey>
+}
+
 export function useConnectorMessages(
-  sessionID: Accessor<string | null>
+  sessionID: Accessor<string | null>,
+  opts?: {
+    /** Called when a platform send fails, with the text and the thread it
+     *  targeted — so the composer can restore the draft (into that thread
+     *  only). */
+    onSendError?: (text: string, sessionID: string) => void
+  }
 ): UseConnectorMessagesResult {
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -134,15 +154,17 @@ export function useConnectorMessages(
   // (a TanStack-level retry, or re-mutating with the same variables) carries
   // the same id and the server dedups instead of double-posting.
   const sendMutation = useMutation(() => ({
-    mutationFn: async (input: { text: string; actionId: string }) => {
-      const id = sessionID()
-      if (!id) throw new Error("No connector thread selected")
-      const result = await sendConnectorMessage(id, input.text, input.actionId)
+    mutationFn: async (input: ConnectorSendVariables) => {
+      const result = await sendConnectorMessage(
+        input.sessionID,
+        input.text,
+        input.actionId
+      )
       if (result.err) throw result.err
       return result.ok
     },
-    onMutate: async (input: { text: string; actionId: string }) => {
-      const key = messagesQueryKey(user()?.uid, sessionID())
+    onMutate: async (input: ConnectorSendVariables) => {
+      const key = input.key
       await queryClient.cancelQueries({ queryKey: key })
       const previous =
         queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
@@ -181,13 +203,14 @@ export function useConnectorMessages(
       )
       return { previous, optimisticID: optimistic.id, key }
     },
-    onError: (error, _text, context) => {
+    onError: (error, variables, context) => {
       // Roll the optimistic bubble back and surface the connector-level
       // message (422 body) — "Slack rejected this message", rate limits, etc.
       if (context?.previous !== undefined) {
         queryClient.setQueryData(context.key, context.previous)
       }
       toast.error(connectorSendErrorMessage(error))
+      opts?.onSendError?.(variables.text, variables.sessionID)
     },
     onSuccess: (message, _text, context) => {
       // Reconcile: swap the optimistic row for the server's row in place, so
@@ -227,9 +250,18 @@ export function useConnectorMessages(
     send: (text: string) => {
       const trimmed = text.trim()
       if (!trimmed) return
-      // The dedup id for this logical send; a retry of this message must
-      // reuse it (see the mutation above), a NEW send mints a new one.
-      sendMutation.mutate({ text: trimmed, actionId: crypto.randomUUID() })
+      const id = sessionID()
+      if (!id) return
+      sendMutation.mutate({
+        text: trimmed,
+        // The dedup id for this logical send; a retry of this message must
+        // reuse it (see the mutation above), a NEW send mints a new one.
+        actionId: crypto.randomUUID(),
+        // Captured HERE: the send targets the thread the user was on when
+        // they hit send, no matter what they switch to afterwards.
+        sessionID: id,
+        key: messagesQueryKey(user()?.uid, id),
+      })
     },
     isSending: () => sendMutation.isPending,
   }

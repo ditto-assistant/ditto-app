@@ -1,0 +1,128 @@
+/**
+ * Cross-thread send race (the reason sessionID rides the mutation variables):
+ * onMutate awaits cancelQueries, and the user can switch threads during that
+ * await. The send must land on the thread the user was on when they hit send,
+ * with the optimistic bubble on that same thread's cache entry — never the
+ * newly opened one.
+ */
+
+import { renderHook } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import type { InfiniteData } from "@tanstack/solid-query"
+import { createSignal, type JSX } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { ConnectorMessagesPage } from "@/api/connectors"
+
+const mocks = vi.hoisted(() => ({
+  sendConnectorMessage: vi.fn(),
+  listConnectorMessages: vi.fn(),
+}))
+
+vi.mock("@/api/connectors", () => ({
+  ConnectionListSchema: {},
+  listConnectorMessages: mocks.listConnectorMessages,
+  sendConnectorMessage: mocks.sendConnectorMessage,
+  syncConnection: vi.fn(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: () => ({ isPending: true, data: undefined }),
+}))
+
+vi.mock("sonner-solid", () => ({
+  toast: { error: vi.fn() },
+}))
+
+import { useConnectorMessages } from "./useConnectorMessages"
+
+const emptyPage: ConnectorMessagesPage = {
+  messages: [],
+  hasMore: false,
+  nextCursor: "",
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe("useConnectorMessages send", () => {
+  let queryClient: QueryClient
+
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    mocks.listConnectorMessages.mockResolvedValue({ ok: emptyPage })
+    mocks.sendConnectorMessage.mockReset()
+  })
+
+  const wrapper = (props: { children: JSX.Element }) => (
+    <QueryClientProvider client={queryClient}>
+      {props.children}
+    </QueryClientProvider>
+  )
+
+  it("targets the thread that was active at send time, not after a switch", async () => {
+    let resolveSend: (value: unknown) => void = () => {}
+    mocks.sendConnectorMessage.mockImplementation(
+      () => new Promise((resolve) => (resolveSend = resolve))
+    )
+
+    const [sessionID, setSessionID] = createSignal<string | null>("thread-A")
+    const { result } = renderHook(() => useConnectorMessages(sessionID), {
+      wrapper,
+    })
+
+    result.send("hello from A")
+    // The race: switch threads while onMutate's awaited cancelQueries is
+    // still in flight — BEFORE mutationFn has read anything.
+    setSessionID("thread-B")
+    await flush()
+
+    expect(mocks.sendConnectorMessage).toHaveBeenCalledTimes(1)
+    expect(mocks.sendConnectorMessage).toHaveBeenCalledWith(
+      "thread-A",
+      "hello from A",
+      expect.any(String)
+    )
+
+    // The optimistic bubble sits on thread-A's cache entry, not thread-B's.
+    const cacheA = queryClient.getQueryData<
+      InfiniteData<ConnectorMessagesPage>
+    >(["connector-messages", "u1", "thread-A"])
+    expect(cacheA?.pages[0]?.messages[0]?.text).toBe("hello from A")
+    const cacheB = queryClient.getQueryData<
+      InfiniteData<ConnectorMessagesPage>
+    >(["connector-messages", "u1", "thread-B"])
+    expect(
+      cacheB?.pages?.[0]?.messages?.some((m) => m.text === "hello from A")
+    ).toBeFalsy()
+
+    resolveSend({ err: new Error("cleanup") })
+    await flush()
+  })
+
+  it("reports a failed send with the text and the thread it targeted", async () => {
+    mocks.sendConnectorMessage.mockResolvedValue({
+      err: new Error("HTTP 422: Slack rejected this message"),
+    })
+    const onSendError = vi.fn()
+
+    const [sessionID, setSessionID] = createSignal<string | null>("thread-A")
+    const { result } = renderHook(
+      () => useConnectorMessages(sessionID, { onSendError }),
+      { wrapper }
+    )
+
+    result.send("doomed")
+    setSessionID("thread-B")
+    await flush()
+
+    expect(onSendError).toHaveBeenCalledWith("doomed", "thread-A")
+  })
+})

@@ -439,6 +439,17 @@ describe("draftHasDittoPrefix / stripDittoPrefix", () => {
     expect(draftHasDittoPrefix("")).toBe(false)
   })
 
+  it("does not fire on repo mentions like @ditto-assistant/backend", () => {
+    // `\b` matched before `-`, misrouting a repo mention to the private path
+    // and mangling it with the strip.
+    expect(draftHasDittoPrefix("@ditto-assistant/backend#2270 is ready")).toBe(
+      false
+    )
+    expect(stripDittoPrefix("@ditto-assistant/backend#2270 is ready")).toBe(
+      "@ditto-assistant/backend#2270 is ready"
+    )
+  })
+
   it("strips the prefix and its separators on send", () => {
     expect(stripDittoPrefix("@ditto what did we decide?")).toBe(
       "what did we decide?"
@@ -603,6 +614,32 @@ describe("connectorPrivateExchangeFromMemory", () => {
       })
     )
     expect(exchange?.response).toBe("part one\n\npart two")
+  })
+
+  it("keeps text/markdown prose — the normal type for a Ditto response", () => {
+    // A markdown-only exchange must not vanish from the rail on reload.
+    const exchange = connectorPrivateExchangeFromMemory(
+      memoryPair({
+        output: [{ type: "text/markdown", content: "## Status\n\nAll green." }],
+      })
+    )
+    expect(exchange?.response).toBe("## Status\n\nAll green.")
+  })
+
+  it("skips markdown ATTACHMENT pointers (originalFilename set)", () => {
+    const exchange = connectorPrivateExchangeFromMemory(
+      memoryPair({
+        input: [
+          { type: "text", content: "review this" },
+          {
+            type: "text/markdown",
+            content: "https://cdn.example.com/files/notes.md",
+            originalFilename: "notes.md",
+          },
+        ],
+      })
+    )
+    expect(exchange?.prompt).toBe("review this")
   })
 })
 

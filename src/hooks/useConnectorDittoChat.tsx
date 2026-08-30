@@ -16,21 +16,33 @@
  *    refetched history when the turn completes.
  */
 
-import { useQueryClient } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import { z } from "zod"
 import { prompt } from "@/api/LLM"
 import { MemorySchema } from "@/api/memories"
+import { useAuth } from "@/hooks/useAuth"
 import {
   type ConnectorPrivateExchange,
   connectorPrivateExchangeFromMemory,
 } from "@/lib/connectorChat"
-import { useDittoQuery } from "@/lib/useDittoQuery"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
-/** Memory pairs the private rail keeps in view; older history stays reachable
- *  through the legacy fallback view, so a single generous page is enough. */
+/** Memory pairs fetched per page while filling the private rail; older
+ *  history stays reachable through the legacy fallback view. */
 const PRIVATE_PAIRS_LIMIT = 50
+
+/**
+ * Starvation guard: the conversations API applies `limit` server-side BEFORE
+ * any batch-pair filtering, and on a busy connector thread the newest pairs
+ * can be ENTIRELY legacy synced-transcript batch windows — a single page
+ * could yield zero private exchanges even though older ones exist, leaving
+ * the rail empty on reload. Page deeper (bounded) until at least one private
+ * pair surfaces. The real fix is a server-side filter that excludes batch
+ * pairs from this query; this client-side scan only mitigates.
+ */
+const PRIVATE_PAIRS_MAX_PAGES = 4
 
 // Same envelope as the main conversation feed (items newest-first).
 const PrivatePairsResponseSchema = z.object({
@@ -54,32 +66,56 @@ export interface UseConnectorDittoChatResult {
 export function useConnectorDittoChat(
   sessionID: Accessor<string | null>,
   opts?: {
-    /** Called when a send fails, with the prompt text (to restore the draft). */
-    onSendError?: (text: string) => void
+    /** Called when a send fails, with the prompt text and the session it
+     *  targeted (to restore the draft — into that thread only). */
+    onSendError?: (text: string, sessionID: string) => void
   }
 ): UseConnectorDittoChatResult {
+  const { user } = useAuth()
   const queryClient = useQueryClient()
 
-  const pairsQuery = useDittoQuery({
-    queryKey: () => privatePairsQueryKey(sessionID()),
-    url: (uid) => {
-      const params = new URLSearchParams({
-        limit: String(PRIVATE_PAIRS_LIMIT),
-        session_id: sessionID() ?? "",
-      })
-      return `/api/v2/users/${uid}/conversations?${params}`
-    },
-    schema: PrivatePairsResponseSchema,
-    // Newest-first API order → oldest-first for the stream, with legacy
-    // synced-transcript batch pairs excluded (the per-message stream already
-    // renders that content).
-    transform: (data) =>
-      data.items
-        .map(connectorPrivateExchangeFromMemory)
-        .filter((exchange): exchange is ConnectorPrivateExchange => !!exchange)
-        .reverse(),
-    enabled: () => !!sessionID(),
-    staleTime: 60 * 1000,
+  const pairsQuery = useQuery(() => {
+    const uid = user()?.uid
+    const id = sessionID()
+    return {
+      // Same shape useDittoQuery builds: base key + uid for cache isolation.
+      // The invalidations in send()/useConnectorMessages use the base key as
+      // a prefix, which still matches.
+      queryKey: [...privatePairsQueryKey(id), uid],
+      enabled: !!uid && !!id,
+      staleTime: 60 * 1000,
+      queryFn: async ({
+        signal,
+      }: {
+        signal: AbortSignal
+      }): Promise<ConnectorPrivateExchange[]> => {
+        const exchanges: ConnectorPrivateExchange[] = []
+        let cursor = ""
+        for (let page = 0; page < PRIVATE_PAIRS_MAX_PAGES; page++) {
+          const params = new URLSearchParams({
+            limit: String(PRIVATE_PAIRS_LIMIT),
+            session_id: id ?? "",
+          })
+          if (cursor) params.set("cursor", cursor)
+          const data = await fetchDittoAPIOrThrow(
+            (userId) => `/api/v2/users/${userId}/conversations?${params}`,
+            PrivatePairsResponseSchema,
+            { signal }
+          )
+          // Legacy synced-transcript batch pairs are excluded (the
+          // per-message stream already renders that content).
+          for (const pair of data.items) {
+            const exchange = connectorPrivateExchangeFromMemory(pair)
+            if (exchange) exchanges.push(exchange)
+          }
+          // Stop once the rail has content, or when history is exhausted.
+          if (exchanges.length > 0 || !data.nextCursor) break
+          cursor = data.nextCursor
+        }
+        // Newest-first API order → oldest-first for the stream.
+        return exchanges.reverse()
+      },
+    }
   })
 
   // ------------------------------------------------------- streaming send
@@ -147,7 +183,7 @@ export function useConnectorDittoChat(
             ? error.message
             : "Ditto could not answer. Try again."
         toast.error(message)
-        opts?.onSendError?.(trimmed)
+        opts?.onSendError?.(trimmed, id)
       })
   }
 

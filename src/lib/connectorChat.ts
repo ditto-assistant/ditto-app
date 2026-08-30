@@ -141,9 +141,20 @@ export interface ConnectorPrivateExchange {
 const coerceDate = (value: Date | string): Date =>
   value instanceof Date ? value : parseSentAt(String(value))
 
+// Prose part types the rail renders. "text/markdown" is the NORMAL stored
+// type for Ditto's markdown prose, so a markdown-only exchange must not
+// vanish from the rail on reload. Attachment pointers (originalFilename set,
+// content is a URL) are the one text/markdown shape that is NOT prose.
+const PROSE_PART_TYPES: ReadonlySet<string> = new Set(["text", "text/markdown"])
+
 const pairTextContent = (parts: readonly ContentV2[] | undefined): string =>
   (parts ?? [])
-    .filter((part) => part.type === "text" && part.content.trim().length > 0)
+    .filter(
+      (part) =>
+        PROSE_PART_TYPES.has(part.type) &&
+        !part.originalFilename &&
+        part.content.trim().length > 0
+    )
     .map((part) => part.content.trim())
     .join("\n\n")
 
@@ -359,9 +370,12 @@ export function connectorComposerPlaceholder(chat: string | undefined): string {
 /** Where a composer submit goes: the real platform chat, or privately to Ditto. */
 export type ConnectorComposerMode = "thread" | "ditto"
 
-// `@ditto` (case-insensitive) at the start of the draft, as its own word,
-// with any following separator run (space/comma/colon) consumed by the strip.
-const DITTO_PREFIX_RE = /^@ditto\b[\s,:]*/i
+// `@ditto` (case-insensitive) at the start of the draft, followed by the end
+// of input or a space/comma/colon separator, with any separator run consumed
+// by the strip. NOT `\b`: a word boundary matches before `-`, so a draft like
+// "@ditto-assistant/backend#2270" would be misread as a Ditto invocation and
+// mangled by the strip.
+const DITTO_PREFIX_RE = /^@ditto(?=$|[\s,:])[\s,:]*/i
 
 /** Live while-typing check: does the draft invoke Ditto via `@ditto …`? */
 export function draftHasDittoPrefix(draft: string): boolean {

@@ -312,7 +312,30 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   const connectorsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
   const sendFlagEnabled = useFeature(FLAG_CHAT_CONNECTORS_SEND)
-  const thread = useConnectorMessages(() => props.session.id)
+
+  // Composer draft, declared ahead of the hooks and the stream because the
+  // failed-send restores below and the live `@ditto` prefix detection both
+  // feed off it.
+  const [draft, setDraft] = createSignal("")
+  let fieldRef: HTMLTextAreaElement | undefined
+  const setFieldRef = (element: HTMLTextAreaElement): void => {
+    fieldRef = element
+  }
+
+  // A failed send restores the draft so the text isn't lost — but only into
+  // the thread it targeted, and never over text the user has typed since.
+  const restoreDraftAfterSendError = (
+    text: string,
+    forSessionID: string
+  ): void => {
+    if (forSessionID !== props.session.id) return
+    if (draft().trim().length > 0) return
+    setDraft(text)
+  }
+
+  const thread = useConnectorMessages(() => props.session.id, {
+    onSendError: restoreDraftAfterSendError,
+  })
   const connections = useConnectorConnections()
   useConnectorAutoSync(() => props.session)
 
@@ -351,21 +374,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
   }
 
-  // Composer draft, declared ahead of the stream because the live `@ditto`
-  // prefix detection feeds both the mode indicator and the private send.
-  const [draft, setDraft] = createSignal("")
-  let fieldRef: HTMLTextAreaElement | undefined
-  const setFieldRef = (element: HTMLTextAreaElement): void => {
-    fieldRef = element
-  }
-
   // Private "silent Ditto" exchanges on this same session (memory pairs, the
   // normal Ditto prompt flow) — nothing here touches the platform send path.
-  const dittoChat = useConnectorDittoChat(
-    () => props.session.id,
-    // A failed private send restores the draft so the prompt isn't lost.
-    { onSendError: (text) => setDraft(text) }
-  )
+  const dittoChat = useConnectorDittoChat(() => props.session.id, {
+    onSendError: restoreDraftAfterSendError,
+  })
 
   const items = createMemo(() => {
     const privateExchanges = [...dittoChat.exchanges()]
@@ -450,7 +463,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   createEffect(
     on(
       () => props.session.id,
-      (id) => setChosenMode(composerModeChoices.get(id) ?? null),
+      (id) => {
+        setChosenMode(composerModeChoices.get(id) ?? null)
+        // A thread switch must not carry the previous thread's draft into the
+        // new one (and a failed-send restore for the old thread is already
+        // session-guarded above).
+        setDraft("")
+        if (fieldRef) fieldRef.style.height = ""
+      },
       { defer: true }
     )
   )
@@ -642,6 +662,19 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 { target: chatLabel() || providerLabel() }
               )}
             </p>
+            {/* When Ditto mode is the FALLBACK (platform send unavailable, not
+                a user choice), also say why — otherwise the composer silently
+                became a private-Ditto composer where the docs promised a
+                read-only bar. */}
+            <Show when={!composer().enabled}>
+              <p
+                class="v2-connector-composer-hint"
+                role="status"
+                data-testid="thread-send-unavailable-hint"
+              >
+                {composer().hint}
+              </p>
+            </Show>
           </Show>
         </div>
         <div class="v2-connector-composer-row">
@@ -671,7 +704,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 autoGrow(event.currentTarget)
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
+                // isComposing: Enter during CJK IME composition confirms the
+                // candidate, it must not send — same guard as GenUICard's
+                // reply field and the main composer.
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.isComposing
+                ) {
                   event.preventDefault()
                   submit()
                 }

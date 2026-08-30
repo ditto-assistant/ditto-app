@@ -8,6 +8,7 @@
  */
 
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import type { ConnectorPrivateExchange } from "@/lib/connectorChat"
@@ -270,10 +271,35 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     ) as unknown as HTMLButtonElement
     expect(threadToggle.disabled).toBe(true)
     expect(threadToggle.title).toBe("Reconnect Slack to enable sending")
+    // The fallback into Ditto mode is EXPLICIT: the private note plus the
+    // reason platform send is unavailable — never a composer that silently
+    // accepts text the user thinks goes to the platform.
+    expect(screen.getByTestId("private-mode-note")).toBeTruthy()
+    expect(screen.getByTestId("thread-send-unavailable-hint").textContent).toBe(
+      "Reconnect Slack to enable sending"
+    )
     type("summarize this thread")
     submitViaEnter()
     expect(mocks.dittoSend).toHaveBeenCalledWith("summarize this thread")
     expect(mocks.threadSend).not.toHaveBeenCalled()
+  })
+
+  it("does not send on Enter during IME composition", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    type("こんにちは")
+    fireEvent.keyDown(field(), { key: "Enter", isComposing: true })
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+    expect(mocks.dittoSend).not.toHaveBeenCalled()
+    expect(field().value).toBe("こんにちは")
+  })
+
+  it("clears the draft when the surface switches to another thread", () => {
+    const [current, setCurrent] = createSignal(session())
+    render(() => <V2ConnectorChatSurface session={current()} />)
+    type("half-typed message")
+    expect(field().value).toBe("half-typed message")
+    setCurrent(session())
+    expect(field().value).toBe("")
   })
 
   it("renders stored private exchanges as segregated private-rail cards", () => {
