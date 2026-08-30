@@ -46,16 +46,25 @@ function reloadAfterBackendChange() {
 
 export default function DevTabContent() {
   const t = useT()
-  const [selectedBaseURL, setSelectedBaseURL] = createSignal(
-    getDevAPIBaseOptionByURL(getAPIBaseURL())?.url ??
-      DEV_API_BASE_OPTIONS[0].url
+  // Backend changes always reload the page, so capture one internally
+  // consistent snapshot for this render. A local/custom effective endpoint has
+  // no matching named option and must not silently select Staging 1.
+  const effectiveBaseURL = getAPIBaseURL()
+  const activeOption = getDevAPIBaseOptionByURL(effectiveBaseURL)
+  const configuredBaseURL = getConfiguredDevAPIBaseURL()
+  const buildDefaultBaseURL = getDefaultAPIBaseURL()
+  const [selectedBaseURL, setSelectedBaseURL] = createSignal<string | null>(
+    activeOption?.url ?? null
   )
 
-  const activeOption = () => getDevAPIBaseOptionByURL(getAPIBaseURL())
-  const selectedOption = () => getDevAPIBaseOptionByURL(selectedBaseURL())
-  const hasPendingChange = () => selectedBaseURL() !== getAPIBaseURL()
-  const configuredBaseURL = () => getConfiguredDevAPIBaseURL()
-  const buildDefaultBaseURL = () => getDefaultAPIBaseURL()
+  const selectedOption = () => {
+    const baseURL = selectedBaseURL()
+    return baseURL ? getDevAPIBaseOptionByURL(baseURL) : undefined
+  }
+  const hasPendingChange = () => {
+    const baseURL = selectedBaseURL()
+    return baseURL !== null && baseURL !== effectiveBaseURL
+  }
   const isUnlocked = () => isDevAPIBaseSelectionEnabled()
 
   const shareURL = createMemo(() => {
@@ -129,8 +138,8 @@ export default function DevTabContent() {
           </Show>
         }
         action={
-          <Badge variant={activeOption() ? "success" : "outline"}>
-            {activeOption()?.label ?? t(msg("Custom"))}
+          <Badge variant={activeOption ? "success" : "outline"}>
+            {activeOption?.label ?? t(msg("Custom"))}
           </Badge>
         }
       />
@@ -142,10 +151,10 @@ export default function DevTabContent() {
               <T>Current endpoint</T>
             </p>
             <p class="truncate font-mono text-xs text-muted-foreground">
-              {getAPIBaseURL()}
+              {effectiveBaseURL}
             </p>
           </div>
-          <Show when={isUnlocked() && configuredBaseURL()}>
+          <Show when={isUnlocked() && configuredBaseURL}>
             <Button variant="outline" size="sm" onClick={resetSelection}>
               <RefreshCw class="h-4 w-4" />
               <T>Build Default</T>
@@ -158,7 +167,7 @@ export default function DevTabContent() {
             <T>Build default</T>
           </p>
           <p class="truncate font-mono text-xs text-muted-foreground">
-            {buildDefaultBaseURL()}
+            {buildDefaultBaseURL}
           </p>
         </div>
       </div>
@@ -168,7 +177,7 @@ export default function DevTabContent() {
           <For each={DEV_API_BASE_OPTIONS}>
             {(option) => {
               const isSelected = () => selectedBaseURL() === option.url
-              const isActive = () => getAPIBaseURL() === option.url
+              const isActive = () => effectiveBaseURL === option.url
 
               return (
                 <button
@@ -252,7 +261,7 @@ export default function DevTabContent() {
           <Button
             variant="outline"
             onClick={resetSelection}
-            disabled={!configuredBaseURL()}
+            disabled={!configuredBaseURL}
           >
             <T>Reset</T>
           </Button>
