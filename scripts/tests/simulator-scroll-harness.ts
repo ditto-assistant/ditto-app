@@ -1734,11 +1734,8 @@ async function main() {
             'button.v2-sidebar-settings-group-trigger[aria-label="Account"]'
           )
           await account.waitFor({ state: "visible", timeout: 45_000 })
-          const organizations = page.locator(
-            'button.v2-sidebar-settings-group-trigger[aria-label="Organizations"]'
-          )
-          const connections = page.locator(
-            'button.v2-sidebar-settings-group-trigger[aria-label="Connections"]'
+          const privacyAndData = page.locator(
+            'button.v2-sidebar-settings-group-trigger[aria-label="Privacy & Data"]'
           )
 
           await account.click()
@@ -1759,20 +1756,20 @@ async function main() {
             )
           }
 
-          await organizations.click()
-          await connections.click()
+          await account.click()
+          await privacyAndData.click()
           if (
-            (await organizations.getAttribute("aria-expanded")) !== "true" ||
-            (await connections.getAttribute("aria-expanded")) !== "true"
+            (await account.getAttribute("aria-expanded")) !== "true" ||
+            (await privacyAndData.getAttribute("aria-expanded")) !== "true"
           ) {
             throw new Error("Settings drawers do not stay independently open")
           }
 
           await page
-            .getByRole("button", { name: "Memory" })
+            .getByRole("button", { name: "Friends", exact: true })
             .waitFor({ state: "visible" })
           await page
-            .getByRole("button", { name: "Apps" })
+            .getByRole("button", { name: "Memory", exact: true })
             .waitFor({ state: "visible" })
 
           const state = await page.evaluate(

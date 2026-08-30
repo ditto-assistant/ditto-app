@@ -6,6 +6,7 @@ import {
   type JSX,
   lazy,
   Match,
+  on,
   onCleanup,
   onMount,
   Show,
@@ -27,7 +28,12 @@ import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationConte
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { mainSurface, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  setSettingsSurfaceTab,
+  settingsSurfaceTab,
+  type SettingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -623,8 +629,8 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
   // narrow-only, where the drawer is the sole route into settings.
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const [section, setSection] = createSignal<V2MobileUtilitySection>("menu")
-  const [selectedSettingsTab, setSelectedSettingsTab] =
-    createSignal<SettingsSurfaceTab>("general")
+  let settingsBackButtonRef: HTMLButtonElement | undefined
+  let settingsToggleRef: HTMLButtonElement | undefined
   const isDesktopFiles = (): boolean => isDesktop() && mainSurface() === "files"
   const rootTitle = (): string => (isDesktopFiles() ? "Files" : "Menu")
   const title = (): string =>
@@ -632,11 +638,28 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
       ? rootTitle()
       : section() === "settings-directory"
         ? "Settings"
-        : settingsNavTitleForTab(selectedSettingsTab())
+        : settingsNavTitleForTab(settingsSurfaceTab())
   const openSettingsTab = (tab: SettingsSurfaceTab): void => {
-    setSelectedSettingsTab(tab)
+    setSettingsSurfaceTab(tab)
     setSection("settings")
   }
+
+  createEffect(
+    on(
+      section,
+      (nextSection, previousSection) => {
+        if (!previousSection) return
+        queueMicrotask(() => {
+          if (nextSection === "menu") {
+            settingsToggleRef?.focus({ preventScroll: true })
+            return
+          }
+          settingsBackButtonRef?.focus({ preventScroll: true })
+        })
+      },
+      { defer: true }
+    )
+  )
 
   return (
     <div
@@ -653,6 +676,9 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
       >
         <Show when={section() !== "menu"}>
           <button
+            ref={(element) => {
+              settingsBackButtonRef = element
+            }}
             type="button"
             class="v2-mobile-utility-back"
             onClick={() => setSection("menu")}
@@ -668,6 +694,9 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
         <span>{title()}</span>
         <Show when={section() === "menu" && isDesktop()}>
           <button
+            ref={(element) => {
+              settingsToggleRef = element
+            }}
             type="button"
             class="v2-sidebar-settings-toggle"
             onClick={() => setSection("settings-directory")}
@@ -745,8 +774,8 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
             >
               <div class="v2-mobile-settings-inline">
                 <V2MobileSettingsSurface
-                  activeTab={selectedSettingsTab}
-                  onTabChange={setSelectedSettingsTab}
+                  activeTab={settingsSurfaceTab}
+                  onTabChange={setSettingsSurfaceTab}
                   showDesktopSidebar={false}
                 />
               </div>

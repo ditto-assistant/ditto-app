@@ -158,6 +158,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.mainSurface,
+  settingsSurfaceTab: () => "general",
   settingsReturnSurface: () => "new-chat",
   requestFiles: vi.fn(),
   requestFriends: vi.fn(),

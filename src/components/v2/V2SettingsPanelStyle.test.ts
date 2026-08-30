@@ -7,6 +7,10 @@ const primitives = readFileSync(
   resolve("src/components/v2/V2SettingsPrimitives.tsx"),
   "utf8"
 )
+const appShell = readFileSync(
+  resolve("src/components/modals/Settings/SettingsAppShell.tsx"),
+  "utf8"
+)
 
 describe("V2 shared settings panel styles", () => {
   it("uses explicit V2 page, group, row, and empty-state primitives", () => {
@@ -18,11 +22,14 @@ describe("V2 shared settings panel styles", () => {
       /\.v2-settings-page \{[\s\S]*?gap: 28px;[\s\S]*?padding: 22px var\(--v2-settings-panel-gutter\) 36px;/
     )
     expect(styles).toMatch(
-      /\.v2-settings-group-body \{[\s\S]*?border: 1px solid var\(--v2-line\);[\s\S]*?border-radius: 14px;[\s\S]*?box-shadow/s
+      /\.v2-settings-group-body \{[\s\S]*?border-block: 1px solid var\(--v2-line\);[\s\S]*?border-radius: 0;[\s\S]*?background: transparent;[\s\S]*?box-shadow/s
+    )
+    expect(styles).toMatch(
+      /\.v2-settings-row \{[\s\S]*?border-top: 1px solid var\(--v2-line\);/
     )
   })
 
-  it("adapts remaining legacy cards into the same grouped-row material", () => {
+  it("keeps the legacy card bridge scoped while surfaces migrate", () => {
     expect(styles).toMatch(
       /\.v2-settings-panel-system[\s\S]*?\.settings-surface-scroll:not\(\[data-settings-tab="models"\]\)[\s\S]*?\[data-slot="card"\][\s\S]*?border: 1px solid var\(--v2-line\) !important;[\s\S]*?border-radius: 14px !important;[\s\S]*?box-shadow: none !important;/
     )
@@ -37,6 +44,29 @@ describe("V2 shared settings panel styles", () => {
     )
   })
 
+  it("shares semantic action and disclosure rows with the Apps shell", () => {
+    expect(primitives).toContain("export const V2SettingsActionRow")
+    expect(primitives).toContain("export const V2SettingsDisclosure")
+    expect(primitives).toContain('class="v2-settings-row-open"')
+    expect(primitives).toContain('data-tone={props.tone ?? "neutral"}')
+    expect(appShell).toContain("<V2SettingsActionRow")
+    expect(appShell).not.toContain("v2-app-row-open")
+    expect(styles).toMatch(
+      /\.v2-settings-action-row > \.v2-settings-row-meta \{[\s\S]*?pointer-events: none;/
+    )
+    expect(styles).toMatch(
+      /\.v2-settings-row-open:focus-visible \{[\s\S]*?outline: 2px solid var\(--v2-ink\);/
+    )
+    expect(styles).toContain(
+      ".v2-settings-disclosure + .v2-settings-disclosure"
+    )
+    expect(styles).toContain(":not(.v2-settings-row-open)")
+    expect(styles).toContain(
+      '.v2-settings-action-row[data-tone="positive"]:is(:hover, :focus-within)'
+    )
+    expect(styles).not.toContain(".v2-app-row-open")
+  })
+
   it("keeps old controls flat while preserving the native V2 Models catalog", () => {
     expect(styles).toContain(
       '.settings-surface-scroll:not([data-settings-tab="models"])'
@@ -49,15 +79,14 @@ describe("V2 shared settings panel styles", () => {
     )
   })
 
-  it("gives Interface one preview frame and compact desktop control rows", () => {
-    expect(styles).toMatch(
-      /\.v2-interface-preview-shell \{[\s\S]*?border: 0 !important;[\s\S]*?background: transparent !important;/
+  it("keeps Personalization preview, setting rows, and theme choices explicit", () => {
+    expect(styles).toContain(".v2-personalization-preview")
+    expect(styles).toContain(
+      ".v2-personalization-settings .v2-interface-settings-row"
     )
+    expect(styles).toContain(".v2-personalization-primary-themes")
     expect(styles).toMatch(
-      /\.v2-interface-settings-row \{[\s\S]*?grid-template-columns: 32px minmax\(150px, 0\.78fr\) minmax\(260px, 1\.22fr\);/
-    )
-    expect(styles).toMatch(
-      /\.v2-interface-theme-grid \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\) !important;/
+      /\.v2-personalization-settings \.v2-interface-settings-group-body \{[\s\S]*?border-block: 1px solid var\(--v2-line\);[\s\S]*?border-inline: 0;[\s\S]*?border-radius: 0;/
     )
   })
 

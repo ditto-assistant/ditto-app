@@ -62,18 +62,19 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "preferences",
     category: "account",
     summary:
-      "Personalize the app — theme (light/dark/system), fonts, text size, chat density, colors, and the Enter-to-send behavior.",
+      "Personalize Ditto with app language; System, Light, Dark, and advanced themes; a custom palette; text size and spacing; interface density and corner shape; and Enter key behavior. Voice and model choices have dedicated Settings pages.",
     exampleQueries: [
       "how do I turn on dark mode",
-      "change the font size",
-      "make the chat more compact",
-      "switch to light theme",
+      "change my app language",
+      "make the interface more compact",
+      "make text larger and more spaced out",
+      "change Enter to start a new line",
     ],
     howTo: [
-      "Open Settings → Personalize",
-      "Pick a theme (Light, Dark, or System)",
-      "Adjust fonts, text size, chat density, and accent color to taste",
-      "Tip: you can also just ask Ditto 'switch to dark mode' in chat",
+      "Open Settings → Personalization",
+      "Choose your app language and a theme: System, Light, Dark, Sepia, High Contrast, Midnight, or Custom",
+      "Adjust text size and spacing, interface density, corner shape, and Enter key behavior",
+      "Open Settings → Voice or Settings → Models for those preferences",
     ],
   },
   {

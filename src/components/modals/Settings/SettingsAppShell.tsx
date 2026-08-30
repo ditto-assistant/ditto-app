@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { V2SettingsActionRow } from "@/components/v2/V2SettingsPrimitives"
 
 /**
  * How one app reads at a glance.
@@ -33,7 +34,7 @@ export const SettingsAppStatusPill: Component<{
       case "attention":
         return "border-destructive/30 bg-destructive/10 text-destructive"
       case "connected":
-        return "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+        return "border-border bg-foreground/8 text-foreground"
       default:
         return "border-border bg-muted text-muted-foreground"
     }
@@ -65,12 +66,9 @@ export const SettingsAppStatusPill: Component<{
  * One app in the Apps list: what it is, whether it's working, and the single
  * action worth taking without opening anything (for example, Reconnect).
  *
- * The open target is a real, empty button laid over the row rather than a
- * ::after on the name. Generated content is returned by elementFromPoint but
- * does not receive the click, so a stretched link left everything except the
- * name text dead, which is most of the row on a phone. Only `action` lifts
- * above it; raising the whole cluster would turn the status pill and chevron
- * into dead spots when clicking them should open the app like the rest.
+ * The shared action row owns the full-row target and keeps `action` as a
+ * separate sibling control. Status and chevron remain decorative parts of the
+ * primary target instead of becoming dead spots.
  */
 export const SettingsAppRow: Component<{
   icon: JSX.Element
@@ -83,28 +81,25 @@ export const SettingsAppRow: Component<{
 }> = (props) => {
   const t = useT()
   return (
-    <div class="v2-settings-row v2-app-row">
-      {props.icon}
-      <span class="v2-settings-row-copy">
-        <span class="v2-settings-row-title">{props.name}</span>
-        <span class="v2-settings-row-description">{props.summary}</span>
-      </span>
-      <button
-        type="button"
-        class="v2-app-row-open"
-        aria-haspopup="dialog"
-        aria-label={t(msg("Open {{name}}"), { name: props.name })}
-        onClick={props.onOpen}
-      />
-      <span class="v2-settings-row-action">
-        {props.action}
-        <SettingsAppStatusPill status={props.status} />
-        <ChevronRight
-          class="h-4 w-4 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
-      </span>
-    </div>
+    <V2SettingsActionRow
+      icon={props.icon}
+      iconStyle="bare"
+      title={props.name}
+      description={props.summary}
+      action={props.action}
+      trailing={
+        <>
+          <SettingsAppStatusPill status={props.status} />
+          <ChevronRight
+            class="h-4 w-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+        </>
+      }
+      ariaLabel={t(msg("Open {{name}}"), { name: props.name })}
+      ariaHaspopup="dialog"
+      onActivate={props.onOpen}
+    />
   )
 }
 

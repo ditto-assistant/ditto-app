@@ -269,6 +269,48 @@ describe("AccountTabContent", () => {
     )
   })
 
+  it("separates account controls into flat settings groups", async () => {
+    mocks.accountSessions = [
+      ...mocks.accountSessions,
+      {
+        id: "backup",
+        uid: "user-456",
+        email: "backup@example.com",
+        displayName: "Backup User",
+        photoURL: null,
+        lastActiveAt: 0,
+      },
+    ]
+
+    const { container } = renderAccount()
+
+    expect(
+      screen.getByRole("heading", { name: "Identity and sign-in" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Signed-in accounts" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Public profile" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "AI data sharing" })
+    ).toBeInTheDocument()
+    expect(container.querySelectorAll(".v2-settings-group")).toHaveLength(4)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Switch to Backup User" })
+    )
+    await waitFor(() =>
+      expect(mocks.switchAccount).toHaveBeenCalledWith("backup")
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Backup User" }))
+    await waitFor(() =>
+      expect(mocks.removeAccount).toHaveBeenCalledWith("backup")
+    )
+  })
+
   it("does not render profile links with unsafe URL schemes", () => {
     mocks.userQuery.data = makeUser({
       profileLinks: [
@@ -377,11 +419,9 @@ describe("AccountTabContent", () => {
     })
     const { container } = renderAccount()
 
-    const description = Array.from(container.querySelectorAll("p")).find(
-      (element) => element.textContent === "First line\nSecond line"
-    )
+    const description = container.querySelector("[data-profile-description]")
 
-    expect(description).toBeDefined()
+    expect(description?.textContent).toBe("First line\nSecond line")
     expect(description).toHaveClass("whitespace-pre-wrap")
     expect(description).toHaveClass("break-words")
   })

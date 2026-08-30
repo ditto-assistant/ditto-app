@@ -30,12 +30,14 @@ import {
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSlackStatus } from "@/hooks/useSlack"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 interface V2AccountSurfaceProps {
   settingsSurface: JSX.Element
@@ -64,9 +66,11 @@ function V2SettingsDetail(props: {
   onOpenSettingsNavigation: () => void
 }) {
   const surfaces = useSurfaceCoordinator()
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const title = createMemo(() => settingsNavTitleForTab(settingsSurfaceTab()))
-  const backToAccount = (): void => {
-    surfaces.openSettings("general")
+  const handleBack = (): void => {
+    if (isDesktop()) surfaces.openSettings("general")
+    else props.onOpenSettingsNavigation()
   }
 
   return (
@@ -79,11 +83,13 @@ function V2SettingsDetail(props: {
         <button
           type="button"
           class="v2-header-back"
-          aria-label="Back to Account"
-          onClick={backToAccount}
+          aria-label={isDesktop() ? "Back to Account" : "Back to Settings"}
+          onClick={handleBack}
         >
           <V2Icon name="back" />
-          <span class="v2-header-back-label">Account</span>
+          <span class="v2-header-back-label">
+            {isDesktop() ? "Account" : "Settings"}
+          </span>
         </button>
         <h1 class="v2-settings-depth-title">{title()}</h1>
         <button
@@ -372,8 +378,8 @@ function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
     label: string
     tab: SettingsSurfaceTab
   }> = [
-    { label: "Interface", tab: "preferences" },
-    { label: "Proactive Suggestions", tab: "workflows" },
+    { label: "Personalization", tab: "preferences" },
+    { label: "Workflows", tab: "workflows" },
     { label: "Privacy rules", tab: "memory" },
     { label: "Connectors", tab: "apps" },
   ]

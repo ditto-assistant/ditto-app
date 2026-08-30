@@ -668,7 +668,7 @@ const StructureChip: Component<{ label: string }> = (props) => (
 )
 
 const DraftChip: Component = () => (
-  <span class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
+  <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
     <T>Draft</T>
   </span>
 )

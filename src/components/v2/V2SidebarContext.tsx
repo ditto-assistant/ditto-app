@@ -7,14 +7,9 @@ import { V2Icon } from "@/components/v2/V2Brand"
 import V2ThreadList from "@/components/v2/V2ThreadList"
 import V2SearchHistorySidebar from "@/components/v2/V2SearchHistorySidebar"
 import {
-  FLAG_APPS,
-  FLAG_COMPANIES,
-  FLAG_DEDICATED_GRAPHS,
-} from "@/api/features"
-import {
   SETTINGS_SECTION_ORDER,
-  settingsNavItems,
   type SettingsSection,
+  visibleSettingsNavItems,
 } from "@/components/modals/Settings/settingsNav"
 import { useFeatures } from "@/hooks/useFeatures"
 import {
@@ -79,25 +74,18 @@ interface V2SettingsSidebarContextProps extends V2SidebarContextProps {
   showActiveState?: boolean
 }
 
+const settingsSectionDomId = (section: SettingsSection): string =>
+  `v2-settings-section-${section
+    .toLowerCase()
+    .replaceAll("&", "and")
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/(^-|-$)/g, "")}`
+
 export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
   const features = useFeatures()
   const surfaces = useSurfaceCoordinator()
   let settingsListRef: HTMLDivElement | undefined
-  const visibleItems = createMemo(() =>
-    settingsNavItems().filter((item) => {
-      const flag =
-        item.id === "companies"
-          ? FLAG_COMPANIES
-          : item.id === "groups"
-            ? FLAG_DEDICATED_GRAPHS
-            : item.id === "apps" || item.id === "developer"
-              ? FLAG_APPS
-              : undefined
-      if (!flag) return true
-      if (features.isLoading || features.isPending) return false
-      return features.data?.features?.[flag] === true
-    })
-  )
+  const visibleItems = createMemo(() => visibleSettingsNavItems(features))
   const activeSection = createMemo<SettingsSection>(() => {
     const active = visibleItems().find(
       (item) => item.id === settingsSurfaceTab()
@@ -107,18 +95,16 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
   const [expandedSections, setExpandedSections] = createStore<
     Record<SettingsSection, boolean>
   >({
+    Personalization: activeSection() === "Personalization",
     Account: activeSection() === "Account",
-    Organizations: activeSection() === "Organizations",
-    Billing: activeSection() === "Billing",
-    Tasks: activeSection() === "Tasks",
     Connections: activeSection() === "Connections",
-    "Software Update": activeSection() === "Software Update",
-    "Danger Zone": activeSection() === "Danger Zone",
+    Notifications: activeSection() === "Notifications",
+    "Privacy & Data": activeSection() === "Privacy & Data",
+    "Plans & Usage": activeSection() === "Plans & Usage",
+    Advanced: activeSection() === "Advanced",
   })
 
-  const selectSettingsTab = (
-    tab: ReturnType<typeof settingsNavItems>[number]["id"]
-  ): void => {
+  const selectSettingsTab = (tab: SettingsSurfaceTab): void => {
     if (props.onSelectTab) props.onSelectTab(tab)
     else surfaces.openSettings(tab)
     props.onNavigate?.()
@@ -140,7 +126,7 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
       <header class="v2-sidebar-section-header">
         <span>
           <strong>Settings</strong>
-          <small>Account, organizations, and connections</small>
+          <small>Personalize Ditto and manage your account</small>
         </span>
       </header>
 
@@ -155,9 +141,7 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
             const items = () =>
               visibleItems().filter((item) => item.section === section)
             const expanded = () => expandedSections[section]
-            const sectionId = `v2-settings-section-${section
-              .toLowerCase()
-              .replaceAll(" ", "-")}`
+            const sectionId = settingsSectionDomId(section)
             return (
               <Show when={items().length > 0}>
                 <div class="v2-sidebar-settings-group">
