@@ -277,6 +277,69 @@ describe("MarkdownRenderer link text formatting", () => {
     expect(button).toHaveAttribute("data-pairid", "pair-music-recommendation")
   })
 
+  it("renders javascript: links as plain text, not live anchors", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"[open **me**](javascript:alert(1))"}
+      </MarkdownRenderer>
+    ))
+
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+    expect(document.querySelector("a")).toBeNull()
+    // The link text still renders (with emphasis), just not as a link.
+    expect(screen.getByText("me").tagName).toBe("STRONG")
+  })
+
+  it("rejects data:, vbscript:, and mixed-case javascript: schemes", () => {
+    const source = [
+      "[d](data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==)",
+      "[v](vbscript:msgbox)",
+      "[j](JaVaScRiPt:alert(1))",
+    ].join("\n\n")
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    expect(document.querySelector("a")).toBeNull()
+    expect(screen.getByText("d")).toBeInTheDocument()
+    expect(screen.getByText("v")).toBeInTheDocument()
+    expect(screen.getByText("j")).toBeInTheDocument()
+  })
+
+  it("keeps mailto: and relative links as anchors", () => {
+    const source = "[mail](mailto:hi@heyditto.ai) and [rel](/settings)"
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    expect(screen.getByRole("link", { name: "mail" })).toHaveAttribute(
+      "href",
+      "mailto:hi@heyditto.ai"
+    )
+    expect(screen.getByRole("link", { name: "rel" })).toHaveAttribute(
+      "href",
+      "/settings"
+    )
+  })
+
+  it("drops images with non-http(s) sources, keeping the alt text", () => {
+    render(() => (
+      <MarkdownRenderer>{"![evil alt](javascript:alert(1))"}</MarkdownRenderer>
+    ))
+
+    expect(document.querySelector("img")).toBeNull()
+    expect(screen.getByText("evil alt")).toBeInTheDocument()
+  })
+
+  it("keeps https images rendering normally", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"![ok](https://cdn.heyditto.ai/pic.png)"}
+      </MarkdownRenderer>
+    ))
+
+    const img = document.querySelector("img.markdown-image")
+    expect(img).toHaveAttribute("src", "https://cdn.heyditto.ai/pic.png")
+  })
+
   it("only preserves safe inline emphasis tags in link text", () => {
     const unsafeLinkText =
       "**Bold** " + "<script>alert(1)</script> " + "[nested](https://x.test)"
