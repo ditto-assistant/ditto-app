@@ -220,3 +220,63 @@ describe("useSearchCardAnswer cancellation", () => {
     })
   })
 })
+
+describe("useSearchCardAnswer and the single-prompt lock", () => {
+  const readyCard = JSON.stringify({
+    kind: "gen_ui",
+    version: "1",
+    uiId: "ui_search_1",
+    placement: "inline",
+    presentation: "choice",
+    state: "attention",
+    eyebrow: "RESTAURANT SEARCH",
+    title: "What are you craving?",
+    summary: "",
+    sections: [],
+    actions: [],
+    inputs: [],
+  })
+
+  // The reported failure: filling in a card and submitting it answered
+  // "HTTP 409: already streaming".
+  //
+  // The card renders the moment the gen_ui tool result streams in, but the turn
+  // keeps running until the stream ends — so the card is interactive while its
+  // own prompt is still open. The old guard only cancelled when
+  // `status() === "working"`, and by then status was "ready", so the submit
+  // went out on top of a live turn and tripped the backend's lock.
+  it("cancels a turn still streaming behind a card that already rendered", async () => {
+    let releaseFirstTurn: () => void = () => {}
+    mocks.prompt.mockImplementationOnce(
+      async (opts: Record<string, unknown>) => {
+        mocks.calls.push(opts)
+        ;(opts.onToolResult as (result: { output: string }) => void)?.({
+          output: readyCard,
+        })
+        await new Promise<void>((resolve) => {
+          releaseFirstTurn = resolve
+        })
+        return ""
+      }
+    )
+
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      void answer.ask("food near me")
+      await Promise.resolve()
+      await Promise.resolve()
+
+      // Card on screen, turn still open behind it.
+      expect(answer.status()).toBe("ready")
+      expect(mocks.cancelPrompt).not.toHaveBeenCalled()
+
+      void answer.ask("Find food near me with these details.")
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(mocks.cancelPrompt).toHaveBeenCalled()
+      releaseFirstTurn()
+      dispose()
+    })
+  })
+})

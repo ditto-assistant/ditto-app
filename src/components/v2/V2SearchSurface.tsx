@@ -23,7 +23,10 @@ import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
-import { useSearchCardAnswer } from "@/hooks/useSearchCardAnswer"
+import {
+  type SearchCardAnswerStatus,
+  useSearchCardAnswer,
+} from "@/hooks/useSearchCardAnswer"
 import { renderGenerativeCard } from "@/components/chat-message/GenerativeCardRuntime"
 import {
   type InstantGroup,
@@ -31,6 +34,7 @@ import {
   provisionalInstantCard,
 } from "@/components/v2/v2SearchCardMerge"
 import {
+  requestV2SearchClear,
   setV2SearchCardFlowActive,
   v2SearchAskRequest,
 } from "@/components/v2/v2SearchComposer"
@@ -39,6 +43,55 @@ import { getMemoryText } from "@/lib/memory-utils"
 function memoryTitle(memory: Memory): string {
   const text = getMemoryText(memory)
   return (text.prompt || text.response).trim() || "Untitled memory"
+}
+
+/** Rows shown per result group. */
+const RESULT_LIMIT = 12
+
+/**
+ * Hard ceiling on how many artifact pages Search will walk.
+ *
+ * Artifacts have no server-side text filter, so matching is client-side over
+ * whatever pages are cached — but in all-agents mode ONE page-step fans out one
+ * request PER AGENT (see `useAgentArtifactsInfinite`). Walking to exhaustion
+ * therefore cost `pages x agents` requests: an account with ~100 external agents
+ * measured 5,985 requests in 66s and still climbing, saturating the connection
+ * pool until the Ditto answer stream itself died with ERR_CONNECTION_CLOSED and
+ * Search rendered "network error". Bound the walk; a few pages of 100 is already
+ * far more than the {@link RESULT_LIMIT} rows the surface can show.
+ */
+export const MAX_ARTIFACT_PAGE_STEPS = 3
+
+export interface ArtifactWalkState {
+  /** Length of the trimmed, lowercased search term. */
+  queryLength: number
+  /** Status of the Ditto answer turn; its stream shares the connection pool. */
+  answerStatus: SearchCardAnswerStatus
+  hasNextPage: boolean
+  isFetching: boolean
+  isFetchingNextPage: boolean
+  /** Pages already in cache. Each one cost a request per agent to fetch. */
+  loadedPages: number
+  /** Artifacts matching the term so far, capped at {@link RESULT_LIMIT}. */
+  matchCount: number
+}
+
+/**
+ * Whether Search should pull one more page of artifacts. Every `false` here is
+ * a termination condition, and the last three are the ones that keep an
+ * all-agents walk from turning into thousands of concurrent requests.
+ */
+export function shouldWalkArtifactPage(state: ArtifactWalkState): boolean {
+  if (state.queryLength < 2) return false
+  // Yield the connection pool: a walk racing the answer stream is what made the
+  // stream fail, and the answer matters more than an extra page of file hits.
+  if (state.answerStatus === "working") return false
+  if (!state.hasNextPage) return false
+  if (state.isFetching || state.isFetchingNextPage) return false
+  if (state.loadedPages >= MAX_ARTIFACT_PAGE_STEPS) return false
+  // Nothing left to fill; more pages cannot change what renders.
+  if (state.matchCount >= RESULT_LIMIT) return false
+  return true
 }
 
 export default function V2SearchSurface() {
@@ -61,18 +114,6 @@ export default function V2SearchSurface() {
       allAgentIds: () => sessions().map((session) => session.id),
     }
   )
-
-  // The artifact filter below runs client-side over whatever pages are already
-  // in cache, so any unfetched page is invisible to it: a user with more than
-  // one page of files was told "no results" for anything older than page one.
-  // Walk the rest of the pages while a search is active. Reads here are in an
-  // effect, so they never suspend.
-  createEffect(() => {
-    if (normalizedQuery().length < 2) return
-    if (!artifactsQuery.hasNextPage) return
-    if (artifactsQuery.isFetching || artifactsQuery.isFetchingNextPage) return
-    void artifactsQuery.fetchNextPage()
-  })
 
   createEffect(() => {
     const value = query().trim()
@@ -120,7 +161,27 @@ export default function V2SearchSurface() {
           .toLowerCase()
           .includes(term)
       )
-      .slice(0, 12)
+      .slice(0, RESULT_LIMIT)
+  })
+
+  // Page one is not the whole corpus, so without this a user with more than one
+  // page of files was told "no results" for anything older than page one. Walk
+  // further pages while a search is active — but only far enough to fill the
+  // list, and never while Ditto is answering, because these requests compete
+  // with that stream for the same connection pool. Reads here are in an effect,
+  // so they never suspend.
+  createEffect(() => {
+    const walk = shouldWalkArtifactPage({
+      queryLength: normalizedQuery().length,
+      answerStatus: dittoAnswer.status(),
+      hasNextPage: !!artifactsQuery.hasNextPage,
+      isFetching: !!artifactsQuery.isFetching,
+      isFetchingNextPage: !!artifactsQuery.isFetchingNextPage,
+      loadedPages: artifactsQuery.data?.pages.length ?? 0,
+      matchCount: artifacts().length,
+    })
+    if (!walk) return
+    void artifactsQuery.fetchNextPage()
   })
 
   const settings = createMemo(() => {
@@ -239,12 +300,18 @@ export default function V2SearchSurface() {
     return provisionalInstantCard(query().trim(), instantGroups(), phase)
   })
 
-  // While a turn runs or an answer card is up, the composer hides and the
-  // cards are the conversation. Status drives it rather than askedQuery so a
-  // stopped or failed turn hands the composer back for a retry.
+  // The composer hides while a turn is actually running — there is nothing to
+  // say to a card that is still thinking, and a second input the agent was not
+  // listening to was confusing.
+  //
+  // It comes BACK once the card is up and waiting. Hiding it then left cards
+  // that ask for something they gave no field for ("Add a city or
+  // neighborhood") with no way to answer at all: the only control was a
+  // Continue button that re-asked the same question, which is the loop people
+  // hit. A card can only offer what the model thought to put in it; the
+  // composer is the escape hatch for everything else.
   createEffect(() => {
-    const status = dittoAnswer.status()
-    setV2SearchCardFlowActive(status === "working" || status === "ready")
+    setV2SearchCardFlowActive(dittoAnswer.status() === "working")
   })
   onCleanup(() => setV2SearchCardFlowActive(false))
 
@@ -253,9 +320,9 @@ export default function V2SearchSurface() {
   createEffect(
     on(
       v2SearchAskRequest,
-      (count) => {
-        if (count === 0) return
-        askDitto()
+      (request) => {
+        if (request.seq === 0) return
+        askDitto(request.text)
       },
       { defer: true }
     )
@@ -264,10 +331,13 @@ export default function V2SearchSurface() {
   const startNewSearch = (): void => {
     dittoAnswer.clear()
     surfaces.setSearchQuery("")
+    // The composer owns its own text; clearing only the shared query left the
+    // old term in the box for the next search to be appended to.
+    requestV2SearchClear()
   }
 
-  const askDitto = (): void => {
-    const value = query().trim()
+  const askDitto = (text: string): void => {
+    const value = text.trim()
     if (value.length < 2) return
     void dittoAnswer.ask(value)
   }

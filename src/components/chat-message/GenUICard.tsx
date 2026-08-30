@@ -26,13 +26,19 @@ import {
 } from "./genUIProtocol"
 import { GenUISettingControl } from "./GenUISettingControl"
 
-const ItemMark: Component<{ item: GenUIItem }> = (props) => (
+const ItemMark: Component<{ item: GenUIItem; picked?: boolean }> = (props) => (
   <span
     class="v2-gen-ui-item-mark"
     data-status={props.item.status}
     aria-hidden="true"
   >
     <Switch fallback={<Info />}>
+      {/* A picked choice reads as a check regardless of the status glyph the
+          model happened to send. Leaving the row on its calendar/info icon
+          made a selected option look identical to an unselected one. */}
+      <Match when={props.picked}>
+        <Check />
+      </Match>
       <Match when={props.item.status === "complete"}>
         <Check />
       </Match>
@@ -75,25 +81,35 @@ const GenUISectionView: Component<{
       <div class="v2-gen-ui-items">
         <For each={props.section.items}>
           {(item) => {
+            // A real <button> rather than a div with a handler, so the row
+            // keeps keyboard activation and its accessible role.
+            const picked = () => props.isSelected?.(item.id) ?? false
+            // In a choice section `value` is what gets SUBMITTED, not something
+            // to read: it renders as the machine token beside the label
+            // ("World news ... world news") or as a sentence guillotined to
+            // 14ch ("A quick overview..."). Either way it is noise next to the
+            // label and description that already say the same thing. Keep it
+            // for the other section types, where the right-hand column is the
+            // fact being reported.
+            const showValue = () =>
+              !props.selectable &&
+              !!item.value &&
+              item.value.trim().toLowerCase() !==
+                item.label.trim().toLowerCase()
             const body = () => (
               <>
-                <ItemMark item={item} />
+                <ItemMark item={item} picked={picked()} />
                 <span class="v2-gen-ui-item-copy">
                   <strong>{item.label}</strong>
                   <Show when={item.description}>
                     <small>{item.description}</small>
                   </Show>
                 </span>
-                {/* Models routinely set value to the label ("Reading" /
-                    "Reading"). Printing both just renders the row twice. */}
-                <Show when={item.value && item.value !== item.label}>
+                <Show when={showValue()}>
                   <span class="v2-gen-ui-item-value">{item.value}</span>
                 </Show>
               </>
             )
-            // A real <button> rather than a div with a handler, so the row
-            // keeps keyboard activation and its accessible role.
-            const picked = () => props.isSelected?.(item.id) ?? false
             // Show, not a plain `if`: selectability changes when the card is
             // submitted, and an `if` here would be read once and never again,
             // leaving a sent card's rows clickable.

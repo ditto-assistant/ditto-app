@@ -182,7 +182,10 @@ import {
   recordGenUIProvenance,
 } from "@/lib/genUIProvenance"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { requestV2SearchAsk } from "@/components/v2/v2SearchComposer"
+import {
+  requestV2SearchAsk,
+  v2SearchClearRequest,
+} from "@/components/v2/v2SearchComposer"
 import {
   type A2UIClientAction,
   A2UIClientActionSchema,
@@ -1755,6 +1758,19 @@ export default function SendMessage(props: SendMessageProps) {
     if (!searchComposerActive()) return
     composerSurfaces.setSearchQuery(message())
   })
+  // "New search" lives on the Search surface but the text lives here, so the
+  // reset arrives as a bumped counter. Without this the surface cleared only
+  // its own copy of the query and the composer kept the old text.
+  createEffect(
+    on(
+      v2SearchClearRequest,
+      (count) => {
+        if (count === 0) return
+        setMessage("")
+      },
+      { defer: true }
+    )
+  )
   const defaultComposerPlaceholder = (): string =>
     searchComposerActive() ? "Search Ditto" : "Message Ditto"
   // Keep the local "running" override until the authoritative row disappears.
@@ -3403,10 +3419,15 @@ export default function SendMessage(props: SendMessageProps) {
       if (!searchText) {
         return { status: "blocked", reason: "Nothing to search for." }
       }
-      requestV2SearchAsk()
-      // The composer clears on submit like any other send. The query stays
-      // visible as the queued bubble on the panel, so what was asked is still
-      // on screen even though the box is empty.
+      // Hand the text over rather than letting the surface re-read it: the
+      // clear below would otherwise race that read and ask an empty question.
+      requestV2SearchAsk(searchText)
+      // The text deliberately STAYS so the query can be refined and re-sent.
+      // Emptying it here looks tidier but breaks the panel: `query()` mirrors
+      // this box, and the surface both hides the panel below two characters and
+      // calls `dittoAnswer.clear()` whenever the query changes — so clearing on
+      // submit wipes the answer that was just asked for. "New search" is what
+      // resets the box, via the bridge below.
       return { status: "started" }
     }
     const submittedMessageText = currentComposerMessage()
@@ -4898,6 +4919,42 @@ export default function SendMessage(props: SendMessageProps) {
       }
     },
     { ignoreInputs: true }
+  )
+
+  /**
+   * Put the caret in the box when something asks Search to open focused —
+   * ⌘K, or the Search button.
+   *
+   * `searchFocusRequest` was raised by `openSearch({ focus: true })` and then
+   * consumed by nobody: the focus wiring belonged to the Search surface's own
+   * input, which this composer replaced. So ⌘K switched surface and left the
+   * caret wherever it had been, and you had to click before typing.
+   *
+   * Retried briefly rather than focused once, because opening Search remounts
+   * the chrome around this input: a single focus() on the current frame can
+   * land on a node that is about to be replaced. Bails as soon as the box has
+   * focus, so this never re-summons a mobile keyboard that is already up.
+   */
+  createEffect(
+    on(
+      composerSurfaces.searchFocusRequest,
+      (count) => {
+        if (count === 0) return
+        for (const delay of [0, 60, 160, 320]) {
+          const timeoutId = window.setTimeout(() => {
+            pendingFocusTimeouts.delete(timeoutId)
+            if (!searchComposerActive()) return
+            const textarea = textAreaRef
+            if (!canFocusTextareaNode(textarea)) return
+            if (document.activeElement === textarea) return
+            textarea.focus({ preventScroll: true })
+            if (!isIOS) requestAnimationFrame(scrollTextareaIntoView)
+          }, delay)
+          pendingFocusTimeouts.add(timeoutId)
+        }
+      },
+      { defer: true }
+    )
   )
 
   const scheduleInitialDesktopTextareaFocus = () => {

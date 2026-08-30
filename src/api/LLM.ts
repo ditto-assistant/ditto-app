@@ -1,5 +1,9 @@
 import { z } from "zod"
-import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
+import {
+  A2UI_PROTOCOL_VERSION,
+  type A2UIClientAction,
+  DITTO_GEN_UI_CATALOG_ID,
+} from "@/components/chat-message/genUIProtocol"
 import { getToken } from "@/api/auth"
 import type { ConversationSurfaceContext } from "@/api/sessions"
 import { routes } from "@/firebaseConfig"
@@ -533,6 +537,207 @@ const simulatorGenUIForPrompt = (
  * simulator mirrors that: a turn carrying the Search surface context always
  * comes back as a card, never prose.
  */
+/**
+ * Wraps a simulator card in the A2UI envelope the backend actually sends.
+ *
+ * Without this the simulator's cards took the legacy top-level path, so the
+ * materializer — the code every real card goes through — was never exercised
+ * outside unit tests. That is how cards reached production having silently
+ * dropped their input fields.
+ */
+const simulatorA2UIEnvelope = (
+  card: Record<string, unknown>
+): Record<string, unknown> => {
+  const uiId = card.uiId as string
+  const sections = (card.sections as unknown[]) ?? []
+  const actions = (card.actions as unknown[]) ?? []
+  const children = [
+    "header",
+    "summary",
+    ...sections.map((_, index) => `section-${index}`),
+    ...actions.map((_, index) => `action-${index}`),
+  ]
+  const components: Record<string, unknown>[] = [
+    {
+      id: "root",
+      component: "DittoCard",
+      children,
+      placement: { path: "/placement" },
+      presentation: { path: "/presentation" },
+      state: { path: "/state" },
+    },
+    {
+      id: "header",
+      component: "DittoHeader",
+      eyebrow: { path: "/eyebrow" },
+      title: { path: "/title" },
+      state: { path: "/state" },
+    },
+    { id: "summary", component: "DittoSummary", text: { path: "/summary" } },
+    ...sections.map((_, index) => ({
+      id: `section-${index}`,
+      component: "DittoSection",
+      value: { path: `/sections/${index}` },
+    })),
+    ...actions.map((_, index) => ({
+      id: `action-${index}`,
+      component: "DittoAction",
+      actionId: { path: `/actions/${index}/id` },
+      label: { path: `/actions/${index}/label` },
+      style: { path: `/actions/${index}/style` },
+      action: {
+        event: {
+          name: "respond",
+          context: {
+            actionId: { path: `/actions/${index}/id` },
+            response: { path: `/actions/${index}/response` },
+          },
+        },
+      },
+    })),
+  ]
+
+  const dataModel: Record<string, unknown> = {
+    placement: card.placement,
+    presentation: card.presentation,
+    state: card.state,
+    eyebrow: card.eyebrow,
+    title: card.title,
+    summary: card.summary,
+    sections,
+    actions,
+  }
+  // Mirrors the backend: the key exists only when the card asks for fields.
+  const inputs = (card.inputs as unknown[]) ?? []
+  if (inputs.length > 0) dataModel.inputs = inputs
+
+  return {
+    ...card,
+    a2ui: {
+      mimeType: "application/a2ui+json",
+      protocolVersion: A2UI_PROTOCOL_VERSION,
+      catalogId: DITTO_GEN_UI_CATALOG_ID,
+      messages: [
+        {
+          version: A2UI_PROTOCOL_VERSION,
+          createSurface: {
+            surfaceId: uiId,
+            catalogId: DITTO_GEN_UI_CATALOG_ID,
+          },
+        },
+        {
+          version: A2UI_PROTOCOL_VERSION,
+          updateComponents: { surfaceId: uiId, components },
+        },
+        {
+          version: A2UI_PROTOCOL_VERSION,
+          updateDataModel: { surfaceId: uiId, value: dataModel },
+        },
+      ],
+    },
+  }
+}
+
+/**
+ * A vague search deserves a form, not a guess.
+ *
+ * "food near me" cannot be answered without a place, so the card asks for one
+ * with real fields instead of restating the question in prose the person has
+ * no way to answer.
+ */
+const VAGUE_SEARCH_PATTERNS = [
+  "near me",
+  "nearby",
+  "around here",
+  "what should i",
+  "recommend",
+]
+
+const simulatorSearchClarifyCard = (
+  query: string
+): Record<string, unknown> => ({
+  kind: "gen_ui",
+  version: "1",
+  uiId: `sim-search-clarify-${query.slice(0, 24)}`,
+  placement: "inline",
+  presentation: "choice",
+  state: "attention",
+  eyebrow: "NEEDS A DETAIL",
+  title: `A couple of details for \u201C${query}\u201D`,
+  summary: "Tell me where and what you are after and I will narrow it down.",
+  sections: [
+    {
+      type: "options",
+      title: "Cuisine",
+      body: "Pick any that appeal.",
+      items: [
+        {
+          id: "any",
+          label: "Anything",
+          value: "any",
+          description: "No preference.",
+          status: "ready",
+        },
+        {
+          id: "italian",
+          label: "Italian",
+          value: "italian",
+          description: "Pasta, pizza, trattorias.",
+          status: "ready",
+        },
+        {
+          id: "sushi",
+          label: "Sushi",
+          value: "sushi",
+          description: "Nigiri, rolls, omakase.",
+          status: "ready",
+        },
+      ],
+    },
+  ],
+  actions: [
+    {
+      id: "submit",
+      label: "Find places",
+      kind: "respond",
+      response: `Find ${query} with these details.`,
+      style: "primary",
+    },
+  ],
+  inputs: [
+    {
+      id: "location",
+      label: "City or neighborhood",
+      kind: "text",
+      placeholder: "Florence, AL",
+      help: "Street, neighborhood or city \u2014 whatever you know.",
+      required: true,
+      value: "",
+      options: [],
+    },
+    {
+      id: "party",
+      label: "How many people",
+      kind: "number",
+      placeholder: "2",
+      help: "",
+      required: false,
+      value: "",
+      options: [],
+    },
+    {
+      id: "notes",
+      label: "Anything else",
+      kind: "textarea",
+      placeholder: "Outdoor seating, quiet, walkable\u2026",
+      help: "",
+      required: false,
+      value: "",
+      options: [],
+    },
+  ],
+})
+
 const simulatorSearchCard = (query: string): Record<string, unknown> => ({
   kind: "gen_ui",
   version: "1",
@@ -598,6 +803,14 @@ const simulatorSearchCard = (query: string): Record<string, unknown> => ({
   ],
   inputs: [],
 })
+
+/** Vague queries get a form to fill in; anything else gets the answer card. */
+const simulatorSearchCardFor = (query: string): Record<string, unknown> => {
+  const lower = query.toLowerCase()
+  return VAGUE_SEARCH_PATTERNS.some((pattern) => lower.includes(pattern))
+    ? simulatorSearchClarifyCard(query)
+    : simulatorSearchCard(query)
+}
 
 const simulatorArtifactEditPlan = (inputText: string) => {
   if (!inputText.includes(artifactEditPromptMarker)) return null
@@ -750,7 +963,9 @@ export async function prompt(opts: {
       await new Promise((resolve) => setTimeout(resolve, 900))
       opts.onToolResult?.({
         id: "sim-search-card",
-        output: JSON.stringify(simulatorSearchCard(inputText.trim())),
+        output: JSON.stringify(
+          simulatorA2UIEnvelope(simulatorSearchCardFor(inputText.trim()))
+        ),
       })
       return ""
     }

@@ -1,6 +1,10 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import V2SearchSurface from "./V2SearchSurface"
+import V2SearchSurface, {
+  type ArtifactWalkState,
+  MAX_ARTIFACT_PAGE_STEPS,
+  shouldWalkArtifactPage,
+} from "./V2SearchSurface"
 
 const mocks = vi.hoisted(() => ({
   query: "",
@@ -181,5 +185,69 @@ describe("V2 search surface", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Quarterly plan/i }))
     expect(mocks.openThread).toHaveBeenCalledWith("thread-1")
+  })
+})
+
+describe("shouldWalkArtifactPage", () => {
+  // A search that is live, has more pages, and has found nothing yet: every
+  // guard is open, so the walk should advance.
+  const walking = (
+    over: Partial<ArtifactWalkState> = {}
+  ): ArtifactWalkState => ({
+    queryLength: 5,
+    answerStatus: "idle",
+    hasNextPage: true,
+    isFetching: false,
+    isFetchingNextPage: false,
+    loadedPages: 1,
+    matchCount: 0,
+    ...over,
+  })
+
+  it("walks while a live search still has pages and empty slots", () => {
+    expect(shouldWalkArtifactPage(walking())).toBe(true)
+  })
+
+  // The regression. In all-agents mode ONE page-step issues one request PER
+  // AGENT, so an unbounded walk on an account with ~100 agents fired thousands
+  // of concurrent requests (measured: 5,985 in 66s, still climbing at page 53)
+  // and starved the Ditto answer stream until it failed with
+  // ERR_CONNECTION_CLOSED. Drive the predicate exactly as the effect does and
+  // assert it terminates. A backend that always reports another page — which is
+  // what the real one did — must not keep it going.
+  it("stops after a bounded number of pages even if pages never run out", () => {
+    let loadedPages = 0
+    let steps = 0
+    while (shouldWalkArtifactPage(walking({ loadedPages }))) {
+      loadedPages += 1
+      steps += 1
+      expect(steps).toBeLessThanOrEqual(MAX_ARTIFACT_PAGE_STEPS)
+    }
+    expect(steps).toBe(MAX_ARTIFACT_PAGE_STEPS)
+    expect(loadedPages).toBe(MAX_ARTIFACT_PAGE_STEPS)
+  })
+
+  it("stops once the rendered list is already full", () => {
+    expect(shouldWalkArtifactPage(walking({ matchCount: 12 }))).toBe(false)
+  })
+
+  // The answer stream and these requests share one connection pool, and the
+  // answer is what the user pressed Enter for.
+  it("yields the connection pool while Ditto is answering", () => {
+    expect(shouldWalkArtifactPage(walking({ answerStatus: "working" }))).toBe(
+      false
+    )
+    expect(shouldWalkArtifactPage(walking({ answerStatus: "ready" }))).toBe(
+      true
+    )
+  })
+
+  it("stays idle without a search, without pages, or mid-flight", () => {
+    expect(shouldWalkArtifactPage(walking({ queryLength: 1 }))).toBe(false)
+    expect(shouldWalkArtifactPage(walking({ hasNextPage: false }))).toBe(false)
+    expect(shouldWalkArtifactPage(walking({ isFetching: true }))).toBe(false)
+    expect(shouldWalkArtifactPage(walking({ isFetchingNextPage: true }))).toBe(
+      false
+    )
   })
 })
