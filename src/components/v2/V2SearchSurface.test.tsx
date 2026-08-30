@@ -54,6 +54,7 @@ vi.mock("@/hooks/useSearchCardAnswer", () => ({
     status: () => mocks.answerStatus,
     error: () => "",
     sessionID: () => null,
+    steps: () => [],
     askedQuery: () => "",
     ask: mocks.askDitto,
     cancel: mocks.cancelDitto,
