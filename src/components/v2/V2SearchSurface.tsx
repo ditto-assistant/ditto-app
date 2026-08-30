@@ -37,6 +37,7 @@ import {
   requestV2SearchClear,
   setV2SearchCardFlowActive,
   v2SearchAskRequest,
+  v2SearchRestoreRequest,
 } from "@/components/v2/v2SearchComposer"
 import { getMemoryText } from "@/lib/memory-utils"
 
@@ -115,10 +116,28 @@ export default function V2SearchSurface() {
     }
   )
 
+  /**
+   * The query a restore just wrote, so the effect below can tell it apart from
+   * the user typing.
+   *
+   * Restoring sets the shared query signal to bring the surface out of its
+   * empty state, which lands in the same effect that clears the answer on every
+   * keystroke -- and that clear runs AFTER the synchronous restore, wiping the
+   * card the user just opened. Naming the restored value is what lets the
+   * effect skip its clear exactly once.
+   */
+  let restoringQuery: string | null = null
+
   createEffect(() => {
     const value = query().trim()
     clearTimeout(memorySearchTimer)
-    dittoAnswer.clear()
+    if (restoringQuery !== null && restoringQuery === value) {
+      // A restore, not a keystroke. Keep the card; still refresh the instant
+      // hits below so the restored panel merges in current results.
+      restoringQuery = null
+    } else {
+      dittoAnswer.clear()
+    }
     if (value.length < 2) {
       unifiedSearch.clear()
       return
@@ -323,6 +342,33 @@ export default function V2SearchSurface() {
       (request) => {
         if (request.seq === 0) return
         askDitto(request.text)
+      },
+      { defer: true }
+    )
+  )
+
+  // Opening a history entry from the sidebar. Deliberately NOT routed through
+  // askDitto: the stored card is put straight back on screen, so re-opening a
+  // search costs no turn and returns the exact answer the user saw rather than
+  // a freshly-worded one.
+  //
+  // The shared query signal is set too, so the surface leaves its empty state
+  // and the restored panel is what the Switch below matches.
+  createEffect(
+    on(
+      v2SearchRestoreRequest,
+      (request) => {
+        if (request.seq === 0 || !request.card) return
+        // Only arm the one-shot skip when setting the query will actually
+        // re-run the clearing effect. If the box already holds this exact
+        // query, the signal doesn't change and the effect never fires -- an
+        // armed skip would then leak and suppress the clear on a later,
+        // legitimate search for the same term. Assigning null in that branch
+        // also flushes any stale skip from a previous restore.
+        const restored = request.query.trim()
+        restoringQuery = query().trim() === restored ? null : restored
+        surfaces.setSearchQuery(request.query)
+        dittoAnswer.restore(request.query, request.card)
       },
       { defer: true }
     )

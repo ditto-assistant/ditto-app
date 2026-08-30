@@ -65,3 +65,32 @@ export const v2SearchCardFlowActive = searchCardFlow
 export function setV2SearchCardFlowActive(active: boolean): void {
   setSearchCardFlow(active)
 }
+
+/**
+ * A history entry the user picked in the Search sidebar, to be put back on the
+ * surface.
+ *
+ * Same module-signal bridge as the ask request above, and for the same reason:
+ * the sidebar lives in the shell (V2SidebarContext) while the surface renders
+ * inside ChatFeed's Switch, so there is no shared provider to hang this on.
+ *
+ * The CARD rides along rather than being re-fetched by the surface, because a
+ * restore must not touch the network at all — the whole point is that the user
+ * sees their answer back instantly and no turn is fired.
+ */
+const [searchRestoreRequest, setSearchRestoreRequest] = createSignal<{
+  seq: number
+  query: string
+  /** Raw gen_ui tool output, exactly as the original turn produced it. */
+  card: string
+}>({ seq: 0, query: "", card: "" })
+
+export const v2SearchRestoreRequest = searchRestoreRequest
+
+export function requestV2SearchRestore(query: string, card: string): void {
+  setSearchRestoreRequest((current) => ({
+    seq: current.seq + 1,
+    query,
+    card,
+  }))
+}
