@@ -27,6 +27,11 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { Subject } from "@/types/common"
 import { Memory } from "@/types/memory"
 import { track } from "@/lib/analytics"
+import {
+  type AgentToolMode,
+  AgentToolPicker,
+} from "@/components/threads/AgentToolPicker"
+import { useAgentTools } from "@/hooks/useAgentTools"
 
 type ThoughtTrainItemFromAPI = {
   id: number
@@ -57,6 +62,7 @@ export function NewThreadModal() {
   const search = useUnifiedMemorySearch()
   const { user } = useAuth()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const agentToolsQuery = useAgentTools()
 
   const [title, setTitle] = createSignal("")
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -66,6 +72,8 @@ export function NewThreadModal() {
   const [searchTerm, setSearchTerm] = createSignal("")
   const [noteText, setNoteText] = createSignal("")
   const [isLoadingItems, setIsLoadingItems] = createSignal(false)
+  const [toolMode, setToolMode] = createSignal<AgentToolMode>("all")
+  const [selectedTools, setSelectedTools] = createSignal<string[]>([])
   // Track the thought_train_id for editing (to add/remove items via v4 API)
   const [thoughtTrainId, setThoughtTrainId] = createSignal<number | null>(null)
   // Track original item IDs for deletion
@@ -95,10 +103,15 @@ export function NewThreadModal() {
           setNotes([])
           setThoughtTrainId(null)
           setOriginalItemIds(new Map())
+          setToolMode("all")
+          setSelectedTools([])
           return
         }
 
         setTitle(session.title || "")
+        const allowedTools = session.metadata?.allowed_tools ?? []
+        setToolMode(allowedTools.length > 0 ? "custom" : "all")
+        setSelectedTools(allowedTools)
         const ttId = session.metadata?.thought_train_id
         if (ttId) {
           setThoughtTrainId(ttId)
@@ -172,14 +185,12 @@ export function NewThreadModal() {
   }
 
   const handleSave = async () => {
+    if (toolMode() === "custom" && selectedTools().length === 0) return
     const editing = isEditing()
     setIsSaving(true)
     try {
       if (editing) {
         const session = editingSession()!
-        // Update title
-        await updateThread(session.id, { title: title() || undefined })
-
         const uid = user()?.uid
         let ttId = thoughtTrainId()
 
@@ -275,6 +286,11 @@ export function NewThreadModal() {
           }
         }
 
+        await updateThread(session.id, {
+          title: title() || undefined,
+          allowedTools: toolMode() === "all" ? [] : selectedTools(),
+        })
+
         track("threads", {
           action: "update",
           context: allItems().length > 0 ? "seeded" : "title_only",
@@ -284,6 +300,7 @@ export function NewThreadModal() {
         const newSession = await createThread({
           title: title() || undefined,
           thoughtTrainItems: allItems().length > 0 ? allItems() : undefined,
+          allowedTools: toolMode() === "all" ? [] : selectedTools(),
         })
         setActiveThreadId(newSession.id)
         track("threads", {
@@ -298,6 +315,8 @@ export function NewThreadModal() {
       setMemories([])
       setNotes([])
       setSearchTerm("")
+      setToolMode("all")
+      setSelectedTools([])
       if (!editing) {
         focusMainInput()
       }
@@ -379,6 +398,20 @@ export function NewThreadModal() {
             class="w-full px-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-1 focus:ring-ring"
           />
         </div>
+
+        <AgentToolPicker
+          catalog={
+            !agentToolsQuery.isPending && agentToolsQuery.isSuccess
+              ? agentToolsQuery.data
+              : undefined
+          }
+          loading={agentToolsQuery.isPending || agentToolsQuery.isLoading}
+          error={agentToolsQuery.isError}
+          mode={toolMode()}
+          selected={selectedTools()}
+          onModeChange={setToolMode}
+          onSelectedChange={setSelectedTools}
+        />
 
         {/* Loading state for edit mode */}
         <Show when={isLoadingItems()}>
@@ -766,7 +799,13 @@ export function NewThreadModal() {
           <Button variant="outline" onClick={handleClose} disabled={isSaving()}>
             <T>Cancel</T>
           </Button>
-          <Button onClick={handleSave} disabled={isSaving()}>
+          <Button
+            onClick={handleSave}
+            disabled={
+              isSaving() ||
+              (toolMode() === "custom" && selectedTools().length === 0)
+            }
+          >
             {isSaving() ? (
               isEditing() ? (
                 <T>Saving...</T>
