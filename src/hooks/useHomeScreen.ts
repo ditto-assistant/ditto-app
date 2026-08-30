@@ -11,6 +11,7 @@ export type MainSurface =
   | "memories"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 type FilesReturnSurface = Exclude<MainSurface, "files">
+type AgentTasksReturnSurface = Exclude<MainSurface, "agent-tasks">
 
 export interface RequestFilesOptions {
   workspaceId?: string | null
@@ -23,6 +24,8 @@ const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
 const [filesReturnSurface, setFilesReturnSurface] =
   createSignal<FilesReturnSurface>("new-chat")
+const [agentTasksReturnSurface, setAgentTasksReturnSurface] =
+  createSignal<AgentTasksReturnSurface>("new-chat")
 const [requestedFilesWorkspaceId, setRequestedFilesWorkspaceId] = createSignal<
   string | null | undefined
 >(undefined)
@@ -54,7 +57,14 @@ const requestSettings = () => {
 }
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
-const requestAgentTasks = () => setMainSurface("agent-tasks")
+const requestAgentTasks = () => {
+  const currentSurface = mainSurface()
+  if (currentSurface !== "agent-tasks") {
+    setAgentTasksReturnSurface(currentSurface)
+  }
+  setMainSurface("agent-tasks")
+}
+const returnFromAgentTasks = () => setMainSurface(agentTasksReturnSurface())
 // Workflows (formerly Automations + Recipes) lives as a Settings tab; opening it
 // selects that tab.
 const requestAutomations = () => {
@@ -301,6 +311,7 @@ const showIngestingSubjects = () => {
 }
 
 export {
+  agentTasksReturnSurface,
   filesReturnSurface,
   filesMemoryView,
   isHomeVisible,
@@ -324,6 +335,7 @@ export {
   consumeRequestedThreadForScope,
   requestedThread,
   returnFromFiles,
+  returnFromAgentTasks,
   returnFromSettings,
   settingsReturnSurface,
   setActiveSubject,

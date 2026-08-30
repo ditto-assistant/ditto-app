@@ -24,14 +24,13 @@ import {
 } from "@/components/v2/v2Notifications"
 import { dismissV2Notification } from "@/hooks/useNotificationInbox"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
-import { requestAgentTasks } from "@/hooks/useHomeScreen"
+import { requestAgentTasks, requestThread } from "@/hooks/useHomeScreen"
 import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
 import {
   showV2Cards,
   v2CardSurfaceView,
 } from "@/components/v2/v2CardSurfaceState"
-import { requestThread } from "@/hooks/useHomeScreen"
 
 const kindIcon = (entry: V2Notification) => {
   // A failure reads as a failure regardless of which family it came from —

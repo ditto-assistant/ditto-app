@@ -304,7 +304,7 @@ function FilesReturnToTasksButton(props: { onClick: () => void }) {
   return (
     <button
       type="button"
-      class="v2-files-return-to-tasks"
+      class="v2-surface-return-button"
       onClick={props.onClick}
       aria-label="Back to tasks"
     >

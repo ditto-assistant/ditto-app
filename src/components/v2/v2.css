@@ -2733,7 +2733,7 @@ button.v2-search-result {
   gap: 7px;
 }
 
-.v2-files-return-to-tasks {
+.v2-surface-return-button {
   display: inline-flex;
   width: fit-content;
   min-height: var(--v2-target-min, 44px);
@@ -2750,12 +2750,12 @@ button.v2-search-result {
   font-weight: 680;
 }
 
-.v2-files-return-to-tasks .v2-icon {
+.v2-surface-return-button .v2-icon {
   width: 18px;
   height: 18px;
 }
 
-.v2-files-return-to-tasks:is(:hover, :focus-visible) {
+.v2-surface-return-button:is(:hover, :focus-visible) {
   background: var(--v2-raised);
   color: var(--v2-ink);
 }
