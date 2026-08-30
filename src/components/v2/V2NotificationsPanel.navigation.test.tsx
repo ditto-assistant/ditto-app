@@ -1,11 +1,15 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   resetV2NotificationsForTest,
   upsertV2Notification,
 } from "@/components/v2/v2Notifications"
-import { V2NotificationList } from "./V2NotificationsPanel"
+import { showV2Cards, showV2Chat } from "@/components/v2/v2CardSurfaceState"
+import {
+  V2NotificationList,
+  V2NotificationsSurface,
+} from "./V2NotificationsPanel"
 
 const mocks = vi.hoisted(() => ({
   requestAgentTask: vi.fn(),
@@ -50,8 +54,19 @@ const sharedWorkspace = {
 describe("V2 notification navigation", () => {
   afterEach(() => {
     resetV2NotificationsForTest()
+    showV2Chat()
     mocks.workspacePending = false
     vi.clearAllMocks()
+  })
+
+  it("focuses the named full-inbox destination when it opens", async () => {
+    showV2Cards()
+    render(() => <V2NotificationsSurface onDone={vi.fn()} />)
+
+    const surface = screen.getByRole("region", { name: "Notifications" })
+    expect(surface).toHaveAttribute("tabindex", "-1")
+    await waitFor(() => expect(document.activeElement).toBe(surface))
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument()
   })
 
   it("opens the exact task in-app instead of relying on browser history", async () => {

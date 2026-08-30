@@ -9,6 +9,7 @@ export type V2CardReturnSurface =
   | "settings"
   | "agent-tasks"
   | "memories"
+  | "search"
 export type V2CardReturnTarget = {
   threadId: string | null
   surface: V2CardReturnSurface
@@ -87,7 +88,8 @@ const hydrateCardSurface = (scope: string): void => {
         target.surface === "files" ||
         target.surface === "settings" ||
         target.surface === "agent-tasks" ||
-        target.surface === "memories")
+        target.surface === "memories" ||
+        target.surface === "search")
     ) {
       setCardReturnTargetSignal({
         threadId: target.threadId,

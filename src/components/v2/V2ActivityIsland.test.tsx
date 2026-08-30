@@ -10,6 +10,12 @@ import {
   upsertV2Notification,
   v2NotificationsPopoverOpen,
 } from "./v2Notifications"
+import {
+  showV2Chat,
+  v2CardReturnTarget,
+  v2CardSurfaceView,
+} from "./v2CardSurfaceState"
+import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 
 const mocks = vi.hoisted(() => ({
   flags: { gen_ui: true, notifications: false } as Record<string, boolean>,
@@ -17,6 +23,10 @@ const mocks = vi.hoisted(() => ({
   requestAgentTasks: vi.fn(),
   runtime: "web" as "web" | "native-ios",
   presentationMode: "software" as "software" | "physical" | "resolving",
+  activeThreadID: null as string | null,
+  setActiveThreadId: vi.fn((threadID: string | null) => {
+    mocks.activeThreadID = threadID
+  }),
 }))
 
 vi.mock("@/hooks/useAgentJobs", () => ({
@@ -27,6 +37,16 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () => mocks.flags[key] ?? false,
 }))
 
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: () => mocks.activeThreadID,
+    setActiveThreadId: mocks.setActiveThreadId,
+  }),
+}))
+
+// The popover's task rows can switch workspace before opening a detail. These
+// bell tests exercise only visibility/focus, so keep that directory inert and
+// avoid requiring the full authenticated query-provider stack.
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   useWorkspaceDirectory: () => ({
     activeWorkspace: () => undefined,
@@ -59,6 +79,10 @@ afterEach(() => {
   mocks.runtime = "web"
   mocks.presentationMode = "software"
   vi.useRealTimers()
+  mocks.activeThreadID = null
+  mocks.setActiveThreadId.mockClear()
+  showV2Chat()
+  setMainSurface("new-chat")
 })
 describe("V2ActivityIsland", () => {
   it("is the notification bell and toggles the popover", async () => {
@@ -97,6 +121,33 @@ describe("V2ActivityIsland", () => {
     expect(screen.getByRole("button", { name: "View all" })).toBeInTheDocument()
   })
 
+  it("routes View all to the full inbox and preserves its return target", async () => {
+    mocks.activeThreadID = "slack-launch-week"
+    setMainSurface("search")
+    render(() => <V2ActivityIsland />)
+
+    await fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+    const viewAll = screen.getByRole("button", { name: "View all" })
+
+    // A semantic, named button gives keyboard and assistive-technology users
+    // the same activation contract as a pointer click.
+    expect(viewAll.tagName).toBe("BUTTON")
+    viewAll.focus()
+    expect(document.activeElement).toBe(viewAll)
+    await fireEvent.click(viewAll)
+
+    expect(v2NotificationsPopoverOpen()).toBe(false)
+    expect(v2CardSurfaceView()).toBe("cards")
+    expect(mainSurface()).toBe("chat")
+    expect(mocks.setActiveThreadId).toHaveBeenCalledWith(null)
+    expect(v2CardReturnTarget()).toEqual({
+      threadId: "slack-launch-week",
+      surface: "search",
+    })
+  })
+
+  // Escape handling from #2359 — kept verbatim; it does not touch the flag
+  // mock, so it works unchanged against the flag-aware version below.
   it("closes on Escape and returns focus to the bell", async () => {
     render(() => <V2ActivityIsland />)
 

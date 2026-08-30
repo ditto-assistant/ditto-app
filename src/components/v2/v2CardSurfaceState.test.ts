@@ -76,6 +76,20 @@ describe("v2CardSurfaceState", () => {
     })
   })
 
+  it("persists Search as a notifications return surface", () => {
+    setV2CardSurfaceScope("user-a::search")
+    showV2Cards({ threadId: "slack-launch-week", surface: "search" })
+
+    setV2CardSurfaceScope("user-b::other")
+    setV2CardSurfaceScope("user-a::search")
+
+    expect(v2CardReturnTarget()).toEqual({
+      threadId: "slack-launch-week",
+      surface: "search",
+    })
+    expect(v2CardSurfaceView()).toBe("cards")
+  })
+
   // This state is module-global, so it outlives a thread, a graph, and a
   // login. Without a scope, one conversation's receipts show up in an
   // unrelated chat — and after a logout/login in the same SPA session, in a

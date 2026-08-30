@@ -4,6 +4,7 @@ import {
   createSignal,
   For,
   onCleanup,
+  onMount,
   Show,
 } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -34,10 +35,7 @@ import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { requestAgentTasks, requestThread } from "@/hooks/useHomeScreen"
 import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
-import {
-  showV2Cards,
-  v2CardSurfaceView,
-} from "@/components/v2/v2CardSurfaceState"
+import { v2CardSurfaceView } from "@/components/v2/v2CardSurfaceState"
 
 const kindIcon = (entry: V2Notification) => {
   // A failure reads as a failure regardless of which family it came from —
@@ -237,7 +235,9 @@ export const V2NotificationList: Component<{
  * notification pattern the Aug 28 meeting picked. "View all" expands into the
  * full-screen surface that replaced the swipe deck.
  */
-export const V2NotificationsPopover: Component = () => {
+export const V2NotificationsPopover: Component<{
+  onViewAll: () => void
+}> = (props) => {
   // Escape closes the popover and hands focus back to the bell that opened
   // it, so keyboard users are not stranded behind the click-eating backdrop.
   createEffect(() => {
@@ -287,7 +287,7 @@ export const V2NotificationsPopover: Component = () => {
                   class="v2-notifications-view-all"
                   onClick={() => {
                     toggleV2NotificationsPopover(false)
-                    showV2Cards()
+                    props.onViewAll()
                   }}
                 >
                   View all
@@ -309,38 +309,56 @@ export const V2NotificationsPopover: Component = () => {
 /** Full-screen notifications — the surface that used to be the card deck. */
 export const V2NotificationsSurface: Component<{ onDone?: () => void }> = (
   props
-) => (
-  <section
-    id="v2-attention-card-surface"
-    class="v2-notifications-surface"
-    aria-label="Notifications"
-  >
-    <header class="v2-notifications-header is-surface">
-      <h2>Notifications</h2>
-      <div class="v2-notifications-header-actions">
-        <button
-          type="button"
-          class="v2-notifications-view-all"
-          onClick={() => markAllV2NotificationsSeen()}
-        >
-          Mark all read
-        </button>
-        <Show when={v2CardSurfaceView() === "cards" && props.onDone}>
+) => {
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let surfaceRef: HTMLElement | undefined
+
+  // View all removes its popover trigger from the accessibility tree. Move
+  // focus onto the named destination as it mounts so keyboard and screen
+  // reader users are not dropped onto <body> with no announcement.
+  onMount(() => {
+    // Wait until the activating button's native click sequence has finished;
+    // focusing synchronously is overwritten when the Portal removes that
+    // button at the end of the same interaction.
+    const focusFrame = requestAnimationFrame(() => surfaceRef?.focus())
+    onCleanup(() => cancelAnimationFrame(focusFrame))
+  })
+
+  return (
+    <section
+      ref={surfaceRef}
+      id="v2-attention-card-surface"
+      class="v2-notifications-surface"
+      aria-label="Notifications"
+      tabIndex={-1}
+    >
+      <header class="v2-notifications-header is-surface">
+        <h2>Notifications</h2>
+        <div class="v2-notifications-header-actions">
           <button
             type="button"
             class="v2-notifications-view-all"
-            onClick={() => props.onDone?.()}
+            onClick={() => markAllV2NotificationsSeen()}
           >
-            Done
+            Mark all read
           </button>
-        </Show>
-      </div>
-    </header>
-    <V2NotificationList
-      emptyHint="When Ditto has something for you — an agent finishing, a card to answer, a new connection — it appears here."
-      onDismiss={(entry) =>
-        entry.serverId && dismissV2Notification(entry.serverId)
-      }
-    />
-  </section>
-)
+          <Show when={v2CardSurfaceView() === "cards" && props.onDone}>
+            <button
+              type="button"
+              class="v2-notifications-view-all"
+              onClick={() => props.onDone?.()}
+            >
+              Done
+            </button>
+          </Show>
+        </div>
+      </header>
+      <V2NotificationList
+        emptyHint="When Ditto has something for you — an agent finishing, a card to answer, a new connection — it appears here."
+        onDismiss={(entry) =>
+          entry.serverId && dismissV2Notification(entry.serverId)
+        }
+      />
+    </section>
+  )
+}

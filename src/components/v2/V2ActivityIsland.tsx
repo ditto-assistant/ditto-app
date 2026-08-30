@@ -1,9 +1,17 @@
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
+import {
+  batch,
+  createEffect,
+  createSignal,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { Bell } from "lucide-solid"
 import { FLAG_GEN_UI, FLAG_NOTIFICATIONS } from "@/api/features"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2LiquidNotificationOverlay from "@/components/v2/V2LiquidNotificationOverlay"
 import { V2NotificationsPopover } from "@/components/v2/V2NotificationsPanel"
+import { showV2Cards } from "@/components/v2/v2CardSurfaceState"
 import {
   toggleV2NotificationsPopover,
   v2NotificationsPopoverOpen,
@@ -11,7 +19,9 @@ import {
 } from "@/components/v2/v2Notifications"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { useFeature } from "@/hooks/useFeatures"
+import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useThreads } from "@/hooks/useThreads"
 import {
   activityIslandNotifications,
   liquidActivityIslandAlertsEnabled,
@@ -36,6 +46,7 @@ export default function V2ActivityIsland() {
   const { count: runningJobCount } = useRunningJobCount()
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const notificationsEnabled = useFeature(FLAG_NOTIFICATIONS)
+  const { activeThreadId, setActiveThreadId } = useThreads()
   const surfaces = useSurfaceCoordinator()
   const deviceContext = getActivityIslandDeviceContext()
   const presentationMode = activityIslandPresentationMode
@@ -67,6 +78,23 @@ export default function V2ActivityIsland() {
   const runAction = (): void => {
     surfaces.openAgentTasks()
     setExpanded(false)
+  }
+
+  const openAllNotifications = (): void => {
+    // The full inbox occupies the shared card pane, which lives under the
+    // chat branch of ChatFeed's surface switch. Capture the current surface
+    // and thread first so Done can restore both, then move to that owning
+    // branch atomically. Clearing the active thread is also load-bearing for
+    // connector chats: their dedicated surface precedes the card pane in the
+    // switch and would otherwise keep covering Notifications.
+    batch(() => {
+      showV2Cards({
+        threadId: activeThreadId(),
+        surface: mainSurface(),
+      })
+      setActiveThreadId(null)
+      setMainSurface("chat")
+    })
   }
 
   createEffect(() => {
@@ -129,7 +157,7 @@ export default function V2ActivityIsland() {
             </span>
           </Show>
         </button>
-        <V2NotificationsPopover />
+        <V2NotificationsPopover onViewAll={openAllNotifications} />
       </Show>
 
       <Show when={hasPhysicalActivity()}>

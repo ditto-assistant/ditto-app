@@ -1618,6 +1618,130 @@ async function runV2MobileSettingsResponsiveLayout(
 }
 
 /**
+ * View all must leave the lightweight popover for a named, complete inbox at
+ * the real 390x844 mobile viewport, then return to the surface it covered.
+ * Keyboard activation is intentional here: a pointer-only route can appear
+ * correct while leaving assistive-technology focus on the removed trigger.
+ */
+async function runV2MobileNotificationsDestination(page: Page) {
+  await clearPersistedQueryCache(page)
+  await page.goto(simulatorUrlWithSearch({ shell: "v2" }), {
+    waitUntil: "commit",
+    timeout: 20_000,
+  })
+  try {
+    await page.waitForFunction(
+      () =>
+        !!window.__dittoSimulator && !!document.querySelector("#main-content"),
+      undefined,
+      { timeout: 30_000 }
+    )
+  } catch {
+    throw new Error(
+      `mobile notifications setup never mounted the simulator shell: ${JSON.stringify(
+        await page.evaluate(() => ({
+          hasSimulator: !!window.__dittoSimulator,
+          hasMainContent: !!document.querySelector("#main-content"),
+          title: document.title,
+          body: document.body.innerText.slice(0, 500),
+        }))
+      )}`
+    )
+  }
+  await dismissBlockingOverlays(page)
+  await installStabilityProbe(page)
+  await page.evaluate(() => {
+    window.__dittoStabilityProbe?.resetMainContentRemovalCount()
+  })
+
+  const viewport = page.viewportSize()
+  if (viewport?.width !== 390 || viewport.height !== 844) {
+    throw new Error(
+      `expected the 390x844 mobile viewport, got ${JSON.stringify(viewport)}`
+    )
+  }
+
+  await page.locator(".v2-tab-bar button.is-detached-search").click()
+  await page.locator("[data-main-surface='search']").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+
+  const bell = page.locator("button.v2-card-indicator-toggle")
+  await bell.waitFor({ state: "visible", timeout: 30_000 })
+  await bell.click()
+  const dialog = page.getByRole("dialog", { name: "Notifications" })
+  await dialog.waitFor({ state: "visible", timeout: 30_000 })
+  const popoverRows = await dialog
+    .locator("button.v2-notification-row")
+    .allTextContents()
+  if (popoverRows.length === 0) {
+    throw new Error("the simulator notification feed was unexpectedly empty")
+  }
+
+  const viewAll = dialog.getByRole("button", { name: "View all" })
+  await viewAll.focus()
+  await page.keyboard.press("Enter")
+  await dialog.waitFor({ state: "detached", timeout: 30_000 })
+
+  const destination = page.getByRole("region", { name: "Notifications" })
+  await destination.waitFor({ state: "visible", timeout: 30_000 })
+  try {
+    await page.waitForFunction(
+      () => document.activeElement?.id === "v2-attention-card-surface",
+      undefined,
+      { timeout: 3_000 }
+    )
+  } catch {
+    throw new Error(
+      `the full inbox did not receive focus: ${JSON.stringify(
+        await page.evaluate(() => ({
+          activeTag: document.activeElement?.tagName,
+          activeId: document.activeElement?.id,
+          activeLabel: document.activeElement?.getAttribute("aria-label"),
+        }))
+      )}`
+    )
+  }
+  const destinationRows = await destination
+    .locator("button.v2-notification-row")
+    .allTextContents()
+  if (
+    destinationRows.length !== popoverRows.length ||
+    destinationRows.some((row, index) => row !== popoverRows[index])
+  ) {
+    throw new Error(
+      `View all did not preserve the complete feed: popover=${JSON.stringify(popoverRows)}, destination=${JSON.stringify(destinationRows)}`
+    )
+  }
+
+  const done = destination.getByRole("button", { name: "Done" })
+  await done.waitFor({ state: "visible", timeout: 30_000 })
+  await done.click()
+  await page.locator("[data-main-surface='search']").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+
+  const snapshot = await page.evaluate(() =>
+    window.__dittoStabilityProbe!.snapshot()
+  )
+  if (snapshot.mainContentRemovals !== 0) {
+    throw new Error(
+      `View all remounted #main-content ${snapshot.mainContentRemovals} time(s): ${JSON.stringify(snapshot.mainContentRemovalEvents)}`
+    )
+  }
+
+  return {
+    viewport: `${viewport.width}x${viewport.height}`,
+    notificationRows: destinationRows.length,
+    destinationFocused: true,
+    returnedToSearch: true,
+    mainContentRemovals: snapshot.mainContentRemovals,
+  }
+}
+
+/**
  * Reproduces the persisted-cache boot remount: with a warm IndexedDB query
  * cache, first-render `.data` reads happen while the solid-query resource
  * behind the `.data` proxy has not yet resolved its first promise, so tracked
@@ -1829,6 +1953,12 @@ async function main() {
           width: 390,
           height: 844,
         }),
+    },
+    {
+      id: "v2-mobile-notifications-view-all-opens-full-inbox",
+      page: mobilePage,
+      shell: "v2",
+      run: () => runV2MobileNotificationsDestination(mobilePage),
     },
     // These scenarios navigate their shared pages to the Memories surface, so
     // keep them last to avoid leaving graph queries pending for shell tests.
