@@ -49,8 +49,20 @@ export const artifactImageSelector =
 
 const inlineMarkdownToEditableHtml = (value: string) => {
   const protectedHtml: string[] = []
-  let tokenPrefix = "\uE000"
-  while (value.includes(tokenPrefix)) tokenPrefix += "\uE000"
+  let longestTokenPrefixRun = 0
+  let currentTokenPrefixRun = 0
+  for (const character of value) {
+    if (character === "\uE000") {
+      currentTokenPrefixRun += 1
+      longestTokenPrefixRun = Math.max(
+        longestTokenPrefixRun,
+        currentTokenPrefixRun
+      )
+    } else {
+      currentTokenPrefixRun = 0
+    }
+  }
+  const tokenPrefix = "\uE000".repeat(longestTokenPrefixRun + 1)
   const protect = (html: string) => {
     const token = `${tokenPrefix}${protectedHtml.length}\uE001`
     protectedHtml.push(html)
@@ -465,46 +477,48 @@ const safeStyledHtmlTagPattern =
 const safeStyledHtmlCandidatePattern =
   /(?:<|&lt;)\/?(?:span|div|mark|b|strong|i|em|u|br)\b/i
 
-const safeStyledHtmlSourceAt = (lines: string[], startIndex: number) => {
-  if (!safeStyledHtmlCandidatePattern.test(lines[startIndex])) return null
-  safeStyledHtmlTagPattern.lastIndex = 0
-  if (
-    !safeStyledHtmlTagPattern.test(
-      decodeEscapedSafeMarkdownHtml(lines[startIndex])
-    )
-  ) {
-    return null
-  }
+const safeStyledHtmlMultilineEnds = (lines: string[]) => {
+  const openTagLines = new Map<string, number[]>()
+  const endIndexes = new Map<number, number>()
 
-  const openTags: string[] = []
-  let sawSafeTag = false
-
-  for (let endIndex = startIndex; endIndex < lines.length; endIndex += 1) {
-    const decodedLine = decodeEscapedSafeMarkdownHtml(lines[endIndex])
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    if (!safeStyledHtmlCandidatePattern.test(lines[lineIndex])) continue
+    const decodedLine = decodeEscapedSafeMarkdownHtml(lines[lineIndex])
     safeStyledHtmlTagPattern.lastIndex = 0
     for (const match of decodedLine.matchAll(safeStyledHtmlTagPattern)) {
-      sawSafeTag = true
       const tagName = match[2].toLowerCase()
       if (tagName === "br" || /\/\s*>$/.test(match[0])) continue
       if (!match[1]) {
-        openTags.push(tagName)
+        const openings = openTagLines.get(tagName) ?? []
+        openings.push(lineIndex)
+        openTagLines.set(tagName, openings)
         continue
       }
 
-      const openingIndex = openTags.lastIndexOf(tagName)
-      if (openingIndex >= 0) openTags.length = openingIndex
-    }
-
-    if (sawSafeTag && openTags.length === 0) {
-      return {
-        endIndex,
-        source: lines.slice(startIndex, endIndex + 1).join("\n"),
+      const openingLineIndex = openTagLines.get(tagName)?.pop()
+      if (openingLineIndex !== undefined && openingLineIndex < lineIndex) {
+        endIndexes.set(
+          openingLineIndex,
+          Math.max(endIndexes.get(openingLineIndex) ?? lineIndex, lineIndex)
+        )
       }
     }
   }
 
-  if (!sawSafeTag) return null
-  return { endIndex: startIndex, source: lines[startIndex] }
+  return endIndexes
+}
+
+const safeStyledHtmlSourceAt = (
+  lines: string[],
+  startIndex: number,
+  multilineEnds: ReadonlyMap<number, number>
+) => {
+  if (!safeStyledHtmlCandidatePattern.test(lines[startIndex])) return null
+  const endIndex = multilineEnds.get(startIndex) ?? startIndex
+  return {
+    endIndex,
+    source: lines.slice(startIndex, endIndex + 1).join("\n"),
+  }
 }
 
 const safeStyledHtmlToEditableHtml = (source: string) => {
@@ -523,6 +537,7 @@ export const markdownToEditableHtml = (
   if (markdown.trim() === "") return emptyEditableParagraphHtml
 
   const lines = markdown.replace(/\r\n/g, "\n").split("\n")
+  const styledHtmlMultilineEnds = safeStyledHtmlMultilineEnds(lines)
   const html: string[] = []
 
   for (let index = 0; index < lines.length; index += 1) {
@@ -545,7 +560,11 @@ export const markdownToEditableHtml = (
       continue
     }
 
-    const styledHtmlSource = safeStyledHtmlSourceAt(lines, index)
+    const styledHtmlSource = safeStyledHtmlSourceAt(
+      lines,
+      index,
+      styledHtmlMultilineEnds
+    )
     const styledHtml = styledHtmlSource
       ? safeStyledHtmlToEditableHtml(styledHtmlSource.source)
       : null

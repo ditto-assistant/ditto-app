@@ -1871,6 +1871,23 @@ describe("markdownToEditableHtml — perf", () => {
     return best
   }
 
+  it("handles long private-use placeholder runs without token collisions", () => {
+    const source = "\uE000".repeat(5_000)
+    const host = loadIntoDom(source)
+
+    expect(host.textContent).toBe(source)
+  })
+
+  it("handles many unmatched safe tags in one forward scan", () => {
+    const source = Array.from(
+      { length: 1_000 },
+      (_, index) => `<span>${index}`
+    ).join("\n")
+    const html = markdownToEditableHtml(source)
+
+    expect(html.match(/data-markdown-styled-line/g)).toHaveLength(1_000)
+  })
+
   /**
    * Guards the property the parse actually has to keep: it is LINEAR in source
    * length. A polynomial pass — the regression this exists to catch — pushes a
