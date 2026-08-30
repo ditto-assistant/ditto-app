@@ -42,6 +42,11 @@ import {
   chatQueueKey,
   MAIN_SESSION_ID,
 } from "@/lib/chatSocketBridge"
+import {
+  isConnectorFolderOpen,
+  loadConnectorFolderPrefs,
+  persistConnectorFolderPrefs,
+} from "@/lib/connectorFolders"
 import { cn } from "@/lib/utils"
 
 interface ThreadSidebarContentProps {
@@ -60,37 +65,9 @@ interface ConnectorFolder {
   sessions: Session[]
 }
 
-const COLLAPSED_FOLDERS_KEY = "ditto:sidebar:collapsed-connector-folders"
-
-/**
- * Collapsed folder keys, persisted across reloads.
- *
- * We store the COLLAPSED set rather than the expanded one so a service the user
- * has never seen defaults to open — connecting Telegram should show its chats,
- * not hide them behind a chevron the user has to discover.
- */
-function loadCollapsedFolders(): Set<string> {
-  try {
-    const raw = localStorage.getItem(COLLAPSED_FOLDERS_KEY)
-    if (!raw) return new Set()
-    const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed)
-      ? new Set(parsed.filter((k): k is string => typeof k === "string"))
-      : new Set()
-  } catch {
-    // Private mode / disabled storage / corrupt value: folder state is a
-    // convenience, never a correctness requirement.
-    return new Set()
-  }
-}
-
-function persistCollapsedFolders(keys: Set<string>) {
-  try {
-    localStorage.setItem(COLLAPSED_FOLDERS_KEY, JSON.stringify([...keys]))
-  } catch {
-    // Ignore: the sidebar still works, it just won't remember on next load.
-  }
-}
+// Folder open/closed prefs + the size-based auto-collapse default live in
+// connectorFolders.ts, shared with the V2 sidebar so collapsing Telegram in
+// one shell keeps it collapsed in the other.
 
 export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const t = useT()
@@ -175,25 +152,21 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     externalSessions().filter((s) => !s.metadata?.provider)
   )
 
-  // Collapsed (not expanded) keys are persisted, so a newly connected service
-  // shows its conversations without the user hunting for a chevron.
-  const [collapsedFolders, setCollapsedFolders] = createSignal<Set<string>>(
-    loadCollapsedFolders()
+  // Explicit choices persist; anything absent follows the size-based default.
+  const [folderPrefs, setFolderPrefs] = createSignal<Record<string, boolean>>(
+    loadConnectorFolderPrefs()
   )
-  const isFolderOpen = (key: string) =>
+  const isFolderOpen = (key: string, size: number) => {
     // While searching, force every folder open: a match hidden inside a
     // collapsed folder reads as "search is broken".
-    !!props.searchFilter?.trim() || !collapsedFolders().has(key)
+    if (props.searchFilter?.trim()) return true
+    return isConnectorFolderOpen(folderPrefs(), key, size)
+  }
 
-  const toggleFolder = (key: string) => {
-    const next = new Set(collapsedFolders())
-    if (next.has(key)) {
-      next.delete(key)
-    } else {
-      next.add(key)
-    }
-    setCollapsedFolders(next)
-    persistCollapsedFolders(next)
+  const toggleFolder = (key: string, size: number) => {
+    const next = { ...folderPrefs(), [key]: !isFolderOpen(key, size) }
+    setFolderPrefs(next)
+    persistConnectorFolderPrefs(next)
     track("threads", { action: "toggle_connector_folder", entry: "sidebar" })
   }
 

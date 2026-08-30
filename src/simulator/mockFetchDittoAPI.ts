@@ -22,8 +22,10 @@ import {
 } from "./mockProfileState"
 import { SIMULATOR_EMAIL, SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
+  appendSimulatorConnectorMessage,
   createSimulatorSession,
   deleteSimulatorConversation,
+  listSimulatorConnectorMessages,
   listSimulatorConversations,
   listSimulatorSessions,
   makeSimulatorMemory,
@@ -395,6 +397,10 @@ const simulatorFeatureFlagSeedKeys = [
   // renders its real content in the simulator instead of the
   // "not enabled for this account" empty state.
   "chat_connectors",
+  // Sending from the native connector chat view (composer). On here so the
+  // Telegram/Discord sim threads exercise the live composer; Slack still shows
+  // the read-only bar via its connection's capabilities.canSend=false.
+  "chat_connectors_send",
   "slack",
   "discord",
 ]
@@ -1772,6 +1778,11 @@ type SimulatorConnection = {
   lastSyncedAt: string | null
   lastError: string
   logoKey: string
+  capabilities: {
+    canSend: boolean
+    sendHint: string
+    sendMode: "user" | "webhook" | "read_only"
+  }
 }
 
 let simulatorConnections: SimulatorConnection[] = [
@@ -1787,6 +1798,14 @@ let simulatorConnections: SimulatorConnection[] = [
     lastSyncedAt: simulatorTimestamp,
     lastError: "",
     logoKey: "slack",
+    // The read-only branch of the native connector chat composer: canSend
+    // false renders the disabled bar carrying this hint, and sendMode
+    // "read_only" keeps the header status honest.
+    capabilities: {
+      canSend: false,
+      sendHint: "Reconnect Slack to enable sending",
+      sendMode: "read_only",
+    },
   },
   {
     id: "sim-connection-telegram",
@@ -1800,6 +1819,28 @@ let simulatorConnections: SimulatorConnection[] = [
     lastSyncedAt: simulatorTimestamp,
     lastError: "Session expired — reconnect to keep syncing.",
     logoKey: "telegram",
+    // Sends post from the user's own Telegram account.
+    capabilities: { canSend: true, sendHint: "", sendMode: "user" },
+  },
+  {
+    id: "sim-connection-discord",
+    provider: "discord",
+    name: "ditto-hq",
+    displayName: "Ditto HQ",
+    status: "active",
+    graphId: "app_discord_simulator",
+    agentId: "sim-agent-discord",
+    messageCount: 2210,
+    lastSyncedAt: simulatorTimestamp,
+    lastError: "",
+    logoKey: "discord",
+    // Discord sends go out through a bot webhook that posts as the user —
+    // the header status line labels that mechanism honestly.
+    capabilities: {
+      canSend: true,
+      sendHint: "Posts as you via a bot webhook",
+      sendMode: "webhook",
+    },
   },
 ]
 
@@ -3039,6 +3080,7 @@ const handleSimulatorRequest = (
       lastSyncedAt: simulatorTimestamp,
       lastError: "",
       logoKey: catalogEntry?.logoKey ?? provider,
+      capabilities: { canSend: true, sendHint: "", sendMode: "user" },
     }
     simulatorConnections = [
       ...simulatorConnections.filter((entry) => entry.provider !== provider),
@@ -3059,13 +3101,74 @@ const handleSimulatorRequest = (
       status: "active",
       lastError: "",
       messageCount: existing.messageCount + synced,
-      lastSyncedAt: simulatorTimestamp,
+      // Wall-clock so the connector-chat auto-sync staleness check (~2 min)
+      // sees a genuinely fresh sync, not the simulator's frozen 2026-04-30.
+      lastSyncedAt: new Date().toISOString(),
     }
     simulatorConnections = simulatorConnections.map((entry) =>
       entry.id === id ? connection : entry
     )
     return { handled: true, status: 200, body: { synced, connection } }
   }
+  // --- Connector-thread per-message rows (native 1:1 connector chat) ---
+  const connectorThreadMessagesMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/messages(?:\?|$)/
+  )
+  if (method === "GET" && connectorThreadMessagesMatch) {
+    const sessionId = decodeURIComponent(connectorThreadMessagesMatch[1])
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    return {
+      handled: true,
+      status: 200,
+      body: listSimulatorConnectorMessages(sessionId, params),
+    }
+  }
+  if (method === "POST" && connectorThreadMessagesMatch) {
+    const sessionId = decodeURIComponent(connectorThreadMessagesMatch[1])
+    const body = (options.body ?? {}) as { text?: string; actionId?: string }
+    const text = (body.text ?? "").trim()
+    if (!text) {
+      return { handled: true, status: 422, body: { error: "Message is empty" } }
+    }
+    // Mirror the backend's connector-level refusal: a provider whose
+    // connection cannot send rejects with the user-facing 422 message.
+    const provider = sessionId.replace(/^external:/, "").split("-")[0]
+    const connection = simulatorConnections.find(
+      (entry) => entry.provider === provider
+    )
+    if (connection && !connection.capabilities.canSend) {
+      return {
+        handled: true,
+        status: 422,
+        body: {
+          error:
+            connection.capabilities.sendHint ||
+            "Sending is disabled for this app",
+        },
+      }
+    }
+    // Deterministic failure hook for toast testing: "[fail]" anywhere in the
+    // text rejects the way a platform-side error would.
+    if (text.includes("[fail]")) {
+      return {
+        handled: true,
+        status: 422,
+        body: { error: "The platform rejected this message (simulated)" },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        message: appendSimulatorConnectorMessage(
+          sessionId,
+          text,
+          body.actionId
+        ),
+      },
+    }
+  }
+
   const connectionDeleteMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connections\/([^/?]+)$/
   )
@@ -4653,11 +4756,20 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       }
 
       if (simulatorResponse.status >= 400) {
+        // Route error bodies through the same parser as production so a mocked
+        // 422 {error: "…"} surfaces its message (connector-chat send toasts,
+        // etc.) instead of a generic "Simulator request failed".
+        const bodyText =
+          simulatorResponse.body === undefined
+            ? ""
+            : JSON.stringify(simulatorResponse.body)
         return {
-          err: new DittoHTTPError(
-            simulatorResponse.status,
-            `HTTP ${simulatorResponse.status}: Simulator request failed`,
-            { payload: simulatorResponse.body }
+          err: parseDittoErrorResponse(
+            new Response(bodyText || null, {
+              status: simulatorResponse.status,
+              headers: { "Content-Type": "application/json" },
+            }),
+            bodyText
           ),
         }
       }

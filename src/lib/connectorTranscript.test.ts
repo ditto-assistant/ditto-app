@@ -47,22 +47,22 @@ describe("parseConnectorSource", () => {
 })
 
 describe("parseTranscript", () => {
-  // Verbatim from a real ingested #frontend memory.
+  // Shaped like a real ingested Slack channel memory (fictional cast).
   const REAL_SLACK = [
-    "Seby Rubino: <@U0AV3JCSKGX> do you have a link for the front end?",
-    "Alan: <https://ditto-app-dev--pr2177.web.app/|https://ditto-app-dev--pr2177.web.app/>",
-    "Omar Barazanji: It needs the V2 url tag",
-    "Omar Barazanji: It's still very much WIP.",
+    "Priya Raman: <@U0AV3JCSKGX> do you have a link for the launch page?",
+    "Marcus Webb: <https://aurora-launch--pr42.web.app/|https://aurora-launch--pr42.web.app/>",
+    "Jordan Avery: It needs the launch-week banner variant",
+    "Jordan Avery: It's still very much WIP.",
   ].join("\n")
 
   it("splits a real Slack transcript into one message per line", () => {
     const messages = parseTranscript(REAL_SLACK, "slack")
     expect(messages).toHaveLength(4)
     expect(messages.map((m) => m.speaker)).toEqual([
-      "Seby Rubino",
-      "Alan",
-      "Omar Barazanji",
-      "Omar Barazanji",
+      "Priya Raman",
+      "Marcus Webb",
+      "Jordan Avery",
+      "Jordan Avery",
     ])
   })
 
@@ -79,19 +79,21 @@ describe("parseTranscript", () => {
   it("normalizes Slack entities inside message bodies", () => {
     const messages = parseTranscript(REAL_SLACK, "slack")
     expect(messages[0].text).toBe(
-      "@U0AV3JCSKGX do you have a link for the front end?"
+      "@U0AV3JCSKGX do you have a link for the launch page?"
     )
-    expect(messages[1].text).toBe("https://ditto-app-dev--pr2177.web.app/")
+    expect(messages[1].text).toBe("https://aurora-launch--pr42.web.app/")
   })
 
   it("keeps multi-line messages attached to their speaker", () => {
     const messages = parseTranscript(
-      ["Omar: line one", "line two", "line three", "Alan: separate"].join("\n"),
+      ["Jordan: line one", "line two", "line three", "Marcus: separate"].join(
+        "\n"
+      ),
       "slack"
     )
     expect(messages).toHaveLength(2)
     expect(messages[0].text).toBe("line one\nline two\nline three")
-    expect(messages[1].speaker).toBe("Alan")
+    expect(messages[1].speaker).toBe("Marcus")
   })
 
   // The regression that motivated looksLikeSpeaker: prose containing a colon
@@ -99,14 +101,14 @@ describe("parseTranscript", () => {
   it("does not split on a colon inside prose", () => {
     const messages = parseTranscript(
       [
-        "Omar Barazanji: Latest status on V2:",
+        "Jordan Avery: Latest status on V2:",
         "1) I'm working on backend endpoints",
-        "2) Alan is working on themes",
+        "2) Marcus is working on themes",
       ].join("\n"),
       "slack"
     )
     expect(messages).toHaveLength(1)
-    expect(messages[0].speaker).toBe("Omar Barazanji")
+    expect(messages[0].speaker).toBe("Jordan Avery")
     expect(messages[0].text).toContain("1) I'm working on backend endpoints")
   })
 
@@ -121,12 +123,12 @@ describe("parseTranscript", () => {
 
   it("keeps unattributed leading text instead of dropping it", () => {
     const messages = parseTranscript(
-      ["some preamble", "Alan: hello"].join("\n"),
+      ["some preamble", "Marcus: hello"].join("\n"),
       "telegram"
     )
     expect(messages).toHaveLength(2)
     expect(messages[0]).toMatchObject({ speaker: "", text: "some preamble" })
-    expect(messages[1].speaker).toBe("Alan")
+    expect(messages[1].speaker).toBe("Marcus")
   })
 
   it("returns an empty list for empty input", () => {
@@ -144,7 +146,9 @@ describe("parseTranscript", () => {
 describe("normalizePlatformMarkup", () => {
   it("unwraps Slack links, mentions and channels", () => {
     expect(normalizePlatformMarkup("<@U123ABC>", "slack")).toBe("@U123ABC")
-    expect(normalizePlatformMarkup("<@U123ABC|omar>", "slack")).toBe("@omar")
+    expect(normalizePlatformMarkup("<@U123ABC|jordan>", "slack")).toBe(
+      "@jordan"
+    )
     expect(normalizePlatformMarkup("<#C1|general>", "slack")).toBe("#general")
     expect(normalizePlatformMarkup("<https://x.dev|site>", "slack")).toBe(
       "site"
@@ -181,23 +185,21 @@ describe("parseTranscriptHeader", () => {
   })
 
   it("returns null for ordinary user text", () => {
-    expect(parseTranscriptHeader("what did Alan say?")).toBeNull()
+    expect(parseTranscriptHeader("what did Marcus say?")).toBeNull()
     expect(parseTranscriptHeader(undefined)).toBeNull()
   })
 })
 
 describe("speaker helpers", () => {
   it("gives one speaker a stable accent", () => {
-    expect(speakerAccent("Omar Barazanji")).toBe(
-      speakerAccent("Omar Barazanji")
-    )
-    expect(speakerAccent("Omar Barazanji")).toBeGreaterThanOrEqual(0)
-    expect(speakerAccent("Omar Barazanji")).toBeLessThan(6)
+    expect(speakerAccent("Jordan Avery")).toBe(speakerAccent("Jordan Avery"))
+    expect(speakerAccent("Jordan Avery")).toBeGreaterThanOrEqual(0)
+    expect(speakerAccent("Jordan Avery")).toBeLessThan(6)
   })
 
   it("derives initials from one or two names", () => {
-    expect(speakerInitials("Omar Barazanji")).toBe("OB")
-    expect(speakerInitials("Alan")).toBe("AL")
+    expect(speakerInitials("Jordan Avery")).toBe("JA")
+    expect(speakerInitials("Marcus")).toBe("MA")
     expect(speakerInitials("")).toBe("?")
   })
 })

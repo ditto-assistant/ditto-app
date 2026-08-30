@@ -6,9 +6,9 @@
  * (`[slack · #frontend · 2026-08-06 21:44]`) and the assistant side is a
  * newline-delimited transcript:
  *
- *     Seby Rubino: do you have a link for the front end?
- *     Alan: <https://example.com|https://example.com>
- *     Omar Barazanji: It needs the V2 url tag
+ *     Priya Raman: do you have a link for the launch page?
+ *     Marcus Webb: <https://example.com|https://example.com>
+ *     Jordan Avery: It needs the launch-week banner variant
  *
  * Rendered as markdown that collapses into one undifferentiated wall of text.
  * This module turns it back into discrete messages so the UI can show each one

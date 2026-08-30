@@ -7,9 +7,10 @@ import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
 import { useThreads } from "@/hooks/useThreads"
 import {
   groupConnectorSessions,
-  loadCollapsedConnectorFolders,
+  isConnectorFolderOpen,
+  loadConnectorFolderPrefs,
   loadExternalAgentsOpen,
-  persistCollapsedConnectorFolders,
+  persistConnectorFolderPrefs,
   persistExternalAgentsOpen,
   ungroupedConnectorSessions,
 } from "@/lib/connectorFolders"
@@ -70,19 +71,19 @@ export default function V2ThreadList(props: {
     setExternalOpen(next)
     persistExternalAgentsOpen(next)
   }
-  const [collapsedFolders, setCollapsedFolders] = createSignal<Set<string>>(
-    loadCollapsedConnectorFolders()
+  // Explicit choices only; folders with no pref follow the size-based default
+  // (over the threshold renders collapsed, so a 100-thread Telegram doesn't
+  // bury Main Ditto and every conversation — worst on mobile, where this
+  // directory IS the Chats surface). Shared storage with the legacy sidebar.
+  const [folderPrefs, setFolderPrefs] = createSignal<Record<string, boolean>>(
+    loadConnectorFolderPrefs()
   )
-  const isFolderOpen = (key: string): boolean => !collapsedFolders().has(key)
-  const toggleFolder = (key: string): void => {
-    const next = new Set(collapsedFolders())
-    if (next.has(key)) {
-      next.delete(key)
-    } else {
-      next.add(key)
-    }
-    setCollapsedFolders(next)
-    persistCollapsedConnectorFolders(next)
+  const isFolderOpen = (key: string, size: number): boolean =>
+    isConnectorFolderOpen(folderPrefs(), key, size)
+  const toggleFolder = (key: string, size: number): void => {
+    const next = { ...folderPrefs(), [key]: !isFolderOpen(key, size) }
+    setFolderPrefs(next)
+    persistConnectorFolderPrefs(next)
   }
 
   const openMain = (): void => {
@@ -113,8 +114,13 @@ export default function V2ThreadList(props: {
                 <button
                   type="button"
                   class="v2-connector-folder-header"
-                  onClick={() => toggleFolder(folder.key)}
-                  aria-expanded={isFolderOpen(folder.key)}
+                  onClick={() =>
+                    toggleFolder(folder.key, folder.sessions.length)
+                  }
+                  aria-expanded={isFolderOpen(
+                    folder.key,
+                    folder.sessions.length
+                  )}
                   aria-controls={`v2-connector-folder-${folder.key}`}
                 >
                   {/* Decorative: the folder name sits right beside it, so a
@@ -129,13 +135,18 @@ export default function V2ThreadList(props: {
                   </span>
                   <span
                     class="v2-connector-folder-chevron"
-                    classList={{ "is-open": isFolderOpen(folder.key) }}
+                    classList={{
+                      "is-open": isFolderOpen(
+                        folder.key,
+                        folder.sessions.length
+                      ),
+                    }}
                     aria-hidden="true"
                   >
                     <V2Icon name="forward" />
                   </span>
                 </button>
-                <Show when={isFolderOpen(folder.key)}>
+                <Show when={isFolderOpen(folder.key, folder.sessions.length)}>
                   <div
                     id={`v2-connector-folder-${folder.key}`}
                     class="v2-connector-folder-list"

@@ -36,7 +36,7 @@ function isOwn(message: TranscriptMessage, ownerName?: string): boolean {
   if (!owner || !message.speaker) return false
   const speaker = message.speaker.trim().toLowerCase()
   if (speaker === owner) return true
-  // "Omar" should match "Omar Barazanji" — connectors record whatever display
+  // "Jordan" should match "Jordan Avery" — connectors record whatever display
   // name the platform had, which is often shorter or longer than the profile.
   const [ownerFirst] = owner.split(/\s+/)
   const [speakerFirst] = speaker.split(/\s+/)
