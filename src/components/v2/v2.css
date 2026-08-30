@@ -6129,7 +6129,7 @@ button.v2-search-result {
   color: var(--v2-ink);
 }
 
-.v2-file-filter-agent-list button,
+.v2-file-filter-agent-option,
 .v2-file-filter-source-list button,
 .v2-file-filter-sort-list button {
   min-height: 44px;
@@ -6141,8 +6141,8 @@ button.v2-search-result {
   cursor: pointer;
 }
 
-.v2-file-filter-agent-list button:hover,
-.v2-file-filter-agent-list button:focus-visible,
+.v2-file-filter-agent-option:hover,
+.v2-file-filter-agent-option:focus-within,
 .v2-file-filter-source-list button:hover,
 .v2-file-filter-source-list button:focus-visible,
 .v2-file-filter-sort-list button:hover,
@@ -6165,7 +6165,7 @@ button.v2-search-result {
   overscroll-behavior: contain;
 }
 
-.v2-file-filter-agent-list button,
+.v2-file-filter-agent-option,
 .v2-file-filter-source-list button,
 .v2-file-filter-sort-list button {
   display: grid;
@@ -6176,7 +6176,19 @@ button.v2-search-result {
   text-align: left;
 }
 
-.v2-file-filter-agent-list button > .v2-icon,
+.v2-file-filter-agent-option > input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.v2-file-filter-agent-option > .v2-icon,
 .v2-file-filter-source-list button > .v2-icon,
 .v2-file-filter-sort-list button > .v2-icon {
   width: 16px;
@@ -6184,7 +6196,7 @@ button.v2-search-result {
   opacity: 0;
 }
 
-.v2-file-filter-agent-list button.is-selected,
+.v2-file-filter-agent-option.is-selected,
 .v2-file-filter-source-list button.is-selected,
 .v2-file-filter-sort-list button.is-selected {
   background: var(--v2-raised);
@@ -6192,7 +6204,7 @@ button.v2-search-result {
   font-weight: 720;
 }
 
-.v2-file-filter-agent-list button.is-selected > .v2-icon,
+.v2-file-filter-agent-option.is-selected > .v2-icon,
 .v2-file-filter-source-list button.is-selected > .v2-icon,
 .v2-file-filter-sort-list button.is-selected > .v2-icon {
   opacity: 1;
@@ -14126,7 +14138,7 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   ),
 :is(.v2-product-shell, .v2-portal-scope)
   :is(
-    .v2-file-filter-agent-list > button,
+    .v2-file-filter-agent-list > .v2-file-filter-agent-option,
     .v2-file-filter-source-list > button,
     .v2-file-filter-sort-list > button,
     .v2-sidebar-settings-link,
@@ -14971,7 +14983,7 @@ html.dark
     .v2-profile-tabs > button,
     .v2-dock-cluster .v2-tab-button,
     .v2-tab-button.is-detached-search,
-    .v2-file-filter-agent-list > button,
+    .v2-file-filter-agent-list > .v2-file-filter-agent-option,
     .v2-file-filter-source-list > button,
     .v2-file-filter-sort-list > button,
     .v2-sidebar-settings-link,

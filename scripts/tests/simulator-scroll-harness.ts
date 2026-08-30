@@ -1306,7 +1306,14 @@ async function main() {
           await page
             .getByRole("button", { name: /Filter and sort files\./ })
             .click()
-          await page.getByRole("radio", { name: "Launch" }).click()
+          await page.getByRole("radio", { name: "All agents" }).focus()
+          await page.keyboard.press("ArrowRight")
+          await page.keyboard.press("ArrowRight")
+          if (
+            !(await page.getByRole("radio", { name: "Launch" }).isChecked())
+          ) {
+            throw new Error("Arrow keys did not select the Launch agent filter")
+          }
           await page.keyboard.press("Escape")
           await page.getByRole("button", { name: "Expand plans" }).click()
           await page
