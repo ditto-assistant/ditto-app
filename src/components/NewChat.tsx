@@ -135,8 +135,8 @@ const NewChat: Component = () => {
         {/* Greeting */}
         <div class="new-chat-greeting flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
           <img
-            src="/assets/v2-onboarding/ditto-glyph.svg"
-            alt="Ditto face"
+            src="/assets/v2-onboarding/ditto-glyph-static.svg"
+            alt={t(msg("Ditto face"))}
             class="h-16 w-16 shrink-0 rounded-full bg-card shadow-surface ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]"
             draggable={false}
           />
