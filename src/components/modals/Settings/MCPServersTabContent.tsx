@@ -783,7 +783,7 @@ const MCPServersTabContent: Component = () => {
 
   return (
     <Switch>
-      <Match when={auth.isLoading() || serversQuery.isLoading}>
+      <Match when={auth.isLoading()}>
         <div class="p-4 space-y-6">
           <Card>
             <CardHeader>
@@ -871,6 +871,12 @@ const MCPServersTabContent: Component = () => {
             </CardHeader>
             <CardContent>
               <Switch>
+                <Match when={serversQuery.isPending}>
+                  <div class="space-y-2">
+                    <Skeleton class="h-12 w-full" />
+                    <Skeleton class="h-12 w-full" />
+                  </div>
+                </Match>
                 <Match when={serversQuery.isError && servers().length === 0}>
                   <ErrorState
                     title={t(msg("Couldn't load MCP servers"))}
