@@ -26,6 +26,8 @@ export interface FetchDittoAPIOptions {
   cache?: RequestCache
   /** Abort signal so latency-sensitive callers can cancel in-flight requests */
   signal?: AbortSignal
+  /** Cookie policy for cross-origin first-party API surfaces such as iframes. */
+  credentials?: RequestCredentials
   /** Immutable Firebase principal for account-scoped async workflows. */
   user?: User
 }
@@ -73,6 +75,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       method: options.method ?? "GET",
       cache: options.cache,
       signal: options.signal,
+      credentials: options.credentials,
       headers: {
         "Content-Type": "application/json",
         ...options.headers,

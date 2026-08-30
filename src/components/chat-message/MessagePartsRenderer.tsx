@@ -571,7 +571,10 @@ const getInteractiveToolResultRecord = (
 
 const isInteractiveToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
-  return !!getInteractiveToolResultRecord(part.toolCallResponse?.output)
+  return (
+    !!getInteractiveToolResultRecord(part.toolCallResponse?.output) ||
+    !!parseBrowserToolResult(part.toolCallResponse?.output)
+  )
 }
 
 const shouldHideAndroidExplicitContent = (parts: readonly ContentV2[]) =>
