@@ -1574,6 +1574,112 @@ async function main() {
         },
       },
       {
+        id: "v2-folders-header-memory-selector",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only Folders header contract" }
+          }
+
+          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          const header = await page.locator(".v2-shell-header").elementHandle()
+          const main = await page.locator("#main-content").elementHandle()
+          if (!header || !main) {
+            throw new Error("Folders shell identity nodes are missing")
+          }
+
+          const memoryTrigger = page.locator(
+            ".v2-shell-header .v2-workspace-trigger"
+          )
+          await memoryTrigger.waitFor({ state: "visible", timeout: 45_000 })
+          await memoryTrigger.click()
+          await page
+            .getByRole("menu", { name: "Choose memory" })
+            .waitFor({ state: "visible", timeout: 15_000 })
+          await page.keyboard.press("Escape")
+
+          const state = await page.evaluate(
+            ({ header, main, desktop }) => {
+              const currentHeader =
+                document.querySelector<HTMLElement>(".v2-shell-header")
+              const currentMain = document.querySelector("#main-content")
+              const result: {
+                sameHeader: boolean
+                sameMain: boolean
+                titleOffset?: number
+                memoryOffset?: number
+                bellOffset?: number
+                verticalDelta?: number
+              } = {
+                sameHeader: currentHeader === header,
+                sameMain: currentMain === main,
+              }
+
+              if (!desktop || !currentHeader) return result
+              const title = currentHeader.querySelector<HTMLElement>(
+                ".v2-header-title.is-desktop"
+              )
+              const memory = currentHeader.querySelector<HTMLElement>(
+                ".v2-workspace-trigger"
+              )
+              const bell = currentHeader.querySelector<HTMLElement>(
+                ".v2-card-indicator-toggle"
+              )
+              if (!title || !memory || !bell) {
+                throw new Error("desktop Folders header assets are incomplete")
+              }
+              const titleBox = title.getBoundingClientRect()
+              const memoryBox = memory.getBoundingClientRect()
+              const bellBox = bell.getBoundingClientRect()
+              const headerBox = currentHeader.getBoundingClientRect()
+              const center = (box: DOMRect) => ({
+                x: box.left + box.width / 2,
+                y: box.top + box.height / 2,
+              })
+              const titleCenter = center(titleBox)
+              const memoryCenter = center(memoryBox)
+              const bellCenter = center(bellBox)
+              result.titleOffset =
+                titleCenter.x - (headerBox.left + headerBox.width / 6)
+              result.memoryOffset =
+                memoryCenter.x - (headerBox.left + headerBox.width / 2)
+              result.bellOffset =
+                bellCenter.x - (headerBox.left + (headerBox.width * 5) / 6)
+              result.verticalDelta = Math.max(
+                Math.abs(titleCenter.y - memoryCenter.y),
+                Math.abs(bellCenter.y - memoryCenter.y)
+              )
+              return result
+            },
+            { header, main, desktop: viewport.id === "desktop" }
+          )
+
+          if (!state.sameHeader || !state.sameMain) {
+            throw new Error(
+              `Folders Memory selector remounted the shell: ${JSON.stringify(state)}`
+            )
+          }
+          if (
+            viewport.id === "desktop" &&
+            (state.titleOffset === undefined ||
+              state.memoryOffset === undefined ||
+              state.bellOffset === undefined ||
+              state.verticalDelta === undefined ||
+              Math.max(
+                Math.abs(state.titleOffset),
+                Math.abs(state.memoryOffset),
+                Math.abs(state.bellOffset)
+              ) > 1 ||
+              state.verticalDelta > 1)
+          ) {
+            throw new Error(
+              `desktop header assets are not centered in equal regions: ${JSON.stringify(state)}`
+            )
+          }
+
+          return state
+        },
+      },
+      {
         id: "v2-files-knowledge-graph-fills-tray",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {

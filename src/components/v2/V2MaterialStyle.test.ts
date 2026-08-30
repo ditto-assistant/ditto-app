@@ -87,6 +87,18 @@ describe("V2 material style contract", () => {
     )
   })
 
+  it("centers each desktop header asset within an equal third", () => {
+    expect(styles).toMatch(
+      /@media \(min-width: 1024px\) \{[\s\S]*?\.v2-shell-header \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);[\s\S]*?column-gap: 0;[\s\S]*?padding: 5px 0;/
+    )
+    expect(styles).toMatch(
+      /\.v2-shell-header \.v2-header-title\.is-desktop \{[\s\S]*?justify-self: stretch;[\s\S]*?text-align: center;/
+    )
+    expect(styles).toMatch(
+      /\.v2-shell-header > \.v2-card-indicator-anchor \{[\s\S]*?grid-column: 3;[\s\S]*?justify-self: center;/
+    )
+  })
+
   it("grows Load older messages from the matching header shelf", () => {
     expect(styles).toMatch(
       /\.v2-shell-header\[data-history-layout="history"\] \{[\s\S]*?grid-template-rows: minmax\(var\(--v2-target-min\), 1fr\) 52px;/

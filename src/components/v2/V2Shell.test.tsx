@@ -487,6 +487,13 @@ describe("V2Shell desktop sidebar", () => {
       within(sidebar).getByRole("button", { name: "Show settings" })
     ).toBeInTheDocument()
     expect(within(sidebar).getByText("Memory selector")).toBeInTheDocument()
+    const header = document.querySelector<HTMLElement>(".v2-shell-header")
+    expect(header).not.toBeNull()
+    expect(
+      within(header!).getByRole("button", {
+        name: "Compact memory selector",
+      })
+    ).toBeInTheDocument()
     expectDesktopPrimaryNavigation()
   })
 
