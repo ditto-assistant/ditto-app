@@ -5,6 +5,7 @@ import {
   Edit3,
   ExternalLink,
   Link as LinkIcon,
+  Loader2,
   LogOut,
   Plus,
   Save,
@@ -41,6 +42,7 @@ import { Textarea } from "@/components/ui/textarea"
 import {
   V2SettingsGroup,
   V2SettingsPage,
+  V2SettingsRow,
 } from "@/components/v2/V2SettingsPrimitives"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, T, useT, Var } from "@/i18n"
@@ -101,52 +103,49 @@ const ProfileReadOnly: Component<ProfileReadOnlyProps> = (props) => {
   const hasProfileLinks = () => safeProfileLinks().length > 0
 
   return (
-    <div class="grid gap-4">
-      <div class="space-y-1">
-        <Label>
-          <T>Description</T>
-        </Label>
-        <p
-          class="whitespace-pre-wrap break-words text-sm leading-5 text-muted-foreground"
-          classList={{
-            italic: !props.user.profileDescription,
-          }}
-        >
-          {props.user.profileDescription || t(msg("No description"))}
-        </p>
-      </div>
-
-      <div class="space-y-1">
-        <Label class="flex items-center gap-2">
-          <LinkIcon class="h-4 w-4 text-muted-foreground" />
-          <T>Links</T>
-        </Label>
-        <Show
-          when={hasProfileLinks()}
-          fallback={
-            <p class="text-sm text-muted-foreground">
-              <T>No links</T>
-            </p>
-          }
-        >
-          <div class="flex flex-wrap gap-x-4 gap-y-2">
-            <For each={safeProfileLinks()}>
-              {(link) => (
-                <a
-                  href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="inline-flex items-center gap-1 text-sm font-medium text-link hover:text-link/90"
-                >
-                  <span>{link.title}</span>
-                  <ExternalLink class="h-3 w-3" />
-                </a>
-              )}
-            </For>
-          </div>
-        </Show>
-      </div>
-    </div>
+    <>
+      <V2SettingsRow
+        title={<T>Description</T>}
+        description={
+          <span
+            data-profile-description
+            class="whitespace-pre-wrap break-words"
+            classList={{
+              italic: !props.user.profileDescription,
+            }}
+          >
+            {props.user.profileDescription || t(msg("No description"))}
+          </span>
+        }
+      />
+      <V2SettingsRow
+        title={
+          <span class="flex items-center gap-2">
+            <LinkIcon class="h-4 w-4 text-muted-foreground" />
+            <T>Links</T>
+          </span>
+        }
+        description={
+          <Show when={hasProfileLinks()} fallback={<T>No links</T>}>
+            <span class="flex flex-wrap gap-x-4 gap-y-2">
+              <For each={safeProfileLinks()}>
+                {(link) => (
+                  <a
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
+                  >
+                    <span>{link.title}</span>
+                    <ExternalLink class="h-3 w-3" />
+                  </a>
+                )}
+              </For>
+            </span>
+          </Show>
+        }
+      />
+    </>
   )
 }
 
@@ -156,7 +155,6 @@ interface AccountEditFormProps {
   currentAvatarURL: () => string | undefined
   authDisplayName: string | null
   onCancel: () => void
-  onLogout: () => void
   onSuccess: () => void
 }
 
@@ -303,53 +301,42 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
 
   return (
     <form onSubmit={saveProfile} class="space-y-5">
-      <div class="flex flex-wrap items-start justify-between gap-4">
-        <div class="flex min-w-0 flex-1 items-start gap-3">
-          <img
-            src={props.avatar() || undefined}
-            alt={t(msg("User avatar"))}
-            class="h-12 w-12 shrink-0 rounded-full bg-muted object-cover"
-          />
-          <div class="min-w-0 space-y-3">
-            <div class="grid gap-3 sm:grid-cols-2">
-              <Input
-                name="firstName"
-                placeholder={t(msg("First name"))}
-                aria-label={t(msg("First name"))}
-                value={profileForm.firstName}
-                required
-                class="h-9"
-                onInput={(event) =>
-                  setProfileForm("firstName", event.currentTarget.value)
-                }
-              />
-              <Input
-                name="lastName"
-                placeholder={t(msg("Last name"))}
-                aria-label={t(msg("Last name"))}
-                value={profileForm.lastName}
-                required
-                class="h-9"
-                onInput={(event) =>
-                  setProfileForm("lastName", event.currentTarget.value)
-                }
-              />
-            </div>
-            <AvatarControls
-              user={props.user}
-              currentAvatarURL={props.currentAvatarURL}
+      <div class="flex min-w-0 items-start gap-3">
+        <img
+          src={props.avatar() || undefined}
+          alt={t(msg("User avatar"))}
+          class="h-12 w-12 shrink-0 rounded-full bg-muted object-cover"
+        />
+        <div class="min-w-0 flex-1 space-y-3">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <Input
+              name="firstName"
+              placeholder={t(msg("First name"))}
+              aria-label={t(msg("First name"))}
+              value={profileForm.firstName}
+              required
+              class="h-9"
+              onInput={(event) =>
+                setProfileForm("firstName", event.currentTarget.value)
+              }
+            />
+            <Input
+              name="lastName"
+              placeholder={t(msg("Last name"))}
+              aria-label={t(msg("Last name"))}
+              value={profileForm.lastName}
+              required
+              class="h-9"
+              onInput={(event) =>
+                setProfileForm("lastName", event.currentTarget.value)
+              }
             />
           </div>
+          <AvatarControls
+            user={props.user}
+            currentAvatarURL={props.currentAvatarURL}
+          />
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={props.onLogout}
-        >
-          <LogOut class="h-4 w-4" />
-          <T>Log Out</T>
-        </Button>
       </div>
 
       <div class="border-t pt-4">
@@ -655,6 +642,13 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   const authAvatar = useUserAvatar()
   const [editingProfile, setEditingProfile] =
     createSignal<EditingProfile | null>(null)
+  const [accountAction, setAccountAction] = createSignal<{
+    accountID: string
+    kind: "switch" | "remove"
+  } | null>(null)
+  const [accountActionError, setAccountActionError] = createSignal<
+    string | null
+  >(null)
   const user = () => (userQuery.isPending ? undefined : userQuery.data)
   const userAvatarSource = createMemo(() => user()?.avatarURL || authAvatar())
   const userAvatar = usePersistentAvatarSrc(userAvatarSource)
@@ -721,276 +715,328 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   }
 
   const handleSwitchAccount = async (accountID: string) => {
-    await switchAccount(accountID)
-    toast.success(t(msg("Switched account")))
+    setAccountAction({ accountID, kind: "switch" })
+    setAccountActionError(null)
+    try {
+      await switchAccount(accountID)
+      toast.success(t(msg("Switched account")))
+    } catch (error) {
+      const message = getErrorMessage(error)
+      setAccountActionError(message)
+      toast.error(t(msg("Unable to switch accounts: {{message}}"), { message }))
+    } finally {
+      setAccountAction(null)
+    }
   }
 
   const handleRemoveAccount = async (accountID: string) => {
-    await removeAccount(accountID)
-    toast.success(t(msg("Account removed")))
+    setAccountAction({ accountID, kind: "remove" })
+    setAccountActionError(null)
+    try {
+      await removeAccount(accountID)
+      toast.success(t(msg("Account removed")))
+    } catch (error) {
+      const message = getErrorMessage(error)
+      setAccountActionError(message)
+      toast.error(t(msg("Unable to remove account: {{message}}"), { message }))
+    } finally {
+      setAccountAction(null)
+    }
   }
 
   return (
     <V2SettingsPage>
-      <V2SettingsGroup
-        title={<T>Profile and sign-in</T>}
-        bodyClass="v2-settings-account-body"
-      >
-        <div class="v2-settings-account-content">
-          <Show
-            when={editingProfile()}
-            fallback={
-              <>
-                <div class="flex flex-wrap items-start justify-between gap-4">
-                  <div class="flex min-w-0 flex-1 items-start gap-3">
-                    <img
-                      src={userAvatar() || undefined}
-                      alt={t(msg("User avatar"))}
-                      class="h-12 w-12 shrink-0 rounded-full bg-muted object-cover"
-                    />
-                    <div class="min-w-0">
-                      <div class="flex items-center gap-2">
-                        <span class="truncate text-sm font-medium">
-                          {displayName()}
-                        </span>
-                      </div>
-                      <p class="truncate text-sm text-muted-foreground">
-                        {authUser()?.email || user()?.email}
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={props.onLogout}
-                  >
-                    <LogOut class="h-4 w-4" />
-                    <T>Log Out</T>
-                  </Button>
-                </div>
+      <V2SettingsGroup title={<T>Identity and sign-in</T>}>
+        <V2SettingsRow
+          class="v2-settings-row-compact-action"
+          iconStyle="bare"
+          icon={
+            <img
+              src={userAvatar() || undefined}
+              alt={t(msg("User avatar"))}
+              class="h-10 w-10 rounded-full bg-muted object-cover"
+            />
+          }
+          title={displayName()}
+          description={authUser()?.email || user()?.email}
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={props.onLogout}
+            >
+              <LogOut class="h-4 w-4" />
+              <T>Log Out</T>
+            </Button>
+          }
+        />
+      </V2SettingsGroup>
 
-                <div class="border-t pt-4">
-                  <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <p class="text-sm font-medium">
-                      <T>Signed in accounts</T>
-                    </p>
+      <V2SettingsGroup
+        title={<T>Signed-in accounts</T>}
+        description={
+          <T>Switch between saved Ditto accounts without signing out.</T>
+        }
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void handleAddAccount()}
+          >
+            <UserPlus class="h-4 w-4" />
+            <T>Add account</T>
+          </Button>
+        }
+      >
+        <Show when={accountActionError()}>
+          {(error) => (
+            <V2SettingsRow
+              tone="warning"
+              role="alert"
+              title={<T>Account action failed</T>}
+              description={error()}
+            />
+          )}
+        </Show>
+        <For each={accountSessions()}>
+          {(account) => {
+            const isActive = () => account.id === activeAccountID()
+            return (
+              <V2SettingsRow
+                class={isActive() ? "bg-muted/30" : undefined}
+                iconStyle="bare"
+                icon={
+                  <Show
+                    when={account.photoURL}
+                    fallback={
+                      <span class="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
+                        {accountInitial(account)}
+                      </span>
+                    }
+                  >
+                    {(photoURL) => (
+                      <img
+                        src={photoURL()}
+                        alt=""
+                        class="h-9 w-9 rounded-full object-cover"
+                      />
+                    )}
+                  </Show>
+                }
+                title={accountLabel(account)}
+                description={account.email || account.uid}
+                action={
+                  <span class="flex items-center gap-1.5">
+                    <Show
+                      when={!isActive()}
+                      fallback={
+                        <Badge variant="outline" class="gap-1">
+                          <Check class="h-3 w-3" />
+                          <T>Current</T>
+                        </Badge>
+                      }
+                    >
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={accountAction() !== null}
+                        onClick={() => void handleSwitchAccount(account.id)}
+                        aria-label={t(msg("Switch to {{name}}"), {
+                          name: accountLabel(account),
+                        })}
+                      >
+                        <Show
+                          when={
+                            accountAction()?.accountID === account.id &&
+                            accountAction()?.kind === "switch"
+                          }
+                          fallback={<T>Switch</T>}
+                        >
+                          <Loader2 class="h-4 w-4 animate-spin" />
+                          <T>Switching</T>
+                        </Show>
+                      </Button>
+                    </Show>
                     <Button
                       type="button"
-                      variant="outline"
+                      variant="ghost"
                       size="sm"
-                      onClick={() => void handleAddAccount()}
+                      class="h-11 w-11 p-0"
+                      disabled={accountAction() !== null}
+                      onClick={() => void handleRemoveAccount(account.id)}
+                      aria-label={t(msg("Remove {{name}}"), {
+                        name: accountLabel(account),
+                      })}
                     >
-                      <UserPlus class="h-4 w-4" />
-                      <T>Add account</T>
+                      <Show
+                        when={
+                          accountAction()?.accountID === account.id &&
+                          accountAction()?.kind === "remove"
+                        }
+                        fallback={<X class="h-4 w-4" />}
+                      >
+                        <Loader2 class="h-4 w-4 animate-spin" />
+                      </Show>
                     </Button>
-                  </div>
-                  <div class="space-y-2">
-                    <For each={accountSessions()}>
-                      {(account) => {
-                        const isActive = () => account.id === activeAccountID()
-                        return (
-                          <div
-                            class="flex items-center gap-2 rounded-md border border-border bg-background p-2"
-                            classList={{
-                              "border-primary/40 bg-primary/5": isActive(),
-                            }}
-                          >
-                            <button
-                              type="button"
-                              class="flex min-w-0 flex-1 items-center gap-3 rounded-md p-1 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              onClick={() =>
-                                void handleSwitchAccount(account.id)
-                              }
-                              aria-current={isActive() ? "true" : undefined}
-                            >
-                              <Show
-                                when={account.photoURL}
-                                fallback={
-                                  <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
-                                    {accountInitial(account)}
-                                  </div>
-                                }
-                              >
-                                {(photoURL) => (
-                                  <img
-                                    src={photoURL()}
-                                    alt=""
-                                    class="h-9 w-9 shrink-0 rounded-full object-cover"
-                                  />
-                                )}
-                              </Show>
-                              <span class="min-w-0">
-                                <span class="block truncate text-sm font-medium text-foreground">
-                                  {accountLabel(account)}
-                                </span>
-                                <span class="block truncate text-xs text-muted-foreground">
-                                  {account.email || account.uid}
-                                </span>
-                              </span>
-                            </button>
-                            <Show when={isActive()}>
-                              <Badge
-                                variant="outline"
-                                class="hidden gap-1 sm:inline-flex"
-                              >
-                                <Check class="h-3 w-3" />
-                                <T>Current</T>
-                              </Badge>
-                            </Show>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              class="h-8 w-8 p-0"
-                              onClick={() =>
-                                void handleRemoveAccount(account.id)
-                              }
-                              aria-label={t(msg("Remove {{name}}"), {
-                                name: accountLabel(account),
-                              })}
-                            >
-                              <X class="h-4 w-4" />
-                            </Button>
-                          </div>
-                        )
-                      }}
-                    </For>
-                  </div>
-                </div>
+                  </span>
+                }
+              />
+            )
+          }}
+        </For>
+      </V2SettingsGroup>
 
-                <Show when={user()}>
-                  <div class="border-t pt-4">
-                    <p class="text-sm font-medium">
-                      <T>Ditto handle</T>
-                    </p>
-                    <p class="mt-1 text-base text-muted-foreground">
-                      {username()
+      <V2SettingsGroup title={<T>Public profile</T>}>
+        <Show
+          when={editingProfile()}
+          fallback={
+            <Show when={user()}>
+              {(profile) => (
+                <>
+                  <V2SettingsRow
+                    title={<T>Ditto handle</T>}
+                    description={
+                      username()
                         ? `@${username()}`
-                        : t(msg("Claim a public handle for shared files."))}
-                    </p>
-                  </div>
-                </Show>
-
-                <Show when={user()}>
-                  {(profile) => (
-                    <>
-                      <ProfileReadOnly user={profile()} />
-                      <div class="pt-1">
-                        <Button
-                          variant="default"
-                          size="sm"
-                          onClick={startEditingProfile}
-                          disabled={!user() || !authUser()}
-                          class="min-h-11 px-4"
-                          title={t(msg("Edit profile"))}
-                          aria-label={t(msg("Edit profile"))}
-                        >
-                          <Edit3 class="h-3.5 w-3.5" />
-                          <T>Edit profile</T>
-                        </Button>
-                      </div>
-                    </>
-                  )}
-                </Show>
-              </>
-            }
-          >
-            {(editing) => (
+                        : t(msg("Claim a public handle for shared files."))
+                    }
+                  />
+                  <ProfileReadOnly user={profile()} />
+                  <V2SettingsRow
+                    class="v2-settings-row-compact-action"
+                    title={<T>Edit your public profile</T>}
+                    description={
+                      <T>
+                        Change your name, avatar, handle, description, or links.
+                      </T>
+                    }
+                    action={
+                      <Button
+                        variant="default"
+                        size="sm"
+                        onClick={startEditingProfile}
+                        disabled={!user() || !authUser()}
+                        class="min-h-11 px-4"
+                        title={t(msg("Edit profile"))}
+                        aria-label={t(msg("Edit profile"))}
+                      >
+                        <Edit3 class="h-3.5 w-3.5" />
+                        <T>Edit profile</T>
+                      </Button>
+                    }
+                  />
+                </>
+              )}
+            </Show>
+          }
+        >
+          {(editing) => (
+            <div class="p-4">
               <AccountEditForm
                 user={editing().user}
                 avatar={userAvatar}
                 currentAvatarURL={() => user()?.avatarURL}
                 authDisplayName={editing().authDisplayName}
                 onCancel={stopEditingProfile}
-                onLogout={props.onLogout}
                 onSuccess={stopEditingProfile}
               />
-            )}
-          </Show>
+            </div>
+          )}
+        </Show>
+      </V2SettingsGroup>
 
-          <div class="border-t pt-4">
-            <div class="mb-3 flex items-start justify-between gap-3">
-              <div>
-                <p class="flex items-center gap-2 text-sm font-medium">
-                  <ShieldCheck class="h-4 w-4 text-muted-foreground" />
-                  <T>AI data sharing</T>
-                </p>
-                <p class="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">
-                  <T>
-                    Required before Ditto sends messages, attachments, audio, or
-                    memory context to selected AI providers.
-                  </T>
-                </p>
-              </div>
-              <Show
-                when={!aiDataConsent.isLoading()}
-                fallback={<Skeleton class="h-6 w-20 rounded-md" />}
-              >
-                <Badge
-                  variant={aiDataConsent.hasAccepted() ? "success" : "outline"}
-                >
-                  {aiDataConsent.hasAccepted() ? (
-                    <T>Allowed</T>
-                  ) : (
-                    <T>Not allowed</T>
-                  )}
-                </Badge>
+      <V2SettingsGroup
+        title={
+          <span class="flex items-center gap-2">
+            <ShieldCheck class="h-4 w-4 text-muted-foreground" />
+            <T>AI data sharing</T>
+          </span>
+        }
+        description={
+          <T>
+            Required before Ditto sends messages, attachments, audio, or memory
+            context to selected AI providers.
+          </T>
+        }
+      >
+        <V2SettingsRow
+          title={<T>Provider consent</T>}
+          description={
+            <span class="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span>
+                <T>
+                  Version <Var>{AI_DATA_CONSENT_VERSION}</Var>
+                </T>
+              </span>
+              <Show when={aiConsentAcceptedAt()}>
+                {(acceptedAt) => (
+                  <span>
+                    <T>
+                      Accepted <Var>{acceptedAt()}</Var>
+                    </T>
+                  </span>
+                )}
               </Show>
-            </div>
-            <div class="space-y-2 text-xs text-muted-foreground">
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <span>
-                  <T>
-                    Version <Var>{AI_DATA_CONSENT_VERSION}</Var>
-                  </T>
-                </span>
-                <Show when={aiConsentAcceptedAt()}>
-                  {(acceptedAt) => (
-                    <span>
-                      <T>
-                        Accepted <Var>{acceptedAt()}</Var>
-                      </T>
-                    </span>
-                  )}
-                </Show>
-              </div>
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <Show when={showNativeIOSLegalLinks}>
-                  <>
-                    <a
-                      href={TERMS_OF_SERVICE_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
-                    >
-                      <T>Terms of Service</T>
-                      <ExternalLink class="h-3 w-3" />
-                    </a>
-                    <a
-                      href={APPLE_STANDARD_EULA_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
-                    >
-                      <T>EULA</T>
-                      <ExternalLink class="h-3 w-3" />
-                    </a>
-                  </>
-                </Show>
-                <a
-                  href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
-                >
-                  <T>Privacy Policy</T>
-                  <ExternalLink class="h-3 w-3" />
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
+            </span>
+          }
+          action={
+            <Show
+              when={!aiDataConsent.isLoading()}
+              fallback={<Skeleton class="h-6 w-20 rounded-md" />}
+            >
+              <Badge
+                variant={aiDataConsent.hasAccepted() ? "success" : "outline"}
+              >
+                {aiDataConsent.hasAccepted() ? (
+                  <T>Allowed</T>
+                ) : (
+                  <T>Not allowed</T>
+                )}
+              </Badge>
+            </Show>
+          }
+        />
+        <V2SettingsRow
+          title={<T>Legal and privacy</T>}
+          description={
+            <span class="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Show when={showNativeIOSLegalLinks}>
+                <>
+                  <a
+                    href={TERMS_OF_SERVICE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
+                  >
+                    <T>Terms of Service</T>
+                    <ExternalLink class="h-3 w-3" />
+                  </a>
+                  <a
+                    href={APPLE_STANDARD_EULA_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
+                  >
+                    <T>EULA</T>
+                    <ExternalLink class="h-3 w-3" />
+                  </a>
+                </>
+              </Show>
+              <a
+                href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
+              >
+                <T>Privacy Policy</T>
+                <ExternalLink class="h-3 w-3" />
+              </a>
+            </span>
+          }
+        />
       </V2SettingsGroup>
     </V2SettingsPage>
   )

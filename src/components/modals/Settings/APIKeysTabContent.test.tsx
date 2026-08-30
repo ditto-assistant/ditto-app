@@ -98,4 +98,18 @@ describe("APIKeysTabContent", () => {
       ])
     )
   })
+
+  it("uses a flat Settings group when embedded in Usage", async () => {
+    const { container } = render(() => <APIKeysTabContent embedded />)
+
+    const group = await screen.findByRole("region", { name: "API Keys" })
+
+    expect(group).toHaveClass("v2-settings-group")
+    expect(group).not.toHaveClass("rounded-lg", "shadow-sm")
+    expect(group.querySelector(".v2-settings-group-body")).toHaveClass(
+      "min-h-[560px]"
+    )
+    expect(container.querySelector('[data-slot="card"]')).toBeNull()
+    expect(screen.getByPlaceholderText("Paste API key")).toBeInTheDocument()
+  })
 })

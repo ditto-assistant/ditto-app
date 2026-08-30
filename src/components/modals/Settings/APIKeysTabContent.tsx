@@ -21,6 +21,10 @@ import type { KeyStorageProvider, KeyStorageStatus } from "@/api/keyStorage"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  V2SettingsEmpty,
+  V2SettingsGroup,
+} from "@/components/v2/V2SettingsPrimitives"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -271,56 +275,58 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   }
 
   return (
-    <div
-      class={
-        props.embedded
-          ? "flex min-h-[560px] flex-col overflow-hidden rounded-lg border bg-card/80 shadow-sm"
-          : "flex h-full min-h-0 flex-col bg-background"
+    <V2SettingsGroup
+      class="min-w-0"
+      bodyClass={cn(
+        "flex flex-col overflow-hidden",
+        props.embedded ? "min-h-[560px]" : "h-full min-h-0"
+      )}
+      title={
+        <span class="flex items-center gap-2">
+          <KeyRound class="h-4 w-4 text-muted-foreground" />
+          <T>API Keys</T>
+        </span>
+      }
+      description={
+        activeCategory() === "search" ? (
+          <T>
+            Desearch powers Ditto-managed Web, X, and TikTok search with a free
+            daily allowance. Add search keys for more quota or alternate
+            providers.
+          </T>
+        ) : (
+          <T>
+            Every provider is available out of the box through Ditto billing.
+            Add an encrypted key to route matching supported operations through
+            your provider account. Your provider's rates, quotas, and charges
+            apply; Ditto adds no markup or token charge.
+          </T>
+        )
       }
     >
-      <div class="border-b px-4 py-4 md:px-6">
-        <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight">
-              <KeyRound class="h-5 w-5 text-primary" />
-              <T>API Keys</T>
-            </h2>
-            <p class="mt-1 max-w-2xl text-sm text-muted-foreground">
-              {activeCategory() === "search" ? (
-                <T>
-                  Desearch powers Ditto-managed Web, X, and TikTok search with a
-                  free daily allowance. Add search keys for more quota or
-                  alternate providers.
-                </T>
-              ) : (
-                <T>
-                  Every provider is available out of the box through Ditto
-                  billing. Add an encrypted key to route matching supported
-                  operations through your provider account. Your provider's
-                  rates, quotas, and charges apply; Ditto adds no markup or
-                  token charge.
-                </T>
-              )}
-            </p>
-          </div>
-          <div class="flex rounded-md border bg-muted/30 p-1">
-            <For each={CATEGORY_ORDER}>
-              {(category) => (
-                <button
-                  type="button"
-                  onClick={() => selectCategory(category)}
-                  class={cn(
-                    "rounded px-3 py-1.5 text-sm font-medium transition-colors",
-                    activeCategory() === category
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {t(CATEGORY_LABELS[category])}
-                </button>
-              )}
-            </For>
-          </div>
+      <div class="v2-settings-toolbar overflow-x-auto">
+        <div
+          class="flex w-max min-w-full rounded-md border bg-muted/30 p-1"
+          role="group"
+          aria-label={t(msg("Provider category"))}
+        >
+          <For each={CATEGORY_ORDER}>
+            {(category) => (
+              <button
+                type="button"
+                onClick={() => selectCategory(category)}
+                aria-pressed={activeCategory() === category}
+                class={cn(
+                  "min-h-9 flex-1 rounded px-3 py-1.5 text-sm font-medium transition-colors",
+                  activeCategory() === category
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {t(CATEGORY_LABELS[category])}
+              </button>
+            )}
+          </For>
         </div>
       </div>
 
@@ -339,9 +345,11 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
           </div>
         </Match>
         <Match when={providersQuery.isError || keysQuery.isError}>
-          <div class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
-            <T>Couldn't load API keys. Check your connection and try again.</T>
-          </div>
+          <V2SettingsEmpty
+            class="flex-1"
+            title={<T>Couldn't load API keys</T>}
+            description={<T>Check your connection and try again.</T>}
+          />
         </Match>
         <Match when={true}>
           <div class="grid min-h-0 flex-1 gap-4 overflow-hidden p-4 md:grid-cols-[300px_1fr] md:p-6">
@@ -419,7 +427,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                       href={provider().docsUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                      class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                       aria-label={t(msg("{{name}} key settings"), {
                         name: provider().displayName,
                       })}
@@ -540,7 +548,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
           </div>
         </Match>
       </Switch>
-    </div>
+    </V2SettingsGroup>
   )
 }
 

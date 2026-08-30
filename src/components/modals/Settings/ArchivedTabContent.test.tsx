@@ -20,6 +20,10 @@ const mocks = vi.hoisted(() => ({
       createdAt: string
       updatedAt: string
     }>,
+    isFetching: false,
+    isLoading: false,
+    isPending: false,
+    isError: false,
   },
 }))
 
@@ -65,8 +69,11 @@ vi.mock("@/lib/analytics", () => ({
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
     data: { items: mocks.state.archivedItems, nextCursor: "" },
-    isFetching: false,
-    isLoading: false,
+    isFetching: mocks.state.isFetching,
+    isLoading: mocks.state.isLoading,
+    isPending: mocks.state.isPending,
+    isError: mocks.state.isError,
+    refetch: vi.fn(),
   }),
 }))
 
@@ -83,13 +90,39 @@ describe("ArchivedTabContent", () => {
     mocks.updateThread.mockResolvedValue(undefined)
     mocks.deleteThread.mockResolvedValue(undefined)
     mocks.state.archivedItems = []
+    mocks.state.isFetching = false
+    mocks.state.isLoading = false
+    mocks.state.isPending = false
+    mocks.state.isError = false
   })
 
-  it("renders empty state when no archived agents exist", () => {
+  it("keeps search available alongside the instructional empty state", () => {
     render(() => <ArchivedTabContent />)
 
     expect(screen.getByText("Archived agents")).toBeInTheDocument()
     expect(screen.getByText("No archived agents")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Agents you archive will appear here. You can restore or permanently delete them."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Search archived agents")).toBeInTheDocument()
+    expect(
+      screen
+        .getByLabelText("Search archived agents")
+        .parentElement?.querySelector("svg")
+    ).toHaveClass("left-6")
+  })
+
+  it("does not announce an empty archive while archived agents are loading", () => {
+    mocks.state.isLoading = true
+    mocks.state.isPending = true
+
+    render(() => <ArchivedTabContent />)
+
+    expect(screen.getByText("Loading archived agents")).toBeInTheDocument()
+    expect(screen.queryByText("No archived agents")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Search archived agents")).toBeInTheDocument()
   })
 
   it("searches archived agents and restores a selected agent", async () => {
