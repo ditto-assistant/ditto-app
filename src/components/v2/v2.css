@@ -15897,3 +15897,126 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   }
 }
 /* End desktop composer card. */
+
+/* ---------------------------------------------------------------------------
+   Search history (V2 Search left-hand pane)
+   --------------------------------------------------------------------------- */
+
+/* A footer action, not a header one: the V2 rail hides
+   `.v2-sidebar-section-header` outright, so a Clear button living up there
+   would be unreachable in the only place this list actually renders. */
+.v2-search-history-clear {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  margin-top: 8px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font-size: var(--v2-font-meta);
+  font-weight: 600;
+  text-align: left;
+}
+
+.v2-search-history-clear:hover,
+.v2-search-history-clear:focus-visible {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-search-history-clear:disabled {
+  cursor: progress;
+  opacity: 0.55;
+}
+
+.v2-search-history-list {
+  display: grid;
+  margin: 0;
+  padding: 6px 0 0;
+  gap: 2px;
+  list-style: none;
+}
+
+.v2-search-history-row {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  border-radius: 10px;
+}
+
+.v2-search-history-row:hover,
+.v2-search-history-row:focus-within {
+  background: var(--v2-raised);
+}
+
+.v2-search-history-open {
+  display: grid;
+  min-width: 0;
+  align-items: baseline;
+  padding: 9px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  text-align: left;
+}
+
+.v2-search-history-query {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 560;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-search-history-age {
+  flex: none;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-search-history-remove {
+  display: grid;
+  /* 44px on touch; the row is only 40px tall on desktop, where the pointer is
+     precise and the hit area does not need to grow the list. */
+  width: 34px;
+  height: 34px;
+  flex: none;
+  margin-right: 6px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  opacity: 0;
+  place-items: center;
+}
+
+.v2-search-history-row:hover .v2-search-history-remove,
+.v2-search-history-remove:focus-visible {
+  opacity: 1;
+}
+
+.v2-search-history-remove:hover,
+.v2-search-history-remove:focus-visible {
+  background: var(--v2-selection);
+  color: var(--v2-ink);
+}
+
+/* Touch has no hover to reveal the control, so it is always visible and full
+   size there. */
+@media (pointer: coarse) {
+  .v2-search-history-remove {
+    width: 44px;
+    height: 44px;
+    opacity: 1;
+  }
+}
