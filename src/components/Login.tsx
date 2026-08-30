@@ -37,6 +37,7 @@ import {
   type JSX,
   Match,
   onCleanup,
+  onMount,
   Show,
   Switch,
   untrack,
@@ -53,12 +54,20 @@ import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { V2Glyph } from "@/components/v2/V2Brand"
 import "@/components/v2/v2-auth.css"
 import { useAuth } from "@/hooks/useAuth"
+import { v2DoorEmail } from "@/hooks/useV2Waitlist"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { auth } from "@/lib/firebase"
+import {
+  beginGoogleRedirectSignIn,
+  completeGoogleRedirectSignIn,
+  hasPendingGoogleRedirect,
+  shouldFallbackGooglePopupToRedirect,
+  supportsGoogleRedirectHostname,
+} from "@/lib/googleAuthRedirect"
 import {
   clearPendingRedirect,
   getPendingRedirect,
@@ -192,6 +201,7 @@ const Login = () => {
   const navigate = useNavigate()
   const location = useLocation()
   const { user: authUser, signOut } = useAuth()
+  const pendingGoogleRedirect = hasPendingGoogleRedirect()
   const [email, setEmail] = createSignal("")
   const [password, setPassword] = createSignal("")
   const [retypePassword, setRetypePassword] = createSignal("")
@@ -212,7 +222,13 @@ const Login = () => {
   const [isSubmitting, setIsSubmitting] = createSignal(false)
   const [socialProviderLoading, setSocialProviderLoading] = createSignal<
     string | null
-  >(null)
+  >(pendingGoogleRedirect ? "google" : null)
+  const [isResolvingGoogleRedirect, setIsResolvingGoogleRedirect] =
+    createSignal(pendingGoogleRedirect)
+  const isAuthBusy = () =>
+    isSubmitting() ||
+    socialProviderLoading() !== null ||
+    isResolvingGoogleRedirect()
   const [verificationMessage, setVerificationMessage] = createSignal("")
   const [createdAccountEmail, setCreatedAccountEmail] = createSignal("")
   const [showTOS, setShowTOS] = createSignal(false)
@@ -383,6 +399,15 @@ const Login = () => {
   // SolidJS: createEffect auto-tracks, no deps array. Signals must be called.
   createEffect(() => {
     const currentUser = authUser()
+    if (
+      isResolvingGoogleRedirect() ||
+      isSubmitting() ||
+      socialProviderLoading() !== null ||
+      isNewSocialUser() ||
+      showTOS()
+    ) {
+      return
+    }
     if (canAccessAuthenticatedRoutes(currentUser)) {
       // Intent is being honored now — drop the stashed copy so it can't hijack a
       // later unrelated sign-in.
@@ -400,6 +425,7 @@ const Login = () => {
 
   const handleSignIn = async (e?: Event) => {
     if (e) e.preventDefault()
+    if (isAuthBusy()) return
     setIsSubmitting(true)
     try {
       const userCredential = await signInWithEmailAndPassword(
@@ -695,13 +721,51 @@ const Login = () => {
       const result = await signInWithPopup(auth, provider)
       await handlePostSocialSignIn(result.user, method)
     } catch (error) {
+      if (method === "google" && shouldFallbackGooglePopupToRedirect(error)) {
+        try {
+          await beginGoogleRedirectSignIn(provider, redirectTo())
+          return
+        } catch (redirectError) {
+          handleSocialSignInError(redirectError, method)
+          return
+        }
+      }
       handleSocialSignInError(error, method)
     } finally {
       setSocialProviderLoading(null)
     }
   }
 
+  onMount(() => {
+    if (!pendingGoogleRedirect) return
+
+    void (async () => {
+      try {
+        const redirectedUser = await completeGoogleRedirectSignIn(auth)
+        if (!redirectedUser) {
+          throw new Error("Google sign-in did not return an account.")
+        }
+        await handlePostSocialSignIn(redirectedUser, "google")
+      } catch (error) {
+        handleSocialSignInError(error, "google")
+      } finally {
+        setIsResolvingGoogleRedirect(false)
+        setSocialProviderLoading(null)
+      }
+    })()
+  })
+
+  const googleProvider = () => {
+    const provider = new GoogleAuthProvider()
+    const doorEmail = v2DoorEmail().trim()
+    if (doorEmail) {
+      provider.setCustomParameters({ login_hint: doorEmail })
+    }
+    return provider
+  }
+
   const handleGoogleSignIn = async () => {
+    if (isAuthBusy()) return
     setSocialProviderLoading("google")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -734,11 +798,28 @@ const Login = () => {
         setSocialProviderLoading(null)
       }
     } else {
-      await handleSocialSignIn(new GoogleAuthProvider(), "google")
+      const provider = googleProvider()
+      const { isMobile, isTablet } = getPlatformInfo()
+      if (
+        (isMobile || isTablet) &&
+        supportsGoogleRedirectHostname(window.location.hostname)
+      ) {
+        try {
+          await beginGoogleRedirectSignIn(provider, redirectTo())
+        } catch (error) {
+          handleSocialSignInError(error, "google")
+        } finally {
+          setSocialProviderLoading(null)
+        }
+        return
+      }
+
+      await handleSocialSignIn(provider, "google")
     }
   }
 
   const handleGithubSignIn = async () => {
+    if (isAuthBusy()) return
     setSocialProviderLoading("github")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -780,6 +861,7 @@ const Login = () => {
   }
 
   const handleTwitterSignIn = async () => {
+    if (isAuthBusy()) return
     setSocialProviderLoading("twitter")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -808,6 +890,7 @@ const Login = () => {
   }
 
   const handleAppleSignIn = async () => {
+    if (isAuthBusy()) return
     setSocialProviderLoading("apple")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -893,7 +976,7 @@ const Login = () => {
           class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
           onClick={option.onClick}
           aria-label={option.ariaLabel}
-          disabled={isSubmitting() || socialProviderLoading() !== null}
+          disabled={isAuthBusy()}
         >
           <Dynamic component={option.icon} class="h-4 w-4" />
           {socialProviderLoading() === option.loadingKey
@@ -987,6 +1070,7 @@ const Login = () => {
 
   const handlePasswordReset = async (e?: Event) => {
     if (e) e.preventDefault()
+    if (isAuthBusy()) return
     if (!email()) {
       toast.error(t(msg("Please enter your email address.")))
       return
@@ -1028,6 +1112,7 @@ const Login = () => {
 
   const handleSignUpClick = async (e?: Event) => {
     if (e) e.preventDefault()
+    if (isAuthBusy()) return
     // Validate form fields before creating account
     if (
       !email() ||
@@ -1260,7 +1345,7 @@ const Login = () => {
                     value={email()}
                     onInput={(e) => setEmail(e.currentTarget.value)}
                     autocomplete="email"
-                    disabled={isSubmitting()}
+                    disabled={isAuthBusy()}
                     class="h-11 rounded-md bg-input px-3 shadow-none"
                     required
                   />
@@ -1268,7 +1353,7 @@ const Login = () => {
                 <div class="pt-2">
                   <Button
                     type="submit"
-                    disabled={isSubmitting()}
+                    disabled={isAuthBusy()}
                     class="h-11 w-full rounded-md font-semibold"
                   >
                     {isSubmitting() ? (
@@ -1282,6 +1367,7 @@ const Login = () => {
               <Button
                 variant="ghost"
                 onClick={() => setIsPasswordReset(false)}
+                disabled={isAuthBusy()}
                 class="w-full"
               >
                 <T>Back to Sign In</T>
@@ -1305,9 +1391,7 @@ const Login = () => {
                         class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
                         onClick={enterEmailSignup}
                         aria-label={t(msg("Sign up with email"))}
-                        disabled={
-                          isSubmitting() || socialProviderLoading() !== null
-                        }
+                        disabled={isAuthBusy()}
                       >
                         <Mail class="h-4 w-4" />
                         <T>Email</T>
@@ -1350,7 +1434,7 @@ const Login = () => {
                             value={firstName()}
                             onInput={(e) => setFirstName(e.currentTarget.value)}
                             autocomplete="given-name"
-                            disabled={isSubmitting()}
+                            disabled={isAuthBusy()}
                             class="h-11 rounded-md bg-input px-3 shadow-none"
                             required
                           />
@@ -1369,7 +1453,7 @@ const Login = () => {
                             value={lastName()}
                             onInput={(e) => setLastName(e.currentTarget.value)}
                             autocomplete="family-name"
-                            disabled={isSubmitting()}
+                            disabled={isAuthBusy()}
                             class="h-11 rounded-md bg-input px-3 shadow-none"
                             required
                           />
@@ -1392,7 +1476,7 @@ const Login = () => {
                           value={email()}
                           onInput={(e) => setEmail(e.currentTarget.value)}
                           autocomplete="email"
-                          disabled={isSubmitting()}
+                          disabled={isAuthBusy()}
                           class="h-11 rounded-md bg-input px-3 shadow-none"
                           required
                         />
@@ -1411,7 +1495,7 @@ const Login = () => {
                             ? "new-password"
                             : "current-password"
                         }
-                        disabled={isSubmitting()}
+                        disabled={isAuthBusy()}
                         required
                       />
 
@@ -1429,7 +1513,7 @@ const Login = () => {
                             setShowRetypePassword(!showRetypePassword())
                           }
                           autoComplete="new-password"
-                          disabled={isSubmitting()}
+                          disabled={isAuthBusy()}
                           required
                         />
                       </Show>
@@ -1437,7 +1521,7 @@ const Login = () => {
                       <div class="pt-1 sm:pt-2">
                         <Button
                           type="submit"
-                          disabled={isSubmitting()}
+                          disabled={isAuthBusy()}
                           class="h-11 w-full rounded-md font-semibold"
                         >
                           {isSubmitting() ? (

@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Login from "@/components/Login"
 
@@ -17,13 +23,28 @@ const mocks = vi.hoisted(() => ({
     emailVerified: boolean
     providerData: unknown[]
   } | null,
+  beginGoogleRedirectSignIn: vi.fn(),
+  completeGoogleRedirectSignIn: vi.fn(),
   navigate: vi.fn(),
   setSearchParams: vi.fn(),
   signOut: vi.fn(),
   createUserWithEmailAndPassword: vi.fn(),
+  getUser: vi.fn(),
+  googleCustomParameters: vi.fn(),
+  hasPendingGoogleRedirect: false,
+  platform: {
+    isIOS: false,
+    isMac: false,
+    isMobile: false,
+    isTablet: false,
+  },
   signInWithEmailAndPassword: vi.fn(),
+  signInWithPopup: vi.fn(),
   sendEmailVerification: vi.fn(),
+  shouldFallbackGooglePopupToRedirect: false,
+  supportsGoogleRedirectHostname: true,
   createUser: vi.fn(),
+  v2DoorEmail: "",
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -66,6 +87,9 @@ vi.mock("firebase/auth", () => ({
     static credentialFromError() {
       return null
     }
+    setCustomParameters(params: Record<string, string>) {
+      mocks.googleCustomParameters(params)
+    }
   },
   OAuthProvider: class {
     static credentialFromError() {
@@ -93,7 +117,7 @@ vi.mock("firebase/auth", () => ({
   signInWithCredential: vi.fn(),
   signInWithEmailAndPassword: (...args: unknown[]) =>
     mocks.signInWithEmailAndPassword(...args),
-  signInWithPopup: vi.fn(),
+  signInWithPopup: (...args: unknown[]) => mocks.signInWithPopup(...args),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -116,7 +140,26 @@ vi.mock("@/api/createUser", () => ({
 }))
 
 vi.mock("@/api/getUser", () => ({
-  getUser: vi.fn(),
+  getUser: (...args: unknown[]) => mocks.getUser(...args),
+}))
+
+vi.mock("@/hooks/useV2Waitlist", () => ({
+  v2DoorEmail: () => mocks.v2DoorEmail,
+}))
+
+vi.mock("@/lib/googleAuthRedirect", () => ({
+  beginGoogleRedirectSignIn: (...args: unknown[]) =>
+    mocks.beginGoogleRedirectSignIn(...args),
+  completeGoogleRedirectSignIn: (...args: unknown[]) =>
+    mocks.completeGoogleRedirectSignIn(...args),
+  hasPendingGoogleRedirect: () => mocks.hasPendingGoogleRedirect,
+  shouldFallbackGooglePopupToRedirect: () =>
+    mocks.shouldFallbackGooglePopupToRedirect,
+  supportsGoogleRedirectHostname: () => mocks.supportsGoogleRedirectHostname,
+}))
+
+vi.mock("@/lib/platform", () => ({
+  getPlatformInfo: () => mocks.platform,
 }))
 
 vi.mock("@/components/ui/TermsOfServiceDialog", () => ({
@@ -142,12 +185,27 @@ describe("Login", () => {
   beforeEach(() => {
     mocks.pathname = "/login"
     mocks.authUser = null
+    mocks.beginGoogleRedirectSignIn.mockReset().mockResolvedValue(undefined)
+    mocks.completeGoogleRedirectSignIn.mockReset().mockResolvedValue(null)
     mocks.navigate.mockReset()
     mocks.signOut.mockReset()
     mocks.createUserWithEmailAndPassword.mockReset()
+    mocks.getUser.mockReset().mockResolvedValue({ ok: {} })
+    mocks.googleCustomParameters.mockReset()
+    mocks.hasPendingGoogleRedirect = false
+    Object.assign(mocks.platform, {
+      isIOS: false,
+      isMac: false,
+      isMobile: false,
+      isTablet: false,
+    })
     mocks.signInWithEmailAndPassword.mockReset()
+    mocks.signInWithPopup.mockReset()
     mocks.sendEmailVerification.mockReset()
+    mocks.shouldFallbackGooglePopupToRedirect = false
+    mocks.supportsGoogleRedirectHostname = true
     mocks.createUser.mockReset()
+    mocks.v2DoorEmail = ""
     mocks.signOut.mockImplementation(() => {
       mocks.authUser = null
       return Promise.resolve()
@@ -210,6 +268,23 @@ describe("Login", () => {
       "keyboard@example.com",
       "keyboard-secret"
     )
+  })
+
+  it("uses same-origin Google redirect on mobile web", async () => {
+    mocks.platform.isMobile = true
+
+    render(() => <Login />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with Google" })
+    )
+
+    await waitFor(() =>
+      expect(mocks.beginGoogleRedirectSignIn).toHaveBeenCalledWith(
+        expect.anything(),
+        "/"
+      )
+    )
+    expect(mocks.signInWithPopup).not.toHaveBeenCalled()
   })
 
   it("preserves password value and exposes visibility state accessibly", () => {
