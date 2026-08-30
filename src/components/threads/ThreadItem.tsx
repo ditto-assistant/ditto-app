@@ -22,6 +22,12 @@ interface ThreadItemProps {
   isActive: boolean
   /** Visual variant; "external" swaps the default Bot icon for a Plug2 glyph. Defaults to "chat". */
   variant?: "chat" | "external"
+  /**
+   * Rendered instead of `session.title` when supplied. Connector folders use
+   * it to tell apart threads that share a name (see connectorThreadTitles.ts);
+   * the session itself is never mutated.
+   */
+  displayTitle?: string
   compact?: boolean
   disabled?: boolean
   /** True while this agent's session has a live (local or background) stream. */
@@ -106,6 +112,9 @@ export function ThreadItem(props: ThreadItemProps) {
     return date.toLocaleDateString()
   }
 
+  /** Disambiguated label when the caller supplied one, else the raw title. */
+  const label = () => props.displayTitle || props.session.title
+
   const streamSubtitle = () =>
     agentStreamSubtitle(!!props.streaming, props.queuedCount ?? 0)
 
@@ -133,7 +142,7 @@ export function ThreadItem(props: ThreadItemProps) {
       }}
       aria-current={props.isActive ? "true" : undefined}
       aria-disabled={props.disabled ? "true" : undefined}
-      aria-label={props.session.title || t(msg("Untitled Agent"))}
+      aria-label={label() || t(msg("Untitled Agent"))}
     >
       <AgentIconBadge
         streaming={props.streaming}
@@ -188,7 +197,7 @@ export function ThreadItem(props: ThreadItemProps) {
                 props.isActive && "font-medium text-foreground"
               )}
             >
-              {props.session.title || <T>Untitled Agent</T>}
+              {label() || <T>Untitled Agent</T>}
             </span>
             <Show when={(props.queuedCount ?? 0) > 0}>
               <span class="shrink-0 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold leading-4 text-primary">
@@ -264,7 +273,7 @@ export function ThreadItem(props: ThreadItemProps) {
       <Tooltip placement="right">
         <TooltipTrigger asChild>{renderItem()}</TooltipTrigger>
         <TooltipContent side="right" gapSize={8}>
-          {props.session.title || <T>Untitled Agent</T>}
+          {label() || <T>Untitled Agent</T>}
         </TooltipContent>
       </Tooltip>
     </Show>

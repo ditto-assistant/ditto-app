@@ -419,8 +419,10 @@ export const simulatorSessions: Session[] = [
   },
   // Bulk Slack/Discord folder fixtures. Together with the two per-message
   // threads above these folders stay at or below FOLDER_AUTO_COLLAPSE_ABOVE
-  // (Slack 7, Discord 5) so at least one connector folder renders expanded by
-  // default — the sidebar must handle both states at once.
+  // (Slack 7, Discord 7 — the four same-name Discord threads below are part of
+  // that count) so at least one connector folder renders expanded by default —
+  // the sidebar must handle both states at once, and the same-name collision is
+  // visible without opening a folder first.
   ...[
     "#launch-room",
     "#eng-frontend",
@@ -446,7 +448,59 @@ export const simulatorSessions: Session[] = [
       updatedAt: `2026-04-30T0${9 - index}:45:00.000Z`,
     })
   ),
-  ...["announcements", "community-help", "feature-requests", "beta-lounge"].map(
+  // Same-name conversations inside ONE connector folder — the real prod shape
+  // the sidebar has to survive. "Ditto Board" exists as both a group and a
+  // supergroup, and four DMs whose contact name never resolved all fall back to
+  // the literal "Telegram user". Without disambiguation these render as six
+  // identical rows over six different histories. Discord (not Telegram) so the
+  // folder is small enough to render EXPANDED by default and the collision is
+  // visible without a click.
+  ...[
+    {
+      id: "external:discord-guild-4449218883-5b44c433",
+      title: "Ditto Board",
+      threadKind: "supergroup",
+      threadId: "channel:4449218883",
+    },
+    {
+      id: "external:discord-chat-5152192324-471157be",
+      title: "Ditto Board",
+      threadKind: "group",
+      threadId: "chat:5152192324",
+    },
+    {
+      id: "external:discord-user-8057484319-77fb6e1e",
+      title: "Discord user",
+      threadKind: "dm",
+      threadId: "user:8057484319",
+    },
+    {
+      id: "external:discord-user-8673243716-c6c05c50",
+      title: "Discord user",
+      threadKind: "dm",
+      threadId: "user:8673243716",
+    },
+  ].map(
+    (thread, index): Session => ({
+      id: thread.id,
+      type: "external",
+      title: thread.title,
+      status: "active",
+      pinned: false,
+      metadata: {
+        source: "discord",
+        provider: "discord",
+        logoKey: "discord",
+        connector: "Discord",
+        chat: thread.title,
+        threadKind: thread.threadKind,
+        threadId: thread.threadId,
+      },
+      createdAt: "2026-04-30T09:10:00.000Z",
+      updatedAt: `2026-04-30T07:${String(50 - index).padStart(2, "0")}:00.000Z`,
+    })
+  ),
+  ...["announcements", "community-help"].map(
     (chat, index): Session => ({
       id: `external:discord-sim-${index + 1}`,
       type: "external",
