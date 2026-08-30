@@ -25,6 +25,13 @@ export const RecipeRunProposalSchema = z.object({
 
 export type RecipeRunProposal = z.infer<typeof RecipeRunProposalSchema>
 
+export function parseRecipeRunProposal(
+  value: unknown
+): RecipeRunProposal | null {
+  const result = RecipeRunProposalSchema.safeParse(value)
+  return result.success ? result.data : null
+}
+
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
 // applied/started status means the user already kicked off this run, so on a
 // chat reload the card should render terminal instead of a fresh Run button.

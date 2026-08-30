@@ -152,6 +152,7 @@ const CHIP_BASE =
   "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border [&_svg]:h-4 [&_svg]:w-4"
 
 const QuickSearch: Component<QuickSearchProps> = (props) => {
+  const t = useT()
   const isSurface = () => props.presentation === "surface"
   const unifiedSearch = useUnifiedMemorySearch()
   const { focusMainInput, message, setMessage } = useComposeContext()
@@ -556,7 +557,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         class={isSurface() ? "h-full min-h-0" : "fixed inset-0"}
         style={isSurface() ? undefined : { "z-index": 130 }}
         role={isSurface() ? "search" : "dialog"}
-        aria-label={isSurface() ? "Search Ditto" : "Quick search"}
+        aria-label={
+          isSurface() ? t(msg("Search Ditto")) : t(msg("Quick search"))
+        }
         aria-modal={isSurface() ? undefined : "true"}
       >
         {/* Backdrop */}
@@ -627,7 +630,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               <button
                 onClick={props.onClose}
                 class="rounded-md p-1 transition-colors hover:bg-muted"
-                aria-label="Close search"
+                aria-label={t(msg("Close search"))}
               >
                 <X class="h-4 w-4 text-muted-foreground" />
               </button>

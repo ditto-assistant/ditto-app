@@ -996,7 +996,12 @@ const Login = () => {
       class="v2-auth-shell flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 py-[clamp(0.75rem,2dvh,1.5rem)] [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6 sm:py-8"
     >
       <div class="v2-auth-card my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-surface">
-        <div class="v2-auth-header border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
+        <div class="v2-auth-header relative border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
+          {/* Settings is unreachable before sign-in, so the language switcher
+              has to live on this screen for anyone who lands in the wrong one. */}
+          <div class="absolute right-2 top-2 sm:right-3 sm:top-3">
+            <LanguageMenu placement="bottom-end" context="login" />
+          </div>
           <span class="v2-auth-glyph" role="img" aria-label="Ditto">
             <V2Glyph />
           </span>

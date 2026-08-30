@@ -3124,42 +3124,22 @@ const ArtifactAssistantPendingEditCard: Component<{
   compact?: boolean
   onApply: () => Promise<void>
   onDiscard: () => void
-}> = (props) => (
-  <div
-    class={cn(
-      "rounded-md border border-border/70 bg-background p-3",
-      props.compact && "shadow-surface"
-    )}
-  >
-    <div class="mb-2 flex items-start justify-between gap-3">
-      <div class="min-w-0">
-        <div class="flex items-center gap-2 text-sm font-medium text-foreground">
-          <PencilLine class="h-4 w-4 text-primary" />
-          <span>{props.pending.plan.summary || "Review Ditto's edit"}</span>
-        </div>
-        <p class="mt-1 text-xs text-muted-foreground">
-          Ditto prepared {props.pending.plan.operations.length} structured
-          change{props.pending.plan.operations.length === 1 ? "" : "s"}.
-        </p>
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        class="h-8 w-8 shrink-0"
-        disabled={props.isApplying}
-        onClick={props.onDiscard}
-        aria-label="Discard Ditto edit"
-      >
-        <X class="h-4 w-4" />
-      </Button>
-    </div>
-    <div class="max-h-32 space-y-1 overflow-auto rounded-md border border-border/70 bg-card/70 p-2">
-      <For each={props.pending.changes}>
-        {(change) => (
-          <div class="flex gap-2 text-xs text-foreground">
-            <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-            <span class="min-w-0 break-words">{change}</span>
+}> = (props) => {
+  const t = useT()
+  return (
+    <div
+      class={cn(
+        "rounded-md border border-border/70 bg-background p-3",
+        props.compact && "shadow-surface"
+      )}
+    >
+      <div class="mb-2 flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+            <PencilLine class="h-4 w-4 text-primary" />
+            <span>
+              {props.pending.plan.summary || t(msg("Review Ditto's edit"))}
+            </span>
           </div>
           <p class="mt-1 text-xs text-muted-foreground">
             <Plural

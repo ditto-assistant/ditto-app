@@ -439,7 +439,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                 activeThreadId={activeThreadId()}
                 chatSurfaceIsSelected={chatSurfaceIsSelected()}
                 readOnly={!isGraphWritable()}
-                onToggle={() => toggleFolder(group.key)}
+                onToggle={() => toggleFolder(group.key, group.sessions.length)}
                 onSwitch={handleSwitch}
                 onTogglePinned={handleTogglePinned}
                 onArchive={handleArchive}

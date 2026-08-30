@@ -49,9 +49,10 @@ import { v2SearchCardFlowActive } from "@/components/v2/v2SearchComposer"
 import { LazyShow } from "@/lib/LazyShow"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
+import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies } from "@/hooks/useCompanies"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
@@ -91,6 +92,7 @@ import {
   type ChatQueueState,
   MAIN_SESSION_ID,
 } from "@/lib/chatSocketBridge"
+import { buildChatTimeline } from "@/lib/chatTimeline"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import {
   installScrollResetGuard,
@@ -196,8 +198,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
-  const queryClient = useQueryClient()
-  const chatSocket = useChatSocket()
   const userQuery = useUser()
   const featuresQuery = useFeatures()
   const genUIEnabled = useFeature(FLAG_GEN_UI)
@@ -1291,7 +1291,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     transition: UI_CONSTANTS.OPACITY_TRANSITION,
                   }}
                   role="log"
-                  aria-label="Chat messages"
+                  aria-label={t(msg("Chat messages"))}
                 >
                   {/*
                 Inner boundary for the message list so a conversation-history
@@ -1319,8 +1319,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                       >
                         <ErrorState
                           class="flex-1"
-                          title="Couldn't load this conversation"
-                          message="Something went wrong while loading your messages. Check your connection and try again."
+                          title={t(msg("Couldn't load this conversation"))}
+                          message={t(
+                            msg(
+                              "Something went wrong while loading your messages. Check your connection and try again."
+                            )
+                          )}
                           onRetry={() => void conversationHistory.refetch()}
                         />
                       </Match>
@@ -1347,6 +1351,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                         {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
                         <MessagesList
                           messages={chatDisplayMessages()}
+                          failedPrompts={failedPrompts()}
                           streamingAssistant={streamingAssistant()}
                           userAvatarSrc={userAvatarSrc()}
                           ownerName={ownerName()}
@@ -1357,31 +1362,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           genUIEnabled={genUIEnabled()}
                           isStreaming={!!streamingAssistant()}
                           isSummarizing={liveMode.isSummarizing()}
+                          retryAvailable={chatSocket.supports(
+                            CHAT_FAILED_TURN_RETRY_CAPABILITY
+                          )}
+                          onRetryFailed={retryFailedPrompt}
+                          onDismissFailed={dismissFailedPrompt}
                         />
-                        <Show when={failedPrompts().length > 0}>
-                          <div
-                            class="mx-auto flex w-full max-w-3xl flex-col gap-3 px-3 pb-4 sm:px-4"
-                            aria-label={t(msg("Failed messages"))}
-                          >
-                            <For each={failedPrompts()}>
-                              {(failedPrompt) => (
-                                <FailedChatPrompt
-                                  message={failedPrompt}
-                                  userAvatarSrc={userAvatarSrc()}
-                                  retryAvailable={chatSocket.supports(
-                                    CHAT_FAILED_TURN_RETRY_CAPABILITY
-                                  )}
-                                  onRetry={() =>
-                                    retryFailedPrompt(failedPrompt)
-                                  }
-                                  onDismiss={() =>
-                                    dismissFailedPrompt(failedPrompt)
-                                  }
-                                />
-                              )}
-                            </For>
-                          </div>
-                        </Show>
                       </Match>
                     </Switch>
                     <Show when={hasGenUICardSurface()}>
@@ -1846,7 +1832,11 @@ const SummarizingIndicator: Component = () => {
         </Card>
       </div>
       <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
-        <div class="shrink-0" role="img" aria-label="Ditto assistant message">
+        <div
+          class="shrink-0"
+          role="img"
+          aria-label={t(msg("Ditto assistant message"))}
+        >
           <span class="v2-message-glyph-avatar" aria-hidden="true">
             <V2Glyph thinking />
           </span>
@@ -2099,20 +2089,50 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   )
 
   return (
-    <For each={messageIds()}>
-      {(messageId) => (
-        <MessageRow
-          message={messagesById().get(messageId)!}
-          streamingAssistant={props.streamingAssistant}
-          userAvatarSrc={props.userAvatarSrc}
-          resolveSender={props.resolveSender}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          canModerate={props.canModerate}
-          genUIEnabled={props.genUIEnabled}
-          latestMessageId={props.latestMessageId}
-        />
-      )}
+    <For each={timelineKeys()}>
+      {(entryKey) => {
+        const entry = () => timelineByKey().get(entryKey)
+        const memory = () => {
+          const current = entry()
+          return current?.kind === "memory" ? current.message : undefined
+        }
+        const failedMessage = () => {
+          const current = entry()
+          return current?.kind === "failed" ? current.message : undefined
+        }
+        return (
+          <>
+            <Show when={memory()}>
+              {(message) => (
+                <MessageRow
+                  message={message()}
+                  streamingAssistant={props.streamingAssistant}
+                  userAvatarSrc={props.userAvatarSrc}
+                  resolveSender={props.resolveSender}
+                  actorUID={props.actorUID}
+                  kgID={props.kgID}
+                  canModerate={props.canModerate}
+                  genUIEnabled={props.genUIEnabled}
+                  latestMessageId={props.latestMessageId}
+                />
+              )}
+            </Show>
+            <Show when={failedMessage()}>
+              {(message) => (
+                <div class="message-pair">
+                  <FailedChatPrompt
+                    message={message()}
+                    userAvatarSrc={props.userAvatarSrc}
+                    retryAvailable={props.retryAvailable}
+                    onRetry={() => props.onRetryFailed(message())}
+                    onDismiss={() => props.onDismissFailed(message())}
+                  />
+                </div>
+              )}
+            </Show>
+          </>
+        )
+      }}
     </For>
   )
 }

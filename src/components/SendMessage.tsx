@@ -113,6 +113,7 @@ import {
   type ComposeSubmitReceipt,
   useComposeContext,
 } from "@/contexts/ComposeContext"
+import { msg, T, useT, Var } from "@/i18n"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
@@ -867,10 +868,10 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const currentModelLabel = createMemo(() => {
     const state = currentModelButtonState()
-    if (state === "loading") return "Loading model"
-    if (state === "error") return "Model failed to load"
+    if (state === "loading") return t(msg("Loading model"))
+    if (state === "error") return t(msg("Model failed to load"))
     const model = currentModelDetails()
-    if (!model) return "Model"
+    if (!model) return t(msg("Model"))
     const route = model.catalogLabel?.trim()
     return route ? `${route} · ${model.displayName}` : model.displayName
   })
@@ -1152,6 +1153,11 @@ export default function SendMessage(props: SendMessageProps) {
     () =>
       isCompactViewport() || (composerWidth() ?? Number.POSITIVE_INFINITY) < 470
   )
+  const { info: cameraInfo } = useCameraAvailability()
+  const hasCamera = () => isNativeApp || cameraInfo().hasCamera
+  const { hasAudioInput: hasDetectedAudioInput } = useAudioInputAvailability()
+  const hasAudioInput = () => isNativeApp || hasDetectedAudioInput()
+  // V2 narrows on composer width too, so this stays an accessor.
   const shouldUseCompactMediaControls = () =>
     isNativeApp || isMobile || isTablet || isCompactComposer()
   const isPhoneComposer = createMemo(() => isMobile && !isTablet)
@@ -2777,7 +2783,7 @@ export default function SendMessage(props: SendMessageProps) {
   ): Promise<ComposeSubmitReceipt> => {
     const userID = authUser()?.uid
     if (!userID) {
-      toast.error("Please log in to send a message")
+      toast.error(t(msg("Please log in to send a message")))
       return { status: "blocked", reason: "Please log in to send a message." }
     }
     if (
@@ -2787,10 +2793,16 @@ export default function SendMessage(props: SendMessageProps) {
       audios().length === 0
     )
       return { status: "blocked", reason: "There is no message to queue." }
-    const agentID = activeAgentId()
-    const topic = activeThreadTopic()
-    if (!topic) {
-      toast.info("Loading your graph — try again in a moment.")
+    // main's workspace-target validation, reported through V2's receipt.
+    const target = writableActiveGraphTarget(activeGraph())
+    if (!target) {
+      toast.error(
+        t(
+          msg(
+            "This workspace isn't writable yet. Switch workspaces or wait for it to finish loading."
+          )
+        )
+      )
       return {
         status: "blocked",
         reason: "This workspace isn't writable yet.",
@@ -2816,7 +2828,9 @@ export default function SendMessage(props: SendMessageProps) {
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
       if (!consentGranted) {
-        toast.info("AI processing permission is required before sending.")
+        toast.info(
+          t(msg("AI processing permission is required before sending."))
+        )
         return {
           status: "blocked",
           reason: "AI processing permission is required before sending.",
@@ -2896,7 +2910,7 @@ export default function SendMessage(props: SendMessageProps) {
       setDocuments([])
       setAudios([])
       applyQueueCommandEvent(result.event)
-      toast.success("Queued for this agent")
+      toast.success(t(msg("Queued for this agent")))
       return {
         status: "queued",
         turnID:
@@ -3638,11 +3652,11 @@ export default function SendMessage(props: SendMessageProps) {
     }
     const userID = authUser()?.uid
     if (!userID) {
-      toast.error("Please log in to send a message")
+      toast.error(t(msg("Please log in to send a message")))
       return { status: "blocked", reason: "Please log in to send a message." }
     }
     if (!preferences.preferences) {
-      toast.error("Please set your model preferences")
+      toast.error(t(msg("Please set your model preferences")))
       return {
         status: "blocked",
         reason: "Set model preferences before sending.",
@@ -3696,7 +3710,10 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
       )
-      return
+      return {
+        status: "blocked",
+        reason: "This edit belongs to another workspace.",
+      }
     }
 
     submitInFlight = true
@@ -3708,14 +3725,18 @@ export default function SendMessage(props: SendMessageProps) {
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
       if (!consentGranted) {
-        toast.info("AI processing permission is required before sending.")
+        toast.info(
+          t(msg("AI processing permission is required before sending."))
+        )
         return {
           status: "blocked",
           reason: "AI processing permission is required before sending.",
         }
       }
 
-      const messageText = message()
+      // main captures the submitted text up front so a later composer edit
+      // cannot change what is sent; V2 renders that same text optimistically.
+      const messageText = submittedMessageText
       const displayMessageText = messageText
       const pendingThreadId = pinnedSearchThreadID ?? beforeSubmit()
       const targetThreadId =
@@ -5231,7 +5252,7 @@ export default function SendMessage(props: SendMessageProps) {
               <Card class="w-full border-none shadow-none bg-transparent">
                 <CardHeader class="p-3 pb-1">
                   <CardTitle class="text-base font-semibold">
-                    You’re out of usage
+                    <T>You’re out of usage</T>
                   </CardTitle>
                   <CardAction>
                     <Button
@@ -5714,10 +5735,10 @@ export default function SendMessage(props: SendMessageProps) {
                               count: activeQueuedCount(),
                             })
                           : isVisibleAgentStreaming()
-                            ? "Ditto is typing..."
+                            ? t(msg("Ditto is typing..."))
                             : defaultComposerPlaceholder()
                       : isVisibleAgentStreaming() && !composerHasText()
-                        ? "Ditto is typing..."
+                        ? t(msg("Ditto is typing..."))
                         : defaultComposerPlaceholder()
                   }
                   disabled={isUploading()}
@@ -5760,8 +5781,8 @@ export default function SendMessage(props: SendMessageProps) {
                         class="v2-composer-context-chip"
                         aria-label={
                           memoryRecallEnabled()
-                            ? "Memory recall on"
-                            : "Memory recall off"
+                            ? t(msg("Memory recall on"))
+                            : t(msg("Memory recall off"))
                         }
                         aria-pressed={memoryRecallEnabled()}
                         tabIndex={isV2ContextPanelVisible() ? 0 : -1}
@@ -6058,7 +6079,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 props.onCameraOpen()
                               }}
                               disabled={!!imageInputDisabledReason()}
-                              aria-label="Open camera"
+                              aria-label={t(msg("Open camera"))}
                               class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                               onPointerDown={vibrateLight}
                             >
@@ -6076,7 +6097,7 @@ export default function SendMessage(props: SendMessageProps) {
                         <DropdownMenu>
                           <DropdownMenuTrigger
                             disabled={!!mediaInputDisabledReason()}
-                            aria-label="Add context or action"
+                            aria-label={t(msg("Add context or action"))}
                             class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                             onPointerDown={vibrateLight}
                           >
@@ -6146,7 +6167,9 @@ export default function SendMessage(props: SendMessageProps) {
                               class="v2-composer-menu-item"
                             >
                               <V2Icon name="folder" />
-                              <span>Files</span>
+                              <span>
+                                <T>Files</T>
+                              </span>
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={requestAgentTasks}
@@ -6154,7 +6177,9 @@ export default function SendMessage(props: SendMessageProps) {
                               class="v2-composer-menu-item"
                             >
                               <V2Icon name="check" />
-                              <span>Create task</span>
+                              <span>
+                                <T>Create task</T>
+                              </span>
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -6286,8 +6311,8 @@ export default function SendMessage(props: SendMessageProps) {
                               onClick={toggleMemoryRecall}
                               aria-label={
                                 memoryRecallEnabled()
-                                  ? "Memory recall on"
-                                  : "Memory recall off"
+                                  ? t(msg("Memory recall on"))
+                                  : t(msg("Memory recall off"))
                               }
                               aria-pressed={memoryRecallEnabled()}
                               class={cn(
@@ -6308,8 +6333,8 @@ export default function SendMessage(props: SendMessageProps) {
                           </TooltipTrigger>
                           <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
                             {memoryRecallEnabled()
-                              ? MEMORY_RECALL_ON_MESSAGE
-                              : MEMORY_RECALL_OFF_MESSAGE}
+                              ? t(MEMORY_RECALL_ON_MESSAGE)
+                              : t(MEMORY_RECALL_OFF_MESSAGE)}
                           </TooltipContent>
                         </Tooltip>
                       </div>
@@ -6328,7 +6353,7 @@ export default function SendMessage(props: SendMessageProps) {
                                     disabled={
                                       isUploading() || isWaitingForResponse()
                                     }
-                                    aria-label="Live mode"
+                                    aria-label={t(msg("Live mode"))}
                                     class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                     onPointerDown={vibrateLight}
                                   >
@@ -6350,7 +6375,7 @@ export default function SendMessage(props: SendMessageProps) {
                                     size="icon"
                                     onClick={startVoiceRecording}
                                     disabled={isUploading()}
-                                    aria-label="Audio message"
+                                    aria-label={t(msg("Audio message"))}
                                     class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                     onPointerDown={vibrateLight}
                                   >
@@ -6371,7 +6396,7 @@ export default function SendMessage(props: SendMessageProps) {
                               <TooltipTrigger asChild>
                                 <DropdownMenuTrigger
                                   disabled={isUploading()}
-                                  aria-label="Voice options"
+                                  aria-label={t(msg("Voice options"))}
                                   class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                   onPointerDown={vibrateLight}
                                 >
@@ -6466,7 +6491,8 @@ export default function SendMessage(props: SendMessageProps) {
                               ) &&
                               (showSalesPitch() ||
                                 isUploading() ||
-                                isAuthLoading())
+                                isAuthLoading() ||
+                                !!composerWriteBlockedReason())
                             }
                             aria-label={
                               isVisibleAgentStreaming() && !composerHasText()
@@ -6475,11 +6501,13 @@ export default function SendMessage(props: SendMessageProps) {
                                   ? "Signing in..."
                                   : isUploading()
                                     ? "Uploading files..."
-                                    : shouldQueueSubmit()
-                                      ? "Queue message"
-                                      : editingMessage()
-                                        ? "Save message edit"
-                                        : "Send message"
+                                    : composerWriteBlockedReason()
+                                      ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
+                                      : shouldQueueSubmit()
+                                        ? "Queue message"
+                                        : editingMessage()
+                                          ? "Save message edit"
+                                          : "Send message"
                             }
                             class={
                               isVisibleAgentStreaming() && !composerHasText()
@@ -6507,15 +6535,15 @@ export default function SendMessage(props: SendMessageProps) {
                             </Show>
                           </TooltipTrigger>
                           <TooltipContent>
-                            <Switch fallback={<>Send message</>}>
+                            <Switch fallback={<T>Send message</T>}>
                               <Match when={showSalesPitch()}>
-                                Buy credits or add an API key
+                                <T>Buy credits or add an API key</T>
                               </Match>
                               <Match when={isAuthLoading()}>
-                                Signing in...
+                                <T>Signing in...</T>
                               </Match>
                               <Match when={isUploading()}>
-                                Uploading files...
+                                <T>Uploading files...</T>
                               </Match>
                               <Match
                                 when={
@@ -6523,13 +6551,13 @@ export default function SendMessage(props: SendMessageProps) {
                                   !composerHasText()
                                 }
                               >
-                                Stop generation
+                                <T>Stop generation</T>
                               </Match>
                               <Match when={shouldQueueSubmit()}>
-                                Queue message
+                                <T>Queue message</T>
                               </Match>
                               <Match when={editingMessage()}>
-                                Save message edit
+                                <T>Save message edit</T>
                               </Match>
                             </Switch>
                           </TooltipContent>

@@ -31,15 +31,15 @@ const KeyboardShortcutsModal: Component = () => {
     return [
       {
         binding: sendsBehavior ? "Mod+Enter" : "Enter",
-        description: "Send message",
+        description: t(msg("Send message")),
       },
       {
         binding: sendsBehavior ? "Enter" : "Mod+Enter",
-        description: "New line",
+        description: t(msg("New line")),
       },
       {
         binding: "Shift+ArrowUp",
-        description: "Open compose (expand editor)",
+        description: t(msg("Open compose (expand editor)")),
       },
       ...KEYBOARD_SHORTCUT_DEFINITIONS.filter(
         (shortcut) => shortcut.group === "Chat"
@@ -52,7 +52,7 @@ const KeyboardShortcutsModal: Component = () => {
 
   const sections = (): ShortcutSection[] => [
     {
-      title: "Navigation",
+      title: t(msg("Navigation")),
       shortcuts: KEYBOARD_SHORTCUT_DEFINITIONS.filter(
         (shortcut) => shortcut.group === "Navigation"
       ).map((shortcut) => ({
@@ -61,12 +61,14 @@ const KeyboardShortcutsModal: Component = () => {
       })),
     },
     {
-      title: "Messaging",
+      title: t(msg("Messaging")),
       shortcuts: messagingShortcuts(),
     },
     {
-      title: "General",
-      shortcuts: [{ binding: "Escape", description: "Close modal or cancel" }],
+      title: t(msg("General")),
+      shortcuts: [
+        { binding: "Escape", description: t(msg("Close modal or cancel")) },
+      ],
     },
   ]
 
@@ -121,8 +123,10 @@ const KeyboardShortcutsModal: Component = () => {
           )}
         </For>
         <p class="text-xs text-muted-foreground pt-1 border-t border-border">
-          Customize app shortcuts in Settings → Keyboard. Enter key behavior
-          lives in Settings → Interface.
+          <T>
+            Customize app shortcuts in Settings → Keyboard. Enter key behavior
+            lives in Settings → Interface.
+          </T>
         </p>
       </div>
     </Modal>

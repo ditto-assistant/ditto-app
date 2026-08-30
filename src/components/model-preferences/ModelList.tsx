@@ -252,8 +252,15 @@ export const ModelList = (props: ModelListProps) => {
               </div>
             }
           >
-            <div class="flex flex-col justify-center items-center h-64 text-center gap-3">
-              <DittoLoader size={48} label="Loading models…" delayedLabel />
+            <div
+              class="flex flex-col justify-center items-center h-64 text-center gap-3"
+              role="status"
+            >
+              <DittoLoader
+                size={48}
+                label={t(msg("Loading models…"))}
+                delayedLabel
+              />
             </div>
           </Show>
         }

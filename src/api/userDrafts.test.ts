@@ -86,7 +86,9 @@ describe("saveAgentDraft", () => {
         metadata: {},
         updatedAt: "2026-07-22T21:38:44Z",
       })
-    ).toEqual({ prompt: "test" })
+      // The schema carries the agent + graph scope the backend echoes back,
+      // with defaults for older responses that omit them.
+    ).toEqual({ agentID: "main", kgID: "", prompt: "test" })
   })
 
   it("uses PATCH method", async () => {

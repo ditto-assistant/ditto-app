@@ -33,6 +33,7 @@ function recentlyAutoReloaded(): boolean {
 // SAME URL so an in-progress OAuth / cursor-mcp flow survives) instead of
 // stranding the user on a dead-end "Something Went Wrong" page.
 function AppUpdatingScreen() {
+  const t = useT()
   onMount(() => {
     // A stale-chunk auto-update is a RECOVERY, not a crash, and it is invisible
     // to the user (a flash, then the app works). Counting it separately is what
@@ -50,7 +51,7 @@ function AppUpdatingScreen() {
     <div class="min-h-screen flex flex-col items-center justify-center p-4 bg-background text-center">
       <DittoLoader
         size={48}
-        label="Updating Ditto to the latest version…"
+        label={t(msg("Updating Ditto to the latest version…"))}
         delayedLabel
       />
     </div>

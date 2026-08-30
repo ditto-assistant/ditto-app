@@ -20,8 +20,8 @@ export const agentDraftPath = (agentID: string, kgID: string) =>
   `/api/v5/agents/${encodeURIComponent(agentID)}/draft?kg=${encodeURIComponent(kgID)}`
 
 /** Persist an agent's draft (PATCH). */
-export function saveAgentDraft(agentID: string, prompt: string) {
-  return fetchDittoAPI(agentDraftPath(agentID), AgentDraftSchema, {
+export function saveAgentDraft(agentID: string, kgID: string, prompt: string) {
+  return fetchDittoAPI(agentDraftPath(agentID, kgID), AgentDraftSchema, {
     method: "PATCH",
     body: { prompt },
   })

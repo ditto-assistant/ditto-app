@@ -92,6 +92,8 @@ describe("GenerativeCardRuntime", () => {
       "recipe_proposal",
       "feedback_proposal",
       "recipe_run_proposal",
+      "recipe_update_proposal",
+      "artifact_delete_proposal",
       "capability_walkthrough",
     ])
   })

@@ -94,7 +94,9 @@ export default function SlackLinkScreen() {
               <div class="flex flex-col items-center gap-3 py-4 text-center">
                 <DittoLoader
                   size={48}
-                  label={`Linking your Slack account to ${user()?.email ?? "your Ditto account"}…`}
+                  label={t(msg("Linking your Slack account to {{account}}…"), {
+                    account: user()?.email ?? t(msg("your Ditto account")),
+                  })}
                   delayedLabel
                 />
               </div>

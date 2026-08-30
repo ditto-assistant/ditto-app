@@ -1,5 +1,4 @@
 /// <reference lib="dom" />
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -43,10 +42,14 @@ vi.mock("@/hooks/useThreads", () => ({
   }),
 }))
 
-// useSelectedKgWritable (via ArchivedTabContent) reads the solid-query client
-// and the auth user directly so it can resolve graph access without suspending.
-vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "test-uid" }) }),
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  // These tests exercise writable-main archive actions. Query access-state
+  // behavior is covered by useAccessibleKnowledgeGraphs.test.ts.
+  useSelectedKgWritable: () => () => true,
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -74,17 +77,6 @@ vi.mock("sonner-solid", () => ({
   },
 }))
 
-const renderArchivedTab = () => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
-  return render(() => (
-    <QueryClientProvider client={queryClient}>
-      <ArchivedTabContent />
-    </QueryClientProvider>
-  ))
-}
-
 describe("ArchivedTabContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -94,7 +86,7 @@ describe("ArchivedTabContent", () => {
   })
 
   it("renders empty state when no archived agents exist", () => {
-    renderArchivedTab()
+    render(() => <ArchivedTabContent />)
 
     expect(screen.getByText("Archived agents")).toBeInTheDocument()
     expect(screen.getByText("No archived agents")).toBeInTheDocument()
@@ -124,7 +116,7 @@ describe("ArchivedTabContent", () => {
       },
     ]
 
-    renderArchivedTab()
+    render(() => <ArchivedTabContent />)
 
     fireEvent.input(screen.getByLabelText("Search archived agents"), {
       target: { value: "work" },
@@ -156,7 +148,7 @@ describe("ArchivedTabContent", () => {
       },
     ]
 
-    renderArchivedTab()
+    render(() => <ArchivedTabContent />)
 
     fireEvent.click(screen.getByLabelText("Delete Work forever"))
 
@@ -189,7 +181,7 @@ describe("ArchivedTabContent", () => {
       onConfirm()
     })
 
-    renderArchivedTab()
+    render(() => <ArchivedTabContent />)
 
     fireEvent.click(screen.getByLabelText("Delete Work forever"))
 

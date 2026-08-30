@@ -182,7 +182,7 @@ export default function AppConsent() {
               <div class="flex flex-col items-center gap-3 py-6 text-center">
                 <DittoLoader
                   size={48}
-                  label="Loading the request…"
+                  label={t(msg("Loading the request…"))}
                   delayedLabel
                 />
               </div>
