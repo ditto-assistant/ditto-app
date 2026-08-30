@@ -28,6 +28,7 @@ import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
 import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGraphsTabContent"
 import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardShortcutsTabContent"
+import NotificationsTabContent from "@/components/modals/Settings/NotificationsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
@@ -66,6 +67,7 @@ import {
   FLAG_CHAT_CONNECTORS,
   FLAG_COMPANIES,
   FLAG_DEDICATED_GRAPHS,
+  FLAG_NOTIFICATIONS,
 } from "@/api/features"
 import { settingsNavItems } from "./settingsNav"
 
@@ -204,6 +206,8 @@ function useSettingsContent() {
         return <PreferencesTabContent />
       case "keyboard":
         return <KeyboardShortcutsTabContent />
+      case "notifications":
+        return <NotificationsTabContent />
       case "friends":
         return <FriendsTabContent />
       case "groups":
@@ -287,7 +291,9 @@ export function SettingsSurfaceContent(props: {
           ? [FLAG_APPS, FLAG_CHAT_CONNECTORS]
           : id === "developer"
             ? [FLAG_APPS]
-            : []
+            : id === "notifications"
+              ? [FLAG_NOTIFICATIONS]
+              : []
   const featureOn = (flag: string): boolean =>
     features.isLoading || features.isPending
       ? false
@@ -443,6 +449,12 @@ export function SettingsSurfaceContent(props: {
               </Match>
               <Match when={activeTab() === "keyboard"}>
                 {content.tabContent("keyboard")}
+              </Match>
+              {/* Without this explicit Match the tab falls through to the
+                  `fallback={content.tabContent("general")}` and silently
+                  renders Account — the documented easy-to-miss step. */}
+              <Match when={activeTab() === "notifications"}>
+                {content.tabContent("notifications")}
               </Match>
               <Match when={activeTab() === "friends"}>
                 {content.tabContent("friends")}

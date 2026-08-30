@@ -20,6 +20,12 @@ export const FLAG_CHAT_CONNECTORS_SEND = "chat_connectors_send"
 // Gates BYO execution harnesses (Claude Code / Codex / Cursor / Antigravity) for
 // agent jobs. Off = Ditto Code only (the always-available default).
 export const FLAG_MULTI_HARNESS = "multi_harness"
+// Gates the durable notification inbox: agent jobs, chat turns finished while
+// you were elsewhere, friend requests, merge suggestions, graph transfers.
+// Ships off; with it off the app behaves exactly as it does today (the toasts
+// these events raise stay toasts, and the existing file-share path is
+// untouched — it predates this flag and is deliberately not gated by it).
+export const FLAG_NOTIFICATIONS = "notifications"
 // Gates the generated in-chat UI tool and the V2 Cards attention surface.
 // Backroom owns rollout; the frontend fails closed while flags are unresolved.
 export const FLAG_GEN_UI = "gen_ui"

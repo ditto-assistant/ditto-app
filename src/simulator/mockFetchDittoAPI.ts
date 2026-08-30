@@ -390,6 +390,9 @@ const simulatorFeatureFlagSeedKeys = [
   "memory_insights",
   "multi_harness",
   "gen_ui",
+  // The durable notification inbox: the bell's server-backed feed, the
+  // dismiss/read endpoints, and the Settings → Notifications tab.
+  "notifications",
   // Settings → Apps and the chat-app bots it lists. Seeded so the Apps tab
   // renders its real content in the simulator instead of the
   // "not enabled for this account" empty state.
@@ -431,6 +434,132 @@ const simulatorV2Waitlist = {
   position: 0,
   total: 1284,
 }
+
+// A populated notification inbox so the bell, the popover, the full surface
+// and the per-kind settings all render real content in the simulator rather
+// than an empty state. Mutable: read/dismiss mutate it, so the harness and a
+// human driving the simulator see the same behaviour the API gives.
+type SimulatorNotification = {
+  id: string
+  type: string
+  title: string
+  body: string
+  resourceType: string
+  resourceId: string
+  agentId: string
+  kgId: string
+  readAt: string
+  createdAt: string
+  read: boolean
+  metadata: Record<string, string>
+}
+
+const simulatorNotificationSeed = (): SimulatorNotification[] => {
+  // Offsets from NOW, not from the fixed simulatorTimestamp: the panel renders
+  // "3m"/"2h" relative to the real clock, so a fixed base makes every row read
+  // "121d" and the relative-time formatting can't actually be reviewed.
+  const base = Date.now()
+  const at = (minutesAgo: number) =>
+    new Date(base - minutesAgo * 60_000).toISOString()
+  return [
+    {
+      id: "sim-notif-1",
+      type: "agent_job_completed",
+      title: "Refactor the parser",
+      body: "Your task finished.",
+      resourceType: "agent_job",
+      resourceId: "sim-job-1",
+      agentId: "",
+      kgId: "",
+      readAt: "",
+      createdAt: at(3),
+      read: false,
+      metadata: {
+        kind: "agent_job_completed",
+        severity: "info",
+        href: "/tasks?job=sim-job-1",
+      },
+    },
+    {
+      id: "sim-notif-2",
+      type: "friend_request",
+      title: "alex sent you a friend request",
+      body: "Accept to start sharing memories.",
+      resourceType: "friendship",
+      resourceId: "88",
+      agentId: "",
+      kgId: "",
+      readAt: "",
+      createdAt: at(42),
+      read: false,
+      metadata: {
+        kind: "friend_request",
+        severity: "info",
+        href: "/settings/friends",
+        actorName: "alex",
+      },
+    },
+    {
+      id: "sim-notif-3",
+      type: "agent_job_failed",
+      title: "Nightly dependency bump",
+      body: "The runner exited before the build finished.",
+      resourceType: "agent_job",
+      resourceId: "sim-job-2",
+      agentId: "",
+      kgId: "",
+      readAt: "",
+      createdAt: at(190),
+      read: false,
+      metadata: {
+        kind: "agent_job_failed",
+        severity: "warning",
+        href: "/tasks?job=sim-job-2",
+      },
+    },
+    {
+      id: "sim-notif-4",
+      type: "folder_merge_suggested",
+      title: "File organization suggestions ready",
+      body: "Ditto found 3 ways to tidy your files.",
+      resourceType: "",
+      resourceId: "",
+      agentId: "",
+      kgId: "",
+      readAt: "",
+      createdAt: at(1500),
+      read: false,
+      metadata: {
+        kind: "folder_merge_suggested",
+        severity: "info",
+        href: "/files",
+      },
+    },
+    {
+      id: "sim-notif-5",
+      type: "file_shared",
+      title: "launch-plan.md",
+      body: '📎 sam shared "launch-plan.md" with you.',
+      resourceType: "agent_artifact",
+      resourceId: "sim-artifact-1",
+      agentId: "sim-agent-1",
+      kgId: "",
+      // Already read: proves a row read elsewhere does not light the badge.
+      readAt: at(2800),
+      createdAt: at(2880),
+      read: true,
+      metadata: {
+        kind: "file_shared",
+        severity: "info",
+        actorName: "sam",
+      },
+    },
+  ]
+}
+
+let simulatorNotifications: SimulatorNotification[] =
+  simulatorNotificationSeed()
+let simulatorNotificationPreferences: Record<string, boolean> = {}
 
 const resolvedSimulatorFeatures = () =>
   Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true]))
@@ -1801,23 +1930,79 @@ const handleSimulatorRequest = (
     method === "GET" &&
     path.startsWith("/api/v5/notifications/unread-count")
   ) {
-    return { handled: true, status: 200, body: { count: 0 } }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        count: simulatorNotifications.filter((item) => !item.read).length,
+      },
+    }
+  }
+  // Preferences come BEFORE the bare list path so `/notifications/preferences`
+  // isn't swallowed by the `startsWith("/api/v5/notifications")` list handler.
+  if (path.startsWith("/api/v5/notifications/preferences")) {
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: { preferences: { ...simulatorNotificationPreferences } },
+      }
+    }
+    if (method === "PUT") {
+      // `options.body` is the caller's unserialized value (FetchDittoAPIOptions
+      // takes `body?: unknown`), so there is nothing to parse.
+      const next = options.body as {
+        preferences?: Record<string, boolean>
+      } | null
+      // A PARTIAL merge, like the server: only the kinds present are written.
+      simulatorNotificationPreferences = {
+        ...simulatorNotificationPreferences,
+        ...(next?.preferences ?? {}),
+      }
+      return { handled: true, status: 200, body: { ok: true } }
+    }
   }
   if (method === "POST" && path.startsWith("/api/v5/notifications/read-all")) {
+    simulatorNotifications = simulatorNotifications.map((item) => ({
+      ...item,
+      read: true,
+      readAt: item.readAt || simulatorTimestamp,
+    }))
     return { handled: true, status: 200, body: { ok: true } }
   }
   const notificationReadMatch = path.match(
     /\/api\/v5\/notifications\/([^/?]+)\/read(?:\?|$)/
   )
   if (method === "POST" && notificationReadMatch) {
-    return {
-      handled: true,
-      status: 200,
-      body: { id: decodeURIComponent(notificationReadMatch[1]), read: true },
-    }
+    const id = decodeURIComponent(notificationReadMatch[1])
+    simulatorNotifications = simulatorNotifications.map((item) =>
+      item.id === id
+        ? { ...item, read: true, readAt: item.readAt || simulatorTimestamp }
+        : item
+    )
+    return { handled: true, status: 200, body: { id, read: true } }
+  }
+  const notificationDeleteMatch = path.match(
+    /\/api\/v5\/notifications\/([^/?]+)(?:\?|$)/
+  )
+  if (method === "DELETE" && notificationDeleteMatch) {
+    const id = decodeURIComponent(notificationDeleteMatch[1])
+    const before = simulatorNotifications.length
+    simulatorNotifications = simulatorNotifications.filter(
+      (item) => item.id !== id
+    )
+    // 404 on a miss, like the server, so a bad id surfaces instead of
+    // silently reporting success.
+    return before === simulatorNotifications.length
+      ? { handled: true, status: 404, body: { error: "not found" } }
+      : { handled: true, status: 200, body: { ok: true } }
   }
   if (method === "GET" && path.startsWith("/api/v5/notifications")) {
-    return { handled: true, status: 200, body: { items: [] } }
+    const unreadOnly = /[?&]unreadOnly=true/i.test(path)
+    const items = unreadOnly
+      ? simulatorNotifications.filter((item) => !item.read)
+      : simulatorNotifications
+    return { handled: true, status: 200, body: { items } }
   }
 
   // --- Agent tasks (jobs + workflows) success scenario ---
