@@ -1481,6 +1481,74 @@ type SimulatorCrossAppGrant = {
 let simulatorCrossAppGrantCounter = 0
 let simulatorCrossAppGrants: SimulatorCrossAppGrant[] = []
 
+// --- V2 Search history ---
+// Seeded so the Search surface's left rail has something to show without first
+// running a turn: the simulator has no model behind it, so an empty history
+// would make the pane indistinguishable from the flag being off.
+type SimulatorSearchHistoryEntry = {
+  id: string
+  query: string
+  uiId: string
+  kgId: string
+  createdAt: string
+  card: unknown
+}
+
+function simulatorSearchCard(uiId: string, title: string, body: string) {
+  return {
+    kind: "gen_ui",
+    version: "1",
+    uiId,
+    placement: "inline",
+    presentation: "status",
+    state: "complete",
+    eyebrow: "SEARCH",
+    title,
+    summary: "",
+    sections: [{ type: "text", title: "Answer", body, items: [] }],
+    actions: [],
+  }
+}
+
+let simulatorSearchHistory: SimulatorSearchHistoryEntry[] = [
+  {
+    id: "sh-standup",
+    query: "what did I decide about the standup format",
+    uiId: "call_sh_standup",
+    kgId: "",
+    createdAt: "2026-08-29T15:12:00.000Z",
+    card: simulatorSearchCard(
+      "call_sh_standup",
+      "Standup format",
+      "You moved standup to async on Tuesdays and Thursdays, keeping Monday live for planning."
+    ),
+  },
+  {
+    id: "sh-invoices",
+    query: "where are the Q2 invoices",
+    uiId: "call_sh_invoices",
+    kgId: "",
+    createdAt: "2026-08-29T11:40:00.000Z",
+    card: simulatorSearchCard(
+      "call_sh_invoices",
+      "Q2 invoices",
+      "They are in Files under finance/2026-q2, alongside the reconciliation notes."
+    ),
+  },
+  {
+    id: "sh-onboarding",
+    query: "miner onboarding steps",
+    uiId: "call_sh_onboarding",
+    kgId: "",
+    createdAt: "2026-08-28T09:05:00.000Z",
+    card: simulatorSearchCard(
+      "call_sh_onboarding",
+      "Miner onboarding",
+      "Register the hotkey, sync the harness, then run the smoke suite before staking."
+    ),
+  },
+]
+
 // --- Chat connectors (Settings → Apps) ---
 // The catalog mirrors the shapes the backend advertises: a live OAuth provider
 // (Slack), a live phone/challenge provider (Telegram), and a scaffolded one
@@ -2626,6 +2694,40 @@ const handleSimulatorRequest = (
         : entry
     )
     return { handled: true, status: 200, body: { ok: true } }
+  }
+  // V2 Search history. Scoped by ?graph= exactly as the backend is, so the
+  // simulator exercises the same per-graph partitioning the real API enforces
+  // rather than returning one global list.
+  if (method === "GET" && path.startsWith("/api/v5/search-history")) {
+    const graph = new URL(path, "http://sim").searchParams.get("graph") ?? ""
+    const kgId = graph === "main" ? "" : graph
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        items: simulatorSearchHistory.filter((entry) => entry.kgId === kgId),
+      },
+    }
+  }
+  if (method === "DELETE" && /^\/api\/v5\/search-history\/[^/?]+/.test(path)) {
+    const id = path.split("?")[0].split("/").pop() ?? ""
+    simulatorSearchHistory = simulatorSearchHistory.filter(
+      (entry) => entry.id !== id
+    )
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+  if (method === "DELETE" && path.startsWith("/api/v5/search-history")) {
+    const graph = new URL(path, "http://sim").searchParams.get("graph") ?? ""
+    const kgId = graph === "main" ? "" : graph
+    const before = simulatorSearchHistory.length
+    simulatorSearchHistory = simulatorSearchHistory.filter(
+      (entry) => entry.kgId !== kgId
+    )
+    return {
+      handled: true,
+      status: 200,
+      body: { deleted: before - simulatorSearchHistory.length },
+    }
   }
   if (method === "GET" && path === "/api/v5/features") {
     return {
