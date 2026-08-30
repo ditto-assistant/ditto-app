@@ -7129,6 +7129,31 @@ describe("Search composer text lifecycle", () => {
   // text, so the next search was appended to it and "world news" then
   // "food near me" asked Ditto "world newsfood near me". Ditto answered the
   // mash-up with another clarifying card, which is what the loop was.
+  // ⌘K (and the Search button) call openSearch({ focus: true }), which raises
+  // searchFocusRequest. Nothing consumed it — the focus wiring belonged to the
+  // Search surface's own input, which this composer replaced — so Search opened
+  // with the caret nowhere and you had to click before typing.
+  it("focuses the box when Search is opened focused", async () => {
+    const surfaces = openSearchSurface()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "message-textarea"
+    ) as HTMLTextAreaElement
+
+    // Let the mount-time autofocus burst (0/120/320ms) finish first, or it
+    // focuses the box on its own and the assertion below passes whether or not
+    // the request is wired to anything.
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    textarea.blur()
+    const focusSpy = vi.spyOn(textarea, "focus")
+
+    surfaces.openSearch({ focus: true })
+    await new Promise((resolve) => setTimeout(resolve, 250))
+
+    expect(focusSpy).toHaveBeenCalled()
+    focusSpy.mockRestore()
+  })
+
   it("empties the box when the Search surface asks for a reset", () => {
     openSearchSurface()
     renderSendMessage()

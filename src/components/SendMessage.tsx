@@ -4921,6 +4921,42 @@ export default function SendMessage(props: SendMessageProps) {
     { ignoreInputs: true }
   )
 
+  /**
+   * Put the caret in the box when something asks Search to open focused —
+   * ⌘K, or the Search button.
+   *
+   * `searchFocusRequest` was raised by `openSearch({ focus: true })` and then
+   * consumed by nobody: the focus wiring belonged to the Search surface's own
+   * input, which this composer replaced. So ⌘K switched surface and left the
+   * caret wherever it had been, and you had to click before typing.
+   *
+   * Retried briefly rather than focused once, because opening Search remounts
+   * the chrome around this input: a single focus() on the current frame can
+   * land on a node that is about to be replaced. Bails as soon as the box has
+   * focus, so this never re-summons a mobile keyboard that is already up.
+   */
+  createEffect(
+    on(
+      composerSurfaces.searchFocusRequest,
+      (count) => {
+        if (count === 0) return
+        for (const delay of [0, 60, 160, 320]) {
+          const timeoutId = window.setTimeout(() => {
+            pendingFocusTimeouts.delete(timeoutId)
+            if (!searchComposerActive()) return
+            const textarea = textAreaRef
+            if (!canFocusTextareaNode(textarea)) return
+            if (document.activeElement === textarea) return
+            textarea.focus({ preventScroll: true })
+            if (!isIOS) requestAnimationFrame(scrollTextareaIntoView)
+          }, delay)
+          pendingFocusTimeouts.add(timeoutId)
+        }
+      },
+      { defer: true }
+    )
+  )
+
   const scheduleInitialDesktopTextareaFocus = () => {
     if (!shouldAutoFocusTextarea() || shouldUseMobileAutofocus()) return
     if (window.__dittoDesktopInitialComposerAutofocusDone) return
