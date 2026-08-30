@@ -547,7 +547,7 @@ const simulatorSearchCard = (query: string): Record<string, unknown> => ({
     {
       type: "text",
       title: "Answer",
-      body: `Here is what I found in your memories about “${query}”. This is the simulator's deterministic answer, so it reads the same on every run.`,
+      body: `“${query}” came up in four places over the last two weeks. The short version: the direction was agreed in #launch-room on Tuesday, the working doc lives in plans/launch-partner-checklist.md, and the Beta Testers group still has two open questions waiting on an answer. The most recent activity was yesterday afternoon.`,
       items: [],
     },
     {
@@ -557,9 +557,31 @@ const simulatorSearchCard = (query: string): Record<string, unknown> => ({
       items: [
         {
           id: "src-1",
-          label: "Launch planning thread",
+          label: "#launch-room · Slack",
           value: "Apr 29",
-          description: "Mentioned the same topic twice.",
+          description: "Decision thread — direction agreed, owners assigned.",
+          status: "complete",
+        },
+        {
+          id: "src-2",
+          label: "Beta Testers · Telegram",
+          value: "Apr 28",
+          description: "Two open questions still unanswered.",
+          status: "complete",
+        },
+        {
+          id: "src-3",
+          label: "plans/launch-partner-checklist.md",
+          value: "Apr 27",
+          description:
+            "Working doc — latest revision covers the rollout order.",
+          status: "complete",
+        },
+        {
+          id: "src-4",
+          label: "Memory · timeline decision",
+          value: "Apr 25",
+          description: "Saved from a chat with Ditto.",
           status: "complete",
         },
       ],
@@ -1036,7 +1058,9 @@ export async function prompt(opts: {
                 const output = stringifyToolOutput(
                   toolResultData.output ?? toolResultData.Output
                 )
-                if (id && output) {
+                // An empty output is still a completion — dropping it leaves
+                // the tool call spinning forever in the UI.
+                if (id) {
                   devLog("✅ [LLM] Tool result received", { id })
                   opts.onToolResult({ id, output })
                 }

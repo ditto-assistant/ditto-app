@@ -3,6 +3,8 @@ import { requestAgentTasks } from "@/hooks/useHomeScreen"
 
 export interface AgentTaskTarget {
   jobId: string
+  /** Selects a workflow instead of a standalone job. Not persisted. */
+  workflowId?: string
   userId: string
   kgID: string
 }
@@ -18,8 +20,14 @@ const storageKey = (userId: string, kgID: string) =>
 export const requestedAgentTask = requestedTask
 
 export function requestAgentTask(target: AgentTaskTarget) {
-  if (!target.jobId || !target.userId) return
+  if ((!target.jobId && !target.workflowId) || !target.userId) return
   setRequestedTask(target)
+  if (!target.jobId) {
+    // Workflow selection is a live request only — the sessionStorage slot
+    // stays reserved for job ids, which is all the restore path understands.
+    requestAgentTasks()
+    return
+  }
   try {
     sessionStorage.setItem(storageKey(target.userId, target.kgID), target.jobId)
   } catch {
@@ -34,7 +42,8 @@ export function selectedAgentTaskForScope(
   kgID: string
 ): string | undefined {
   const request = requestedTask()
-  if (request?.userId === userId && request.kgID === kgID) return request.jobId
+  if (request?.userId === userId && request.kgID === kgID && request.jobId)
+    return request.jobId
   try {
     return sessionStorage.getItem(storageKey(userId, kgID)) || undefined
   } catch {

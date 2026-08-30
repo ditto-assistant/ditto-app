@@ -901,12 +901,14 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   await dismissBlockingOverlays(page)
   await installStabilityProbe(page)
 
+  // V2_DESKTOP_MEDIA_QUERY — below it the drawer is the sole route into
+  // settings, which is exactly the path this scenario protects.
   const isMobileLayout = await page.evaluate(
-    () => !matchMedia("(min-width: 960px)").matches
+    () => !matchMedia("(min-width: 1024px)").matches
   )
   if (!isMobileLayout) {
     throw new Error(
-      "expected the V2 mobile layout (viewport must be narrower than 960px)"
+      "expected the V2 mobile layout (viewport must be narrower than 1024px)"
     )
   }
 
@@ -919,29 +921,48 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   await sidebar.waitFor({ state: "visible", timeout: 30_000 })
   await page.waitForTimeout(700)
 
-  // Navigate a real destination from the drawer, which closes it.
-  await sidebar.locator("button.v2-sidebar-search-entry").click()
+  // Walk two cold Settings tabs. On mobile the drawer hosts settings inline:
+  // tapping a settings link swaps the drawer to the production Settings panel
+  // (lazy-loaded, cold queries) — the step that previously suspended the
+  // app-wide boundary.
+  for (const label of ["Interface", "Models"]) {
+    await sidebar
+      .locator("button.v2-sidebar-settings-link", { hasText: label })
+      .click()
+    await sidebar.locator(".v2-mobile-settings-inline").waitFor({
+      state: "visible",
+      timeout: 30_000,
+    })
+    await page.waitForTimeout(700)
+    await sidebar.locator("button.v2-mobile-utility-back").click()
+    await sidebar.locator("button.v2-sidebar-settings-link").first().waitFor({
+      state: "visible",
+      timeout: 30_000,
+    })
+  }
+
+  // Close the drawer, then navigate real primary destinations from the dock —
+  // the surface-navigation path that used to remount .main-layout under
+  // ?shell=v2 (the reason this scenario was knownFailing).
+  await sidebar.locator("button.v2-sidebar-close").click()
+  await page.locator(".v2-sidebar-overlay").waitFor({
+    state: "detached",
+    timeout: 30_000,
+  })
+  await page
+    .locator(".v2-tab-bar button.v2-tab-button", { hasText: "Folders" })
+    .click()
+  await page.locator("[data-main-surface='files']").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.waitForTimeout(700)
+  await page.locator(".v2-tab-bar button.is-detached-search").click()
   await page.locator("[data-main-surface='search']").waitFor({
     state: "visible",
     timeout: 30_000,
   })
   await page.waitForTimeout(700)
-
-  // Walk two cold Settings tabs, the step that previously suspended the
-  // app-wide boundary on a cold cache.
-  for (const tab of ["interface", "models"]) {
-    await page.evaluate(
-      (settingsTab) => window.__dittoSimulator!.openSettingsTab(settingsTab),
-      tab
-    )
-    // V2 renders the production Settings panel *inside* its own settings
-    // surface, so both carry data-main-surface="settings". Target the V2 root.
-    await page.locator(".v2-settings-surface").waitFor({
-      state: "visible",
-      timeout: 30_000,
-    })
-    await page.waitForTimeout(700)
-  }
 
   await page.evaluate(() => window.__dittoSimulator!.openNewChat())
   await page.getByTestId("chat-composer-textarea").waitFor({
@@ -961,6 +982,57 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
     mainContentRemovals: snapshot.mainContentRemovals,
     composerRemovals: snapshot.composerRemovals,
     isMobileLayout,
+  }
+}
+
+/**
+ * Reproduces the persisted-cache boot remount: with a warm IndexedDB query
+ * cache, first-render `.data` reads happen while the solid-query resource
+ * behind the `.data` proxy has not yet resolved its first promise, so tracked
+ * reads in always-mounted gate positions (useV2Access on the features query)
+ * register with the Suspense boundary that wraps the entire shell. Any later
+ * observer emission on that query — the 30s staleTime timer during real usage
+ * (the "#main-content remounted ~20s after a cold boot" report), or the
+ * explicit refetch used here for determinism — re-runs the resource fetcher,
+ * whose promise is unresolved for one microtask: long enough to flip that
+ * boundary to its fallback and back, detaching and re-attaching #main-content
+ * and losing scroll + focus everywhere. Guarded at the source by UNTRACKING
+ * the gate-level `.data` reads (useV2Access, useRegionStatus); this scenario
+ * pins that fix.
+ */
+async function runV2PersistedReloadFeaturesRefetchStability(page: Page) {
+  // The harness's waitForSimulator already loaded the app once; give the
+  // persister's 1s write throttle time to flush the warm cache to IndexedDB.
+  await page.waitForTimeout(3_000)
+  // Reload: hydration now restores query data BEFORE the per-hook solid-query
+  // resources resolve — the exact window that registers the gate reads.
+  await page.reload({ waitUntil: "commit" })
+  await page.waitForFunction(
+    () =>
+      !!window.__dittoSimulator && !!document.querySelector("#main-content"),
+    undefined,
+    { timeout: 30_000 }
+  )
+  await dismissBlockingOverlays(page)
+  // Let the shell settle past the boot-churn window the guard also ignores.
+  await page.waitForTimeout(2_500)
+  await installStabilityProbe(page)
+
+  // Stand-in for the 30s staleTime timer: any observer emission on the
+  // features query triggers the same resource refetch.
+  await page.evaluate(() => window.__dittoSimulator!.refetchFeatures())
+  await page.waitForTimeout(1_200)
+
+  const snapshot = await stabilitySnapshot(page)
+  if (snapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${snapshot.mainContentRemovals} time(s) after a persisted-cache reload + features refetch; pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
+    )
+  }
+
+  return {
+    mainContentRemovals: snapshot.mainContentRemovals,
+    composerRemovals: snapshot.composerRemovals,
   }
 }
 
@@ -1073,17 +1145,14 @@ async function main() {
       run: () => runNewChatSettingsReturnFocusStability(page, "v2"),
     },
     {
+      id: "v2-persisted-reload-features-refetch-keeps-main-content",
+      shell: "v2",
+      run: () => runV2PersistedReloadFeaturesRefetchStability(page),
+    },
+    {
       id: "v2-mobile-sidebar-cold-settings-keeps-main-content",
       page: mobilePage,
       shell: "v2",
-      knownFailing:
-        "V2 primary-surface navigation remounts .main-layout (and with it " +
-        "#main-content). Reproduces with ?shell=v2 on a plain " +
-        "__dittoSimulator.openFilesSurface() call; the same call under " +
-        "?shell=legacy records zero removals. The app-wide Suspense fallback " +
-        "never paints, so this is a control-flow re-create above <Layout>, " +
-        "not a cold-query suspension. Must be fixed before V2 ships — it is " +
-        "the scroll+focus-loss regression class AGENTS.md is built around.",
       run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
     },
   ].filter((scenario) => selected(scenario.id))

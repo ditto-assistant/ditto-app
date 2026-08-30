@@ -84,6 +84,14 @@ export const track = (
   props?: Record<string, string | number | boolean>
 ) => {
   if (ANALYTICS_DOMAIN && typeof window !== "undefined" && window.plausible) {
-    window.plausible(eventName, { props })
+    try {
+      window.plausible(eventName, { props })
+    } catch {
+      // `window.plausible` is third-party code. Reporting must never be able to
+      // cause the thing it reports: track() is called from inside error-boundary
+      // fallbacks, INCLUDING the app-root one, and a throw there escapes the
+      // outermost boundary — a white screen caused by the telemetry meant to
+      // make white screens visible. A dropped event is always the better trade.
+    }
   }
 }

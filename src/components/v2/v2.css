@@ -9887,6 +9887,13 @@ button.v2-search-result {
   white-space: nowrap;
 }
 
+.v2-files-sidebar-empty {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--v2-text-tertiary, rgba(255, 255, 255, 0.45));
+}
+
 .v2-mobile-utility-directory .v2-sidebar-settings-list {
   gap: 12px;
 }

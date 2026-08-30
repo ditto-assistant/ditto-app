@@ -61,6 +61,35 @@ describe("V2ActivityIsland", () => {
     expect(screen.getByRole("button", { name: "View all" })).toBeInTheDocument()
   })
 
+  // Escape handling from #2359 — kept verbatim; it does not touch the flag
+  // mock, so it works unchanged against the flag-aware version below.
+  it("closes on Escape and returns focus to the bell", async () => {
+    render(() => <V2ActivityIsland />)
+
+    const bell = screen.getByRole("button", { name: "Notifications" })
+    await fireEvent.click(bell)
+    expect(v2NotificationsPopoverOpen()).toBe(true)
+    expect(
+      screen.getByRole("dialog", { name: "Notifications" })
+    ).toBeInTheDocument()
+
+    await fireEvent.keyDown(document, { key: "Escape" })
+    expect(v2NotificationsPopoverOpen()).toBe(false)
+    expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull()
+    expect(document.activeElement).toBe(bell)
+  })
+
+  it("ignores non-Escape keys while open", async () => {
+    render(() => <V2ActivityIsland />)
+
+    await fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+    await fireEvent.keyDown(document, { key: "Enter" })
+    expect(v2NotificationsPopoverOpen()).toBe(true)
+  })
+
+  // Replaces #2359's "renders nothing without the gen_ui flag": the bell now
+  // serves two flags, so the old single-accessor mock could not tell "gen_ui
+  // off" from "notifications off". Both must be off for it to disappear.
   it("renders nothing when both flags are off", () => {
     mocks.flags = { gen_ui: false, notifications: false }
     const { container } = render(() => <V2ActivityIsland />)

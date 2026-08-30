@@ -3252,6 +3252,7 @@ const ArtifactAssistantPanel: Component<{
           parts={props.streamingParts}
           keyPrefix="artifact-assistant-panel-working"
           streamingArgs={props.streamingArgs}
+          isMessageStreaming
         />
       </div>
     </Show>
@@ -3374,6 +3375,7 @@ const ArtifactFloatingAssistant: Component<{
                 parts={props.streamingParts}
                 keyPrefix="artifact-assistant-working"
                 streamingArgs={props.streamingArgs}
+                isMessageStreaming
               />
             </div>
           </Show>
