@@ -123,6 +123,29 @@ describe("useConnectorMessages send", () => {
     setSessionID("thread-B")
     await flush()
 
-    expect(onSendError).toHaveBeenCalledWith("doomed", "thread-A")
+    expect(onSendError).toHaveBeenCalledWith(
+      "doomed",
+      "thread-A",
+      expect.any(String)
+    )
+  })
+
+  it("reuses an explicit action id for an ambiguous-send retry", async () => {
+    mocks.sendConnectorMessage.mockResolvedValue({
+      err: new Error("network response lost"),
+    })
+    const [sessionID] = createSignal<string | null>("thread-A")
+    const { result } = renderHook(() => useConnectorMessages(sessionID), {
+      wrapper,
+    })
+
+    result.send("retry me", "same-logical-send")
+    await flush()
+
+    expect(mocks.sendConnectorMessage).toHaveBeenCalledWith(
+      "thread-A",
+      "retry me",
+      "same-logical-send"
+    )
   })
 })

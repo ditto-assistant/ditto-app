@@ -83,8 +83,9 @@ export interface UseConnectorMessagesResult {
   isError: Accessor<boolean>
   /** native | legacy | pending — drives the ChatFeed branch. */
   decision: Accessor<ConnectorSurfaceDecision>
-  /** Send with optimistic append; 422 surfaces the server message via toast. */
-  send: (text: string) => void
+  /** Send with optimistic append; pass retryActionId only when retrying the
+   *  same logical message after an ambiguous failure. */
+  send: (text: string, retryActionId?: string) => void
   isSending: Accessor<boolean>
 }
 
@@ -108,7 +109,7 @@ export function useConnectorMessages(
     /** Called when a platform send fails, with the text and the thread it
      *  targeted — so the composer can restore the draft (into that thread
      *  only). */
-    onSendError?: (text: string, sessionID: string) => void
+    onSendError?: (text: string, sessionID: string, actionId: string) => void
   }
 ): UseConnectorMessagesResult {
   const { user } = useAuth()
@@ -210,7 +211,11 @@ export function useConnectorMessages(
         queryClient.setQueryData(context.key, context.previous)
       }
       toast.error(connectorSendErrorMessage(error))
-      opts?.onSendError?.(variables.text, variables.sessionID)
+      opts?.onSendError?.(
+        variables.text,
+        variables.sessionID,
+        variables.actionId
+      )
     },
     onSuccess: (message, _text, context) => {
       // Reconcile: swap the optimistic row for the server's row in place, so
@@ -247,7 +252,7 @@ export function useConnectorMessages(
     isPending: () => query.isPending,
     isError: () => query.isError,
     decision,
-    send: (text: string) => {
+    send: (text: string, retryActionId?: string) => {
       const trimmed = text.trim()
       if (!trimmed) return
       const id = sessionID()
@@ -256,7 +261,7 @@ export function useConnectorMessages(
         text: trimmed,
         // The dedup id for this logical send; a retry of this message must
         // reuse it (see the mutation above), a NEW send mints a new one.
-        actionId: crypto.randomUUID(),
+        actionId: retryActionId || crypto.randomUUID(),
         // Captured HERE: the send targets the thread the user was on when
         // they hit send, no matter what they switch to afterwards.
         sessionID: id,
