@@ -13,7 +13,7 @@ const activityIsland = readFileSync(
 )
 
 describe("V2 activity island styles", () => {
-  it("keeps the island attached to the checked-card header anchor", () => {
+  it("keeps the software island control in the checked-card header slot", () => {
     expect(styles).toMatch(
       /\.v2-shell-header \{[\s\S]*?padding: env\(safe-area-inset-top\) 16px 0;/
     )
@@ -96,12 +96,18 @@ describe("V2 activity island styles", () => {
       '<Show when={props.presentationMode === "physical"}>'
     )
     expect(styles).toMatch(
-      /\.v2-island-anchor\.is-physical \.v2-island-notification \{[^}]*?top: -10px;/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-task-activity \{[\s\S]*?top: -10px;[\s\S]*?pointer-events: auto;/
+      /\.v2-island-task-activity \{[\s\S]*?pointer-events: auto;/
     )
     expect(activityIsland).toContain("<V2IslandLiquidShoulders")
+  })
+
+  it("centers physical island surfaces on the viewport", () => {
+    expect(styles).toMatch(
+      /\.v2-island-task-activity \{[\s\S]*?position: fixed;[\s\S]*?top: env\(safe-area-inset-top, 0px\);[\s\S]*?left: 50vw;/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-notification\[data-island-presentation="physical"\] \{[\s\S]*?position: fixed;[\s\S]*?top: env\(safe-area-inset-top, 0px\);[\s\S]*?left: 50vw;/
+    )
   })
 
   it("matches the system pill and molds compact task shoulders behind it", () => {

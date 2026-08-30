@@ -689,10 +689,10 @@
   --v2-island-expand-duration: 260ms;
   --v2-island-compact-shoulder-inset: max(0px, calc((100% - 160px) / 2));
   --v2-island-neck-width: calc(var(--v2-island-capsule-width) - 8px);
-  position: absolute;
+  position: fixed;
   z-index: 2;
-  top: -10px;
-  left: 50%;
+  top: env(safe-area-inset-top, 0px);
+  left: 50vw;
   width: min(292px, calc(100vw - 40px));
   color: var(--v2-island-ink);
   pointer-events: auto;
@@ -795,8 +795,10 @@
   pointer-events: auto;
 }
 
-.v2-island-anchor.is-physical .v2-island-notification {
-  top: -10px;
+.v2-island-notification[data-island-presentation="physical"] {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: 50vw;
 }
 
 /* On phones without Apple's physical island, the compact Ditto capsule is the
