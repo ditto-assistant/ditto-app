@@ -978,6 +978,46 @@ export async function prompt(opts: {
           { pairID: "sim-seed-2", preview: "Timeline decision" },
         ],
       })
+      // Mirror the two-phase answers the backend's search policy produces:
+      // the forced first gen_ui call lands as a brief status card, the model
+      // keeps gathering, and the real answer replaces it. The panel must stay
+      // "working" (steps + Stop visible) across that whole stretch.
+      opts.onToolResult?.({
+        id: "sim-search-status-card",
+        output: JSON.stringify(
+          simulatorA2UIEnvelope({
+            kind: "gen_ui",
+            version: "1",
+            uiId: "sim-search-status",
+            placement: "inline",
+            presentation: "status",
+            state: "working",
+            eyebrow: "SEARCHING",
+            title: `Working on \u201C${inputText.trim().slice(0, 40)}\u201D`,
+            summary: "Gathering current options before answering.",
+            // The card schema requires at least one section; real status
+            // cards carry a progress section like this one.
+            sections: [
+              {
+                type: "progress",
+                title: "Search status",
+                body: "",
+                items: [
+                  {
+                    id: "gather",
+                    label: "Finding current options",
+                    value: "",
+                    description: "Checking local results and direct links.",
+                    status: "working",
+                  },
+                ],
+              },
+            ],
+            actions: [],
+            inputs: [],
+          })
+        ),
+      })
       const simulatedSteps: Array<{ id: string; name: string }> = [
         { id: "sim-step-memories", name: "search_memories" },
         { id: "sim-step-subjects", name: "search_subjects" },

@@ -267,8 +267,11 @@ describe("useSearchCardAnswer and the single-prompt lock", () => {
       await Promise.resolve()
       await Promise.resolve()
 
-      // Card on screen, turn still open behind it.
-      expect(answer.status()).toBe("ready")
+      // Card on screen, turn still open behind it. Status stays "working" —
+      // the backend's two-phase answers mean the first card is often a status
+      // card, and flipping to ready here hid the steps and Stop for phase two.
+      expect(answer.card()).not.toBeNull()
+      expect(answer.status()).toBe("working")
       expect(mocks.cancelPrompt).not.toHaveBeenCalled()
 
       void answer.ask("Find food near me with these details.")
@@ -581,6 +584,97 @@ describe("useSearchCardAnswer carries the search flow's own context", () => {
       const followUp = mocks.calls[0] as { input: Array<{ content: string }> }
       expect(followUp.input).toHaveLength(2)
       expect(followUp.input[0].content).toContain("Sakura House")
+      dispose()
+    })
+  })
+})
+
+describe("useSearchCardAnswer and two-phase answers", () => {
+  const statusCard = JSON.stringify({
+    kind: "gen_ui",
+    version: "1",
+    uiId: "ui-status",
+    placement: "inline",
+    presentation: "status",
+    state: "working",
+    eyebrow: "NEARBY SEARCH",
+    title: "Finding Japanese food",
+    summary: "Looking things up.",
+    sections: [],
+    actions: [],
+    inputs: [],
+  })
+  const answerCard = JSON.stringify({
+    kind: "gen_ui",
+    version: "1",
+    uiId: "ui-answer",
+    placement: "inline",
+    presentation: "status",
+    state: "complete",
+    eyebrow: "RESULTS",
+    title: "Five places nearby",
+    summary: "",
+    sections: [
+      {
+        type: "facts",
+        title: "Places",
+        body: "",
+        items: [
+          {
+            id: "p1",
+            label: "Sakura House",
+            value: "https://example.com/sakura",
+            description: "",
+            status: "complete",
+          },
+        ],
+      },
+    ],
+    actions: [],
+    inputs: [],
+  })
+
+  // The backend's answer policy makes searches two-phase: a brief status card
+  // while it gathers, then the real answer. Flipping to "ready" on the FIRST
+  // card hid the live steps and the Stop button for all of phase two — the
+  // user stared at a static "Working" card with no evidence anything moved.
+  it("stays working through the interim card and digests only the final one", async () => {
+    let releaseTurn: () => void = () => {}
+    mocks.prompt.mockImplementationOnce(
+      async (opts: Record<string, unknown>) => {
+        mocks.calls.push(opts)
+        const emit = opts.onToolResult as (r: {
+          id: string
+          output: string
+        }) => void
+        emit({ id: "t1", output: statusCard })
+        await new Promise<void>((resolve) => {
+          releaseTurn = resolve
+        })
+        emit({ id: "t2", output: answerCard })
+        return ""
+      }
+    )
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      const pending = answer.ask("japanese food near muscle shoals")
+      await Promise.resolve()
+      await Promise.resolve()
+
+      // Phase two: interim card visible, still working, Stop still live.
+      expect(answer.card()).toBe(statusCard)
+      expect(answer.status()).toBe("working")
+
+      releaseTurn()
+      await pending
+      expect(answer.card()).toBe(answerCard)
+      expect(answer.status()).toBe("ready")
+
+      // The follow-up context carries the FINAL card, not "working on it".
+      await answer.ask("which one is closest?")
+      const followUp = mocks.calls[1] as { input: Array<{ content: string }> }
+      expect(followUp.input[0].content).toContain("Sakura House")
+      expect(followUp.input[0].content).not.toContain("Looking things up")
       dispose()
     })
   })

@@ -422,21 +422,32 @@ export function useSearchCardAnswer(): SearchCardAnswer {
           // card, not the card itself.
           if (matchGenerativeCard(toolResult.output)?.kind !== "gen_ui") return
           received = toolResult.output
-          if (isCurrent()) {
-            setCard(toolResult.output)
-            setStatus("ready")
-            const digest = searchCardDigest(toolResult.output)
-            if (digest) {
-              transcript = [
-                ...transcript.slice(-(TRANSCRIPT_CONTEXT_TURNS - 1)),
-                { asked: trimmed, answered: digest },
-              ]
-            }
-          }
+          // Render each card as it lands, but stay "working" until the turn
+          // actually ends. The backend's answer policy makes searches
+          // two-phase — a brief status card while it gathers, then the real
+          // answer — and flipping to "ready" on the FIRST card hid the live
+          // steps and the Stop button for all of phase two: the user stared
+          // at a static "Working" card with no evidence anything was moving
+          // and no way out.
+          if (isCurrent()) setCard(toolResult.output)
         },
       })
 
       if (!isCurrent()) return
+      if (received !== null) {
+        setStatus("ready")
+        // Record the exchange once, from the FINAL card — digesting the
+        // interim status card would waste a transcript slot on "working on
+        // it" and could evict a real earlier exchange.
+        const digest = searchCardDigest(received)
+        if (digest) {
+          transcript = [
+            ...transcript.slice(-(TRANSCRIPT_CONTEXT_TURNS - 1)),
+            { asked: trimmed, answered: digest },
+          ]
+        }
+        return
+      }
       if (received === null) {
         // The model can answer in prose despite the forced tool choice, and
         // the flag may be off entirely. Either way the answer is real, so it
