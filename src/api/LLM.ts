@@ -964,6 +964,15 @@ export async function prompt(opts: {
       // the Search panel is exercisable without a backend. Without this the
       // simulator answered instantly and the streaming UI could not be seen at
       // all, which is how it shipped as one unchanging spinner.
+      // The real backend seeds memories for the turn and streams what it used,
+      // before any tool runs. Mirror that so the panel's first row is
+      // exercisable here too.
+      opts.onSeedMemories?.({
+        memories: [
+          { pairID: "sim-seed-1", preview: "Launch planning thread" },
+          { pairID: "sim-seed-2", preview: "Timeline decision" },
+        ],
+      })
       const simulatedSteps: Array<{ id: string; name: string }> = [
         { id: "sim-step-memories", name: "search_memories" },
         { id: "sim-step-subjects", name: "search_subjects" },

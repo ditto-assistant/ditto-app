@@ -12,7 +12,10 @@ import {
 
 export type SearchCardAnswerStatus = "idle" | "working" | "ready" | "error"
 
-/** One tool call the search turn made, as it happens. */
+/** Retrieval happens once per turn, so its row has a fixed id. */
+const SEED_STEP_ID = "seed-memories"
+
+/** One step of the search turn, as it happens. */
 export interface SearchStep {
   id: string
   /** Raw tool name, e.g. "search_memories". */
@@ -282,6 +285,29 @@ export function useSearchCardAnswer(): SearchCardAnswer {
       await prompt({
         textCallback: (chunk) => {
           streamedText = chunk
+        },
+        // The server retrieves memories for the turn before the model runs and
+        // streams what it seeded. That is real work the panel can otherwise
+        // never show: the first turn of a Search forces the gen_ui tool, so a
+        // simple search can answer with NO tool calls at all and the step list
+        // would sit empty. This is always true and always available.
+        onSeedMemories: (seed) => {
+          if (!isCurrent()) return
+          const count = seed.memories?.length ?? 0
+          if (count === 0) return
+          setSteps((current) =>
+            current.some((step) => step.id === SEED_STEP_ID)
+              ? current
+              : [
+                  {
+                    id: SEED_STEP_ID,
+                    name: "seed_memories",
+                    label: `Recalled ${count} ${count === 1 ? "memory" : "memories"}`,
+                    status: "done" as const,
+                  },
+                  ...current,
+                ]
+          )
         },
         onToolCalls: (calls) => {
           if (isCurrent()) noteToolCalls(calls)

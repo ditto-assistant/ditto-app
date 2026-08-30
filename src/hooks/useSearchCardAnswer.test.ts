@@ -316,6 +316,75 @@ describe("useSearchCardAnswer surfaces what the turn is doing", () => {
     })
   })
 
+  // The first turn of a Search forces the gen_ui tool, so a simple search can
+  // answer with NO tool calls at all. The server still retrieved memories for
+  // it and streams what it seeded, so the panel always has one true row.
+  it("leads with the memories the server seeded, before any tool runs", async () => {
+    mocks.prompt.mockImplementationOnce(
+      async (opts: Record<string, unknown>) => {
+        mocks.calls.push(opts)
+        ;(
+          opts.onSeedMemories as (seed: {
+            memories: Array<{ pairID: string }>
+          }) => void
+        )({ memories: [{ pairID: "a" }, { pairID: "b" }] })
+        return ""
+      }
+    )
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("launch plan")
+      expect(answer.steps()).toHaveLength(1)
+      expect(answer.steps()[0]).toMatchObject({
+        label: "Recalled 2 memories",
+        status: "done",
+      })
+      dispose()
+    })
+  })
+
+  it("says memory, singular, for one", async () => {
+    mocks.prompt.mockImplementationOnce(
+      async (opts: Record<string, unknown>) => {
+        mocks.calls.push(opts)
+        ;(
+          opts.onSeedMemories as (seed: {
+            memories: Array<{ pairID: string }>
+          }) => void
+        )({ memories: [{ pairID: "a" }] })
+        return ""
+      }
+    )
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("launch plan")
+      expect(answer.steps()[0].label).toBe("Recalled 1 memory")
+      dispose()
+    })
+  })
+
+  // An empty seed is not a step — a row saying "Recalled 0 memories" is worse
+  // than no row.
+  it("shows no row when nothing was seeded", async () => {
+    mocks.prompt.mockImplementationOnce(
+      async (opts: Record<string, unknown>) => {
+        mocks.calls.push(opts)
+        ;(
+          opts.onSeedMemories as (seed: {
+            memories: Array<{ pairID: string }>
+          }) => void
+        )({ memories: [] })
+        return ""
+      }
+    )
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("launch plan")
+      expect(answer.steps()).toEqual([])
+      dispose()
+    })
+  })
+
   it("keeps a call that is only announced when it completes", async () => {
     mocks.prompt.mockImplementationOnce(
       async (opts: Record<string, unknown>) => {
