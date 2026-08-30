@@ -64,6 +64,14 @@ import {
 import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
+import {
+  BrowserSessionCard,
+  parseBrowserToolResult,
+} from "./BrowserSessionCard"
+import {
+  BrowserActionApprovalCard,
+  parseBrowserActionProposal,
+} from "./BrowserActionApprovalCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 import {
   parseSettingsProposal,
@@ -528,6 +536,7 @@ const ACTIVITY_PART_TYPES = new Set([
 const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "artifact_delete_proposal",
   "automation_proposal",
+  "browser_action_proposal",
   "capability_walkthrough",
   "feedback_proposal",
   "job_approval_proposal",
@@ -567,7 +576,10 @@ const getInteractiveToolResultRecord = (
 
 const isInteractiveToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
-  return !!getInteractiveToolResultRecord(part.toolCallResponse?.output)
+  return (
+    !!getInteractiveToolResultRecord(part.toolCallResponse?.output) ||
+    !!parseBrowserToolResult(part.toolCallResponse?.output)
+  )
 }
 
 const shouldHideAndroidExplicitContent = (parts: readonly ContentV2[]) =>
@@ -1243,10 +1255,25 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           )
         }
 
+        if (
+          originToolName === "browser_navigate" ||
+          originToolName === "browser_inspect"
+        ) {
+          const session = parseBrowserToolResult(parsedOutput)
+          if (session) return <BrowserSessionCard session={session} />
+        }
+
         if (interactiveOutput?.kind === "settings_proposal") {
           const proposal = parseSettingsProposal(interactiveOutput)
           if (proposal) {
             return <SettingsProposalCard proposal={proposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "browser_action_proposal") {
+          const proposal = parseBrowserActionProposal(interactiveOutput)
+          if (proposal) {
+            return <BrowserActionApprovalCard proposal={proposal} />
           }
         }
 
