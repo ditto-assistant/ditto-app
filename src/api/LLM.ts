@@ -763,7 +763,9 @@ const simulatorSearchCard = (query: string): Record<string, unknown> => ({
         {
           id: "src-1",
           label: "#launch-room · Slack",
-          value: "Apr 29",
+          // A URL value renders as an Open link — the simulator carries one so
+          // that path is exercisable without a backend.
+          value: "https://example.com/launch-room",
           description: "Decision thread — direction agreed, owners assigned.",
           status: "complete",
         },
@@ -960,6 +962,9 @@ export async function prompt(opts: {
     // Search always answers as a card, mirroring the forced tool choice the
     // backend applies for this surface.
     if (opts.surfaceContext?.kind === "search_card") {
+      // QA harnesses cannot see a network request here — this path never makes
+      // one — so the input is logged for them to assert on. Simulator only.
+      console.debug("[sim] search input", JSON.stringify(opts.input))
       // Walk the same tool calls a real search makes, so the live step list on
       // the Search panel is exercisable without a backend. Without this the
       // simulator answered instantly and the streaming UI could not be seen at

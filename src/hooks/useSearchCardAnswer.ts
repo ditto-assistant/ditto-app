@@ -12,6 +12,55 @@ import {
 
 export type SearchCardAnswerStatus = "idle" | "working" | "ready" | "error"
 
+/** How many prior exchanges ride along with a follow-up ask. */
+const TRANSCRIPT_CONTEXT_TURNS = 5
+
+/**
+ * Boil a gen_ui card down to the text a follow-up needs: title, summary, and
+ * the rows it showed. The full card JSON is transport, not context — resending
+ * it whole would spend the window on component ids and a2ui bindings.
+ */
+export function searchCardDigest(rawCard: string): string {
+  try {
+    const parsed = JSON.parse(rawCard) as {
+      title?: unknown
+      summary?: unknown
+      sections?: Array<{
+        title?: unknown
+        body?: unknown
+        items?: Array<{ label?: unknown; description?: unknown }>
+      }>
+    }
+    const lines: string[] = []
+    if (typeof parsed.title === "string" && parsed.title) {
+      lines.push(parsed.title)
+    }
+    if (typeof parsed.summary === "string" && parsed.summary) {
+      lines.push(parsed.summary)
+    }
+    for (const section of parsed.sections ?? []) {
+      if (typeof section.title === "string" && section.title) {
+        lines.push(section.title + ":")
+      }
+      if (typeof section.body === "string" && section.body) {
+        lines.push(section.body)
+      }
+      for (const item of section.items ?? []) {
+        if (typeof item.label === "string" && item.label) {
+          const description =
+            typeof item.description === "string" && item.description
+              ? ` — ${item.description}`
+              : ""
+          lines.push(`- ${item.label}${description}`)
+        }
+      }
+    }
+    return lines.join("\n").slice(0, 2000)
+  } catch {
+    return ""
+  }
+}
+
 /** Retrieval happens once per turn, so its row has a fixed id. */
 const SEED_STEP_ID = "seed-memories"
 
@@ -90,6 +139,8 @@ export interface SearchCardAnswer {
    */
   restore: (query: string, card: string) => void
   clear: () => void
+  /** Clear AND forget the flow's context. What "New search" means. */
+  reset: () => void
 }
 
 /**
@@ -117,6 +168,12 @@ export function useSearchCardAnswer(): SearchCardAnswer {
   const [error, setError] = createSignal("")
   const [askedQuery, setAskedQuery] = createSignal("")
   const [steps, setSteps] = createSignal<SearchStep[]>([])
+  // What was asked and answered so far in THIS search flow. Search turns are
+  // sessionless by design — nothing is persisted, so the backend's short-term
+  // memory (which is session-scoped) has nothing to recall and every follow-up
+  // arrived cold: answering a card's question re-asked the original question
+  // from scratch. The surface holds its own tail instead and sends it along.
+  let transcript: Array<{ asked: string; answered: string }> = []
 
   const noteToolCalls = (calls: { id: string; name: string }[]): void => {
     if (calls.length === 0) return
@@ -213,6 +270,19 @@ export function useSearchCardAnswer(): SearchCardAnswer {
   }
 
   /**
+   * End the search FLOW, not just the panel.
+   *
+   * These are different lifetimes and conflating them broke follow-ups: the
+   * surface calls `clear()` on every query edit (typing a follow-up included),
+   * so hanging the transcript off it erased the context at exactly the moment
+   * it was about to be used. Only "New search" ends the flow.
+   */
+  const reset = (): void => {
+    clear()
+    transcript = []
+  }
+
+  /**
    * Abandons the running turn. Bumping the sequence orphans the in-flight
    * response so a late arrival cannot overwrite what the user sees, and the
    * server-side stop keeps the turn from running on unattended. The query is
@@ -244,6 +314,8 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     setAskedQuery(query)
     setCard(card)
     setStatus("ready")
+    const digest = searchCardDigest(card)
+    transcript = digest ? [{ asked: query, answered: digest }] : []
   }
 
   const ask = async (query: string): Promise<void> => {
@@ -276,6 +348,7 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     setAskedQuery(trimmed)
     setSteps([])
 
+    const contextTail = transcript.slice(-TRANSCRIPT_CONTEXT_TURNS)
     promptInFlight = true
     try {
       let received: string | null = null
@@ -315,7 +388,28 @@ export function useSearchCardAnswer(): SearchCardAnswer {
         onToolCallCompleted: (id, name) => {
           if (isCurrent()) completeToolCall(id, name)
         },
-        input: [{ type: "text", content: trimmed }],
+        // The tail of this search flow rides along as a separate text part.
+        // Without it a follow-up ("the second one", "closer to downtown")
+        // reads as a brand-new question: search turns are sessionless, so
+        // session-scoped short-term memory has nothing for them.
+        input:
+          contextTail.length > 0
+            ? [
+                {
+                  type: "text",
+                  content:
+                    "Earlier in this search session:\n" +
+                    contextTail
+                      .map(
+                        (turn) =>
+                          `User searched: ${turn.asked}\n` +
+                          `You answered:\n${turn.answered}`
+                      )
+                      .join("\n---\n"),
+                },
+                { type: "text", content: trimmed },
+              ]
+            : [{ type: "text", content: trimmed }],
         // No session: the backend skips persistence entirely for a Search-card
         // turn, so there is no thread to target and nothing is written.
         sessionId: null,
@@ -331,6 +425,13 @@ export function useSearchCardAnswer(): SearchCardAnswer {
           if (isCurrent()) {
             setCard(toolResult.output)
             setStatus("ready")
+            const digest = searchCardDigest(toolResult.output)
+            if (digest) {
+              transcript = [
+                ...transcript.slice(-(TRANSCRIPT_CONTEXT_TURNS - 1)),
+                { asked: trimmed, answered: digest },
+              ]
+            }
           }
         },
       })
@@ -345,6 +446,10 @@ export function useSearchCardAnswer(): SearchCardAnswer {
         if (synthesized) {
           setCard(synthesized)
           setStatus("ready")
+          transcript = [
+            ...transcript.slice(-(TRANSCRIPT_CONTEXT_TURNS - 1)),
+            { asked: trimmed, answered: streamedText.slice(0, 2000) },
+          ]
           return
         }
         setStatus("error")
@@ -375,6 +480,7 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     ask,
     cancel,
     restore,
+    reset,
     clear,
   }
 }

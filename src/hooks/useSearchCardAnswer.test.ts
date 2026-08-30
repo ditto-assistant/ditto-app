@@ -29,7 +29,7 @@ vi.mock("@/hooks/useThreads", () => ({
   },
 }))
 
-const { searchStepLabel, useSearchCardAnswer } =
+const { searchCardDigest, searchStepLabel, useSearchCardAnswer } =
   await import("./useSearchCardAnswer")
 
 afterEach(() => {
@@ -447,5 +447,166 @@ describe("searchStepLabel", () => {
   it("falls back to plain words rather than inventing a tense", () => {
     expect(searchStepLabel("weather_lookup")).toBe("Weather lookup")
     expect(searchStepLabel("")).toBe("Working")
+  })
+})
+
+describe("useSearchCardAnswer carries the search flow's own context", () => {
+  const cardFor = (title: string): string =>
+    JSON.stringify({
+      kind: "gen_ui",
+      version: "1",
+      uiId: `ui-${title}`,
+      placement: "inline",
+      presentation: "status",
+      state: "complete",
+      eyebrow: "DITTO",
+      title,
+      summary: `About ${title}.`,
+      sections: [
+        {
+          type: "facts",
+          title: "Places",
+          body: "",
+          items: [
+            {
+              id: "p1",
+              label: "Sakura House",
+              value: "https://example.com/sakura",
+              description: "Florence, AL",
+              status: "complete",
+            },
+          ],
+        },
+      ],
+      actions: [],
+      inputs: [],
+    })
+
+  // The reported bug: search turns are sessionless, so session-scoped
+  // short-term memory has nothing for them and every follow-up arrived cold —
+  // answering a card's question re-asked the original from scratch.
+  it("sends the prior exchange with a follow-up ask", async () => {
+    mocks.prompt.mockImplementation(async (opts: Record<string, unknown>) => {
+      mocks.calls.push(opts)
+      ;(opts.onToolResult as (r: { id: string; output: string }) => void)({
+        id: "t",
+        output: cardFor("Japanese near Muscle Shoals"),
+      })
+      return ""
+    })
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("japanese food near muscle shoals")
+      await answer.ask("which one is closest to downtown?")
+
+      const followUp = mocks.calls[1] as { input: Array<{ content: string }> }
+      expect(followUp.input).toHaveLength(2)
+      expect(followUp.input[0].content).toContain(
+        "Earlier in this search session"
+      )
+      expect(followUp.input[0].content).toContain(
+        "japanese food near muscle shoals"
+      )
+      expect(followUp.input[0].content).toContain("Sakura House")
+      expect(followUp.input[1].content).toBe(
+        "which one is closest to downtown?"
+      )
+      dispose()
+    })
+  })
+
+  it("starts a first ask with no context part", async () => {
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("first question")
+      const first = mocks.calls[0] as { input: Array<{ content: string }> }
+      expect(first.input).toHaveLength(1)
+      expect(first.input[0].content).toBe("first question")
+      dispose()
+    })
+  })
+
+  // The browser caught what the first version of this test missed: the
+  // surface calls clear() on EVERY query edit, so clear() must keep the flow's
+  // context or typing a follow-up erases it right before it is sent.
+  it("keeps the flow across clear(), which runs on every keystroke", async () => {
+    mocks.prompt.mockImplementation(async (opts: Record<string, unknown>) => {
+      mocks.calls.push(opts)
+      ;(opts.onToolResult as (r: { id: string; output: string }) => void)({
+        id: "t",
+        output: cardFor("First answer"),
+      })
+      return ""
+    })
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("first question")
+      answer.clear() // what typing does
+      await answer.ask("a follow-up")
+      const followUp = mocks.calls[1] as { input: Array<{ content: string }> }
+      expect(followUp.input).toHaveLength(2)
+      expect(followUp.input[0].content).toContain("first question")
+      dispose()
+    })
+  })
+
+  it("forgets the flow on reset, like New search", async () => {
+    mocks.prompt.mockImplementation(async (opts: Record<string, unknown>) => {
+      mocks.calls.push(opts)
+      ;(opts.onToolResult as (r: { id: string; output: string }) => void)({
+        id: "t",
+        output: cardFor("Old flow"),
+      })
+      return ""
+    })
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("old topic")
+      answer.reset()
+      await answer.ask("new topic")
+      const fresh = mocks.calls[1] as { input: Array<{ content: string }> }
+      expect(fresh.input).toHaveLength(1)
+      expect(fresh.input[0].content).toBe("new topic")
+      dispose()
+    })
+  })
+
+  // Reopening a history entry seeds the flow, so "tell me more about the
+  // second one" works on a restored search too.
+  it("seeds the flow from a restored card", async () => {
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      answer.restore("japanese food", cardFor("Japanese near Muscle Shoals"))
+      await answer.ask("more like the first one")
+      const followUp = mocks.calls[0] as { input: Array<{ content: string }> }
+      expect(followUp.input).toHaveLength(2)
+      expect(followUp.input[0].content).toContain("Sakura House")
+      dispose()
+    })
+  })
+})
+
+describe("searchCardDigest", () => {
+  it("keeps the parts a follow-up needs and drops the transport", () => {
+    const digest = searchCardDigest(
+      JSON.stringify({
+        title: "Results",
+        summary: "Five places.",
+        sections: [
+          {
+            title: "Places",
+            body: "",
+            items: [{ label: "Sakura House", description: "Florence" }],
+          },
+        ],
+      })
+    )
+    expect(digest).toContain("Results")
+    expect(digest).toContain("- Sakura House — Florence")
+    expect(digest).not.toContain("uiId")
+  })
+
+  it("returns nothing for a card that does not parse", () => {
+    expect(searchCardDigest("not json")).toBe("")
   })
 })

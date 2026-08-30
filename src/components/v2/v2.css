@@ -4680,6 +4680,61 @@ button.v2-search-result {
   white-space: nowrap;
 }
 
+/* Recent searches on the empty state — the only recents a phone can see
+   without opening the drawer. One visual register quieter than the tips
+   above: muted label, small chips, no controls. */
+.v2-search-recent {
+  display: flex;
+  margin-top: 22px;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v2-search-recent-label {
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.v2-search-recent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+  list-style: none;
+}
+
+.v2-search-recent-chip {
+  overflow: hidden;
+  max-width: 100%;
+  /* 44px min touch target without looking like a pill of that height: the
+     padding keeps the visual chip compact while the hit area stays honest. */
+  min-height: 36px;
+  padding: 7px 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  background: var(--v2-panel-surface);
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-search-recent-chip:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-search-recent-chip:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
 /* The live step list. Each row appears as the turn makes the call, so the
    panel reads as progress rather than one unchanging spinner. */
 .v2-search-steps {
@@ -5700,6 +5755,25 @@ button.v2-search-result {
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A value that is a link: quiet but unmistakably tappable. */
+.v2-gen-ui-item-value.is-link {
+  padding: 6px 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  color: var(--v2-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.v2-gen-ui-item-value.is-link:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-item-value.is-link:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
 }
 
 .v2-gen-ui-actions {

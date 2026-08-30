@@ -22,6 +22,11 @@ import { useUserSearch } from "@/hooks/useFriends"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
+import {
+  searchHistoryCardOutput,
+  type SearchHistoryEntry,
+} from "@/api/searchHistory"
+import { useSearchHistory } from "@/hooks/useSearchHistory"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
@@ -37,6 +42,7 @@ import {
 } from "@/components/v2/v2SearchCardMerge"
 import {
   requestV2SearchClear,
+  requestV2SearchRestore,
   setV2SearchActiveDescendant,
   setV2SearchCardFlowActive,
   v2SearchAskRequest,
@@ -444,7 +450,9 @@ export default function V2SearchSurface() {
   )
 
   const startNewSearch = (): void => {
-    dittoAnswer.clear()
+    // reset, not clear: clear() runs on every keystroke and keeps the flow's
+    // context; New search is the one gesture that ends the flow.
+    dittoAnswer.reset()
     surfaces.setSearchQuery("")
     // The composer owns its own text; clearing only the shared query left the
     // old term in the box for the next search to be appended to.
@@ -622,10 +630,12 @@ export default function V2SearchSurface() {
                     <strong>Ask Ditto</strong>
                     <small>
                       Press <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> when
-                      you want a synthesized answer from your memories.
+                      you want a synthesized answer from everything you can
+                      reach.
                     </small>
                   </li>
                 </ul>
+                <RecentSearches />
               </section>
             </Match>
             <Match when={normalizedQuery().length < 2}>
@@ -829,6 +839,56 @@ export default function V2SearchSurface() {
  * "nothing happened" — this names what Ditto is doing and keeps moving while
  * it does it.
  */
+/**
+ * Up to five prior searches as a quiet chip row on the empty state.
+ *
+ * The full history lives in the left rail — which a phone only reaches through
+ * the drawer, so on narrow screens recents were effectively invisible. The
+ * empty state is where every mobile search UI puts them, and it is exactly the
+ * moment they help: the box is empty and the last few questions are the most
+ * likely next ones. Tapping restores the stored card without spending a turn.
+ *
+ * Deliberately chips, not the rail's list: no per-row delete, no clear button,
+ * no ages. Management stays in the rail; this row's only job is a fast way
+ * back in, so it stays one visual register below the tips above it.
+ */
+function RecentSearches() {
+  const surfaces = useSurfaceCoordinator()
+  const { entries, genUIEnabled } = useSearchHistory()
+  const recent = createMemo(() => entries().slice(0, 5))
+
+  const reopen = (entry: SearchHistoryEntry): void => {
+    const card = searchHistoryCardOutput(entry)
+    // A card that did not survive the round trip still restores the query, so
+    // the tap never does nothing.
+    if (card) requestV2SearchRestore(entry.query, card)
+    else surfaces.setSearchQuery(entry.query)
+  }
+
+  return (
+    <Show when={genUIEnabled() && recent().length > 0}>
+      <nav class="v2-search-recent" aria-label="Recent searches">
+        <span class="v2-search-recent-label">Recent</span>
+        <ul class="v2-search-recent-chips">
+          <For each={recent()}>
+            {(entry) => (
+              <li>
+                <button
+                  type="button"
+                  class="v2-search-recent-chip"
+                  onClick={() => reopen(entry)}
+                >
+                  {entry.query}
+                </button>
+              </li>
+            )}
+          </For>
+        </ul>
+      </nav>
+    </Show>
+  )
+}
+
 function DittoThinking(props: {
   query: string
   steps: SearchStep[]

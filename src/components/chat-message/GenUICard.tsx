@@ -96,6 +96,21 @@ const GenUISectionView: Component<{
               !!item.value &&
               item.value.trim().toLowerCase() !==
                 item.label.trim().toLowerCase()
+            // A row whose value is a web address gets a real link. Search
+            // results ("here are five places") arrived with the URL rendered
+            // as dead truncated text, so a list of options was a list of
+            // nothing to do. http(s) only — the value is model-authored, and
+            // javascript:/data: must stay inert text.
+            const valueHref = () => {
+              if (!showValue()) return null
+              const raw = item.value.trim()
+              if (!/^https?:\/\//i.test(raw)) return null
+              try {
+                return new URL(raw).href
+              } catch {
+                return null
+              }
+            }
             const body = () => (
               <>
                 <ItemMark item={item} picked={picked()} />
@@ -106,7 +121,26 @@ const GenUISectionView: Component<{
                   </Show>
                 </span>
                 <Show when={showValue()}>
-                  <span class="v2-gen-ui-item-value">{item.value}</span>
+                  <Show
+                    when={valueHref()}
+                    fallback={
+                      <span class="v2-gen-ui-item-value">{item.value}</span>
+                    }
+                  >
+                    {(href) => (
+                      <a
+                        class="v2-gen-ui-item-value is-link"
+                        href={href()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        // The row itself may be a button (activatable rows);
+                        // a link inside it must not also fire the row.
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        Open
+                      </a>
+                    )}
+                  </Show>
                 </Show>
               </>
             )
