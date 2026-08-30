@@ -75,6 +75,9 @@ export function V2FileFilterMenu(props: { class?: string }) {
   const sortLabel = () =>
     V2_FILE_SORT_OPTIONS.find((option) => option.id === directory.sort())
       ?.label ?? "Date"
+  const selectAgent = (agentId: string | null): void => {
+    directory.selectAgentFilter(agentId)
+  }
   const selectSource = (
     source: (typeof V2_FILE_SOURCE_FILTERS)[number]["id"]
   ): void => {
@@ -90,15 +93,63 @@ export function V2FileFilterMenu(props: { class?: string }) {
     <Popover gutter={8} placement={isDesktop() ? "right-start" : "bottom-end"}>
       <PopoverTrigger
         class={`v2-file-filter-trigger ${props.class ?? ""}`}
-        aria-label={`Filter and sort files. Source: ${sourceLabel()}. Sort: ${sortLabel()}`}
+        aria-label={`Filter and sort files. Agent: ${directory.agentFilterLabel()}. Source: ${sourceLabel()}. Sort: ${sortLabel()}`}
         aria-pressed={
-          directory.sourceFilter() !== "all" || directory.sort() !== "date"
+          directory.agentFilter() !== null ||
+          directory.sourceFilter() !== "all" ||
+          directory.sort() !== "date"
         }
       >
         <V2Icon name="file-filter" />
       </PopoverTrigger>
       <PopoverPortal>
         <PopoverContent class="v2-file-filter-popover v2-floating-menu v2-portal-scope">
+          <section class="v2-file-filter-section is-agent" aria-label="Agent">
+            <header>
+              <strong>Agent</strong>
+              <Show when={directory.agentFilter() !== null}>
+                <button
+                  type="button"
+                  onClick={() => directory.selectAgentFilter(null)}
+                >
+                  Clear
+                </button>
+              </Show>
+            </header>
+            <div
+              class="v2-file-filter-agent-list"
+              role="radiogroup"
+              aria-label="Filter files by agent"
+            >
+              <button
+                type="button"
+                role="radio"
+                classList={{ "is-selected": directory.agentFilter() === null }}
+                aria-checked={directory.agentFilter() === null}
+                onClick={() => selectAgent(null)}
+              >
+                <span>All agents</span>
+                <V2Icon name="check" />
+              </button>
+              <For each={directory.agentOptions()}>
+                {(agent) => (
+                  <button
+                    type="button"
+                    role="radio"
+                    classList={{
+                      "is-selected": directory.agentFilter() === agent.id,
+                    }}
+                    aria-checked={directory.agentFilter() === agent.id}
+                    onClick={() => selectAgent(agent.id)}
+                  >
+                    <span>{agent.label}</span>
+                    <V2Icon name="check" />
+                  </button>
+                )}
+              </For>
+            </div>
+          </section>
+
           <section class="v2-file-filter-section is-source" aria-label="Source">
             <header>
               <strong>Source</strong>

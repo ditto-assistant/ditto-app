@@ -1287,6 +1287,54 @@ async function main() {
         },
       },
       {
+        id: "v2-files-agent-filter-keeps-shell-mounted",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only Files agent filter" }
+          }
+
+          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          await page
+            .locator(".v2-files-surface")
+            .waitFor({ state: "visible", timeout: 45_000 })
+
+          const mainContent = await page
+            .locator("#main-content")
+            .elementHandle()
+          if (!mainContent) throw new Error("#main-content is missing")
+
+          await page
+            .getByRole("button", { name: /Filter and sort files\./ })
+            .click()
+          await page.getByRole("radio", { name: "Launch" }).click()
+          await page.keyboard.press("Escape")
+          await page.getByRole("button", { name: "Expand plans" }).click()
+          await page
+            .getByRole("button", { name: "Open Launch Partner Checklist" })
+            .waitFor({ state: "visible", timeout: 45_000 })
+
+          const filtered = await page.evaluate((main) => {
+            const trigger = document.querySelector<HTMLElement>(
+              ".v2-file-filter-trigger"
+            )
+            return {
+              filterLabel: trigger?.getAttribute("aria-label") ?? "",
+              sameMain: document.querySelector("#main-content") === main,
+            }
+          }, mainContent)
+          if (!filtered.sameMain) {
+            throw new Error("agent filtering remounted #main-content")
+          }
+          if (!filtered.filterLabel.includes("Agent: Launch")) {
+            throw new Error(
+              `agent filter label did not update: ${filtered.filterLabel}`
+            )
+          }
+
+          return filtered
+        },
+      },
+      {
         id: "v2-files-knowledge-graph-fills-tray",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
