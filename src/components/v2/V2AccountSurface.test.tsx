@@ -56,9 +56,9 @@ vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
     data: {
       balance: 2_500_000_000,
-      firstName: "Alan",
-      lastName: "Gothard",
-      handle: "alan",
+      firstName: "Rowan",
+      lastName: "Ellis",
+      handle: "rowan",
       profileDescription: "Building useful tools.",
       profileLinks: [{ title: "Website", url: "https://example.com" }],
     },
@@ -93,7 +93,7 @@ vi.mock("@/hooks/useSlack", () => ({
   useSlackStatus: () => ({
     data: {
       connected: true,
-      installs: [{ teamName: "Ditto Team" }],
+      installs: [{ teamName: "Aurora Labs" }],
     },
     isLoading: false,
     isPending: false,
@@ -279,15 +279,15 @@ describe("V2AccountSurface", () => {
     ))
 
     expect(
-      screen.getByRole("heading", { name: "Alan Gothard" })
+      screen.getByRole("heading", { name: "Rowan Ellis" })
     ).toBeInTheDocument()
-    expect(screen.getByText("@alan")).toBeInTheDocument()
+    expect(screen.getByText("@rowan")).toBeInTheDocument()
     expect(screen.getByText("Building useful tools.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Website" })).toHaveAttribute(
       "href",
       "https://example.com"
     )
-    expect(screen.getByText("Ditto Team")).toBeInTheDocument()
+    expect(screen.getByText("Aurora Labs")).toBeInTheDocument()
     expect(screen.getByText("1 account")).toBeInTheDocument()
     expect(screen.getByText("Claude")).toBeInTheDocument()
     expect(screen.getByText("Shared roadmap")).toBeInTheDocument()

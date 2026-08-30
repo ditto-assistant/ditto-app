@@ -347,18 +347,22 @@ export const simulatorSessions: Session[] = [
   // size-based default renders this folder COLLAPSED — the case that matters
   // once a real Telegram account contributes a hundred conversations.
   ...[
-    "Ops Standup",
-    "Meridian Labs <> Ditto",
-    "Growth Weekly",
-    "Priya & Marcus",
-    "Northwind <> Ditto",
-    "Design Crit",
-    "Atlas Partners",
-    "Sales Pipeline",
-    "Copperline <> Ditto",
+    // Index 0 is load-bearing: the per-message fixtures below, the connector
+    // chat unit tests, and the marketing screenshots all key on
+    // "Aurora Launch Crew" as telegram-sim-1. "Beta Testers" is kept because
+    // the simulated search card in src/api/LLM.ts cites it as a Telegram source.
+    "Aurora Launch Crew",
+    "Nova Robotics <> Ditto",
+    "Halcyon Capital",
+    "Beacon Studio <> Ditto",
+    "Copperline Deal Room",
+    "Juniper Analytics",
+    "Design Sync",
+    "Founders Circle",
+    "Support Rotation",
     "Beta Testers",
-    "Content Calendar",
-    "Vendor Intros",
+    "Mira <> Ditto",
+    "Atlas Partners",
   ].map(
     (chat, index): Session => ({
       id: `external:telegram-sim-${index + 1}`,
@@ -377,9 +381,46 @@ export const simulatorSessions: Session[] = [
       updatedAt: `2026-04-30T1${index}:30:00.000Z`,
     })
   ),
-  // Slack and Discord folders stay at or below FOLDER_AUTO_COLLAPSE_ABOVE so
-  // at least one connector folder renders expanded by default — the sidebar
-  // must handle both states at once.
+  // Slack + Discord connector threads with PER-MESSAGE rows (see
+  // simulatorConnectorThreadMessages below): these open in the native 1:1
+  // connector chat view. Only telegram-sim-1 of the Telegram folder has rows —
+  // the other Telegram threads exercise the legacy batch-card fallback.
+  {
+    id: "external:slack-sim-frontend",
+    type: "external",
+    title: "#launch-week",
+    status: "active",
+    pinned: false,
+    metadata: {
+      source: "slack",
+      provider: "slack",
+      logoKey: "slack",
+      connector: "Slack",
+      chat: "#launch-week",
+    },
+    createdAt: "2026-04-29T09:00:00.000Z",
+    updatedAt: "2026-04-30T11:45:00.000Z",
+  },
+  {
+    id: "external:discord-sim-general",
+    type: "external",
+    title: "#community",
+    status: "active",
+    pinned: false,
+    metadata: {
+      source: "discord",
+      provider: "discord",
+      logoKey: "discord",
+      connector: "Discord",
+      chat: "#community",
+    },
+    createdAt: "2026-04-29T09:00:00.000Z",
+    updatedAt: "2026-04-30T11:40:00.000Z",
+  },
+  // Bulk Slack/Discord folder fixtures. Together with the two per-message
+  // threads above these folders stay at or below FOLDER_AUTO_COLLAPSE_ABOVE
+  // (Slack 7, Discord 5) so at least one connector folder renders expanded by
+  // default — the sidebar must handle both states at once.
   ...[
     "#launch-room",
     "#eng-frontend",
@@ -539,16 +580,18 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         vector_distance: 0.82,
         depth: 0,
         source: "chat:slack:channel",
-        sourceContext: "#frontend",
-        input: [makeText("[slack \u00b7 #frontend \u00b7 2026-04-30 00:22]")],
+        sourceContext: "#launch-week",
+        input: [
+          makeText("[slack \u00b7 #launch-week \u00b7 2026-04-30 00:22]"),
+        ],
         output: [
           makeText(
             [
-              "Seby Rubino: <@U0AV3JCSKGX> do you have a link for the front end?",
-              "Alan: <https://ditto-app-dev--pr2177.web.app/|the preview build>",
-              "Omar Barazanji: It needs the V2 url tag",
-              "Omar Barazanji: It's still very much WIP \u2014 layout is there, textures aren't.",
-              "Seby Rubino: When should I expect to do a review?",
+              "Priya Raman: <@U0AV3JCSKGX> do you have a link for the launch page?",
+              "Marcus Webb: <https://aurora-launch--pr42.web.app/|the preview build>",
+              "Jordan Avery: It needs the launch-week banner variant",
+              "Jordan Avery: It's still very much WIP \u2014 layout is there, textures aren't.",
+              "Elena Sosa: When can I screenshot it for the announcement?",
             ].join("\n")
           ),
         ],
@@ -560,17 +603,19 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         vector_distance: 0.82,
         depth: 0,
         source: "chat:telegram:group",
-        sourceContext: "Ditto Execs",
+        sourceContext: "Aurora Launch Crew",
         input: [
-          makeText("[telegram \u00b7 Ditto Execs \u00b7 2026-04-30 00:18]"),
+          makeText(
+            "[telegram \u00b7 Aurora Launch Crew \u00b7 2026-04-30 00:18]"
+          ),
         ],
         output: [
           makeText(
             [
-              "Jared: are we still on for the board update Thursday?",
-              "Omar Barazanji: yes \u2014 deck is 80% done",
-              "Omar Barazanji: I'll send it tonight for comments",
-              "Peyton: perfect, I'll add the infra slide",
+              "Maya Chen: are we still on for the launch review Thursday?",
+              "Jordan Avery: yes \u2014 checklist is 80% done",
+              "Jordan Avery: I'll send it tonight for comments",
+              "Leo Park: perfect, I'll add the infra checks",
             ].join("\n")
           ),
         ],
@@ -868,6 +913,458 @@ export const addSimulatorConversation = (
   store.set(targetSessionId, [memory, ...list])
   updateSimulatorSession(targetSessionId, {})
   return memory
+}
+
+// ---------------------------------------------------------------------------
+// Connector-thread per-message rows (native 1:1 connector chat view)
+// ---------------------------------------------------------------------------
+
+export type SimulatorConnectorAttachment = {
+  type: "image" | "video" | "audio" | "file"
+  name?: string
+  url?: string
+}
+
+export type SimulatorConnectorMessage = {
+  id: string
+  messageId: string
+  senderId: string
+  senderName: string
+  text: string
+  sentAt: string
+  isFromSelf: boolean
+  attachments?: SimulatorConnectorAttachment[]
+}
+
+// Self-contained inline image for the attachment fixtures — the simulator is
+// offline, so the "image with a url" branch needs a data: URI.
+const simulatorAttachmentImageURL =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d6df2"/><stop offset="1" stop-color="#9b59f6"/></linearGradient></defs><rect width="320" height="200" fill="url(#g)"/><text x="160" y="105" fill="#fff" font-family="sans-serif" font-size="18" text-anchor="middle">launch-hero.png</text></svg>'
+  )
+
+// Timestamps are RELATIVE to the wall clock so the day separators exercise
+// their whole range ("Today", "Yesterday", a dated older day) no matter when
+// the simulator runs.
+const daysAgoAt = (days: number, hour: number, minute: number): string => {
+  const d = new Date()
+  d.setDate(d.getDate() - days)
+  d.setHours(hour, minute, 0, 0)
+  return d.toISOString()
+}
+
+let simulatorConnectorMessageSeq = 0
+const cm = (
+  sessionKey: string,
+  senderId: string,
+  senderName: string,
+  text: string,
+  sentAt: string,
+  isFromSelf = false,
+  attachments?: SimulatorConnectorAttachment[]
+): SimulatorConnectorMessage => ({
+  id: `sim-cm-${sessionKey}-${++simulatorConnectorMessageSeq}`,
+  messageId: `plat-${sessionKey}-${simulatorConnectorMessageSeq}`,
+  senderId,
+  senderName,
+  text,
+  sentAt,
+  isFromSelf,
+  ...(attachments ? { attachments } : {}),
+})
+
+/**
+ * Per-message rows for the connector threads that open in the NATIVE chat
+ * view, oldest→newest. Multi-sender, multi-day, own messages included, and
+ * consecutive same-sender runs so continuation grouping renders. Threads
+ * absent from this map (e.g. telegram-sim-2..12) return an empty page, which
+ * is the legacy batch-card fallback path.
+ */
+export const simulatorConnectorThreadMessages = new Map<
+  string,
+  SimulatorConnectorMessage[]
+>([
+  [
+    "external:telegram-sim-1",
+    [
+      cm(
+        "tg",
+        "U-maya",
+        "Maya Chen",
+        "ok launch checklist time — who owns the status page?",
+        daysAgoAt(2, 9, 12)
+      ),
+      cm(
+        "tg",
+        "U-jordan",
+        "Jordan Avery",
+        "me — draft's done, wiring the uptime widget now",
+        daysAgoAt(2, 9, 14),
+        true
+      ),
+      cm(
+        "tg",
+        "U-jordan",
+        "Jordan Avery",
+        "preview link by lunch",
+        daysAgoAt(2, 9, 15),
+        true
+      ),
+      cm(
+        "tg",
+        "U-leo",
+        "Leo Park",
+        "billing webhooks all green on staging 🎉",
+        daysAgoAt(2, 9, 20)
+      ),
+      cm(
+        "tg",
+        "U-riley",
+        "Riley Novak",
+        "heads up — signup emails are landing in spam on the test domain",
+        daysAgoAt(2, 16, 40)
+      ),
+      cm(
+        "tg",
+        "U-maya",
+        "Maya Chen",
+        "yikes, that's a launch blocker",
+        daysAgoAt(2, 16, 44)
+      ),
+      cm(
+        "tg",
+        "U-riley",
+        "Riley Novak",
+        "found it — dkim record had a typo. fixed and verified",
+        daysAgoAt(1, 10, 2)
+      ),
+      cm(
+        "tg",
+        "U-maya",
+        "Maya Chen",
+        "legend. taking it off the blocker list",
+        daysAgoAt(1, 10, 6)
+      ),
+      cm(
+        "tg",
+        "U-leo",
+        "Leo Park",
+        "launch review moved to 3pm tomorrow, calendar updated",
+        daysAgoAt(1, 14, 30)
+      ),
+      cm(
+        "tg",
+        "U-jordan",
+        "Jordan Avery",
+        "works for me",
+        daysAgoAt(1, 14, 41),
+        true
+      ),
+      cm(
+        "tg",
+        "U-maya",
+        "Maya Chen",
+        "t-minus 2 hours. everyone good?",
+        daysAgoAt(0, 9, 5)
+      ),
+      cm(
+        "tg",
+        "U-riley",
+        "Riley Novak",
+        "status page looks so clean btw",
+        daysAgoAt(0, 9, 8)
+      ),
+      cm(
+        "tg",
+        "U-jordan",
+        "Jordan Avery",
+        "launch page is live — shipping the announcement now",
+        daysAgoAt(0, 11, 2),
+        true
+      ),
+      // Attachment-only (text "") image with a url: the inline-image branch,
+      // and the no-empty-bubble rule.
+      cm("tg", "U-maya", "Maya Chen", "", daysAgoAt(0, 11, 3), false, [
+        {
+          type: "image",
+          name: "launch-hero.png",
+          url: simulatorAttachmentImageURL,
+        },
+      ]),
+      cm("tg", "U-maya", "Maya Chen", "🚀🚀🚀", daysAgoAt(0, 11, 4)),
+    ],
+  ],
+  [
+    "external:slack-sim-frontend",
+    [
+      cm(
+        "sl",
+        "U-priya",
+        "Priya Raman",
+        "release branch is cut — launch-week freeze starts now",
+        daysAgoAt(3, 21, 44)
+      ),
+      cm(
+        "sl",
+        "U-marcus",
+        "Marcus Webb",
+        "https://aurora-launch--pr42.web.app/",
+        daysAgoAt(3, 21, 46)
+      ),
+      cm(
+        "sl",
+        "U-jordan",
+        "Jordan Avery",
+        "It needs the launch-week banner variant",
+        daysAgoAt(3, 21, 50),
+        true
+      ),
+      cm(
+        "sl",
+        "U-jordan",
+        "Jordan Avery",
+        "It's still very much WIP — layout is there, textures aren't.",
+        daysAgoAt(3, 21, 51),
+        true
+      ),
+      cm(
+        "sl",
+        "U-elena",
+        "Elena Sosa",
+        "When can I screenshot it for the announcement thread?",
+        daysAgoAt(3, 21, 55)
+      ),
+      cm(
+        "sl",
+        "U-marcus",
+        "Marcus Webb",
+        "banner variant shipped this morning",
+        daysAgoAt(1, 10, 15)
+      ),
+      cm(
+        "sl",
+        "U-marcus",
+        "Marcus Webb",
+        "dark mode still has a contrast bug on the CTA",
+        daysAgoAt(1, 10, 16)
+      ),
+      cm(
+        "sl",
+        "U-jordan",
+        "Jordan Avery",
+        "on it — tracked as #412",
+        daysAgoAt(1, 10, 40),
+        true
+      ),
+      cm(
+        "sl",
+        "U-elena",
+        "Elena Sosa",
+        "heads up: launch review moved to 3pm — decided in the Aurora Launch Crew group on Telegram",
+        daysAgoAt(0, 9, 30)
+      ),
+      cm(
+        "sl",
+        "U-jordan",
+        "Jordan Avery",
+        "yep — updating the run of show now",
+        daysAgoAt(0, 9, 34),
+        true
+      ),
+      // Text + file chip: the compact-chip branch alongside a normal bubble.
+      cm(
+        "sl",
+        "U-elena",
+        "Elena Sosa",
+        "final run of show attached",
+        daysAgoAt(0, 9, 52),
+        false,
+        [{ type: "file", name: "launch-run-of-show.pdf" }]
+      ),
+    ],
+  ],
+  [
+    "external:discord-sim-general",
+    [
+      cm(
+        "dc",
+        "U-starforge",
+        "starforge",
+        "is the beta waitlist still open? been refreshing all week",
+        daysAgoAt(2, 19, 4)
+      ),
+      cm(
+        "dc",
+        "U-pixelfox",
+        "pixelfox",
+        "signed up day one — invite came through this morning",
+        daysAgoAt(2, 19, 9)
+      ),
+      cm(
+        "dc",
+        "U-pixelfox",
+        "pixelfox",
+        "onboarding is smooth, the workflows tab is my favorite",
+        daysAgoAt(2, 19, 10)
+      ),
+      cm(
+        "dc",
+        "U-jordan",
+        "jordan_a",
+        "waitlist's open! next invite wave goes out friday",
+        daysAgoAt(2, 19, 22),
+        true
+      ),
+      cm(
+        "dc",
+        "U-starforge",
+        "starforge",
+        "just got mine 🙌",
+        daysAgoAt(1, 8, 40)
+      ),
+      cm(
+        "dc",
+        "U-jordan",
+        "jordan_a",
+        "welcome aboard — drop feedback in #bug-reports",
+        daysAgoAt(1, 8, 55),
+        true
+      ),
+      cm(
+        "dc",
+        "U-lunarbyte",
+        "lunarbyte",
+        "launch stream today right? what time?",
+        daysAgoAt(0, 11, 12)
+      ),
+      cm(
+        "dc",
+        "U-jordan",
+        "jordan_a",
+        "11am PT — see you there",
+        daysAgoAt(0, 11, 20),
+        true
+      ),
+      // Attachment-only video chip (no url): nameless-fallback stays covered
+      // by the unit tests; here the platform filename labels the chip.
+      cm("dc", "U-lunarbyte", "lunarbyte", "", daysAgoAt(0, 11, 26), false, [
+        { type: "video", name: "launch-teaser.mp4" },
+      ]),
+    ],
+  ],
+])
+
+// ---------------------------------------------------------------------------
+// Private "silent Ditto" exchanges on connector sessions
+// ---------------------------------------------------------------------------
+// Connector threads are ordinary sessions, so private Ditto turns are plain
+// memory pairs on the SAME session id, served by the normal conversations
+// endpoint. Aurora Launch Crew ships with two pre-existing exchanges so the
+// private rail renders on load, plus one LEGACY batch-window pair (the
+// `[provider · chat · time]` header shape) that the rail must EXCLUDE — the
+// per-message stream already shows that synced content.
+simulatorConversationsBySession.set("external:telegram-sim-1", [
+  makeSimulatorMemory(
+    "sim-private-tg-2",
+    "What's still open before launch?",
+    "Only two things: Jordan is shipping the announcement, and the launch review is at 3pm. The DKIM/spam issue Riley flagged is fixed and verified, so the blocker list is empty.",
+    daysAgoAt(0, 9, 40)
+  ),
+  makeSimulatorMemory(
+    "sim-private-tg-1",
+    "Summarize where launch prep stands",
+    "Launch prep is in good shape: the status page is done and Jordan wired the uptime widget, billing webhooks are green on staging, and the one blocker — signup emails landing in spam — turned out to be a DKIM typo that Riley fixed and verified.",
+    daysAgoAt(1, 10, 15)
+  ),
+  makeSimulatorMemory(
+    "sim-private-tg-batch",
+    `[telegram · Aurora Launch Crew · 2026-04-28 09:12]\nMaya Chen: ok launch checklist time — who owns the status page?\nJordan Avery: me — draft's done`,
+    "Synced 2 messages from Aurora Launch Crew.",
+    daysAgoAt(2, 12, 0)
+  ),
+])
+
+// The cursor is OPAQUE to the client (backend#2270): the simulator encodes the
+// boundary row's sentAt so it can resume, but the frontend must round-trip it
+// verbatim. base64 keeps it visibly not-a-timestamp in devtools.
+const encodeSimulatorConnectorCursor = (sentAt: string): string =>
+  btoa(`sim-cursor:${sentAt}`)
+const decodeSimulatorConnectorCursor = (cursor: string): string | null => {
+  try {
+    const decoded = atob(cursor)
+    return decoded.startsWith("sim-cursor:")
+      ? decoded.slice("sim-cursor:".length)
+      : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Newest-first page over a thread's rows — the exact contract of
+ * GET /api/v5/.../connector-threads/{id}/messages: `nextCursor` (opaque,
+ * present while hasMore) pages older via `?cursor=`; the deprecated
+ * `before=<RFC3339>` still works, mirroring the backend.
+ */
+export const listSimulatorConnectorMessages = (
+  sessionId: string,
+  params: URLSearchParams
+) => {
+  const limit = Math.max(Number(params.get("limit") ?? "50") || 50, 1)
+  const cursor = params.get("cursor")
+  const cursorSentAt = cursor ? decodeSimulatorConnectorCursor(cursor) : null
+  const before = cursorSentAt ?? params.get("before")
+  const beforeMs = before ? Date.parse(before) : NaN
+  const all = simulatorConnectorThreadMessages.get(sessionId) ?? []
+  const newestFirst = [...all].sort(
+    (a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt)
+  )
+  const filtered = Number.isNaN(beforeMs)
+    ? newestFirst
+    : newestFirst.filter((m) => Date.parse(m.sentAt) < beforeMs)
+  const page = filtered.slice(0, limit)
+  const hasMore = filtered.length > page.length
+  const oldest = page[page.length - 1]
+  return {
+    messages: page,
+    hasMore,
+    ...(hasMore && oldest
+      ? { nextCursor: encodeSimulatorConnectorCursor(oldest.sentAt) }
+      : {}),
+  }
+}
+
+// Loose echo of the backend's actionId dedup: the same actionId returns the
+// SAME stored message (same id) instead of appending a duplicate row.
+const simulatorConnectorSendsByActionId = new Map<
+  string,
+  SimulatorConnectorMessage
+>()
+
+/** POST send: append an own-message row and echo it back (the `{message}` envelope). */
+export const appendSimulatorConnectorMessage = (
+  sessionId: string,
+  text: string,
+  actionId?: string
+): SimulatorConnectorMessage => {
+  if (actionId) {
+    const existing = simulatorConnectorSendsByActionId.get(actionId)
+    if (existing) return existing
+  }
+  const message = cm(
+    "sent",
+    "U-self",
+    "You",
+    text,
+    new Date().toISOString(),
+    true
+  )
+  if (actionId) simulatorConnectorSendsByActionId.set(actionId, message)
+  const list = simulatorConnectorThreadMessages.get(sessionId) ?? []
+  simulatorConnectorThreadMessages.set(sessionId, [...list, message])
+  updateSimulatorSession(sessionId, {})
+  return message
 }
 
 /**

@@ -97,7 +97,7 @@ describe("ChatMessage", () => {
         outputParts={[
           {
             type: "text",
-            content: "Alan: hello there\nOmar: hi\nOmar: how are you?",
+            content: "Marcus: hello there\nJordan: hi\nJordan: how are you?",
           },
         ]}
         timestamp={new Date("2026-05-31T12:00:00Z")}
@@ -112,7 +112,7 @@ describe("ChatMessage", () => {
     expect(transcript).not.toBeNull()
     expect(transcript?.getAttribute("data-platform")).toBe("slack")
     expect(container.querySelectorAll(".connector-bubble")).toHaveLength(3)
-    // Omar speaks twice in a row: named once, second bubble is a continuation.
+    // Jordan speaks twice in a row: named once, second bubble is a continuation.
     expect(container.querySelectorAll(".is-continuation")).toHaveLength(1)
   })
 
@@ -141,7 +141,7 @@ describe("ChatMessage", () => {
   it("leaves a non-connector source on the normal markdown path", () => {
     const { container } = render(() => (
       <ChatMessage
-        outputParts={[{ type: "text", content: "Alan: hello there" }]}
+        outputParts={[{ type: "text", content: "Marcus: hello there" }]}
         timestamp={new Date("2026-05-31T12:00:00Z")}
         isUser={false}
         source="claude-code"
