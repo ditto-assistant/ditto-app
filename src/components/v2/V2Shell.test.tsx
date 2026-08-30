@@ -1118,7 +1118,7 @@ describe("V2Shell desktop sidebar", () => {
       screen.getByRole("button", { name: "Open conversation menu" })
     )
     const drawer = await screen.findByRole("dialog", {
-      name: "Account and workspace sidebar",
+      name: "Chats sidebar",
     })
 
     runChatSearchShortcut()
