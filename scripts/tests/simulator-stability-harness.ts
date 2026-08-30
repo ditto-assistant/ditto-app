@@ -292,6 +292,74 @@ async function waitForSimulator(page: Page) {
   await dismissBlockingOverlays(page)
 }
 
+async function runMemoryMapLegendCollapse(page: Page, initiallyOpen: boolean) {
+  await page.goto(simulatorUrlWithSearch({ snapshot: "memories:map" }), {
+    waitUntil: "commit",
+    timeout: 20_000,
+  })
+  await page.waitForFunction(
+    () =>
+      !!window.__dittoSimulator &&
+      !!document.querySelector("#memory-map-legend"),
+    undefined,
+    { timeout: 30_000 }
+  )
+  await dismissBlockingOverlays(page)
+
+  const toggle = page.getByRole("button", { name: "Legend" })
+  const panel = page.locator("#memory-map-legend")
+  await toggle.waitFor({ state: "visible", timeout: 30_000 })
+
+  const initialExpanded = await toggle.getAttribute("aria-expanded")
+  if (initialExpanded !== String(initiallyOpen)) {
+    throw new Error(
+      `legend initial aria-expanded was ${initialExpanded}, expected ${initiallyOpen}`
+    )
+  }
+  if ((await panel.isVisible()) !== initiallyOpen) {
+    throw new Error(`legend initial visibility did not match ${initiallyOpen}`)
+  }
+
+  await toggle.press("Enter")
+  const toggledOpen = !initiallyOpen
+  await page.waitForFunction(
+    ({ open }) => {
+      const button = document.querySelector<HTMLButtonElement>(
+        'button[aria-controls="memory-map-legend"]'
+      )
+      const legend = document.querySelector<HTMLElement>("#memory-map-legend")
+      return (
+        button?.getAttribute("aria-expanded") === String(open) &&
+        !!legend &&
+        legend.getClientRects().length > 0 === open
+      )
+    },
+    { open: toggledOpen }
+  )
+
+  await toggle.click()
+  await page.waitForFunction(
+    ({ open }) => {
+      const button = document.querySelector<HTMLButtonElement>(
+        'button[aria-controls="memory-map-legend"]'
+      )
+      const legend = document.querySelector<HTMLElement>("#memory-map-legend")
+      return (
+        button?.getAttribute("aria-expanded") === String(open) &&
+        !!legend &&
+        legend.getClientRects().length > 0 === open
+      )
+    },
+    { open: initiallyOpen }
+  )
+
+  return {
+    initiallyOpen,
+    keyboardToggle: true,
+    pointerToggle: true,
+  }
+}
+
 async function installStabilityProbe(page: Page) {
   await page.evaluate(() => {
     const existing = window.__dittoStabilityProbe
@@ -1520,6 +1588,17 @@ async function main() {
       id: "mobile-models-settings-preserves-list-height",
       page: compactIOSPage,
       run: () => runMobileModelsSettingsLayout(compactIOSPage),
+    },
+    // These scenarios navigate their shared pages to the Memories surface, so
+    // keep them last to avoid leaving graph queries pending for shell tests.
+    {
+      id: "memory-map-legend-collapses-on-desktop",
+      run: () => runMemoryMapLegendCollapse(page, true),
+    },
+    {
+      id: "memory-map-legend-expands-on-mobile",
+      page: mobilePage,
+      run: () => runMemoryMapLegendCollapse(mobilePage, false),
     },
   ].filter((scenario) => selected(scenario.id))
 

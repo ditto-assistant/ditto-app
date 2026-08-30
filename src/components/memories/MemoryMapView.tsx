@@ -21,6 +21,7 @@ import EdgeCurveProgram, {
 } from "@sigma/edge-curve"
 import {
   ArrowRight,
+  ChevronDown,
   Info,
   Loader2,
   Maximize2,
@@ -260,8 +261,12 @@ const MemoryMapView: Component = () => {
   // The subject shown in the reading panel (right rail). Clicking a node opens
   // it in place rather than navigating away from the map.
   const [selected, setSelected] = createSignal<GraphNode | null>(null)
-  // Legend expanded state on mobile; on desktop the legend is always shown.
-  const [legendOpen, setLegendOpen] = createSignal(false)
+  // Keep the existing responsive defaults while allowing the user to collapse
+  // the legend at every breakpoint: open on desktop, closed on smaller screens.
+  const [legendOpen, setLegendOpen] = createSignal(
+    typeof window !== "undefined" &&
+      window.matchMedia("(min-width: 768px)").matches
+  )
   const prefersReducedMotion = useReducedMotion()
 
   let sigma: Sigma | undefined
@@ -1576,26 +1581,31 @@ const MemoryMapView: Component = () => {
                   </div>
                 </Show>
 
-                {/* Legend — a "Legend" chip on mobile that expands the panel;
-                    always expanded on desktop. The wrapper is click-through
-                    (pointer-events-none) except for its interactive controls. */}
+                {/* Collapsible legend. The wrapper is click-through except for
+                    its interactive controls. */}
                 <div class="pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-1.5">
-                  {/* Mobile-only collapse toggle */}
                   <button
                     type="button"
                     onClick={() => setLegendOpen((v) => !v)}
                     aria-expanded={legendOpen()}
                     aria-controls="memory-map-legend"
-                    class="pointer-events-auto flex items-center gap-1.5 rounded-md border border-border bg-background/90 px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-sm backdrop-blur md:hidden"
+                    class="pointer-events-auto flex min-h-11 items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-sm backdrop-blur transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                   >
                     <Info class="h-3.5 w-3.5" aria-hidden="true" />
                     <T>Legend</T>
+                    <ChevronDown
+                      class={cn(
+                        "h-3.5 w-3.5 transition-transform duration-200 ease-out",
+                        legendOpen() && "rotate-180"
+                      )}
+                      aria-hidden="true"
+                    />
                   </button>
 
                   <div
                     id="memory-map-legend"
                     class={cn(
-                      "flex-col gap-1 rounded-md border border-border bg-background/80 px-2.5 py-1.5 text-[10px] text-muted-foreground shadow-sm backdrop-blur md:flex",
+                      "flex-col gap-1 rounded-md border border-border bg-background/80 px-2.5 py-1.5 text-[10px] text-muted-foreground shadow-sm backdrop-blur",
                       legendOpen() ? "flex" : "hidden"
                     )}
                   >
