@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 import type { Connection, ConnectorMessage } from "@/api/connectors"
+import type { Memory } from "@/types/memory"
 import {
   buildConnectorChatItems,
+  buildConnectorThreadItems,
   connectionForProvider,
   connectionSyncIsStale,
   CONNECTOR_CONTINUATION_WINDOW_MS,
@@ -12,9 +14,16 @@ import {
   connectorDayLabel,
   connectorMessageHasText,
   connectorPlatformForProvider,
+  type ConnectorPlatformItem,
+  type ConnectorPrivateExchange,
+  connectorPrivateExchangeFromMemory,
   connectorSendStatus,
   connectorSurfaceDecision,
+  draftHasDittoPrefix,
+  effectiveComposerMode,
   flattenConnectorPages,
+  isConnectorBatchPair,
+  stripDittoPrefix,
 } from "./connectorChat"
 
 let seq = 0
@@ -407,5 +416,304 @@ describe("attachments", () => {
     expect(connectorMessageHasText(message({ text: "" }))).toBe(false)
     expect(connectorMessageHasText(message({ text: "   " }))).toBe(false)
     expect(connectorMessageHasText(message({ text: "hi" }))).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Silent Ditto: @ditto prefix + composer mode
+// ---------------------------------------------------------------------------
+
+describe("draftHasDittoPrefix / stripDittoPrefix", () => {
+  it("detects @ditto at the start, case-insensitively", () => {
+    expect(draftHasDittoPrefix("@ditto what did we decide?")).toBe(true)
+    expect(draftHasDittoPrefix("@Ditto what did we decide?")).toBe(true)
+    expect(draftHasDittoPrefix("@DITTO summarize")).toBe(true)
+    expect(draftHasDittoPrefix("  @ditto leading spaces")).toBe(true)
+    expect(draftHasDittoPrefix("@ditto")).toBe(true)
+  })
+
+  it("does not fire mid-draft or on partial handles", () => {
+    expect(draftHasDittoPrefix("hey @ditto what's up")).toBe(false)
+    expect(draftHasDittoPrefix("@dittox nope")).toBe(false)
+    expect(draftHasDittoPrefix("ditto no at-sign")).toBe(false)
+    expect(draftHasDittoPrefix("")).toBe(false)
+  })
+
+  it("strips the prefix and its separators on send", () => {
+    expect(stripDittoPrefix("@ditto what did we decide?")).toBe(
+      "what did we decide?"
+    )
+    expect(stripDittoPrefix("@Ditto, summarize this")).toBe("summarize this")
+    expect(stripDittoPrefix("@ditto: status?")).toBe("status?")
+    expect(stripDittoPrefix("  @ditto   spaced out  ")).toBe("spaced out")
+    expect(stripDittoPrefix("@ditto")).toBe("")
+    expect(stripDittoPrefix("plain message")).toBe("plain message")
+  })
+})
+
+describe("effectiveComposerMode", () => {
+  it("defaults: thread when platform send is available, ditto when not", () => {
+    expect(
+      effectiveComposerMode({
+        draft: "",
+        chosen: null,
+        threadSendAvailable: true,
+      })
+    ).toBe("thread")
+    expect(
+      effectiveComposerMode({
+        draft: "",
+        chosen: null,
+        threadSendAvailable: false,
+      })
+    ).toBe("ditto")
+  })
+
+  it("honors the explicit choice while it remains valid", () => {
+    expect(
+      effectiveComposerMode({
+        draft: "",
+        chosen: "ditto",
+        threadSendAvailable: true,
+      })
+    ).toBe("ditto")
+    expect(
+      effectiveComposerMode({
+        draft: "",
+        chosen: "thread",
+        threadSendAvailable: true,
+      })
+    ).toBe("thread")
+  })
+
+  it("a thread choice cannot stand on a read-only thread", () => {
+    expect(
+      effectiveComposerMode({
+        draft: "",
+        chosen: "thread",
+        threadSendAvailable: false,
+      })
+    ).toBe("ditto")
+  })
+
+  it("the @ditto prefix wins LIVE over choice and default, and deleting it reverts", () => {
+    expect(
+      effectiveComposerMode({
+        draft: "@ditto hi",
+        chosen: "thread",
+        threadSendAvailable: true,
+      })
+    ).toBe("ditto")
+    expect(
+      effectiveComposerMode({
+        draft: "hi",
+        chosen: "thread",
+        threadSendAvailable: true,
+      })
+    ).toBe("thread")
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Silent Ditto: private exchanges — mapping, exclusion, interleave
+// ---------------------------------------------------------------------------
+
+const memoryPair = (overrides: Partial<Memory> = {}): Memory => ({
+  id: `pair-${++seq}`,
+  score: 0,
+  timestamp: new Date("2026-08-29T12:00:00Z"),
+  vector_distance: 0,
+  depth: 0,
+  input: [{ type: "text", content: "what's the status?" }],
+  output: [{ type: "text", content: "all green." }],
+  ...overrides,
+})
+
+describe("isConnectorBatchPair", () => {
+  it("flags pairs with a chat:* source tag", () => {
+    expect(
+      isConnectorBatchPair(memoryPair({ source: "chat:slack:channel" }))
+    ).toBe(true)
+    expect(isConnectorBatchPair(memoryPair({ source: "chat:telegram" }))).toBe(
+      true
+    )
+  })
+
+  it("flags pairs whose prompt starts with the batch-window header", () => {
+    expect(
+      isConnectorBatchPair(
+        memoryPair({
+          input: [
+            {
+              type: "text",
+              content:
+                "[slack · #frontend · 2026-08-06 21:44]\nPriya: release cut",
+            },
+          ],
+        })
+      )
+    ).toBe(true)
+  })
+
+  it("does not flag private pairs, even bracket-leading ones", () => {
+    expect(isConnectorBatchPair(memoryPair())).toBe(false)
+    expect(
+      isConnectorBatchPair(memoryPair({ source: "connector_private" }))
+    ).toBe(false)
+    // A one-part bracket line is not the `provider · scope` header shape.
+    expect(
+      isConnectorBatchPair(
+        memoryPair({ input: [{ type: "text", content: "[ok] sounds good" }] })
+      )
+    ).toBe(false)
+  })
+})
+
+describe("connectorPrivateExchangeFromMemory", () => {
+  it("maps a memory pair to a private exchange", () => {
+    const pair = memoryPair({ id: "p1" })
+    const exchange = connectorPrivateExchangeFromMemory(pair)
+    expect(exchange).toEqual({
+      id: "p1",
+      prompt: "what's the status?",
+      response: "all green.",
+      sentAt: new Date("2026-08-29T12:00:00Z"),
+    })
+  })
+
+  it("returns null for batch pairs and empty pairs", () => {
+    expect(
+      connectorPrivateExchangeFromMemory(
+        memoryPair({ source: "chat:telegram" })
+      )
+    ).toBeNull()
+    expect(
+      connectorPrivateExchangeFromMemory(memoryPair({ input: [], output: [] }))
+    ).toBeNull()
+  })
+
+  it("joins multiple text parts and skips non-text parts", () => {
+    const exchange = connectorPrivateExchangeFromMemory(
+      memoryPair({
+        output: [
+          { type: "text", content: "part one" },
+          { type: "token_usage", content: "{}" },
+          { type: "text", content: "part two" },
+        ],
+      })
+    )
+    expect(exchange?.response).toBe("part one\n\npart two")
+  })
+})
+
+describe("buildConnectorThreadItems", () => {
+  const exchange = (
+    id: string,
+    sentAt: string,
+    overrides: Partial<ConnectorPrivateExchange> = {}
+  ): ConnectorPrivateExchange => ({
+    id,
+    prompt: "q",
+    response: "a",
+    sentAt: new Date(sentAt),
+    ...overrides,
+  })
+
+  it("interleaves private exchanges chronologically among platform messages", () => {
+    const items = buildConnectorThreadItems(
+      [
+        message({ sentAt: "2026-08-29T10:00:00Z" }),
+        message({ sentAt: "2026-08-29T12:00:00Z" }),
+      ],
+      [exchange("e1", "2026-08-29T11:00:00Z")],
+      new Date("2026-08-29T15:00:00Z")
+    )
+    expect(items.map((item) => item.kind)).toEqual([
+      "platform",
+      "private",
+      "platform",
+    ])
+  })
+
+  it("platform message wins an exact-timestamp tie (private card after)", () => {
+    const items = buildConnectorThreadItems(
+      [message({ sentAt: "2026-08-29T10:00:00Z" })],
+      [exchange("e1", "2026-08-29T10:00:00Z")],
+      new Date("2026-08-29T15:00:00Z")
+    )
+    expect(items.map((item) => item.kind)).toEqual(["platform", "private"])
+  })
+
+  it("day separators span both kinds — one header wherever the day starts", () => {
+    const items = buildConnectorThreadItems(
+      [message({ sentAt: "2026-08-29T10:00:00Z" })],
+      [
+        exchange("e1", "2026-08-28T09:00:00Z"),
+        exchange("e2", "2026-08-29T11:00:00Z"),
+      ],
+      new Date("2026-08-29T15:00:00Z")
+    )
+    expect(items[0]).toMatchObject({
+      kind: "private",
+      daySeparator: "Yesterday",
+    })
+    expect(items[1]).toMatchObject({ kind: "platform", daySeparator: "Today" })
+    expect(items[2]).toMatchObject({ kind: "private", daySeparator: null })
+  })
+
+  it("a private card breaks a same-sender continuation run", () => {
+    const items = buildConnectorThreadItems(
+      [
+        message({ senderId: "U1", sentAt: "2026-08-29T10:00:00Z" }),
+        message({ senderId: "U1", sentAt: "2026-08-29T10:02:00Z" }),
+      ],
+      [exchange("e1", "2026-08-29T10:01:00Z")],
+      new Date("2026-08-29T15:00:00Z")
+    )
+    expect(items.map((item) => item.kind)).toEqual([
+      "platform",
+      "private",
+      "platform",
+    ])
+    const first = items[0] as ConnectorPlatformItem
+    const last = items[2] as ConnectorPlatformItem
+    // The run is severed: no continuation across the card, and the first
+    // message keeps its own end-of-run timestamp.
+    expect(last.continuation).toBe(false)
+    expect(first.endOfRun).toBe(true)
+  })
+
+  it("coerces a cache-rehydrated ISO-string sentAt back into a Date", () => {
+    // PersistQueryClientProvider rehydrates Dates as ISO strings; the builder
+    // must coerce instead of throwing (the connectionSyncIsStale lesson).
+    const rehydrated = {
+      ...exchange("e1", "2026-08-29T11:00:00Z"),
+      sentAt: "2026-08-29T11:00:00Z" as unknown as Date,
+    }
+    const items = buildConnectorThreadItems(
+      [message({ sentAt: "2026-08-29T10:00:00Z" })],
+      [rehydrated],
+      new Date("2026-08-29T15:00:00Z")
+    )
+    expect(items.map((item) => item.kind)).toEqual(["platform", "private"])
+    expect(items[1].sentAt).toEqual(new Date("2026-08-29T11:00:00Z"))
+  })
+
+  it("without private exchanges it matches buildConnectorChatItems", () => {
+    const messages = [
+      message({ senderId: "U1", sentAt: "2026-08-29T10:00:00Z" }),
+      message({ senderId: "U1", sentAt: "2026-08-29T10:02:00Z" }),
+    ]
+    const threadItems = buildConnectorThreadItems(
+      messages,
+      [],
+      new Date("2026-08-29T15:00:00Z")
+    )
+    const chatItems = buildConnectorChatItems(
+      messages,
+      new Date("2026-08-29T15:00:00Z")
+    )
+    expect(threadItems).toEqual(chatItems)
+    expect((threadItems[1] as ConnectorPlatformItem).continuation).toBe(true)
   })
 })

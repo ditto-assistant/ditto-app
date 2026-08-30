@@ -1097,6 +1097,36 @@ export const simulatorConnectorThreadMessages = new Map<
   ],
 ])
 
+// ---------------------------------------------------------------------------
+// Private "silent Ditto" exchanges on connector sessions
+// ---------------------------------------------------------------------------
+// Connector threads are ordinary sessions, so private Ditto turns are plain
+// memory pairs on the SAME session id, served by the normal conversations
+// endpoint. Aurora Launch Crew ships with two pre-existing exchanges so the
+// private rail renders on load, plus one LEGACY batch-window pair (the
+// `[provider · chat · time]` header shape) that the rail must EXCLUDE — the
+// per-message stream already shows that synced content.
+simulatorConversationsBySession.set("external:telegram-sim-1", [
+  makeSimulatorMemory(
+    "sim-private-tg-2",
+    "What's still open before launch?",
+    "Only two things: Jordan is shipping the announcement, and the launch review is at 3pm. The DKIM/spam issue Riley flagged is fixed and verified, so the blocker list is empty.",
+    daysAgoAt(0, 9, 40)
+  ),
+  makeSimulatorMemory(
+    "sim-private-tg-1",
+    "Summarize where launch prep stands",
+    "Launch prep is in good shape: the status page is done and Jordan wired the uptime widget, billing webhooks are green on staging, and the one blocker — signup emails landing in spam — turned out to be a DKIM typo that Riley fixed and verified.",
+    daysAgoAt(1, 10, 15)
+  ),
+  makeSimulatorMemory(
+    "sim-private-tg-batch",
+    `[telegram · Aurora Launch Crew · 2026-04-28 09:12]\nMaya Chen: ok launch checklist time — who owns the status page?\nJordan Avery: me — draft's done`,
+    "Synced 2 messages from Aurora Launch Crew.",
+    daysAgoAt(2, 12, 0)
+  ),
+])
+
 // The cursor is OPAQUE to the client (backend#2270): the simulator encodes the
 // boundary row's sentAt so it can resume, but the frontend must round-trip it
 // verbatim. base64 keeps it visibly not-a-timestamp in devtools.

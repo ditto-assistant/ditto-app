@@ -17,7 +17,12 @@ import type {
   ConnectorMessagesPage,
   ConnectorSendMode,
 } from "@/api/connectors"
-import type { ConnectorPlatform } from "@/lib/connectorTranscript"
+import {
+  type ConnectorPlatform,
+  parseConnectorSource,
+  parseTranscriptHeader,
+} from "@/lib/connectorTranscript"
+import type { ContentV2, Memory } from "@/types/memory"
 
 /** Same sender within this window renders as a continuation (no name/avatar). */
 export const CONNECTOR_CONTINUATION_WINDOW_MS = 5 * 60 * 1000
@@ -110,36 +115,176 @@ const parseSentAt = (raw: string): Date => {
   return Number.isNaN(parsed.getTime()) ? new Date(0) : parsed
 }
 
+// ---------------------------------------------------------------------------
+// Private "silent Ditto" exchanges
+// ---------------------------------------------------------------------------
+
+/**
+ * One private user↔Ditto exchange on a connector session — a memory pair the
+ * platform never sees. `pending` marks the in-flight optimistic exchange whose
+ * `response` is still streaming.
+ */
+export interface ConnectorPrivateExchange {
+  id: string
+  prompt: string
+  response: string
+  /**
+   * A Date when freshly mapped — but the persisted query cache
+   * (PersistQueryClientProvider) rehydrates it as an ISO STRING after a
+   * reload. Consumers must coerce (buildConnectorThreadItems does), the same
+   * lesson as `connectionSyncIsStale` below.
+   */
+  sentAt: Date
+  pending?: boolean
+}
+
+const coerceDate = (value: Date | string): Date =>
+  value instanceof Date ? value : parseSentAt(String(value))
+
+const pairTextContent = (parts: readonly ContentV2[] | undefined): string =>
+  (parts ?? [])
+    .filter((part) => part.type === "text" && part.content.trim().length > 0)
+    .map((part) => part.content.trim())
+    .join("\n\n")
+
+/**
+ * Whether a memory pair on a connector session is a LEGACY synced-transcript
+ * batch window rather than a private user↔Ditto exchange. Those pairs carry a
+ * `chat:<provider>[:scope]` source tag, or (older rows) a synthetic first line
+ * like `[slack · #frontend · 2026-08-06 21:44]`. They must never render in the
+ * private rail — the per-message stream already shows that content.
+ */
+export function isConnectorBatchPair(
+  pair: Pick<Memory, "source" | "input">
+): boolean {
+  if (parseConnectorSource(pair.source)) return true
+  const text = pairTextContent(pair.input)
+  const firstLine = text.split("\n", 1)[0]?.trim() ?? ""
+  const header = parseTranscriptHeader(firstLine)
+  // Require the `provider · scope` shape: a prompt that merely starts with a
+  // one-word bracketed line ("[ok]") is not a batch header.
+  return header !== null && header.channel !== undefined
+}
+
+/**
+ * Map a conversation-history memory pair to a private exchange, or null for
+ * pairs that don't belong in the private rail (legacy batch windows, and
+ * pairs with no renderable text).
+ */
+export function connectorPrivateExchangeFromMemory(
+  pair: Memory
+): ConnectorPrivateExchange | null {
+  if (isConnectorBatchPair(pair)) return null
+  const prompt = pairTextContent(pair.input)
+  const response = pairTextContent(pair.output)
+  if (!prompt && !response) return null
+  const sentAt =
+    pair.timestamp instanceof Date
+      ? pair.timestamp
+      : parseSentAt(String(pair.timestamp))
+  return { id: pair.id, prompt, response, sentAt }
+}
+
+/** A decorated private exchange in the interleaved thread stream. */
+export interface ConnectorPrivateItem {
+  kind: "private"
+  exchange: ConnectorPrivateExchange
+  sentAt: Date
+  /** Day-separator label rendered above this card, or null. */
+  daySeparator: string | null
+}
+
+export type ConnectorPlatformItem = ConnectorChatItem & { kind: "platform" }
+
+export type ConnectorThreadItem = ConnectorPlatformItem | ConnectorPrivateItem
+
+/**
+ * Interleave platform messages with private Ditto exchanges chronologically
+ * and decorate the merged stream. Day separators are computed across BOTH
+ * kinds (one "Today" header, wherever the day starts), but sender-run
+ * continuation NEVER crosses a private card: a private exchange between two
+ * platform messages breaks the run, so platform and private content can never
+ * visually merge. Ties sort platform-first (a private question about a
+ * message reads after it).
+ */
+export function buildConnectorThreadItems(
+  messages: readonly ConnectorMessage[],
+  privateExchanges: readonly ConnectorPrivateExchange[] = [],
+  now: Date = new Date()
+): ConnectorThreadItem[] {
+  type Entry =
+    | { kind: "platform"; message: ConnectorMessage; sentAt: Date }
+    | { kind: "private"; exchange: ConnectorPrivateExchange; sentAt: Date }
+  const entries: Entry[] = [
+    ...messages.map(
+      (message): Entry => ({
+        kind: "platform",
+        message,
+        sentAt: parseSentAt(message.sentAt),
+      })
+    ),
+    ...privateExchanges.map(
+      (exchange): Entry => ({
+        kind: "private",
+        exchange,
+        // Coerce: a cache-rehydrated exchange carries an ISO string here.
+        sentAt: coerceDate(exchange.sentAt),
+      })
+    ),
+  ]
+  // Array.prototype.sort is stable: platform entries are listed first, so an
+  // exact-timestamp tie keeps the platform message above the private card.
+  entries.sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime())
+
+  const items: ConnectorThreadItem[] = []
+  let prevDay: Date | null = null
+  for (const entry of entries) {
+    const newDay = !prevDay || !sameDay(prevDay, entry.sentAt)
+    const daySeparator = newDay ? connectorDayLabel(entry.sentAt, now) : null
+    prevDay = entry.sentAt
+    if (entry.kind === "private") {
+      items.push({
+        kind: "private",
+        exchange: entry.exchange,
+        sentAt: entry.sentAt,
+        daySeparator,
+      })
+      continue
+    }
+    const prev = items[items.length - 1]
+    // A private card between two platform messages breaks the sender run.
+    const prevPlatform = prev?.kind === "platform" ? prev : null
+    const continuation =
+      !!prevPlatform &&
+      !newDay &&
+      senderKey(prevPlatform.message) === senderKey(entry.message) &&
+      entry.sentAt.getTime() - prevPlatform.sentAt.getTime() <=
+        CONNECTOR_CONTINUATION_WINDOW_MS
+    items.push({
+      kind: "platform",
+      message: entry.message,
+      sentAt: entry.sentAt,
+      continuation,
+      daySeparator,
+      endOfRun: true, // provisional; corrected below when the run continues
+    })
+    if (prevPlatform && continuation) prevPlatform.endOfRun = false
+  }
+  return items
+}
+
 /**
  * Decorate an oldest→newest message list with grouping, day separators, and
- * run-boundary timestamp flags.
+ * run-boundary timestamp flags. (The platform-only view of
+ * buildConnectorThreadItems, kept for callers without private exchanges.)
  */
 export function buildConnectorChatItems(
   messages: readonly ConnectorMessage[],
   now: Date = new Date()
 ): ConnectorChatItem[] {
-  const items: ConnectorChatItem[] = []
-  for (let i = 0; i < messages.length; i++) {
-    const message = messages[i]
-    const sentAt = parseSentAt(message.sentAt)
-    const prev = items[items.length - 1]
-    const newDay = !prev || !sameDay(prev.sentAt, sentAt)
-    const continuation =
-      !!prev &&
-      !newDay &&
-      senderKey(prev.message) === senderKey(message) &&
-      sentAt.getTime() - prev.sentAt.getTime() <=
-        CONNECTOR_CONTINUATION_WINDOW_MS
-    items.push({
-      message,
-      sentAt,
-      continuation,
-      daySeparator: newDay ? connectorDayLabel(sentAt, now) : null,
-      endOfRun: true, // provisional; corrected below when the run continues
-    })
-    if (prev && continuation) prev.endOfRun = false
-  }
-  return items
+  return buildConnectorThreadItems(messages, [], now).filter(
+    (item): item is ConnectorPlatformItem => item.kind === "platform"
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -205,6 +350,47 @@ export function connectorComposerState(opts: {
 export function connectorComposerPlaceholder(chat: string | undefined): string {
   const target = chat?.trim()
   return target ? `Message ${target}` : "Message"
+}
+
+// ---------------------------------------------------------------------------
+// Composer mode (Thread vs private Ditto)
+// ---------------------------------------------------------------------------
+
+/** Where a composer submit goes: the real platform chat, or privately to Ditto. */
+export type ConnectorComposerMode = "thread" | "ditto"
+
+// `@ditto` (case-insensitive) at the start of the draft, as its own word,
+// with any following separator run (space/comma/colon) consumed by the strip.
+const DITTO_PREFIX_RE = /^@ditto\b[\s,:]*/i
+
+/** Live while-typing check: does the draft invoke Ditto via `@ditto …`? */
+export function draftHasDittoPrefix(draft: string): boolean {
+  return DITTO_PREFIX_RE.test(draft.trimStart())
+}
+
+/** Remove the `@ditto` trigger (and its trailing separators) before sending. */
+export function stripDittoPrefix(draft: string): string {
+  return draft.trimStart().replace(DITTO_PREFIX_RE, "").trim()
+}
+
+/**
+ * The mode the composer is actually in. Precedence:
+ *   1. an `@ditto` draft prefix forces Ditto LIVE while it is present
+ *      (deleting it reverts to whatever the toggle/default said);
+ *   2. the user's explicit toggle choice for this thread — except a "thread"
+ *      choice cannot stand while platform sending is unavailable;
+ *   3. default: Thread when the platform composer can send, otherwise Ditto
+ *      (read-only threads open straight into the private mode).
+ */
+export function effectiveComposerMode(opts: {
+  draft: string
+  chosen: ConnectorComposerMode | null
+  threadSendAvailable: boolean
+}): ConnectorComposerMode {
+  if (draftHasDittoPrefix(opts.draft)) return "ditto"
+  if (opts.chosen === "ditto") return "ditto"
+  if (opts.chosen === "thread" && opts.threadSendAvailable) return "thread"
+  return opts.threadSendAvailable ? "thread" : "ditto"
 }
 
 /**

@@ -38,23 +38,31 @@ import {
 } from "@/components/v2/V2AppIcons"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { V2Glyph } from "@/components/v2/V2Brand"
 import { useFeature } from "@/hooks/useFeatures"
+import { useConnectorDittoChat } from "@/hooks/useConnectorDittoChat"
 import {
   useConnectorAutoSync,
   useConnectorConnections,
   useConnectorMessages,
 } from "@/hooks/useConnectorMessages"
 import {
-  buildConnectorChatItems,
+  buildConnectorThreadItems,
   connectionForProvider,
   connectorAttachmentIsInlineImage,
   connectorAttachmentLabel,
+  type ConnectorComposerMode,
   connectorComposerPlaceholder,
   connectorComposerState,
   connectorMessageHasText,
   connectorPlatformForProvider,
+  type ConnectorPlatformItem,
+  type ConnectorPrivateItem,
   connectorSendStatus,
   connectorTimeLabel,
+  draftHasDittoPrefix,
+  effectiveComposerMode,
+  stripDittoPrefix,
 } from "@/lib/connectorChat"
 import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
 import { msg, useT } from "@/i18n"
@@ -70,6 +78,13 @@ const PLATFORM_LABEL: Record<string, string> = {
 
 /** Reader counts as "at the bottom" (stay pinned) within this many px. */
 const PIN_THRESHOLD_PX = 48
+
+/**
+ * The composer mode the user explicitly chose, per session id, for this app
+ * session — reopening a thread keeps the mode it was left in. In-memory on
+ * purpose: a fresh app open should fall back to the capability-driven default.
+ */
+const composerModeChoices = new Map<string, ConnectorComposerMode>()
 
 export const V2ConnectorChatSkeleton: Component = () => (
   <div class="v2-connector-chat-skeleton" aria-hidden="true">
@@ -100,6 +115,161 @@ const AttachmentIcon: Component<{ type: string }> = (props) => {
     }
   }
   return <Dynamic component={Icon()} size={14} aria-hidden="true" />
+}
+
+/** One platform message row — the ConnectorTranscript-styled bubble. */
+const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
+  props
+) => {
+  const t = useT()
+  const item = () => props.item
+  const senderName = () => item().message.senderName || item().message.senderId
+  return (
+    <div
+      class="connector-message"
+      classList={{
+        "is-own": item().message.isFromSelf,
+        "is-continuation": item().continuation,
+        "is-unattributed": !senderName() && !item().message.isFromSelf,
+      }}
+    >
+      <Show
+        when={
+          senderName() && !item().continuation && !item().message.isFromSelf
+        }
+      >
+        <div
+          class="connector-avatar"
+          data-accent={speakerAccent(senderName())}
+          aria-hidden="true"
+        >
+          {speakerInitials(senderName())}
+        </div>
+      </Show>
+      <div class="connector-bubble-column">
+        <Show
+          when={
+            senderName() && !item().continuation && !item().message.isFromSelf
+          }
+        >
+          <span
+            class="connector-speaker"
+            data-accent={speakerAccent(senderName())}
+          >
+            {senderName()}
+          </span>
+        </Show>
+        {/* Attachment-only messages (text "") skip the bubble entirely —
+            their attachments stand alone. */}
+        <Show when={connectorMessageHasText(item().message)}>
+          <div class="connector-bubble">
+            <span class="sr-only">
+              {item().message.isFromSelf ? t(msg("You")) : senderName()}
+              {": "}
+            </span>
+            <MarkdownRenderer>{item().message.text}</MarkdownRenderer>
+            <span class="v2-connector-hover-time" aria-hidden="true">
+              {connectorTimeLabel(item().sentAt)}
+            </span>
+          </div>
+        </Show>
+        <For each={item().message.attachments}>
+          {(attachment) => (
+            <Show
+              when={connectorAttachmentIsInlineImage(attachment)}
+              fallback={
+                <span class="v2-connector-attachment-chip">
+                  <AttachmentIcon type={attachment.type} />
+                  <span>{connectorAttachmentLabel(attachment)}</span>
+                </span>
+              }
+            >
+              <img
+                class="v2-connector-attachment-image"
+                src={attachment.url}
+                alt={attachment.name || t(msg("Image attachment"))}
+                loading="lazy"
+              />
+            </Show>
+          )}
+        </For>
+        <Show when={item().endOfRun}>
+          <time
+            class="v2-connector-time"
+            classList={{ "is-own": item().message.isFromSelf }}
+            datetime={item().message.sentAt}
+          >
+            {connectorTimeLabel(item().sentAt)}
+          </time>
+        </Show>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * One private user↔Ditto exchange: an inset "private rail" card, visually
+ * segregated from the platform stream so it can never be mistaken for a
+ * platform message. The user's prompt sits right-aligned inside the card; the
+ * Ditto response carries the glyph avatar. While `pending` and the response is
+ * still empty, an animated "Ditto is thinking…" placeholder holds the spot.
+ */
+const PrivateExchangeCard: Component<{ item: ConnectorPrivateItem }> = (
+  props
+) => {
+  const t = useT()
+  const exchange = () => props.item.exchange
+  return (
+    <article
+      class="v2-connector-private"
+      data-testid="private-exchange"
+      aria-label={t(msg("Private exchange with Ditto"))}
+    >
+      <div class="v2-connector-private-chip">
+        <V2Glyph size={12} />
+        <span>{t(msg("Private · Ditto"))}</span>
+      </div>
+      <div class="v2-connector-private-prompt">
+        <span class="sr-only">
+          {t(msg("You, privately to Ditto"))}
+          {": "}
+        </span>
+        <MarkdownRenderer>{exchange().prompt}</MarkdownRenderer>
+      </div>
+      <div class="v2-connector-private-response">
+        <span class="v2-connector-private-avatar" aria-hidden="true">
+          <V2Glyph
+            size={18}
+            thinking={!!exchange().pending && !exchange().response}
+          />
+        </span>
+        <div class="v2-connector-private-answer">
+          <Show
+            when={exchange().response}
+            fallback={
+              <p class="v2-connector-private-thinking" role="status">
+                {t(msg("Ditto is thinking…"))}
+              </p>
+            }
+          >
+            <span class="sr-only">
+              {t(msg("Ditto"))}
+              {": "}
+            </span>
+            <MarkdownRenderer>{exchange().response}</MarkdownRenderer>
+          </Show>
+        </div>
+      </div>
+      <time
+        class="v2-connector-time v2-connector-private-time"
+        // props.item.sentAt (not exchange().sentAt): the builder coerces the
+        // cache-rehydrated ISO-string case back into a Date.
+        datetime={props.item.sentAt.toISOString()}
+      >
+        {connectorTimeLabel(props.item.sentAt)}
+      </time>
+    </article>
+  )
 }
 
 const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
@@ -153,7 +323,28 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
   }
 
-  const items = createMemo(() => buildConnectorChatItems(thread.messages()))
+  // Composer draft, declared ahead of the stream because the live `@ditto`
+  // prefix detection feeds both the mode indicator and the private send.
+  const [draft, setDraft] = createSignal("")
+  let fieldRef: HTMLTextAreaElement | undefined
+  const setFieldRef = (element: HTMLTextAreaElement): void => {
+    fieldRef = element
+  }
+
+  // Private "silent Ditto" exchanges on this same session (memory pairs, the
+  // normal Ditto prompt flow) — nothing here touches the platform send path.
+  const dittoChat = useConnectorDittoChat(
+    () => props.session.id,
+    // A failed private send restores the draft so the prompt isn't lost.
+    { onSendError: (text) => setDraft(text) }
+  )
+
+  const items = createMemo(() => {
+    const privateExchanges = [...dittoChat.exchanges()]
+    const pending = dittoChat.pendingExchange()
+    if (pending) privateExchanges.push(pending)
+    return buildConnectorThreadItems(thread.messages(), privateExchanges)
+  })
 
   // ------------------------------------------------------------- scrolling
   let scrollRef: HTMLDivElement | undefined
@@ -192,9 +383,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // covers the cold-open case where items are already populated at mount but
   // the container gets its final height a frame later (onMount alone raced
   // that layout and left the reader at the top).
+  // The tracked value also follows the streaming private response (its length
+  // changes every chunk, and drops when the pending card settles into the
+  // durable pair) so a pinned reader lands exactly on the bottom through the
+  // whole stream → settle handoff, not just when the item COUNT changes.
   createEffect(
     on(
-      () => items().length,
+      () => {
+        const pending = dittoChat.pendingExchange()
+        return items().length * 100_000 + (pending?.response.length ?? 0)
+      },
       () => {
         if (pinned()) requestAnimationFrame(scrollToBottom)
       }
@@ -215,17 +413,58 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   // -------------------------------------------------------------- composer
-  const [draft, setDraft] = createSignal("")
-  let fieldRef: HTMLTextAreaElement | undefined
-  const setFieldRef = (element: HTMLTextAreaElement): void => {
-    fieldRef = element
+
+  // Explicit per-thread mode choice; null = capability-driven default.
+  const [chosenMode, setChosenMode] =
+    createSignal<ConnectorComposerMode | null>(
+      composerModeChoices.get(props.session.id) ?? null
+    )
+  createEffect(
+    on(
+      () => props.session.id,
+      (id) => setChosenMode(composerModeChoices.get(id) ?? null),
+      { defer: true }
+    )
+  )
+
+  /**
+   * The LIVE composer mode: an `@ditto` draft prefix wins while present, then
+   * the user's toggle choice, then the default — Thread when the platform can
+   * send, Ditto for read-only threads.
+   */
+  const mode = createMemo(() =>
+    effectiveComposerMode({
+      draft: draft(),
+      chosen: chosenMode(),
+      threadSendAvailable: composer().enabled,
+    })
+  )
+
+  const chooseMode = (next: ConnectorComposerMode): void => {
+    if (next === "thread") {
+      if (!composer().enabled) return
+      // The toggle is the way back from Ditto mode; a lingering @ditto prefix
+      // would override the choice, so switching strips it.
+      if (draftHasDittoPrefix(draft())) setDraft(stripDittoPrefix(draft()))
+    }
+    composerModeChoices.set(props.session.id, next)
+    setChosenMode(next)
+    fieldRef?.focus()
   }
 
   const submit = (): void => {
-    if (!composer().enabled || thread.isSending()) return
-    const text = draft().trim()
-    if (!text) return
-    thread.send(text)
+    const raw = draft()
+    if (mode() === "ditto") {
+      if (dittoChat.isSending()) return
+      const text = draftHasDittoPrefix(raw) ? stripDittoPrefix(raw) : raw.trim()
+      if (!text) return
+      dittoChat.send(text)
+    } else {
+      if (!composer().enabled || thread.isSending()) return
+      const text = raw.trim()
+      if (!text) return
+      thread.send(text)
+    }
     setDraft("")
     if (fieldRef) fieldRef.style.height = ""
     setPinned(true)
@@ -295,160 +534,154 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           aria-label={`${providerLabel()} conversation in ${chatLabel()}`}
         >
           <For each={items()}>
-            {(item) => {
-              const senderName = () =>
-                item.message.senderName || item.message.senderId
-              return (
-                <li>
-                  <Show when={item.daySeparator}>
-                    <div class="v2-connector-day" role="separator">
-                      {item.daySeparator}
-                    </div>
-                  </Show>
-                  <div
-                    class="connector-message"
-                    classList={{
-                      "is-own": item.message.isFromSelf,
-                      "is-continuation": item.continuation,
-                      "is-unattributed":
-                        !senderName() && !item.message.isFromSelf,
-                    }}
-                  >
-                    <Show
-                      when={
-                        senderName() &&
-                        !item.continuation &&
-                        !item.message.isFromSelf
-                      }
-                    >
-                      <div
-                        class="connector-avatar"
-                        data-accent={speakerAccent(senderName())}
-                        aria-hidden="true"
-                      >
-                        {speakerInitials(senderName())}
-                      </div>
-                    </Show>
-                    <div class="connector-bubble-column">
-                      <Show
-                        when={
-                          senderName() &&
-                          !item.continuation &&
-                          !item.message.isFromSelf
-                        }
-                      >
-                        <span
-                          class="connector-speaker"
-                          data-accent={speakerAccent(senderName())}
-                        >
-                          {senderName()}
-                        </span>
-                      </Show>
-                      {/* Attachment-only messages (text "") skip the bubble
-                          entirely — their attachments stand alone. */}
-                      <Show when={connectorMessageHasText(item.message)}>
-                        <div class="connector-bubble">
-                          <span class="sr-only">
-                            {item.message.isFromSelf
-                              ? t(msg("You"))
-                              : senderName()}
-                            {": "}
-                          </span>
-                          <MarkdownRenderer>
-                            {item.message.text}
-                          </MarkdownRenderer>
-                          <span
-                            class="v2-connector-hover-time"
-                            aria-hidden="true"
-                          >
-                            {connectorTimeLabel(item.sentAt)}
-                          </span>
-                        </div>
-                      </Show>
-                      <For each={item.message.attachments}>
-                        {(attachment) => (
-                          <Show
-                            when={connectorAttachmentIsInlineImage(attachment)}
-                            fallback={
-                              <span class="v2-connector-attachment-chip">
-                                <AttachmentIcon type={attachment.type} />
-                                <span>
-                                  {connectorAttachmentLabel(attachment)}
-                                </span>
-                              </span>
-                            }
-                          >
-                            <img
-                              class="v2-connector-attachment-image"
-                              src={attachment.url}
-                              alt={
-                                attachment.name || t(msg("Image attachment"))
-                              }
-                              loading="lazy"
-                            />
-                          </Show>
-                        )}
-                      </For>
-                      <Show when={item.endOfRun}>
-                        <time
-                          class="v2-connector-time"
-                          classList={{ "is-own": item.message.isFromSelf }}
-                          datetime={item.message.sentAt}
-                        >
-                          {connectorTimeLabel(item.sentAt)}
-                        </time>
-                      </Show>
-                    </div>
+            {(item) => (
+              <li>
+                <Show when={item.daySeparator}>
+                  <div class="v2-connector-day" role="separator">
+                    {item.daySeparator}
                   </div>
-                </li>
-              )
-            }}
+                </Show>
+                {item.kind === "private" ? (
+                  <PrivateExchangeCard item={item} />
+                ) : (
+                  <PlatformMessageRow item={item} />
+                )}
+              </li>
+            )}
           </For>
         </ol>
       </div>
 
-      <div class="v2-connector-composer" data-platform={platform()}>
-        <Show
-          when={composer().enabled}
-          fallback={
-            <div class="v2-connector-composer-disabled" role="status">
-              {composer().hint}
-            </div>
-          }
-        >
-          <textarea
-            ref={setFieldRef}
-            class="v2-connector-composer-field"
-            rows="1"
-            placeholder={connectorComposerPlaceholder(chatLabel())}
-            aria-label={connectorComposerPlaceholder(chatLabel())}
-            value={draft()}
-            onInput={(event) => {
-              setDraft(event.currentTarget.value)
-              autoGrow(event.currentTarget)
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault()
-                submit()
+      <div
+        class="v2-connector-composer"
+        data-platform={platform()}
+        data-mode={mode()}
+        data-testid="v2-connector-composer"
+      >
+        <div class="v2-connector-composer-meta">
+          <div
+            class="v2-connector-mode-toggle"
+            role="group"
+            aria-label={t(msg("Send to"))}
+          >
+            <button
+              type="button"
+              class="v2-connector-mode-option"
+              aria-pressed={mode() === "thread"}
+              disabled={!composer().enabled}
+              title={composer().enabled ? undefined : composer().hint}
+              onClick={() => chooseMode("thread")}
+              data-testid="composer-mode-thread"
+            >
+              <ConnectorLogo
+                logoKey={props.session.metadata?.logoKey}
+                provider={props.session.metadata?.provider}
+                size={14}
+                aria-hidden="true"
+              />
+              <span>{t(msg("Thread"))}</span>
+            </button>
+            <button
+              type="button"
+              class="v2-connector-mode-option"
+              aria-pressed={mode() === "ditto"}
+              onClick={() => chooseMode("ditto")}
+              data-testid="composer-mode-ditto"
+            >
+              <V2Glyph size={14} />
+              <span>Ditto</span>
+            </button>
+          </div>
+          <Show
+            when={mode() === "ditto"}
+            fallback={
+              <Show when={!composer().enabled}>
+                <p class="v2-connector-composer-hint" role="status">
+                  {composer().hint}
+                </p>
+              </Show>
+            }
+          >
+            <p
+              class="v2-connector-private-note"
+              role="status"
+              data-testid="private-mode-note"
+            >
+              {t(
+                msg(
+                  "Private — only you can see this. Nothing is sent to {{target}}."
+                ),
+                { target: chatLabel() || providerLabel() }
+              )}
+            </p>
+          </Show>
+        </div>
+        <div class="v2-connector-composer-row">
+          <div class="v2-connector-composer-fieldwrap">
+            <Show when={mode() === "ditto"}>
+              <span class="v2-connector-field-glyph" aria-hidden="true">
+                <V2Glyph size={16} />
+              </span>
+            </Show>
+            <textarea
+              ref={setFieldRef}
+              class="v2-connector-composer-field"
+              rows="1"
+              placeholder={
+                mode() === "ditto"
+                  ? t(msg("Ask Ditto privately about this chat…"))
+                  : connectorComposerPlaceholder(chatLabel())
               }
-            }}
-          />
+              aria-label={
+                mode() === "ditto"
+                  ? t(msg("Ask Ditto privately about this chat…"))
+                  : connectorComposerPlaceholder(chatLabel())
+              }
+              value={draft()}
+              onInput={(event) => {
+                setDraft(event.currentTarget.value)
+                autoGrow(event.currentTarget)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault()
+                  submit()
+                }
+              }}
+            />
+          </div>
           <button
             type="button"
             class="v2-connector-composer-send"
             onClick={submit}
-            disabled={thread.isSending() || draft().trim().length === 0}
-            aria-label={t(msg("Send message"))}
+            disabled={
+              (mode() === "ditto"
+                ? dittoChat.isSending()
+                : thread.isSending()) || draft().trim().length === 0
+            }
+            aria-label={
+              mode() === "ditto"
+                ? t(msg("Ask Ditto privately"))
+                : t(msg("Send message"))
+            }
           >
             <Show
-              when={thread.isSending()}
-              fallback={<ArrowUp size={18} aria-hidden="true" />}
+              when={
+                mode() === "ditto" ? dittoChat.isSending() : thread.isSending()
+              }
+              fallback={
+                <Show
+                  when={mode() === "ditto"}
+                  fallback={<ArrowUp size={18} aria-hidden="true" />}
+                >
+                  <V2Glyph size={18} />
+                </Show>
+              }
             >
               <Loader2 size={18} class="animate-spin" aria-hidden="true" />
             </Show>
           </button>
-        </Show>
+        </div>
       </div>
     </section>
   )
