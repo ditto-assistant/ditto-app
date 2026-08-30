@@ -369,3 +369,64 @@ describe("main-conversation thread key", () => {
     expect(v2UnreadNotificationCount()).toBe(1)
   })
 })
+
+// A turn notification is ABOUT a conversation, so tapping it must be able to
+// open that conversation. The first version shipped without this: the backend
+// set no href and v2 selects threads by state, not URL, so the row closed the
+// popover and did nothing (reported from testing).
+describe("turn notifications carry a thread target", () => {
+  it("a turn_completed frame records the conversation to open", () => {
+    setV2NotificationScope("user-1")
+    ingestV2SocketNotification({
+      type: "notification",
+      data: {
+        notificationId: "n1",
+        kind: "turn_completed",
+        title: "Ditto replied",
+        agentId: "thread-7",
+        kgId: "graph-a",
+      },
+    })
+    expect(v2Notifications()[0].thread).toEqual({
+      graphId: "graph-a",
+      sessionId: "thread-7",
+    })
+  })
+
+  it("the main conversation is carried as the server names it", () => {
+    setV2NotificationScope("user-1")
+    ingestV2SocketNotification({
+      type: "notification",
+      data: {
+        notificationId: "n2",
+        kind: "turn_completed",
+        title: "Ditto replied",
+        agentId: "main",
+        kgId: "",
+      },
+    })
+    // "main" is translated to a null threadId at the ChatFeed boundary; the
+    // store keeps what the server sent.
+    expect(v2Notifications()[0].thread).toEqual({
+      graphId: "",
+      sessionId: "main",
+    })
+  })
+
+  // A file share also carries an agentId, but it is the SHARER's session —
+  // navigating the recipient there would open nothing.
+  it("a file share does not become a thread target", () => {
+    setV2NotificationScope("user-1")
+    ingestV2SocketNotification({
+      type: "notification",
+      data: {
+        notificationId: "n3",
+        kind: "file_shared",
+        title: "notes.md",
+        agentId: "sharers-session",
+        kgId: "graph-a",
+      },
+    })
+    expect(v2Notifications()[0].thread).toBeUndefined()
+  })
+})

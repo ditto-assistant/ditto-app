@@ -77,6 +77,12 @@ export type V2Notification = {
    * against the thread on screen to decide whether the user already saw this.
    */
   threadKey?: string
+  /**
+   * The conversation this entry is about, for the row's tap target. Kept as
+   * its own fields rather than parsed back out of threadKey: a graph id can
+   * contain a colon, so splitting that string is not safe.
+   */
+  thread?: { graphId: string; sessionId: string }
   severity?: "info" | "warning" | "critical"
 }
 
@@ -361,6 +367,10 @@ export function ingestV2SocketNotification(event: {
       threadKey:
         data.agentId || data.kgId
           ? `${data.kgId ?? ""}:${data.agentId ?? ""}`
+          : undefined,
+      thread:
+        serverKind === "turn_completed" && data.agentId
+          ? { graphId: data.kgId ?? "", sessionId: data.agentId }
           : undefined,
       timestamp: at,
     })

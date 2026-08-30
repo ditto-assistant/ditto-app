@@ -65,6 +65,44 @@ const requestMemories = () => setMainSurface("memories")
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 
+/**
+ * A conversation a notification wants opened, as {graphId, sessionId}.
+ *
+ * Thread selection lives in ThreadProvider's context, so a module-level caller
+ * (the notification panel's row handler) cannot set it directly. This mirrors
+ * the requestFiles / requestArtifactViewer pattern: park the request in a
+ * signal, and let ChatFeed — which HAS the context and the graph switcher —
+ * consume it.
+ *
+ * It is deliberately not a URL navigation: v2 selects threads by state, so
+ * window.location.assign() would reload the app and still not open the thread.
+ */
+export interface RequestedThread {
+  graphId: string
+  sessionId: string
+}
+const [requestedThread, setRequestedThread] =
+  createSignal<RequestedThread | null>(null)
+const requestThread = (target: RequestedThread) => {
+  setRequestedThread(target)
+  setMainSurface("chat")
+}
+/**
+ * Take the pending request only when it belongs to the graph on screen,
+ * mirroring selectedAgentTaskForScope: a graph-scoped request applies in its
+ * own scope and waits otherwise. Switching graphs is deliberately NOT done
+ * here — that goes through the URL alias, and a session id from another graph
+ * would otherwise be applied to the wrong one.
+ */
+const consumeRequestedThreadForScope = (
+  kgID: string | undefined
+): RequestedThread | null => {
+  const pending = requestedThread()
+  if (!pending || kgID === undefined || pending.graphId !== kgID) return null
+  setRequestedThread(null)
+  return pending
+}
+
 export interface ActiveSubjectData {
   id: string
   name: string
@@ -280,7 +318,10 @@ export {
   requestSearch,
   requestSettings,
   requestSubjectView,
+  requestThread,
   requestThreadView,
+  consumeRequestedThreadForScope,
+  requestedThread,
   returnFromFiles,
   returnFromSettings,
   settingsReturnSurface,
