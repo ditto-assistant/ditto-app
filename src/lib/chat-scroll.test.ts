@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   captureChatScrollState,
+  clearChatSurfaceReturn,
   collapseGestureBuffer,
   readChatScrollMetrics,
+  rememberChatSurfaceDeparture,
   restoreChatScrollState,
+  setActiveChatFeedKey,
   shouldPreserveChatScroll,
+  takeChatSurfaceReturn,
 } from "./chat-scroll"
 
 function createScrollContainer(state: {
@@ -319,5 +323,72 @@ describe("chat-scroll", () => {
     collapseGestureBuffer(list)
 
     expect(window.__dittoChatStreamReaderSnapshot).toBeNull()
+  })
+})
+
+describe("chat-scroll leave-and-return", () => {
+  const midHistory = { scrollTop: 700, scrollHeight: 2200, clientHeight: 600 }
+
+  afterEach(() => {
+    document.body.innerHTML = ""
+    setActiveChatFeedKey(null)
+    clearChatSurfaceReturn()
+  })
+
+  it("hands a mid-history departure back to the same feed, once", () => {
+    createScrollContainer({ ...midHistory })
+    setActiveChatFeedKey("user-a:main:sim-history-long")
+
+    rememberChatSurfaceDeparture()
+
+    const resumed = takeChatSurfaceReturn("user-a:main:sim-history-long")
+    expect(resumed?.scrollTop).toBe(700)
+    // One-shot: the next mount of the same feed is an ordinary fresh load.
+    expect(takeChatSurfaceReturn("user-a:main:sim-history-long")).toBeNull()
+  })
+
+  it("never hands a position to a different feed", () => {
+    createScrollContainer({ ...midHistory })
+    setActiveChatFeedKey("user-a:main:sim-history-long")
+
+    rememberChatSurfaceDeparture()
+
+    expect(
+      takeChatSurfaceReturn("user-a:main:sim-images-gallery")
+    ).toBeNull()
+  })
+
+  it("never hands a position to another account with the same feed IDs", () => {
+    createScrollContainer({ ...midHistory })
+    setActiveChatFeedKey("user-a:main:sim-history-long")
+
+    rememberChatSurfaceDeparture()
+
+    expect(
+      takeChatSurfaceReturn("user-b:main:sim-history-long")
+    ).toBeNull()
+  })
+
+  it("remembers nothing for a reader who was pinned to the bottom", () => {
+    createScrollContainer({
+      scrollTop: 1600,
+      scrollHeight: 2200,
+      clientHeight: 600,
+    })
+    setActiveChatFeedKey("user-a:main:sim-history-long")
+
+    rememberChatSurfaceDeparture()
+
+    expect(takeChatSurfaceReturn("user-a:main:sim-history-long")).toBeNull()
+  })
+
+  it("forgets the position when a chat is explicitly selected", () => {
+    createScrollContainer({ ...midHistory })
+    setActiveChatFeedKey("user-a:main:sim-history-long")
+    rememberChatSurfaceDeparture()
+
+    clearChatSurfaceReturn()
+
+    expect(takeChatSurfaceReturn("user-a:main:sim-history-long")).toBeNull()
   })
 })

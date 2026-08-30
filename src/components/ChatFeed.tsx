@@ -82,7 +82,9 @@ import {
   rememberChatStreamReaderSnapshot,
   restoreReaderScrollAfterLayout,
   scrollChatFeedToBottom,
+  setActiveChatFeedKey,
   shouldPreserveChatScroll,
+  takeChatSurfaceReturn,
 } from "@/lib/chat-scroll"
 import {
   activeThreadChatTopicForGraph,
@@ -1029,6 +1031,18 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showHome = createMemo(
     () => isNewChatSurface() && !isLoading() && failedPrompts().length === 0
   )
+  // Identity of the transcript on screen. Doubles as the reset key for the
+  // fresh-load scroll and as the key the leave-and-return position is filed
+  // under. Account scope is load-bearing because the remembered snapshot is
+  // module-level and can otherwise survive a sign-out/account switch into the
+  // same graph + thread identifiers.
+  const feedKey = createMemo(
+    () =>
+      `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
+  )
+  createEffect(() => setActiveChatFeedKey(feedKey()))
+  onCleanup(() => setActiveChatFeedKey(null))
+
   const showFiles = createMemo(() => mainSurface() === "files")
   const showFriends = createMemo(() => mainSurface() === "friends")
   const showTemporary = createMemo(() => mainSurface() === "temporary")
@@ -1305,7 +1319,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   )}
                   scrollViewClassName="messages-scroll-view"
                   scrollOnReady={feedReadyLatch() && !showHome()}
-                  resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
+                  resetKey={feedKey()}
+                  resumeReadingPosition={() => takeChatSurfaceReturn(feedKey())}
                   isStreaming={!!streamingAssistant()}
                   externalScrollControl
                   onScrollControlChange={setMainScrollToBottomControl}

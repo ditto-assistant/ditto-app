@@ -14,7 +14,9 @@ import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
+  type ChatScrollSnapshot,
   clearChatStreamReaderSnapshot,
+  restoreChatScrollState,
   scrollChatFeedToBottom,
 } from "@/lib/chat-scroll"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -62,6 +64,14 @@ interface CustomScrollToBottomProps {
   onScrollControlChange?: (control: ScrollToBottomControl | null) => void
   /** Reports whether the reader is at the oldest visible edge of the feed. */
   onAtTopChange?: (atTop: boolean) => void
+  /**
+   * Consulted once per fresh-load scroll. Returning a snapshot resumes that
+   * reading position instead of pinning to the bottom — the leave-and-return
+   * case, where the owner re-mounts a transcript the reader was already partway
+   * through. The owner decides *whether* there is a position worth resuming
+   * (see chat-scroll.ts); this component only executes it.
+   */
+  resumeReadingPosition?: () => ChatScrollSnapshot | null
 }
 
 export interface ScrollToBottomControl {
@@ -220,9 +230,44 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     userScrolledDuringReady = false
     teardownReadyRepin()
     let attempts = 0
+    // `undefined` = not asked yet. Asked once, on the first frame rather than at
+    // schedule time: a caller that both selects a thread and changes surface
+    // writes those signals in some order, and only by the frame boundary have
+    // both landed. Asked once, not once per frame, because consuming the
+    // position is a one-shot and the retry loop re-applies the same one.
+    let resumeTarget: ChatScrollSnapshot | null | undefined
+
+    const finishReadyScroll = () => {
+      hasScrolledOnReady = true
+      readyScrollPending = false
+      readyScrollFrame = undefined
+    }
 
     const run = () => {
       if (runId !== readyScrollRun || !scrollContainerRef) return
+
+      if (resumeTarget === undefined) {
+        resumeTarget = props.resumeReadingPosition?.() ?? null
+      }
+
+      if (resumeTarget) {
+        // Anchor-only: re-seat the same message row the reader left on. Repeated
+        // for a few frames because late-resolving rows (images, tall blocks)
+        // keep shifting it; each pass is idempotent as the delta converges.
+        const restored = restoreChatScrollState(resumeTarget, {
+          container: scrollContainerRef,
+          mode: "anchor-only",
+        })
+        scrollResetGuard?.remember()
+        attempts += 1
+        if (attempts < 8 && !(restored && attempts >= 4)) {
+          readyScrollFrame = requestAnimationFrame(run)
+          return
+        }
+        // No bottom re-pin latch here: the reader is deliberately mid-history.
+        finishReadyScroll()
+        return
+      }
 
       scrollChatFeedToBottom(scrollContainerRef)
       scrollResetGuard?.remember()
@@ -241,9 +286,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         return
       }
 
-      hasScrolledOnReady = true
-      readyScrollPending = false
-      readyScrollFrame = undefined
+      finishReadyScroll()
       // Hand off to the resize-driven re-pin so content that grows after this
       // initial settle (images, lazy blocks) still lands at the bottom.
       startReadyRepin(runId)

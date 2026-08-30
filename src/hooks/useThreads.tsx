@@ -21,6 +21,7 @@ import {
   SessionSchema,
   UpdateSessionParams,
 } from "@/api/sessions"
+import { clearChatSurfaceReturn } from "@/lib/chat-scroll"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
@@ -140,6 +141,10 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     id: string | null,
     options: { invalidateConversations?: boolean } = {}
   ) => {
+    // Selecting a chat is an explicit "take me to the newest message", so it
+    // drops any remembered leave-and-return position — including a re-select of
+    // the thread that is already active. See chat-scroll.ts.
+    clearChatSurfaceReturn()
     setActiveThreadIdSignal(id)
     // Switching threads is now invalidation-FREE by default: the conversations
     // query is keyed by [conversations, uid, kgID, sessionId], so changing the
