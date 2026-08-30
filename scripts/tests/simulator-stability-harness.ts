@@ -1383,6 +1383,240 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   }
 }
 
+type MobileSettingsTab = {
+  id: "apps" | "companies" | "models"
+  label: "Apps" | "Companies" | "Models"
+  section: "Account" | "Connections" | "Organizations"
+}
+
+const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
+  { id: "companies", label: "Companies", section: "Organizations" },
+  { id: "models", label: "Models", section: "Account" },
+  { id: "apps", label: "Apps", section: "Connections" },
+]
+
+async function openMobileSettingsLayoutTab(
+  page: Page,
+  sidebar: ReturnType<Page["locator"]>,
+  tab: MobileSettingsTab
+) {
+  const detail = sidebar.locator(".v2-mobile-settings-inline")
+  if (await detail.isVisible()) {
+    await sidebar.locator("button.v2-mobile-utility-back").click()
+    await sidebar.locator("button.v2-sidebar-settings-link").first().waitFor({
+      state: "visible",
+      timeout: 30_000,
+    })
+  }
+
+  const group = sidebar.locator(".v2-sidebar-settings-group", {
+    hasText: tab.section,
+  })
+  const trigger = group.locator("button.v2-sidebar-settings-group-trigger")
+  if ((await trigger.getAttribute("aria-expanded")) !== "true") {
+    await trigger.click()
+  }
+  await group
+    .locator("button.v2-sidebar-settings-link", { hasText: tab.label })
+    .click()
+  await sidebar
+    .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
+    .waitFor({ state: "visible", timeout: 30_000 })
+  await page.waitForTimeout(500)
+}
+
+async function mobileSettingsLayoutSnapshot(page: Page) {
+  return page.evaluate(() => {
+    const overlay = document.querySelector<HTMLElement>(".v2-sidebar-overlay")
+    const sidebar = document.querySelector<HTMLElement>(".v2-mobile-sidebar")
+    const inline = document.querySelector<HTMLElement>(
+      ".v2-mobile-settings-inline"
+    )
+    const scroll = document.querySelector<HTMLElement>(
+      ".v2-mobile-settings-inline .settings-surface-scroll"
+    )
+    const back = document.querySelector<HTMLElement>(".v2-mobile-utility-back")
+    const close = document.querySelector<HTMLElement>(
+      ".v2-mobile-utility-header > .v2-sidebar-close"
+    )
+    if (!overlay || !sidebar || !inline || !scroll || !back || !close) {
+      throw new Error("mobile Settings layout probe targets are not mounted")
+    }
+
+    const panelRect = inline.getBoundingClientRect()
+    const isInsideHorizontalScroller = (element: HTMLElement): boolean => {
+      let parent = element.parentElement
+      while (parent && parent !== inline) {
+        const overflowX = getComputedStyle(parent).overflowX
+        if (
+          (overflowX === "auto" || overflowX === "scroll") &&
+          parent.scrollWidth > parent.clientWidth + 1
+        ) {
+          return true
+        }
+        parent = parent.parentElement
+      }
+      return false
+    }
+    const bounds = [
+      ...inline.querySelectorAll<HTMLElement>(
+        "button, input, select, textarea, [data-slot='card'], [data-model-quick-filters], h1, h2, h3, p"
+      ),
+    ]
+      .filter((element) => {
+        const style = getComputedStyle(element)
+        const rect = element.getBoundingClientRect()
+        return (
+          style.display !== "none" &&
+          style.visibility !== "hidden" &&
+          rect.width > 0 &&
+          rect.height > 0 &&
+          !isInsideHorizontalScroller(element)
+        )
+      })
+      .map((element) => {
+        const rect = element.getBoundingClientRect()
+        return {
+          label:
+            element.getAttribute("aria-label") ||
+            element.textContent?.trim().replaceAll(/\s+/g, " ").slice(0, 80) ||
+            element.tagName,
+          left: rect.left,
+          right: rect.right,
+        }
+      })
+    const clipped = bounds.filter(
+      (element) =>
+        element.left < panelRect.left - 1 || element.right > panelRect.right + 1
+    )
+    const rect = (element: HTMLElement) => {
+      const elementRect = element.getBoundingClientRect()
+      return {
+        left: elementRect.left,
+        right: elementRect.right,
+        width: elementRect.width,
+        height: elementRect.height,
+      }
+    }
+
+    return {
+      viewportWidth: innerWidth,
+      documentClientWidth: document.documentElement.clientWidth,
+      documentScrollWidth: document.documentElement.scrollWidth,
+      overlay: rect(overlay),
+      sidebar: rect(sidebar),
+      inline: rect(inline),
+      scrollClientWidth: scroll.clientWidth,
+      scrollScrollWidth: scroll.scrollWidth,
+      back: rect(back),
+      close: rect(close),
+      clipped,
+    }
+  })
+}
+
+async function runV2MobileSettingsResponsiveLayout(
+  page: Page,
+  expectedViewport: { width: number; height: number }
+) {
+  await clearPersistedQueryCache(page)
+  await page.goto(simulatorUrlWithSearch({ shell: "v2" }), {
+    waitUntil: "commit",
+    timeout: 20_000,
+  })
+  await page.waitForFunction(
+    () =>
+      !!window.__dittoSimulator && !!document.querySelector("#main-content"),
+    undefined,
+    { timeout: 30_000 }
+  )
+  await dismissBlockingOverlays(page)
+  await installStabilityProbe(page)
+
+  const viewport = page.viewportSize()
+  if (
+    viewport?.width !== expectedViewport.width ||
+    viewport.height !== expectedViewport.height
+  ) {
+    throw new Error(
+      `expected ${expectedViewport.width}x${expectedViewport.height} viewport, got ${viewport?.width}x${viewport?.height}`
+    )
+  }
+
+  await page.locator("button.v2-profile-menu-trigger").click()
+  const sidebar = page.locator(".v2-mobile-sidebar")
+  await sidebar.waitFor({ state: "visible", timeout: 30_000 })
+
+  const snapshots: Record<
+    string,
+    Awaited<ReturnType<typeof mobileSettingsLayoutSnapshot>>
+  > = {}
+  for (const tab of MOBILE_SETTINGS_LAYOUT_TABS) {
+    await openMobileSettingsLayoutTab(page, sidebar, tab)
+    const snapshot = await mobileSettingsLayoutSnapshot(page)
+    snapshots[tab.id] = snapshot
+
+    if (snapshot.documentScrollWidth > snapshot.documentClientWidth + 1) {
+      throw new Error(
+        `${tab.label} widened the document: ${snapshot.documentScrollWidth}px > ${snapshot.documentClientWidth}px`
+      )
+    }
+    if (snapshot.scrollScrollWidth > snapshot.scrollClientWidth + 1) {
+      throw new Error(
+        `${tab.label} settings scroll clips horizontally: ${snapshot.scrollScrollWidth}px > ${snapshot.scrollClientWidth}px`
+      )
+    }
+    if (snapshot.clipped.length > 0) {
+      throw new Error(
+        `${tab.label} has controls or content outside the visible panel: ${JSON.stringify(snapshot.clipped.slice(0, 5))}`
+      )
+    }
+    for (const [name, control] of [
+      ["Back", snapshot.back],
+      ["Close", snapshot.close],
+    ] as const) {
+      if (control.width < 44 || control.height < 44) {
+        throw new Error(
+          `${name} target is ${control.width.toFixed(1)}x${control.height.toFixed(1)} instead of at least 44x44`
+        )
+      }
+      if (control.left < -1 || control.right > expectedViewport.width + 1) {
+        throw new Error(`${name} target is outside the viewport`)
+      }
+    }
+  }
+
+  const firstSnapshot = snapshots.companies!
+  if (expectedViewport.width === 320) {
+    if (Math.abs(firstSnapshot.sidebar.width - 320) > 1) {
+      throw new Error(
+        `320px Settings drawer must use the full viewport, got ${firstSnapshot.sidebar.width.toFixed(1)}px`
+      )
+    }
+  } else {
+    const expectedRevealWidth = expectedViewport.width * 0.84
+    if (Math.abs(firstSnapshot.sidebar.width - expectedRevealWidth) > 1) {
+      throw new Error(
+        `${expectedViewport.width}px Settings drawer changed from the 84vw reveal: expected ${expectedRevealWidth.toFixed(1)}px, got ${firstSnapshot.sidebar.width.toFixed(1)}px`
+      )
+    }
+  }
+
+  const stability = await stabilitySnapshot(page)
+  if (stability.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${stability.mainContentRemovals} time(s) while checking responsive Settings tabs`
+    )
+  }
+
+  return {
+    viewport,
+    sidebarWidth: firstSnapshot.sidebar.width,
+    checkedTabs: MOBILE_SETTINGS_LAYOUT_TABS.map((tab) => tab.id),
+    mainContentRemovals: stability.mainContentRemovals,
+  }
+}
+
 /**
  * Reproduces the persisted-cache boot remount: with a warm IndexedDB query
  * cache, first-render `.data` reads happen while the solid-query resource
@@ -1480,6 +1714,9 @@ async function main() {
   const mobilePage = await browser.newPage({
     viewport: { width: 390, height: 844 },
   })
+  const narrowPhonePage = await browser.newPage({
+    viewport: { width: 320, height: 568 },
+  })
   const compactIOSPage = await browser.newPage({
     viewport: { width: 375, height: 667 },
     deviceScaleFactor: 2,
@@ -1493,7 +1730,13 @@ async function main() {
   const compactPage = await browser.newPage({
     viewport: { width: 1275, height: 567 },
   })
-  for (const target of [page, mobilePage, compactIOSPage, compactPage]) {
+  for (const target of [
+    page,
+    mobilePage,
+    narrowPhonePage,
+    compactIOSPage,
+    compactPage,
+  ]) {
     target.on("console", (message) => {
       if (message.type() === "error") console.error(message.text())
     })
@@ -1567,6 +1810,26 @@ async function main() {
       shell: "v2",
       run: () => runV2MobileSearchChatDraftIsolation(mobilePage),
     },
+    {
+      id: "v2-mobile-settings-layout-320",
+      page: narrowPhonePage,
+      shell: "v2",
+      run: () =>
+        runV2MobileSettingsResponsiveLayout(narrowPhonePage, {
+          width: 320,
+          height: 568,
+        }),
+    },
+    {
+      id: "v2-mobile-settings-layout-390",
+      page: mobilePage,
+      shell: "v2",
+      run: () =>
+        runV2MobileSettingsResponsiveLayout(mobilePage, {
+          width: 390,
+          height: 844,
+        }),
+    },
     // These scenarios navigate their shared pages to the Memories surface, so
     // keep them last to avoid leaving graph queries pending for shell tests.
     {
@@ -1599,6 +1862,7 @@ async function main() {
 
   await page.close().catch(() => undefined)
   await mobilePage.close().catch(() => undefined)
+  await narrowPhonePage.close().catch(() => undefined)
   await compactIOSPage.close().catch(() => undefined)
   await compactPage.close().catch(() => undefined)
   await browser.close()

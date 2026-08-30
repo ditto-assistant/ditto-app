@@ -11,7 +11,7 @@ const revealStyles = styles.slice(
 describe("V2 mobile sidebar reveal style contract", () => {
   it("scales and slides the mounted shell stage over a stationary sidebar", () => {
     expect(revealStyles).toContain(
-      "--v2-mobile-sidebar-reveal-width: min(84vw, 720px)"
+      "--v2-mobile-sidebar-reveal-width: min(100vw, max(84vw, 320px), 720px)"
     )
     expect(revealStyles).toContain(
       "--v2-mobile-sidebar-visible-edge: calc(\n      100vw - var(--v2-mobile-sidebar-reveal-width)\n    )"
@@ -36,5 +36,10 @@ describe("V2 mobile sidebar reveal style contract", () => {
     expect(revealStyles).toContain("background: var(--v2-canvas)")
     expect(revealStyles).toContain("box-shadow: none")
     expect(revealStyles).toContain("width: 100%")
+  })
+
+  it("keeps the sidebar at least 320px wide without overflowing the viewport", () => {
+    expect(revealStyles).toContain("max(84vw, 320px)")
+    expect(revealStyles).toContain("100vw")
   })
 })

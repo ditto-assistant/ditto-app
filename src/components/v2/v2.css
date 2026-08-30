@@ -12338,7 +12338,7 @@ html.dark
 @media (max-width: 1023px) {
   .v2-product-shell {
     --v2-mobile-sidebar-stage-scale: 0.72;
-    --v2-mobile-sidebar-reveal-width: min(84vw, 720px);
+    --v2-mobile-sidebar-reveal-width: min(100vw, max(84vw, 320px), 720px);
     --v2-mobile-sidebar-visible-edge: calc(
       100vw - var(--v2-mobile-sidebar-reveal-width)
     );
