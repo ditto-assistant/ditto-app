@@ -90,7 +90,7 @@ describe("V2 activity island styles", () => {
       /\.v2-product-shell,[\s\S]*?--v2-island-capsule-width: 126px;/
     )
     expect(styles).toMatch(
-      /\.v2-island-physical-bridge \{[\s\S]*?width: var\(--v2-island-capsule-width\);[\s\S]*?grid-column: 2;[\s\S]*?background: var\(--v2-island\);/
+      /\.v2-island-physical-bridge \{[\s\S]*?width: 100%;[\s\S]*?grid-column: 2;[\s\S]*?background: var\(--v2-island\);/
     )
     expect(overlay).toContain(
       '<Show when={props.presentationMode === "physical"}>'
@@ -114,11 +114,11 @@ describe("V2 activity island styles", () => {
     expect(styles).toMatch(
       /\.v2-island-anchor\.is-physical \{[\s\S]*?--v2-island: #000;/
     )
-    expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \{[\s\S]*?--v2-island-neck-width: var\(--v2-island-capsule-width\);/
+    expect(styles).not.toMatch(
+      /\.v2-island-task-activity:not\(\.is-expanded\) \{[\s\S]*?--v2-island-neck-width:/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity \{[\s\S]*?--v2-island-compact-shoulder-inset: max\(0px, calc\(\(100% - 160px\) \/ 2\)\);/
+      /\.v2-island-task-activity \{[\s\S]*?--v2-island-task-compact-width: 160px;[\s\S]*?--v2-island-compact-shoulder-inset: max\([\s\S]*?calc\(\(100% - var\(--v2-island-task-compact-width\)\) \/ 2 \+ 4px\)[\s\S]*?\);/
     )
     expect(styles).toMatch(
       /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulders \{[\s\S]*?z-index: 0;/
@@ -127,14 +127,23 @@ describe("V2 activity island styles", () => {
       /\.v2-island-task-activity:not\(\.is-expanded\)\s+\.v2-island-liquid-shoulder-outline \{[\s\S]*?display: none;/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?margin-top: -10px;[\s\S]*?border-color: transparent;/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?margin-top: -34px;[\s\S]*?padding-top: 24px;[\s\S]*?padding-bottom: 0;[\s\S]*?background: transparent;/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-preview \{[\s\S]*?width: min\(178px, 100%\);[\s\S]*?min-height: 44px;/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview::before \{[\s\S]*?position: absolute;[\s\S]*?z-index: -1;[\s\S]*?inset: 24px 0 0;[\s\S]*?background: var\(--v2-island\);/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-live-dot \{[\s\S]*?top: 30px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-task-preview \{[\s\S]*?width: min\(var\(--v2-island-task-compact-width\), 100%\);[\s\S]*?min-height: 44px;/
     )
   })
 
-  it("expands physical task activity without changing its approved geometry", () => {
+  it("expands physical activity above the clipped chat header", () => {
+    expect(styles).toMatch(
+      /\.v2-shell-header:has\([\s\S]*?\.v2-island-anchor:is\([\s\S]*?\.has-foreground-activity,[\s\S]*?\.has-liquid-notification[\s\S]*?\)[\s\S]*?\) \{[\s\S]*?overflow: visible;/
+    )
     expect(styles).toMatch(
       /\.v2-island-task-detail \{[\s\S]*?width: 100%;[\s\S]*?animation: v2-island-notification-expand/
     )

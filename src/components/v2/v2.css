@@ -687,7 +687,11 @@
 .v2-island-task-activity {
   --v2-island-arrival-duration: 240ms;
   --v2-island-expand-duration: 260ms;
-  --v2-island-compact-shoulder-inset: max(0px, calc((100% - 160px) / 2));
+  --v2-island-task-compact-width: 160px;
+  --v2-island-compact-shoulder-inset: max(
+    0px,
+    calc((100% - var(--v2-island-task-compact-width)) / 2 + 4px)
+  );
   --v2-island-neck-width: calc(var(--v2-island-capsule-width) - 8px);
   position: fixed;
   z-index: 2;
@@ -709,15 +713,11 @@
   clip-path: inset(0);
 }
 
-.v2-island-task-activity:not(.is-expanded) {
-  --v2-island-neck-width: var(--v2-island-capsule-width);
-}
-
 .v2-island-task-preview {
   position: relative;
   z-index: 1;
   display: flex;
-  width: min(178px, 100%);
+  width: min(var(--v2-island-task-compact-width), 100%);
   min-height: 44px;
   align-items: center;
   justify-content: center;
@@ -737,8 +737,8 @@
 }
 
 /* Tuck the compact shoulder fill inside the Working capsule's rounded ends so
-   only its upper concave curve remains visible. A flush-width neck meets the
-   physical pill without exposing the shelf used by the expanded surface. */
+   only its upper concave curve remains visible. The neck underlaps the native
+   pill by four pixels per side, hiding device-specific cutout edge variance. */
 .v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulders {
   z-index: 0;
 }
@@ -748,9 +748,28 @@
 }
 
 .v2-island-task-activity:not(.is-expanded) .v2-island-task-preview {
-  margin-top: -10px;
-  border-color: transparent;
+  margin-top: -34px;
+  padding-top: 24px;
+  padding-bottom: 0;
+  border: 0;
+  background: transparent;
   box-shadow: none;
+}
+
+/* The compact control keeps a full 44px touch target while its visible ink is
+   only 20px tall below the native pill. Keeping the target above the visual
+   body clears the workspace trigger without shrinking the interactive area. */
+.v2-island-task-activity:not(.is-expanded) .v2-island-task-preview::before {
+  position: absolute;
+  z-index: -1;
+  inset: 24px 0 0;
+  border-radius: inherit;
+  background: var(--v2-island);
+  content: "";
+}
+
+.v2-island-task-activity:not(.is-expanded) .v2-island-live-dot {
+  top: 30px;
 }
 
 .v2-island-task-detail {
@@ -879,7 +898,7 @@
 .v2-island-physical-bridge {
   position: relative;
   z-index: 1;
-  width: var(--v2-island-capsule-width);
+  width: 100%;
   height: 28px;
   grid-column: 2;
   grid-row: 1;
@@ -16797,6 +16816,16 @@ html:is(.dark, :not(.dark))
   backdrop-filter: blur(22px) saturate(1.08);
   transition: grid-template-rows var(--v2-motion-surface)
     var(--v2-ease-out-expo);
+}
+
+/* Activity surfaces are fixed to the viewport but remain descendants of the
+   header for focus and outside-click ownership. Open the header's normal
+   history-shelf clip only while an island surface is present so expanded
+   content can layer over the chat without changing shell geometry. */
+.v2-shell-header:has(
+  .v2-island-anchor:is(.has-foreground-activity, .has-liquid-notification)
+) {
+  overflow: visible;
 }
 
 .v2-shell-header[data-history-layout="history"] {
