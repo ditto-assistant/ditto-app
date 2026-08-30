@@ -44,6 +44,8 @@ const defaultEditorMessages: MarkdownWysiwygEditorMessages = {
 }
 const transparentImageDataURL =
   "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+export const artifactImageSelector =
+  'img[data-markdown-src^="ditto://artifact/" i], img[data-markdown-src^="ditto:artifact/" i]'
 
 const inlineMarkdownToEditableHtml = (value: string) => {
   const protectedHtml: string[] = []
@@ -63,8 +65,8 @@ const inlineMarkdownToEditableHtml = (value: string) => {
   // the anchor/button via data-markdown-link so editableElementToMarkdown
   // round-trips it exactly. contenteditable="false" makes the link atomic
   // inside the editor so the user can't accidentally split it mid-text.
-  const preprocessed = value.replace(
-    /\[([^\]\n]+)\]\(((?:[^()\s]+|\([^()\s]*\))+)\)/g,
+  const preprocessed = protectInlineCode(value).replace(
+    /\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g,
     (match, text: string, href: string) => {
       const dataMarkdown = `data-markdown-link="${escapeEditableHtml(match)}"`
       const dittoLink = parseDittoLink(href)
@@ -98,7 +100,7 @@ const inlineMarkdownToEditableHtml = (value: string) => {
       )
   )
 
-  const protectInlineCode = (markdown: string) => {
+  function protectInlineCode(markdown: string) {
     let result = ""
     let cursor = 0
 
@@ -147,7 +149,7 @@ const inlineMarkdownToEditableHtml = (value: string) => {
     return result
   }
 
-  const html = escapeEditableHtml(protectInlineCode(escapedMarkdown))
+  const html = escapeEditableHtml(escapedMarkdown)
     .replace(/&lt;u&gt;([^<\n]+)&lt;\/u&gt;/gi, (_, text: string) =>
       protect(`${underlineOpenTag}${text}${underlineCloseTag}`)
     )
@@ -887,6 +889,9 @@ const shouldInsertMarkdownPaste = (root: HTMLElement, markdown: string) => {
   return range.toString() === editorText
 }
 
+export const clipboardHTMLHasImage = (html: string) =>
+  /<img(?:\s|>)/i.test(html)
+
 export const editableElementToMarkdown = (root: HTMLElement) => {
   const blocks: string[] = []
 
@@ -1334,9 +1339,7 @@ export const MarkdownWysiwygEditor: Component<{
   const hydrateArtifactImages = () => {
     if (!editorRef) return
     const images = Array.from(
-      editorRef.querySelectorAll<HTMLImageElement>(
-        'img[data-markdown-src^="ditto://artifact/" i]'
-      )
+      editorRef.querySelectorAll<HTMLImageElement>(artifactImageSelector)
     )
     for (const image of images) {
       const markdownSrc = image.dataset.markdownSrc
@@ -1459,8 +1462,20 @@ export const MarkdownWysiwygEditor: Component<{
   const handleMarkdownPaste = (event: ClipboardEvent) => {
     if (!editorRef || !props.canEdit) return
     const markdown = event.clipboardData?.getData("text/plain") ?? ""
-    if (!markdown || !shouldInsertMarkdownPaste(editorRef, markdown)) return
-    if (!insertMarkdownPaste(editorRef, markdown, editorMessages())) return
+    const richImagePaste = clipboardHTMLHasImage(
+      event.clipboardData?.getData("text/html") ?? ""
+    )
+    if (!markdown) {
+      if (richImagePaste) event.preventDefault()
+      return
+    }
+    if (!richImagePaste && !shouldInsertMarkdownPaste(editorRef, markdown)) {
+      return
+    }
+    if (!insertMarkdownPaste(editorRef, markdown, editorMessages())) {
+      if (richImagePaste) event.preventDefault()
+      return
+    }
     event.preventDefault()
     hydrateArtifactImages()
     syncFromEditor()

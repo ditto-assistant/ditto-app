@@ -37,7 +37,9 @@ import {
   shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
 import {
+  artifactImageSelector,
   beginArtifactImageRequest,
+  clipboardHTMLHasImage,
   editableElementToMarkdown,
   editorDittoLinkButtonFromTarget,
   handleArtifactSaveShortcut,
@@ -422,6 +424,13 @@ const roundTrip = (markdown: string) =>
   editableElementToMarkdown(loadIntoDom(markdown))
 
 describe("Markdown editor paste", () => {
+  it("detects rich image paste so native HTML cannot insert an unserializable image", () => {
+    expect(clipboardHTMLHasImage('<p>Chart<img src="chart.png"></p>')).toBe(
+      true
+    )
+    expect(clipboardHTMLHasImage("<p>Plain rich text</p>")).toBe(false)
+  })
+
   it("replaces a Cmd+A selection with parsed Markdown blocks", () => {
     const host = loadIntoDom("# Old title\n\nOld body")
     document.body.append(host)
@@ -1448,6 +1457,12 @@ describe("markdownToEditableHtml — ditto:// link rendering", () => {
     expect(editableElementToMarkdown(host)).toBe(source)
   })
 
+  it("handles a long malformed link without catastrophic backtracking", () => {
+    const source = `[x](${"a".repeat(20_000)}`
+
+    expect(loadIntoDom(source).textContent).toBe(source)
+  })
+
   it("does not confuse literal private-use text with protected HTML tokens", () => {
     const literalToken = "\uE0000\uE001"
     const source = `literal ${literalToken} [link](https://example.com)`
@@ -1537,6 +1552,17 @@ describe("markdownToEditableHtml — code block handling", () => {
     expect(host.querySelector("code")?.textContent).toBe("a`b")
     expect(editableElementToMarkdown(host)).toBe(source)
   })
+
+  it("does not expand escaped punctuation or links inside inline code", () => {
+    const source = "`\\* [x](https://example.com)`"
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("code")?.textContent).toBe(
+      "\\* [x](https://example.com)"
+    )
+    expect(host.querySelector("a")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
 })
 
 describe("markdownToEditableHtml — artifact image hydration", () => {
@@ -1550,6 +1576,13 @@ describe("markdownToEditableHtml — artifact image hydration", () => {
     expect(
       host.querySelectorAll('img[data-markdown-src^="ditto://artifact/" i]')
     ).toHaveLength(1)
+  })
+
+  it("selects non-hierarchical ditto artifact images for hydration", () => {
+    const artifactId = "2fa8613f-4484-4750-a2e1-290e03a6286d"
+    const host = loadIntoDom(`![Chart](ditto:artifact/${artifactId})`)
+
+    expect(host.querySelectorAll(artifactImageSelector)).toHaveLength(1)
   })
 
   it("invalidates stale image requests for the same source", () => {
