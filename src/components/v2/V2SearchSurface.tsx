@@ -445,8 +445,7 @@ export default function V2SearchSurface() {
   const startNewSearch = (): void => {
     dittoAnswer.clear()
     surfaces.setSearchQuery("")
-    // The composer owns its own text; clearing only the shared query left the
-    // old term in the box for the next search to be appended to.
+    // Notify the borrowed composer DOM as well as clearing the coordinator.
     requestV2SearchClear()
   }
 
