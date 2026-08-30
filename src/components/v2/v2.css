@@ -746,14 +746,21 @@
   clip-path: none;
 }
 
+/* The compact curve joins the capsule's top edge at y=14. Scaling the shared
+   panel curve keeps both silhouettes mathematically identical and lets the
+   shoulder morph smoothly instead of snapping when the panel expands. */
+.v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulder {
+  transform: scaleY(0.583333);
+}
+
 .v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulder-outline {
   display: none;
 }
 
 .v2-island-task-activity:not(.is-expanded) .v2-island-task-preview {
   margin-top: -34px;
-  padding-top: 24px;
-  padding-bottom: 0;
+  padding-top: 20px;
+  padding-bottom: 4px;
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -772,7 +779,7 @@
 }
 
 .v2-island-task-activity:not(.is-expanded) .v2-island-live-dot {
-  top: 30px;
+  top: 26px;
 }
 
 .v2-island-task-detail {
@@ -877,6 +884,9 @@
   width: 100%;
   height: 28px;
   overflow: visible;
+  transform: scaleY(1);
+  transform-origin: 50% 0;
+  transition: transform var(--v2-island-expand-duration) var(--v2-ease-out-expo);
 }
 
 .v2-island-liquid-shoulder-body {

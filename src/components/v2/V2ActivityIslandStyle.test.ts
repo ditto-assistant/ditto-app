@@ -84,6 +84,9 @@ describe("V2 activity island styles", () => {
     )
     expect(overlay.match(/d=\{LIQUID_SHOULDER_BODY_PATH\}/g)).toHaveLength(2)
     expect(overlay.match(/d=\{LIQUID_SHOULDER_OUTLINE_PATH\}/g)).toHaveLength(2)
+    expect(activityIsland).toContain(
+      '<V2IslandLiquidShoulders presentationMode="physical" />'
+    )
     expect(overlay).toContain('transform="translate(100 0) scale(-1 1)"')
     expect(styles).toMatch(
       /\.v2-island-notification\[data-island-phase="expanded"\][\s\S]*?\.v2-island-liquid-shoulders \{[\s\S]*?clip-path: inset\(0\);/
@@ -129,16 +132,22 @@ describe("V2 activity island styles", () => {
       /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulders \{[\s\S]*?z-index: 0;[\s\S]*?width: min\(var\(--v2-island-task-compact-width\), 100%\);[\s\S]*?grid-template-columns:[\s\S]*?var\(--v2-island-neck-width\)[\s\S]*?clip-path: none;/
     )
     expect(styles).toMatch(
+      /\.v2-island-liquid-shoulder \{[\s\S]*?transform: scaleY\(1\);[\s\S]*?transform-origin: 50% 0;[\s\S]*?transition: transform var\(--v2-island-expand-duration\) var\(--v2-ease-out-expo\);/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulder \{[\s\S]*?transform: scaleY\(0\.583333\);/
+    )
+    expect(styles).toMatch(
       /\.v2-island-task-activity:not\(\.is-expanded\)\s+\.v2-island-liquid-shoulder-outline \{[\s\S]*?display: none;/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?margin-top: -34px;[\s\S]*?padding-top: 24px;[\s\S]*?padding-bottom: 0;[\s\S]*?background: transparent;/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?margin-top: -34px;[\s\S]*?padding-top: 20px;[\s\S]*?padding-bottom: 4px;[\s\S]*?background: transparent;/
     )
     expect(styles).toMatch(
       /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview::before \{[\s\S]*?position: absolute;[\s\S]*?z-index: -1;[\s\S]*?inset: 24px 0 0;[\s\S]*?background: var\(--v2-island\);/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-live-dot \{[\s\S]*?top: 30px;/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-live-dot \{[\s\S]*?top: 26px;/
     )
     expect(styles).toMatch(
       /\.v2-island-task-preview \{[\s\S]*?width: min\(var\(--v2-island-task-compact-width\), 100%\);[\s\S]*?min-height: 44px;/
