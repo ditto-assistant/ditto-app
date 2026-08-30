@@ -47,6 +47,46 @@ const transparentImageDataURL =
 export const artifactImageSelector =
   'img[data-markdown-src^="ditto://artifact/" i], img[data-markdown-src^="ditto:artifact/" i]'
 
+const nextUnescapedBacktick = (value: string, start: number) => {
+  let candidate = value.indexOf("`", start)
+  while (candidate !== -1) {
+    let precedingSlashes = 0
+    for (
+      let index = candidate - 1;
+      index >= 0 && value[index] === "\\";
+      index -= 1
+    ) {
+      precedingSlashes += 1
+    }
+    if (precedingSlashes % 2 === 0) return candidate
+    candidate = value.indexOf("`", candidate + 1)
+  }
+  return -1
+}
+
+const hasInlineCodeSpan = (value: string) => {
+  let cursor = 0
+  while (cursor < value.length) {
+    const openingStart = nextUnescapedBacktick(value, cursor)
+    if (openingStart === -1) return false
+    let openingEnd = openingStart
+    while (value[openingEnd] === "`") openingEnd += 1
+    const delimiterLength = openingEnd - openingStart
+    let searchAt = openingEnd
+
+    while (searchAt < value.length) {
+      const closingStart = nextUnescapedBacktick(value, searchAt)
+      if (closingStart === -1) break
+      let closingEnd = closingStart
+      while (value[closingEnd] === "`") closingEnd += 1
+      if (closingEnd - closingStart === delimiterLength) return true
+      searchAt = closingEnd
+    }
+    cursor = openingEnd
+  }
+  return false
+}
+
 const inlineMarkdownToEditableHtml = (value: string) => {
   const protectedHtml: string[] = []
   let longestTokenPrefixRun = 0
@@ -149,25 +189,9 @@ const inlineMarkdownToEditableHtml = (value: string) => {
   function protectInlineCode(markdown: string) {
     let result = ""
     let cursor = 0
-    const nextUnescapedBacktick = (start: number) => {
-      let candidate = markdown.indexOf("`", start)
-      while (candidate !== -1) {
-        let precedingSlashes = 0
-        for (
-          let index = candidate - 1;
-          index >= 0 && markdown[index] === "\\";
-          index -= 1
-        ) {
-          precedingSlashes += 1
-        }
-        if (precedingSlashes % 2 === 0) return candidate
-        candidate = markdown.indexOf("`", candidate + 1)
-      }
-      return -1
-    }
 
     while (cursor < markdown.length) {
-      const openingStart = nextUnescapedBacktick(cursor)
+      const openingStart = nextUnescapedBacktick(markdown, cursor)
       if (openingStart === -1) {
         result += markdown.slice(cursor)
         break
@@ -182,7 +206,7 @@ const inlineMarkdownToEditableHtml = (value: string) => {
       let closingEnd = -1
 
       while (searchAt < markdown.length) {
-        const nextRunStart = nextUnescapedBacktick(searchAt)
+        const nextRunStart = nextUnescapedBacktick(markdown, searchAt)
         if (nextRunStart === -1) break
         if (markdown.slice(openingEnd, nextRunStart).includes("\n")) break
         let nextRunEnd = nextRunStart
@@ -513,7 +537,12 @@ const safeStyledHtmlSourceAt = (
   startIndex: number,
   multilineEnds: ReadonlyMap<number, number>
 ) => {
-  if (!safeStyledHtmlCandidatePattern.test(lines[startIndex])) return null
+  if (
+    !safeStyledHtmlCandidatePattern.test(lines[startIndex]) ||
+    hasInlineCodeSpan(lines[startIndex])
+  ) {
+    return null
+  }
   const endIndex = multilineEnds.get(startIndex) ?? startIndex
   return {
     endIndex,

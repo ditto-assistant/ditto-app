@@ -1694,6 +1694,15 @@ describe("markdownToEditableHtml — code block handling", () => {
     expect(editableElementToMarkdown(host)).toBe(source)
   })
 
+  it("keeps safe-looking HTML literal inside inline code", () => {
+    const source = "`<span>literal</span>`"
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("code")?.textContent).toBe("<span>literal</span>")
+    expect(host.querySelector("[data-markdown-styled-line]")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
   it("selects the containing paragraph as the editable inline-code block", () => {
     const host = loadIntoDom("Use `code` here.")
     document.body.append(host)
