@@ -1396,39 +1396,96 @@ describe("markdownToEditableHtml — styled HTML handling", () => {
 })
 
 describe("markdownToEditableHtml — perf", () => {
-  it("loads a large document (~5k lines, mixed structure + ditto links) well under 1s", () => {
-    const section = [
-      "## Section heading",
-      "",
-      "Paragraph with **bold** and *italic* and a `code` span.",
-      "",
-      "- [**Subject Ref**](ditto://subject/uuid-aaaa-bbbb-cccc)",
-      "- [**Memory Ref**](ditto://memory/mem-xyz)",
-      "- Regular list item",
-      "",
-      "> Blockquote line.",
-      "",
-      "---",
-      "",
-    ].join("\n")
-    const source = section.repeat(400) // ~5k lines
-    expect(source.split("\n").length).toBeGreaterThan(4000)
+  const SECTION = [
+    "## Section heading",
+    "",
+    "Paragraph with **bold** and *italic* and a `code` span.",
+    "",
+    "- [**Subject Ref**](ditto://subject/uuid-aaaa-bbbb-cccc)",
+    "- [**Memory Ref**](ditto://memory/mem-xyz)",
+    "- Regular list item",
+    "",
+    "> Blockquote line.",
+    "",
+    "---",
+    "",
+  ].join("\n")
 
-    // Warm up V8 once so the assertion measures steady-state parse time
-    // rather than first-run JIT + module-load noise.
-    markdownToEditableHtml(source)
+  /**
+   * Best-of-N wall time for one parse.
+   *
+   * The MINIMUM, not the mean: interference (GC, CPU steal, a noisy shared
+   * runner) can only ever ADD time, so the fastest of several runs is both the
+   * closest estimate of the work itself and the statistic least able to
+   * manufacture a false failure.
+   */
+  const bestParseMs = (source: string, runs = 2): number => {
+    let best = Infinity
+    for (let i = 0; i < runs; i++) {
+      const start = performance.now()
+      markdownToEditableHtml(source)
+      best = Math.min(best, performance.now() - start)
+    }
+    return best
+  }
 
-    const start = performance.now()
-    const html = markdownToEditableHtml(source)
-    const loadMs = performance.now() - start
+  /**
+   * Guards the property the parse actually has to keep: it is LINEAR in source
+   * length. A polynomial pass — the regression this exists to catch — pushes a
+   * large document into multi-second territory.
+   *
+   * It used to assert `loadMs < 1000` on ONE sample against a ~205ms CI
+   * baseline, and it flaked twice in a single day when a runner was slow enough
+   * to eat the margin. An absolute threshold conflates two different things —
+   * "the algorithm regressed" and "this machine is busy" — and only the first
+   * is a bug. No wall-clock number can separate them, so every threshold is
+   * either loose enough to miss real regressions or tight enough to flake.
+   *
+   * Comparing two sizes on the SAME machine cancels machine speed out: a slow
+   * runner makes both measurements slow and leaves their ratio alone.
+   *
+   * Every constant here was measured against the real parser, with an
+   * artificial quadratic pass injected to stand in for a regression:
+   *
+   *   sizes 2x apart:  linear 1.73-2.54    regression (ideal) 4.0
+   *   sizes 4x apart:  linear 3.25-4.70    regression 5.03-5.69
+   *   sizes 8x apart:  linear 5.92-10.60   regression 11.17-22.78
+   *
+   * At 2x and 4x the bands touch — the linear term dilutes the ratio, and a
+   * bound drawn there passes WITH the regression injected. 8x is the first
+   * separation with daylight.
+   *
+   * The explicit 30s timeout is part of the same fix. The first CI run of this
+   * change did not fail its assertion — it TIMED OUT at vitest's 5s default,
+   * which is the original flake wearing a different hat. A test whose job is to
+   * run a big parse several times has no business being bounded by a default
+   * meant for unit tests; that ceiling exists to stop a hang, not to measure.
+   *
+   * The bound is deliberately set for the catastrophic case this test was
+   * always about, not for a mild constant-factor slowdown: the old `< 1000ms`
+   * would not have caught one of those either (the injected regression above
+   * only reaches ~160ms). What is new is that the verdict no longer depends on
+   * how busy the machine is.
+   */
+  it("stays linear in document length rather than polynomial", () => {
+    const base = SECTION.repeat(125)
+    const octupled = SECTION.repeat(1000) // ~12k lines
+    expect(octupled.split("\n").length).toBeGreaterThan(4000)
 
-    // The parse is linear in source length; the new link regex is bounded
-    // and runs once per `[text](href)` match. The threshold catches
-    // catastrophic regressions (polynomial passes would push this into
-    // multi-second territory on 5k lines) without flaking on slow CI
-    // runners — measured ~90ms locally, ~205ms on GitHub Actions linux.
-    expect(loadMs).toBeLessThan(1000)
-    // Sanity: the output isn't trivially short.
-    expect(html.length).toBeGreaterThan(source.length)
-  })
+    // Warm up V8 so the measurements are steady-state parse time rather than
+    // first-run JIT and module-load noise.
+    markdownToEditableHtml(octupled)
+
+    const ratio = bestParseMs(octupled) / bestParseMs(base)
+
+    // Linear measured up to 10.60 across trials; a regression starts at
+    // 11.17 and a catastrophic one runs far higher. 16 clears the observed
+    // noise by ~50% and still fires long before "multi-second territory".
+    expect(ratio).toBeLessThan(16)
+
+    // Output correctness is machine-independent, so it is asserted flatly.
+    const html = markdownToEditableHtml(octupled)
+    expect(html.length).toBeGreaterThan(octupled.length)
+    expect(html).toContain("ditto://subject/uuid-aaaa-bbbb-cccc")
+  }, 30_000)
 })
