@@ -1679,7 +1679,47 @@ async function runV2MobileNotificationsDestination(page: Page) {
     throw new Error("the simulator notification feed was unexpectedly empty")
   }
 
+  const markAllRead = dialog.getByRole("button", { name: "Mark all read" })
   const viewAll = dialog.getByRole("button", { name: "View all" })
+  await Promise.all([
+    markAllRead.waitFor({ state: "visible", timeout: 30_000 }),
+    viewAll.waitFor({ state: "visible", timeout: 30_000 }),
+  ])
+  await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll(".v2-notifications-popover")).every(
+      (popover) =>
+        popover
+          .getAnimations()
+          .every((animation) => animation.playState === "finished")
+    )
+  )
+  const headerGeometry = await dialog
+    .locator(".v2-notifications-header")
+    .evaluate((header) => ({
+      clientWidth: header.clientWidth,
+      scrollWidth: header.scrollWidth,
+      buttons: Array.from(header.querySelectorAll("button")).map((button) => {
+        const rect = button.getBoundingClientRect()
+        return {
+          height: rect.height,
+          name: button.textContent?.trim() ?? "",
+          width: rect.width,
+        }
+      }),
+    }))
+  const undersizedHeaderActions = headerGeometry.buttons.filter(
+    (button) => button.height < 44
+  )
+  if (undersizedHeaderActions.length > 0) {
+    throw new Error(
+      `mobile notification header actions must be at least 44px tall: ${JSON.stringify(undersizedHeaderActions)}`
+    )
+  }
+  if (headerGeometry.scrollWidth > headerGeometry.clientWidth) {
+    throw new Error(
+      `mobile notification header overflowed its compact popover: ${JSON.stringify(headerGeometry)}`
+    )
+  }
   await viewAll.focus()
   await page.keyboard.press("Enter")
   await dialog.waitFor({ state: "detached", timeout: 30_000 })
@@ -1734,6 +1774,7 @@ async function runV2MobileNotificationsDestination(page: Page) {
 
   return {
     viewport: `${viewport.width}x${viewport.height}`,
+    headerActionHeights: headerGeometry.buttons.map((button) => button.height),
     notificationRows: destinationRows.length,
     destinationFocused: true,
     returnedToSearch: true,

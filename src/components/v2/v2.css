@@ -4922,6 +4922,10 @@ button.v2-search-result {
     width: auto;
     border-radius: 16px;
   }
+
+  .v2-notifications-popover .v2-notifications-view-all {
+    min-height: 44px;
+  }
 }
 
 .v2-notifications-header {
