@@ -505,7 +505,7 @@ describe("V2 desktop content ownership", () => {
     expect(mocks.returnFromFiles).toHaveBeenCalledTimes(2)
   })
 
-  it("switches the desktop Files sidebar between folders and settings", async () => {
+  it("keeps Files navigation in the desktop context pane", async () => {
     render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
 
     const sidebar = screen.getByRole("complementary", {
@@ -514,9 +514,15 @@ describe("V2 desktop content ownership", () => {
     const sidebarQueries = within(sidebar)
     const main = screen.getByRole("main")
 
+    const contextPane = sidebarQueries.getByRole("region", {
+      name: "Folders navigation",
+    })
     expect(
-      sidebar.querySelector(".v2-mobile-utility-header > span")
-    ).toHaveTextContent("Files")
+      contextPane.querySelector(".v2-desktop-context-header strong")
+    ).toHaveTextContent("Folders")
+    expect(
+      within(contextPane).getByText("Browse by folder")
+    ).toBeInTheDocument()
     expect(
       sidebarQueries.getByRole("navigation", { name: "File folders" })
     ).toBeInTheDocument()
@@ -525,26 +531,12 @@ describe("V2 desktop content ownership", () => {
     ).toBeNull()
 
     await fireEvent.click(
-      sidebarQueries.getByRole("button", { name: "Show settings" })
+      sidebarQueries.getByRole("button", { name: "Settings" })
     )
 
-    expect(
-      sidebarQueries.getByRole("region", { name: "Settings sections" })
-    ).toBeInTheDocument()
-    expect(
-      sidebarQueries.queryByRole("navigation", { name: "File folders" })
-    ).toBeNull()
+    expect(mocks.requestSettings).toHaveBeenCalledTimes(1)
     expect(
       within(screen.getByRole("main")).getByRole("heading", { name: "Files" })
-    ).toBeInTheDocument()
-    expect(screen.getByRole("main")).toBe(main)
-
-    await fireEvent.click(
-      sidebarQueries.getByRole("button", { name: "Back to Files" })
-    )
-
-    expect(
-      sidebarQueries.getByRole("navigation", { name: "File folders" })
     ).toBeInTheDocument()
     expect(screen.getByRole("main")).toBe(main)
   })
@@ -678,15 +670,18 @@ describe("V2 desktop content ownership", () => {
     expect(profileTrigger).toHaveAttribute("aria-haspopup", "dialog")
     await fireEvent.click(profileTrigger)
 
-    const drawer = await screen.findByRole("dialog", {
-      name: "Account and workspace sidebar",
-    })
+    const drawer = await screen.findByRole("dialog", { name: "Chats sidebar" })
     const drawerQueries = within(drawer)
-    expect(drawerQueries.getByText("Workspace switcher")).toBeInTheDocument()
     expect(
-      drawerQueries.getByRole("region", { name: "Settings sections" })
+      drawerQueries.getByRole("region", { name: "Chats" })
     ).toBeInTheDocument()
-    expect(drawerQueries.queryByRole("region", { name: "Chats" })).toBeNull()
+    expect(
+      drawerQueries.getByRole("button", { name: "Settings" })
+    ).toBeInTheDocument()
+    expect(drawerQueries.queryByText("Workspace switcher")).toBeNull()
+    expect(
+      drawerQueries.queryByRole("region", { name: "Settings sections" })
+    ).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Profile" })).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Log out" })).toBeNull()
   })
