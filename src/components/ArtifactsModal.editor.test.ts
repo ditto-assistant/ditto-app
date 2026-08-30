@@ -37,13 +37,16 @@ import {
   shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
 import {
+  artifactImageLinksFromMarkdown,
   artifactImageSelector,
   beginArtifactImageRequest,
   clipboardHTMLHasImage,
   editableElementToMarkdown,
   editorDittoLinkButtonFromTarget,
+  getEditableMarkdownBlock,
   handleArtifactSaveShortcut,
   insertMarkdownPaste,
+  isValidArtifactID,
   markdownToEditableHtml,
   orderedListStartFromMarker,
   splitListAroundItem,
@@ -1278,6 +1281,23 @@ describe("markdownToEditableHtml — blank line handling", () => {
 })
 
 describe("markdownToEditableHtml — untouched structure fidelity", () => {
+  it("keeps mismatched table rows as literal Markdown", () => {
+    const source = "A | B\n--- | --- | ---"
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("table")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("renders and preserves setext headings before thematic breaks", () => {
+    const source = "Release notes\n---"
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("h2")?.textContent).toBe("Release notes")
+    expect(host.querySelector("hr")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
   it("preserves an ordered list start number when another block changes", () => {
     const source = ["Intro", "", "7. Seventh", "8. Eighth"].join("\n")
     const host = loadIntoDom(source)
@@ -1438,6 +1458,18 @@ describe("markdownToEditableHtml — ditto:// link rendering", () => {
     expect(host.querySelector(".ditto-link-button")).toBeNull()
   })
 
+  it("renders titled Markdown links atomically and preserves their source", () => {
+    const source = '[Docs](https://example.com "Documentation")'
+    const host = loadIntoDom(source)
+    const anchor = host.querySelector<HTMLAnchorElement>(
+      "a[data-markdown-link]"
+    )
+
+    expect(anchor?.title).toBe("Documentation")
+    expect(anchor?.textContent).toBe("Docs")
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
   it("renders unsafe Markdown links as inert text", () => {
     const host = loadIntoDom("[click](javascript:alert(1))")
 
@@ -1470,6 +1502,14 @@ describe("markdownToEditableHtml — ditto:// link rendering", () => {
 
     expect(host.textContent).toBe(`literal ${literalToken} link`)
     expect(host.querySelector("a")?.textContent).toBe("link")
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("renders escaped tildes literally and preserves their escapes", () => {
+    const source = "Keep \\~this\\~ literal"
+    const host = loadIntoDom(source)
+
+    expect(host.textContent).toBe("Keep ~this~ literal")
     expect(editableElementToMarkdown(host)).toBe(source)
   })
 
@@ -1545,6 +1585,26 @@ describe("markdownToEditableHtml — code block handling", () => {
     expect(roundTrip(source)).toBe(source)
   })
 
+  it("preserves the complete fenced-code info string", () => {
+    const source = ["```ruby startline=3", "puts :ok", "```"].join("\n")
+    const host = loadIntoDom(source)
+
+    expect(
+      host.querySelector<HTMLPreElement>("pre")?.dataset.markdownCodeLanguage
+    ).toBe("ruby startline=3")
+    expect(host.querySelector("code")?.className).toBe("language-ruby")
+    expect(host.querySelector(".code-language-label")?.textContent).toBe(
+      "ruby startline=3"
+    )
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("preserves literal non-breaking and zero-width spaces in fenced code", () => {
+    const source = ["```text", "left\u00a0right\u200b", "```"].join("\n")
+
+    expect(roundTrip(source)).toBe(source)
+  })
+
   it("uses longer matching delimiters for inline code containing backticks", () => {
     const source = "Use ``a`b`` here."
     const host = loadIntoDom(source)
@@ -1563,9 +1623,35 @@ describe("markdownToEditableHtml — code block handling", () => {
     expect(host.querySelector("a")).toBeNull()
     expect(editableElementToMarkdown(host)).toBe(source)
   })
+
+  it("selects the containing paragraph as the editable inline-code block", () => {
+    const host = loadIntoDom("Use `code` here.")
+    document.body.append(host)
+    const codeText = host.querySelector("code")?.firstChild
+    if (!codeText) throw new Error("Expected inline code text")
+    const range = document.createRange()
+    range.setStart(codeText, 1)
+    range.collapse(true)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    expect(getEditableMarkdownBlock(host)?.tagName).toBe("P")
+    host.remove()
+  })
 })
 
 describe("markdownToEditableHtml — artifact image hydration", () => {
+  it("accepts API-style string artifact IDs while rejecting path fragments", () => {
+    expect(isValidArtifactID("artifact-drive-rollout")).toBe(true)
+    expect(isValidArtifactID("folder/artifact-drive-rollout")).toBe(false)
+    expect(
+      artifactImageLinksFromMarkdown(
+        "![Chart](ditto://artifact/main/artifact-drive-rollout)"
+      )
+    ).toEqual([{ id: "artifact-drive-rollout", agentId: "main" }])
+  })
+
   it("recognizes case-insensitive ditto artifact hosts", () => {
     const artifactId = "2fa8613f-4484-4750-a2e1-290e03a6286d"
     const host = loadIntoDom(`![Chart](ditto://ARTIFACT/agent-1/${artifactId})`)

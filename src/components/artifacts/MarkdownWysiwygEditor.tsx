@@ -66,8 +66,18 @@ const inlineMarkdownToEditableHtml = (value: string) => {
   // round-trips it exactly. contenteditable="false" makes the link atomic
   // inside the editor so the user can't accidentally split it mid-text.
   const preprocessed = protectInlineCode(value).replace(
-    /\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g,
-    (match, text: string, href: string) => {
+    /\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+(?:"([^"\n]*)"|'([^'\n]*)'|\(([^()\n]*)\)))?\)/g,
+    (
+      match,
+      text: string,
+      href: string,
+      doubleQuotedTitle: string | undefined,
+      singleQuotedTitle: string | undefined,
+      parenthesizedTitle: string | undefined
+    ) => {
+      const title = doubleQuotedTitle ?? singleQuotedTitle ?? parenthesizedTitle
+      const titleAttr =
+        title === undefined ? "" : ` title="${escapeEditableHtml(title)}"`
       const dataMarkdown = `data-markdown-link="${escapeEditableHtml(match)}"`
       const dittoLink = parseDittoLink(href)
       if (dittoLink) {
@@ -77,7 +87,7 @@ const inlineMarkdownToEditableHtml = (value: string) => {
             id: dittoLink.id,
             agentId: dittoLink.agentId,
             text,
-            extraAttributes: `contenteditable="false" ${dataMarkdown}`,
+            extraAttributes: `contenteditable="false"${titleAttr} ${dataMarkdown}`,
           })
         )
       }
@@ -87,13 +97,13 @@ const inlineMarkdownToEditableHtml = (value: string) => {
       const renderedText = renderLinkText(text)
       const escapedHref = escapeEditableHtml(href)
       return protect(
-        `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer" contenteditable="false" ${dataMarkdown}>${renderedText}</a>`
+        `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer" contenteditable="false"${titleAttr} ${dataMarkdown}>${renderedText}</a>`
       )
     }
   )
 
   const escapedMarkdown = preprocessed.replace(
-    /\\([\\`*_[\]{}()#+.!|>-])/g,
+    /\\([\\`*_[\]{}()#+.!|>~-])/g,
     (_match, character: string) =>
       protect(
         `<span data-markdown-escaped="${escapeEditableHtml(character)}">${escapeEditableHtml(character)}</span>`
@@ -271,11 +281,14 @@ export const uniqueStrings = (values: Array<string | undefined | null>) =>
     new Set(values.map((value) => value?.trim()).filter(Boolean) as string[])
   )
 
-const validArtifactUUIDPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-
 export const isValidArtifactID = (id: string) =>
-  validArtifactUUIDPattern.test(id)
+  id.length > 0 &&
+  id.length <= 512 &&
+  id.trim() === id &&
+  !Array.from(id).some((character) => {
+    const codePoint = character.codePointAt(0) ?? 0
+    return "\\/?#".includes(character) || codePoint < 32 || codePoint === 127
+  })
 
 const splitMarkdownTableRow = (line: string) => {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "")
@@ -320,7 +333,9 @@ const isMarkdownTableSeparator = (line: string) => {
 const isMarkdownTableStart = (lines: string[], index: number) =>
   index + 1 < lines.length &&
   lines[index].includes("|") &&
-  isMarkdownTableSeparator(lines[index + 1])
+  isMarkdownTableSeparator(lines[index + 1]) &&
+  splitMarkdownTableRow(lines[index]).length ===
+    splitMarkdownTableRow(lines[index + 1]).length
 
 const thematicBreakPattern = /^[ \t]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
 
@@ -380,15 +395,16 @@ const editableCodeBlockHtml = (
   language?: string | null,
   fenceLength = 3
 ) => {
-  const normalizedLanguage = normalizeEditableCodeLanguage(language)
+  const infoString = (language ?? "").trim()
+  const normalizedLanguage = normalizeEditableCodeLanguage(infoString)
   const normalizedFenceLength = Math.max(3, fenceLength)
-  const languageAttr = normalizedLanguage
-    ? ` data-markdown-code-language="${escapeEditableHtml(normalizedLanguage)}"`
+  const languageAttr = infoString
+    ? ` data-markdown-code-language="${escapeEditableHtml(infoString)}"`
     : ""
   const languageClass = normalizedLanguage
     ? ` class="language-${escapeEditableHtml(normalizedLanguage)}"`
     : ""
-  const languageLabel = normalizedLanguage || "code"
+  const languageLabel = infoString || "code"
   return `<pre class="editable-code-block" data-markdown-code-fence="${normalizedFenceLength}"${languageAttr}><span class="code-block-header" contenteditable="false"><span class="code-language-label">${escapeEditableHtml(languageLabel)}</span></span><code${languageClass}>${escapeEditableHtml(code)}</code></pre>`
 }
 
@@ -418,7 +434,7 @@ export const markdownToEditableHtml = (
     const openingFence = /^(`{3,})(.*)$/.exec(line)
     if (openingFence) {
       const fenceLength = openingFence[1].length
-      const language = normalizeEditableCodeLanguage(openingFence[2])
+      const language = openingFence[2].trim()
       const codeLines: string[] = []
       index += 1
       while (index < lines.length) {
@@ -471,6 +487,19 @@ export const markdownToEditableHtml = (
       html.push(
         `<h${level}>${inlineMarkdownToEditableHtml(heading[2])}</h${level}>`
       )
+      continue
+    }
+
+    const setextUnderline =
+      line.trim() === "" || index + 1 >= lines.length
+        ? null
+        : /^[ \t]{0,3}(=+|-+)[ \t]*$/.exec(lines[index + 1])
+    if (setextUnderline) {
+      const level = setextUnderline[1][0] === "=" ? 1 : 2
+      html.push(
+        `<h${level} data-markdown-setext="${escapeEditableHtml(lines[index + 1])}">${inlineMarkdownToEditableHtml(line)}</h${level}>`
+      )
+      index += 1
       continue
     }
 
@@ -594,11 +623,9 @@ const markdownCodeBlockFromElement = (element: Element) => {
       : element.querySelector("code")
   const language =
     element instanceof HTMLElement
-      ? normalizeEditableCodeLanguage(element.dataset.markdownCodeLanguage)
+      ? (element.dataset.markdownCodeLanguage ?? "").trim()
       : ""
-  const codeText = (codeElement?.textContent ?? element.textContent ?? "")
-    .replace(/\u00a0/g, " ")
-    .replaceAll(inlineCaretBoundaryText, "")
+  const codeText = codeElement?.textContent ?? element.textContent ?? ""
   const storedFenceLength =
     element instanceof HTMLElement
       ? Number.parseInt(element.dataset.markdownCodeFence ?? "3", 10)
@@ -652,12 +679,11 @@ const isEditableMarkdownBlockElement = (element: HTMLElement) => {
     tagName === "li" ||
     tagName === "blockquote" ||
     tagName === "pre" ||
-    tagName === "code" ||
     /^h[1-6]$/.test(tagName)
   )
 }
 
-const getEditableMarkdownBlock = (root: HTMLElement) => {
+export const getEditableMarkdownBlock = (root: HTMLElement) => {
   if (typeof window === "undefined") return null
   const selection = window.getSelection()
   if (!selection?.anchorNode || !root.contains(selection.anchorNode))
@@ -927,6 +953,16 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
 
     if (/^h[1-6]$/.test(blockTagName)) {
       const level = Math.min(Number(blockTagName.slice(1)), 6)
+      const setextUnderline =
+        markdownBlock instanceof HTMLElement
+          ? markdownBlock.dataset.markdownSetext
+          : undefined
+      if (setextUnderline !== undefined) {
+        blocks.push(
+          `${markdownTextFromElement(markdownBlock)}\n${setextUnderline}`.trimEnd()
+        )
+        continue
+      }
       blocks.push(
         `${"#".repeat(level)} ${markdownTextFromElement(markdownBlock)}`.trimEnd()
       )
