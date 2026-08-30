@@ -16,6 +16,7 @@ import { toast } from "sonner-solid"
 import type {
   AgentArtifact,
   AgentArtifactAttachment,
+  AgentArtifactReadResult,
 } from "@/api/agentArtifacts"
 import { readAgentArtifact } from "@/api/agentArtifacts"
 import type { ShareVisibility } from "@/api/artifactShares"
@@ -120,6 +121,8 @@ export default function V2FilePreview(props: {
   )
   const [draftSourceContent, setDraftSourceContent] = createSignal(draft())
   const [saveConflict, setSaveConflict] = createSignal(false)
+  const [conflictResolutionPending, setConflictResolutionPending] =
+    createSignal(false)
   const [editorRestoreToken, setEditorRestoreToken] = createSignal(0)
   const [artifactImageURLs, setArtifactImageURLs] = createSignal<
     Record<string, string>
@@ -210,17 +213,27 @@ export default function V2FilePreview(props: {
         })
   )
 
+  const replaceDraftWithRemote = (
+    current: AgentArtifactReadResult,
+    restoreEditor: boolean
+  ): void => {
+    setDraft(current.content)
+    setDraftSourceContent(current.content)
+    setDraftBaseRevision(current.revision)
+    setSaveConflict(false)
+    if (restoreEditor) setEditorRestoreToken((token) => token + 1)
+  }
+
   let draftArtifactId = ""
+  let hasInitializedDraft = false
   createEffect(() => {
     const current = detail()
     if (!current || current.artifact.id !== props.target.artifactId) return
 
     if (draftArtifactId !== current.artifact.id) {
       draftArtifactId = current.artifact.id
-      setDraft(current.content)
-      setDraftSourceContent(current.content)
-      setDraftBaseRevision(current.revision)
-      setSaveConflict(false)
+      replaceDraftWithRemote(current, hasInitializedDraft)
+      hasInitializedDraft = true
       return
     }
 
@@ -241,6 +254,11 @@ export default function V2FilePreview(props: {
         setDraftSourceContent(current.content)
         setDraftBaseRevision(current.revision)
         setSaveConflict(false)
+      } else if (draft() === draftSourceContent()) {
+        // The user has not edited this draft. Adopt the remote update instead
+        // of offering to overwrite it with unchanged, stale content. Force the
+        // contenteditable DOM to refresh even when it currently owns focus.
+        replaceDraftWithRemote(current, true)
       } else {
         setSaveConflict(true)
       }
@@ -322,6 +340,7 @@ export default function V2FilePreview(props: {
   const save = async (options?: {
     baseRevision?: number
     allowConflict?: boolean
+    content?: string
   }): Promise<void> => {
     const file = artifact()
     const baseRevision = options?.baseRevision ?? draftBaseRevision()
@@ -334,7 +353,7 @@ export default function V2FilePreview(props: {
       return
     }
     const artifactId = file.id
-    const content = draft()
+    const content = options?.content ?? draft()
     try {
       const updated = await updateArtifact.mutateAsync({
         agentId: file.agentId,
@@ -351,20 +370,50 @@ export default function V2FilePreview(props: {
     }
   }
 
-  const reloadLatest = (): void => {
-    const current = detail()
-    if (!current || current.artifact.id !== props.target.artifactId) return
-    setDraft(current.content)
-    setDraftSourceContent(current.content)
-    setDraftBaseRevision(current.revision)
-    setSaveConflict(false)
-    setEditorRestoreToken((token) => token + 1)
+  const refetchConflictVersion = async (
+    artifactId: string
+  ): Promise<AgentArtifactReadResult | undefined> => {
+    const refreshed = await readQuery.refetch()
+    if (!refreshed.isSuccess) return undefined
+    const current = refreshed.data
+    if (
+      !current ||
+      current.artifact.id !== artifactId ||
+      props.target.artifactId !== artifactId
+    ) {
+      return undefined
+    }
+    return current
   }
 
-  const keepMyEdits = (): void => {
-    const current = detail()
-    if (!current || current.artifact.id !== props.target.artifactId) return
-    void save({ baseRevision: current.revision, allowConflict: true })
+  const reloadLatest = async (): Promise<void> => {
+    if (conflictResolutionPending()) return
+    const artifactId = props.target.artifactId
+    setConflictResolutionPending(true)
+    try {
+      const current = await refetchConflictVersion(artifactId)
+      if (current) replaceDraftWithRemote(current, true)
+    } finally {
+      setConflictResolutionPending(false)
+    }
+  }
+
+  const keepMyEdits = async (): Promise<void> => {
+    if (conflictResolutionPending()) return
+    const artifactId = props.target.artifactId
+    const content = draft()
+    setConflictResolutionPending(true)
+    try {
+      const current = await refetchConflictVersion(artifactId)
+      if (!current) return
+      await save({
+        baseRevision: current.revision,
+        allowConflict: true,
+        content,
+      })
+    } finally {
+      setConflictResolutionPending(false)
+    }
   }
 
   const resolveArtifactImageURL: ArtifactImageURLResolver = (href) => {
@@ -756,13 +805,17 @@ export default function V2FilePreview(props: {
             <T>This file changed elsewhere. Choose which version to keep.</T>
           </span>
           <div class="v2-preview-conflict-actions">
-            <button type="button" onClick={reloadLatest}>
+            <button
+              type="button"
+              disabled={conflictResolutionPending()}
+              onClick={() => void reloadLatest()}
+            >
               <T>Load latest</T>
             </button>
             <button
               type="button"
-              disabled={updateArtifact.isPending}
-              onClick={keepMyEdits}
+              disabled={updateArtifact.isPending || conflictResolutionPending()}
+              onClick={() => void keepMyEdits()}
             >
               <T>Keep my edits</T>
             </button>

@@ -9,6 +9,7 @@ import {
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import { DittoHTTPError } from "@/types/errors"
 import V2FilePreview from "./V2FilePreview"
 
 const artifact = {
@@ -32,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   readArtifact: vi.fn(),
+  refetch: vi.fn(),
   openImage: vi.fn(),
   read: {
     data: undefined as unknown,
@@ -114,6 +116,7 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     get isError() {
       return mocks.readAccessor().isError
     },
+    refetch: mocks.refetch,
   }),
   useAgentArtifactShare: () => mocks.share,
   useShareAccessList: () => idleQuery,
@@ -158,6 +161,10 @@ describe("V2FilePreview", () => {
       isLoading: false,
     }
     mocks.readAccessor.mockImplementation(() => mocks.read)
+    mocks.refetch.mockImplementation(async () => ({
+      data: mocks.read.data,
+      isSuccess: true,
+    }))
     mocks.update.mockResolvedValue({ ...artifact, revision: 4 })
     mocks.readArtifact.mockReset()
   })
@@ -376,6 +383,137 @@ describe("V2FilePreview", () => {
 
     await waitFor(() => expect(editor).toHaveTextContent("Remote revision"))
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("adopts a remote update when the focused draft is still clean", async () => {
+    const [read, setRead] = createSignal(mocks.read)
+    mocks.readAccessor.mockImplementation(read)
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.focus()
+
+    setRead({
+      ...mocks.read,
+      data: { artifact, content: "Remote revision", revision: 4 },
+    })
+
+    await waitFor(() => expect(editor).toHaveTextContent("Remote revision"))
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByRole("button", { name: "Save" })).not.toBeDisabled()
+  })
+
+  it("replaces a focused editor when navigating to another file", async () => {
+    const [read, setRead] = createSignal(mocks.read)
+    const [target, setTarget] = createSignal({
+      artifactId: artifact.id,
+      agentId: artifact.agentId,
+      artifact,
+    })
+    mocks.readAccessor.mockImplementation(read)
+    render(() => <V2FilePreview target={target()} onBack={vi.fn()} />)
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.focus()
+
+    const nextArtifact = {
+      ...artifact,
+      id: "artifact-2",
+      title: "Second file",
+      path: "docs/Second file.md",
+      content: "# Second file",
+    }
+    setTarget({
+      artifactId: nextArtifact.id,
+      agentId: nextArtifact.agentId,
+      artifact: nextArtifact,
+    })
+    setRead({
+      ...mocks.read,
+      data: {
+        artifact: nextArtifact,
+        content: "# Second file",
+        revision: 1,
+      },
+    })
+
+    await waitFor(() => expect(editor).toHaveTextContent("Second file"))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("refetches before loading the latest version after a save conflict", async () => {
+    mocks.update.mockRejectedValueOnce(new DittoHTTPError(409, "Conflict"))
+    mocks.refetch.mockResolvedValueOnce({
+      data: { artifact, content: "Fresh remote revision", revision: 4 },
+      isSuccess: true,
+    })
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.innerHTML = "<p>My local draft</p>"
+    await fireEvent.input(editor)
+    await fireEvent.keyDown(editor, { key: "s", metaKey: true })
+
+    await screen.findByRole("alert")
+    await fireEvent.click(screen.getByRole("button", { name: "Load latest" }))
+
+    await waitFor(() =>
+      expect(editor).toHaveTextContent("Fresh remote revision")
+    )
+    expect(mocks.refetch).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("keeps the conflict visible when the latest version cannot be fetched", async () => {
+    mocks.update.mockRejectedValueOnce(new DittoHTTPError(409, "Conflict"))
+    mocks.refetch.mockResolvedValueOnce({
+      data: mocks.read.data,
+      isSuccess: false,
+    })
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.innerHTML = "<p>My local draft</p>"
+    await fireEvent.input(editor)
+    await fireEvent.keyDown(editor, { key: "s", metaKey: true })
+
+    await screen.findByRole("alert")
+    await fireEvent.click(screen.getByRole("button", { name: "Load latest" }))
+
+    await waitFor(() => expect(mocks.refetch).toHaveBeenCalledTimes(1))
+    expect(editor).toHaveTextContent("My local draft")
+    expect(screen.getByRole("alert")).toBeInTheDocument()
+  })
+
+  it("refetches the latest revision before keeping local edits", async () => {
+    mocks.update.mockRejectedValueOnce(new DittoHTTPError(409, "Conflict"))
+    mocks.refetch.mockResolvedValueOnce({
+      data: { artifact, content: "Fresh remote revision", revision: 4 },
+      isSuccess: true,
+    })
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.innerHTML = "<p>My local draft</p>"
+    await fireEvent.input(editor)
+    await fireEvent.keyDown(editor, { key: "s", metaKey: true })
+
+    await screen.findByRole("alert")
+    await fireEvent.click(screen.getByRole("button", { name: "Keep my edits" }))
+
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(2))
+    expect(mocks.update).toHaveBeenLastCalledWith({
+      agentId: "agent-9",
+      artifactId: "artifact-1",
+      content: "My local draft",
+      baseRevision: 4,
+    })
+    expect(mocks.refetch).toHaveBeenCalledTimes(1)
   })
 
   it("hydrates ditto artifact image embeds through the active graph", async () => {
