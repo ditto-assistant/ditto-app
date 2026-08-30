@@ -271,13 +271,17 @@ vi.mock("./V2FilesDirectory", () => ({
     storageDetail: () => "",
     storageStatus: () => "",
     sourceFilter: () => "all",
+    agentFilter: () => null,
     sort: () => "date",
     sourceFilterLabel: () => "",
+    agentFilterLabel: () => "All agents",
+    agentOptions: () => [{ id: "main", label: "Main Agent" }],
     createPending: () => false,
     showList: vi.fn(),
     showCreate: vi.fn(),
     selectCategory: mocks.selectFileCategory,
     selectSourceFilter: vi.fn(),
+    selectAgentFilter: vi.fn(),
     selectSort: vi.fn(),
     recentAccessedAt: () => 0,
     openArtifact: mocks.openFileArtifact,
@@ -562,7 +566,7 @@ describe("V2 desktop content ownership", () => {
     expect(screen.getByText("Workspace switcher")).toBeInTheDocument()
     expect(screen.queryByText("DittoStorage")).not.toBeInTheDocument()
     const filterButton = screen.getByRole("button", {
-      name: "Filter and sort files. Source: All files. Sort: Date",
+      name: "Filter and sort files. Agent: All agents. Source: All files. Sort: Date",
     })
     expect(
       screen

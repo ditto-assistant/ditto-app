@@ -50,6 +50,9 @@ import {
 interface V2FilesDirectory {
   view: Accessor<V2FilesView>
   category: Accessor<V2FileCategory>
+  agentFilter: Accessor<string | null>
+  agentFilterLabel: Accessor<string>
+  agentOptions: Accessor<ReadonlyArray<{ id: string; label: string }>>
   sourceFilter: Accessor<V2FileSourceFilter>
   sourceFilterLabel: Accessor<string>
   sort: Accessor<V2FileSort>
@@ -71,6 +74,7 @@ interface V2FilesDirectory {
   showList: () => void
   showCreate: () => void
   selectCategory: (category: V2FileCategory) => void
+  selectAgentFilter: (agentId: string | null) => void
   selectSourceFilter: (source: V2FileSourceFilter) => void
   selectSort: (sort: V2FileSort) => void
   recentAccessedAt: (artifact: AgentArtifact) => number
@@ -117,6 +121,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const [view, setView] = createSignal<V2FilesView>("list")
   const [category, setCategory] = createSignal<V2FileCategory>("docs")
+  const [agentFilter, setAgentFilter] = createSignal<string | null>(null)
   const [sourceFilter, setSourceFilter] =
     createSignal<V2FileSourceFilter>("all")
   const [sort, setSort] = createSignal<V2FileSort>("date")
@@ -173,6 +178,47 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     return (artifactsQuery.data?.pages ?? []).flatMap((page) => page.items)
   }
 
+  const normalizedAgentId = (agentId: string): string =>
+    agentId.trim() || "main"
+
+  const agentOptions = createMemo(() => {
+    const labels = new Map<string, string>([["main", "Main Agent"]])
+    const sessionLabels = new Map(
+      sessions().map((session) => [session.id, session.title.trim()])
+    )
+    const addAgent = (agentId: string): void => {
+      const id = normalizedAgentId(agentId)
+      if (labels.has(id)) return
+      labels.set(id, sessionLabels.get(id) || `Agent ${id.slice(-6)}`)
+    }
+    for (const artifact of [...folderArtifacts(), ...fetchedArtifacts()]) {
+      const id = normalizedAgentId(artifact.agentId)
+      addAgent(id)
+    }
+    if (!projectsQuery.isPending && !projectsQuery.isLoading) {
+      for (const project of projectsQuery.data ?? []) {
+        addAgent(project.agentId)
+      }
+    }
+    const selected = agentFilter()
+    if (selected) addAgent(selected)
+    return [...labels].map(([id, label]) => ({ id, label }))
+  })
+
+  const agentFilterLabel = (): string => {
+    const selected = agentFilter()
+    if (!selected) return "All agents"
+    return (
+      agentOptions().find((option) => option.id === selected)?.label ??
+      "Selected agent"
+    )
+  }
+
+  const matchesAgent = (agentId: string): boolean => {
+    const selected = agentFilter()
+    return !selected || normalizedAgentId(agentId) === selected
+  }
+
   createEffect(() => {
     const scope = `${user()?.uid ?? ""}:${activeGraphKgID() ?? ""}`
     if (scope !== folderArtifactScope) {
@@ -213,6 +259,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         : null
     const matchingArtifacts = fetchedArtifacts()
       .filter((artifact) => v2ArtifactMatchesCategory(artifact, category()))
+      .filter((artifact) => matchesAgent(artifact.agentId))
       .filter(
         (artifact) => !recentKeys || recentKeys.has(v2RecentFileKey(artifact))
       )
@@ -241,6 +288,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       return []
     }
     const matchingProjects = [...(projectsQuery.data ?? [])]
+      .filter((project) => matchesAgent(project.agentId))
       .filter(() => sourceFilter() === "all" || sourceFilter() === "generated")
       .filter((project) =>
         matchesQuery(
@@ -444,6 +492,9 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       value={{
         view,
         category,
+        agentFilter,
+        agentFilterLabel,
+        agentOptions,
         sourceFilter,
         sourceFilterLabel,
         sort,
@@ -451,7 +502,10 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         query,
         setQuery,
         artifacts,
-        folderArtifacts,
+        folderArtifacts: () =>
+          folderArtifacts().filter((artifact) =>
+            matchesAgent(artifact.agentId)
+          ),
         projects,
         categoryLabel,
         categoryPending,
@@ -465,6 +519,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         showList,
         showCreate,
         selectCategory,
+        selectAgentFilter: setAgentFilter,
         selectSourceFilter: setSourceFilter,
         selectSort: setSort,
         recentAccessedAt,

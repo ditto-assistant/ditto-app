@@ -199,6 +199,7 @@ vi.mock("./V2FilesDirectory", () => ({
     view: () => "list",
     category: () => mocks.fileCategory,
     sourceFilter: () => mocks.fileSource,
+    agentFilter: () => null,
     sort: () => mocks.fileSort,
     sourceFilterLabel: () =>
       ({
@@ -206,6 +207,8 @@ vi.mock("./V2FilesDirectory", () => ({
         "shared-with-ditto": "Shared with Ditto",
         "shared-with-me": "Shared with me",
       })[mocks.fileSource] ?? "",
+    agentFilterLabel: () => "All agents",
+    agentOptions: () => [{ id: "main", label: "Main Agent" }],
     selectedArtifact: () => null,
     query: () => "",
     setQuery: vi.fn(),
@@ -230,6 +233,7 @@ vi.mock("./V2FilesDirectory", () => ({
       mocks.fileSource = source
       mocks.selectFilesSource(source)
     },
+    selectAgentFilter: vi.fn(),
     selectSort: (sort: string) => {
       mocks.fileSort = sort
     },

@@ -67,7 +67,18 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
-  useThreads: () => ({ sessions: () => [] }),
+  useThreads: () => ({
+    sessions: () => [
+      {
+        id: "agent-9",
+        type: "chat",
+        title: "Research Agent",
+        status: "active",
+        createdAt: "2026-07-26T12:00:00Z",
+        updatedAt: "2026-07-26T12:00:00Z",
+      },
+    ],
+  }),
 }))
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
@@ -135,6 +146,9 @@ function DirectoryHarness() {
       </span>
       <span data-testid="storage-detail">{directory.storageDetail()}</span>
       <span data-testid="storage-status">{directory.storageStatus()}</span>
+      <span data-testid="agent-filter-label">
+        {directory.agentFilterLabel()}
+      </span>
       <span data-testid="matches">
         {directory
           .artifacts()
@@ -170,6 +184,18 @@ function DirectoryHarness() {
       </button>
       <button type="button" onClick={() => directory.setQuery("meeting")}>
         Filter
+      </button>
+      <button type="button" onClick={() => directory.selectAgentFilter(null)}>
+        All agents
+      </button>
+      <button type="button" onClick={() => directory.selectAgentFilter("main")}>
+        Main Agent
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.selectAgentFilter("agent-9")}
+      >
+        Research Agent
       </button>
       <button
         type="button"
@@ -441,6 +467,35 @@ describe("V2FilesDirectory", () => {
       screen.getByRole("button", { name: "Shared with me" })
     )
     expect(screen.getByTestId("matches")).toHaveTextContent("Shared roadmap")
+  })
+
+  it("filters files to a specific agent and returns to all agents", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Main Agent" }))
+    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
+      "Main Agent"
+    )
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Meeting notes,Shared roadmap"
+    )
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Research Agent" })
+    )
+    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
+      "Research Agent"
+    )
+    expect(screen.getByTestId("matches")).toHaveTextContent("Project brief")
+
+    await fireEvent.click(screen.getByRole("button", { name: "All agents" }))
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Project brief,Meeting notes,Shared roadmap"
+    )
   })
 
   it("sorts the shared directory by name, date, and size", async () => {

@@ -194,7 +194,8 @@ let simulatorArtifacts = [
     "sim-artifact-short",
     "plans/launch-partner-checklist.md",
     "Launch Partner Checklist",
-    "# Launch Partner Checklist\n\n- Confirm the exact workspace-memory workflow.\n- Capture screenshots for the verification packet.\n- Assign one owner for compliance follow-up.\n- Decide whether the ask belongs in the investor update."
+    "# Launch Partner Checklist\n\n- Confirm the exact workspace-memory workflow.\n- Capture screenshots for the verification packet.\n- Assign one owner for compliance follow-up.\n- Decide whether the ask belongs in the investor update.",
+    { agentId: "sim-history-long" }
   ),
   makeArtifact(
     "sim-bookmark-1",
@@ -4385,7 +4386,11 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (/^\/api\/v5\/agents\/[^/]+\/artifacts(?:\?|$)/.test(path)) {
+  const artifactsMatch = path.match(
+    /^\/api\/v5\/agents\/([^/]+)\/artifacts(?:\?|$)/
+  )
+  if (artifactsMatch) {
+    const artifactsAgentId = decodeURIComponent(artifactsMatch[1])
     if (method === "POST") {
       const body = (options.body ?? {}) as {
         artifactType?: string
@@ -4408,6 +4413,7 @@ const handleSimulatorRequest = (
         body.title || body.path || "Untitled",
         content,
         {
+          agentId: artifactsAgentId,
           artifactType: isBookmark ? "bookmark" : "markdown",
           fileType: isBookmark ? "bookmark" : "markdown",
           contentType: isBookmark
@@ -4447,6 +4453,7 @@ const handleSimulatorRequest = (
     const exactPath = params.get("path") ?? ""
     const projectDir = params.get("projectDir") ?? ""
     const filteredArtifacts = simulatorArtifacts.filter((artifact) => {
+      if (artifact.agentId !== artifactsAgentId) return false
       if (artifactType && artifact.artifactType !== artifactType) return false
       if (fileType && artifact.fileType !== fileType) return false
       if (contentType && artifact.contentType !== contentType) return false
