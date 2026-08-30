@@ -1,5 +1,13 @@
 import { AlertTriangle, Layers, Loader2, Terminal } from "lucide-solid"
-import { createSignal, For, JSX, Match, Show, Switch } from "solid-js"
+import {
+  createSignal,
+  createUniqueId,
+  For,
+  JSX,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import { createAgentJob } from "@/api/agentJobs"
 import {
@@ -277,6 +285,7 @@ export function SingleAgentTab(props: {
 export function WorkflowTab(props: { close: () => void; userId?: string }) {
   type Stage = "compose" | "planning" | "planned" | "approving"
   const t = useT()
+  const maxParallelId = createUniqueId()
   const [stage, setStage] = createSignal<Stage>("compose")
   const [goal, setGoal] = createSignal("")
   const [maxParallel, setMaxParallel] = createSignal(4)
@@ -404,12 +413,13 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
           />
 
           <div class="space-y-1.5">
-            <label class="text-sm font-medium">
+            <label class="text-sm font-medium" for={maxParallelId}>
               <T>
                 Max parallel sub-agents: <Var>{maxParallel()}</Var>
               </T>
             </label>
             <input
+              id={maxParallelId}
               type="range"
               min={1}
               max={8}

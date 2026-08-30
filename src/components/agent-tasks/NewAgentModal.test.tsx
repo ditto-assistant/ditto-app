@@ -320,6 +320,25 @@ describe("NewAgentModal", () => {
     })
   })
 
+  it("associates the workflow slider with its live visible label", () => {
+    render(() => <WorkflowTab close={vi.fn()} userId="user-123" />)
+
+    const slider = screen.getByRole("slider", {
+      name: "Max parallel sub-agents: 4",
+    })
+    expect(slider).toHaveAttribute("type", "range")
+    expect(slider).toHaveValue("4")
+
+    fireEvent.input(slider, { target: { value: "6" } })
+
+    expect(
+      screen.getByRole("slider", {
+        name: "Max parallel sub-agents: 6",
+      })
+    ).toBe(slider)
+    expect(slider).toHaveValue("6")
+  })
+
   it("blocks workflow planning in a read-only workspace", () => {
     Object.assign(mockActiveGraph.state, {
       alias: "shared",
