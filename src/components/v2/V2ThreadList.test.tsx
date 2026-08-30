@@ -173,6 +173,144 @@ describe("V2ThreadList", () => {
     }
   })
 
+  it("searches chat names and connector providers across collapsed folders", () => {
+    mocks.sessions = [
+      {
+        id: "chat-1",
+        type: "chat",
+        title: "Roadmap",
+        status: "active",
+        updatedAt: "2026-07-20T12:00:00Z",
+      },
+      {
+        id: "tg-1",
+        type: "external",
+        title: "Design group",
+        status: "connected",
+        updatedAt: "2026-07-22T12:00:00Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+      {
+        id: "discord-1",
+        type: "external",
+        title: "Launch room",
+        status: "connected",
+        updatedAt: "2026-07-21T12:00:00Z",
+        metadata: { provider: "discord", connector: "Discord" },
+      },
+    ]
+    try {
+      localStorage.setItem(
+        "ditto:sidebar:connector-folder-prefs",
+        JSON.stringify({ telegram: false, discord: false })
+      )
+      render(() => <V2ThreadList />)
+
+      expect(screen.queryByRole("button", { name: /Design group/ })).toBeNull()
+      fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
+        target: { value: "telegram" },
+      })
+
+      expect(
+        screen.getByRole("button", { name: /Design group.*Telegram/ })
+      ).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /Launch room/ })).toBeNull()
+      expect(screen.queryByRole("button", { name: /Roadmap/ })).toBeNull()
+
+      fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
+        target: { value: "launch" },
+      })
+      expect(
+        screen.getByRole("button", { name: /Launch room.*Discord/ })
+      ).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /Design group/ })).toBeNull()
+    } finally {
+      mocks.sessions = BASE_SESSIONS
+      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
+    }
+  })
+
+  it("orders connector folders and their chats by most recent activity", () => {
+    mocks.sessions = [
+      {
+        id: "tg-old",
+        type: "external",
+        title: "Older Telegram chat",
+        status: "connected",
+        updatedAt: "2026-07-18T12:00:00Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+      {
+        id: "discord-new",
+        type: "external",
+        title: "Newest Discord chat",
+        status: "connected",
+        updatedAt: "2026-07-23T12:00:00Z",
+        metadata: { provider: "discord", connector: "Discord" },
+      },
+      {
+        id: "tg-new",
+        type: "external",
+        title: "Newest Telegram chat",
+        status: "connected",
+        updatedAt: "2026-07-22T12:00:00Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+    ]
+    try {
+      render(() => <V2ThreadList />)
+
+      const connections = screen.getByRole("region", { name: "Connections" })
+      const folders = within(connections).getAllByRole("button", {
+        name: /Telegram|Discord/,
+      })
+      expect(folders[0]).toHaveTextContent("Discord")
+
+      const telegramFolder = within(connections).getByRole("button", {
+        name: (accessibleName) => accessibleName.includes("Telegram2"),
+      })
+      expect(telegramFolder).toHaveAttribute("aria-expanded", "true")
+      const telegramRows = within(connections)
+        .getAllByRole("button", { name: /Telegram chat/ })
+        .map((button) => button.textContent)
+      expect(telegramRows).toEqual([
+        expect.stringContaining("Newest Telegram chat"),
+        expect.stringContaining("Older Telegram chat"),
+      ])
+    } finally {
+      mocks.sessions = BASE_SESSIONS
+      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
+    }
+  })
+
+  it("orders ordinary chats by most recent activity", () => {
+    mocks.sessions = [
+      {
+        id: "old",
+        type: "chat",
+        title: "Older chat",
+        status: "active",
+        updatedAt: "2026-07-18T12:00:00Z",
+      },
+      {
+        id: "new",
+        type: "chat",
+        title: "Newest chat",
+        status: "active",
+        updatedAt: "2026-07-23T12:00:00Z",
+      },
+    ]
+    try {
+      const { container } = render(() => <V2ThreadList />)
+      const titles = Array.from(
+        container.querySelectorAll(".v2-thread-row-wrap .v2-thread-row strong")
+      ).map((title) => title.textContent)
+      expect(titles).toEqual(["Newest chat", "Older chat"])
+    } finally {
+      mocks.sessions = BASE_SESSIONS
+    }
+  })
+
   it("folds connector-backed threads into one folder per service", () => {
     // Connector threads carry metadata.provider (from #2185/#2236); one
     // Telegram account can contribute dozens of chats, so they group under a

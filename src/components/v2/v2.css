@@ -9316,6 +9316,98 @@ button.v2-search-result {
   gap: 3px;
 }
 
+.v2-chat-search {
+  display: grid;
+  min-height: var(--v2-target-min);
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin: 5px 8px 9px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  padding-left: 11px;
+  background: var(--v2-surface);
+  color: var(--v2-muted);
+  transition:
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v2-chat-search:focus-within {
+  border-color: var(--v2-strong-line);
+  color: var(--v2-ink);
+}
+
+.v2-chat-search > .v2-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.v2-chat-search input {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  min-height: calc(var(--v2-target-min) - 2px);
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: var(--v2-font-control);
+}
+
+.v2-product-shell .v2-chat-search input:focus-visible {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+.v2-chat-search input::placeholder {
+  color: var(--v2-muted);
+}
+
+.v2-chat-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.v2-chat-search button {
+  display: grid;
+  width: var(--v2-target-min);
+  height: var(--v2-target-min);
+  place-items: center;
+  border: 0;
+  border-radius: var(--v2-radius-control);
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.v2-chat-search button:is(:hover, :focus-visible) {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+  outline: none;
+}
+
+.v2-chat-search button:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: -4px;
+}
+
+.v2-chat-search-results {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+}
+
+.v2-chat-search-results > p {
+  margin: 0;
+  padding: 0 9px 5px;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  font-weight: 650;
+}
+
 .v2-connected-sources {
   display: grid;
   gap: 7px;
