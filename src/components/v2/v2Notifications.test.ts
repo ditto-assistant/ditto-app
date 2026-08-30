@@ -2,10 +2,15 @@ import { afterEach, describe, expect, it } from "vitest"
 import {
   ingestV2SocketNotification,
   markAllV2NotificationsSeen,
+  markV2NotificationSeen,
   removeV2Notification,
+  replaceV2ServerNotifications,
   resetV2NotificationsForTest,
+  setV2NotificationReadSync,
   setV2NotificationScope,
+  setV2VisibleThread,
   upsertV2Notification,
+  v2KindFromServerKind,
   v2Notifications,
   v2UnreadNotificationCount,
 } from "./v2Notifications"
@@ -136,5 +141,231 @@ describe("v2Notifications", () => {
     })
     removeV2Notification("genui:1")
     expect(v2Notifications()).toHaveLength(0)
+  })
+})
+
+describe("durable server notifications", () => {
+  const serverEntry = (
+    overrides: Partial<Parameters<typeof upsertV2Notification>[0]> = {}
+  ) => ({
+    id: "srv:n1",
+    serverId: "n1",
+    serverKind: "agent_job_completed",
+    kind: "agent_job" as const,
+    title: "Task finished",
+    body: "Refactor the parser",
+    timestamp: 10,
+    ...overrides,
+  })
+
+  it("pushes a durable read to the server when marking all seen", () => {
+    setV2NotificationScope("user-1")
+    const synced: string[][] = []
+    setV2NotificationReadSync((ids) => synced.push(ids))
+
+    upsertV2Notification(serverEntry())
+    // A local (Gen UI) entry has no serverId and must NOT be sent — there is
+    // no row for it and the POST would 404.
+    upsertV2Notification({
+      id: "local:card",
+      kind: "gen_ui",
+      title: "Card",
+      body: "",
+      timestamp: 11,
+    })
+
+    markAllV2NotificationsSeen()
+    expect(synced).toEqual([["n1"]])
+    expect(v2UnreadNotificationCount()).toBe(0)
+  })
+
+  it("marks a single entry seen and syncs only that one", () => {
+    setV2NotificationScope("user-1")
+    const synced: string[][] = []
+    setV2NotificationReadSync((ids) => synced.push(ids))
+
+    upsertV2Notification(serverEntry())
+    upsertV2Notification(serverEntry({ id: "srv:n2", serverId: "n2" }))
+    expect(v2UnreadNotificationCount()).toBe(2)
+
+    markV2NotificationSeen("srv:n1")
+    expect(synced).toEqual([["n1"]])
+    expect(v2UnreadNotificationCount()).toBe(1)
+  })
+
+  it("replaces server entries wholesale but leaves local ones alone", () => {
+    setV2NotificationScope("user-1")
+    upsertV2Notification({
+      id: "local:card",
+      kind: "gen_ui",
+      title: "Card",
+      body: "",
+      timestamp: 1,
+    })
+    upsertV2Notification(serverEntry())
+
+    // A refetch after the row was dismissed on another device: it must
+    // disappear here too rather than linger as a ghost.
+    replaceV2ServerNotifications([
+      { ...serverEntry({ id: "srv:n2", serverId: "n2", title: "Newer" }) },
+    ])
+
+    expect(
+      v2Notifications()
+        .map((entry) => entry.id)
+        .sort()
+    ).toEqual(["local:card", "srv:n2"])
+  })
+
+  it("a row the server already marked read does not light the badge", () => {
+    setV2NotificationScope("user-1")
+    replaceV2ServerNotifications([
+      serverEntry({ done: true }),
+      serverEntry({ id: "srv:n2", serverId: "n2", title: "Unread" }),
+    ])
+    // Only the genuinely unread one counts — otherwise reading on your laptop
+    // would leave the badge lit on your phone.
+    expect(v2UnreadNotificationCount()).toBe(1)
+  })
+
+  it("maps server kinds onto the panel's icon families", () => {
+    expect(v2KindFromServerKind("agent_job_failed")).toBe("agent_job")
+    expect(v2KindFromServerKind("turn_completed")).toBe("agent_job")
+    expect(v2KindFromServerKind("friend_request")).toBe("friend")
+    expect(v2KindFromServerKind("file_shared")).toBe("share")
+    expect(v2KindFromServerKind("folder_merge_suggested")).toBe("memory")
+    // An unknown kind degrades rather than disappearing.
+    expect(v2KindFromServerKind("something_new_from_the_server")).toBe("system")
+  })
+})
+
+describe("turn_completed presence suppression", () => {
+  const reply = (threadKey: string) => ({
+    id: `srv:turn-${threadKey}`,
+    serverId: `turn-${threadKey}`,
+    serverKind: "turn_completed",
+    kind: "agent_job" as const,
+    title: "Ditto replied",
+    body: "what's the weather",
+    threadKey,
+    timestamp: 20,
+  })
+
+  it("a reply on the thread you are reading arrives already read", () => {
+    setV2NotificationScope("user-1")
+    const synced: string[][] = []
+    setV2NotificationReadSync((ids) => synced.push(ids))
+    setV2VisibleThread("graph-a", "thread-1")
+
+    upsertV2Notification(reply("graph-a:thread-1"))
+
+    // Still in the history — but never as an unread badge.
+    expect(v2Notifications()).toHaveLength(1)
+    expect(v2UnreadNotificationCount()).toBe(0)
+    // And the read is pushed, so the badge stays clear on other devices too.
+    expect(synced).toEqual([["turn-graph-a:thread-1"]])
+  })
+
+  it("a reply on a DIFFERENT thread is unread", () => {
+    setV2NotificationScope("user-1")
+    setV2VisibleThread("graph-a", "thread-1")
+    upsertV2Notification(reply("graph-a:thread-2"))
+    expect(v2UnreadNotificationCount()).toBe(1)
+  })
+
+  it("a reply that lands while you are off a conversation is unread", () => {
+    setV2NotificationScope("user-1")
+    // Files, Settings, Memories — anywhere that is not a chat.
+    setV2VisibleThread("", "")
+    upsertV2Notification(reply("graph-a:thread-1"))
+    expect(v2UnreadNotificationCount()).toBe(1)
+  })
+
+  it("only turn_completed is suppressed — a friend request still counts", () => {
+    setV2NotificationScope("user-1")
+    setV2VisibleThread("graph-a", "thread-1")
+    upsertV2Notification({
+      id: "srv:friend",
+      serverId: "friend",
+      serverKind: "friend_request",
+      kind: "friend",
+      title: "alex sent you a friend request",
+      body: "",
+      threadKey: "graph-a:thread-1",
+      timestamp: 21,
+    })
+    expect(v2UnreadNotificationCount()).toBe(1)
+  })
+})
+
+describe("socket notification identity", () => {
+  it("keys a server alert by refId, not by its title", () => {
+    setV2NotificationScope("user-1")
+    // Two alerts with the SAME title and different refs must stay two rows.
+    // The client originally read `refID` while the server sends `refId`, so
+    // both fell through to the title and collapsed into one.
+    ingestV2SocketNotification({
+      type: "notification",
+      data: { title: "Workflow needs you", body: "Run A", refId: "run-a" },
+    })
+    ingestV2SocketNotification({
+      type: "notification",
+      data: { title: "Workflow needs you", body: "Run B", refId: "run-b" },
+    })
+    expect(v2Notifications()).toHaveLength(2)
+  })
+
+  it("still accepts the legacy refID spelling", () => {
+    setV2NotificationScope("user-1")
+    ingestV2SocketNotification({
+      type: "notification",
+      data: { title: "Legacy", refID: "legacy-1" },
+    })
+    expect(v2Notifications()[0].id).toBe("srv:legacy-1")
+  })
+
+  it("notificationId wins over any ref", () => {
+    setV2NotificationScope("user-1")
+    ingestV2SocketNotification({
+      type: "notification",
+      data: { title: "Durable", notificationId: "row-1", refId: "ignored" },
+    })
+    expect(v2Notifications()[0].id).toBe("srv:row-1")
+  })
+})
+
+// The main conversation has a null threadId client-side but the server stamps
+// its turns with session id "main". Keying the visible thread off the raw
+// accessor produced ":" against a notification keyed ":main", so suppression
+// failed on the DEFAULT conversation — the most common case there is.
+// (Caught in review on #2335.)
+describe("main-conversation thread key", () => {
+  const mainReply = {
+    id: "srv:turn-main",
+    serverId: "turn-main",
+    serverKind: "turn_completed",
+    kind: "agent_job" as const,
+    title: "Ditto replied",
+    body: "hello",
+    // kgId is empty for main memory; the server sends agentId "main".
+    threadKey: ":main",
+    timestamp: 30,
+  }
+
+  it("suppresses a main-conversation reply when main is on screen", () => {
+    setV2NotificationScope("user-1")
+    // What ChatFeed now passes: activeAgentID() normalizes null -> "main".
+    setV2VisibleThread("", "main")
+    upsertV2Notification(mainReply)
+    expect(v2Notifications()).toHaveLength(1)
+    expect(v2UnreadNotificationCount()).toBe(0)
+  })
+
+  it("does NOT suppress it when the visible key omits the main session id", () => {
+    setV2NotificationScope("user-1")
+    // The pre-fix behaviour: activeThreadId() ?? "" gave ":" for main.
+    setV2VisibleThread("", "")
+    upsertV2Notification(mainReply)
+    expect(v2UnreadNotificationCount()).toBe(1)
   })
 })

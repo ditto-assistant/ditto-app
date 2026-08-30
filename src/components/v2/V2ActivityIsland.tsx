@@ -1,6 +1,6 @@
 import { Show } from "solid-js"
 import { Bell } from "lucide-solid"
-import { FLAG_GEN_UI } from "@/api/features"
+import { FLAG_GEN_UI, FLAG_NOTIFICATIONS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { V2NotificationsPopover } from "@/components/v2/V2NotificationsPanel"
 import {
@@ -16,10 +16,15 @@ import {
  */
 export default function V2ActivityIsland() {
   const genUIEnabled = useFeature(FLAG_GEN_UI)
-  const unread = () => (genUIEnabled() ? v2UnreadNotificationCount() : 0)
+  const notificationsEnabled = useFeature(FLAG_NOTIFICATIONS)
+  // The bell serves two independent features: Gen UI cards awaiting an answer,
+  // and the durable inbox. Either one on is reason enough to show it; both off
+  // and the header looks exactly as it does today.
+  const visible = () => genUIEnabled() || notificationsEnabled()
+  const unread = () => (visible() ? v2UnreadNotificationCount() : 0)
 
   return (
-    <Show when={genUIEnabled()}>
+    <Show when={visible()}>
       <div class="v2-card-indicator-anchor">
         <button
           type="button"
