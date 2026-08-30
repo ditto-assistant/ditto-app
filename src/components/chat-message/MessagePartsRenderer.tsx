@@ -64,6 +64,10 @@ import {
 import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
+import {
+  BrowserSessionCard,
+  parseBrowserToolResult,
+} from "./BrowserSessionCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 import {
   parseSettingsProposal,
@@ -1241,6 +1245,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               </div>
             </Collapsible>
           )
+        }
+
+        if (
+          originToolName === "browser_navigate" ||
+          originToolName === "browser_inspect"
+        ) {
+          const session = parseBrowserToolResult(parsedOutput)
+          if (session) return <BrowserSessionCard session={session} />
         }
 
         if (interactiveOutput?.kind === "settings_proposal") {
