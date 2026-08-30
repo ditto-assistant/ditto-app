@@ -12,6 +12,46 @@ import {
 
 export type SearchCardAnswerStatus = "idle" | "working" | "ready" | "error"
 
+/** One tool call the search turn made, as it happens. */
+export interface SearchStep {
+  id: string
+  /** Raw tool name, e.g. "search_memories". */
+  name: string
+  /** Human-readable label for the row. */
+  label: string
+  status: "running" | "done"
+}
+
+/**
+ * Turn a snake_case (or MCP-prefixed) tool name into something a person reads.
+ * "search_memories" -> "Searching memories"; "heyditto__fetch_memories" ->
+ * "Fetching memories". Unknown tools still render as words rather than an id.
+ */
+export function searchStepLabel(name: string): string {
+  const bare = name.split("__").pop() ?? name
+  const words = bare.replace(/[_-]+/g, " ").trim()
+  if (!words) return "Working"
+  const [verb, ...rest] = words.split(" ")
+  const gerund = VERB_GERUNDS[verb.toLowerCase()]
+  const tail = rest.join(" ")
+  if (gerund) return tail ? `${gerund} ${tail}` : gerund
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+// Only the verbs the search turn actually reaches for. Anything else falls
+// back to the raw words, which reads fine and never invents a wrong tense.
+const VERB_GERUNDS: Record<string, string> = {
+  search: "Searching",
+  fetch: "Fetching",
+  list: "Listing",
+  read: "Reading",
+  get: "Reading",
+  aggregate: "Counting",
+  save: "Saving",
+  create: "Creating",
+  update: "Updating",
+}
+
 export interface SearchCardAnswer {
   /** Raw `gen_ui` tool output, ready for renderGenerativeCard. */
   card: () => string | null
@@ -24,6 +64,16 @@ export interface SearchCardAnswer {
   sessionID: () => null
   /** The query the running or finished turn was asked, for the queued bubble. */
   askedQuery: () => string
+  /**
+   * What Ditto is doing right now, in order.
+   *
+   * The turn already streamed this — `prompt` has exposed onToolCalls /
+   * onToolCallCompleted all along and this surface simply dropped them, so a
+   * search that fans out across memories, files and connectors showed one
+   * unchanging spinner for its whole duration. Surfacing the steps is the
+   * difference between "it is thinking" and "it is reading your files".
+   */
+  steps: () => SearchStep[]
   ask: (query: string) => Promise<void>
   /** Abandon the running turn so the user can retry without waiting it out. */
   cancel: () => void
@@ -63,6 +113,39 @@ export function useSearchCardAnswer(): SearchCardAnswer {
   const [status, setStatus] = createSignal<SearchCardAnswerStatus>("idle")
   const [error, setError] = createSignal("")
   const [askedQuery, setAskedQuery] = createSignal("")
+  const [steps, setSteps] = createSignal<SearchStep[]>([])
+
+  const noteToolCalls = (calls: { id: string; name: string }[]): void => {
+    if (calls.length === 0) return
+    setSteps((current) => {
+      const seen = new Set(current.map((step) => step.id))
+      const added = calls
+        .filter((call) => !seen.has(call.id))
+        .map((call) => ({
+          id: call.id,
+          name: call.name,
+          label: searchStepLabel(call.name),
+          status: "running" as const,
+        }))
+      return added.length > 0 ? [...current, ...added] : current
+    })
+  }
+
+  const completeToolCall = (id: string, name: string): void => {
+    setSteps((current) => {
+      if (current.some((step) => step.id === id)) {
+        return current.map((step) =>
+          step.id === id ? { ...step, status: "done" as const } : step
+        )
+      }
+      // Some providers only announce a call once it finishes; show it done
+      // rather than dropping the only evidence the work happened.
+      return [
+        ...current,
+        { id, name, label: searchStepLabel(name), status: "done" as const },
+      ]
+    })
+  }
 
   // Only the newest ask may write results. Without this, a slow first query can
   // land after a faster second one and overwrite the card the user is reading.
@@ -122,6 +205,7 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     setCard(null)
     setError("")
     setAskedQuery("")
+    setSteps([])
     setStatus("idle")
   }
 
@@ -187,6 +271,7 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     setStatus("working")
     setError("")
     setAskedQuery(trimmed)
+    setSteps([])
 
     promptInFlight = true
     try {
@@ -197,6 +282,12 @@ export function useSearchCardAnswer(): SearchCardAnswer {
       await prompt({
         textCallback: (chunk) => {
           streamedText = chunk
+        },
+        onToolCalls: (calls) => {
+          if (isCurrent()) noteToolCalls(calls)
+        },
+        onToolCallCompleted: (id, name) => {
+          if (isCurrent()) completeToolCall(id, name)
         },
         input: [{ type: "text", content: trimmed }],
         // No session: the backend skips persistence entirely for a Search-card
@@ -254,6 +345,7 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     error,
     sessionID: () => null,
     askedQuery,
+    steps,
     ask,
     cancel,
     restore,

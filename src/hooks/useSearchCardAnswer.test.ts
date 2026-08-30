@@ -29,7 +29,8 @@ vi.mock("@/hooks/useThreads", () => ({
   },
 }))
 
-const { useSearchCardAnswer } = await import("./useSearchCardAnswer")
+const { searchStepLabel, useSearchCardAnswer } =
+  await import("./useSearchCardAnswer")
 
 afterEach(() => {
   mocks.calls.length = 0
@@ -278,5 +279,104 @@ describe("useSearchCardAnswer and the single-prompt lock", () => {
       releaseFirstTurn()
       dispose()
     })
+  })
+})
+
+describe("useSearchCardAnswer surfaces what the turn is doing", () => {
+  // The turn always streamed its tool calls; this surface dropped them, so a
+  // long search showed one unchanging spinner and read as stuck.
+  it("lists each tool call and marks it done as it finishes", async () => {
+    mocks.prompt.mockImplementationOnce(
+      async (opts: Record<string, unknown>) => {
+        mocks.calls.push(opts)
+        const started = opts.onToolCalls as (
+          calls: Array<{ id: string; name: string; args: string }>
+        ) => void
+        const finished = opts.onToolCallCompleted as (
+          id: string,
+          name: string
+        ) => void
+        started([{ id: "t1", name: "search_memories", args: "{}" }])
+        started([{ id: "t2", name: "list_artifacts", args: "{}" }])
+        finished("t1", "search_memories")
+        return ""
+      }
+    )
+
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("launch plan")
+      // In call order, with only the finished one marked done — the row still
+      // running is the one the panel highlights.
+      expect(answer.steps().map((step) => [step.label, step.status])).toEqual([
+        ["Searching memories", "done"],
+        ["Listing artifacts", "running"],
+      ])
+      dispose()
+    })
+  })
+
+  it("keeps a call that is only announced when it completes", async () => {
+    mocks.prompt.mockImplementationOnce(
+      async (opts: Record<string, unknown>) => {
+        mocks.calls.push(opts)
+        ;(opts.onToolCallCompleted as (id: string, name: string) => void)(
+          "solo",
+          "fetch_memories"
+        )
+        return ""
+      }
+    )
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("launch plan")
+      // Dropping it would erase the only evidence the work happened.
+      expect(answer.steps()).toEqual([
+        {
+          id: "solo",
+          name: "fetch_memories",
+          label: "Fetching memories",
+          status: "done",
+        },
+      ])
+      dispose()
+    })
+  })
+
+  it("starts each search from an empty list", async () => {
+    mocks.prompt.mockImplementation(async (opts: Record<string, unknown>) => {
+      mocks.calls.push(opts)
+      ;(
+        opts.onToolCalls as (
+          calls: Array<{ id: string; name: string; args: string }>
+        ) => void
+      )([{ id: "t1", name: "search_memories", args: "{}" }])
+      return ""
+    })
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("first")
+      await answer.ask("second")
+      expect(answer.steps()).toHaveLength(1)
+      answer.clear()
+      expect(answer.steps()).toEqual([])
+      dispose()
+    })
+  })
+})
+
+describe("searchStepLabel", () => {
+  it("reads tool names as work in progress", () => {
+    expect(searchStepLabel("search_memories")).toBe("Searching memories")
+    expect(searchStepLabel("list_artifacts")).toBe("Listing artifacts")
+    // MCP-prefixed names keep only the tool itself.
+    expect(searchStepLabel("heyditto__fetch_memories")).toBe(
+      "Fetching memories"
+    )
+  })
+
+  it("falls back to plain words rather than inventing a tense", () => {
+    expect(searchStepLabel("weather_lookup")).toBe("Weather lookup")
+    expect(searchStepLabel("")).toBe("Working")
   })
 })

@@ -4611,7 +4611,7 @@ button.v2-search-result {
 
 .v2-search-thinking {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   padding: 12px 14px;
   border: 1px solid var(--v2-line);
   border-radius: 14px;
@@ -4661,6 +4661,8 @@ button.v2-search-result {
 
 .v2-search-thinking-copy {
   display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 2px;
 }
@@ -4671,8 +4673,98 @@ button.v2-search-result {
 }
 
 .v2-search-thinking-copy > small {
+  overflow: hidden;
   color: var(--v2-muted);
   font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The live step list. Each row appears as the turn makes the call, so the
+   panel reads as progress rather than one unchanging spinner. */
+.v2-search-steps {
+  display: flex;
+  margin: 8px 0 0;
+  flex-direction: column;
+  padding-left: 0;
+  gap: 4px;
+  list-style: none;
+}
+
+.v2-search-step {
+  display: flex;
+  align-items: center;
+  color: var(--v2-muted);
+  font-size: 12px;
+  gap: 8px;
+  line-height: 1.3;
+}
+
+.v2-search-step-mark {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
+  opacity: 0.5;
+}
+
+/* The call still running is the one worth looking at. */
+.v2-search-step[data-status="running"] {
+  color: var(--v2-ink);
+}
+
+.v2-search-step[data-status="running"] .v2-search-step-mark {
+  animation: v2-search-step-pulse 1.2s ease-in-out infinite;
+  opacity: 1;
+}
+
+/* Finished calls collapse to a filled dot — present as context, not competing
+   with the live row for attention. */
+.v2-search-step[data-status="done"] .v2-search-step-mark::after {
+  position: absolute;
+  border-radius: 50%;
+  background: currentcolor;
+  content: "";
+  inset: 2px;
+}
+
+@keyframes v2-search-step-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-search-step[data-status="running"] .v2-search-step-mark {
+    animation: none;
+  }
+}
+
+/* Narrow screens: the query line and Stop stop competing for one row. Stop
+   moves under the copy at full width so it stays a comfortable touch target
+   instead of being squeezed against the panel edge. */
+@media (max-width: 560px) {
+  .v2-search-thinking {
+    flex-wrap: wrap;
+  }
+
+  .v2-search-thinking-copy {
+    flex-basis: calc(100% - 34px);
+  }
+
+  .v2-search-thinking .v2-search-stop {
+    width: 100%;
+    min-height: 44px;
+    margin-top: 10px;
+    flex: 1 0 100%;
+  }
 }
 
 /* The provisional card stays legible while Ditto works; it dims rather than

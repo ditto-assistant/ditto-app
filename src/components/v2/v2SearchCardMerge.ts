@@ -182,7 +182,7 @@ export function provisionalInstantCard(
 
   const summary =
     phase === "working"
-      ? "Ditto is still looking through your memories."
+      ? "Ditto is still searching everything."
       : phase === "failed"
         ? "Ditto could not answer this one. These are the exact matches."
         : "Exact matches. Press Enter to ask Ditto."

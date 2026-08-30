@@ -960,7 +960,21 @@ export async function prompt(opts: {
     // Search always answers as a card, mirroring the forced tool choice the
     // backend applies for this surface.
     if (opts.surfaceContext?.kind === "search_card") {
-      await new Promise((resolve) => setTimeout(resolve, 900))
+      // Walk the same tool calls a real search makes, so the live step list on
+      // the Search panel is exercisable without a backend. Without this the
+      // simulator answered instantly and the streaming UI could not be seen at
+      // all, which is how it shipped as one unchanging spinner.
+      const simulatedSteps: Array<{ id: string; name: string }> = [
+        { id: "sim-step-memories", name: "search_memories" },
+        { id: "sim-step-subjects", name: "search_subjects" },
+        { id: "sim-step-files", name: "list_artifacts" },
+      ]
+      for (const step of simulatedSteps) {
+        opts.onToolCalls?.([{ ...step, args: "{}" }])
+        await new Promise((resolve) => setTimeout(resolve, 700))
+        opts.onToolCallCompleted?.(step.id, step.name)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500))
       opts.onToolResult?.({
         id: "sim-search-card",
         output: JSON.stringify(

@@ -27,6 +27,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import {
   type SearchCardAnswerStatus,
+  type SearchStep,
   useSearchCardAnswer,
 } from "@/hooks/useSearchCardAnswer"
 import { renderGenerativeCard } from "@/components/chat-message/GenerativeCardRuntime"
@@ -649,6 +650,7 @@ export default function V2SearchSurface() {
                   <Show when={dittoAnswer.status() === "working"}>
                     <DittoThinking
                       query={dittoAnswer.askedQuery()}
+                      steps={dittoAnswer.steps()}
                       onStop={dittoAnswer.cancel}
                     />
                   </Show>
@@ -676,6 +678,7 @@ export default function V2SearchSurface() {
                 <Show when={dittoAnswer.status() === "working"}>
                   <DittoThinking
                     query={dittoAnswer.askedQuery()}
+                    steps={dittoAnswer.steps()}
                     onStop={dittoAnswer.cancel}
                   />
                 </Show>
@@ -826,15 +829,36 @@ export default function V2SearchSurface() {
  * "nothing happened" — this names what Ditto is doing and keeps moving while
  * it does it.
  */
-function DittoThinking(props: { query: string; onStop: () => void }) {
+function DittoThinking(props: {
+  query: string
+  steps: SearchStep[]
+  onStop: () => void
+}) {
   return (
     <div class="v2-search-thinking" role="status" aria-live="polite">
       <span class="v2-search-thinking-scan" aria-hidden="true" />
       <span class="v2-search-thinking-copy">
-        <strong>Ditto is digging through your memories</strong>
+        {/* "your memories" undersold it and confused people whose answer came
+            from a file or a connector: the turn reaches across everything the
+            account can see, so say so. */}
+        <strong>Ditto is searching everything</strong>
         <small>
           {props.query ? `Working on “${props.query}”` : "Working on it"}
         </small>
+        {/* The steps stream in as the turn makes each call. Without them a
+            long search is one unchanging spinner and looks stuck. */}
+        <Show when={props.steps.length > 0}>
+          <ul class="v2-search-steps">
+            <For each={props.steps}>
+              {(step) => (
+                <li class="v2-search-step" data-status={step.status}>
+                  <span class="v2-search-step-mark" aria-hidden="true" />
+                  <span class="v2-search-step-label">{step.label}</span>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
       </span>
       {/* A smart search can take a while; stopping returns the surface without
           making the user wait the turn out, and the query stays put so it can
