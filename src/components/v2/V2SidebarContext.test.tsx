@@ -95,6 +95,9 @@ vi.mock("@/hooks/useFeatures", () => ({
     isLoading: false,
     isPending: false,
   }),
+  // The Search rail gates on gen_ui through this. Without the export the mock
+  // throws on render, before any assertion in this file gets to run.
+  useFeature: (key: string) => () => key === "gen_ui",
 }))
 
 vi.mock("@/hooks/useFriends", () => ({
@@ -241,6 +244,10 @@ vi.mock("./V2ThreadList", () => ({
   default: () => <div>Chats context</div>,
 }))
 
+vi.mock("./V2SearchHistorySidebar", () => ({
+  default: () => <div>Search history rail</div>,
+}))
+
 vi.mock("@/components/agent-tasks/AgentTasksSidebarRail", () => ({
   AgentTasksSidebarRail: () => <div>Tasks rail</div>,
 }))
@@ -271,6 +278,20 @@ describe("V2SidebarContext", () => {
       ).not.toBeInTheDocument()
     }
   )
+
+  // The Search rail is not empty any more: it lists prior searches. That is a
+  // history list, not a second copy of the result browser the test above
+  // guards against, so both properties hold at once.
+  it("puts the search history rail on Search only", () => {
+    mocks.surface = "search"
+    render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
+    expect(screen.getByText("Search history rail")).toBeInTheDocument()
+
+    cleanup()
+    mocks.surface = "memories"
+    render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
+    expect(screen.queryByText("Search history rail")).not.toBeInTheDocument()
+  })
 
   it("puts the agent-tasks rail in the desktop sidebar only", () => {
     mocks.surface = "agent-tasks"

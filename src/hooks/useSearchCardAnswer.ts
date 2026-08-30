@@ -27,6 +27,15 @@ export interface SearchCardAnswer {
   ask: (query: string) => Promise<void>
   /** Abandon the running turn so the user can retry without waiting it out. */
   cancel: () => void
+  /**
+   * Put a previously answered search back on screen: its queued bubble and its
+   * card, with NO turn fired.
+   *
+   * This is what makes Search history cheap. The card was stored whole, so
+   * replaying it costs nothing and returns the exact answer the user saw --
+   * re-asking would spend a turn to produce a differently-worded one.
+   */
+  restore: (query: string, card: string) => void
   clear: () => void
 }
 
@@ -130,6 +139,26 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     void cancelPrompt()
   }
 
+  /**
+   * Replays a stored answer. Bumping the sequence is what makes this safe while
+   * a turn is in flight: the running ask is orphaned, so it cannot land later
+   * and overwrite the entry the user just opened.
+   */
+  const restore = (query: string, card: string): void => {
+    requestSeq += 1
+    // A turn may still be open server-side. Restoring is a deliberate
+    // abandonment of it, and leaving it running would hold the backend's
+    // single-prompt lock against the user's next search.
+    if (promptInFlight) {
+      promptInFlight = false
+      void cancelPrompt()
+    }
+    setError("")
+    setAskedQuery(query)
+    setCard(card)
+    setStatus("ready")
+  }
+
   const ask = async (query: string): Promise<void> => {
     const trimmed = query.trim()
     if (!trimmed) {
@@ -227,6 +256,7 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     askedQuery,
     ask,
     cancel,
+    restore,
     clear,
   }
 }
