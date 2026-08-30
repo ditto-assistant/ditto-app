@@ -37,6 +37,7 @@ import {
 } from "@/api/features"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
+  consumeRequestedThreadForScope,
   mainSurface,
   returnFromSettings,
   setMainSurface,
@@ -461,6 +462,26 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
     if (target) setMainSurface(target.surface)
   }
+
+  // A notification row asked for a conversation. ChatFeed is where that can be
+  // honoured: it holds the thread context and the active graph, neither of
+  // which a module-level row handler can reach.
+  createEffect(() => {
+    // Scoped to the active graph: a session id only means something inside the
+    // graph it came from, so a request for another graph waits rather than
+    // opening the wrong conversation.
+    const target = consumeRequestedThreadForScope(activeKgID())
+    if (!target) return
+    // Leave the notifications surface if it is covering the transcript,
+    // otherwise the thread opens behind it and nothing appears to happen.
+    if (v2CardSurfaceView() === "cards") showV2Chat()
+    // The main conversation is represented as a null threadId client-side
+    // while the server names it "main"; translate back at the boundary.
+    setActiveThreadId(
+      target.sessionId === MAIN_SESSION_ID ? null : target.sessionId
+    )
+    setMainSurface("chat")
+  })
 
   // Search stopped being a Cards-surface session (it is its own inline
   // surface), so a queued request from an older tab simply opens Search.

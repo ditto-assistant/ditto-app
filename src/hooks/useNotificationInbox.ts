@@ -111,6 +111,14 @@ function toStoreEntry(
     severity: row.severity,
     threadKey:
       row.agentId || row.kgId ? `${row.kgId}:${row.agentId}` : undefined,
+    // A turn notification is ABOUT a conversation, so the row should open it.
+    // Only set when there is a session to open — a file share carries an
+    // agentId too, but it means the sharer's session, which the recipient
+    // cannot navigate to.
+    thread:
+      row.kind === "turn_completed" && row.agentId
+        ? { graphId: row.kgId, sessionId: row.agentId }
+        : undefined,
     timestamp: row.createdAt
       ? Date.parse(row.createdAt) || Date.now()
       : Date.now(),

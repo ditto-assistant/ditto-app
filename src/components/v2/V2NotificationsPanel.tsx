@@ -28,6 +28,7 @@ import {
   showV2Cards,
   v2CardSurfaceView,
 } from "@/components/v2/v2CardSurfaceState"
+import { requestThread } from "@/hooks/useHomeScreen"
 
 const kindIcon = (entry: V2Notification) => {
   // A failure reads as a failure regardless of which family it came from —
@@ -74,6 +75,14 @@ const activate = (entry: V2Notification): void => {
     // churn (optimistic → streamed → persisted), so a deck id captured at
     // notify time can be stale by the time the row is tapped.
     reviveV2GenUICard(entry.cardUI)
+    return
+  }
+  // A conversation is opened by STATE, not by URL — v2 selects threads from
+  // ThreadProvider, so window.location.assign() would reload the whole app and
+  // still land on whatever thread was already active. This was the bug: a
+  // turn_completed row closed the popover and did nothing else.
+  if (entry.thread) {
+    requestThread(entry.thread)
     return
   }
   if (entry.href) window.location.assign(entry.href)

@@ -482,6 +482,23 @@ const simulatorNotificationSeed = (): SimulatorNotification[] => {
       },
     },
     {
+      id: "sim-notif-turn",
+      type: "turn_completed",
+      title: "Ditto replied",
+      body: "what's the weather in Tokyo",
+      resourceType: "agent_chat_message",
+      resourceId: "sim-msg-1",
+      agentId: "main",
+      kgId: "",
+      readAt: "",
+      createdAt: at(1),
+      read: false,
+      metadata: {
+        kind: "turn_completed",
+        severity: "info",
+      },
+    },
+    {
       id: "sim-notif-2",
       type: "friend_request",
       title: "alex sent you a friend request",
