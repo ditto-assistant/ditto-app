@@ -758,17 +758,18 @@
 }
 
 .v2-island-task-activity:not(.is-expanded) .v2-island-task-preview {
+  min-height: 46px;
   margin-top: -34px;
   padding-top: 20px;
-  padding-bottom: 4px;
+  padding-bottom: 2px;
   border: 0;
   background: transparent;
   box-shadow: none;
 }
 
-/* The compact control keeps a full 44px touch target while its visible ink is
-   only 20px tall below the native pill. Keeping the target above the visual
-   body clears the workspace trigger without shrinking the interactive area. */
+/* The compact control exceeds the 44px touch minimum while its visible ink is
+   only 22px tall below the native pill. The slight depth rounds the side lobes
+   and lowers the content without crowding the workspace trigger. */
 .v2-island-task-activity:not(.is-expanded) .v2-island-task-preview::before {
   position: absolute;
   z-index: -1;
@@ -779,7 +780,7 @@
 }
 
 .v2-island-task-activity:not(.is-expanded) .v2-island-live-dot {
-  top: 26px;
+  top: 28px;
 }
 
 .v2-island-task-detail {

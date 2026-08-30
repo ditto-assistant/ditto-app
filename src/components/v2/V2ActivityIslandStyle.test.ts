@@ -141,13 +141,13 @@ describe("V2 activity island styles", () => {
       /\.v2-island-task-activity:not\(\.is-expanded\)\s+\.v2-island-liquid-shoulder-outline \{[\s\S]*?display: none;/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?margin-top: -34px;[\s\S]*?padding-top: 20px;[\s\S]*?padding-bottom: 4px;[\s\S]*?background: transparent;/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?min-height: 46px;[\s\S]*?margin-top: -34px;[\s\S]*?padding-top: 20px;[\s\S]*?padding-bottom: 2px;[\s\S]*?background: transparent;/
     )
     expect(styles).toMatch(
       /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview::before \{[\s\S]*?position: absolute;[\s\S]*?z-index: -1;[\s\S]*?inset: 24px 0 0;[\s\S]*?background: var\(--v2-island\);/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-live-dot \{[\s\S]*?top: 26px;/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-live-dot \{[\s\S]*?top: 28px;/
     )
     expect(styles).toMatch(
       /\.v2-island-task-preview \{[\s\S]*?width: min\(var\(--v2-island-task-compact-width\), 100%\);[\s\S]*?min-height: 44px;/
