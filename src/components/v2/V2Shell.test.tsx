@@ -12,6 +12,7 @@ import V2ProfileMenu from "./V2ProfileMenu"
 import V2Shell from "./V2Shell"
 
 const mocks = vi.hoisted(() => ({
+  createHotkey: vi.fn(),
   isDesktop: true,
   mainSurface: "new-chat",
   activeThreadID: null as string | null,
@@ -28,7 +29,9 @@ const mocks = vi.hoisted(() => ({
 // solid-store, whose dist ships raw .jsx that vitest externalises and Node
 // cannot load — so every test whose subject imports it mocks the module, the
 // same way GraphSwitcher, SendMessage, QuickSearch, and ComposeModal do.
-vi.mock("@tanstack/solid-hotkeys", () => ({ createHotkey: vi.fn() }))
+vi.mock("@tanstack/solid-hotkeys", () => ({
+  createHotkey: mocks.createHotkey,
+}))
 
 vi.mock("@/components/v2/V2ActivityIsland", () => ({
   default: () => (
@@ -270,6 +273,39 @@ describe("V2Shell desktop sidebar", () => {
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Expand sidebar" })).toBeNull()
     expectDesktopPrimaryNavigation()
+  })
+
+  it("opens and focuses chat search with its dedicated shortcut", () => {
+    const { unmount } = render(() => (
+      <V2Shell chatFeed={<div>Chat canvas</div>} />
+    ))
+    const chatSearchHotkey = mocks.createHotkey.mock.calls.find(([binding]) => {
+      const shortcut = (
+        binding as () => { key: string; mod?: boolean; shift?: boolean }
+      )()
+      return shortcut.key === "F" && shortcut.mod && shortcut.shift
+    })
+
+    expect(chatSearchHotkey).toBeDefined()
+    const runChatSearch = chatSearchHotkey?.[1] as () => void
+
+    runChatSearch()
+    expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
+
+    mocks.openPrimary.mockClear()
+    const input = document.createElement("input")
+    input.dataset.v2ChatSearchInput = "true"
+    input.value = "roadmap"
+    document.body.append(input)
+
+    runChatSearch()
+    expect(document.activeElement).toBe(input)
+    expect(input.selectionStart).toBe(0)
+    expect(input.selectionEnd).toBe(input.value.length)
+    expect(mocks.openPrimary).not.toHaveBeenCalled()
+
+    input.remove()
+    unmount()
   })
 
   it("reveals Load older messages from the desktop header card", async () => {

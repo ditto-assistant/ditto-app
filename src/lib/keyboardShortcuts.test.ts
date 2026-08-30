@@ -25,6 +25,7 @@ describe("keyboard shortcuts", () => {
 
   it("uses platform-neutral defaults and persists custom bindings", () => {
     expect(keyboardShortcut("quick-search")).toBe("Mod+K")
+    expect(keyboardShortcut("search-chats")).toBe("Mod+Shift+F")
 
     setKeyboardShortcut("quick-search", "Mod+J")
 

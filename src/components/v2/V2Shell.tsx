@@ -63,6 +63,8 @@ export default function V2Shell(props: V2ShellProps) {
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()
   let sidebarCloseTimer: ReturnType<typeof setTimeout> | undefined
+  const pendingChatSearchFocusTimers = new Set<number>()
+  let chatSearchFocusToken = 0
   let sidebarReturnFocus: HTMLElement | null = null
   let sidebarDragStartX = 0
   let sidebarRevealWidth = 0
@@ -102,6 +104,48 @@ export default function V2Shell(props: V2ShellProps) {
   }
   const sidebarMounted = (): boolean =>
     !isDesktop() && (sidebarOpen() || sidebarClosing())
+
+  const chatSearchInput = (): HTMLInputElement | undefined =>
+    Array.from(
+      document.querySelectorAll<HTMLInputElement>(
+        "[data-v2-chat-search-input='true']"
+      )
+    ).find(
+      (input) =>
+        input.isConnected &&
+        !input.closest("[inert], [aria-hidden='true']") &&
+        !input.disabled
+    )
+
+  const cancelPendingChatSearchFocus = (): void => {
+    chatSearchFocusToken += 1
+    for (const timer of pendingChatSearchFocusTimers) window.clearTimeout(timer)
+    pendingChatSearchFocusTimers.clear()
+  }
+
+  const focusChatSearchInput = (): boolean => {
+    const input = chatSearchInput()
+    if (!input) return false
+    input.focus({ preventScroll: true })
+    input.select()
+    return document.activeElement === input
+  }
+
+  const openFocusedChatSearch = (): void => {
+    cancelPendingChatSearchFocus()
+    if (focusChatSearchInput()) return
+
+    shellSurfaces.openPrimary("chats")
+    const focusToken = chatSearchFocusToken
+    for (const delay of [0, 60, 160, 320]) {
+      const timer = window.setTimeout(() => {
+        pendingChatSearchFocusTimers.delete(timer)
+        if (focusToken !== chatSearchFocusToken) return
+        if (focusChatSearchInput()) cancelPendingChatSearchFocus()
+      }, delay)
+      pendingChatSearchFocusTimers.add(timer)
+    }
+  }
 
   const beginSidebarCloseGesture = (
     event: PointerEvent & { currentTarget: HTMLButtonElement }
@@ -144,13 +188,12 @@ export default function V2Shell(props: V2ShellProps) {
     sidebarReturnFocus = null
   })
 
-  // The four global shortcuts that used to live in TopBar, which V2 deleted
+  // The global shortcuts that used to live in TopBar, which V2 deleted
   // when it retired the legacy shell (#2178). #2210 made every shortcut
-  // user-editable from Settings, and it enumerates all seven ids there — so
-  // without these the Keyboard Shortcuts tab would list Quick search, Show
-  // shortcuts, Open settings, and New chat as rebindable while nothing on V2
-  // listened for them. The other three (switch-model, focus-chat-input,
-  // switch-workspace) live on in SendMessage and GraphSwitcher.
+  // user-editable from Settings and enumerates every shortcut there — so
+  // without these, the Keyboard Shortcuts tab would list them as rebindable
+  // while nothing on V2 listened for them. Switch model, Focus chat input, and
+  // Switch workspace live on in SendMessage and GraphSwitcher.
   //
   // Registered here because V2Shell is what replaced TopBar: it is mounted for
   // the whole authenticated session, so these stay live on every surface.
@@ -159,6 +202,18 @@ export default function V2Shell(props: V2ShellProps) {
     () => {
       track("search", { action: "view", entry: "keyboard_shortcut" })
       shellSurfaces.openSearch({ focus: true })
+    },
+    { ignoreInputs: false }
+  )
+  createHotkey(
+    () => registerableKeyboardShortcut("search-chats"),
+    () => {
+      track("search", {
+        action: "view",
+        entry: "keyboard_shortcut",
+        context: "chats",
+      })
+      openFocusedChatSearch()
     },
     { ignoreInputs: false }
   )
@@ -191,7 +246,10 @@ export default function V2Shell(props: V2ShellProps) {
       if (!alreadyScoped) modalRoot?.classList.remove("v2-portal-scope")
     })
   })
-  onCleanup(clearSidebarCloseTimer)
+  onCleanup(() => {
+    clearSidebarCloseTimer()
+    cancelPendingChatSearchFocus()
+  })
 
   return (
     <V2ShellNavigationContext.Provider value={{ openSidebar, sidebarOpen }}>
