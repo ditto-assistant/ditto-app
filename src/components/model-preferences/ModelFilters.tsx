@@ -310,32 +310,30 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                   </CompactFilterGroup>
                 </Show>
 
-                <CollapsibleTrigger asChild>
-                  <button
-                    type="button"
+                <CollapsibleTrigger
+                  type="button"
+                  class={cn(
+                    "flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-medium",
+                    "text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                  )}
+                  aria-label={
+                    filtersExpanded()
+                      ? t(msg("Hide model filters"))
+                      : t(msg("Show more model filters"))
+                  }
+                >
+                  <ChevronDown
                     class={cn(
-                      "flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-medium",
-                      "text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                      "h-3.5 w-3.5 transition-transform",
+                      filtersExpanded() && "rotate-180"
                     )}
-                    aria-label={
-                      filtersExpanded()
-                        ? t(msg("Hide model filters"))
-                        : t(msg("Show more model filters"))
-                    }
-                  >
-                    <ChevronDown
-                      class={cn(
-                        "h-3.5 w-3.5 transition-transform",
-                        filtersExpanded() && "rotate-180"
-                      )}
-                    />
-                    <span>{filtersExpanded() ? <T>Less</T> : <T>More</T>}</span>
-                    <Show when={activeSecondaryFilterCount() > 0}>
-                      <span class="rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground">
-                        {activeSecondaryFilterCount()}
-                      </span>
-                    </Show>
-                  </button>
+                  />
+                  <span>{filtersExpanded() ? <T>Less</T> : <T>More</T>}</span>
+                  <Show when={activeSecondaryFilterCount() > 0}>
+                    <span class="rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground">
+                      {activeSecondaryFilterCount()}
+                    </span>
+                  </Show>
                 </CollapsibleTrigger>
               </div>
 
