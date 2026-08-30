@@ -65,7 +65,7 @@ const inlineMarkdownToEditableHtml = (value: string) => {
   // the anchor/button via data-markdown-link so editableElementToMarkdown
   // round-trips it exactly. contenteditable="false" makes the link atomic
   // inside the editor so the user can't accidentally split it mid-text.
-  const preprocessed = protectInlineCode(value).replace(
+  const preprocessed = protectEscapedMarkdown(protectInlineCode(value)).replace(
     /\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+(?:"([^"\n]*)"|'([^'\n]*)'|\(([^()\n]*)\)))?\)/g,
     (
       match,
@@ -102,20 +102,60 @@ const inlineMarkdownToEditableHtml = (value: string) => {
     }
   )
 
-  const escapedMarkdown = preprocessed.replace(
-    /\\([\\`*_[\]{}()#+.!|>~-])/g,
-    (_match, character: string) =>
-      protect(
-        `<span data-markdown-escaped="${escapeEditableHtml(character)}">${escapeEditableHtml(character)}</span>`
-      )
-  )
+  const escapedMarkdown = preprocessed
+
+  function protectEscapedMarkdown(markdown: string) {
+    const escapable = new Set("\\`*_[]{}()#+.!|>~-".split(""))
+    let result = ""
+
+    for (let index = 0; index < markdown.length; index += 1) {
+      if (markdown[index] !== "\\") {
+        result += markdown[index]
+        continue
+      }
+
+      let runEnd = index
+      while (markdown[runEnd] === "\\") runEnd += 1
+      const slashCount = runEnd - index
+      const escapedCharacter = markdown[runEnd]
+      if (slashCount % 2 === 1 && escapable.has(escapedCharacter)) {
+        result += "\\".repeat(slashCount - 1)
+        result += protect(
+          `<span data-markdown-escaped="${escapeEditableHtml(escapedCharacter)}">${escapeEditableHtml(escapedCharacter)}</span>`
+        )
+        index = runEnd
+        continue
+      }
+
+      result += "\\".repeat(slashCount)
+      index = runEnd - 1
+    }
+
+    return result
+  }
 
   function protectInlineCode(markdown: string) {
     let result = ""
     let cursor = 0
+    const nextUnescapedBacktick = (start: number) => {
+      let candidate = markdown.indexOf("`", start)
+      while (candidate !== -1) {
+        let precedingSlashes = 0
+        for (
+          let index = candidate - 1;
+          index >= 0 && markdown[index] === "\\";
+          index -= 1
+        ) {
+          precedingSlashes += 1
+        }
+        if (precedingSlashes % 2 === 0) return candidate
+        candidate = markdown.indexOf("`", candidate + 1)
+      }
+      return -1
+    }
 
     while (cursor < markdown.length) {
-      const openingStart = markdown.indexOf("`", cursor)
+      const openingStart = nextUnescapedBacktick(cursor)
       if (openingStart === -1) {
         result += markdown.slice(cursor)
         break
@@ -130,7 +170,7 @@ const inlineMarkdownToEditableHtml = (value: string) => {
       let closingEnd = -1
 
       while (searchAt < markdown.length) {
-        const nextRunStart = markdown.indexOf("`", searchAt)
+        const nextRunStart = nextUnescapedBacktick(searchAt)
         if (nextRunStart === -1) break
         if (markdown.slice(openingEnd, nextRunStart).includes("\n")) break
         let nextRunEnd = nextRunStart
@@ -346,7 +386,17 @@ const editableThematicBreakHtml =
 
 const markdownTableToEditableHtml = (rows: string[]) => {
   const headerCells = splitMarkdownTableRow(rows[0])
-  const alignments = splitMarkdownTableRow(rows[1]).map((cell) => {
+  const separatorCells = splitMarkdownTableRow(rows[1])
+  const bodyRows = rows.slice(2).map(splitMarkdownTableRow)
+  const columnCount = Math.max(
+    headerCells.length,
+    separatorCells.length,
+    ...bodyRows.map((row) => row.length)
+  )
+  const alignments = Array.from(
+    { length: columnCount },
+    (_, index) => separatorCells[index] ?? ""
+  ).map((cell) => {
     const marker = cell.trim()
     const alignsLeft = marker.startsWith(":")
     const alignsRight = marker.endsWith(":")
@@ -355,8 +405,10 @@ const markdownTableToEditableHtml = (rows: string[]) => {
     if (alignsRight) return "right"
     return ""
   })
-  const bodyRows = rows.slice(2).map(splitMarkdownTableRow)
-  const header = headerCells
+  const header = Array.from(
+    { length: columnCount },
+    (_, index) => headerCells[index] ?? ""
+  )
     .map((cell, index) => {
       const alignment = alignments[index]
       const alignmentAttributes = alignment
@@ -367,7 +419,7 @@ const markdownTableToEditableHtml = (rows: string[]) => {
     .join("")
   const body = bodyRows
     .map((row) => {
-      const cells = headerCells.map((_, index) => {
+      const cells = Array.from({ length: columnCount }, (_, index) => {
         const alignment = alignments[index]
         const alignmentAttributes = alignment
           ? ` data-markdown-alignment="${alignment}" style="text-align: ${alignment}"`
@@ -408,15 +460,59 @@ const editableCodeBlockHtml = (
   return `<pre class="editable-code-block" data-markdown-code-fence="${normalizedFenceLength}"${languageAttr}><span class="code-block-header" contenteditable="false"><span class="code-language-label">${escapeEditableHtml(languageLabel)}</span></span><code${languageClass}>${escapeEditableHtml(code)}</code></pre>`
 }
 
-const safeStyledHtmlLineToEditableHtml = (line: string) => {
-  const trimmed = line.trim()
-  if (!/^(&lt;|<)(span|div|mark|b|strong|i|em|u|br)\b/i.test(trimmed)) {
+const safeStyledHtmlTagPattern =
+  /<(\/)?(span|div|mark|b|strong|i|em|u|br)\b[^>]*>/gi
+const safeStyledHtmlCandidatePattern =
+  /(?:<|&lt;)\/?(?:span|div|mark|b|strong|i|em|u|br)\b/i
+
+const safeStyledHtmlSourceAt = (lines: string[], startIndex: number) => {
+  if (!safeStyledHtmlCandidatePattern.test(lines[startIndex])) return null
+  safeStyledHtmlTagPattern.lastIndex = 0
+  if (
+    !safeStyledHtmlTagPattern.test(
+      decodeEscapedSafeMarkdownHtml(lines[startIndex])
+    )
+  ) {
     return null
   }
 
-  const decoded = decodeEscapedSafeMarkdownHtml(trimmed)
+  const openTags: string[] = []
+  let sawSafeTag = false
+
+  for (let endIndex = startIndex; endIndex < lines.length; endIndex += 1) {
+    const decodedLine = decodeEscapedSafeMarkdownHtml(lines[endIndex])
+    safeStyledHtmlTagPattern.lastIndex = 0
+    for (const match of decodedLine.matchAll(safeStyledHtmlTagPattern)) {
+      sawSafeTag = true
+      const tagName = match[2].toLowerCase()
+      if (tagName === "br" || /\/\s*>$/.test(match[0])) continue
+      if (!match[1]) {
+        openTags.push(tagName)
+        continue
+      }
+
+      const openingIndex = openTags.lastIndexOf(tagName)
+      if (openingIndex >= 0) openTags.length = openingIndex
+    }
+
+    if (sawSafeTag && openTags.length === 0) {
+      return {
+        endIndex,
+        source: lines.slice(startIndex, endIndex + 1).join("\n"),
+      }
+    }
+  }
+
+  if (!sawSafeTag) return null
+  return { endIndex: startIndex, source: lines[startIndex] }
+}
+
+const safeStyledHtmlToEditableHtml = (source: string) => {
+  const decoded = decodeEscapedSafeMarkdownHtml(source)
   const rendered = renderSafeStyledHtml(decoded)
-  return rendered.trim() ? rendered : null
+  return rendered.trim()
+    ? `<div data-markdown-styled-line="true">${rendered}</div>`
+    : null
 }
 
 export const markdownToEditableHtml = (
@@ -449,9 +545,13 @@ export const markdownToEditableHtml = (
       continue
     }
 
-    const styledHtml = safeStyledHtmlLineToEditableHtml(line)
+    const styledHtmlSource = safeStyledHtmlSourceAt(lines, index)
+    const styledHtml = styledHtmlSource
+      ? safeStyledHtmlToEditableHtml(styledHtmlSource.source)
+      : null
     if (styledHtml) {
       html.push(styledHtml)
+      index = styledHtmlSource?.endIndex ?? index
       continue
     }
 
@@ -508,11 +608,11 @@ export const markdownToEditableHtml = (
       continue
     }
 
-    if (/^[-*]\s+/.test(line)) {
+    if (/^[-*+]\s+/.test(line)) {
       html.push("<ul>")
-      while (index < lines.length && /^[-*]\s+/.test(lines[index])) {
+      while (index < lines.length && /^[-*+]\s+/.test(lines[index])) {
         html.push(
-          `<li>${markdownTaskToEditableHtml(lines[index].replace(/^[-*]\s+/, ""), messages)}</li>`
+          `<li>${markdownTaskToEditableHtml(lines[index].replace(/^[-*+]\s+/, ""), messages)}</li>`
         )
         index += 1
       }
@@ -640,18 +740,12 @@ const markdownCodeBlockFromElement = (element: Element) => {
     longestCodeFence + 1
   )
   const fence = "`".repeat(fenceLength)
-  return `${fence}${language}\n${codeText}\n${fence}`
+  return codeText === ""
+    ? `${fence}${language}\n${fence}`
+    : `${fence}${language}\n${codeText}\n${fence}`
 }
 
-const markdownStyledHtmlFromElement = (element: Element) => {
-  if (!(element instanceof HTMLElement)) return null
-  if (
-    !element.classList.contains("markdown-html-block") &&
-    !element.classList.contains("markdown-html-inline")
-  ) {
-    return null
-  }
-
+const markdownStyledHtmlElementSource = (element: Element) => {
   const clone = element.cloneNode(true) as HTMLElement
   const scrubEditorAttributes = (node: Element) => {
     node.removeAttribute("contenteditable")
@@ -669,7 +763,41 @@ const markdownStyledHtmlFromElement = (element: Element) => {
   }
   scrubEditorAttributes(clone)
 
-  return clone.outerHTML
+  const sanitized = document.createElement("template")
+  sanitized.innerHTML = renderSafeStyledHtml(clone.outerHTML)
+  for (const child of Array.from(sanitized.content.children)) {
+    scrubEditorAttributes(child)
+  }
+  return sanitized.innerHTML
+}
+
+const markdownStyledHtmlFromElement = (element: Element) => {
+  if (!(element instanceof HTMLElement)) return null
+  if (
+    !element.classList.contains("markdown-html-block") &&
+    !element.classList.contains("markdown-html-inline")
+  ) {
+    return null
+  }
+  return markdownStyledHtmlElementSource(element)
+}
+
+const markdownStyledLineFromElement = (element: Element) => {
+  if (
+    !(element instanceof HTMLElement) ||
+    element.dataset.markdownStyledLine !== "true"
+  ) {
+    return null
+  }
+
+  return Array.from(element.childNodes)
+    .map((child) => {
+      if (child.nodeType === Node.TEXT_NODE) return child.textContent ?? ""
+      return child instanceof Element
+        ? markdownStyledHtmlElementSource(child)
+        : ""
+    })
+    .join("")
 }
 
 const isEditableMarkdownBlockElement = (element: HTMLElement) => {
@@ -829,30 +957,37 @@ export const insertMarkdownPaste = (
     range.deleteContents()
     range.insertNode(template.content)
   } else {
-    const topLevelChild = (node: Node) => {
+    const topLevelChild = (node: Node, offset: number, isEnd = false) => {
+      if (node === root) {
+        return root.childNodes[isEnd ? offset - 1 : offset] ?? null
+      }
       let current: Node | null = node
       while (current?.parentNode && current.parentNode !== root) {
         current = current.parentNode
       }
       return current?.parentNode === root ? current : null
     }
-    const startBlock = topLevelChild(range.startContainer)
-    const endBlock = topLevelChild(range.endContainer)
+    const startBlock = topLevelChild(range.startContainer, range.startOffset)
+    const endBlock = topLevelChild(range.endContainer, range.endOffset, true)
     if (!(startBlock instanceof Element) || !(endBlock instanceof Element)) {
       return false
     }
 
-    const beforeBlockRange = document.createRange()
-    beforeBlockRange.selectNodeContents(startBlock)
-    beforeBlockRange.setEnd(range.startContainer, range.startOffset)
     const beforeBlock = startBlock.cloneNode(false)
-    beforeBlock.appendChild(beforeBlockRange.cloneContents())
+    if (range.startContainer !== root) {
+      const beforeBlockRange = document.createRange()
+      beforeBlockRange.selectNodeContents(startBlock)
+      beforeBlockRange.setEnd(range.startContainer, range.startOffset)
+      beforeBlock.appendChild(beforeBlockRange.cloneContents())
+    }
 
-    const afterBlockRange = document.createRange()
-    afterBlockRange.selectNodeContents(endBlock)
-    afterBlockRange.setStart(range.endContainer, range.endOffset)
     const afterBlock = endBlock.cloneNode(false)
-    afterBlock.appendChild(afterBlockRange.cloneContents())
+    if (range.endContainer !== root) {
+      const afterBlockRange = document.createRange()
+      afterBlockRange.selectNodeContents(endBlock)
+      afterBlockRange.setStart(range.endContainer, range.endOffset)
+      afterBlock.appendChild(afterBlockRange.cloneContents())
+    }
 
     const selectedTopLevelNodes: Node[] = []
     let selectedNode: Node | null = startBlock
@@ -932,6 +1067,11 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
       blocks.push(imageMarkdown)
       continue
     }
+    const styledHtmlLineMarkdown = markdownStyledLineFromElement(child)
+    if (styledHtmlLineMarkdown !== null) {
+      blocks.push(styledHtmlLineMarkdown)
+      continue
+    }
     const styledHtmlMarkdown = markdownStyledHtmlFromElement(child)
     if (styledHtmlMarkdown) {
       blocks.push(styledHtmlMarkdown)
@@ -981,7 +1121,8 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
         .filter((item) => item.tagName.toLowerCase() === "li")
         .map((item, index) => {
           if (blockTagName === "ol") {
-            return `${safeOrderedStart + index}. ${markdownTextFromElement(item)}`
+            const prefix = `${safeOrderedStart + index}. `
+            return `${prefix}${markdownTextFromElement(item).replace(/\n/g, `\n${" ".repeat(prefix.length)}`)}`
           }
 
           const taskInput = item.querySelector<HTMLInputElement>(
@@ -989,17 +1130,20 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
           )
           if (taskInput) {
             const marker = taskInput.checked ? "[x]" : "[ ]"
-            return `- ${marker} ${markdownTextFromElement(item)}`.trimEnd()
+            const prefix = `- ${marker} `
+            return `${prefix}${markdownTextFromElement(item).replace(/\n/g, `\n${" ".repeat(prefix.length)}`)}`.trimEnd()
           }
 
-          return `- ${markdownTextFromElement(item)}`
+          return `- ${markdownTextFromElement(item).replace(/\n/g, "\n  ")}`
         })
       blocks.push(items.join("\n"))
       continue
     }
 
     if (blockTagName === "blockquote") {
-      blocks.push(`> ${markdownTextFromElement(markdownBlock)}`.trimEnd())
+      blocks.push(
+        `> ${markdownTextFromElement(markdownBlock).replace(/\n/g, "\n> ")}`.trimEnd()
+      )
       continue
     }
 

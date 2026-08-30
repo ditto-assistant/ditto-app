@@ -498,6 +498,24 @@ describe("Markdown editor paste", () => {
     expect(host.lastElementChild?.textContent).toBe("tail")
     host.remove()
   })
+
+  it("handles selections with an endpoint on the editor root", () => {
+    const host = loadIntoDom("First\nSecond")
+    document.body.append(host)
+    const secondText = host.lastElementChild?.firstChild
+    if (!secondText) throw new Error("Expected second paragraph text")
+
+    const range = document.createRange()
+    range.setStart(host, 0)
+    range.setEnd(secondText, 3)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    expect(insertMarkdownPaste(host, "## Inserted\n\n- one")).toBe(true)
+    expect(editableElementToMarkdown(host)).toBe("## Inserted\n\n- one\nond")
+    host.remove()
+  })
 })
 
 const hippiusObject = (
@@ -1281,6 +1299,13 @@ describe("markdownToEditableHtml — blank line handling", () => {
 })
 
 describe("markdownToEditableHtml — untouched structure fidelity", () => {
+  it("parses plus-prefixed unordered lists", () => {
+    const host = loadIntoDom("+ one\n+ two")
+
+    expect(host.querySelectorAll("ul > li")).toHaveLength(2)
+    expect(editableElementToMarkdown(host)).toBe("- one\n- two")
+  })
+
   it("keeps mismatched table rows as literal Markdown", () => {
     const source = "A | B\n--- | --- | ---"
     const host = loadIntoDom(source)
@@ -1345,6 +1370,29 @@ describe("markdownToEditableHtml — untouched structure fidelity", () => {
     expect(host.querySelector("tbody td")?.textContent).toBe("*not emphasis*")
     expect(host.querySelector("tbody td strong, tbody td em")).toBeNull()
     expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("preserves body cells beyond the original table header width", () => {
+    const source = ["| A | B |", "| --- | --- |", "| x | y | z |"].join("\n")
+    const host = loadIntoDom(source)
+
+    expect(host.querySelectorAll("thead th")).toHaveLength(3)
+    expect(host.querySelectorAll("tbody td")).toHaveLength(3)
+    expect(editableElementToMarkdown(host)).toContain("| x | y | z |")
+  })
+
+  it("indents continuation lines inside list items", () => {
+    const host = document.createElement("div")
+    host.innerHTML = "<ul><li>first<br>second</li></ul>"
+
+    expect(editableElementToMarkdown(host)).toBe("- first\n  second")
+  })
+
+  it("prefixes every blockquote continuation line", () => {
+    const host = document.createElement("div")
+    host.innerHTML = "<blockquote>first<br>second</blockquote>"
+
+    expect(editableElementToMarkdown(host)).toBe("> first\n> second")
   })
 
   it("preserves Markdown hard-break spaces in ordinary paragraphs", () => {
@@ -1564,6 +1612,12 @@ describe("markdownToEditableHtml — code block handling", () => {
     expect(editableElementToMarkdown(host)).toBe(source)
   })
 
+  it("round-trips an empty fenced code block without adding a blank line", () => {
+    const source = ["```", "```"].join("\n")
+
+    expect(roundTrip(source)).toBe(source)
+  })
+
   it("does not close a four-backtick block at an internal triple fence", () => {
     const source = [
       "````javascript",
@@ -1620,6 +1674,22 @@ describe("markdownToEditableHtml — code block handling", () => {
     expect(host.querySelector("code")?.textContent).toBe(
       "\\* [x](https://example.com)"
     )
+    expect(host.querySelector("a")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("keeps escaped backticks literal instead of creating inline code", () => {
+    const source = "Use \\`literal\\` here."
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("code")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("keeps escaped link syntax literal", () => {
+    const source = "\\[docs](https://example.com)"
+    const host = loadIntoDom(source)
+
     expect(host.querySelector("a")).toBeNull()
     expect(editableElementToMarkdown(host)).toBe(source)
   })
@@ -1696,6 +1766,40 @@ describe("markdownToEditableHtml — artifact image hydration", () => {
 })
 
 describe("markdownToEditableHtml — styled HTML handling", () => {
+  it("preserves a standalone explicit line break", () => {
+    expect(roundTrip("<br>")).toBe("<br>")
+  })
+
+  it("keeps trailing text on the same styled HTML line", () => {
+    const host = loadIntoDom('<span style="color:red">red</span> tail')
+    const serialized = editableElementToMarkdown(host)
+
+    expect(host.querySelector("span")?.textContent).toBe("red")
+    expect(serialized).toContain("</span> tail")
+    expect(serialized).not.toContain("</span>\ntail")
+  })
+
+  it("renders styled HTML that follows plain text on the same line", () => {
+    const source = 'text <span style="color: #ff0000">red</span>'
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("span")?.textContent).toBe("red")
+    expect(host.textContent).toBe("text red")
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("collects and preserves multiline safe HTML blocks", () => {
+    const source = ['<div style="color:red">', "text", "</div>"].join("\n")
+    const host = loadIntoDom(source)
+    const serialized = editableElementToMarkdown(host)
+
+    expect(host.querySelector(".markdown-html-block")?.textContent).toBe(
+      "\ntext\n"
+    )
+    expect(serialized).toContain("<div")
+    expect(serialized).toContain("\ntext\n</div>")
+  })
+
   it("renders escaped safe styled HTML instead of leaving literal tags visible", () => {
     const host = loadIntoDom(
       "&lt;div style=&quot;color: #f0d020; font-style: italic;&quot;&gt;&lt;b&gt;Legacy glow&lt;/b&gt;&lt;/div&gt;"
