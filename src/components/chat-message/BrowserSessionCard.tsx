@@ -1,10 +1,7 @@
 import { createSignal, Show } from "solid-js"
 import { ExternalLink, Loader2, Monitor, X } from "lucide-solid"
 import { z } from "zod"
-import {
-  browserViewURL,
-  establishBrowserViewSession,
-} from "@/api/browserSessions"
+import { browserViewURL, createBrowserSession } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
 
 const BrowserToolResultSchema = z.object({
@@ -30,8 +27,8 @@ export function BrowserSessionCard(props: {
     setLoading(true)
     setError("")
     try {
-      await establishBrowserViewSession()
-      setViewURL(browserViewURL(props.session.viewUrl))
+      const session = await createBrowserSession()
+      setViewURL(browserViewURL(session.viewUrl))
       setOpen(true)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Browser unavailable")
