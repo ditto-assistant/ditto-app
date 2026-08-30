@@ -1700,6 +1700,99 @@ async function main() {
         },
       },
       {
+        id: "v2-settings-drawers-toggle-independently",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop-only Settings drawer contract" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only Settings drawer contract" }
+          }
+
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openSettingsTab("general")
+          )
+          const expandSidebar = page.getByRole("button", {
+            name: "Expand sidebar",
+          })
+          if (
+            (await expandSidebar.count()) > 0 &&
+            (await expandSidebar.isVisible())
+          ) {
+            await expandSidebar.click()
+          }
+
+          const sidebar = await page
+            .locator(".v2-desktop-sidebar")
+            .elementHandle()
+          const main = await page.locator("#main-content").elementHandle()
+          if (!sidebar || !main) {
+            throw new Error("desktop shell identity nodes are missing")
+          }
+
+          const account = page.locator(
+            'button.v2-sidebar-settings-group-trigger[aria-label="Account"]'
+          )
+          await account.waitFor({ state: "visible", timeout: 45_000 })
+          const organizations = page.locator(
+            'button.v2-sidebar-settings-group-trigger[aria-label="Organizations"]'
+          )
+          const connections = page.locator(
+            'button.v2-sidebar-settings-group-trigger[aria-label="Connections"]'
+          )
+
+          await account.click()
+          const closedState = await page
+            .locator(".v2-sidebar-settings-group-trigger")
+            .evaluateAll((triggers) =>
+              triggers.map((trigger) => ({
+                label: trigger.getAttribute("aria-label"),
+                expanded: trigger.getAttribute("aria-expanded"),
+              }))
+            )
+          const closed = closedState.every(
+            (drawer) => drawer.expanded === "false"
+          )
+          if (!closed) {
+            throw new Error(
+              `Settings drawers cannot all be closed: ${JSON.stringify(closedState)}`
+            )
+          }
+
+          await organizations.click()
+          await connections.click()
+          if (
+            (await organizations.getAttribute("aria-expanded")) !== "true" ||
+            (await connections.getAttribute("aria-expanded")) !== "true"
+          ) {
+            throw new Error("Settings drawers do not stay independently open")
+          }
+
+          await page
+            .getByRole("button", { name: "Memory" })
+            .waitFor({ state: "visible" })
+          await page
+            .getByRole("button", { name: "Apps" })
+            .waitFor({ state: "visible" })
+
+          const state = await page.evaluate(
+            ({ sidebar, main }) => ({
+              sameSidebar:
+                document.querySelector(".v2-desktop-sidebar") === sidebar,
+              sameMain: document.querySelector("#main-content") === main,
+            }),
+            { sidebar, main }
+          )
+          if (!state.sameSidebar || !state.sameMain) {
+            throw new Error(
+              `Settings drawer toggles remounted the shell: ${JSON.stringify(state)}`
+            )
+          }
+
+          return { ...state, allClosed: closed, multiOpen: true }
+        },
+      },
+      {
         id: "invalidate-mid-scroll",
         run: async () => {
           const before = await setScrollFraction(page, 0.45)
