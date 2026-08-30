@@ -437,8 +437,10 @@ function PassportStructureCard() {
             aria-hidden="true"
           />
           <span class="min-w-0">
-            Anyone can check it without trusting us. The public verifier reads
-            the manifest, fetches the signing public key at{" "}
+            <T>
+              Anyone can check it without trusting us. The public verifier reads
+              the manifest, fetches the signing public key at
+            </T>{" "}
             <code class="rounded bg-muted px-1 py-0.5 text-xs">
               /api/v5/passport/verification-key/&#123;kid&#125;
             </code>

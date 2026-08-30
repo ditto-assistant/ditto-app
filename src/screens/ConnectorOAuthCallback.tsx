@@ -1,7 +1,7 @@
 import { useNavigate, useParams } from "@solidjs/router"
 import { CheckCircle2, Loader2, XCircle } from "lucide-solid"
-import { createSignal, Match, onMount, Switch } from "solid-js"
-import { connectProvider } from "@/api/connectors"
+import { createSignal, For, Match, onMount, Show, Switch } from "solid-js"
+import { type Challenge, connectProvider } from "@/api/connectors"
 import { Button } from "@/components/ui/button"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
@@ -12,7 +12,7 @@ import {
 import { nextConnectorChallengeSelection } from "@/lib/connectorChallengeSelection"
 import { track } from "@/lib/analytics"
 
-type Phase = "working" | "done" | "error"
+type Phase = "working" | "choose" | "done" | "error"
 
 /**
  * Chat-connector OAuth callback (/connect/oauth/:provider).
@@ -33,6 +33,11 @@ export default function ConnectorOAuthCallback() {
   const navigate = useNavigate()
   const [phase, setPhase] = createSignal<Phase>("working")
   const [detail, setDetail] = createSignal("")
+  const [selectChallenge, setSelectChallenge] = createSignal<Challenge | null>(
+    null
+  )
+  const [picked, setPicked] = createSignal<Set<string>>(new Set())
+  const [submitting, setSubmitting] = createSignal(false)
 
   const authorizationCode = (): string =>
     new URLSearchParams(window.location.search).get("code") ?? ""
@@ -206,13 +211,71 @@ export default function ConnectorOAuthCallback() {
 
   return (
     <div class="flex h-screen items-center justify-center p-6">
-      <div class="flex max-w-sm flex-col items-center gap-3 text-center">
+      <div class="flex w-full max-w-sm flex-col items-center gap-3 text-center">
         <Switch>
           <Match when={phase() === "working"}>
             <Loader2 class="h-8 w-8 animate-spin text-primary" />
             <p class="text-sm text-muted-foreground">
               Finishing the connection…
             </p>
+          </Match>
+          <Match when={phase() === "choose"}>
+            <div class="w-full space-y-3 text-left">
+              <p class="text-sm font-medium">{selectChallenge()?.prompt}</p>
+              <div class="max-h-72 space-y-1 overflow-y-auto rounded-lg border p-2">
+                <For each={selectChallenge()?.options ?? []}>
+                  {(opt) => (
+                    <label class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent/50">
+                      <input
+                        type={
+                          selectChallenge()?.multiSelect === false
+                            ? "radio"
+                            : "checkbox"
+                        }
+                        name={
+                          selectChallenge()?.multiSelect === false
+                            ? selectChallenge()?.field
+                            : undefined
+                        }
+                        class="h-4 w-4 accent-primary"
+                        checked={picked().has(opt.id)}
+                        onChange={() => togglePick(opt.id)}
+                        disabled={submitting()}
+                      />
+                      <span class="truncate">{opt.label}</span>
+                    </label>
+                  )}
+                </For>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs text-muted-foreground">
+                  {picked().size} selected
+                </p>
+                <div class="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={finishToConnections}
+                    disabled={submitting()}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => void submitSelection()}
+                    disabled={picked().size === 0 || submitting()}
+                  >
+                    <Show when={submitting()}>
+                      <Loader2
+                        class="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                    </Show>
+                    Import selected
+                  </Button>
+                </div>
+              </div>
+            </div>
           </Match>
           <Match when={phase() === "done"}>
             <CheckCircle2 class="h-8 w-8 text-green-500" />

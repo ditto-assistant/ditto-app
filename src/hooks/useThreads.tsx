@@ -181,6 +181,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         ...(params.clientRequestID
           ? { clientRequestID: params.clientRequestID }
           : {}),
+        allowedTools: params.allowedTools || [],
       }),
     })
     if (!res.ok) throw new Error("Failed to create thread")

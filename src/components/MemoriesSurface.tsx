@@ -12,7 +12,7 @@ import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import ErrorState from "@/components/ui/ErrorState"
-import { msg, T, useT } from "@/i18n"
+import { msg, Plural, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
@@ -23,6 +23,7 @@ const MemoryMapView = lazy(() => import("@/components/memories/MemoryMapView"))
 const V2MemoriesDirectory: Component<{
   totalSubjects: () => number
 }> = (props) => {
+  const t = useT()
   const directory = useWorkspaceDirectory()
   const surfaces = useSurfaceCoordinator()
 
@@ -34,15 +35,19 @@ const V2MemoriesDirectory: Component<{
       <header class="v2-depth-header v2-memory-folder-header">
         <V2ProfileMenu />
         <span class="v2-memory-folder-title">
-          <small>Files</small>
-          <strong>Memories</strong>
+          <small>
+            <T>Files</T>
+          </small>
+          <strong>
+            <T>Memories</T>
+          </strong>
         </span>
         <button
           type="button"
           class="v2-icon-action"
           onClick={() => surfaces.openFiles({ workspaceId: null })}
-          aria-label="Back to Files"
-          title="Back to Files"
+          aria-label={t(msg("Back to Files"))}
+          title={t(msg("Back to Files"))}
         >
           <V2Icon name="back" />
         </button>
@@ -51,15 +56,21 @@ const V2MemoriesDirectory: Component<{
       <div class="v2-depth-scroll v2-memory-folder-scroll">
         <header class="v2-memory-folder-summary">
           <div>
-            <h1>Knowledge graphs</h1>
-            <small>Open a graph to explore its connected memories.</small>
+            <h1>
+              <T>Knowledge graphs</T>
+            </h1>
+            <small>
+              <T>Open a graph to explore its connected memories.</T>
+            </small>
           </div>
           <span>
-            {directory.isPending()
-              ? "Loading"
-              : `${directory.workspaces().length} ${
-                  directory.workspaces().length === 1 ? "graph" : "graphs"
-                }`}
+            <Show when={!directory.isPending()} fallback={<T>Loading</T>}>
+              <Plural
+                n={directory.workspaces().length}
+                one="{n} graph"
+                other="{n} graphs"
+              />
+            </Show>
           </span>
         </header>
         <V2MemoryGraphFiles activeSubjectCount={props.totalSubjects} />
@@ -103,16 +114,20 @@ const MemoriesSurface: Component = () => {
               onClick={leaveMemories}
               class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
               aria-label={
-                memoriesTab() === "map" ? "Back to memories" : "Back to files"
+                memoriesTab() === "map"
+                  ? t(msg("Back to memories"))
+                  : t(msg("Back to files"))
               }
               title={
-                memoriesTab() === "map" ? "Back to memories" : "Back to files"
+                memoriesTab() === "map"
+                  ? t(msg("Back to memories"))
+                  : t(msg("Back to files"))
               }
             >
               <V2Icon name="back" />
             </button>
             <h1 class="mr-1 text-sm font-semibold text-foreground">
-              {memoriesTab() === "map" ? "Graph" : "Memories"}
+              {memoriesTab() === "map" ? t(msg("Graph")) : t(msg("Memories"))}
             </h1>
             <Show when={memoriesTab() !== "map"}>
               <button
@@ -123,7 +138,9 @@ const MemoriesSurface: Component = () => {
                 title="Open graph"
               >
                 <Network class="h-4 w-4" />
-                <span>Graph</span>
+                <span>
+                  <T>Graph</T>
+                </span>
               </button>
             </Show>
             {/* Graph selection lives in the single sidebar Graphs switcher (synced to
@@ -141,11 +158,13 @@ const MemoriesSurface: Component = () => {
                 "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35",
                 memoriesTab() === "map" ? "ml-auto" : ""
               )}
-              aria-label="Share this workspace"
-              title="Share this workspace"
+              aria-label={t(msg("Share this workspace"))}
+              title={t(msg("Share this workspace"))}
             >
               <Share2 class="h-4 w-4" />
-              <span class="hidden sm:inline">Share</span>
+              <span class="hidden sm:inline">
+                <T>Share</T>
+              </span>
             </button>
           </header>
 
@@ -153,8 +172,10 @@ const MemoriesSurface: Component = () => {
           Hidden once a graph is empty — the empty state does the explaining. */}
           <Show when={memoriesTab() === "map" && !isEmpty() && !isErrored()}>
             <p class="v2-memory-graph-copy shrink-0 border-b border-border/60 px-3 py-1.5 text-xs leading-snug text-muted-foreground">
-              Your memories are grouped by topic. Each bubble is something Ditto
-              has learned about you.
+              <T>
+                Your memories are grouped by topic. Each bubble is something
+                Ditto has learned about you.
+              </T>
             </p>
           </Show>
 
@@ -164,8 +185,12 @@ const MemoriesSurface: Component = () => {
             <Switch>
               <Match when={isErrored()}>
                 <ErrorState
-                  title="Couldn't load your memories"
-                  message="Something went wrong fetching your memories. Check your connection and try again."
+                  title={t(msg("Couldn't load your memories"))}
+                  message={t(
+                    msg(
+                      "Something went wrong fetching your memories. Check your connection and try again."
+                    )
+                  )}
                   onRetry={() => atlas.refetch()}
                 />
               </Match>
@@ -175,14 +200,14 @@ const MemoriesSurface: Component = () => {
                     <Network class="h-6 w-6" />
                   </div>
                   <p class="max-w-xs text-sm text-muted-foreground">
-                    Chat with Ditto and your memory map will grow here.
+                    <T>Chat with Ditto and your memory map will grow here.</T>
                   </p>
                   <button
                     type="button"
                     onClick={surfaces.openMainAgent}
                     class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-primary/40"
                   >
-                    Start a chat
+                    <T>Start a chat</T>
                   </button>
                 </div>
               </Match>

@@ -33,6 +33,10 @@ import {
   SettingsProposalCard,
   SettingsProposalSchema,
 } from "./SettingsProposalCard"
+import {
+  ArtifactDeleteApprovalCard,
+  ArtifactDeleteProposalSchema,
+} from "./ArtifactDeleteApprovalCard"
 import { UIActionCard } from "./UIActionCard"
 import { CapabilityWalkthroughSchema, WalkthroughCard } from "./WalkthroughCard"
 import {
@@ -160,6 +164,23 @@ const CARD_ADAPTERS = [
     "recipe_run_proposal",
     RecipeRunProposalSchema,
     (proposal) => <RecipeRunProposalCard proposal={proposal} />
+  ),
+  // Same card as recipe_proposal; it switches to a PATCH on Apply when the
+  // proposal names a workflow that already exists.
+  defineCardAdapter(
+    "recipe_update_proposal",
+    RecipeApprovalProposalSchema,
+    (proposal, context) => (
+      <RecipeApprovalCard
+        proposal={proposal}
+        idempotencyKey={context.toolCallId}
+      />
+    )
+  ),
+  defineCardAdapter(
+    "artifact_delete_proposal",
+    ArtifactDeleteProposalSchema,
+    (proposal) => <ArtifactDeleteApprovalCard proposal={proposal} />
   ),
   defineCardAdapter(
     "capability_walkthrough",

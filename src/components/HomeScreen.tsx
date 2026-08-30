@@ -248,15 +248,22 @@ export default function HomeScreen() {
                 onScrollToBottomControlChange={setScrollToBottomControl}
                 onLoadOlderMessagesControlChange={setLoadOlderMessagesControl}
                 sendMessage={
-                  <Show
-                    when={isGraphWritable()}
-                    fallback={
+                  <Switch>
+                    <Match when={activeGraph().status === "loading"}>
+                      <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                        <span>
+                          <T>Loading workspace…</T>
+                        </span>
+                      </div>
+                    </Match>
+                    <Match when={!activeGraph().ready}>
                       <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
                         <Eye class="h-4 w-4 shrink-0" />
                         <span>
-                          This is a read-only workspace. Open Memories in the
-                          sidebar to browse it, or switch to one of your own
-                          Workspaces to chat.
+                          <T>
+                            This workspace is unavailable. Switch to another
+                            Workspace to chat.
+                          </T>
                         </span>
                       </div>
                     </Match>

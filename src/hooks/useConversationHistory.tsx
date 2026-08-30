@@ -82,6 +82,11 @@ const pendingCommandScopeKey = (
   sessionID: string
 ): string => `${uid}\x00${graphID}\x00${sessionID}`
 
+// A cache-only scope used while a non-main alias is unresolved. Network reads
+// are disabled in this state; keeping it distinct from "" prevents stale or
+// inaccessible aliases from ever borrowing Personal Main cache entries.
+const UNRESOLVED_GRAPH_SCOPE = "__unresolved_graph_scope__"
+
 /**
  * Pick which pages the visible-message list should flatten.
  *
@@ -1001,7 +1006,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     pendingCommandRevision()
     const commandScopeKey = pendingCommandScopeKey(
       user()?.uid ?? "",
-      activeKgID(),
+      activeConversationGraphID(),
       currentSessionId
     )
     const commandMessages = pendingCommandMessages.get(commandScopeKey) ?? []
@@ -1043,7 +1048,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const currentSessionId = currentConversationSessionId()
     const commandScopeKey = pendingCommandScopeKey(
       user()?.uid ?? "",
-      activeKgID(),
+      activeConversationGraphID(),
       currentSessionId
     )
     const commandMessages = pendingCommandMessages.get(commandScopeKey) ?? []
@@ -1229,7 +1234,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   ): string => {
     const pendingMessageId = `remote-${turnID}`
     const cacheSessionId = getConversationSessionId(sessionId)
-    const graphID = activeKgID()
+    const graphID = activeConversationGraphID()
     const timestamp = Date.now()
     const pendingMessage: Memory = {
       id: pendingMessageId,
@@ -2672,7 +2677,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const finishRemoteStream = (
     sessionId: string,
     pairID = "",
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity,
     errorMessage = ""
   ) => {
@@ -2785,9 +2790,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!remoteStreamMatches(slot, identity)) return
     const pendingMessageId = slot?.pendingMessageId ?? ""
     const output = slot?.output
+    const scrollSnapshot =
+      sessionId === currentConversationSessionId() &&
+      graphID === activeConversationGraphID()
+        ? captureChatScrollState()
+        : null
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
     finalizeCommandMessage(sessionId, graphID, pendingMessageId, "", output)
+    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   // Use accessor functions for query properties to maintain SolidJS reactivity.

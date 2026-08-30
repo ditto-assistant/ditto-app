@@ -646,8 +646,8 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
         // Visual feedback - temporarily change icon to checkmark
         const originalHTML = button.innerHTML
         const originalLabel =
-          button.getAttribute("aria-label") ?? "Copy code to clipboard"
-        button.setAttribute("aria-label", "Copied!")
+          button.getAttribute("aria-label") ?? t(msg("Copy code to clipboard"))
+        button.setAttribute("aria-label", t(msg("Copied!")))
         button.innerHTML = `<svg data-v2-icon="check" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.75 12.5 L9.75 17.5 L19.25 6.5"/></svg>`
         button.classList.add("copied")
         setTimeout(() => {

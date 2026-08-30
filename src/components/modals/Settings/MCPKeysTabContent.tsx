@@ -1099,7 +1099,9 @@ opencode mcp list`
             <div class="space-y-3">
               <div
                 role="group"
-                aria-label={`${activeProvider().label} surface`}
+                aria-label={t(msg("{{provider}} surface"), {
+                  provider: activeProvider().label,
+                })}
                 class="flex min-w-0 max-w-full border-b border-border"
               >
                 <For each={activeProvider().surfaces}>

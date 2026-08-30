@@ -14,6 +14,10 @@ function graph(
     canWrite: true,
     name: "",
     owned: true,
+    isCompanyMain: false,
+    graphSlug: "",
+    mode: "personal",
+    role: "owner",
     ...overrides,
   }
 }

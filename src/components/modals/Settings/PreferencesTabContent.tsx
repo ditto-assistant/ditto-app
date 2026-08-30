@@ -1,5 +1,6 @@
 import {
   Keyboard,
+  Languages,
   Palette,
   RotateCcw,
   Square,
@@ -12,7 +13,7 @@ import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { msg, T, useAppLocale, useT } from "@/i18n"
+import { localeEndonym, msg, T, useAppLocale, useT } from "@/i18n"
 import {
   CUSTOM_PALETTE_KEYS,
   Density,
@@ -123,25 +124,25 @@ interface ThemeChoice {
 const themeChoices: ThemeChoice[] = [
   {
     value: "system",
-    label: "System",
+    label: msg("System"),
     surface: "linear-gradient(135deg, #f7f7f8 50%, #161618 50%)",
     ink: "#68686b",
   },
   {
     value: "light",
-    label: "Light",
+    label: msg("Light"),
     surface: "#f7f7f8",
     ink: "#2a2a2c",
   },
   {
     value: "dark",
-    label: "Dark",
+    label: msg("Dark"),
     surface: "#161618",
     ink: "#efeff0",
   },
   {
     value: "sepia",
-    label: "Sepia",
+    label: msg("Sepia"),
     surface: "#f0e6d2",
     ink: "#43372a",
   },
@@ -153,19 +154,20 @@ const themeChoices: ThemeChoice[] = [
   },
   {
     value: "midnight",
-    label: "Midnight",
+    label: msg("Midnight"),
     surface: "#101011",
     ink: "#efeff0",
   },
   {
     value: "custom",
-    label: "Custom",
+    label: msg("Custom"),
     surface: "#dedee0",
     ink: "#2a2a2c",
   },
 ]
 
 function ThemeGrid(props: { value: Theme; onChange: (value: Theme) => void }) {
+  const t = useT()
   return (
     <div
       class="v2-interface-theme-grid grid grid-cols-3 gap-2 sm:grid-cols-4"
@@ -215,15 +217,19 @@ const customPaletteFields: {
   label: string
   fallback: string
 }[] = [
-  { key: "--background", label: "Background", fallback: "#f7f7f8" },
-  { key: "--foreground", label: "Text", fallback: "#2a2a2c" },
-  { key: "--card", label: "Card", fallback: "#efeff0" },
-  { key: "--primary", label: "Primary", fallback: "#2a2a2c" },
-  { key: "--primary-foreground", label: "Primary text", fallback: "#f7f7f8" },
-  { key: "--secondary", label: "Secondary", fallback: "#e5e5e7" },
-  { key: "--muted", label: "Muted", fallback: "#dedee0" },
-  { key: "--accent", label: "Accent", fallback: "#d3d3d6" },
-  { key: "--border", label: "Border", fallback: "#b8b8bc" },
+  { key: "--background", label: msg("Background"), fallback: "#f7f7f8" },
+  { key: "--foreground", label: msg("Text"), fallback: "#2a2a2c" },
+  { key: "--card", label: msg("Card"), fallback: "#efeff0" },
+  { key: "--primary", label: msg("Primary"), fallback: "#2a2a2c" },
+  {
+    key: "--primary-foreground",
+    label: msg("Primary text"),
+    fallback: "#f7f7f8",
+  },
+  { key: "--secondary", label: msg("Secondary"), fallback: "#e5e5e7" },
+  { key: "--muted", label: msg("Muted"), fallback: "#dedee0" },
+  { key: "--accent", label: msg("Accent"), fallback: "#d3d3d6" },
+  { key: "--border", label: msg("Border"), fallback: "#b8b8bc" },
 ]
 
 function CustomPaletteEditor(props: {
@@ -397,7 +403,7 @@ const PreferencesTabContent: Component = () => {
         </Show>
 
         <div class="v2-interface-settings-list flex min-w-0 max-w-full flex-col gap-5">
-          <SettingsGroup title="Color & theme">
+          <SettingsGroup title={t(msg("Language"))}>
             <SettingsSection
               title={t(msg("App language"))}
               description={t(
@@ -443,8 +449,10 @@ const PreferencesTabContent: Component = () => {
 
           <SettingsGroup title={t(msg("Typography"))}>
             <SettingsSection
-              title="Global font size"
-              description="Scales the entire interface, including conversations."
+              title={t(msg("Global font size"))}
+              description={t(
+                msg("Scales the entire interface, including conversations.")
+              )}
               icon={Type}
             >
               <SegmentedChoices

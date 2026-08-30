@@ -8,26 +8,11 @@ import {
   deleteAccessibleKnowledgeGraph,
 } from "@/api/accessibleKnowledgeGraphs"
 import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
-import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage } from "@/types/errors"
 
 export const ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS = 15 * 1000
-
-const DEFAULT_ACCESSIBLE_KNOWLEDGE_GRAPHS = {
-  knowledgeGraphs: [
-    {
-      alias: MAIN_KG_ALIAS,
-      kgID: "",
-      isMain: true,
-      appID: "",
-      canRead: true,
-      canWrite: true,
-      name: "",
-      owned: false,
-    },
-  ],
-}
 
 export function accessibleGraphAccessRefetchInterval(query: {
   state: {
@@ -44,9 +29,11 @@ export function accessibleGraphAccessRefetchInterval(query: {
     : false
 }
 
-// The knowledge graphs the user can browse in the Memories tab: their MAIN KG
-// plus every app KG an app has provisioned for them. Fetch and validation
-// failures resolve to main so graph selectors always retain a safe option.
+// The knowledge graphs the user can browse in the Memories tab: their main KG
+// plus every app KG an app has provisioned for them. This response is
+// authoritative for access, so do not replace failures with guessed owner data.
+// Consumers guard pending reads; TanStack retains the last successful data when
+// a background refetch fails.
 export function useAccessibleKnowledgeGraphs() {
   return useDittoQuery({
     queryKey: "accessibleKnowledgeGraphs",
@@ -62,7 +49,21 @@ export function useAccessibleKnowledgeGraphs() {
     // invalidation cannot observe them. Poll while any external/company graph
     // is visible, including currently-writable grants that may be downgraded.
     refetchInterval: accessibleGraphAccessRefetchInterval,
-    fallback: DEFAULT_ACCESSIBLE_KNOWLEDGE_GRAPHS,
+  })
+}
+
+export function useResolvedAccessibleKnowledgeGraphAlias(
+  alias: Accessor<string>,
+  enabled: Accessor<boolean>
+) {
+  return useDittoQuery({
+    queryKey: () => ["accessibleKnowledgeGraphAlias", alias()],
+    url: () =>
+      `/api/v5/knowledge-graphs/resolve?alias=${encodeURIComponent(alias())}`,
+    schema: AccessibleKnowledgeGraphSchema,
+    enabled,
+    cache: "no-store",
+    retry: false,
   })
 }
 
@@ -99,24 +100,7 @@ export function selectedKgWritable(
 // deep link cannot briefly mount writable controls.
 export function useSelectedKgWritable() {
   const kgQuery = useAccessibleKnowledgeGraphs()
-  const queryClient = useQueryClient()
-  const { user: authUser } = useAuth()
-
-  return createMemo(() => {
-    // Message action rows mount while a response is finalizing. Reading the
-    // Solid Query `data` proxy there can register its unresolved resource with
-    // the app-wide Suspense boundary and remount the entire shell. Track the
-    // safe result timestamp for reactivity, then read the synchronous cache.
-    void kgQuery.dataUpdatedAt
-    const cached = queryClient.getQueryData<
-      typeof DEFAULT_ACCESSIBLE_KNOWLEDGE_GRAPHS
-    >(["accessibleKnowledgeGraphs", authUser()?.uid])
-    const list =
-      cached?.knowledgeGraphs ??
-      DEFAULT_ACCESSIBLE_KNOWLEDGE_GRAPHS.knowledgeGraphs
-    const g = findKnowledgeGraphByAlias(list, activeGraphAlias())
-    return g ? g.canWrite : true
-  })
+  return createMemo(() => selectedKgWritable(kgQuery, activeGraphAlias()))
 }
 
 // Permanently delete the caller's own app graph (purges its memories + grants;

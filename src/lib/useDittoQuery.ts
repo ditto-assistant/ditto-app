@@ -161,7 +161,8 @@ export function useDittoQuery<
   const requiresAuth = options.requiresAuth !== false
 
   return useQuery<TData, Error, TData, readonly unknown[]>(() => {
-    const userId = authUser()?.uid
+    const queryUser = authUser()
+    const userId = queryUser?.uid
 
     // Build query key - append userId for cache isolation if auth required.
     // Resolve the function form inside this reactive scope so a key that depends

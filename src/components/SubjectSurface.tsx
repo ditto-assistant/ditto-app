@@ -134,7 +134,7 @@ export const SubjectBrowser: Component<{
                 when={hasSelectedSubject()}
                 fallback={
                   <div class="flex h-full items-center justify-center text-sm text-muted-foreground">
-                    Select a subject to view its memories
+                    <T>Select a subject to view its memories</T>
                   </div>
                 }
               >
@@ -235,6 +235,7 @@ const SubjectList: Component<{
   sidebar?: boolean
   v2?: boolean
 }> = (props) => {
+  const t = useT()
   const topSubjects = useTopSubjects()
   const atlas = useAtlasStatus()
   const [filterText, setFilterText] = createSignal("")
@@ -305,19 +306,19 @@ const SubjectList: Component<{
               <Search class="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="text"
-                placeholder="Filter subjects..."
+                placeholder={t(msg("Filter subjects..."))}
                 value={filterText()}
                 onInput={(e) => setFilterText(e.currentTarget.value)}
                 class={cn(
                   "w-full rounded-lg border border-border bg-background py-1.5 pl-8 pr-3 text-sm",
                   "placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
                 )}
-                aria-label="Filter subjects"
+                aria-label={t(msg("Filter subjects"))}
               />
             </div>
             <div
               role="group"
-              aria-label="Filter subjects by ingestion state"
+              aria-label={t(msg("Filter subjects by ingestion state"))}
               class="flex items-center gap-1 rounded-lg bg-muted/60 p-1 text-xs"
             >
               <button
@@ -331,7 +332,7 @@ const SubjectList: Component<{
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                All
+                <T>All</T>
               </button>
               <button
                 type="button"
@@ -350,7 +351,7 @@ const SubjectList: Component<{
                     aria-hidden="true"
                   />
                 </Show>
-                Ingesting
+                <T>Ingesting</T>
                 <Show when={atlas.pendingCount() > 0}>
                   <span class="tabular-nums">({atlas.pendingCount()})</span>
                 </Show>
@@ -387,12 +388,12 @@ const SubjectList: Component<{
               fallback={
                 <div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
                   <Loader2 class="h-4 w-4 animate-spin" />
-                  Loading…
+                  <T>Loading…</T>
                 </div>
               }
             >
               <div class="v2-directory-state" role="status">
-                Loading memories…
+                <T>Loading memories…</T>
               </div>
             </Show>
           </Match>
@@ -404,12 +405,24 @@ const SubjectList: Component<{
               )}
             >
               {filterText().trim()
-                ? "No subjects match your filter"
+                ? t(msg("No subjects match your filter"))
                 : isIngesting()
                   ? props.v2
-                    ? "Nothing is ingesting. New subjects connect after your next message."
-                    : "Nothing is ingesting right now — new subjects connect into your atlas after your next message."
-                  : "No subjects yet. Start chatting to build your knowledge graph."}
+                    ? t(
+                        msg(
+                          "Nothing is ingesting. New subjects connect after your next message."
+                        )
+                      )
+                    : t(
+                        msg(
+                          "Nothing is ingesting right now — new subjects connect into your atlas after your next message."
+                        )
+                      )
+                  : t(
+                      msg(
+                        "No subjects yet. Start chatting to build your knowledge graph."
+                      )
+                    )}
             </div>
           </Match>
           <Match when={true}>
@@ -442,7 +455,9 @@ const SubjectList: Component<{
                                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
                               )}
                               aria-current={isSelected() ? "page" : undefined}
-                              aria-label={`View subject: ${subject.subjectText}`}
+                              aria-label={t(msg("View subject: {{name}}"), {
+                                name: subject.subjectText,
+                              })}
                             >
                               <Hash class="h-3.5 w-3.5 shrink-0 text-primary/70" />
                               <span class="flex-1 min-w-0 truncate">
@@ -451,13 +466,17 @@ const SubjectList: Component<{
                               <Show when={subject.pending}>
                                 <span
                                   class="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-medium text-amber-600 dark:text-amber-400"
-                                  title="Waiting to connect into your atlas — finishes on your next message"
+                                  title={t(
+                                    msg(
+                                      "Waiting to connect into your atlas — finishes on your next message"
+                                    )
+                                  )}
                                 >
                                   <span
                                     class="h-1 w-1 animate-pulse rounded-full bg-amber-500"
                                     aria-hidden="true"
                                   />
-                                  Ingesting
+                                  <T>Ingesting</T>
                                 </span>
                               </Show>
                               <Show when={subject.pairCount != null}>
@@ -486,11 +505,11 @@ const SubjectList: Component<{
                           fallback={
                             <>
                               <Loader2 class="h-3 w-3 animate-spin mr-1.5" />
-                              Loading…
+                              <T>Loading…</T>
                             </>
                           }
                         >
-                          Load more
+                          <T>Load more</T>
                         </Show>
                       </Button>
                     </div>
@@ -569,8 +588,8 @@ const SubjectList: Component<{
                   disabled={topSubjects.isFetchingNextPage()}
                 >
                   {topSubjects.isFetchingNextPage()
-                    ? "Loading more…"
-                    : "Load more"}
+                    ? t(msg("Loading more…"))
+                    : t(msg("Load more"))}
                 </button>
               </Show>
             </Show>
@@ -589,6 +608,7 @@ const SubjectDetail: Component<{
   subject: ActiveSubjectData
   v2?: boolean
 }> = (props) => {
+  const t = useT()
   const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
   const { viewArtifact } = useArtifactViewer()

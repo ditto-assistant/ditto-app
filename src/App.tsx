@@ -292,21 +292,23 @@ function App() {
       client={queryClient}
       persistOptions={persistOptions}
     >
-      <AuthProvider>
-        <ThemeProvider>
-          <FontSizeProvider>
-            <ConfirmationDialogProvider>
-              <AppErrorBoundary>
-                <Suspense fallback={<PageLoader />}>
-                  {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
-                </Suspense>
-              </AppErrorBoundary>
-              <UpdateNotificationWrapper />
-              <ToasterWrapper />
-            </ConfirmationDialogProvider>
-          </FontSizeProvider>
-        </ThemeProvider>
-      </AuthProvider>
+      <AppTranslationProvider>
+        <AuthProvider>
+          <ThemeProvider>
+            <FontSizeProvider>
+              <ConfirmationDialogProvider>
+                <AppErrorBoundary>
+                  <Suspense fallback={<PageLoader />}>
+                    {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
+                  </Suspense>
+                </AppErrorBoundary>
+                <UpdateNotificationWrapper />
+                <ToasterWrapper />
+              </ConfirmationDialogProvider>
+            </FontSizeProvider>
+          </ThemeProvider>
+        </AuthProvider>
+      </AppTranslationProvider>
       <ShowDevtools />
     </PersistQueryClientProvider>
   )

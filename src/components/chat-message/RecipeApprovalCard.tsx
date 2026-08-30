@@ -6,7 +6,14 @@ import {
   Workflow,
   X,
 } from "@/components/v2/V2AppIcons"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import { z } from "zod"
 import {
   EDGE_KINDS,
@@ -152,6 +159,36 @@ export const RecipeApprovalProposalSchema = z.object({
 export type RecipeApprovalProposal = z.infer<
   typeof RecipeApprovalProposalSchema
 >
+
+export function parseRecipeApprovalProposal(
+  value: unknown
+): RecipeApprovalProposal | null {
+  const result = RecipeApprovalProposalSchema.safeParse(value)
+  return result.success ? result.data : null
+}
+
+// Superseded proposals: when the user asks for a change before applying, the
+// model re-proposes and names the earlier card via `supersedes`. That card must
+// stop offering Apply, or the thread ends up with two buttons that each create a
+// separate workflow.
+//
+// The two cards live in different messages, so this is a module-level registry
+// rather than component state. Tool-call ids are globally unique, so an entry
+// can never collide with another thread's card and nothing needs clearing on
+// thread switch — an id that was superseded stays superseded.
+const [supersededIds, setSupersededIds] = createSignal<ReadonlySet<string>>(
+  new Set()
+)
+
+function markSuperseded(id: string) {
+  if (supersededIds().has(id)) return
+  setSupersededIds((prev) => new Set<string>(prev).add(id))
+}
+
+/** Exposed for tests: forget every recorded supersede. */
+export function __resetSupersededProposals() {
+  setSupersededIds(new Set<string>())
+}
 
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
 // applied/committed status means the user already created this recipe, so on a
