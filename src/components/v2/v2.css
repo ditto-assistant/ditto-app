@@ -8377,7 +8377,6 @@ button.v2-search-result {
    overflow menu, and reports save state inline, so the canvas keeps the height
    the footer used to spend on the words "MD PREVIEW". */
 .v2-file-preview {
-  container: v2-file-preview / inline-size;
   display: flex;
   min-height: 0;
   flex: 1;
@@ -8395,6 +8394,7 @@ button.v2-search-result {
 }
 
 .v2-preview-bar {
+  container: v2-file-preview / inline-size;
   display: flex;
   min-height: calc(52px + env(safe-area-inset-top));
   flex: none;
