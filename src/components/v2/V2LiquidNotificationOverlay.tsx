@@ -17,6 +17,8 @@ import { getActivityIslandDeviceContext } from "@/lib/activityIslandDevice"
 
 const NOTIFICATION_VISIBLE_MS = 8_000
 const LIQUID_GROW_MS = 2_000
+const LIQUID_SHOULDER_BODY_PATH = "M50 24C77.6 24 100 13.3 100 0V28H50Z"
+const LIQUID_SHOULDER_OUTLINE_PATH = "M50 24C77.6 24 100 13.3 100 0"
 
 type LiquidNotificationPhase = "growing" | "preview" | "expanded"
 
@@ -36,11 +38,11 @@ export function V2IslandLiquidShoulders(
       >
         <path
           class="v2-island-liquid-shoulder-body"
-          d="M46 24C78 24 100 20 100 0V28H46Z"
+          d={LIQUID_SHOULDER_BODY_PATH}
         />
         <path
           class="v2-island-liquid-shoulder-outline"
-          d="M46 24C78 24 100 20 100 0"
+          d={LIQUID_SHOULDER_OUTLINE_PATH}
         />
       </svg>
       <Show when={props.presentationMode === "physical"}>
@@ -51,14 +53,16 @@ export function V2IslandLiquidShoulders(
         viewBox="0 0 100 28"
         preserveAspectRatio="none"
       >
-        <path
-          class="v2-island-liquid-shoulder-body"
-          d="M0 0C0 20 22 24 54 24V28H0Z"
-        />
-        <path
-          class="v2-island-liquid-shoulder-outline"
-          d="M0 0C0 20 22 24 54 24"
-        />
+        <g transform="translate(100 0) scale(-1 1)">
+          <path
+            class="v2-island-liquid-shoulder-body"
+            d={LIQUID_SHOULDER_BODY_PATH}
+          />
+          <path
+            class="v2-island-liquid-shoulder-outline"
+            d={LIQUID_SHOULDER_OUTLINE_PATH}
+          />
+        </g>
       </svg>
     </span>
   )

@@ -688,10 +688,7 @@
   --v2-island-arrival-duration: 240ms;
   --v2-island-expand-duration: 260ms;
   --v2-island-task-compact-width: 160px;
-  --v2-island-compact-shoulder-inset: max(
-    0px,
-    calc((100% - var(--v2-island-task-compact-width)) / 2 + 4px)
-  );
+  --v2-island-compact-shoulder-inset: 0px;
   --v2-island-neck-width: calc(var(--v2-island-capsule-width) - 8px);
   position: fixed;
   z-index: 2;
@@ -736,11 +733,17 @@
     var(--v2-ease-out-expo) both;
 }
 
-/* Tuck the compact shoulder fill inside the Working capsule's rounded ends so
-   only its upper concave curve remains visible. The neck underlaps the native
-   pill by four pixels per side, hiding device-specific cutout edge variance. */
+/* Size the compact shoulders intrinsically instead of slicing the full-width
+   SVG with a clip. The narrow side columns now preserve the whole Bézier, so
+   the native pill flows into the rounded Working capsule without hard ears. */
 .v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulders {
   z-index: 0;
+  width: min(var(--v2-island-task-compact-width), 100%);
+  grid-template-columns: minmax(0, 1fr) var(--v2-island-neck-width) minmax(
+      0,
+      1fr
+    );
+  clip-path: none;
 }
 
 .v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulder-outline {
@@ -852,7 +855,9 @@
       var(--v2-island-compact-shoulder-inset)
   );
   transform: translateX(-50%);
-  transition: clip-path var(--v2-island-expand-duration) var(--v2-ease-out-expo);
+  transition:
+    width var(--v2-island-expand-duration) var(--v2-ease-out-expo),
+    clip-path var(--v2-island-expand-duration) var(--v2-ease-out-expo);
   pointer-events: none;
 }
 

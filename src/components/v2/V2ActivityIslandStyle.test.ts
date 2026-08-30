@@ -76,10 +76,15 @@ describe("V2 activity island styles", () => {
     expect(styles).toMatch(
       /\.v2-island-liquid-shoulder\.is-right \{[\s\S]*?grid-column: 3;/
     )
-    expect(overlay).toContain("M46 24C78 24 100 20 100 0V28H46Z")
-    expect(overlay).toContain("M46 24C78 24 100 20 100 0")
-    expect(overlay).toContain("M0 0C0 20 22 24 54 24V28H0Z")
-    expect(overlay).toContain("M0 0C0 20 22 24 54 24")
+    expect(overlay).toMatch(
+      /const LIQUID_SHOULDER_BODY_PATH =\s*"M50 24C77\.6 24 100 13\.3 100 0V28H50Z"/
+    )
+    expect(overlay).toContain(
+      'const LIQUID_SHOULDER_OUTLINE_PATH = "M50 24C77.6 24 100 13.3 100 0"'
+    )
+    expect(overlay.match(/d=\{LIQUID_SHOULDER_BODY_PATH\}/g)).toHaveLength(2)
+    expect(overlay.match(/d=\{LIQUID_SHOULDER_OUTLINE_PATH\}/g)).toHaveLength(2)
+    expect(overlay).toContain('transform="translate(100 0) scale(-1 1)"')
     expect(styles).toMatch(
       /\.v2-island-notification\[data-island-phase="expanded"\][\s\S]*?\.v2-island-liquid-shoulders \{[\s\S]*?clip-path: inset\(0\);/
     )
@@ -118,10 +123,10 @@ describe("V2 activity island styles", () => {
       /\.v2-island-task-activity:not\(\.is-expanded\) \{[\s\S]*?--v2-island-neck-width:/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity \{[\s\S]*?--v2-island-task-compact-width: 160px;[\s\S]*?--v2-island-compact-shoulder-inset: max\([\s\S]*?calc\(\(100% - var\(--v2-island-task-compact-width\)\) \/ 2 \+ 4px\)[\s\S]*?\);/
+      /\.v2-island-task-activity \{[^}]*--v2-island-compact-shoulder-inset: 0px;/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulders \{[\s\S]*?z-index: 0;/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulders \{[\s\S]*?z-index: 0;[\s\S]*?width: min\(var\(--v2-island-task-compact-width\), 100%\);[\s\S]*?grid-template-columns:[\s\S]*?var\(--v2-island-neck-width\)[\s\S]*?clip-path: none;/
     )
     expect(styles).toMatch(
       /\.v2-island-task-activity:not\(\.is-expanded\)\s+\.v2-island-liquid-shoulder-outline \{[\s\S]*?display: none;/
