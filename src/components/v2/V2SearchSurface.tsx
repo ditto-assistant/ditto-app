@@ -63,8 +63,22 @@ interface QuickNavigationItem {
   domId: string
 }
 
-function quickResultDomID(id: string): string {
-  return `v2-search-result-${id.replace(/[^a-zA-Z0-9_-]/g, "-")}`
+export function quickResultDomID(id: string): string {
+  return `v2-search-result-${encodeURIComponent(id)}`
+}
+
+export function resolveQuickSelection(
+  current: string | null,
+  items: readonly QuickNavigationItem[]
+): string | null {
+  if (
+    current &&
+    current !== ASK_DITTO_ITEM_ID &&
+    items.some((item) => item.domId === current)
+  ) {
+    return current
+  }
+  return items[0]?.domId ?? null
 }
 
 /**
@@ -521,9 +535,7 @@ export default function V2SearchSurface() {
     const items = quickNavigationItems()
     setSelectedItemID((current) => {
       if (!visible) return null
-      if (current && items.some((item) => item.domId === current))
-        return current
-      return items[0]?.domId ?? null
+      return resolveQuickSelection(current, items)
     })
   })
 

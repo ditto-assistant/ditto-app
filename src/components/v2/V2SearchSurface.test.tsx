@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import V2SearchSurface, {
   type ArtifactWalkState,
   MAX_ARTIFACT_PAGE_STEPS,
+  quickResultDomID,
+  resolveQuickSelection,
   shouldWalkArtifactPage,
 } from "./V2SearchSurface"
 import { requestV2SearchNavigation } from "./v2SearchComposer"
@@ -214,6 +216,20 @@ describe("V2 search surface", () => {
 
     fireEvent.click(ask)
     expect(mocks.askDitto).toHaveBeenCalledWith("quarterly")
+  })
+
+  it("keeps punctuation-distinct result ids unique for keyboard navigation", () => {
+    expect(quickResultDomID("file:a/b")).not.toBe(quickResultDomID("file:a?b"))
+  })
+
+  it("promotes a delayed direct match over the provisional Ask row", () => {
+    const direct = { id: "chat:thread-1", domId: "result-thread-1" }
+    const ask = { id: "ask", domId: "v2-search-ask-ditto" }
+
+    expect(resolveQuickSelection(ask.domId, [direct, ask])).toBe(direct.domId)
+    expect(resolveQuickSelection(direct.domId, [direct, ask])).toBe(
+      direct.domId
+    )
   })
 })
 
