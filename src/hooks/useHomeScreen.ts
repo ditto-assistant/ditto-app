@@ -95,6 +95,7 @@ export type SettingsSurfaceTab =
   | "general"
   | "preferences"
   | "keyboard"
+  | "notifications"
   | "friends"
   | "groups"
   | "usage"
@@ -124,6 +125,7 @@ export const normalizeSettingsSurfaceTab = (
     case "general":
     case "preferences":
     case "keyboard":
+    case "notifications":
     case "friends":
     case "groups":
     case "usage":

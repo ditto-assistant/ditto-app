@@ -95,6 +95,25 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     keywords: ["command", "ctrl", "modifier", "key combination"],
   },
   {
+    tab: "notifications",
+    category: "account",
+    summary:
+      "Choose which background events wait for you in the notification bell — replies that finish while you're elsewhere, agent tasks, workflow runs, friend requests, shared files, and file-organization suggestions. Anything switched off is never recorded, not merely hidden.",
+    exampleQueries: [
+      "stop notifying me when a reply finishes",
+      "turn off agent task notifications",
+      "mute friend requests",
+      "what notifications do I get",
+    ],
+    howTo: [
+      "Open Settings → Notifications",
+      "Switch off any kind you don't want to be told about",
+      "Everything else keeps landing in the bell in the top-right",
+    ],
+    keywords: ["mute", "unread", "badge", "bell", "inbox", "alerts"],
+    requires: ["notifications"],
+  },
+  {
     tab: "friends",
     category: "account",
     summary:

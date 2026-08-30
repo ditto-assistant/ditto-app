@@ -3981,6 +3981,121 @@ button.v2-search-result {
   gap: 2px;
 }
 
+/* The row and its dismiss button are siblings, not nested: a <button> inside a
+   <button> is invalid HTML and the inner one is unreachable by keyboard in
+   several browsers. The item is the positioning context so dismiss can sit over
+   the row's trailing edge without stealing width from the copy. */
+.v2-notification-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.v2-notification-dismiss {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* 44px hit target: the visible glyph is small, but the touch area is not. */
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  /* Hidden until the row is hovered or the button itself is focused, so the
+     list stays calm — but never hidden from assistive tech or from keyboard
+     users, who reach it by Tab and get it revealed by :focus-visible. */
+  opacity: 0;
+  /* An opacity:0 element still takes clicks. Without this, the trailing 44px
+     of every row swallowed a tap meant for the row itself and dismissed the
+     notification instead of opening it. */
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.v2-notification-item:hover .v2-notification-row,
+.v2-notification-item:focus-within .v2-notification-row {
+  padding-right: 46px;
+}
+
+.v2-notification-item:hover .v2-notification-dismiss,
+.v2-notification-dismiss:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Coarse pointers have no hover, so the affordance would never appear. The
+   row's padding reservation must come with it: it is otherwise applied only on
+   :hover/:focus-within, neither of which fires on touch, and the button lands
+   on top of the timestamp. */
+@media (hover: none) {
+  .v2-notification-dismiss {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* Scoped through .v2-notification-item so this beats the base rule's
+     `padding` shorthand, which appears later in the file. A media query adds
+     no specificity, so an unscoped selector here would lose on source order. */
+  .v2-notification-item .v2-notification-row {
+    padding-right: 46px;
+  }
+}
+
+.v2-notification-dismiss:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-notification-dismiss:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: -2px;
+}
+
+.v2-notification-dismiss svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Unread rows carry a dot AND a brighter title. Read rows recede rather than
+   the unread ones shouting: the list is mostly-read most of the time, so
+   dimming the settled majority reads calmer than highlighting the few. */
+.v2-notification-unread-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-left: 2px;
+  border-radius: 999px;
+  background: var(--v2-ink);
+}
+
+.v2-notification-row:not([data-unread="true"]) .v2-notification-copy strong {
+  font-weight: 500;
+  color: var(--v2-muted);
+}
+
+.v2-notification-row:not([data-unread="true"]) .v2-notification-icon {
+  opacity: 0.6;
+}
+
+/* Reserve the dot's width on read rows so titles don't shift as rows settle. */
+.v2-notification-row:not([data-unread="true"]) .v2-notification-time {
+  margin-right: 9px;
+}
+
+/* A warning/critical row earns a tinted icon so a failure is distinguishable
+   at a glance — and by more than colour alone: kindIcon() also swaps in the
+   alert glyph, so the distinction survives a monochrome display. */
+.v2-notification-row[data-severity="warning"] .v2-notification-icon,
+.v2-notification-row[data-severity="critical"] .v2-notification-icon {
+  border-color: color-mix(in srgb, var(--v2-ink) 32%, transparent);
+  color: var(--v2-ink);
+}
+
 .v2-notification-row {
   display: flex;
   align-items: center;
@@ -10301,6 +10416,13 @@ button.v2-search-result {
 
   .v2-settings-row-action > :is(button, a, [data-slot="select-trigger"]) {
     width: 100%;
+  }
+
+  /* A switch is not a CTA. The rule above stretches every action button to
+     full width on narrow screens, which turns a toggle into a full-bleed bar
+     and separates it from the label it belongs to. */
+  .v2-settings-row-action > .ditto-switch-hit {
+    width: auto;
   }
 
   /* An app row stays a row. The generic rules above stretch every

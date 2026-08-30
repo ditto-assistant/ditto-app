@@ -30,7 +30,7 @@ import {
 import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import { FLAG_GEN_UI } from "@/api/features"
+import { FLAG_GEN_UI, FLAG_NOTIFICATIONS } from "@/api/features"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
@@ -130,8 +130,13 @@ import {
   ingestV2SocketNotification,
   removeV2Notification,
   setV2NotificationScope,
+  setV2VisibleThread,
   upsertV2Notification,
 } from "@/components/v2/v2Notifications"
+import {
+  refreshNotificationInbox,
+  useNotificationInbox,
+} from "@/hooks/useNotificationInbox"
 import {
   consumeV2SearchCardRequest,
   setV2CardReceiptScope,
@@ -189,6 +194,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const cardCollectorMountedAt = Date.now()
   const hasGenUICardSurface = () => genUIEnabled()
+  const notificationsEnabled = useFeature(FLAG_NOTIFICATIONS)
+  // The full-screen Notifications pane serves BOTH features, so it must render
+  // whenever either can put something in it. Gating it on gen_ui alone left the
+  // durable-inbox user with a working bell and popover whose "View all" opened
+  // nothing. The card COLLECTOR below stays gen_ui-only — that part really is
+  // Gen UI's.
+  const hasNotificationsSurface = () => genUIEnabled() || notificationsEnabled()
   const { activeThreadId, setActiveThreadId } = useThreads()
   const filesDirectory = useV2FilesDirectory()
   const showComposer = () =>
@@ -329,6 +341,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     // agent finish is seen regardless of which workspace is active.
     setV2NotificationScope(uid ?? "")
   })
+  // The DURABLE half of the same feed. Mounted next to the socket wiring below
+  // on purpose: one place owns both halves of the notification store, so the
+  // live frames and the rehydrated history can't drift apart.
+  //
+  // This is safe on an always-mounted path because the hook never reads
+  // `.data` during render — it consumes its query inside a createEffect, and
+  // effects don't participate in suspense. A `.data` read here would suspend
+  // the app-wide boundary and remount `#main-content`, losing scroll and focus
+  // on every surface at once.
+  useNotificationInbox()
   // Live server-side notifications ride the existing chat WebSocket user
   // topic — the same pipeline agent-job realtime already publishes on. The
   // generic "notification" envelope and "agent.job" events both map in.
@@ -337,12 +359,45 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     if (!client) return
     const stop = client.onEvent((event) => {
       ingestV2SocketNotification(event)
+      // The frame already put the row in the store; this reconciles the
+      // durable list so an in-flight refetch (started before the row was
+      // written) can't resolve without it and wipe it back out.
+      if (event.type === "notification") refreshNotificationInbox()
     })
     onCleanup(stop)
   })
   createEffect(() => {
     setV2CardReceiptScope(
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? ""}`
+    )
+  })
+  // Tell the notification store which conversation is on screen. The server
+  // writes a turn_completed row for every queued turn — it cannot know whether
+  // anyone is watching, because the chat broker's subscriber registry is
+  // per-replica — so the client decides, here, where the answer is exact: a
+  // reply that lands on the thread you are reading arrives already-read
+  // instead of lighting the bell. Anything but an open conversation clears it,
+  // so a reply that finishes while you are in Files or Settings still counts.
+  createEffect(() => {
+    // TWO conditions, both load-bearing:
+    //
+    // 1. `activeAgentID()`, not `activeThreadId() ?? ""`. The main
+    //    conversation has a null threadId but the server stamps its turns
+    //    with session id "main", so the raw accessor produced the visible key
+    //    ":" against a notification keyed ":main" — suppression silently
+    //    failed on the DEFAULT conversation, the most common case of all.
+    //    `activeAgentID` already normalizes null → MAIN_SESSION_ID.
+    //
+    // 2. The notifications surface (`v2CardSurfaceView() === "cards"`) covers
+    //    the transcript and renders it inert + aria-hidden. mainSurface() is
+    //    still "chat" there, but the user is demonstrably not reading the
+    //    thread, so a completion must stay unread rather than being silently
+    //    consumed by the screen that is hiding it.
+    const onAConversation =
+      mainSurface() === "chat" && v2CardSurfaceView() !== "cards"
+    setV2VisibleThread(
+      onAConversation ? (activeKgID() ?? "") : "",
+      onAConversation ? activeAgentID() : ""
     )
   })
 
@@ -875,11 +930,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // Backroom can revoke the experiment while the app is open. Return to the
   // stable chat surface immediately so a stale module-level Cards selection
   // cannot leave the conversation hidden.
+  //
+  // The pane is now shared: it holds Gen UI cards AND the full-screen
+  // notification inbox. Revoking gen_ui must therefore only reclaim it when
+  // nothing else can fill it — gated on gen_ui alone, this effect slammed the
+  // pane shut on every render for a notifications-only user, so "View all"
+  // opened and closed in the same tick and the surface never appeared.
   createEffect(() => {
     if (
       !featuresQuery.isPending &&
       featuresQuery.status === "success" &&
-      !genUIEnabled()
+      !hasNotificationsSurface()
     ) {
       if (v2CardSurfaceView() === "cards") returnToRegularConversation()
       else showV2Chat()
@@ -1102,7 +1163,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
           <Match when={true}>
             <div
-              class={hasGenUICardSurface() ? "v2-chat-card-stage" : "contents"}
+              class={
+                hasNotificationsSurface() ? "v2-chat-card-stage" : "contents"
+              }
             >
               {/*
                 One expression owns the whole class string. A dynamic `class`
@@ -1115,17 +1178,23 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               */}
               <div
                 class={
-                  !hasGenUICardSurface()
+                  // The stage and this layer must use the SAME predicate as the
+                  // surface's own <Show>: they are what makes the pane a stack
+                  // rather than a column. Gated on gen_ui alone, a
+                  // notifications-only user got the surface rendered UNDER a
+                  // still-active transcript, so "View all" hid the composer and
+                  // otherwise appeared to do nothing.
+                  !hasNotificationsSurface()
                     ? "contents"
                     : v2CardSurfaceView() === "chat"
                       ? "v2-chat-transcript-layer is-active"
                       : "v2-chat-transcript-layer"
                 }
                 aria-hidden={
-                  hasGenUICardSurface() && v2CardSurfaceView() === "cards"
+                  hasNotificationsSurface() && v2CardSurfaceView() === "cards"
                 }
                 inert={
-                  hasGenUICardSurface() && v2CardSurfaceView() === "cards"
+                  hasNotificationsSurface() && v2CardSurfaceView() === "cards"
                     ? true
                     : undefined
                 }
@@ -1233,7 +1302,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 </CustomScrollToBottom>
               </div>
               <Show
-                when={hasGenUICardSurface() && v2CardSurfaceView() === "cards"}
+                when={
+                  hasNotificationsSurface() && v2CardSurfaceView() === "cards"
+                }
               >
                 {/* The old Cards drawer slot, repurposed: full-screen
                     Notifications (Aug 28 redesign — swipe deck removed). The

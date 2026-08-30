@@ -2350,6 +2350,45 @@
       "source": "settingsNav"
     },
     {
+      "id": "settings.notifications",
+      "title": "Notifications",
+      "summary": "Choose which background events wait for you in the notification bell — replies that finish while you're elsewhere, agent tasks, workflow runs, friend requests, shared files, and file-organization suggestions. Anything switched off is never recorded, not merely hidden.",
+      "category": "account",
+      "kind": "settings-tab",
+      "deepLink": "/settings/notifications",
+      "exampleQueries": [
+        "stop notifying me when a reply finishes",
+        "turn off agent task notifications",
+        "mute friend requests",
+        "what notifications do I get"
+      ],
+      "howTo": [
+        "Open Settings → Notifications",
+        "Switch off any kind you don't want to be told about",
+        "Everything else keeps landing in the bell in the top-right"
+      ],
+      "keywords": [
+        "notifications",
+        "notification",
+        "alerts",
+        "inbox",
+        "bell",
+        "badge",
+        "mute",
+        "unread",
+        "toasts"
+      ],
+      "requires": [
+        "notifications"
+      ],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
       "id": "settings.passport",
       "title": "Passport",
       "summary": "Export your entire memory graph as a signed, portable ZIP you can verify or move to another account.",
