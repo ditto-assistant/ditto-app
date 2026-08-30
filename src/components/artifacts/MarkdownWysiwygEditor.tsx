@@ -47,8 +47,10 @@ const transparentImageDataURL =
 
 const inlineMarkdownToEditableHtml = (value: string) => {
   const protectedHtml: string[] = []
+  let tokenPrefix = "\uE000"
+  while (value.includes(tokenPrefix)) tokenPrefix += "\uE000"
   const protect = (html: string) => {
-    const token = `\uE000${protectedHtml.length}\uE001`
+    const token = `${tokenPrefix}${protectedHtml.length}\uE001`
     protectedHtml.push(html)
     return token
   }
@@ -62,7 +64,7 @@ const inlineMarkdownToEditableHtml = (value: string) => {
   // round-trips it exactly. contenteditable="false" makes the link atomic
   // inside the editor so the user can't accidentally split it mid-text.
   const preprocessed = value.replace(
-    /\[([^\]\n]+)\]\(([^)\s]+)\)/g,
+    /\[([^\]\n]+)\]\(((?:[^()\s]+|\([^()\s]*\))+)\)/g,
     (match, text: string, href: string) => {
       const dataMarkdown = `data-markdown-link="${escapeEditableHtml(match)}"`
       const dittoLink = parseDittoLink(href)
@@ -96,10 +98,56 @@ const inlineMarkdownToEditableHtml = (value: string) => {
       )
   )
 
-  const html = escapeEditableHtml(escapedMarkdown)
-    .replace(/`([^`\n]+)`/g, (_, text: string) =>
-      protect(`<code>${text}</code>`)
-    )
+  const protectInlineCode = (markdown: string) => {
+    let result = ""
+    let cursor = 0
+
+    while (cursor < markdown.length) {
+      const openingStart = markdown.indexOf("`", cursor)
+      if (openingStart === -1) {
+        result += markdown.slice(cursor)
+        break
+      }
+      result += markdown.slice(cursor, openingStart)
+
+      let openingEnd = openingStart
+      while (markdown[openingEnd] === "`") openingEnd += 1
+      const delimiterLength = openingEnd - openingStart
+      let searchAt = openingEnd
+      let closingStart = -1
+      let closingEnd = -1
+
+      while (searchAt < markdown.length) {
+        const nextRunStart = markdown.indexOf("`", searchAt)
+        if (nextRunStart === -1) break
+        if (markdown.slice(openingEnd, nextRunStart).includes("\n")) break
+        let nextRunEnd = nextRunStart
+        while (markdown[nextRunEnd] === "`") nextRunEnd += 1
+        if (nextRunEnd - nextRunStart === delimiterLength) {
+          closingStart = nextRunStart
+          closingEnd = nextRunEnd
+          break
+        }
+        searchAt = nextRunEnd
+      }
+
+      if (closingStart === -1) {
+        result += markdown.slice(openingStart, openingEnd)
+        cursor = openingEnd
+        continue
+      }
+
+      const code = markdown.slice(openingEnd, closingStart)
+      result += protect(
+        `<code data-markdown-code-delimiter="${delimiterLength}">${escapeEditableHtml(code)}</code>`
+      )
+      cursor = closingEnd
+    }
+
+    return result
+  }
+
+  const html = escapeEditableHtml(protectInlineCode(escapedMarkdown))
     .replace(/&lt;u&gt;([^<\n]+)&lt;\/u&gt;/gi, (_, text: string) =>
       protect(`${underlineOpenTag}${text}${underlineCloseTag}`)
     )
@@ -108,15 +156,15 @@ const inlineMarkdownToEditableHtml = (value: string) => {
     .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
     .replace(/(^|[^_])_([^_\n]+)_/g, "$1<em>$2</em>")
 
-  return protectedHtml.reduce(
-    (nextHtml, replacement, index) =>
-      nextHtml.replace(`\uE000${index}\uE001`, replacement),
-    html
+  const protectedTokenPattern = new RegExp(`${tokenPrefix}(\\d+)\uE001`, "g")
+  return html.replace(
+    protectedTokenPattern,
+    (token, index: string) => protectedHtml[Number(index)] ?? token
   )
 }
 
 const trailingInlineMarkdownPattern = new RegExp(
-  "(?:\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|\\*[^*\\n]+\\*|_[^_\\n]+_|`[^`\\n]+`|" +
+  "(?:\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|\\*[^*\\n]+\\*|_[^_\\n]+_|`+[^\\n]+`+|" +
     `${underlineOpenTag}[^<\\n]+${underlineCloseTag})$`,
   "i"
 )
@@ -499,7 +547,23 @@ const markdownTextFromNode = (node: Node): string => {
   if (tagName === "em" || tagName === "i") return `*${childText}*`
   if (tagName === "u")
     return `${underlineOpenTag}${childText}${underlineCloseTag}`
-  if (tagName === "code") return `\`${childText}\``
+  if (tagName === "code") {
+    const storedDelimiterLength =
+      node instanceof HTMLElement
+        ? Number.parseInt(node.dataset.markdownCodeDelimiter ?? "1", 10)
+        : 1
+    const longestBacktickRun = Array.from(childText.matchAll(/`+/g)).reduce(
+      (longest, match) => Math.max(longest, match[0].length),
+      0
+    )
+    const delimiterLength = Math.max(
+      1,
+      Number.isSafeInteger(storedDelimiterLength) ? storedDelimiterLength : 1,
+      longestBacktickRun + 1
+    )
+    const delimiter = "`".repeat(delimiterLength)
+    return `${delimiter}${childText}${delimiter}`
+  }
   if (tagName === "input") return ""
   if (tagName === "br") return "\n"
   return childText
@@ -982,6 +1046,28 @@ export const editorDittoLinkButtonFromTarget = (target: EventTarget | null) =>
     ? target.closest<HTMLButtonElement>(".ditto-link-button")
     : null
 
+const artifactImageRequestGenerations = new WeakMap<HTMLImageElement, number>()
+
+const supersedeArtifactImageRequest = (image: HTMLImageElement) => {
+  artifactImageRequestGenerations.set(
+    image,
+    (artifactImageRequestGenerations.get(image) ?? 0) + 1
+  )
+}
+
+export const beginArtifactImageRequest = (
+  root: HTMLElement,
+  image: HTMLImageElement,
+  markdownSrc: string
+) => {
+  supersedeArtifactImageRequest(image)
+  const generation = artifactImageRequestGenerations.get(image)
+  return () =>
+    root.contains(image) &&
+    image.dataset.markdownSrc === markdownSrc &&
+    artifactImageRequestGenerations.get(image) === generation
+}
+
 export const MarkdownWysiwygEditor: Component<{
   content: string
   setContent: (value: string) => void
@@ -1257,6 +1343,7 @@ export const MarkdownWysiwygEditor: Component<{
       if (!markdownSrc) continue
       const resolvedURL = props.resolveArtifactImageURL?.(markdownSrc)
       if (resolvedURL) {
+        supersedeArtifactImageRequest(image)
         showHydratedArtifactImage(image, resolvedURL)
         continue
       }
@@ -1266,21 +1353,23 @@ export const MarkdownWysiwygEditor: Component<{
         parsed.kind !== "artifact" ||
         !isValidArtifactID(parsed.id)
       ) {
+        supersedeArtifactImageRequest(image)
         showArtifactImageFallback(
           image,
           t(msg("Image artifact link is invalid"))
         )
         continue
       }
-      void props
-        .loadArtifactImageURL?.(markdownSrc)
+      const loadArtifactImageURL = props.loadArtifactImageURL
+      if (!loadArtifactImageURL) continue
+      const requestIsCurrent = beginArtifactImageRequest(
+        editorRef,
+        image,
+        markdownSrc
+      )
+      void loadArtifactImageURL(markdownSrc)
         .then((loadedURL) => {
-          if (
-            !editorRef?.contains(image) ||
-            image.dataset.markdownSrc !== markdownSrc
-          ) {
-            return
-          }
+          if (!requestIsCurrent()) return
           if (!loadedURL) {
             showArtifactImageFallback(
               image,
@@ -1291,6 +1380,7 @@ export const MarkdownWysiwygEditor: Component<{
           showHydratedArtifactImage(image, loadedURL)
         })
         .catch(() => {
+          if (!requestIsCurrent()) return
           showArtifactImageFallback(
             image,
             t(msg("Image artifact preview is unavailable"))

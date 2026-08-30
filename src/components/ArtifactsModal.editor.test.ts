@@ -37,6 +37,7 @@ import {
   shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
 import {
+  beginArtifactImageRequest,
   editableElementToMarkdown,
   editorDittoLinkButtonFromTarget,
   handleArtifactSaveShortcut,
@@ -1429,11 +1430,32 @@ describe("markdownToEditableHtml — ditto:// link rendering", () => {
   })
 
   it("renders unsafe Markdown links as inert text", () => {
-    const host = loadIntoDom("[click](javascript:alert)")
+    const host = loadIntoDom("[click](javascript:alert(1))")
 
     expect(host.querySelector("a")).toBeNull()
     expect(host.textContent).toBe("click")
     expect(editableElementToMarkdown(host)).toBe("click")
+  })
+
+  it("preserves links with balanced parentheses in the URL", () => {
+    const source = "[API](https://example.com/call(foo))"
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("a")?.getAttribute("href")).toBe(
+      "https://example.com/call(foo)"
+    )
+    expect(host.textContent).toBe("API")
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("does not confuse literal private-use text with protected HTML tokens", () => {
+    const literalToken = "\uE0000\uE001"
+    const source = `literal ${literalToken} [link](https://example.com)`
+    const host = loadIntoDom(source)
+
+    expect(host.textContent).toBe(`literal ${literalToken} link`)
+    expect(host.querySelector("a")?.textContent).toBe("link")
+    expect(editableElementToMarkdown(host)).toBe(source)
   })
 
   it("finds a ditto link button when an SVG path is clicked", () => {
@@ -1507,6 +1529,14 @@ describe("markdownToEditableHtml — code block handling", () => {
     const source = ["```python", "continued  ", "", "", "```"].join("\n")
     expect(roundTrip(source)).toBe(source)
   })
+
+  it("uses longer matching delimiters for inline code containing backticks", () => {
+    const source = "Use ``a`b`` here."
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("code")?.textContent).toBe("a`b")
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
 })
 
 describe("markdownToEditableHtml — artifact image hydration", () => {
@@ -1520,6 +1550,29 @@ describe("markdownToEditableHtml — artifact image hydration", () => {
     expect(
       host.querySelectorAll('img[data-markdown-src^="ditto://artifact/" i]')
     ).toHaveLength(1)
+  })
+
+  it("invalidates stale image requests for the same source", () => {
+    const root = document.createElement("div")
+    const image = document.createElement("img")
+    image.dataset.markdownSrc = "ditto://artifact/agent/artifact"
+    root.append(image)
+
+    const firstRequestIsCurrent = beginArtifactImageRequest(
+      root,
+      image,
+      image.dataset.markdownSrc
+    )
+    const secondRequestIsCurrent = beginArtifactImageRequest(
+      root,
+      image,
+      image.dataset.markdownSrc
+    )
+
+    expect(firstRequestIsCurrent()).toBe(false)
+    expect(secondRequestIsCurrent()).toBe(true)
+    image.dataset.markdownSrc = "ditto://artifact/agent/new-artifact"
+    expect(secondRequestIsCurrent()).toBe(false)
   })
 })
 
