@@ -1,5 +1,5 @@
 import type { JSX } from "solid-js"
-import { For, Show } from "solid-js"
+import { createUniqueId, For, Index, Show } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   Popover,
@@ -68,6 +68,7 @@ export function formatV2FileSize(sizeBytes: number): string {
 export function V2FileFilterMenu(props: { class?: string }) {
   const directory = useV2FilesDirectory()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const agentRadioName = `${createUniqueId()}-file-agent`
   const sourceLabel = () =>
     V2_FILE_SOURCE_FILTERS.find(
       (source) => source.id === directory.sourceFilter()
@@ -75,6 +76,40 @@ export function V2FileFilterMenu(props: { class?: string }) {
   const sortLabel = () =>
     V2_FILE_SORT_OPTIONS.find((option) => option.id === directory.sort())
       ?.label ?? "Date"
+  const agentChoices = () => [
+    { id: null, label: "All agents" },
+    ...directory.agentOptions(),
+  ]
+  const selectAgent = (agentId: string | null): void => {
+    directory.selectAgentFilter(agentId)
+  }
+  const handleAgentKeyDown = (event: KeyboardEvent, index: number): void => {
+    const choices = agentChoices()
+    let nextIndex: number | null = null
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      nextIndex = (index + 1) % choices.length
+    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + choices.length) % choices.length
+    } else if (event.key === "Home") {
+      nextIndex = 0
+    } else if (event.key === "End") {
+      nextIndex = choices.length - 1
+    }
+
+    if (nextIndex === null) return
+    event.preventDefault()
+    selectAgent(choices[nextIndex].id)
+
+    const group = (event.currentTarget as HTMLInputElement).closest(
+      '[role="radiogroup"]'
+    )
+    queueMicrotask(() => {
+      group
+        ?.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+        .item(nextIndex)
+        .focus()
+    })
+  }
   const selectSource = (
     source: (typeof V2_FILE_SOURCE_FILTERS)[number]["id"]
   ): void => {
@@ -87,18 +122,64 @@ export function V2FileFilterMenu(props: { class?: string }) {
   }
 
   return (
-    <Popover gutter={8} placement={isDesktop() ? "right-start" : "bottom-end"}>
+    <Popover
+      fitViewport
+      gutter={8}
+      placement={isDesktop() ? "right-start" : "bottom-end"}
+    >
       <PopoverTrigger
         class={`v2-file-filter-trigger ${props.class ?? ""}`}
-        aria-label={`Filter and sort files. Source: ${sourceLabel()}. Sort: ${sortLabel()}`}
+        aria-label={`Filter and sort files. Agent: ${directory.agentFilterLabel()}. Source: ${sourceLabel()}. Sort: ${sortLabel()}`}
         aria-pressed={
-          directory.sourceFilter() !== "all" || directory.sort() !== "date"
+          directory.agentFilter() !== null ||
+          directory.sourceFilter() !== "all" ||
+          directory.sort() !== "date"
         }
       >
         <V2Icon name="file-filter" />
       </PopoverTrigger>
       <PopoverPortal>
         <PopoverContent class="v2-file-filter-popover v2-floating-menu v2-portal-scope">
+          <section class="v2-file-filter-section is-agent" aria-label="Agent">
+            <header>
+              <strong>Agent</strong>
+              <Show when={directory.agentFilter() !== null}>
+                <button
+                  type="button"
+                  onClick={() => directory.selectAgentFilter(null)}
+                >
+                  Clear
+                </button>
+              </Show>
+            </header>
+            <div
+              class="v2-file-filter-agent-list"
+              role="radiogroup"
+              aria-label="Filter files by agent"
+            >
+              <Index each={agentChoices()}>
+                {(agent, index) => (
+                  <label
+                    class="v2-file-filter-agent-option"
+                    classList={{
+                      "is-selected": directory.agentFilter() === agent().id,
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      name={agentRadioName}
+                      checked={directory.agentFilter() === agent().id}
+                      onChange={() => selectAgent(agent().id)}
+                      onKeyDown={(event) => handleAgentKeyDown(event, index)}
+                    />
+                    <span>{agent().label}</span>
+                    <V2Icon name="check" />
+                  </label>
+                )}
+              </Index>
+            </div>
+          </section>
+
           <section class="v2-file-filter-section is-source" aria-label="Source">
             <header>
               <strong>Source</strong>

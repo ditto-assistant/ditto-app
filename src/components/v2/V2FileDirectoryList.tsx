@@ -524,7 +524,8 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
 
   const emptyReason = (): "filtered" | "search" | "empty" => {
     if (directory.query().trim()) return "search"
-    if (directory.sourceFilter() !== "all") return "filtered"
+    if (directory.agentFilter() !== null || directory.sourceFilter() !== "all")
+      return "filtered"
     return "empty"
   }
   const canCreateInCategory = () =>
@@ -551,9 +552,11 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
         </Match>
         <Match when={directory.categoryEmpty() && emptyReason() !== "empty"}>
           <div class={stateClass()}>
-            {emptyReason() === "filtered" && directory.sourceFilterLabel()
-              ? `No files match ${directory.sourceFilterLabel()}.`
-              : "No matching files."}
+            {directory.agentFilter() !== null
+              ? `No files from ${directory.agentFilterLabel()}.`
+              : emptyReason() === "filtered" && directory.sourceFilterLabel()
+                ? `No files match ${directory.sourceFilterLabel()}.`
+                : "No matching files."}
           </div>
         </Match>
         <Match when={directory.categoryEmpty()}>

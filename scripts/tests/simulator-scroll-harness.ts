@@ -1287,6 +1287,88 @@ async function main() {
         },
       },
       {
+        id: "v2-files-agent-filter-keeps-shell-mounted",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only Files agent filter" }
+          }
+
+          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          await page
+            .locator(".v2-files-surface")
+            .waitFor({ state: "visible", timeout: 45_000 })
+
+          const mainContent = await page
+            .locator("#main-content")
+            .elementHandle()
+          if (!mainContent) throw new Error("#main-content is missing")
+
+          await page
+            .getByRole("button", { name: /Filter and sort files\./ })
+            .click()
+          await page.getByRole("radio", { name: "All agents" }).focus()
+          await page.keyboard.press("ArrowRight")
+          await page.keyboard.press("ArrowRight")
+          if (
+            !(await page.getByRole("radio", { name: "Launch" }).isChecked())
+          ) {
+            throw new Error("Arrow keys did not select the Launch agent filter")
+          }
+          const menuLayout = await page.evaluate(() => {
+            const menu = document.querySelector<HTMLElement>(
+              ".v2-file-filter-popover"
+            )
+            const sortHeader = menu?.querySelector<HTMLElement>(
+              ".v2-file-filter-section.is-sort > header"
+            )
+            if (!menu || !sortHeader) return null
+
+            const menuRect = menu.getBoundingClientRect()
+            menu.scrollTop = menu.scrollHeight
+            const sortRect = sortHeader.getBoundingClientRect()
+            return {
+              fitsViewport:
+                menuRect.top >= 0 && menuRect.bottom <= window.innerHeight,
+              sortReachable:
+                sortRect.top >= menuRect.top &&
+                sortRect.bottom <= menuRect.bottom,
+              scrollable: menu.scrollHeight > menu.clientHeight,
+            }
+          })
+          if (!menuLayout?.fitsViewport) {
+            throw new Error("The Files filter menu overflows the viewport")
+          }
+          if (!menuLayout.sortReachable) {
+            throw new Error("The Files Sort controls are not reachable")
+          }
+          await page.keyboard.press("Escape")
+          await page.getByRole("button", { name: "Expand plans" }).click()
+          await page
+            .getByRole("button", { name: "Open Launch Partner Checklist" })
+            .waitFor({ state: "visible", timeout: 45_000 })
+
+          const filtered = await page.evaluate((main) => {
+            const trigger = document.querySelector<HTMLElement>(
+              ".v2-file-filter-trigger"
+            )
+            return {
+              filterLabel: trigger?.getAttribute("aria-label") ?? "",
+              sameMain: document.querySelector("#main-content") === main,
+            }
+          }, mainContent)
+          if (!filtered.sameMain) {
+            throw new Error("agent filtering remounted #main-content")
+          }
+          if (!filtered.filterLabel.includes("Agent: Launch")) {
+            throw new Error(
+              `agent filter label did not update: ${filtered.filterLabel}`
+            )
+          }
+
+          return { ...filtered, menuLayout }
+        },
+      },
+      {
         id: "v2-files-knowledge-graph-fills-tray",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
