@@ -18,3 +18,17 @@ export async function createBrowserSession(url?: string) {
 }
 
 export const browserViewURL = (path: string) => `${getAPIBaseURL()}${path}`
+
+export const BrowserActionConfirmationSchema = z.object({
+  success: z.boolean(),
+  status: z.string(),
+  page: z.object({ title: z.string(), url: z.string() }),
+})
+
+export async function confirmBrowserAction(token: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/browser/actions/${encodeURIComponent(token)}/confirm`,
+    BrowserActionConfirmationSchema,
+    { method: "POST" }
+  )
+}

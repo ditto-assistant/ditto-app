@@ -68,6 +68,10 @@ import {
   BrowserSessionCard,
   parseBrowserToolResult,
 } from "./BrowserSessionCard"
+import {
+  BrowserActionApprovalCard,
+  parseBrowserActionProposal,
+} from "./BrowserActionApprovalCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 import {
   parseSettingsProposal,
@@ -532,6 +536,7 @@ const ACTIVITY_PART_TYPES = new Set([
 const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "artifact_delete_proposal",
   "automation_proposal",
+  "browser_action_proposal",
   "capability_walkthrough",
   "feedback_proposal",
   "job_approval_proposal",
@@ -1262,6 +1267,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseSettingsProposal(interactiveOutput)
           if (proposal) {
             return <SettingsProposalCard proposal={proposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "browser_action_proposal") {
+          const proposal = parseBrowserActionProposal(interactiveOutput)
+          if (proposal) {
+            return <BrowserActionApprovalCard proposal={proposal} />
           }
         }
 
