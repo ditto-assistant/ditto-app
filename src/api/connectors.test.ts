@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  ChallengeSchema,
   ConnectionCapabilitiesSchema,
   ConnectionSchema,
+  ConnectorAuthKindSchema,
   ConnectorMessageSchema,
   ConnectorMessagesPageSchema,
+  ConnectorSchema,
   fetchConnectorAttachment,
 } from "./connectors"
 
@@ -47,8 +50,6 @@ describe("connector-thread wire schemas (backend#2270)", () => {
       text: "",
       attachments: [
         { type: "image", name: "a.png", url: "https://x.test/a.png" },
-        // A kind this build predates degrades to a generic file chip
-        // instead of failing the whole page parse.
         { type: "hologram", name: "future.holo" },
       ],
     })
@@ -92,6 +93,36 @@ describe("connector-thread wire schemas (backend#2270)", () => {
     })
     expect(legacy.lastCheckedAt).toBeUndefined()
     expect(legacy.isCatchingUp).toBe(false)
+  })
+})
+
+describe("chat connector pairing schemas", () => {
+  it("recognizes Google Messages cookie authentication", () => {
+    expect(ConnectorAuthKindSchema.parse("cookies")).toBe("cookies")
+    expect(
+      ConnectorSchema.parse({
+        id: "googlemessages",
+        name: "Google Messages",
+        authKind: "cookies",
+      }).authKind
+    ).toBe("cookies")
+  })
+
+  it("keeps future auth kinds isolated to their connector", () => {
+    expect(ConnectorAuthKindSchema.parse("passkey")).toBe("unknown")
+  })
+
+  it("accepts QR and emoji device-pairing challenges", () => {
+    for (const kind of ["qr", "emoji"]) {
+      expect(
+        ChallengeSchema.parse({
+          field: "poll",
+          kind,
+          prompt: kind === "qr" ? "pairing-payload" : "🐢",
+          state: "encrypted-state",
+        }).kind
+      ).toBe(kind)
+    }
   })
 })
 

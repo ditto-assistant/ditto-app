@@ -160,10 +160,12 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "apps",
     category: "integrations",
     summary:
-      "Every app Ditto connects to, in one list: chat apps (Telegram, Slack, Discord) whose history syncs into your memory read-only, GitHub for Ditto Code, and Google Workspace — Gmail, Calendar, Docs, Sheets, and Drive — so Ditto can act on your behalf.",
+      "Every app Ditto connects to, in one list: chat apps (Telegram, Slack, Discord, WhatsApp, and Google Messages for SMS/RCS) whose history syncs into your memory, GitHub for Ditto Code, and Google Workspace — Gmail, Calendar, Docs, Sheets, and Drive — so Ditto can act on your behalf.",
     exampleQueries: [
       "connect my Gmail",
       "connect my Telegram",
+      "connect my WhatsApp",
+      "connect Google Messages and RCS",
       "let Ditto read my Slack",
       "let Ditto use my Google Calendar",
       "connect GitHub",
@@ -189,6 +191,8 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "chat apps",
       "telegram",
       "whatsapp",
+      "google messages",
+      "rcs",
       "slack",
       "discord",
       "github",

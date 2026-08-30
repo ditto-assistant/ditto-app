@@ -8,7 +8,8 @@ import { Result } from "@/types/common"
 //   token        → a bearer/user token
 //   phone        → phone number + login code (Telegram)
 //   oauth        → server-driven redirect flow (Slack, Discord; no inline form)
-//   qr           → scan a QR to link a device (WhatsApp, Google Messages)
+//   qr           → scan a QR to link a device (WhatsApp)
+//   cookies      → import a web session, then confirm pairing (Google Messages)
 //   unknown      → a kind this build predates; that one card degrades
 //
 // Deliberately not a bare enum: the catalog is a single array, so one
@@ -19,7 +20,7 @@ import { Result } from "@/types/common"
 // Degrade the one connector instead of the page; `unknown` has no form branch,
 // so it renders read-only and existing switches stay exhaustive.
 export const ConnectorAuthKindSchema = z
-  .enum(["token", "phone", "oauth", "qr", "unknown"])
+  .enum(["token", "phone", "oauth", "qr", "cookies", "unknown"])
   .catch("unknown")
 export type ConnectorAuthKind = z.infer<typeof ConnectorAuthKindSchema>
 
@@ -137,7 +138,7 @@ export const ConnectionEnvelopeSchema = z.object({
 // back under creds["_state"] on the next connect call.
 export const ChallengeSchema = z.object({
   field: z.string(),
-  kind: z.string(), // "code" | "password" | "text" | "oauth" | "select"
+  kind: z.string(), // "code" | "password" | "text" | "oauth" | "select" | "qr" | "emoji"
   prompt: z.string(),
   state: z.string(),
   // Present for kind "select" (e.g. Discord's choose-your-servers step). The

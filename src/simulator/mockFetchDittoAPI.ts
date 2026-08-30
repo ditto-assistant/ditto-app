@@ -404,6 +404,8 @@ const simulatorFeatureFlagSeedKeys = [
   "chat_connectors_send",
   "slack",
   "discord",
+  "whatsapp",
+  "google_messages",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -1644,10 +1646,10 @@ let simulatorCrossAppGrants: SimulatorCrossAppGrant[] = []
 // would make the pane indistinguishable from the flag being off.
 // --- Chat connectors (Settings → Apps) ---
 // The catalog mirrors the shapes the backend advertises: a live OAuth provider
-// (Slack), a live phone/challenge provider (Telegram), and a scaffolded one
-// (WhatsApp) so the "coming soon" branch renders without a backend. Discord is
-// live but starts unconnected, which is what makes the mixed connected/not
-// connected list worth looking at in the simulator.
+// (Slack), a live phone/challenge provider (Telegram), WhatsApp QR pairing, and
+// Google Messages cookie + emoji pairing. Discord is live but starts
+// unconnected, which is what makes the mixed connected/not-connected list
+// worth looking at in the simulator.
 const simulatorConnectorCatalog = [
   {
     id: "slack",
@@ -1692,11 +1694,27 @@ const simulatorConnectorCatalog = [
     logoKey: "whatsapp",
     description: "Link a device to bring WhatsApp conversations into Ditto.",
     enabled: true,
-    comingSoon: true,
+    comingSoon: false,
+    officialApi: false,
+    risk: "high",
+    setupSummary:
+      "Uses WhatsApp's unofficial linked-device protocol and may be disconnected or restricted by WhatsApp.",
+    setupUrl: "https://faq.whatsapp.com/",
+  },
+  {
+    id: "googlemessages",
+    name: "Google Messages",
+    authKind: "cookies",
+    logoKey: "googlemessages",
+    description:
+      "Sync SMS and RCS conversations through your paired Android phone.",
+    enabled: true,
+    comingSoon: false,
     officialApi: false,
     risk: "medium",
-    setupSummary: "Scan a QR code from WhatsApp → Linked devices.",
-    setupUrl: "https://faq.whatsapp.com/",
+    setupSummary:
+      "Import a Messages for web session, then confirm the matching emoji on Android.",
+    setupUrl: "https://github.com/mautrix/gmessages",
   },
 ]
 
@@ -2998,6 +3016,34 @@ const handleSimulatorRequest = (
             kind: "code",
             prompt: "Enter the login code Telegram just sent you",
             state: "simulator-challenge-state",
+          },
+        },
+      }
+    }
+    if (catalogEntry?.authKind === "qr" && !creds._state) {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          challenge: {
+            field: "poll",
+            kind: "qr",
+            prompt: "DITTO-SIMULATOR-WHATSAPP-PAIRING",
+            state: "simulator-whatsapp-pairing-state",
+          },
+        },
+      }
+    }
+    if (catalogEntry?.authKind === "cookies" && !creds._state) {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          challenge: {
+            field: "poll",
+            kind: "emoji",
+            prompt: "🐢",
+            state: "simulator-google-messages-pairing-state",
           },
         },
       }
