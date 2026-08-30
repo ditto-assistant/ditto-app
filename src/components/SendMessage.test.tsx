@@ -1151,6 +1151,11 @@ import {
   ModerationBlockedError,
 } from "@/types/errors"
 import SendMessage, { queuedPromptMetadata } from "./SendMessage"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  requestV2SearchClear,
+  v2SearchAskRequest,
+} from "@/components/v2/v2SearchComposer"
 
 // ============================================================================
 // Test Utilities
@@ -6976,5 +6981,96 @@ describe("SendMessage", () => {
 
       expect(mockDispatchMemoryUpdated).not.toHaveBeenCalled()
     })
+  })
+})
+
+// ============================================================================
+// Search composer: the box must not carry text between searches
+// ============================================================================
+
+describe("Search composer text lifecycle", () => {
+  const openSearchSurface = () => {
+    const surfaces = useSurfaceCoordinator()
+    surfaces.openSearch()
+    return surfaces
+  }
+
+  afterEach(() => {
+    useSurfaceCoordinator().openNewChat()
+  })
+
+  it("hands the submitted text over and keeps it for refining", () => {
+    openSearchSurface()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "message-textarea"
+    ) as HTMLTextAreaElement
+    expect(textarea).toHaveAttribute("placeholder", "Search Ditto")
+
+    const before = v2SearchAskRequest().seq
+    fireEvent.input(textarea, { target: { value: "world news" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+
+    // The text travels WITH the request rather than the surface re-reading the
+    // shared query signal, so later edits cannot affect the ask in flight.
+    expect(v2SearchAskRequest().seq).toBe(before + 1)
+    expect(v2SearchAskRequest().text).toBe("world news")
+
+    // And it STAYS, so the query can be refined and re-sent. Emptying it on
+    // submit looks tidier but breaks the panel: `query()` mirrors this box, and
+    // the surface both hides the results below two characters and calls
+    // `dittoAnswer.clear()` whenever the query changes — so a submit-clear
+    // wipes the answer it just asked for. Caught in the simulator, where the
+    // queued bubble, the thinking row and the card all vanished.
+    expect(textarea.value).toBe("world news")
+  })
+
+  // The regression behind the looping. "New search" lives on the Search surface
+  // and only cleared the surface's copy of the query; the composer kept its own
+  // text, so the next search was appended to it and "world news" then
+  // "food near me" asked Ditto "world newsfood near me". Ditto answered the
+  // mash-up with another clarifying card, which is what the loop was.
+  // ⌘K (and the Search button) call openSearch({ focus: true }), which raises
+  // searchFocusRequest. Nothing consumed it — the focus wiring belonged to the
+  // Search surface's own input, which this composer replaced — so Search opened
+  // with the caret nowhere and you had to click before typing.
+  it("focuses the box when Search is opened focused", async () => {
+    const surfaces = openSearchSurface()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "message-textarea"
+    ) as HTMLTextAreaElement
+
+    // Let the mount-time autofocus burst (0/120/320ms) finish first, or it
+    // focuses the box on its own and the assertion below passes whether or not
+    // the request is wired to anything.
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    textarea.blur()
+    const focusSpy = vi.spyOn(textarea, "focus")
+
+    surfaces.openSearch({ focus: true })
+    await new Promise((resolve) => setTimeout(resolve, 250))
+
+    expect(focusSpy).toHaveBeenCalled()
+    focusSpy.mockRestore()
+  })
+
+  it("empties the box when the Search surface asks for a reset", () => {
+    openSearchSurface()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "message-textarea"
+    ) as HTMLTextAreaElement
+
+    fireEvent.input(textarea, { target: { value: "world news" } })
+    expect(textarea.value).toBe("world news")
+
+    requestV2SearchClear() // what "New search" fires
+    expect(textarea.value).toBe("")
+
+    // And the next search stands alone rather than being appended to the last.
+    fireEvent.input(textarea, { target: { value: "food near me" } })
+    expect(textarea.value).toBe("food near me")
+    expect(textarea.value).not.toContain("world news")
   })
 })

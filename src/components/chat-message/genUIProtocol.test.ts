@@ -172,6 +172,62 @@ describe("Ditto A2UI protocol adapter", () => {
     ).toBe("attention")
   })
 
+  // The regression behind "Search asks me a question with no box to answer in".
+  // The transport prefers the A2UI path whenever an envelope is present, and
+  // the materializer used to rebuild the card without `inputs` — so every card
+  // the model gave fields to arrived with `inputs: []`. The backend writes the
+  // key only when the card actually asks for something, so a card with no
+  // fields must still materialize (and stay empty) rather than throw.
+  it("carries the card's input fields through the A2UI transport", () => {
+    const formEnvelope = cloneEnvelope()
+    const dataMessage = formEnvelope.messages.find(
+      (message) => "updateDataModel" in message
+    )
+    if (!dataMessage || !("updateDataModel" in dataMessage)) {
+      throw new Error("test envelope is incomplete")
+    }
+    if (
+      !dataMessage.updateDataModel.value ||
+      typeof dataMessage.updateDataModel.value !== "object" ||
+      Array.isArray(dataMessage.updateDataModel.value)
+    ) {
+      throw new Error("test envelope data model is invalid")
+    }
+    const dataModel = dataMessage.updateDataModel.value as Record<
+      string,
+      unknown
+    >
+    dataModel.inputs = [
+      {
+        id: "city",
+        label: "City or neighborhood",
+        kind: "text",
+        placeholder: "Florence, AL",
+        help: "",
+        required: true,
+        value: "",
+        options: [],
+      },
+    ]
+
+    const card = materializeA2UIGenUICard(semanticCard.uiId, formEnvelope)
+    expect(card.inputs).toHaveLength(1)
+    expect(card.inputs[0]).toMatchObject({
+      id: "city",
+      label: "City or neighborhood",
+      kind: "text",
+      required: true,
+    })
+  })
+
+  it("materializes a card that asks for no fields", () => {
+    // No `inputs` key at all: the absent-key path must not throw the way a
+    // missing component binding does.
+    expect(
+      materializeA2UIGenUICard(semanticCard.uiId, cloneEnvelope()).inputs
+    ).toEqual([])
+  })
+
   it("materializes a registered inline setting control", () => {
     const settingsEnvelope = cloneEnvelope()
     const componentsMessage = settingsEnvelope.messages.find(
