@@ -20,6 +20,7 @@ import {
 } from "@/hooks/useAgentArtifacts"
 import { useUserSearch } from "@/hooks/useFriends"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import {
@@ -90,6 +91,9 @@ export function resolveQuickSelection(
 
 export default function V2SearchSurface() {
   const surfaces = useSurfaceCoordinator()
+  const usesTouchGuidance = useMediaQuery(
+    "(max-width: 767px), (pointer: coarse)"
+  )
   const query = surfaces.searchQuery
   const { sessions } = useThreads()
   const files = useV2FilesDirectory()
@@ -586,18 +590,38 @@ export default function V2SearchSurface() {
                 <ul class="v2-search-empty-modes">
                   <li>
                     <strong>Type to jump</strong>
-                    <small>
-                      Instant matches appear as you go. Use <kbd>↑</kbd>
-                      <kbd>↓</kbd>, then <kbd>Enter</kbd> to open one.
-                    </small>
+                    <Show
+                      when={usesTouchGuidance()}
+                      fallback={
+                        <small>
+                          Instant matches appear as you go. Use <kbd>↑</kbd>
+                          <kbd>↓</kbd>, then <kbd>Enter</kbd> to open one.
+                        </small>
+                      }
+                    >
+                      <small>
+                        Instant matches appear as you type. Tap a result to open
+                        it.
+                      </small>
+                    </Show>
                   </li>
                   <li>
                     <strong>Ask Ditto</strong>
-                    <small>
-                      Press <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> when
-                      you want a synthesized answer from everything you can
-                      reach.
-                    </small>
+                    <Show
+                      when={usesTouchGuidance()}
+                      fallback={
+                        <small>
+                          Press <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd>{" "}
+                          when you want a synthesized answer from everything you
+                          can reach.
+                        </small>
+                      }
+                    >
+                      <small>
+                        Type a question, then tap the visible Ask Ditto action
+                        for a synthesized answer from everything you can reach.
+                      </small>
+                    </Show>
                   </li>
                 </ul>
                 <RecentSearches />
