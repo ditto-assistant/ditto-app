@@ -1,4 +1,4 @@
-import { type Component, For, Show } from "solid-js"
+import { type Component, createEffect, For, onCleanup, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Bell, Bot, Check, Info, Link2, Users } from "lucide-solid"
 import {
@@ -104,44 +104,59 @@ export const V2NotificationList: Component<{ emptyHint?: string }> = (
  * notification pattern the Aug 28 meeting picked. "View all" expands into the
  * full-screen surface that replaced the swipe deck.
  */
-export const V2NotificationsPopover: Component = () => (
-  <Show when={v2NotificationsPopoverOpen()}>
-    {/* Portal to <body>: the bell lives in the shell header, whose
+export const V2NotificationsPopover: Component = () => {
+  // Escape closes the popover and hands focus back to the bell that opened
+  // it, so keyboard users are not stranded behind the click-eating backdrop.
+  createEffect(() => {
+    if (!v2NotificationsPopoverOpen()) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      toggleV2NotificationsPopover(false)
+      document.querySelector<HTMLElement>(".v2-card-indicator-toggle")?.focus()
+    }
+    document.addEventListener("keydown", onKeyDown)
+    onCleanup(() => document.removeEventListener("keydown", onKeyDown))
+  })
+
+  return (
+    <Show when={v2NotificationsPopoverOpen()}>
+      {/* Portal to <body>: the bell lives in the shell header, whose
         backdrop-filter makes it the containing block for position:fixed —
         rendered in place, the panel positioned against (and was clipped by)
         the header instead of the viewport. */}
-    <Portal>
-      {/* v2-portal-scope re-establishes the theme tokens outside the shell
+      <Portal>
+        {/* v2-portal-scope re-establishes the theme tokens outside the shell
           subtree — without it every var() resolves to nothing at <body>. */}
-      <div class="v2-portal-scope">
-        <div
-          class="v2-notifications-popover-backdrop"
-          onClick={() => toggleV2NotificationsPopover(false)}
-        />
-        <section
-          class="v2-notifications-popover"
-          role="dialog"
-          aria-label="Notifications"
-        >
-          <header class="v2-notifications-header">
-            <h2>Notifications</h2>
-            <button
-              type="button"
-              class="v2-notifications-view-all"
-              onClick={() => {
-                toggleV2NotificationsPopover(false)
-                showV2Cards()
-              }}
-            >
-              View all
-            </button>
-          </header>
-          <V2NotificationList />
-        </section>
-      </div>
-    </Portal>
-  </Show>
-)
+        <div class="v2-portal-scope">
+          <div
+            class="v2-notifications-popover-backdrop"
+            onClick={() => toggleV2NotificationsPopover(false)}
+          />
+          <section
+            class="v2-notifications-popover"
+            role="dialog"
+            aria-label="Notifications"
+          >
+            <header class="v2-notifications-header">
+              <h2>Notifications</h2>
+              <button
+                type="button"
+                class="v2-notifications-view-all"
+                onClick={() => {
+                  toggleV2NotificationsPopover(false)
+                  showV2Cards()
+                }}
+              >
+                View all
+              </button>
+            </header>
+            <V2NotificationList />
+          </section>
+        </div>
+      </Portal>
+    </Show>
+  )
+}
 
 /** Full-screen notifications — the surface that used to be the card deck. */
 export const V2NotificationsSurface: Component<{ onDone?: () => void }> = (
