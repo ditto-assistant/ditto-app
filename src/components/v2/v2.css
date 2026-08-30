@@ -9659,6 +9659,29 @@ button.v2-search-result {
   display: none;
 }
 
+.v2-chat-search-shortcut {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 2px;
+  margin-right: 9px;
+  border: 1px solid var(--v2-line);
+  border-radius: 6px;
+  padding: 1px 6px;
+  background: var(--v2-control);
+  color: var(--v2-muted);
+  font-family: inherit;
+  font-size: var(--v2-font-meta);
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.v2-chat-search:focus-within .v2-chat-search-shortcut {
+  border-color: var(--v2-strong-line);
+  color: var(--v2-ink);
+}
+
 .v2-chat-search button {
   display: grid;
   width: var(--v2-target-min);
