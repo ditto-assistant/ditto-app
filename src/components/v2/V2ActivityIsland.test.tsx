@@ -58,6 +58,30 @@ describe("V2ActivityIsland", () => {
     expect(screen.getByRole("button", { name: "View all" })).toBeInTheDocument()
   })
 
+  it("closes on Escape and returns focus to the bell", async () => {
+    render(() => <V2ActivityIsland />)
+
+    const bell = screen.getByRole("button", { name: "Notifications" })
+    await fireEvent.click(bell)
+    expect(v2NotificationsPopoverOpen()).toBe(true)
+    expect(
+      screen.getByRole("dialog", { name: "Notifications" })
+    ).toBeInTheDocument()
+
+    await fireEvent.keyDown(document, { key: "Escape" })
+    expect(v2NotificationsPopoverOpen()).toBe(false)
+    expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull()
+    expect(document.activeElement).toBe(bell)
+  })
+
+  it("ignores non-Escape keys while open", async () => {
+    render(() => <V2ActivityIsland />)
+
+    await fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+    await fireEvent.keyDown(document, { key: "Enter" })
+    expect(v2NotificationsPopoverOpen()).toBe(true)
+  })
+
   it("renders nothing without the gen_ui flag", () => {
     mocks.genUIEnabled.mockReturnValue(false)
     const { container } = render(() => <V2ActivityIsland />)

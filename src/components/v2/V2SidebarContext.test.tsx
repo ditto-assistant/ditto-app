@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import V2SidebarContext, { V2SettingsSidebarContext } from "./V2SidebarContext"
 
@@ -241,6 +241,10 @@ vi.mock("./V2ThreadList", () => ({
   default: () => <div>Chats context</div>,
 }))
 
+vi.mock("@/components/agent-tasks/AgentTasksSidebarRail", () => ({
+  AgentTasksSidebarRail: () => <div>Tasks rail</div>,
+}))
+
 describe("V2SidebarContext", () => {
   afterEach(() => {
     mocks.surface = "friends"
@@ -253,7 +257,7 @@ describe("V2SidebarContext", () => {
     vi.clearAllMocks()
   })
 
-  it.each(["search", "memories", "agent-tasks"])(
+  it.each(["search", "memories"])(
     "does not duplicate the %s browser surface in a sidebar",
     (surface) => {
       mocks.surface = surface
@@ -267,6 +271,18 @@ describe("V2SidebarContext", () => {
       ).not.toBeInTheDocument()
     }
   )
+
+  it("puts the agent-tasks rail in the desktop sidebar only", () => {
+    mocks.surface = "agent-tasks"
+
+    render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
+    expect(screen.getByText("Tasks rail")).toBeInTheDocument()
+    expect(screen.queryByText("Chats context")).not.toBeInTheDocument()
+
+    cleanup()
+    render(() => <V2SidebarContext onNavigate={mocks.onNavigate} />)
+    expect(screen.queryByText("Tasks rail")).not.toBeInTheDocument()
+  })
 
   it("puts the Files folder directory in the desktop sidebar", () => {
     mocks.surface = "files"

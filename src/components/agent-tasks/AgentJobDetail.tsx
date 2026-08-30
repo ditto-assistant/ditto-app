@@ -32,11 +32,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useAgentJobArtifacts, useAgentJobEvents } from "@/hooks/useAgentJobs"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
-import {
-  rightSidebarOpen,
-  setRightPaneTab,
-  useArtifactViewer,
-} from "@/hooks/useArtifactViewer"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
 import { setFilesSurfaceWorkspaceId } from "@/hooks/useFilesSurfaceSelection"
 import { findDocxJobArtifact } from "@/lib/taskArtifacts"
@@ -220,28 +216,10 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     const artifact = completedDocx()
     if (!artifact) return
     queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+    // viewArtifact opens the Files surface on this artifact. The tab switch and
+    // the filter event that used to follow addressed the old right-hand pane
+    // and the legacy artifact modal's listener, neither of which is mounted.
     viewArtifact(artifact.id, artifact.agentId)
-    if (typeof document === "undefined") return
-    const filesInCenter = document.querySelector('[data-main-surface="files"]')
-    if (filesInCenter) {
-      window.dispatchEvent(
-        new CustomEvent("ditto:set-files-tab", { detail: { tab: "files" } })
-      )
-    } else {
-      setRightPaneTab("files")
-    }
-    window.setTimeout(() => {
-      window.dispatchEvent(
-        new CustomEvent("ditto:set-artifact-filter", {
-          detail: {
-            filter: "markdown",
-            expandFolder: artifact.path.startsWith("reports/")
-              ? "reports"
-              : undefined,
-          },
-        })
-      )
-    }, 100)
   }
 
   createEffect(
@@ -450,30 +428,10 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           onClick={() => {
             queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
             setFilesSurfaceWorkspaceId(props.job.agentId || "main")
-            // Open files view first, then set filter after it mounts
-            const filesInCenter = document.querySelector(
-              '[data-main-surface="files"]'
-            )
-            if (filesInCenter) {
-              // Files already in center — switch its tab to files
-              window.dispatchEvent(
-                new CustomEvent("ditto:set-files-tab", {
-                  detail: { tab: "files" },
-                })
-              )
-            } else if (rightSidebarOpen()) {
-              setRightPaneTab("files")
-            } else {
-              requestFiles({ workspaceId: props.job.agentId || "main" })
-            }
-            // Delay filter event so the Files view has time to mount
-            setTimeout(() => {
-              window.dispatchEvent(
-                new CustomEvent("ditto:set-artifact-filter", {
-                  detail: { filter: "projects" },
-                })
-              )
-            }, 100)
+            // The two branches that used to precede this spoke to a right-hand
+            // pane that no longer exists, so requesting Files was already the
+            // only one that ran.
+            requestFiles({ workspaceId: props.job.agentId || "main" })
           }}
           class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/20"
         >

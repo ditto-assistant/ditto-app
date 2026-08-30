@@ -60,8 +60,11 @@ const DittoGlyph = (props: DittoGlyphProps) => {
       data-ditto-mark="paperditto"
       {...rest}
     >
+      {/* SVG <image> rasterizes the referenced file statically at t=0, where
+          the animated mark's entrance still holds everything at opacity 0 —
+          embed the frozen resting state, not the animated source. */}
       <image
-        href="/assets/v2-onboarding/ditto-glyph.svg"
+        href="/assets/v2-onboarding/ditto-glyph-static.svg"
         width="96"
         height="96"
         preserveAspectRatio="xMidYMid meet"

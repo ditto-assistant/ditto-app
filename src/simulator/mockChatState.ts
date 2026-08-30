@@ -11,10 +11,18 @@ const makeText = (content: string): PromptV2Content => ({
   content,
 })
 
-const makeImage = (content: string, alt: string): ContentV2 => ({
+// artifactId is what tells the transcript this image is a real file: clicking
+// one opens the V2 file previewer, while an image without it opens the zoom
+// lightbox. One fixture carries it so both paths are drivable.
+const makeImage = (
+  content: string,
+  alt: string,
+  artifactId?: string
+): ContentV2 => ({
   type: "image",
   content,
   alt,
+  ...(artifactId ? { artifactId } : {}),
 })
 
 export const makeSimulatorMemory = (
@@ -178,6 +186,83 @@ const workflowProposalParts: ContentV2[] = [
   },
 ]
 
+// Every tool call status the unified row can show: MCP success (wrapped
+// {result} envelope), MCP boolean-error envelope ({error:true,message} — the
+// shape that used to render as "true"), a success payload that merely carries
+// error:false, and a call whose result never arrived (interrupted turn).
+const toolStatusParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-tool-status-ok",
+      name: "github__pull_request_read",
+      args: JSON.stringify({ pullNumber: 42, method: "get" }),
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-tool-status-ok",
+      output: JSON.stringify({
+        result: { number: 42, state: "open", title: "fix: stream statuses" },
+      }),
+    },
+  },
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-tool-status-error",
+      name: "github__pull_request_read",
+      args: JSON.stringify({ pullNumber: 9000, method: "get" }),
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-tool-status-error",
+      output: JSON.stringify({
+        error: true,
+        message: "GitHub API rate limit exceeded for installation",
+      }),
+    },
+  },
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-tool-status-error-false",
+      name: "github__list_pull_requests",
+      args: JSON.stringify({ state: "open" }),
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-tool-status-error-false",
+      output: JSON.stringify({
+        result: { error: false, pullRequests: [{ number: 42 }] },
+      }),
+    },
+  },
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-tool-status-no-result",
+      name: "github__pull_request_read",
+      args: JSON.stringify({ pullNumber: 43, method: "get" }),
+    },
+  },
+  makeText(
+    "PR #42 is open. I couldn't read PR #9000 — GitHub rate-limited the app — and the last read was interrupted."
+  ),
+]
+
 const slowImage = (name: string, variant: string) =>
   `/assets/simulator/${name}.svg?variant=${variant}`
 
@@ -242,6 +327,16 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-30T01:25:00.000Z",
     updatedAt: "2026-04-30T01:25:00.000Z",
   },
+  {
+    id: "sim-tool-status",
+    type: "chat",
+    title: "Tool Status QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:30:00.000Z",
+    updatedAt: "2026-04-30T01:30:00.000Z",
+  },
   // Connector-backed external threads (chatconnect). These carry provider/logoKey
   // metadata, so the sidebar groups them under a collapsible per-service folder
   // with the brand logo — several here because the grouping only earns its keep
@@ -252,6 +347,10 @@ export const simulatorSessions: Session[] = [
   // size-based default renders this folder COLLAPSED — the case that matters
   // once a real Telegram account contributes a hundred conversations.
   ...[
+    // Index 0 is load-bearing: the per-message fixtures below, the connector
+    // chat unit tests, and the marketing screenshots all key on
+    // "Aurora Launch Crew" as telegram-sim-1. "Beta Testers" is kept because
+    // the simulated search card in src/api/LLM.ts cites it as a Telegram source.
     "Aurora Launch Crew",
     "Nova Robotics <> Ditto",
     "Halcyon Capital",
@@ -261,7 +360,7 @@ export const simulatorSessions: Session[] = [
     "Design Sync",
     "Founders Circle",
     "Support Rotation",
-    "Weekend Ride",
+    "Beta Testers",
     "Mira <> Ditto",
     "Atlas Partners",
   ].map(
@@ -318,6 +417,53 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-29T09:00:00.000Z",
     updatedAt: "2026-04-30T11:40:00.000Z",
   },
+  // Bulk Slack/Discord folder fixtures. Together with the two per-message
+  // threads above these folders stay at or below FOLDER_AUTO_COLLAPSE_ABOVE
+  // (Slack 7, Discord 5) so at least one connector folder renders expanded by
+  // default — the sidebar must handle both states at once.
+  ...[
+    "#launch-room",
+    "#eng-frontend",
+    "#support-triage",
+    "#wins",
+    "#general",
+    "#random",
+  ].map(
+    (chat, index): Session => ({
+      id: `external:slack-sim-${index + 1}`,
+      type: "external",
+      title: chat,
+      status: "active",
+      pinned: false,
+      metadata: {
+        source: "slack",
+        provider: "slack",
+        logoKey: "slack",
+        connector: "Slack",
+        chat,
+      },
+      createdAt: "2026-04-30T09:05:00.000Z",
+      updatedAt: `2026-04-30T0${9 - index}:45:00.000Z`,
+    })
+  ),
+  ...["announcements", "community-help", "feature-requests", "beta-lounge"].map(
+    (chat, index): Session => ({
+      id: `external:discord-sim-${index + 1}`,
+      type: "external",
+      title: chat,
+      status: "active",
+      pinned: false,
+      metadata: {
+        source: "discord",
+        provider: "discord",
+        logoKey: "discord",
+        connector: "Discord",
+        chat,
+      },
+      createdAt: "2026-04-30T09:10:00.000Z",
+      updatedAt: `2026-04-30T0${8 - index}:15:00.000Z`,
+    })
+  ),
   // External threads with NO connector origin (MCP-saved sources): one per
   // agent, listed under External agents rather than folded by service.
   ...["claude.ai", "cursor", "ditto-code", "mcp"].map(
@@ -348,6 +494,17 @@ export const simulatorSessions: Session[] = [
 ]
 
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
+  [
+    "sim-tool-status",
+    [
+      makeSimulatorPartsMemory(
+        "sim-tool-status-memory",
+        [makeText("Check PRs #42, #9000, and #43 on the backend repo.")],
+        toolStatusParts,
+        "2026-04-30T01:30:00.000Z"
+      ),
+    ],
+  ],
   [
     "sim-workflow-proposal",
     [
@@ -526,7 +683,8 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
           ),
           makeImage(
             slowImage("slow-portrait", "gallery-7"),
-            "Tall portrait simulator reference"
+            "Tall portrait simulator reference",
+            "sim-image-1"
           ),
         ],
         [

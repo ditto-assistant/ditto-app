@@ -1,7 +1,9 @@
 import { ModelPreferences } from "@/types/llm"
 
 export const MOBILE_CLICK_DEBOUNCE_MS = 50
-export const DITTO_AVATAR = "/assets/v2-onboarding/ditto-glyph.svg"
+// The frozen resting-state variant: <img> rasterizers sample the animated
+// source at t=0, where its entrance animation still hides every element.
+export const DITTO_AVATAR = "/assets/v2-onboarding/ditto-glyph-static.svg"
 export const DEFAULT_USER_AVATAR = "/assets/v2-onboarding/user-avatar.svg"
 
 export const DEFAULT_PREFERENCES: ModelPreferences = {
