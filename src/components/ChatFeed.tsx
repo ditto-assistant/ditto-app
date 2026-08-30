@@ -124,6 +124,7 @@ import V2SearchSurface from "@/components/v2/V2SearchSurface"
 import V2ConnectorChatSurface, {
   V2ConnectorChatSkeleton,
 } from "@/components/v2/V2ConnectorChatSurface"
+import { connectorThreadQualifiers } from "@/lib/connectorThreadTitles"
 import { useConnectorMessages } from "@/hooks/useConnectorMessages"
 import V2MobileNavigation from "@/components/v2/V2MobileNavigation"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
@@ -239,6 +240,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     const session = activeConnectorSession()
     if (!session || !chatConnectorsEnabled()) return null
     return connectorThread.decision() === "legacy" ? null : session
+  })
+  // The sidebar disambiguates connector threads that share a name; the open
+  // thread's header must agree, or the row you clicked and the title you land
+  // on disagree. Only the qualifier travels — the header builds its own label
+  // from metadata.chat — and it is empty for every non-colliding thread.
+  const connectorTitleQualifier = createMemo(() => {
+    const session = connectorChatSession()
+    if (!session) return undefined
+    return connectorThreadQualifiers(
+      sessions().filter((s) => s.type === "external")
+    ).get(session.id)
   })
 
   const showComposer = () =>
@@ -1215,7 +1227,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   when={connectorThread.decision() === "native"}
                   fallback={<V2ConnectorChatSkeleton />}
                 >
-                  <V2ConnectorChatSurface session={session()} />
+                  <V2ConnectorChatSurface
+                    session={session()}
+                    titleQualifier={connectorTitleQualifier()}
+                  />
                 </Show>
               </Suspense>
             )}

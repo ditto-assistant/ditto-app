@@ -14,6 +14,7 @@ import {
   persistExternalAgentsOpen,
   ungroupedConnectorSessions,
 } from "@/lib/connectorFolders"
+import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 
@@ -55,6 +56,14 @@ export default function V2ThreadList(props: {
   // ordinary rows, folded the same way a connector is.
   const externalAgents = createMemo(() =>
     ungroupedConnectorSessions(externalSessions())
+  )
+  // Two conversations inside one connector folder can carry the same name (a
+  // group and a channel both called "Ditto Board"), and every DM whose contact
+  // never resolved falls back to one placeholder — identical rows over
+  // different histories. Derived per render; the sessions themselves are never
+  // touched. Unique titles come back unchanged.
+  const connectorTitles = createMemo(() =>
+    disambiguateConnectorTitles(externalSessions())
   )
   // Sessions arrive newest-first, but sort defensively: the collapsed header
   // is only useful if it names the source that actually synced last.
@@ -170,7 +179,11 @@ export default function V2ThreadList(props: {
                             <ConnectorLogo logoKey={folder.logoKey} size={14} />
                           </span>
                           <span>
-                            <strong>{session.title || "Untitled chat"}</strong>
+                            <strong>
+                              {connectorTitles().get(session.id) ||
+                                session.title ||
+                                "Untitled chat"}
+                            </strong>
                             <small>
                               {formatThreadUpdatedAt(session.updatedAt)}
                             </small>
