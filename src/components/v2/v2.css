@@ -4556,15 +4556,33 @@ button.v2-search-result {
 }
 
 .v2-search-new {
-  padding: 5px 12px;
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  padding: 6px 14px;
   border: 1px solid var(--v2-control-border);
   border-radius: 999px;
-  background: transparent;
-  color: var(--v2-muted);
+  background: var(--v2-panel-surface);
+  color: var(--v2-ink);
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
+  gap: 7px;
+}
+
+.v2-search-new .v2-icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* The way out at the END of an answer, where a phone reader already is.
+   Full-width and 44px tall so the primary exit is also the easiest target. */
+.v2-search-new.is-footer {
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+  margin-top: 12px;
 }
 
 .v2-search-new:hover {
@@ -4678,6 +4696,17 @@ button.v2-search-result {
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* While refining a query the match list legitimately shrinks — but on a
+   scrolled phone that shrink CLAMPED the scroll position to the top on the
+   very next keystroke, which read as "it scrolls to top every time I type".
+   A stable minimum height keeps the page under the user's thumb; the blank
+   tail below a short list is transient and far cheaper than the yank. */
+@media (max-width: 768px) {
+  .v2-search-quick-directory {
+    min-height: 62vh;
+  }
 }
 
 /* Recent searches on the empty state — the only recents a phone can see

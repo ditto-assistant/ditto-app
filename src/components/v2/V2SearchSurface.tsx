@@ -49,6 +49,7 @@ import {
   v2SearchNavigationRequest,
   v2SearchRestoreRequest,
 } from "@/components/v2/v2SearchComposer"
+import { Key } from "@solid-primitives/keyed"
 import { getMemoryText } from "@/lib/memory-utils"
 
 function memoryTitle(memory: Memory): string {
@@ -519,7 +520,11 @@ export default function V2SearchSurface() {
   }
 
   const quickNavigationVisible = (): boolean =>
-    normalizedQuery().length >= 2 && !answerCard()
+    normalizedQuery().length >= 2 &&
+    !answerCard() &&
+    // While a turn runs the status card owns the pane; showing "Ask Ditto
+    // about X" for the same X mid-flight offered a confusing re-run.
+    dittoAnswer.status() !== "working"
 
   const moveQuickSelection = (delta: number): void => {
     const items = quickNavigationItems()
@@ -529,7 +534,13 @@ export default function V2SearchSurface() {
     )
     const safeIndex = currentIndex < 0 ? 0 : currentIndex
     const nextIndex = (safeIndex + delta + items.length) % items.length
-    setSelectedItemID(items[nextIndex].domId)
+    const next = items[nextIndex].domId
+    setSelectedItemID(next)
+    // The one selection change that is the user's own gesture — keep it on
+    // screen. Typing never scrolls (see the activedescendant effect above).
+    requestAnimationFrame(() => {
+      document.getElementById(next)?.scrollIntoView({ block: "nearest" })
+    })
   }
 
   const activateQuickSelection = (): void => {
@@ -554,17 +565,18 @@ export default function V2SearchSurface() {
     })
   })
 
-  // Focus deliberately remains in the composer. Keep the selected row visible
-  // and expose it through aria-activedescendant instead of moving DOM focus on
-  // every arrow press.
+  // Focus deliberately remains in the composer. Expose the selection through
+  // aria-activedescendant instead of moving DOM focus.
+  //
+  // Deliberately NO scrollIntoView here: this effect also runs on every
+  // KEYSTROKE (typing re-resolves the selection to the first row), and
+  // scrolling then yanked the page to the top on each character — and on iOS
+  // the programmatic scroll could dismiss the keyboard mid-word. Scrolling
+  // the selection into view belongs to the arrow keys, where the selection
+  // change is the user's own gesture.
   createEffect(() => {
     const selected = quickNavigationVisible() ? selectedItemID() : null
     setV2SearchActiveDescendant(selected ?? undefined)
-    if (!selected) return
-    const frame = requestAnimationFrame(() => {
-      document.getElementById(selected)?.scrollIntoView({ block: "nearest" })
-    })
-    onCleanup(() => cancelAnimationFrame(frame))
   })
   onCleanup(() => setV2SearchActiveDescendant())
 
@@ -674,6 +686,16 @@ export default function V2SearchSurface() {
                     attentionDeckEnabled: false,
                     onItemActivate: activateInstantHit,
                   })}
+                  <Show when={dittoAnswer.status() === "ready"}>
+                    <button
+                      type="button"
+                      class="v2-search-new is-footer"
+                      onClick={startNewSearch}
+                    >
+                      <V2Icon name="search" />
+                      Start a new search
+                    </button>
+                  </Show>
                 </div>
               )}
             </Match>
@@ -714,20 +736,23 @@ export default function V2SearchSurface() {
                   class="v2-search-quick-directory"
                   aria-label="Quick navigation results"
                 >
-                  <For each={quickNavigationGroups()}>
+                  <Key
+                    each={quickNavigationGroups()}
+                    by={(group) => group.title}
+                  >
                     {(group) => (
                       <section class="v2-search-quick-group">
                         <header class="v2-search-quick-group-heading">
                           <span>
-                            <V2Icon name={group.icon} />
-                            <strong>{group.title}</strong>
+                            <V2Icon name={group().icon} />
+                            <strong>{group().title}</strong>
                           </span>
-                          <small>{group.hits.length}</small>
+                          <small>{group().hits.length}</small>
                         </header>
                         <ul>
-                          <For each={group.hits}>
+                          <Key each={group().hits} by={(hit) => hit.id}>
                             {(hit) => {
-                              const domId = quickResultDomID(hit.id)
+                              const domId = quickResultDomID(hit().id)
                               const selected = () => selectedItemID() === domId
                               return (
                                 <li>
@@ -745,17 +770,17 @@ export default function V2SearchSurface() {
                                     onMouseEnter={() =>
                                       setSelectedItemID(domId)
                                     }
-                                    onClick={() => activateInstantHit(hit.id)}
+                                    onClick={() => activateInstantHit(hit().id)}
                                   >
                                     <span
                                       class="v2-search-quick-row-icon"
                                       aria-hidden="true"
                                     >
-                                      <V2Icon name={group.icon} />
+                                      <V2Icon name={group().icon} />
                                     </span>
                                     <span class="v2-search-quick-row-copy">
-                                      <strong>{hit.label}</strong>
-                                      <small>{hit.description}</small>
+                                      <strong>{hit().label}</strong>
+                                      <small>{hit().description}</small>
                                     </span>
                                     <span
                                       class="v2-search-quick-row-action"
@@ -767,11 +792,11 @@ export default function V2SearchSurface() {
                                 </li>
                               )
                             }}
-                          </For>
+                          </Key>
                         </ul>
                       </section>
                     )}
-                  </For>
+                  </Key>
 
                   <button
                     id={ASK_DITTO_ITEM_ID}
@@ -950,6 +975,7 @@ function QueuedQuery(props: { query: string; onNewSearch: () => void }) {
         class="v2-search-new"
         onClick={() => props.onNewSearch()}
       >
+        <V2Icon name="search" />
         New search
       </button>
       <span class="v2-search-queued-bubble">{props.query}</span>
