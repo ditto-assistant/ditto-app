@@ -38,9 +38,12 @@ import {
 } from "./ArtifactsModal"
 import {
   editableElementToMarkdown,
+  editorDittoLinkButtonFromTarget,
   handleArtifactSaveShortcut,
   insertMarkdownPaste,
   markdownToEditableHtml,
+  orderedListStartFromMarker,
+  splitListAroundItem,
 } from "./artifacts/MarkdownWysiwygEditor"
 
 describe("DOCX task isolation", () => {
@@ -1301,6 +1304,57 @@ describe("markdownToEditableHtml — untouched structure fidelity", () => {
     )
   })
 
+  it("preserves escaped Markdown punctuation in table cells", () => {
+    const source = [
+      "| Literal | Pipe |",
+      "| --- | --- |",
+      "| \\*not emphasis\\* | escaped \\| pipe |",
+    ].join("\n")
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("tbody td")?.textContent).toBe("*not emphasis*")
+    expect(host.querySelector("tbody td strong, tbody td em")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("preserves Markdown hard-break spaces in ordinary paragraphs", () => {
+    const source = "first  \nsecond"
+    expect(roundTrip(source)).toBe(source)
+  })
+
+  it("splits a list around an empty middle item", () => {
+    const host = document.createElement("div")
+    host.innerHTML = "<ul><li>A</li><li><br></li><li>B</li></ul>"
+    const emptyItem = host.querySelectorAll<HTMLElement>("li")[1]
+    const paragraph = splitListAroundItem(emptyItem)
+    if (!paragraph) throw new Error("Expected the list to split")
+    paragraph.textContent = "between"
+
+    expect(Array.from(host.children, (child) => child.tagName)).toEqual([
+      "UL",
+      "P",
+      "UL",
+    ])
+    expect(editableElementToMarkdown(host)).toBe("- A\nbetween\n- B")
+  })
+
+  it("preserves ordered-list numbering when splitting a middle item", () => {
+    const host = document.createElement("div")
+    host.innerHTML = '<ol start="7"><li>A</li><li><br></li><li>B</li></ol>'
+    const emptyItem = host.querySelectorAll<HTMLElement>("li")[1]
+    const paragraph = splitListAroundItem(emptyItem)
+    if (!paragraph) throw new Error("Expected the list to split")
+    paragraph.textContent = "between"
+
+    expect(editableElementToMarkdown(host)).toBe("7. A\nbetween\n9. B")
+  })
+
+  it("reads non-default ordered-list shortcut markers", () => {
+    expect(orderedListStartFromMarker("7.")).toBe(7)
+    expect(orderedListStartFromMarker("7. ")).toBe(7)
+    expect(orderedListStartFromMarker("not a list")).toBeNull()
+  })
+
   it("uses caller-provided localized labels in generated editor HTML", () => {
     const html = markdownToEditableHtml(
       [
@@ -1374,6 +1428,23 @@ describe("markdownToEditableHtml — ditto:// link rendering", () => {
     expect(host.querySelector(".ditto-link-button")).toBeNull()
   })
 
+  it("renders unsafe Markdown links as inert text", () => {
+    const host = loadIntoDom("[click](javascript:alert)")
+
+    expect(host.querySelector("a")).toBeNull()
+    expect(host.textContent).toBe("click")
+    expect(editableElementToMarkdown(host)).toBe("click")
+  })
+
+  it("finds a ditto link button when an SVG path is clicked", () => {
+    const button = document.createElement("button")
+    button.className = "ditto-link-button"
+    button.innerHTML = '<svg><path d="M0 0"></path></svg>'
+    const path = button.querySelector("path")
+
+    expect(editorDittoLinkButtonFromTarget(path)).toBe(button)
+  })
+
   it("round-trips a non-ditto link byte-for-byte via data-markdown-link", () => {
     const source =
       "See [the OpenAI page](https://openai.com/index/foo) for details."
@@ -1414,6 +1485,41 @@ describe("markdownToEditableHtml — code block handling", () => {
     ).toBe(undefined)
     expect(host.querySelector(".code-language-label")?.textContent).toBe("code")
     expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("does not close a four-backtick block at an internal triple fence", () => {
+    const source = [
+      "````javascript",
+      "before",
+      "``` javascript",
+      "after",
+      "````",
+    ].join("\n")
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("code")?.textContent).toBe(
+      "before\n``` javascript\nafter"
+    )
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("preserves trailing spaces and blank lines inside fenced code", () => {
+    const source = ["```python", "continued  ", "", "", "```"].join("\n")
+    expect(roundTrip(source)).toBe(source)
+  })
+})
+
+describe("markdownToEditableHtml — artifact image hydration", () => {
+  it("recognizes case-insensitive ditto artifact hosts", () => {
+    const artifactId = "2fa8613f-4484-4750-a2e1-290e03a6286d"
+    const host = loadIntoDom(`![Chart](ditto://ARTIFACT/agent-1/${artifactId})`)
+
+    expect(host.querySelector("figure")?.dataset.artifactImagePending).toBe(
+      "true"
+    )
+    expect(
+      host.querySelectorAll('img[data-markdown-src^="ditto://artifact/" i]')
+    ).toHaveLength(1)
   })
 })
 

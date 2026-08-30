@@ -8,6 +8,7 @@ import {
 import { msg, useT } from "@/i18n"
 import {
   decodeEscapedSafeMarkdownHtml,
+  isSafeLinkHref,
   renderDittoLinkButton,
   renderLinkText,
   renderSafeStyledHtml,
@@ -76,6 +77,9 @@ const inlineMarkdownToEditableHtml = (value: string) => {
           })
         )
       }
+      if (!isSafeLinkHref(href)) {
+        return protect(renderLinkText(text))
+      }
       const renderedText = renderLinkText(text)
       const escapedHref = escapeEditableHtml(href)
       return protect(
@@ -84,7 +88,15 @@ const inlineMarkdownToEditableHtml = (value: string) => {
     }
   )
 
-  const html = escapeEditableHtml(preprocessed)
+  const escapedMarkdown = preprocessed.replace(
+    /\\([\\`*_[\]{}()#+.!|>-])/g,
+    (_match, character: string) =>
+      protect(
+        `<span data-markdown-escaped="${escapeEditableHtml(character)}">${escapeEditableHtml(character)}</span>`
+      )
+  )
+
+  const html = escapeEditableHtml(escapedMarkdown)
     .replace(/`([^`\n]+)`/g, (_, text: string) =>
       protect(`<code>${text}</code>`)
     )
@@ -130,7 +142,7 @@ const markdownImageToEditableHtml = (
   messages: MarkdownWysiwygEditorMessages
 ) => {
   const resolvedSrc = resolveArtifactImageURL?.(href)
-  const isArtifactImage = href.startsWith("ditto://artifact/")
+  const isArtifactImage = parseDittoLink(href)?.kind === "artifact"
   const displaySrc =
     resolvedSrc || (isArtifactImage ? transparentImageDataURL : href)
   const titleAttr = title
@@ -223,7 +235,7 @@ const splitMarkdownTableRow = (line: string) => {
 
   for (const character of trimmed) {
     if (escaped) {
-      cell += character
+      cell += character === "|" ? character : `\\${character}`
       escaped = false
       continue
     }
@@ -241,6 +253,8 @@ const splitMarkdownTableRow = (line: string) => {
 
     cell += character
   }
+
+  if (escaped) cell += "\\"
 
   cells.push(cell.trim())
   return cells
@@ -311,8 +325,13 @@ const normalizeEditableCodeLanguage = (language?: string | null) => {
   return trimmed.replace(/[^a-zA-Z0-9_+.#-]/g, "").slice(0, 32)
 }
 
-const editableCodeBlockHtml = (code: string, language?: string | null) => {
+const editableCodeBlockHtml = (
+  code: string,
+  language?: string | null,
+  fenceLength = 3
+) => {
   const normalizedLanguage = normalizeEditableCodeLanguage(language)
+  const normalizedFenceLength = Math.max(3, fenceLength)
   const languageAttr = normalizedLanguage
     ? ` data-markdown-code-language="${escapeEditableHtml(normalizedLanguage)}"`
     : ""
@@ -320,7 +339,7 @@ const editableCodeBlockHtml = (code: string, language?: string | null) => {
     ? ` class="language-${escapeEditableHtml(normalizedLanguage)}"`
     : ""
   const languageLabel = normalizedLanguage || "code"
-  return `<pre class="editable-code-block"${languageAttr}><span class="code-block-header" contenteditable="false"><span class="code-language-label">${escapeEditableHtml(languageLabel)}</span></span><code${languageClass}>${escapeEditableHtml(code)}</code></pre>`
+  return `<pre class="editable-code-block" data-markdown-code-fence="${normalizedFenceLength}"${languageAttr}><span class="code-block-header" contenteditable="false"><span class="code-language-label">${escapeEditableHtml(languageLabel)}</span></span><code${languageClass}>${escapeEditableHtml(code)}</code></pre>`
 }
 
 const safeStyledHtmlLineToEditableHtml = (line: string) => {
@@ -346,15 +365,21 @@ export const markdownToEditableHtml = (
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]
-    if (line.startsWith("```")) {
-      const language = normalizeEditableCodeLanguage(line.slice(3))
+    const openingFence = /^(`{3,})(.*)$/.exec(line)
+    if (openingFence) {
+      const fenceLength = openingFence[1].length
+      const language = normalizeEditableCodeLanguage(openingFence[2])
       const codeLines: string[] = []
       index += 1
-      while (index < lines.length && !lines[index].startsWith("```")) {
+      while (index < lines.length) {
+        const closingFence = /^(`+)[ \t]*$/.exec(lines[index])
+        if (closingFence && closingFence[1].length >= fenceLength) break
         codeLines.push(lines[index])
         index += 1
       }
-      html.push(editableCodeBlockHtml(codeLines.join("\n"), language))
+      html.push(
+        editableCodeBlockHtml(codeLines.join("\n"), language, fenceLength)
+      )
       continue
     }
 
@@ -449,12 +474,6 @@ export const markdownToEditableHtml = (
   return html.join("")
 }
 
-const textFromElement = (element: Element) =>
-  (element.textContent ?? "")
-    .replace(/\u00a0/g, " ")
-    .replaceAll(inlineCaretBoundaryText, "")
-    .trimEnd()
-
 const markdownTextFromNode = (node: Node): string => {
   if (node.nodeType === Node.TEXT_NODE) {
     return (node.textContent ?? "")
@@ -470,6 +489,11 @@ const markdownTextFromNode = (node: Node): string => {
   const childText = Array.from(node.childNodes)
     .map(markdownTextFromNode)
     .join("")
+  if (node instanceof HTMLElement && "markdownEscaped" in node.dataset) {
+    return childText === node.dataset.markdownEscaped
+      ? `\\${childText}`
+      : childText
+  }
   const tagName = node.tagName.toLowerCase()
   if (tagName === "strong" || tagName === "b") return `**${childText}**`
   if (tagName === "em" || tagName === "i") return `*${childText}*`
@@ -506,7 +530,24 @@ const markdownCodeBlockFromElement = (element: Element) => {
     element instanceof HTMLElement
       ? normalizeEditableCodeLanguage(element.dataset.markdownCodeLanguage)
       : ""
-  return `\`\`\`${language}\n${textFromElement(codeElement ?? element)}\n\`\`\``
+  const codeText = (codeElement?.textContent ?? element.textContent ?? "")
+    .replace(/\u00a0/g, " ")
+    .replaceAll(inlineCaretBoundaryText, "")
+  const storedFenceLength =
+    element instanceof HTMLElement
+      ? Number.parseInt(element.dataset.markdownCodeFence ?? "3", 10)
+      : 3
+  const longestCodeFence = Array.from(codeText.matchAll(/`+/g)).reduce(
+    (longest, match) => Math.max(longest, match[0].length),
+    0
+  )
+  const fenceLength = Math.max(
+    3,
+    Number.isSafeInteger(storedFenceLength) ? storedFenceLength : 3,
+    longestCodeFence + 1
+  )
+  const fence = "`".repeat(fenceLength)
+  return `${fence}${language}\n${codeText}\n${fence}`
 }
 
 const markdownStyledHtmlFromElement = (element: Element) => {
@@ -894,12 +935,52 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
       continue
     }
 
-    const text = markdownTextFromElement(markdownBlock)
-    blocks.push(text)
+    const text = markdownTextFromNode(markdownBlock)
+    blocks.push(text === "\n" ? "" : text)
   }
 
-  return blocks.join("\n").replace(/\n{3,}/g, "\n\n")
+  return blocks
+    .filter(
+      (block, index) => block !== "" || index === 0 || blocks[index - 1] !== ""
+    )
+    .join("\n")
 }
+
+export const orderedListStartFromMarker = (marker: string) => {
+  const match = /^(\d+)\.\s?$/.exec(marker)
+  if (!match) return null
+  const start = Number.parseInt(match[1], 10)
+  return Number.isSafeInteger(start) ? start : null
+}
+
+export const splitListAroundItem = (item: HTMLElement) => {
+  const list = item.parentElement
+  if (!list || item.tagName.toLowerCase() !== "li") return null
+  const tagName = list.tagName.toLowerCase()
+  if (tagName !== "ul" && tagName !== "ol") return null
+
+  const itemIndex = Array.from(list.children).indexOf(item)
+  const trailingList = list.cloneNode(false) as HTMLElement
+  while (item.nextElementSibling) trailingList.append(item.nextElementSibling)
+  item.remove()
+
+  if (tagName === "ol" && trailingList.children.length > 0) {
+    const start = Number.parseInt(list.getAttribute("start") ?? "1", 10)
+    const safeStart = Number.isSafeInteger(start) ? start : 1
+    trailingList.setAttribute("start", String(safeStart + itemIndex + 1))
+  }
+
+  const paragraph = makeEmptyEditableElement("p")
+  list.after(paragraph)
+  if (trailingList.children.length > 0) paragraph.after(trailingList)
+  if (list.children.length === 0) list.remove()
+  return paragraph
+}
+
+export const editorDittoLinkButtonFromTarget = (target: EventTarget | null) =>
+  target instanceof Element
+    ? target.closest<HTMLButtonElement>(".ditto-link-button")
+    : null
 
 export const MarkdownWysiwygEditor: Component<{
   content: string
@@ -981,9 +1062,11 @@ export const MarkdownWysiwygEditor: Component<{
       return true
     }
 
-    if (/^\d+\.$/.test(before)) {
+    const orderedStart = orderedListStartFromMarker(before)
+    if (orderedStart !== null) {
       event.preventDefault()
       const list = document.createElement("ol")
+      list.start = orderedStart
       const item = makeEmptyEditableElement("li")
       list.append(item)
       block.replaceWith(list)
@@ -1019,7 +1102,7 @@ export const MarkdownWysiwygEditor: Component<{
     const tagName = block.tagName.toLowerCase()
     if (tagName !== "p" && tagName !== "blockquote") return false
 
-    const text = markdownTextFromElement(block)
+    const text = markdownTextFromNode(block)
     const heading = /^(#{1,6})\s$/.exec(text)
     if (heading) {
       replaceBlock(block, makeEmptyEditableElement(`h${heading[1].length}`))
@@ -1036,8 +1119,10 @@ export const MarkdownWysiwygEditor: Component<{
       return true
     }
 
-    if (/^\d+\.\s$/.test(text)) {
+    const orderedStart = orderedListStartFromMarker(text)
+    if (orderedStart !== null) {
       const list = document.createElement("ol")
+      list.start = orderedStart
       const item = makeEmptyEditableElement("li")
       list.append(item)
       block.replaceWith(list)
@@ -1112,17 +1197,17 @@ export const MarkdownWysiwygEditor: Component<{
       before.trim() === ""
     ) {
       event.preventDefault()
-      const paragraph = makeEmptyEditableElement("p")
       const parent = block.parentElement
       if (tagName === "li" && parent) {
-        parent.after(paragraph)
-        if (parent.children.length <= 1) parent.remove()
-        else block.remove()
+        const splitParagraph = splitListAroundItem(block)
+        if (!splitParagraph) return false
+        setCaretAtEnd(splitParagraph)
       } else {
+        const paragraph = makeEmptyEditableElement("p")
         block.after(paragraph)
         block.remove()
+        setCaretAtEnd(paragraph)
       }
-      setCaretAtEnd(paragraph)
       syncFromEditor()
       return true
     }
@@ -1164,7 +1249,7 @@ export const MarkdownWysiwygEditor: Component<{
     if (!editorRef) return
     const images = Array.from(
       editorRef.querySelectorAll<HTMLImageElement>(
-        'img[data-markdown-src^="ditto://artifact/"]'
+        'img[data-markdown-src^="ditto://artifact/" i]'
       )
     )
     for (const image of images) {
@@ -1314,9 +1399,8 @@ export const MarkdownWysiwygEditor: Component<{
         }}
         onClick={(event) => {
           const target = event.target
-          if (target instanceof HTMLElement) {
-            const dittoButton =
-              target.closest<HTMLButtonElement>(".ditto-link-button")
+          if (target instanceof Element) {
+            const dittoButton = editorDittoLinkButtonFromTarget(target)
             if (dittoButton) {
               event.preventDefault()
               event.stopPropagation()
