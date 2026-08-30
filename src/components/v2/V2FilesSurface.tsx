@@ -23,7 +23,9 @@ import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import V2MemoryGraphFiles from "@/components/v2/V2MemoryGraphFiles"
 import {
   filesMemoryView,
+  filesReturnSurface,
   requestAgentTasks,
+  returnFromFiles,
   setFilesMemoryView,
 } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -55,6 +57,7 @@ export default function V2FilesSurface() {
   const workspaces = useWorkspaceDirectory()
   const memoriesSelected = () => filesMemoryView() !== "closed"
   const memoryGraphOpen = () => filesMemoryView() === "graph"
+  const canReturnToTasks = () => filesReturnSurface() === "agent-tasks"
 
   const selectFileCategory = (category: V2FileCategory): void => {
     setFilesMemoryView("closed")
@@ -77,12 +80,14 @@ export default function V2FilesSurface() {
             when={!isDesktop()}
             fallback={
               <V2FilesDesktopLanding
+                canReturnToTasks={canReturnToTasks()}
                 memoriesSelected={memoriesSelected()}
                 memoryGraphOpen={memoryGraphOpen()}
                 onCreate={directory.showCreate}
                 onUpload={directory.openUploadPicker}
                 onOpenMemoryGraph={() => setFilesMemoryView("graph")}
                 onCloseMemoryGraph={() => setFilesMemoryView("list")}
+                onReturnToTasks={returnFromFiles}
               />
             }
           >
@@ -109,6 +114,8 @@ export default function V2FilesSurface() {
                 onSelect={selectFileCategory}
                 onOpenMemories={selectMemories}
                 onCreate={directory.showCreate}
+                canReturnToTasks={canReturnToTasks()}
+                onReturnToTasks={returnFromFiles}
               />
 
               <V2SelectedFilesTray
@@ -122,6 +129,10 @@ export default function V2FilesSurface() {
         </Match>
 
         <Match when={directory.view() === "create"}>
+          <FilesNestedTaskReturn
+            visible={canReturnToTasks()}
+            onReturn={returnFromFiles}
+          />
           <V2FileCreate
             busy={directory.createPending()}
             onBack={directory.showList}
@@ -134,19 +145,25 @@ export default function V2FilesSurface() {
           when={directory.view() === "editor" && directory.previewTarget()}
         >
           {(target) => (
-            <Suspense
-              fallback={
-                <div class="v2-directory-state" role="status">
-                  Opening file…
-                </div>
-              }
-            >
-              <V2FilePreview
-                target={target()}
-                onBack={directory.showList}
-                onArtifactResolved={directory.noteOpenedArtifact}
+            <>
+              <FilesNestedTaskReturn
+                visible={canReturnToTasks()}
+                onReturn={returnFromFiles}
               />
-            </Suspense>
+              <Suspense
+                fallback={
+                  <div class="v2-directory-state" role="status">
+                    Opening file…
+                  </div>
+                }
+              >
+                <V2FilePreview
+                  target={target()}
+                  onBack={directory.showList}
+                  onArtifactResolved={directory.noteOpenedArtifact}
+                />
+              </Suspense>
+            </>
           )}
         </Match>
       </Switch>
@@ -247,12 +264,14 @@ function V2SelectedFilesTray(props: {
 }
 
 function V2FilesDesktopLanding(props: {
+  canReturnToTasks: boolean
   memoriesSelected: boolean
   memoryGraphOpen: boolean
   onCreate: () => void
   onUpload: () => void
   onOpenMemoryGraph: () => void
   onCloseMemoryGraph: () => void
+  onReturnToTasks: () => void
 }) {
   return (
     <div
@@ -264,6 +283,9 @@ function V2FilesDesktopLanding(props: {
     >
       <header class="v2-storage-overview-header">
         <div>
+          <Show when={props.canReturnToTasks}>
+            <FilesReturnToTasksButton onClick={props.onReturnToTasks} />
+          </Show>
           <h1>Files</h1>
         </div>
         <div class="v2-storage-overview-actions">
@@ -285,6 +307,33 @@ function V2FilesDesktopLanding(props: {
         onCloseMemoryGraph={props.onCloseMemoryGraph}
       />
     </div>
+  )
+}
+
+function FilesReturnToTasksButton(props: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      class="v2-surface-return-button"
+      onClick={props.onClick}
+      aria-label="Back to tasks"
+    >
+      <V2Icon name="back" />
+      <span>Back to tasks</span>
+    </button>
+  )
+}
+
+function FilesNestedTaskReturn(props: {
+  visible: boolean
+  onReturn: () => void
+}) {
+  return (
+    <Show when={props.visible}>
+      <div class="v2-files-nested-task-return">
+        <FilesReturnToTasksButton onClick={props.onReturn} />
+      </div>
+    </Show>
   )
 }
 
@@ -544,6 +593,8 @@ function V2StorageFolders(props: {
   onSelect: (category: V2FileCategory) => void
   onOpenMemories: () => void
   onCreate: () => void
+  canReturnToTasks: boolean
+  onReturnToTasks: () => void
 }) {
   const isCarousel = (): boolean => props.layout === "carousel"
   const [carouselPosition, setCarouselPosition] = createSignal(
@@ -941,6 +992,9 @@ function V2StorageFolders(props: {
   return (
     <section class="v2-storage-folders" aria-labelledby="v2-storage-folders">
       <header>
+        <Show when={props.canReturnToTasks}>
+          <FilesReturnToTasksButton onClick={props.onReturnToTasks} />
+        </Show>
         <h2 id="v2-storage-folders">Folders</h2>
         <button
           type="button"

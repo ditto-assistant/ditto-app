@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
+  agentTasksReturnSurface,
   mainSurface,
   normalizeSettingsSurfaceTab,
   requestAgentTasks,
@@ -11,6 +12,7 @@ import {
   requestSearch,
   requestSettings,
   requestSubjectView,
+  returnFromAgentTasks,
   returnFromFiles,
   returnFromSettings,
   setMainSurface,
@@ -22,6 +24,8 @@ const resetHomeScreen = () => {
   returnFromSettings()
   requestFiles()
   returnFromFiles()
+  requestAgentTasks()
+  returnFromAgentTasks()
 }
 
 describe("useHomeScreen settings navigation", () => {
@@ -165,5 +169,35 @@ describe("useHomeScreen files navigation", () => {
     returnFromFiles()
     requestFiles()
     expect(requestedFilesWorkspaceId()).toBeUndefined()
+  })
+})
+
+describe("useHomeScreen tasks navigation", () => {
+  beforeEach(() => {
+    resetHomeScreen()
+  })
+
+  it("returns from tasks to the surface that opened it", () => {
+    requestFiles()
+    requestAgentTasks()
+    expect(mainSurface()).toBe("agent-tasks")
+    expect(agentTasksReturnSurface()).toBe("files")
+
+    returnFromAgentTasks()
+    expect(mainSurface()).toBe("files")
+
+    requestNewChat()
+    requestAgentTasks()
+    returnFromAgentTasks()
+    expect(mainSurface()).toBe("new-chat")
+  })
+
+  it("keeps the original return target when tasks is requested twice", () => {
+    requestFiles()
+    requestAgentTasks()
+    requestAgentTasks()
+
+    returnFromAgentTasks()
+    expect(mainSurface()).toBe("files")
   })
 })
