@@ -13,8 +13,14 @@ import {
 
 const mocks = vi.hoisted(() => ({
   flags: { gen_ui: true, notifications: false } as Record<string, boolean>,
+  count: vi.fn(() => 0),
+  requestAgentTasks: vi.fn(),
   runtime: "web" as "web" | "native-ios",
   presentationMode: "software" as "software" | "physical" | "resolving",
+}))
+
+vi.mock("@/hooks/useAgentJobs", () => ({
+  useRunningJobCount: () => ({ count: mocks.count }),
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
@@ -38,10 +44,18 @@ vi.mock("@/lib/activityIslandDevice", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    openAgentTasks: mocks.requestAgentTasks,
+  }),
+}))
+
 afterEach(() => {
   resetV2NotificationsForTest()
   resetActivityIslandNotificationsForTests()
   mocks.flags = { gen_ui: true, notifications: false }
+  mocks.count.mockReturnValue(0)
+  mocks.requestAgentTasks.mockClear()
   mocks.runtime = "web"
   mocks.presentationMode = "software"
   vi.useRealTimers()
@@ -121,9 +135,53 @@ describe("V2ActivityIsland", () => {
     ).toBeInTheDocument()
   })
 
+  it("extends running work below a physical Dynamic Island", async () => {
+    mocks.runtime = "native-ios"
+    mocks.presentationMode = "physical"
+    mocks.count.mockReturnValue(1)
+
+    const { container } = render(() => <V2ActivityIsland />)
+
+    expect(container.querySelector(".v2-card-indicator-toggle")).toBeNull()
+    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
+      "has-foreground-activity"
+    )
+    expect(container.querySelector(".v2-island-task-activity")).toHaveAttribute(
+      "data-island-presentation",
+      "physical"
+    )
+    expect(
+      container.querySelector(".v2-island-physical-bridge")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Working")).toBeInTheDocument()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open activity for 1 running task" })
+    )
+
+    expect(screen.getByText("1 task running")).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Open tasks" }))
+
+    expect(mocks.requestAgentTasks).toHaveBeenCalledOnce()
+  })
+
+  it("leaves the physical island idle when there is no running work", () => {
+    mocks.runtime = "native-ios"
+    mocks.presentationMode = "physical"
+
+    const { container } = render(() => <V2ActivityIsland />)
+
+    expect(container.querySelector(".v2-card-indicator-toggle")).toBeNull()
+    expect(container.querySelector(".v2-island-anchor")).not.toHaveClass(
+      "has-foreground-activity"
+    )
+    expect(container.querySelector(".v2-island-task-activity")).toBeNull()
+  })
+
   it("reveals a native iOS notification and runs its contextual action", async () => {
     mocks.runtime = "native-ios"
     mocks.presentationMode = "physical"
+    mocks.count.mockReturnValue(1)
     const onAction = vi.fn()
     enqueueActivityIslandNotification({
       id: "notification-1",
@@ -140,6 +198,10 @@ describe("V2ActivityIsland", () => {
     expect(container.querySelector(".v2-island-anchor")).toHaveClass(
       "is-physical"
     )
+    expect(container.querySelector(".v2-island-anchor")).not.toHaveClass(
+      "has-foreground-activity"
+    )
+    expect(container.querySelector(".v2-island-task-activity")).toBeNull()
     expect(container.querySelector(".v2-card-indicator-toggle")).toBeNull()
     expect(container.querySelector(".v2-island-notification")).toHaveAttribute(
       "data-island-presentation",
@@ -157,6 +219,13 @@ describe("V2ActivityIsland", () => {
 
     expect(onAction).toHaveBeenCalledOnce()
     expect(screen.queryByText("Project notes")).not.toBeInTheDocument()
+    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
+      "has-foreground-activity"
+    )
+    expect(
+      container.querySelector(".v2-island-task-activity")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Working")).toBeInTheDocument()
   })
 
   it("keeps the notification control while a software notification grows", async () => {
