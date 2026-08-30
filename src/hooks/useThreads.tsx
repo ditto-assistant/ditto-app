@@ -176,6 +176,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       body: JSON.stringify({
         title: params.title || "",
         thoughtTrainItems: params.thoughtTrainItems || [],
+        allowedTools: params.allowedTools || [],
       }),
     })
     if (!res.ok) throw new Error("Failed to create thread")

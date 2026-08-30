@@ -44,6 +44,8 @@ vi.mock("lucide-solid", () => {
     Search: Icon,
     Tag: Icon,
     X: Icon,
+    Lock: Icon,
+    Wrench: Icon,
   }
 })
 
@@ -119,6 +121,43 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAgentTools", () => ({
+  useAgentTools: () => ({
+    isPending: false,
+    isLoading: false,
+    isSuccess: true,
+    isError: false,
+    data: {
+      workspaceKind: "personal",
+      personalConnectionPolicy: "allow_all",
+      tools: [
+        {
+          name: "search_web",
+          label: "Search Web",
+          description: "Search live sources",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "github__get_file_contents",
+          label: "Get File Contents",
+          description: "Read a GitHub file",
+          group: "github",
+          connectionId: "github-app",
+          connectionName: "GitHub",
+          personalConnection: true,
+          available: true,
+          blockedReason: "",
+        },
+      ],
+    },
+  }),
+}))
+
 vi.mock("@/lib/analytics", () => ({
   track: (...args: Parameters<typeof mockTrack>) => mockTrack(...args),
 }))
@@ -187,7 +226,24 @@ describe("NewThreadModal", () => {
     await Promise.resolve()
 
     expect(mockCreateThread).toHaveBeenCalledOnce()
+    expect(mockCreateThread).toHaveBeenCalledWith(
+      expect.objectContaining({ allowedTools: [] })
+    )
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-123")
     expect(mockFocusMainInput).toHaveBeenCalledOnce()
+  })
+
+  it("saves a fixed allowlist when tools are customized", async () => {
+    mockCreateThread.mockResolvedValue({ id: "thread-123" })
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByRole("radio", { name: /Choose tools/i }))
+    fireEvent.click(screen.getByLabelText(/Get File Contents/i))
+    fireEvent.click(screen.getByRole("button", { name: "Create Agent" }))
+    await Promise.resolve()
+
+    expect(mockCreateThread).toHaveBeenCalledWith(
+      expect.objectContaining({ allowedTools: ["search_web"] })
+    )
   })
 })
