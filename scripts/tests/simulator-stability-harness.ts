@@ -1362,7 +1362,10 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   })
   await page.waitForTimeout(700)
 
-  await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+  // Narrow Chats home is the scrollable directory and intentionally has no
+  // composer. Return to the main conversation before checking the composer
+  // stability invariant.
+  await page.evaluate(() => window.__dittoSimulator!.openMainThread())
   await page.getByTestId("chat-composer-textarea").waitFor({
     state: "visible",
     timeout: 30_000,

@@ -99,7 +99,7 @@ import {
   installScrollResetGuard,
   type ScrollResetGuard,
 } from "@/lib/scroll-reset-guard"
-import { useReducedMotion } from "@/hooks/useMediaQuery"
+import { useMediaQuery, useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -170,7 +170,11 @@ import {
   shouldActivateV2Onboarding,
   v2OnboardingStateRevision,
 } from "@/components/v2/v2OnboardingState"
-import { shouldShowV2Composer, shouldShowV2Dock } from "@/lib/v2Shell"
+import {
+  shouldShowV2Composer,
+  shouldShowV2Dock,
+  V2_DESKTOP_MEDIA_QUERY,
+} from "@/lib/v2Shell"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -213,6 +217,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const hasNotificationsSurface = () => genUIEnabled() || notificationsEnabled()
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
   const filesDirectory = useV2FilesDirectory()
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
 
   // --- Native connector chat (external threads with a connector origin) ---
   // A connector-backed thread renders the dedicated 1:1 view when the v5
@@ -255,7 +260,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
 
   const showComposer = () =>
-    shouldShowV2Composer(mainSurface(), filesDirectory.view()) &&
+    shouldShowV2Composer(mainSurface(), filesDirectory.view(), isDesktop()) &&
     // The native connector chat surface brings its own platform composer;
     // the Ditto composer would send to the Ditto agent, not the platform.
     !connectorChatSession() &&

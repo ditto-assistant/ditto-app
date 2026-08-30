@@ -1441,6 +1441,111 @@ async function main() {
         },
       },
       {
+        id: "v2-narrow-chat-directory-keeps-last-row-above-command-region",
+        run: async () => {
+          if (viewport.id !== "tablet") {
+            return { skipped: "one responsive pass covers narrow and mobile" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only narrow Chats ownership" }
+          }
+
+          const sizes = [
+            { label: "narrow", width: 900, height: 800 },
+            { label: "mobile", width: 390, height: 844 },
+          ] as const
+          const metricsBySize: Record<string, Record<string, unknown>> = {}
+
+          try {
+            for (const size of sizes) {
+              await page.setViewportSize({
+                width: size.width,
+                height: size.height,
+              })
+              await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+              await page
+                .getByRole("region", { name: "Chats home", exact: true })
+                .waitFor({ state: "visible", timeout: 45_000 })
+
+              const directory = page.locator(".v2-mobile-chat-directory")
+              const lastRow = directory.locator(".v2-thread-row").last()
+              await directory.waitFor({ state: "visible", timeout: 45_000 })
+              await lastRow.scrollIntoViewIfNeeded()
+              await lastRow.focus()
+
+              const metrics = await page.evaluate(() => {
+                const commandRegion = document.querySelector(
+                  ".v2-mobile-command-region"
+                )
+                const directoryElement = document.querySelector(
+                  ".v2-mobile-chat-directory"
+                )
+                const rows =
+                  directoryElement?.querySelectorAll<HTMLElement>(
+                    ".v2-thread-row"
+                  )
+                const lastRowElement = rows?.item(rows.length - 1) ?? null
+                if (!commandRegion || !directoryElement || !lastRowElement) {
+                  throw new Error("narrow Chats directory is incomplete")
+                }
+
+                const commandBox = commandRegion.getBoundingClientRect()
+                const directoryBox = directoryElement.getBoundingClientRect()
+                const rowBox = lastRowElement.getBoundingClientRect()
+                return {
+                  composerCount: document.querySelectorAll(
+                    '[data-testid="chat-composer-textarea"]'
+                  ).length,
+                  commandTop: commandBox.top,
+                  directoryBottom: directoryBox.bottom,
+                  directoryScrollable:
+                    directoryElement.scrollHeight >
+                    directoryElement.clientHeight,
+                  focused: document.activeElement === lastRowElement,
+                  rowTop: rowBox.top,
+                  rowBottom: rowBox.bottom,
+                  rowWithinDirectory:
+                    rowBox.top >= directoryBox.top - 1 &&
+                    rowBox.bottom <= directoryBox.bottom + 1,
+                }
+              })
+
+              if (metrics.composerCount !== 0) {
+                throw new Error(
+                  `${size.label} Chats directory rendered a competing composer`
+                )
+              }
+              if (
+                metrics.directoryBottom > metrics.commandTop + 1 ||
+                metrics.rowBottom > metrics.commandTop + 1
+              ) {
+                throw new Error(
+                  `${size.label} Chats content overlaps the persistent command region`
+                )
+              }
+              if (
+                !metrics.directoryScrollable ||
+                !metrics.focused ||
+                !metrics.rowWithinDirectory
+              ) {
+                throw new Error(
+                  `${size.label} could not reach and focus the final Chats row`
+                )
+              }
+
+              metricsBySize[size.label] = metrics
+            }
+          } finally {
+            await page.setViewportSize({
+              width: viewport.width,
+              height: viewport.height,
+            })
+          }
+
+          return metricsBySize
+        },
+      },
+      {
         id: "v2-desktop-breakpoint-contract",
         run: async () => {
           if (viewport.id !== "tablet") {
