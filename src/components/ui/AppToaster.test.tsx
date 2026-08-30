@@ -27,7 +27,7 @@ describe("AppToaster", () => {
     render(() => <AppToaster offset={50} />)
 
     const closeButton = await screen.findByRole("button", {
-      name: "Dismiss notification",
+      name: "Dismiss",
     })
 
     expect(closeButton).toHaveClass(TOAST_CLOSE_BUTTON_CLASS)
@@ -40,9 +40,7 @@ describe("AppToaster", () => {
     container.querySelector(".contents")!.append(closeButton)
 
     await waitFor(() => {
-      expect(
-        screen.getAllByRole("button", { name: "Dismiss notification" })
-      ).toHaveLength(2)
+      expect(screen.getAllByRole("button", { name: "Dismiss" })).toHaveLength(2)
     })
   })
 
@@ -51,7 +49,7 @@ describe("AppToaster", () => {
     root.innerHTML =
       '<button data-close-button aria-label="Close toast"></button>'
 
-    labelToastCloseButtons(root, "Dismiss notification")
+    labelToastCloseButtons(root, "Dismiss")
 
     expect(root.querySelector("button")).toHaveAccessibleName("Close toast")
   })

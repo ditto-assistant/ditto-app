@@ -42,7 +42,7 @@ export function labelToastCloseButtons(root: ParentNode, label: string): void {
 export function AppToaster(props: AppToasterProps) {
   const t = useT()
   const [host, setHost] = createSignal<HTMLDivElement>()
-  let closeButtonLabel = "Dismiss notification"
+  let closeButtonLabel = "Dismiss"
 
   const labelCloseButtons = () => {
     const root = host()
@@ -51,7 +51,7 @@ export function AppToaster(props: AppToasterProps) {
   }
 
   createEffect(() => {
-    closeButtonLabel = t(msg("Dismiss notification"))
+    closeButtonLabel = t(msg("Dismiss"))
     labelCloseButtons()
   })
 
