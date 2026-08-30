@@ -34,6 +34,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { track } from "@/lib/analytics"
 import { useThreads } from "@/hooks/useThreads"
+import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import {
   activateModalFocusTrap,
   restoreFocusAfterModalClose,
@@ -330,7 +331,22 @@ function V2ShellHeader(props: {
 
     const id = activeThreadId()
     if (!id) return "Chats"
-    return sessions().find((session) => session.id === id)?.title || "Chat"
+    const session = sessions().find((entry) => entry.id === id)
+    if (!session) return "Chat"
+    // A connector thread can share its name with another in the same folder,
+    // so the header takes the sidebar's disambiguated label — otherwise the row
+    // you clicked and the title you land on disagree. Only connector threads
+    // pay for the pass, and a unique title comes back unchanged.
+    if (session.type === "external" && session.metadata?.provider) {
+      return (
+        disambiguateConnectorTitles(
+          sessions().filter((entry) => entry.type === "external")
+        ).get(id) ||
+        session.title ||
+        "Chat"
+      )
+    }
+    return session.title || "Chat"
   })
   const isThread = () => mainSurface() === "chat"
 

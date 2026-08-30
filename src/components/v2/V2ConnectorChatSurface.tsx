@@ -27,6 +27,7 @@ import {
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import type { Session } from "@/api/sessions"
+import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
   ArrowUp,
@@ -126,6 +127,13 @@ export const V2ConnectorChatSkeleton: Component = () => (
 
 interface V2ConnectorChatSurfaceProps {
   session: Session
+  /**
+   * Short qualifier ("Group", "Channel", a short id suffix) appended to the
+   * header title when this thread shares its name with another in the same
+   * connector folder, so the open thread reads the same as its sidebar row.
+   * Absent for the overwhelming majority of threads, which need no qualifier.
+   */
+  titleQualifier?: string
 }
 
 /** Compact per-type mark for a non-inline attachment chip. */
@@ -306,7 +314,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const t = useT()
   const platform = () =>
     connectorPlatformForProvider(props.session.metadata?.provider)
-  const chatLabel = () => props.session.metadata?.chat || props.session.title
+  const chatLabel = () =>
+    withConnectorTitleQualifier(
+      props.session.metadata?.chat || props.session.title,
+      props.titleQualifier
+    )
   const providerLabel = () =>
     props.session.metadata?.connector || PLATFORM_LABEL[platform()]
 

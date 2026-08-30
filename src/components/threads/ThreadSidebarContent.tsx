@@ -47,6 +47,7 @@ import {
   loadConnectorFolderPrefs,
   persistConnectorFolderPrefs,
 } from "@/lib/connectorFolders"
+import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import { cn } from "@/lib/utils"
 
 interface ThreadSidebarContentProps {
@@ -150,6 +151,15 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
 
   const ungroupedExternal = createMemo(() =>
     externalSessions().filter((s) => !s.metadata?.provider)
+  )
+
+  // Threads inside one connector folder can share a name (a group and a
+  // channel both called "Ditto Board") or fall back to the same placeholder
+  // (every DM whose contact never resolved). Derived per render, scoped per
+  // provider; unique titles come back untouched and the sessions are never
+  // mutated.
+  const connectorTitles = createMemo(() =>
+    disambiguateConnectorTitles(externalSessions())
   )
 
   // Explicit choices persist; anything absent follows the size-based default.
@@ -424,6 +434,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               <ConnectorFolderSection
                 group={group}
                 open={isFolderOpen(group.key, group.sessions.length)}
+                displayTitles={connectorTitles()}
                 compact={props.compact}
                 activeThreadId={activeThreadId()}
                 chatSurfaceIsSelected={chatSurfaceIsSelected()}
@@ -469,6 +480,8 @@ function ConnectorFolderSection(props: {
   activeThreadId: string | null
   chatSurfaceIsSelected: boolean
   readOnly: boolean
+  /** Disambiguated labels by session id; rows without an entry keep their title. */
+  displayTitles: Map<string, string>
   onToggle: () => void
   onSwitch: (sessionId: string | null) => void
   onTogglePinned: (session: Session) => void
@@ -531,6 +544,7 @@ function ConnectorFolderSection(props: {
           <ThreadList
             sessions={props.group.sessions}
             variant="external"
+            displayTitles={props.displayTitles}
             compact={props.compact}
             activeThreadId={props.activeThreadId}
             chatSurfaceIsSelected={props.chatSurfaceIsSelected}
@@ -548,6 +562,8 @@ function ConnectorFolderSection(props: {
 function ThreadList(props: {
   sessions: Session[]
   variant?: "chat" | "external"
+  /** Optional disambiguated labels by session id (connector folders only). */
+  displayTitles?: Map<string, string>
   compact?: boolean
   activeThreadId: string | null
   chatSurfaceIsSelected: boolean
@@ -584,6 +600,7 @@ function ThreadList(props: {
                   props.activeThreadId === sessionId
                 }
                 variant={props.variant}
+                displayTitle={props.displayTitles?.get(sessionId)}
                 compact={props.compact}
                 readOnly={props.readOnly}
                 onSwitch={() => props.onSwitch(sessionId)}
@@ -651,6 +668,7 @@ function AgentThreadRow(props: {
   session: Session
   isActive: boolean
   variant?: "chat" | "external"
+  displayTitle?: string
   compact?: boolean
   readOnly?: boolean
   onSwitch: () => void
@@ -663,6 +681,7 @@ function AgentThreadRow(props: {
       session={props.session}
       isActive={props.isActive}
       variant={props.variant}
+      displayTitle={props.displayTitle}
       compact={props.compact}
       readOnly={props.readOnly}
       streaming={indicator.streaming()}
