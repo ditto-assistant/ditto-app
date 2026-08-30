@@ -47,6 +47,7 @@ export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
   body?: unknown
   headers?: Record<string, string>
+  signal?: AbortSignal
 }
 
 type SimulatorArtifact = {

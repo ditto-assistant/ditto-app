@@ -186,10 +186,15 @@ export function useChatApps() {
   // (toast already shown) so the form can let the user retry the same step.
   const handleConnect = async (
     provider: string,
-    creds: ConnectorCredentials
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
   ): Promise<ConnectStep> => {
     track("connectors", { action: "connect_started", provider })
-    const result = await connectProvider(provider, creds)
+    const result = await connectProvider(provider, creds, signal)
+    // A device-pairing poll may be cancelled when the user closes the form.
+    // Ignore its result entirely: no toast, refetch, or success side effect is
+    // allowed to resurrect a flow the user explicitly abandoned.
+    if (signal?.aborted) return { kind: "error" }
     if (result.err) {
       toast.error(
         t(msg("Couldn't connect {{provider}}: {{error}}"), {

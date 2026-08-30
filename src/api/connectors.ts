@@ -202,13 +202,14 @@ export function listConnections(): Promise<Result<Connection[]>> {
  */
 export function connectProvider(
   provider: string,
-  creds: ConnectorCredentials
+  creds: ConnectorCredentials,
+  signal?: AbortSignal
 ): Promise<Result<ConnectOutcome>> {
   return fetchDittoAPI(
     (uid) =>
       `/api/v5/users/${encodeURIComponent(uid)}/connectors/${encodeURIComponent(provider)}/connect`,
     ConnectOutcomeSchema,
-    { method: "POST", body: creds }
+    { method: "POST", body: creds, signal }
   )
 }
 

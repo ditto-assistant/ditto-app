@@ -100,7 +100,8 @@ export const ChatAppDialog: Component<{
   onOpenChange: (open: boolean) => void
   onConnect: (
     provider: string,
-    creds: ConnectorCredentials
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
   ) => Promise<ConnectStep>
   onDisconnect: (conn: Connection) => void
 }> = (props) => {
@@ -204,7 +205,8 @@ const ConnectPanel: Component<{
   onToggleForm: () => void
   onConnect: (
     provider: string,
-    creds: ConnectorCredentials
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
   ) => Promise<ConnectStep>
   onDisconnect: (conn: Connection) => void
 }> = (props) => (
@@ -382,12 +384,14 @@ const ConnectForm: Component<{
   onCancel: () => void
   onConnect: (
     provider: string,
-    creds: ConnectorCredentials
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
   ) => Promise<ConnectStep>
 }> = (props) => {
   const [submitting, setSubmitting] = createSignal(false)
   const [polling, setPolling] = createSignal(false)
   const [deviceFailed, setDeviceFailed] = createSignal(false)
+  const [qrFailed, setQrFailed] = createSignal(false)
   const [phone, setPhone] = createSignal("") // E.164 from PhoneInput
   const [cookies, setCookies] = createSignal("")
   const [qrDataUrl, setQrDataUrl] = createSignal("")
@@ -397,6 +401,7 @@ const ConnectForm: Component<{
   const [answer, setAnswer] = createSignal("")
 
   let pollTimer: number | undefined
+  let pollAbort: AbortController | undefined
   let pollGeneration = 0
   let qrGeneration = 0
 
@@ -428,6 +433,8 @@ const ConnectForm: Component<{
   const stopDevicePolling = () => {
     pollGeneration += 1
     if (pollTimer !== undefined) window.clearTimeout(pollTimer)
+    pollAbort?.abort()
+    pollAbort = undefined
     pollTimer = undefined
     setPolling(false)
   }
@@ -455,11 +462,18 @@ const ConnectForm: Component<{
       void (async () => {
         if (generation !== pollGeneration) return
         setPolling(true)
-        const step = await props.onConnect(props.connector.id, {
-          [current.field]: "1",
-          _state: current.state,
-        })
+        const controller = new AbortController()
+        pollAbort = controller
+        const step = await props.onConnect(
+          props.connector.id,
+          {
+            [current.field]: "1",
+            _state: current.state,
+          },
+          controller.signal
+        )
         if (generation !== pollGeneration) return
+        pollAbort = undefined
         setPolling(false)
         if (step.kind === "error") {
           setDeviceFailed(true)
@@ -475,14 +489,19 @@ const ConnectForm: Component<{
     const payload = current?.kind === "qr" ? current.prompt : ""
     const generation = ++qrGeneration
     setQrDataUrl("")
+    setQrFailed(false)
     if (!payload) return
     void QRCode.toDataURL(payload, {
       errorCorrectionLevel: "M",
       margin: 2,
       width: 240,
-    }).then((url) => {
-      if (generation === qrGeneration) setQrDataUrl(url)
     })
+      .then((url) => {
+        if (generation === qrGeneration) setQrDataUrl(url)
+      })
+      .catch(() => {
+        if (generation === qrGeneration) setQrFailed(true)
+      })
   })
 
   onCleanup(() => {
@@ -588,10 +607,24 @@ const ConnectForm: Component<{
                   when={qrDataUrl()}
                   fallback={
                     <div class="mx-auto flex h-60 w-60 items-center justify-center rounded-xl border bg-white">
-                      <Loader2
-                        class="h-6 w-6 animate-spin text-black"
-                        aria-label="Generating QR code"
-                      />
+                      <Show
+                        when={qrFailed()}
+                        fallback={
+                          <Loader2
+                            class="h-6 w-6 animate-spin text-black"
+                            aria-label="Generating QR code"
+                          />
+                        }
+                      >
+                        <p
+                          class="max-w-44 text-sm text-destructive"
+                          role="alert"
+                        >
+                          <T>
+                            Couldn't generate the QR code. Cancel and try again.
+                          </T>
+                        </p>
+                      </Show>
                     </div>
                   }
                 >
