@@ -239,25 +239,7 @@ export function SingleAgentTab(props: {
 
       <RepoPicker value={repoUrl()} onChange={setRepoUrl} />
 
-      <div class="space-y-1.5">
-        <label class="text-sm font-medium">
-          <T>Billing</T>
-        </label>
-        <div class="flex gap-2">
-          <BillingPill
-            current={billingMode()}
-            value="ditto_tokens"
-            label={t(msg("Ditto tokens"))}
-            onPick={setBillingMode}
-          />
-          <BillingPill
-            current={billingMode()}
-            value="byok_openrouter"
-            label={t(msg("BYOK OpenRouter"))}
-            onPick={setBillingMode}
-          />
-        </div>
-      </div>
+      <BillingPicker current={billingMode()} onPick={setBillingMode} />
 
       <Show when={errorMsg()}>
         <div class="rounded-md border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-500">
@@ -438,25 +420,7 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
             </p>
           </div>
 
-          <div class="space-y-1.5">
-            <label class="text-sm font-medium">
-              <T>Billing</T>
-            </label>
-            <div class="flex gap-2">
-              <BillingPill
-                current={billingMode()}
-                value="ditto_tokens"
-                label={t(msg("Ditto tokens"))}
-                onPick={setBillingMode}
-              />
-              <BillingPill
-                current={billingMode()}
-                value="byok_openrouter"
-                label={t(msg("BYOK OpenRouter"))}
-                onPick={setBillingMode}
-              />
-            </div>
-          </div>
+          <BillingPicker current={billingMode()} onPick={setBillingMode} />
 
           <Show when={errorMsg()}>
             <div class="rounded-md border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-500">
@@ -663,15 +627,47 @@ function TemplatePicker(props: {
   )
 }
 
+type BillingMode = "ditto_tokens" | "byok_openrouter"
+
+function BillingPicker(props: {
+  current: BillingMode
+  onPick: (value: BillingMode) => void
+}): JSX.Element {
+  const t = useT()
+  const labelId = createUniqueId()
+  return (
+    <div class="space-y-1.5">
+      <span id={labelId} class="text-sm font-medium">
+        <T>Billing</T>
+      </span>
+      <div role="group" aria-labelledby={labelId} class="flex gap-2">
+        <BillingPill
+          current={props.current}
+          value="ditto_tokens"
+          label={t(msg("Ditto tokens"))}
+          onPick={props.onPick}
+        />
+        <BillingPill
+          current={props.current}
+          value="byok_openrouter"
+          label={t(msg("BYOK OpenRouter"))}
+          onPick={props.onPick}
+        />
+      </div>
+    </div>
+  )
+}
+
 function BillingPill(props: {
-  current: "ditto_tokens" | "byok_openrouter"
-  value: "ditto_tokens" | "byok_openrouter"
+  current: BillingMode
+  value: BillingMode
   label: string
-  onPick: (v: "ditto_tokens" | "byok_openrouter") => void
+  onPick: (value: BillingMode) => void
 }): JSX.Element {
   return (
     <button
       type="button"
+      aria-pressed={props.current === props.value}
       onClick={() => props.onPick(props.value)}
       class={
         props.current === props.value

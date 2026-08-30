@@ -1,5 +1,13 @@
 import { ChevronDown, FolderGit2, Github, Lock, X } from "lucide-solid"
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import type { GitHubRepo } from "@/api/github"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
 import { useAuth } from "@/hooks/useAuth"
@@ -28,10 +36,14 @@ function searchableQuery(value: string): string {
  */
 export function RepoPicker(props: RepoPickerProps) {
   const t = useT()
+  const pickerId = createUniqueId()
+  const inputId = `${pickerId}-input`
+  const listboxId = `${pickerId}-listbox`
   const { user, accountScopedStateVersion } = useAuth()
   const status = useGitHubStatus()
   const reposQuery = useGitHubRepos()
   const [open, setOpen] = createSignal(false)
+  const [activeIndex, setActiveIndex] = createSignal(-1)
   // Snapshot recents once on mount — the modal re-mounts each time it opens,
   // so a fresh read here always reflects the latest persisted list.
   const recents = getRecentRepos({
@@ -58,19 +70,40 @@ export function RepoPicker(props: RepoPickerProps) {
       .slice(0, 8)
   })
 
+  const listVisible = () => open() && connected()
+  const optionId = (repo: GitHubRepo) => `${listboxId}-option-${repo.id}`
+  const activeRepo = () => filtered()[activeIndex()]
+  const activeOptionId = () =>
+    listVisible() && activeRepo() ? optionId(activeRepo()!) : undefined
+
   const pickRepo = (repo: GitHubRepo) => {
     props.onChange(repo.htmlUrl)
     setOpen(false)
+    setActiveIndex(-1)
   }
 
   const clear = () => {
     props.onChange("")
     setOpen(false)
+    setActiveIndex(-1)
+  }
+
+  const moveActive = (direction: 1 | -1) => {
+    const options = filtered()
+    if (!connected() || options.length === 0) return
+    const wasVisible = listVisible()
+    setOpen(true)
+    setActiveIndex((current) => {
+      if (!wasVisible || current < 0 || current >= options.length) {
+        return direction === 1 ? 0 : options.length - 1
+      }
+      return (current + direction + options.length) % options.length
+    })
   }
 
   return (
     <div class="space-y-1.5">
-      <label class="text-sm font-medium" for="repo-picker-input">
+      <label class="text-sm font-medium" for={inputId}>
         <T>Repository (optional)</T>
       </label>
 
@@ -104,14 +137,35 @@ export function RepoPicker(props: RepoPickerProps) {
 
       <div class="relative">
         <input
-          id="repo-picker-input"
+          id={inputId}
           type="text"
+          role="combobox"
           value={props.value}
           onInput={(e) => {
             props.onChange(e.currentTarget.value)
             setOpen(true)
+            setActiveIndex(-1)
           }}
           onFocus={() => setOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault()
+              moveActive(e.key === "ArrowDown" ? 1 : -1)
+              return
+            }
+            if (e.key === "Enter" && listVisible() && activeRepo()) {
+              e.preventDefault()
+              e.stopPropagation()
+              pickRepo(activeRepo()!)
+              return
+            }
+            if (e.key === "Escape" && listVisible()) {
+              e.preventDefault()
+              e.stopPropagation()
+              setOpen(false)
+              setActiveIndex(-1)
+            }
+          }}
           // Delay close so a click on a dropdown row registers first.
           onBlur={() => setTimeout(() => setOpen(false), 150)}
           placeholder={
@@ -120,8 +174,10 @@ export function RepoPicker(props: RepoPickerProps) {
               : "https://github.com/owner/repo"
           }
           autocomplete="off"
-          aria-expanded={open()}
-          aria-controls="repo-picker-list"
+          aria-autocomplete="list"
+          aria-expanded={listVisible()}
+          aria-controls={listboxId}
+          aria-activedescendant={activeOptionId()}
           class="w-full rounded-md border border-input bg-background px-3 py-2 pr-16 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
         />
 
@@ -139,9 +195,13 @@ export function RepoPicker(props: RepoPickerProps) {
           <Show when={connected()}>
             <button
               type="button"
-              tabindex={-1}
-              onClick={() => setOpen((v) => !v)}
+              onClick={() => {
+                setOpen(!listVisible())
+                setActiveIndex(-1)
+              }}
               aria-label={t(msg("Toggle repository list"))}
+              aria-expanded={listVisible()}
+              aria-controls={listboxId}
               class="rounded p-0.5 text-muted-foreground hover:text-foreground"
             >
               <ChevronDown class="h-3.5 w-3.5" />
@@ -151,7 +211,7 @@ export function RepoPicker(props: RepoPickerProps) {
 
         <Show when={open() && connected()}>
           <div
-            id="repo-picker-list"
+            id={listboxId}
             role="listbox"
             class="absolute left-0 right-0 top-full z-50 mt-1 max-h-[260px] overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-lg"
           >
@@ -176,16 +236,21 @@ export function RepoPicker(props: RepoPickerProps) {
               </Match>
               <Match when={true}>
                 <For each={filtered()}>
-                  {(repo) => (
+                  {(repo, index) => (
                     <button
+                      id={optionId(repo)}
                       type="button"
                       role="option"
-                      aria-selected={props.value === repo.htmlUrl}
+                      tabindex={-1}
+                      aria-selected={activeIndex() === index()}
                       onMouseDown={(e) => {
                         e.preventDefault()
                         pickRepo(repo)
                       }}
                       class="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-muted/60"
+                      classList={{
+                        "bg-muted/60": activeIndex() === index(),
+                      }}
                     >
                       <FolderGit2 class="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
                       <span class="truncate font-medium">{repo.name}</span>
