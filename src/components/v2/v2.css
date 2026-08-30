@@ -5214,10 +5214,13 @@ button.v2-search-result {
   background: var(--v2-chat-card-surface);
 }
 
-/* An options row the user can pick. Full-width button reset so the grid
-   layout above still applies, plus a clear picked state — a card asking a
-   question must look answerable. */
-.v2-gen-ui-item.is-selectable {
+/* Both interactive row kinds are <button>s, so they need the same reset for
+   the grid layout above to survive. `text-align` in particular: a button
+   centres its text by default, which is why activatable rows — the memory
+   hits in a Search answer, and every row of a card once it was submitted —
+   rendered centred while selectable rows sat correctly left-aligned. */
+.v2-gen-ui-item.is-selectable,
+.v2-gen-ui-item.is-activatable {
   width: 100%;
   border: none;
   border-left: 2px solid transparent;
@@ -5227,18 +5230,30 @@ button.v2-search-result {
   text-align: left;
 }
 
-.v2-gen-ui-item.is-selectable:hover {
+.v2-gen-ui-item.is-selectable:hover,
+.v2-gen-ui-item.is-activatable:hover {
   background: var(--v2-control-hover);
 }
 
-.v2-gen-ui-item.is-selectable:focus-visible {
+.v2-gen-ui-item.is-selectable:focus-visible,
+.v2-gen-ui-item.is-activatable:focus-visible {
   outline: 2px solid currentcolor;
   outline-offset: -2px;
 }
 
-.v2-gen-ui-item.is-picked {
+/* A picked choice used to differ from an unpicked one by a 2px rule and the
+   same background hover already uses — so on a touch device, where there is
+   no hover, an answered card looked unanswered. Make the selection carry its
+   own weight. */
+.v2-gen-ui-item.is-picked,
+.v2-gen-ui-item.is-picked:hover {
   border-left-color: var(--v2-ink);
   background: var(--v2-control-hover);
+  box-shadow: inset 0 0 0 1px var(--v2-ink);
+}
+
+.v2-gen-ui-item.is-picked .v2-gen-ui-item-copy strong {
+  font-weight: 700;
 }
 
 .v2-gen-ui-item.is-picked .v2-gen-ui-item-mark {

@@ -59,6 +59,16 @@ export function useSearchCardAnswer(): SearchCardAnswer {
   // land after a faster second one and overwrite the card the user is reading.
   let requestSeq = 0
   let disposed = false
+  /**
+   * Whether a prompt is still open server-side.
+   *
+   * Deliberately NOT `status() === "working"`. Status is UI state and flips to
+   * "ready" the moment the gen_ui tool result streams in — but the turn keeps
+   * running until the stream ends, so a card is interactive while its own
+   * prompt is still in flight. Submitting in that window hit the backend's
+   * single-prompt lock and surfaced as "HTTP 409: already streaming".
+   */
+  let promptInFlight = false
   onCleanup(() => {
     disposed = true
   })
@@ -116,6 +126,7 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     if (status() !== "working") return
     requestSeq += 1
     setStatus("idle")
+    promptInFlight = false
     void cancelPrompt()
   }
 
@@ -132,12 +143,13 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     // stream kept running server-side, the new request tripped the backend's
     // single-prompt lock (208), and the user saw an empty "no answer" while
     // the superseded stream delivered the real card to a stale sequence.
-    if (status() === "working") {
+    if (promptInFlight) {
       try {
         await cancelPrompt()
       } catch {
         // The lock also frees when the old stream ends on its own.
       }
+      promptInFlight = false
     }
 
     const seq = ++requestSeq
@@ -147,6 +159,7 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     setError("")
     setAskedQuery(trimmed)
 
+    promptInFlight = true
     try {
       let received: string | null = null
       // Kept so a prose answer can still be turned into a card. Without this
@@ -199,6 +212,10 @@ export function useSearchCardAnswer(): SearchCardAnswer {
           ? caught.message
           : "Ditto could not answer that."
       )
+    } finally {
+      // Only the newest ask owns the flag; a superseded turn unwinding later
+      // must not report the live one as finished.
+      if (seq === requestSeq) promptInFlight = false
     }
   }
 

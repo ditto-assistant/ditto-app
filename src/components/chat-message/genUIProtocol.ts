@@ -453,6 +453,17 @@ export function materializeA2UIGenUICard(
       }
     })
 
+  // Fields the card asks the user to fill in. They live in the data model
+  // rather than as components, and the backend writes the key only when the
+  // card actually asks for something — so an absent key means "no fields" and
+  // must not throw the way resolveBinding does.
+  //
+  // Materializing without this is why forms never appeared: the transport
+  // prefers this A2UI path whenever an envelope is present, so every card the
+  // model gave inputs to arrived on screen with `inputs` defaulted to [] —
+  // a card that asks "which city?" and renders no box to answer in.
+  const inputs = resolvePath(surface.dataModel, "/inputs") ?? []
+
   const settingComponent = children.find(
     (child) => child.component === "DittoSettingControl"
   )
@@ -475,6 +486,7 @@ export function materializeA2UIGenUICard(
     summary: resolveBinding(surface.dataModel, summary.text),
     sections,
     actions,
+    inputs,
     settingControl,
   })
 }
