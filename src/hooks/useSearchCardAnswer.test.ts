@@ -680,6 +680,85 @@ describe("useSearchCardAnswer and two-phase answers", () => {
   })
 })
 
+describe("useSearchCardAnswer never ends on the interim card", () => {
+  const interim = JSON.stringify({
+    kind: "gen_ui",
+    version: "1",
+    uiId: "ui-interim",
+    placement: "inline",
+    presentation: "status",
+    state: "working",
+    eyebrow: "SEARCHING",
+    title: "Looking things up",
+    summary: "Will replace this with direct links.",
+    sections: [
+      {
+        type: "progress",
+        title: "Progress",
+        body: "",
+        items: [
+          {
+            id: "g",
+            label: "Find nearby food",
+            value: "",
+            description: "",
+            status: "working",
+          },
+        ],
+      },
+    ],
+    actions: [],
+    inputs: [],
+  })
+
+  // The reported bug, exactly: the model sent the status card, wrote its
+  // findings as prose (which this surface discards), and the search sat on
+  // "Working" forever — the user had to refresh to escape.
+  it("wraps trailing prose in a card when the model never re-rendered", async () => {
+    mocks.prompt.mockImplementationOnce(
+      async (opts: Record<string, unknown>) => {
+        mocks.calls.push(opts)
+        ;(opts.onToolResult as (r: { id: string; output: string }) => void)({
+          id: "t1",
+          output: interim,
+        })
+        ;(opts.textCallback as (chunk: string) => void)(
+          "Here are two places: Sakura House on Woodward Ave and Tokyo Grill."
+        )
+        return ""
+      }
+    )
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("japanese food near muscle shoals")
+      expect(answer.status()).toBe("ready")
+      expect(answer.card()).toContain("Sakura House")
+      expect(answer.card()).not.toBe(interim)
+      dispose()
+    })
+  })
+
+  it("admits failure instead of pretending a status card is an answer", async () => {
+    mocks.prompt.mockImplementationOnce(
+      async (opts: Record<string, unknown>) => {
+        mocks.calls.push(opts)
+        ;(opts.onToolResult as (r: { id: string; output: string }) => void)({
+          id: "t1",
+          output: interim,
+        })
+        return ""
+      }
+    )
+    await createRoot(async (dispose) => {
+      const answer = useSearchCardAnswer()
+      await answer.ask("japanese food near muscle shoals")
+      expect(answer.status()).toBe("error")
+      expect(answer.error()).toContain("didn’t finish")
+      dispose()
+    })
+  })
+})
+
 describe("searchCardDigest", () => {
   it("keeps the parts a follow-up needs and drops the transport", () => {
     const digest = searchCardDigest(

@@ -61,6 +61,22 @@ export function searchCardDigest(rawCard: string): string {
   }
 }
 
+/**
+ * True when a card is a mid-turn placeholder — the "working on it" card the
+ * answer policy has the model send while it gathers. A turn must never END on
+ * one of these: the user reported staring at "Working" forever because the
+ * model wrote its findings as prose (which this surface discards) and the
+ * status card was the last gen_ui it sent.
+ */
+export function isInterimStatusCard(rawCard: string): boolean {
+  try {
+    const parsed = JSON.parse(rawCard) as { state?: unknown }
+    return parsed.state === "working"
+  } catch {
+    return false
+  }
+}
+
 /** Retrieval happens once per turn, so its row has a fixed id. */
 const SEED_STEP_ID = "seed-memories"
 
@@ -434,38 +450,45 @@ export function useSearchCardAnswer(): SearchCardAnswer {
       })
 
       if (!isCurrent()) return
-      if (received !== null) {
+      const finish = (card: string, answeredForContext: string): void => {
+        setCard(card)
         setStatus("ready")
-        // Record the exchange once, from the FINAL card — digesting the
+        // Record the exchange once, from the FINAL answer — digesting the
         // interim status card would waste a transcript slot on "working on
         // it" and could evict a real earlier exchange.
-        const digest = searchCardDigest(received)
-        if (digest) {
+        if (answeredForContext) {
           transcript = [
             ...transcript.slice(-(TRANSCRIPT_CONTEXT_TURNS - 1)),
-            { asked: trimmed, answered: digest },
+            { asked: trimmed, answered: answeredForContext },
           ]
         }
+      }
+
+      if (received !== null && !isInterimStatusCard(received)) {
+        finish(received, searchCardDigest(received))
         return
       }
-      if (received === null) {
-        // The model can answer in prose despite the forced tool choice, and
-        // the flag may be off entirely. Either way the answer is real, so it
-        // is piped into a card here rather than thrown away — a Search always
-        // ends in Gen UI.
-        const synthesized = answerCardFromText(trimmed, streamedText)
-        if (synthesized) {
-          setCard(synthesized)
-          setStatus("ready")
-          transcript = [
-            ...transcript.slice(-(TRANSCRIPT_CONTEXT_TURNS - 1)),
-            { asked: trimmed, answered: streamedText.slice(0, 2000) },
-          ]
-          return
-        }
-        setStatus("error")
-        setError("Ditto did not return an answer for this search.")
+
+      // The turn ended without a real answer card: either no gen_ui at all
+      // (flag off, or the model ignored the forced choice on retry paths), or
+      // the model's LAST card was the mid-turn status placeholder and it wrote
+      // its actual findings as prose. Both looked like a search stuck on
+      // "Working" forever. The prose is real — wrap it in a card rather than
+      // discard it. A Search always ends in Gen UI.
+      const synthesized = answerCardFromText(trimmed, streamedText)
+      if (synthesized) {
+        finish(synthesized, streamedText.slice(0, 2000))
+        return
       }
+      if (received !== null) {
+        // A status card and no prose: nothing better to show, but pretending
+        // the search finished would be a lie. Say so and offer the way out.
+        setStatus("error")
+        setError("Ditto didn’t finish this search. Try sending it again.")
+        return
+      }
+      setStatus("error")
+      setError("Ditto did not return an answer for this search.")
     } catch (caught) {
       if (!isCurrent()) return
       setStatus("error")
