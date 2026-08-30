@@ -799,7 +799,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
               class="h-9 rounded-md border border-input bg-background px-2 text-sm"
               value={role()}
               onChange={(e) => setRole(e.currentTarget.value)}
-              aria-label={t(msg("Role"))}
+              aria-label={t(msg("Member invite role"))}
             >
               <option value="member">{t(msg("Member"))}</option>
               <option value="admin">{t(msg("Admin"))}</option>
@@ -1111,6 +1111,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                   class="h-9 rounded-md border border-input bg-background px-2 text-sm"
                   value={linkRole()}
                   onChange={(e) => setLinkRole(e.currentTarget.value)}
+                  aria-label={t(msg("Invite link role"))}
                 >
                   <option value="member">{t(msg("Member"))}</option>
                   <option value="admin">{t(msg("Admin"))}</option>
