@@ -98,7 +98,8 @@ export const NOTIFICATION_KINDS = [
  * another device arrives already `done` and never lights the bell here.
  */
 function toStoreEntry(
-  row: ReturnType<typeof normalizeInboxRow>
+  row: ReturnType<typeof normalizeInboxRow>,
+  userId: string
 ): V2Notification {
   return {
     id: `srv:${row.notificationId}`,
@@ -108,6 +109,10 @@ function toStoreEntry(
     title: row.title || "Notification",
     body: row.body,
     href: row.href || undefined,
+    taskTarget:
+      userId && row.resourceType === "agent_job" && row.resourceId
+        ? { jobId: row.resourceId, userId, kgID: row.kgId }
+        : undefined,
     severity: row.severity,
     threadKey:
       row.agentId || row.kgId ? `${row.kgId}:${row.agentId}` : undefined,
@@ -189,7 +194,9 @@ export function useNotificationInbox() {
     if (!enabled() || !query.isSuccess) return
     const rows = query.data?.items ?? []
     replaceV2ServerNotifications(
-      rows.map((row) => toStoreEntry(normalizeInboxRow(row)))
+      rows.map((row) =>
+        toStoreEntry(normalizeInboxRow(row), authUser()?.uid ?? "")
+      )
     )
   })
 

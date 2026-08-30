@@ -301,6 +301,7 @@ const showIngestingSubjects = () => {
 }
 
 export {
+  filesReturnSurface,
   filesMemoryView,
   isHomeVisible,
   mainSurface,

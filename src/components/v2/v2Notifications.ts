@@ -1,4 +1,5 @@
 import { createMemo, createSignal } from "solid-js"
+import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
 
 /**
  * The v2 notification center's store. One in-memory feed the bell, the
@@ -60,6 +61,8 @@ export type V2Notification = {
   cardUI?: string
   /** Navigate here when tapped (kinds without a card). */
   href?: string
+  /** Exact task destination for completed/failed agent-job notifications. */
+  taskTarget?: AgentTaskTarget
   /** True once the underlying thing no longer needs the user. */
   done?: boolean
   /**
@@ -319,13 +322,16 @@ export function toggleV2NotificationsPopover(force?: boolean): void {
  * envelope future backend producers publish; `agent.job` already flows today
  * and needs no backend change at all.
  */
-export function ingestV2SocketNotification(event: {
-  type: string
-  id?: string
-  eventID?: string
-  data?: unknown
-  createdAt?: string | Date
-}): void {
+export function ingestV2SocketNotification(
+  event: {
+    type: string
+    id?: string
+    eventID?: string
+    data?: unknown
+    createdAt?: string | Date
+  },
+  taskScope?: { userId: string; kgID: string }
+): void {
   const at = event.createdAt ? new Date(event.createdAt).getTime() : Date.now()
   if (event.type === "notification") {
     const data = (event.data ?? {}) as {
@@ -345,6 +351,8 @@ export function ingestV2SocketNotification(event: {
       refID?: string
       agentId?: string
       kgId?: string
+      resourceType?: string
+      resourceId?: string
     }
     if (!data.title) return
     // The durable inbox always sends a notificationId; it is the id the
@@ -360,6 +368,16 @@ export function ingestV2SocketNotification(event: {
       title: data.title,
       body: data.body ?? "",
       href: data.href,
+      taskTarget:
+        taskScope?.userId &&
+        data.resourceType === "agent_job" &&
+        data.resourceId
+          ? {
+              jobId: data.resourceId,
+              userId: taskScope.userId,
+              kgID: data.kgId ?? taskScope.kgID,
+            }
+          : undefined,
       severity:
         data.severity === "warning" || data.severity === "critical"
           ? data.severity
@@ -382,6 +400,7 @@ export function ingestV2SocketNotification(event: {
       title?: string
       name?: string
       status?: string
+      kgId?: string
     }
     const jobID = data.id || event.id
     if (!jobID) return
@@ -393,7 +412,14 @@ export function ingestV2SocketNotification(event: {
       body: status ? `Task ${status}` : "Task updated",
       timestamp: at,
       done: status === "completed" || status === "failed" ? false : undefined,
-      href: "/tasks",
+      href: "/agents",
+      taskTarget: taskScope?.userId
+        ? {
+            jobId: jobID,
+            userId: taskScope.userId,
+            kgID: data.kgId ?? taskScope.kgID,
+          }
+        : undefined,
     })
   }
 }

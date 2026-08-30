@@ -469,7 +469,7 @@ const simulatorNotificationSeed = (): SimulatorNotification[] => {
       title: "Refactor the parser",
       body: "Your task finished.",
       resourceType: "agent_job",
-      resourceId: "sim-job-1",
+      resourceId: "sim-job-001",
       agentId: "",
       kgId: "",
       readAt: "",
@@ -478,7 +478,7 @@ const simulatorNotificationSeed = (): SimulatorNotification[] => {
       metadata: {
         kind: "agent_job_completed",
         severity: "info",
-        href: "/tasks?job=sim-job-1",
+        href: "/agents?job=sim-job-001",
       },
     },
     {
@@ -2134,6 +2134,32 @@ const handleSimulatorRequest = (
         ),
       },
     }
+  }
+  const agentJobArtifactsMatch = path.match(
+    /\/agent\/jobs\/([^/?]+)\/artifacts(?:\?|$)/
+  )
+  if (method === "GET" && agentJobArtifactsMatch) {
+    const job = simulatorAgentJobById(
+      decodeURIComponent(agentJobArtifactsMatch[1])
+    )
+    return job
+      ? {
+          handled: true,
+          status: 200,
+          body: {
+            artifacts: [],
+            total: 0,
+            limit: 0,
+            offset: 0,
+            truncated: false,
+            manifest: [],
+            manifestTotal: 0,
+            manifestLimit: 0,
+            manifestOffset: 0,
+            manifestTruncated: false,
+          },
+        }
+      : { handled: true, status: 404, body: { error: "job not found" } }
   }
   const agentJobDetailMatch = path.match(/\/agent\/jobs\/([^/?]+)(?:\?|$)/)
   if (method === "GET" && agentJobDetailMatch) {

@@ -2733,6 +2733,33 @@ button.v2-search-result {
   gap: 7px;
 }
 
+.v2-files-return-to-tasks {
+  display: inline-flex;
+  width: fit-content;
+  min-height: var(--v2-target-min, 44px);
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  border-radius: 999px;
+  padding: 0 12px 0 9px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 680;
+}
+
+.v2-files-return-to-tasks .v2-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.v2-files-return-to-tasks:is(:hover, :focus-visible) {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
 .v2-storage-overview-header p,
 .v2-storage-overview-header h1,
 .v2-storage-overview-header span {
@@ -2805,6 +2832,10 @@ button.v2-search-result {
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
+}
+
+.v2-storage-folders > header > h2 {
+  flex: 1;
 }
 
 .v2-storage-folders h2,

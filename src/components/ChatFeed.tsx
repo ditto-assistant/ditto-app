@@ -412,7 +412,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     const client = chatSocket.client()
     if (!client) return
     const stop = client.onEvent((event) => {
-      ingestV2SocketNotification(event)
+      ingestV2SocketNotification(event, {
+        userId: authUser()?.uid ?? "",
+        kgID: activeKgID() ?? "",
+      })
       // The frame already put the row in the store; this reconciles the
       // durable list so an in-flight refetch (started before the row was
       // written) can't resolve without it and wipe it back out.

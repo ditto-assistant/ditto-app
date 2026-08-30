@@ -23,6 +23,7 @@ import {
   v2UnreadNotificationCount,
 } from "@/components/v2/v2Notifications"
 import { dismissV2Notification } from "@/hooks/useNotificationInbox"
+import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
 import {
   showV2Cards,
@@ -75,6 +76,10 @@ const activate = (entry: V2Notification): void => {
     // churn (optimistic → streamed → persisted), so a deck id captured at
     // notify time can be stale by the time the row is tapped.
     reviveV2GenUICard(entry.cardUI)
+    return
+  }
+  if (entry.taskTarget) {
+    requestAgentTask(entry.taskTarget)
     return
   }
   // A conversation is opened by STATE, not by URL — v2 selects threads from

@@ -114,11 +114,14 @@ describe("v2Notifications", () => {
         body: "Peyton wants to connect",
       },
     })
-    ingestV2SocketNotification({
-      type: "agent.job",
-      id: "job-9",
-      data: { title: "Repo triage", status: "completed" },
-    })
+    ingestV2SocketNotification(
+      {
+        type: "agent.job",
+        id: "job-9",
+        data: { title: "Repo triage", status: "completed" },
+      },
+      { userId: "user-1", kgID: "graph-a" }
+    )
     // Untitled envelopes and unrelated event types are ignored.
     ingestV2SocketNotification({ type: "notification", data: {} })
     ingestV2SocketNotification({ type: "message", id: "m1" })
@@ -127,6 +130,16 @@ describe("v2Notifications", () => {
     expect(titles).toContain("New friend request")
     expect(titles).toContain("Repo triage")
     expect(v2Notifications()).toHaveLength(2)
+    expect(
+      v2Notifications().find((entry) => entry.id === "job:job-9")
+    ).toMatchObject({
+      href: "/agents",
+      taskTarget: {
+        jobId: "job-9",
+        userId: "user-1",
+        kgID: "graph-a",
+      },
+    })
   })
 
   it("removes an entry when its card resolves", () => {
