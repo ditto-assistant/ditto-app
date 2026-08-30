@@ -359,7 +359,14 @@ export default function V2SearchSurface() {
       v2SearchRestoreRequest,
       (request) => {
         if (request.seq === 0 || !request.card) return
-        restoringQuery = request.query.trim()
+        // Only arm the one-shot skip when setting the query will actually
+        // re-run the clearing effect. If the box already holds this exact
+        // query, the signal doesn't change and the effect never fires -- an
+        // armed skip would then leak and suppress the clear on a later,
+        // legitimate search for the same term. Assigning null in that branch
+        // also flushes any stale skip from a previous restore.
+        const restored = request.query.trim()
+        restoringQuery = query().trim() === restored ? null : restored
         surfaces.setSearchQuery(request.query)
         dittoAnswer.restore(request.query, request.card)
       },

@@ -88,16 +88,22 @@ export function useDeleteSearchHistoryEntry() {
   const kgID = () => activeKgID() ?? ""
   return createMutation(() => ({
     mutationFn: async (id: string) => {
+      // Captured once, at fire time: reading kgID() again in onSuccess would
+      // resolve AFTER the await, and a user who switched graphs mid-flight
+      // would invalidate the NEW graph's list instead of the one the entry
+      // was deleted from.
+      const scope = kgID()
       await fetchDittoAPIOrThrow(
         `/api/v5/search-history/${encodeURIComponent(id)}` +
-          graphParam(kgID(), "?"),
+          graphParam(scope, "?"),
         OkSchema,
         { method: "DELETE" }
       )
+      return scope
     },
-    onSuccess: () => {
+    onSuccess: (scope) => {
       void queryClient.invalidateQueries({
-        queryKey: searchHistoryQueryKey(kgID()),
+        queryKey: searchHistoryQueryKey(scope),
       })
     },
   }))
@@ -114,15 +120,18 @@ export function useClearSearchHistory() {
   const kgID = () => activeKgID() ?? ""
   return createMutation(() => ({
     mutationFn: async () => {
+      // Same fire-time capture as the single-entry delete above.
+      const scope = kgID()
       await fetchDittoAPIOrThrow(
-        `/api/v5/search-history` + graphParam(kgID(), "?"),
+        `/api/v5/search-history` + graphParam(scope, "?"),
         OkSchema,
         { method: "DELETE" }
       )
+      return scope
     },
-    onSuccess: () => {
+    onSuccess: (scope) => {
       void queryClient.invalidateQueries({
-        queryKey: searchHistoryQueryKey(kgID()),
+        queryKey: searchHistoryQueryKey(scope),
       })
     },
   }))
