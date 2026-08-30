@@ -15,6 +15,7 @@ import {
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
@@ -359,6 +360,7 @@ function V2ActivityIslandBoundary() {
 
 function V2HeaderWorkspaceBoundary(props: {
   drawerOpen: boolean
+  iconOnly?: boolean
   onDrawerOpenChange: (open: boolean) => void
 }) {
   return (
@@ -367,6 +369,7 @@ function V2HeaderWorkspaceBoundary(props: {
     >
       <V2WorkspaceStrip
         compact
+        iconOnly={props.iconOnly}
         presentation="header-drawer"
         drawerOpen={props.drawerOpen}
         onDrawerOpenChange={props.onDrawerOpenChange}
@@ -383,6 +386,21 @@ function V2ShellHeader(props: {
   const { activeThreadId, sessions } = useThreads()
   const surfaces = useSurfaceCoordinator()
   const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
+  const isThread = () => mainSurface() === "chat"
+  const activeSession = createMemo(() => {
+    if (!isThread()) return null
+    const id = activeThreadId()
+    if (!id) return null
+    return sessions().find((entry) => entry.id === id) ?? null
+  })
+  const mobileConnectorSession = createMemo(() => {
+    const session = activeSession()
+    return !props.isDesktop &&
+      session?.type === "external" &&
+      session.metadata?.provider
+      ? session
+      : null
+  })
   const headerTitle = createMemo(() => {
     const surface = mainSurface()
     if (surface !== "chat") {
@@ -399,7 +417,7 @@ function V2ShellHeader(props: {
 
     const id = activeThreadId()
     if (!id) return "Chats"
-    const session = sessions().find((entry) => entry.id === id)
+    const session = activeSession()
     if (!session) return "Chat"
     // A connector thread can share its name with another in the same folder,
     // so the header takes the sidebar's disambiguated label — otherwise the row
@@ -416,7 +434,12 @@ function V2ShellHeader(props: {
     }
     return session.title || "Chat"
   })
-  const isThread = () => mainSurface() === "chat"
+  const connectorProviderLabel = (): string => {
+    const session = mobileConnectorSession()
+    return (
+      session?.metadata?.connector || session?.metadata?.provider || "Connected"
+    )
+  }
 
   const backToChats = (): void => {
     surfaces.openNewChat()
@@ -442,6 +465,9 @@ function V2ShellHeader(props: {
     <header
       class="v2-shell-header"
       data-device={props.isDesktop ? "desktop" : "mobile"}
+      data-mobile-thread-layout={
+        mobileConnectorSession() ? "connector" : "standard"
+      }
       data-history-layout={visibleHistoryControl() ? "history" : "idle"}
       data-header-drawer-layout={headerDrawerLayout()}
     >
@@ -468,11 +494,36 @@ function V2ShellHeader(props: {
           </button>
         </Show>
 
-        <h1 class="v2-header-title">{headerTitle()}</h1>
+        <Show
+          when={mobileConnectorSession()}
+          fallback={<h1 class="v2-header-title">{headerTitle()}</h1>}
+        >
+          {(session) => (
+            <div class="v2-header-connector-identity">
+              <ConnectorLogo
+                logoKey={session().metadata?.logoKey}
+                provider={session().metadata?.provider}
+                size={18}
+                avatar
+                avatarSize={32}
+                aria-label={connectorProviderLabel()}
+              />
+              <div class="v2-header-connector-copy">
+                <h1 class="v2-header-title is-mobile-connector">
+                  {headerTitle()}
+                </h1>
+                <span class="v2-header-connector-provider">
+                  {connectorProviderLabel()}
+                </span>
+              </div>
+            </div>
+          )}
+        </Show>
       </Show>
       <Show when={showWorkspaceInHeader()}>
         <V2HeaderWorkspaceBoundary
           drawerOpen={memoryDrawerOpen()}
+          iconOnly={!!mobileConnectorSession()}
           onDrawerOpenChange={setMemoryDrawerOpen}
         />
       </Show>

@@ -225,6 +225,21 @@ describe("V2WorkspaceStrip", () => {
     ).toHaveAttribute("data-v2-provided-icon", "memory-dropdown-brain")
   })
 
+  it("keeps the full memory name on an icon-only header trigger", () => {
+    const { container } = render(() => (
+      <V2WorkspaceStrip compact iconOnly presentation="header-drawer" />
+    ))
+
+    expect(
+      screen.getByRole("button", { name: /^Memory: Main memory/ })
+    ).toBeVisible()
+    expect(
+      container.querySelector(".v2-workspace-context.is-icon-only")
+    ).toBeTruthy()
+    expect(container.querySelector(".v2-workspace-trigger-label")).toBeNull()
+    expect(container.querySelector(".v2-workspace-trigger-caret")).toBeNull()
+  })
+
   it("opens the desktop memories inside the attached header drawer", async () => {
     const [drawerOpen, setDrawerOpen] = createSignal(false)
     render(() => (

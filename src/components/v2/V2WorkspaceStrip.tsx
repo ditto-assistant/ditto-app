@@ -47,6 +47,8 @@ function workspaceIcon(
  */
 interface V2WorkspaceStripProps {
   compact?: boolean
+  /** Keep the full accessible name while rendering only the memory glyph. */
+  iconOnly?: boolean
   presentation?: "dropdown" | "header-drawer"
   drawerOpen?: boolean
   onDrawerOpenChange?: (open: boolean) => void
@@ -130,6 +132,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
         class="v2-workspace-context"
         classList={{
           "is-compact": !!props.compact,
+          "is-icon-only": !!props.iconOnly,
           "is-header-drawer": isHeaderDrawer(),
         }}
         // Deliberately unnamed. A named <section> is a landmark, and this strip
@@ -228,8 +231,10 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
                 {(icon) => <V2Icon name={icon} />}
               </Show>
             </span>
-            <span class="v2-workspace-trigger-label">{activeLabel()}</span>
-            <V2Icon name="down" class="v2-workspace-trigger-caret" />
+            <Show when={!props.iconOnly}>
+              <span class="v2-workspace-trigger-label">{activeLabel()}</span>
+              <V2Icon name="down" class="v2-workspace-trigger-caret" />
+            </Show>
           </button>
 
           <div
