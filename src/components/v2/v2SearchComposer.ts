@@ -52,6 +52,46 @@ export function requestV2SearchClear(): void {
 }
 
 /**
+ * Keyboard intent from the always-mounted composer to the Search surface.
+ *
+ * The textarea keeps focus while quick results update, matching the V1 command
+ * palette: arrows move a visual selection and Enter opens it. A distinct
+ * `ask` action preserves V2's deeper answer mode on Cmd/Ctrl+Enter.
+ */
+export type V2SearchNavigationAction = "next" | "previous" | "activate"
+
+const [searchNavigationRequest, setSearchNavigationRequest] = createSignal<{
+  seq: number
+  action: V2SearchNavigationAction
+}>({ seq: 0, action: "activate" })
+
+export const v2SearchNavigationRequest = searchNavigationRequest
+
+export function requestV2SearchNavigation(
+  action: V2SearchNavigationAction
+): void {
+  setSearchNavigationRequest((current) => ({
+    seq: current.seq + 1,
+    action,
+  }))
+}
+
+/**
+ * DOM id of the quick result selected while focus stays in the composer.
+ * Exposing it lets the textarea use `aria-activedescendant`, so keyboard
+ * navigation is announced instead of being only a visual highlight.
+ */
+const [searchActiveDescendant, setSearchActiveDescendantSignal] = createSignal<
+  string | undefined
+>(undefined)
+
+export const v2SearchActiveDescendant = searchActiveDescendant
+
+export function setV2SearchActiveDescendant(id?: string): void {
+  setSearchActiveDescendantSignal(id)
+}
+
+/**
  * Whether Search is mid-card-flow (a turn running, or an answer card on
  * screen). The composer hides for the duration: once cards appear, every
  * exchange happens inside them, and a second input floating below the panel
