@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
     maya: "https://cdn.example.com/friends/maya.png",
     noa: "https://cdn.example.com/friends/noa.png",
   } as Record<string, string>,
+  sendRequestMutate: vi.fn(),
+  userSearchResults: [] as unknown[],
 }))
 
 const friendship = {
@@ -98,7 +100,10 @@ vi.mock("@/hooks/useFriends", () => ({
     mutate: mocks.removeMutate,
     mutateAsync: mocks.removeMutateAsync,
   }),
-  useSendFriendRequest: () => ({ isPending: false, mutate: vi.fn() }),
+  useSendFriendRequest: () => ({
+    isPending: false,
+    mutate: mocks.sendRequestMutate,
+  }),
   useFriendProfile: (username: () => string) => ({
     data: { avatarURL: mocks.friendAvatarURLs[username()] ?? "" },
     isLoading: false,
@@ -106,7 +111,7 @@ vi.mock("@/hooks/useFriends", () => ({
     isSuccess: true,
   }),
   useUserSearch: () => ({
-    data: [],
+    data: mocks.userSearchResults,
     isError: false,
     isLoading: false,
     isPending: false,
@@ -120,6 +125,7 @@ describe("V2FriendsSurface", () => {
     mocks.friendsView = "contacts"
     mocks.friendsSearchQuery = ""
     mocks.friendRequests = []
+    mocks.userSearchResults = []
     vi.clearAllMocks()
   })
 
@@ -311,5 +317,49 @@ describe("V2FriendsSurface", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Add friend" }))
     expect(mocks.openFriends).toHaveBeenCalledWith("explore")
+  })
+
+  it("identifies each profile in For You Connect actions", async () => {
+    mocks.friendsView = "explore"
+    mocks.friendsSearchQuery = "sam"
+    mocks.userSearchResults = [
+      {
+        uid: "sam",
+        username: "sampatel",
+        firstName: "Sam",
+        lastName: "Patel",
+      },
+      {
+        uid: "samantha",
+        username: "samrivera",
+        firstName: "Samantha",
+        lastName: "Rivera",
+      },
+    ]
+
+    render(() => <V2FriendsSurface />)
+
+    expect(
+      screen.getByRole("group", { name: "Sam Patel (@sampatel) profile" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("group", {
+        name: "Samantha Rivera (@samrivera) profile",
+      })
+    ).toBeInTheDocument()
+
+    const samConnect = screen.getByRole("button", {
+      name: "Connect with Sam Patel (@sampatel)",
+    })
+    const samanthaConnect = screen.getByRole("button", {
+      name: "Connect with Samantha Rivera (@samrivera)",
+    })
+    expect(samConnect).toHaveTextContent("Connect")
+    expect(samanthaConnect).toHaveTextContent("Connect")
+
+    await fireEvent.click(samanthaConnect)
+    expect(mocks.sendRequestMutate).toHaveBeenCalledWith({
+      username: "samrivera",
+    })
   })
 })

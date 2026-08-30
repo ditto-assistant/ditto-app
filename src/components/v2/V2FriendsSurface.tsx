@@ -71,6 +71,17 @@ function V2PersonAvatar(props: {
   )
 }
 
+function profileIdentity(user: FriendUser): string {
+  const displayName = friendDisplayName(user)
+  const username = user.username?.trim() ?? ""
+
+  if (displayName && username && displayName !== username) {
+    return `${displayName} (@${username})`
+  }
+  if (username) return `@${username}`
+  return displayName || "Ditto user"
+}
+
 function compareFriendships(
   left: Friendship,
   right: Friendship,
@@ -634,7 +645,11 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
         <Match when={results().length > 0}>
           <For each={results()}>
             {(profile) => (
-              <div class="v2-person-row">
+              <div
+                class="v2-person-row"
+                role="group"
+                aria-label={`${profileIdentity(profile)} profile`}
+              >
                 <V2PersonAvatar
                   user={profile}
                   fallback={initialsFor(profile)}
@@ -652,6 +667,7 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
                 <button
                   type="button"
                   class="v2-request-action is-accept"
+                  aria-label={`Connect with ${profileIdentity(profile)}`}
                   classList={{ "is-pending": sendRequest.isPending }}
                   disabled={sendRequest.isPending || !requestTargetFor(profile)}
                   onClick={() => {
