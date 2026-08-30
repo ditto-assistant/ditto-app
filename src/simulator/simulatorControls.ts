@@ -56,6 +56,16 @@ declare global {
        * scroll, focus, and input drafts across a refetch of its own query.
        */
       refetchDeveloperApps: () => Promise<void>
+      /**
+       * Refetch the two query-backed Settings -> MCP sections together. This
+       * mirrors the cache invalidations triggered by MCP key/server writes and
+       * OAuth popup completion.
+       */
+      refetchMCPSettings: () => Promise<void>
+      /** Clear the MCP key query so Setup Instructions exercise a cold load. */
+      resetMCPKeys: () => Promise<void>
+      /** Clear the MCP server query so the server controls exercise a cold load. */
+      resetMCPServers: () => Promise<void>
       refetchAppReview: () => Promise<void>
       refetchFeatures: () => Promise<void>
       /**
@@ -168,6 +178,18 @@ export function installSimulatorControls(
     },
     refetchDeveloperApps: async () => {
       await queryClient.refetchQueries({ queryKey: ["adminApps"] })
+    },
+    refetchMCPSettings: async () => {
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["mcpKeys"] }),
+        queryClient.refetchQueries({ queryKey: ["mcpServers"] }),
+      ])
+    },
+    resetMCPKeys: async () => {
+      await queryClient.resetQueries({ queryKey: ["mcpKeys"] })
+    },
+    resetMCPServers: async () => {
+      await queryClient.resetQueries({ queryKey: ["mcpServers"] })
     },
     refetchAppReview: async () => {
       await queryClient.refetchQueries({ queryKey: ["appReview"] })

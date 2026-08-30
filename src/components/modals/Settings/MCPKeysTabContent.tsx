@@ -1354,9 +1354,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
 
   return (
     <Switch>
-      <Match
-        when={auth.isLoading() || keysQuery.isLoading || keysQuery.isPending}
-      >
+      <Match when={auth.isLoading()}>
         <div class="p-4 space-y-6">
           <Card>
             <CardHeader>
@@ -1502,6 +1500,12 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                     </Show>
                   }
                 >
+                  <Match when={keysQuery.isPending}>
+                    <div class="space-y-2">
+                      <Skeleton class="h-12 w-full" />
+                      <Skeleton class="h-12 w-full" />
+                    </div>
+                  </Match>
                   <Match when={keysQuery.isError && activeKeys().length === 0}>
                     <ErrorState
                       title={t(msg("Couldn't load your API keys"))}

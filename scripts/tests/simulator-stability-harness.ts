@@ -63,6 +63,12 @@ declare global {
       observer: MutationObserver
       snapshot: () => SettingsAppsToggleSnapshot
     }
+    __dittoMCPScrollProbe?: {
+      dispose: () => void
+      observer: MutationObserver
+      scrollEvents: number[]
+      serverFormRemovals: number
+    }
   }
 }
 
@@ -781,6 +787,153 @@ async function runSettingsDeveloperStability(page: Page) {
   }
 }
 
+async function runSettingsMCPInteractionStability(page: Page) {
+  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("mcp"))
+  const panel = page.locator(".settings-surface-scroll")
+  await panel.waitFor({ state: "visible", timeout: 30_000 })
+  await page.getByText("MCP Servers", { exact: true }).waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+
+  const addServer = panel.getByRole("button", { name: "Add Server" })
+  await addServer.click()
+  const nameInput = panel.locator("#server-name")
+  await nameInput.waitFor({ state: "visible", timeout: 10_000 })
+  await nameInput.scrollIntoViewIfNeeded()
+  await nameInput.fill("scroll-stability-probe")
+  await nameInput.focus()
+
+  const before = await panel.evaluate((element) => {
+    element.dataset.mcpStabilityProbe = "true"
+    const serverForm = element.querySelector("#server-name")?.closest("form")
+    if (!serverForm) throw new Error("MCP server form is not mounted")
+    const scrollEvents = [element.scrollTop]
+    const recordScroll = () => scrollEvents.push(element.scrollTop)
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.removedNodes) {
+          if (
+            node === serverForm ||
+            (node instanceof Element && node.contains(serverForm))
+          ) {
+            window.__dittoMCPScrollProbe!.serverFormRemovals += 1
+          }
+        }
+      }
+    })
+    const probe = {
+      scrollEvents,
+      serverFormRemovals: 0,
+      observer,
+      dispose: () => {
+        observer.disconnect()
+        element.removeEventListener("scroll", recordScroll)
+      },
+    }
+    element.addEventListener("scroll", recordScroll)
+    probe.observer.observe(element, { childList: true, subtree: true })
+    window.__dittoMCPScrollProbe = probe
+    return { scrollTop: element.scrollTop }
+  })
+  if (before.scrollTop < 100) {
+    throw new Error(
+      `MCP form did not establish a meaningful scroll position: ${before.scrollTop}`
+    )
+  }
+
+  await page.evaluate(() => {
+    window.__dittoSimulator!.setEndpointOverride("/api/v2/mcp/keys", {
+      method: "GET",
+      status: 200,
+      body: { keys: [] },
+      delayMs: 900,
+    })
+    window.__dittoSimulator!.setEndpointOverride("/api/v2/mcp/servers", {
+      method: "GET",
+      status: 200,
+      body: { servers: [] },
+      delayMs: 900,
+    })
+    return Promise.all([
+      window.__dittoSimulator!.resetMCPKeys(),
+      window.__dittoSimulator!.resetMCPServers(),
+    ])
+  })
+  await page.getByText("MCP Servers", { exact: true }).waitFor({
+    state: "visible",
+    timeout: 10_000,
+  })
+  await page.waitForTimeout(900)
+
+  const afterColdReset = await panel.evaluate((element) => element.scrollTop)
+  const valueAfterColdReset = await nameInput.inputValue()
+  const samePanelAfterColdReset = await panel.evaluate(
+    (element) => element.dataset.mcpStabilityProbe === "true"
+  )
+  await page.evaluate(() => window.__dittoSimulator!.clearEndpointOverrides())
+
+  const oauthButton = panel.getByRole("button", { name: "OAuth", exact: true })
+  await oauthButton.click()
+  await page.waitForTimeout(100)
+  const afterOAuth = await panel.evaluate((element) => element.scrollTop)
+
+  await page.evaluate(() => window.__dittoSimulator!.refetchMCPSettings())
+  await page.waitForTimeout(300)
+  const afterRefetch = await panel.evaluate((element) => element.scrollTop)
+  const valueAfterRefetch = await nameInput.inputValue()
+  const snapshot = await stabilitySnapshot(page)
+
+  const probe = await page.evaluate(() => ({
+    scrollEvents: window.__dittoMCPScrollProbe!.scrollEvents,
+    serverFormRemovals: window.__dittoMCPScrollProbe!.serverFormRemovals,
+  }))
+  await page.evaluate(() => window.__dittoMCPScrollProbe!.dispose())
+  const positions = [afterColdReset, afterOAuth, afterRefetch]
+  const minimumObservedScrollTop = Math.min(...probe.scrollEvents)
+  if (positions.some((scrollTop) => scrollTop < 100)) {
+    throw new Error(
+      `MCP settings jumped toward the top: before=${before.scrollTop.toFixed(1)} positions=${positions.map((value) => value.toFixed(1)).join(",")}`
+    )
+  }
+  if (minimumObservedScrollTop < 100) {
+    throw new Error(
+      `MCP settings visibly hit the top during query refresh: before=${before.scrollTop.toFixed(1)} min=${minimumObservedScrollTop.toFixed(1)} events=${probe.scrollEvents.map((value) => value.toFixed(1)).join(",")}`
+    )
+  }
+  if (!samePanelAfterColdReset) {
+    throw new Error("MCP settings replaced its scroll container during reset")
+  }
+  if (
+    valueAfterColdReset !== "scroll-stability-probe" ||
+    valueAfterRefetch !== "scroll-stability-probe"
+  ) {
+    throw new Error(
+      `MCP server draft changed during query refresh: cold=${valueAfterColdReset} refetch=${valueAfterRefetch}; positions=${positions.map((value) => value.toFixed(1)).join(",")}; min=${minimumObservedScrollTop.toFixed(1)}; formRemovals=${probe.serverFormRemovals}`
+    )
+  }
+  if (probe.serverFormRemovals > 0) {
+    throw new Error(
+      `MCP server form was removed ${probe.serverFormRemovals} time(s) during query refresh`
+    )
+  }
+  if (snapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${snapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}`
+    )
+  }
+
+  return {
+    beforeTop: before.scrollTop,
+    afterColdReset,
+    afterOAuth,
+    afterRefetch,
+    minimumObservedScrollTop,
+    serverFormRemovals: probe.serverFormRemovals,
+    mainContentRemovals: snapshot.mainContentRemovals,
+  }
+}
+
 async function runComposerRefocusStability(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openThread("sim-history-long")
@@ -1336,6 +1489,10 @@ async function main() {
     {
       id: "settings-developer-refetch-preserves-shell-scroll-focus",
       run: () => runSettingsDeveloperStability(page),
+    },
+    {
+      id: "settings-mcp-interactions-preserve-scroll-and-draft",
+      run: () => runSettingsMCPInteractionStability(page),
     },
     {
       id: "composer-window-focus-does-not-double-refocus",
