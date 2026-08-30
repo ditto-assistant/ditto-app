@@ -7327,7 +7327,7 @@ describe("Search composer text lifecycle", () => {
     useSurfaceCoordinator().openNewChat()
   })
 
-  it("hands the submitted text over and keeps it for refining", () => {
+  it("hands an explicitly asked query over and keeps it for refining", () => {
     openSearchSurface()
     renderSendMessage()
     const textarea = screen.getByTestId(
@@ -7337,7 +7337,7 @@ describe("Search composer text lifecycle", () => {
 
     const before = v2SearchAskRequest().seq
     fireEvent.input(textarea, { target: { value: "world news" } })
-    fireEvent.keyDown(textarea, { key: "Enter" })
+    fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
     // The text travels WITH the request rather than the surface re-reading the
     // shared query signal, so later edits cannot affect the ask in flight.

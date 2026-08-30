@@ -3,8 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import V2SearchSurface, {
   type ArtifactWalkState,
   MAX_ARTIFACT_PAGE_STEPS,
+  quickResultDomID,
+  resolveQuickSelection,
   shouldWalkArtifactPage,
 } from "./V2SearchSurface"
+import { requestV2SearchNavigation } from "./v2SearchComposer"
 
 const mocks = vi.hoisted(() => ({
   query: "",
@@ -23,8 +26,12 @@ const mocks = vi.hoisted(() => ({
   openArtifact: vi.fn(),
   openFiles: vi.fn(),
   artifacts: [] as Array<Record<string, unknown>>,
+  people: [] as Array<Record<string, unknown>>,
   memorySearch: vi.fn(),
   memoryClear: vi.fn(),
+  askDitto: vi.fn(),
+  cancelDitto: vi.fn(),
+  answerStatus: "idle",
 }))
 
 // The Search panel always spawns a Ditto turn; stubbing the hook keeps these
@@ -33,12 +40,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useSearchCardAnswer", () => ({
   useSearchCardAnswer: () => ({
     card: () => null,
-    status: () => "idle",
+    status: () => mocks.answerStatus,
     error: () => "",
     sessionID: () => null,
     askedQuery: () => "",
-    ask: vi.fn(),
-    cancel: vi.fn(),
+    ask: mocks.askDitto,
+    cancel: mocks.cancelDitto,
     clear: vi.fn(),
   }),
 }))
@@ -77,7 +84,7 @@ vi.mock("@/hooks/useFriends", () => ({
   useUserSearch: () => ({
     isPending: false,
     isLoading: false,
-    data: [],
+    data: mocks.people,
   }),
 }))
 
@@ -117,6 +124,8 @@ describe("V2 search surface", () => {
     mocks.query = ""
     mocks.filter = "all"
     mocks.artifacts = []
+    mocks.people = []
+    mocks.answerStatus = "idle"
     vi.clearAllMocks()
   })
 
@@ -157,8 +166,9 @@ describe("V2 search surface", () => {
     expect(
       screen.getByRole("heading", { name: "What are you looking for?" })
     ).toBeVisible()
-    expect(screen.getByText("Start typing")).toBeVisible()
-    expect(screen.getByText(/Ditto reads your memories/)).toBeVisible()
+    expect(screen.getByText("Type to jump")).toBeVisible()
+    expect(screen.getByText("Ask Ditto")).toBeVisible()
+    expect(screen.getByText(/synthesized answer/)).toBeVisible()
     // The composer hint is redundant while the empty state is teaching it.
     expect(screen.queryByText("Press Enter to ask Ditto")).toBeNull()
 
@@ -176,7 +186,12 @@ describe("V2 search surface", () => {
     render(() => <V2SearchSurface />)
 
     expect(screen.queryByRole("searchbox")).toBeNull()
-    expect(screen.getByText(/Results for/)).toBeInTheDocument()
+    expect(screen.getByText("Quick navigation")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: /Ask Ditto about “quarterly plan”/i,
+      })
+    ).toBeInTheDocument()
   })
 
   it("opens a matching chat result straight from the panel", () => {
@@ -185,6 +200,75 @@ describe("V2 search surface", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Quarterly plan/i }))
     expect(mocks.openThread).toHaveBeenCalledWith("thread-1")
+  })
+
+  it("selects the first direct hit and keeps Ask Ditto as a separate action", () => {
+    mocks.query = "quarterly"
+    render(() => <V2SearchSurface />)
+
+    const chat = screen.getByRole("button", { name: /Quarterly plan/i })
+    const ask = screen.getByRole("button", {
+      name: /Ask Ditto about “quarterly”/i,
+    })
+    expect(chat).toHaveAttribute("data-selected", "true")
+
+    requestV2SearchNavigation("next")
+    expect(ask).toHaveAttribute("data-selected", "true")
+
+    requestV2SearchNavigation("previous")
+    requestV2SearchNavigation("activate")
+    expect(mocks.openThread).toHaveBeenCalledWith("thread-1")
+
+    fireEvent.click(ask)
+    expect(mocks.askDitto).toHaveBeenCalledWith("quarterly")
+  })
+
+  it("keeps punctuation-distinct result ids unique for keyboard navigation", () => {
+    expect(quickResultDomID("file:a/b")).not.toBe(quickResultDomID("file:a?b"))
+  })
+
+  it("promotes a delayed direct match over the provisional Ask row", () => {
+    const direct = { id: "chat:thread-1", domId: "result-thread-1" }
+    const ask = { id: "ask", domId: "v2-search-ask-ditto" }
+
+    expect(resolveQuickSelection(ask.domId, [direct, ask])).toBe(direct.domId)
+    expect(resolveQuickSelection(direct.domId, [direct, ask])).toBe(
+      direct.domId
+    )
+  })
+
+  it("keeps people without usernames distinct by uid", () => {
+    mocks.query = "maya"
+    mocks.people = [
+      { uid: "person-1", username: "", firstName: "Maya", lastName: "One" },
+      { uid: "person-2", username: "", firstName: "Maya", lastName: "Two" },
+    ]
+    render(() => <V2SearchSurface />)
+
+    const first = screen.getByRole("button", { name: /Maya One/i })
+    const second = screen.getByRole("button", { name: /Maya Two/i })
+    expect(first.id).not.toBe(second.id)
+  })
+
+  it("does not ask on plain Enter when there is no direct destination", () => {
+    mocks.query = "no literal match"
+    render(() => <V2SearchSurface />)
+
+    requestV2SearchNavigation("activate")
+
+    expect(mocks.askDitto).not.toHaveBeenCalled()
+  })
+
+  it("cancels a working answer when direct navigation unmounts Search", () => {
+    mocks.query = "quarterly"
+    mocks.answerStatus = "working"
+    const view = render(() => <V2SearchSurface />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Quarterly plan/i }))
+    view.unmount()
+
+    expect(mocks.openThread).toHaveBeenCalledWith("thread-1")
+    expect(mocks.cancelDitto).toHaveBeenCalledTimes(1)
   })
 })
 
