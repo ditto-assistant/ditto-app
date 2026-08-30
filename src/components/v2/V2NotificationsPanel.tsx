@@ -24,6 +24,8 @@ import {
 } from "@/components/v2/v2Notifications"
 import { dismissV2Notification } from "@/hooks/useNotificationInbox"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
+import { requestAgentTasks } from "@/hooks/useHomeScreen"
+import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
 import {
   showV2Cards,
@@ -66,105 +68,143 @@ const timeAgo = (timestamp: number): string => {
   return `${Math.floor(hours / 24)}d`
 }
 
-const activate = (entry: V2Notification): void => {
-  toggleV2NotificationsPopover(false)
-  // Reading a row IS acknowledging it — for a server-backed entry this also
-  // POSTs the durable read, so the badge clears on every device, not just here.
-  markV2NotificationSeen(entry.id)
-  if (entry.cardUI) {
-    // Resolve uiId → the card's CURRENT deck id at tap time. Message ids
-    // churn (optimistic → streamed → persisted), so a deck id captured at
-    // notify time can be stale by the time the row is tapped.
-    reviveV2GenUICard(entry.cardUI)
-    return
-  }
-  if (entry.taskTarget) {
-    requestAgentTask(entry.taskTarget)
-    return
-  }
-  // A conversation is opened by STATE, not by URL — v2 selects threads from
-  // ThreadProvider, so window.location.assign() would reload the whole app and
-  // still land on whatever thread was already active. This was the bug: a
-  // turn_completed row closed the popover and did nothing else.
-  if (entry.thread) {
-    requestThread(entry.thread)
-    return
-  }
-  if (entry.href) window.location.assign(entry.href)
-}
-
 /** Shared list body between the popover and the full-screen surface. */
 export const V2NotificationList: Component<{
   emptyHint?: string
   onDismiss?: (entry: V2Notification) => void
-}> = (props) => (
-  <Show
-    when={v2Notifications().length > 0}
-    fallback={
-      <div class="v2-notifications-empty">
-        <Bell aria-hidden="true" />
-        <strong>You're all caught up</strong>
-        <span>
-          {props.emptyHint ??
-            "Agent updates, approvals, and connection changes land here."}
-        </span>
-      </div>
+}> = (props) => {
+  const workspaceDirectory = useWorkspaceDirectory()
+
+  const workspaceMatchesTaskScope = (
+    workspace: ReturnType<typeof workspaceDirectory.activeWorkspace>,
+    kgID: string
+  ): boolean =>
+    !!workspace && (kgID === "" ? workspace.isMain : workspace.kgID === kgID)
+
+  const activate = (entry: V2Notification): void => {
+    toggleV2NotificationsPopover(false)
+    // Reading a row IS acknowledging it — for a server-backed entry this also
+    // POSTs the durable read, so the badge clears on every device, not just here.
+    markV2NotificationSeen(entry.id)
+    if (entry.cardUI) {
+      // Resolve uiId → the card's CURRENT deck id at tap time. Message ids
+      // churn (optimistic → streamed → persisted), so a deck id captured at
+      // notify time can be stale by the time the row is tapped.
+      reviveV2GenUICard(entry.cardUI)
+      return
     }
-  >
-    <ul class="v2-notifications-list">
-      <For each={v2Notifications()}>
-        {(entry) => {
-          const Icon = kindIcon(entry)
-          return (
-            <li class="v2-notification-item">
-              <button
-                type="button"
-                class="v2-notification-row"
-                data-kind={entry.kind}
-                data-severity={entry.severity ?? "info"}
-                data-unread={isV2NotificationUnread(entry.id)}
-                onClick={() => activate(entry)}
-              >
-                <span class="v2-notification-icon" aria-hidden="true">
-                  <Icon />
-                </span>
-                <span class="v2-notification-copy">
-                  <strong>{entry.title}</strong>
-                  <span>{entry.body}</span>
-                </span>
-                <time class="v2-notification-time">
-                  {timeAgo(entry.timestamp)}
-                </time>
-                {/* Unread is carried by more than the row tint: a dot the
-                    screen reader announces, so "what's new" is not a
-                    colour-only distinction. */}
-                <Show when={isV2NotificationUnread(entry.id)}>
-                  <span class="v2-notification-unread-dot">
-                    <span class="sr-only">Unread</span>
-                  </span>
-                </Show>
-              </button>
-              {/* Dismiss is only offered for durable rows: a local entry
-                  (a Gen UI card awaiting an answer) is removed by answering
-                  it, and a dismiss button there would look like a way to
-                  decline that silently drops the card instead. */}
-              <Show when={entry.serverId}>
+    if (entry.taskTarget) {
+      const activeWorkspace = workspaceDirectory.activeWorkspace()
+      const targetWorkspace = workspaceDirectory
+        .workspaces()
+        .find((workspace) =>
+          workspaceMatchesTaskScope(workspace, entry.taskTarget?.kgID ?? "")
+        )
+      if (!workspaceMatchesTaskScope(activeWorkspace, entry.taskTarget.kgID)) {
+        if (!targetWorkspace) {
+          // The notification names a graph the current directory cannot
+          // resolve (for example, access was revoked). The task list is the
+          // honest fallback; opening the id in the active graph would show the
+          // wrong workspace or silently ignore the request.
+          requestAgentTasks()
+          return
+        }
+        workspaceDirectory.selectWorkspace(targetWorkspace)
+      }
+      // The request survives the graph transition. AgentJobsList consumes it
+      // once its active user + kg scope matches this exact target.
+      requestAgentTask(entry.taskTarget)
+      return
+    }
+    // A conversation is opened by STATE, not by URL — v2 selects threads from
+    // ThreadProvider, so assigning the URL would reload the whole app and still
+    // land on whichever thread was already active.
+    if (entry.thread) {
+      requestThread(entry.thread)
+      return
+    }
+    if (entry.href) {
+      const target = new URL(entry.href, window.location.href)
+      if (
+        target.origin === window.location.origin &&
+        target.pathname === "/agents"
+      ) {
+        requestAgentTasks()
+        return
+      }
+      window.location.assign(entry.href)
+    }
+  }
+
+  return (
+    <Show
+      when={v2Notifications().length > 0}
+      fallback={
+        <div class="v2-notifications-empty">
+          <Bell aria-hidden="true" />
+          <strong>You're all caught up</strong>
+          <span>
+            {props.emptyHint ??
+              "Agent updates, approvals, and connection changes land here."}
+          </span>
+        </div>
+      }
+    >
+      <ul class="v2-notifications-list">
+        <For each={v2Notifications()}>
+          {(entry) => {
+            const Icon = kindIcon(entry)
+            return (
+              <li class="v2-notification-item">
                 <button
                   type="button"
-                  class="v2-notification-dismiss"
-                  aria-label={`Dismiss: ${entry.title}`}
-                  onClick={() => props.onDismiss?.(entry)}
+                  class="v2-notification-row"
+                  data-kind={entry.kind}
+                  data-severity={entry.severity ?? "info"}
+                  data-unread={isV2NotificationUnread(entry.id)}
+                  onClick={() => activate(entry)}
                 >
-                  <X aria-hidden="true" />
+                  <span class="v2-notification-icon" aria-hidden="true">
+                    <Icon />
+                  </span>
+                  <span class="v2-notification-copy">
+                    <strong>{entry.title}</strong>
+                    <span>{entry.body}</span>
+                  </span>
+                  <time class="v2-notification-time">
+                    {timeAgo(entry.timestamp)}
+                  </time>
+                  {/* Unread is carried by more than the row tint: a dot the
+                      screen reader announces, so "what's new" is not a
+                      colour-only distinction. */}
+                  <Show when={isV2NotificationUnread(entry.id)}>
+                    <span class="v2-notification-unread-dot">
+                      <span class="sr-only">Unread</span>
+                    </span>
+                  </Show>
                 </button>
-              </Show>
-            </li>
-          )
-        }}
-      </For>
-    </ul>
-  </Show>
-)
+                {/* Dismiss is only offered for durable rows: a local entry
+                    (a Gen UI card awaiting an answer) is removed by answering
+                    it, and a dismiss button there would look like a way to
+                    decline that silently drops the card instead. */}
+                <Show when={entry.serverId}>
+                  <button
+                    type="button"
+                    class="v2-notification-dismiss"
+                    aria-label={`Dismiss: ${entry.title}`}
+                    onClick={() => props.onDismiss?.(entry)}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                </Show>
+              </li>
+            )
+          }}
+        </For>
+      </ul>
+    </Show>
+  )
+}
 
 /**
  * Flush-top popover under the app header — the lightweight, non-interrupting

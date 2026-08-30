@@ -523,7 +523,7 @@ const simulatorNotificationSeed = (): SimulatorNotification[] => {
       title: "Nightly dependency bump",
       body: "The runner exited before the build finished.",
       resourceType: "agent_job",
-      resourceId: "sim-job-2",
+      resourceId: "sim-job-002",
       agentId: "",
       kgId: "",
       readAt: "",
@@ -532,7 +532,7 @@ const simulatorNotificationSeed = (): SimulatorNotification[] => {
       metadata: {
         kind: "agent_job_failed",
         severity: "warning",
-        href: "/tasks?job=sim-job-2",
+        href: "/agents?job=sim-job-002",
       },
     },
     {

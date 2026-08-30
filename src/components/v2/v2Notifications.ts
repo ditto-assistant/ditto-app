@@ -330,7 +330,7 @@ export function ingestV2SocketNotification(
     data?: unknown
     createdAt?: string | Date
   },
-  taskScope?: { userId: string; kgID: string }
+  taskScope?: { userId: string }
 ): void {
   const at = event.createdAt ? new Date(event.createdAt).getTime() : Date.now()
   if (event.type === "notification") {
@@ -371,11 +371,12 @@ export function ingestV2SocketNotification(
       taskTarget:
         taskScope?.userId &&
         data.resourceType === "agent_job" &&
-        data.resourceId
+        data.resourceId &&
+        typeof data.kgId === "string"
           ? {
               jobId: data.resourceId,
               userId: taskScope.userId,
-              kgID: data.kgId ?? taskScope.kgID,
+              kgID: data.kgId,
             }
           : undefined,
       severity:
@@ -413,13 +414,14 @@ export function ingestV2SocketNotification(
       timestamp: at,
       done: status === "completed" || status === "failed" ? false : undefined,
       href: "/agents",
-      taskTarget: taskScope?.userId
-        ? {
-            jobId: jobID,
-            userId: taskScope.userId,
-            kgID: data.kgId ?? taskScope.kgID,
-          }
-        : undefined,
+      taskTarget:
+        taskScope?.userId && typeof data.kgId === "string"
+          ? {
+              jobId: jobID,
+              userId: taskScope.userId,
+              kgID: data.kgId,
+            }
+          : undefined,
     })
   }
 }

@@ -120,7 +120,7 @@ describe("v2Notifications", () => {
         id: "job-9",
         data: { title: "Repo triage", status: "completed" },
       },
-      { userId: "user-1", kgID: "graph-a" }
+      { userId: "user-1" }
     )
     // Untitled envelopes and unrelated event types are ignored.
     ingestV2SocketNotification({ type: "notification", data: {} })
@@ -134,10 +134,31 @@ describe("v2Notifications", () => {
       v2Notifications().find((entry) => entry.id === "job:job-9")
     ).toMatchObject({
       href: "/agents",
+      taskTarget: undefined,
+    })
+  })
+
+  it("only scopes live task navigation with an authoritative graph id", () => {
+    setV2NotificationScope("user-1")
+    ingestV2SocketNotification(
+      {
+        type: "agent.job",
+        id: "job-10",
+        data: {
+          title: "Scoped task",
+          status: "completed",
+          kgId: "graph-b",
+        },
+      },
+      { userId: "user-1" }
+    )
+
+    expect(v2Notifications()[0]).toMatchObject({
+      href: "/agents",
       taskTarget: {
-        jobId: "job-9",
+        jobId: "job-10",
         userId: "user-1",
-        kgID: "graph-a",
+        kgID: "graph-b",
       },
     })
   })
