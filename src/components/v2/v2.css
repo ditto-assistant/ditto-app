@@ -8535,6 +8535,10 @@ button.v2-search-result {
   .v2-preview-ribbon {
     display: flex;
   }
+
+  .v2-preview-overflow {
+    display: none;
+  }
 }
 
 .v2-preview-save {
