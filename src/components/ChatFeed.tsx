@@ -379,10 +379,25 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // instead of lighting the bell. Anything but an open conversation clears it,
   // so a reply that finishes while you are in Files or Settings still counts.
   createEffect(() => {
-    const onAConversation = mainSurface() === "chat"
+    // TWO conditions, both load-bearing:
+    //
+    // 1. `activeAgentID()`, not `activeThreadId() ?? ""`. The main
+    //    conversation has a null threadId but the server stamps its turns
+    //    with session id "main", so the raw accessor produced the visible key
+    //    ":" against a notification keyed ":main" — suppression silently
+    //    failed on the DEFAULT conversation, the most common case of all.
+    //    `activeAgentID` already normalizes null → MAIN_SESSION_ID.
+    //
+    // 2. The notifications surface (`v2CardSurfaceView() === "cards"`) covers
+    //    the transcript and renders it inert + aria-hidden. mainSurface() is
+    //    still "chat" there, but the user is demonstrably not reading the
+    //    thread, so a completion must stay unread rather than being silently
+    //    consumed by the screen that is hiding it.
+    const onAConversation =
+      mainSurface() === "chat" && v2CardSurfaceView() !== "cards"
     setV2VisibleThread(
       onAConversation ? (activeKgID() ?? "") : "",
-      onAConversation ? (activeThreadId() ?? "") : ""
+      onAConversation ? activeAgentID() : ""
     )
   })
 

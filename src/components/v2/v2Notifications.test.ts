@@ -333,3 +333,39 @@ describe("socket notification identity", () => {
     expect(v2Notifications()[0].id).toBe("srv:row-1")
   })
 })
+
+// The main conversation has a null threadId client-side but the server stamps
+// its turns with session id "main". Keying the visible thread off the raw
+// accessor produced ":" against a notification keyed ":main", so suppression
+// failed on the DEFAULT conversation — the most common case there is.
+// (Caught in review on #2335.)
+describe("main-conversation thread key", () => {
+  const mainReply = {
+    id: "srv:turn-main",
+    serverId: "turn-main",
+    serverKind: "turn_completed",
+    kind: "agent_job" as const,
+    title: "Ditto replied",
+    body: "hello",
+    // kgId is empty for main memory; the server sends agentId "main".
+    threadKey: ":main",
+    timestamp: 30,
+  }
+
+  it("suppresses a main-conversation reply when main is on screen", () => {
+    setV2NotificationScope("user-1")
+    // What ChatFeed now passes: activeAgentID() normalizes null -> "main".
+    setV2VisibleThread("", "main")
+    upsertV2Notification(mainReply)
+    expect(v2Notifications()).toHaveLength(1)
+    expect(v2UnreadNotificationCount()).toBe(0)
+  })
+
+  it("does NOT suppress it when the visible key omits the main session id", () => {
+    setV2NotificationScope("user-1")
+    // The pre-fix behaviour: activeThreadId() ?? "" gave ":" for main.
+    setV2VisibleThread("", "")
+    upsertV2Notification(mainReply)
+    expect(v2UnreadNotificationCount()).toBe(1)
+  })
+})

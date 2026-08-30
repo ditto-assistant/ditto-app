@@ -4010,6 +4010,10 @@ button.v2-search-result {
      list stays calm — but never hidden from assistive tech or from keyboard
      users, who reach it by Tab and get it revealed by :focus-visible. */
   opacity: 0;
+  /* An opacity:0 element still takes clicks. Without this, the trailing 44px
+     of every row swallowed a tap meant for the row itself and dismissed the
+     notification instead of opening it. */
+  pointer-events: none;
   transition: opacity 120ms ease;
 }
 
@@ -4021,6 +4025,7 @@ button.v2-search-result {
 .v2-notification-item:hover .v2-notification-dismiss,
 .v2-notification-dismiss:focus-visible {
   opacity: 1;
+  pointer-events: auto;
 }
 
 /* Coarse pointers have no hover, so the affordance would never appear. The
@@ -4030,6 +4035,7 @@ button.v2-search-result {
 @media (hover: none) {
   .v2-notification-dismiss {
     opacity: 1;
+    pointer-events: auto;
   }
 
   /* Scoped through .v2-notification-item so this beats the base rule's
