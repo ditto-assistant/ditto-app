@@ -135,7 +135,13 @@ export default function V2Shell(props: V2ShellProps) {
     cancelPendingChatSearchFocus()
     if (focusChatSearchInput()) return
 
-    shellSurfaces.openPrimary("chats")
+    // Mobile conversations do not mount the chat directory, and the utility
+    // drawer keeps the stage inert throughout its close transition. Return to
+    // the directory explicitly and dismiss the drawer before retrying focus.
+    // The final retry runs after V2_MOBILE_SIDEBAR_TRANSITION_MS so focus lands
+    // on the live search input rather than the drawer's return-focus target.
+    if (sidebarOpen()) closeSidebar()
+    shellSurfaces.openNewChat()
     const focusToken = chatSearchFocusToken
     for (const delay of [0, 60, 160, 320]) {
       const timer = window.setTimeout(() => {
