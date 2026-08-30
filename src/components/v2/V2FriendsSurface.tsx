@@ -666,7 +666,7 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
                 </span>
                 <button
                   type="button"
-                  class="v2-request-action is-accept"
+                  class="v2-request-action v2-profile-connect-action is-accept"
                   aria-label={`Connect with ${profileIdentity(profile)}`}
                   classList={{ "is-pending": sendRequest.isPending }}
                   disabled={sendRequest.isPending || !requestTargetFor(profile)}

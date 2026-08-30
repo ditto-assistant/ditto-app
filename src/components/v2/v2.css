@@ -2949,6 +2949,24 @@ button.v2-person-row {
   object-fit: cover;
 }
 
+/* Keep the compact Connect label while making its button-owned hit area meet
+   the phone touch-target minimum without changing row or desktop geometry. */
+@media (max-width: 479px) {
+  .v2-profile-connect-action {
+    position: relative;
+  }
+
+  .v2-profile-connect-action::after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, var(--v2-target-min));
+    height: var(--v2-target-min);
+    content: "";
+    transform: translate(-50%, -50%);
+  }
+}
+
 .v2-person-copy {
   display: grid;
   min-width: 0;

@@ -1,6 +1,11 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import V2FriendsSurface, { V2FriendsSidebarDirectory } from "./V2FriendsSurface"
+
+const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const tokens = readFileSync(resolve("src/components/v2/v2-tokens.css"), "utf8")
 
 const mocks = vi.hoisted(() => ({
   selectedFriendshipId: null as number | null,
@@ -355,11 +360,23 @@ describe("V2FriendsSurface", () => {
       name: "Connect with Samantha Rivera (@samrivera)",
     })
     expect(samConnect).toHaveTextContent("Connect")
+    expect(samConnect).toHaveClass("v2-profile-connect-action")
     expect(samanthaConnect).toHaveTextContent("Connect")
 
     await fireEvent.click(samanthaConnect)
     expect(mocks.sendRequestMutate).toHaveBeenCalledWith({
       username: "samrivera",
     })
+  })
+
+  it("gives phone Connect actions a 44px button-owned hit area", () => {
+    const phoneTargetRule = styles.match(
+      /@media \(max-width: 479px\) \{\s*\.v2-profile-connect-action \{[^}]+\}\s*\.v2-profile-connect-action::after \{[^}]+\}/s
+    )?.[0]
+
+    expect(phoneTargetRule).toBeDefined()
+    expect(phoneTargetRule).toContain("width: max(100%, var(--v2-target-min))")
+    expect(phoneTargetRule).toContain("height: var(--v2-target-min)")
+    expect(tokens).toContain("--v2-target-min: 44px")
   })
 })
