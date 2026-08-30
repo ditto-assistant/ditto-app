@@ -29,6 +29,8 @@ const mocks = vi.hoisted(() => ({
   memorySearch: vi.fn(),
   memoryClear: vi.fn(),
   askDitto: vi.fn(),
+  cancelDitto: vi.fn(),
+  answerStatus: "idle",
 }))
 
 // The Search panel always spawns a Ditto turn; stubbing the hook keeps these
@@ -37,12 +39,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useSearchCardAnswer", () => ({
   useSearchCardAnswer: () => ({
     card: () => null,
-    status: () => "idle",
+    status: () => mocks.answerStatus,
     error: () => "",
     sessionID: () => null,
     askedQuery: () => "",
     ask: mocks.askDitto,
-    cancel: vi.fn(),
+    cancel: mocks.cancelDitto,
     clear: vi.fn(),
   }),
 }))
@@ -121,6 +123,7 @@ describe("V2 search surface", () => {
     mocks.query = ""
     mocks.filter = "all"
     mocks.artifacts = []
+    mocks.answerStatus = "idle"
     vi.clearAllMocks()
   })
 
@@ -230,6 +233,18 @@ describe("V2 search surface", () => {
     expect(resolveQuickSelection(direct.domId, [direct, ask])).toBe(
       direct.domId
     )
+  })
+
+  it("cancels a working answer when direct navigation unmounts Search", () => {
+    mocks.query = "quarterly"
+    mocks.answerStatus = "working"
+    const view = render(() => <V2SearchSurface />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Quarterly plan/i }))
+    view.unmount()
+
+    expect(mocks.openThread).toHaveBeenCalledWith("thread-1")
+    expect(mocks.cancelDitto).toHaveBeenCalledTimes(1)
   })
 })
 

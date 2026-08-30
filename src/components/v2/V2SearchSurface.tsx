@@ -394,7 +394,13 @@ export default function V2SearchSurface() {
   createEffect(() => {
     setV2SearchCardFlowActive(dittoAnswer.status() === "working")
   })
-  onCleanup(() => setV2SearchCardFlowActive(false))
+  onCleanup(() => {
+    setV2SearchCardFlowActive(false)
+    // Direct results remain useful while Ditto synthesizes an answer. If one
+    // takes the user away, stop the sessionless prompt before the next chat
+    // turn reaches the backend's single-stream lock.
+    if (dittoAnswer.status() === "working") dittoAnswer.cancel()
+  })
 
   // The composer is this surface's input, and it lives in ChatFeed's chrome
   // rather than here, so its submit arrives as a bumped counter.
