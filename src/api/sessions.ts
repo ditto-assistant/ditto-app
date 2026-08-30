@@ -18,6 +18,13 @@ const SessionMetadataSchema = z.object({
   connector: z.string().optional(),
   source: z.string().optional(),
   chat: z.string().optional(),
+  // Identity of the conversation on the connector's own side. Two threads can
+  // legitimately carry the same title (a group and a supergroup both named
+  // "Ditto Board"), and an unnamed DM falls back to a literal placeholder, so
+  // these are what let the sidebar tell such rows apart. Zod strips undeclared
+  // keys, so omitting them here would silently drop them from every session.
+  threadKind: z.string().optional(),
+  threadId: z.string().optional(),
   // Search cards use the existing session as their stable chat target. Keeping
   // the marker in backend-owned session metadata lets the Cards surface
   // rehydrate without inventing a second message or persistence API.
