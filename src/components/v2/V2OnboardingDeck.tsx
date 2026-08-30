@@ -11,6 +11,10 @@ import {
 } from "solid-js"
 import { type Connector, listConnectors } from "@/api/connectors"
 import { validateDittoHandle } from "@/api/handle"
+import {
+  nativeNotificationPermission,
+  requestNativeNotificationPermission,
+} from "@/components/NativeNotificationsController"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useAgentAccountsList } from "@/hooks/useAgentAccounts"
@@ -31,6 +35,8 @@ import {
 } from "@/hooks/useUser"
 import { SiGoogleColor } from "@/lib/brand-icons"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
+import { openNativeAppSettings } from "@/lib/nativeAppSettings"
+import { isNativeIOSPlatform } from "@/lib/platform"
 import {
   isV2OnboardingCardResolved,
   resolveV2OnboardingCard,
@@ -189,6 +195,7 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
   const [handleDraft, setHandleDraft] = createSignal("")
   const [handleError, setHandleError] = createSignal("")
   const [claimedHandle, setClaimedHandle] = createSignal("")
+  const [notificationStatus, setNotificationStatus] = createSignal("")
   // "Later" is a rotation, not a resolution: the card goes to the back of the
   // deck for this session so nothing is ever lost to a stray swipe.
   const [snoozed, setSnoozed] = createSignal<V2OnboardingCardID[]>([])
@@ -285,6 +292,11 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
   const cardSatisfied = (cardID: V2OnboardingCardID): boolean => {
     if (cardID === "connect-chats") return hasConnectedChat()
     if (cardID === "connect-agents") return hasConnectedAgent()
+    if (cardID === "enable-notifications") {
+      return (
+        !isNativeIOSPlatform() || nativeNotificationPermission() === "granted"
+      )
+    }
     if (cardID === "claim-handle") return Boolean(currentHandle())
     return false
   }
@@ -395,6 +407,24 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
     setSelectedAgent(null)
     setAgentStatus("")
     setHandleError("")
+    setNotificationStatus("")
+  }
+
+  const enableNotifications = async (): Promise<void> => {
+    if (nativeNotificationPermission() === "denied") {
+      await openNativeAppSettings()
+      return
+    }
+    const permission = await requestNativeNotificationPermission()
+    if (permission === "granted") {
+      resolveCard("enable-notifications", "completed")
+      return
+    }
+    setNotificationStatus(
+      permission === "denied"
+        ? "Notifications are blocked. You can enable them later in iOS Settings."
+        : "Notifications are available in the native iPhone app."
+    )
   }
 
   const resolveCard = (
@@ -950,6 +980,49 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
                         </button>
                       </div>
                     </form>
+                  </Match>
+
+                  <Match when={card().id === "enable-notifications"}>
+                    <div class="v2-onboarding-control-section">
+                      <div
+                        class="v2-onboarding-notification-preview"
+                        aria-hidden="true"
+                      >
+                        <span class="v2-onboarding-notification-cutout" />
+                        <span class="v2-onboarding-notification-drop">
+                          <V2Icon name="bell" />
+                          <b>Ditto is working</b>
+                        </span>
+                      </div>
+                      <p class="v2-onboarding-truth-note">
+                        Ongoing tasks can use Live Activities. One-time alerts
+                        remain ordinary iPhone notifications when Ditto is
+                        closed.
+                      </p>
+                      <div class="v2-onboarding-card-actions">
+                        <button
+                          type="button"
+                          class="v2-onboarding-action v2-onboarding-action-secondary"
+                          onClick={snoozeCurrentCard}
+                        >
+                          Later
+                        </button>
+                        <button
+                          type="button"
+                          class="v2-onboarding-action v2-onboarding-action-primary"
+                          onClick={() => void enableNotifications()}
+                        >
+                          {nativeNotificationPermission() === "denied"
+                            ? "Open iOS Settings"
+                            : "Enable notifications"}
+                        </button>
+                      </div>
+                      <Show when={notificationStatus()}>
+                        <p role="status" class="v2-onboarding-truth-note">
+                          {notificationStatus()}
+                        </p>
+                      </Show>
+                    </div>
                   </Match>
 
                   <Match when={card().id === "connect-agents"}>

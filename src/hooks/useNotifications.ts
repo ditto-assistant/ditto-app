@@ -9,8 +9,13 @@ import {
   UnreadCountSchema,
 } from "@/api/notifications"
 import { requestArtifactViewer } from "@/hooks/useArtifactViewer"
-import { requestFiles } from "@/hooks/useHomeScreen"
+import { requestFiles, requestFriends } from "@/hooks/useHomeScreen"
 import { setFilesSurfaceWorkspaceId } from "@/hooks/useFilesSurfaceSelection"
+import {
+  enqueueActivityIslandNotification,
+  liquidActivityIslandAlertsEnabled,
+} from "@/lib/activityIslandNotifications"
+import { isNativeIOSPlatform } from "@/lib/platform"
 import { queryClient } from "@/lib/queryClient"
 import { requestV2FilePreview } from "@/lib/v2FilePreview"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -120,27 +125,18 @@ export async function markAllFileNotificationsRead() {
 }
 
 /**
- * Handle a realtime `type: "notification"` frame from the `user:<uid>` topic:
- * push it into the store, bump the unread badge instantly, and raise a toast
- * whose action opens + highlights the shared file. Called from
- * ChatSocketProvider; kept here so the socket wiring stays thin and this logic
- * is unit-testable in isolation.
+ * Publish one validated notification from either realtime or native push.
+ * The notification id deduplicates a foreground FCM delivery against the same
+ * websocket frame before the badge or visible alert is updated twice.
  */
-export function handleNotificationEvent(event: ChatSocketEvent) {
-  const parsed = NotificationSchema.safeParse(event.data)
-  if (!parsed.success) {
-    if (import.meta.env.DEV) {
-      console.warn("[notifications] Dropped malformed notification", event.data)
-    }
-    return
-  }
-  const notification = parsed.data
-
+export function handleIncomingNotification(
+  notification: FileNotification
+): boolean {
   // Workflow alerts are self-scoped operational notices, not shared files.
   // Toast them immediately but keep them out of the Files store/unread badge;
   // the backend separately saves a durable copy in the user's main chat.
   if (notification.type === "workflow_alert") {
-    if (seenWorkflowAlertIDs.has(notification.notificationId)) return
+    if (seenWorkflowAlertIDs.has(notification.notificationId)) return false
     seenWorkflowAlertIDs.add(notification.notificationId)
     const show =
       notification.severity === "critical" ? toast.error : toast.warning
@@ -148,9 +144,8 @@ export function handleNotificationEvent(event: ChatSocketEvent) {
       description: notification.body,
       duration: 15_000,
     })
-    return
+    return true
   }
-
   // De-dupe: the `user:<uid>` topic replays frames on reconnect/resync, so the
   // same notification can be redelivered. Track whether THIS frame is new inside
   // the store updater (Solid runs the updater synchronously, so `isNew` is set
@@ -164,22 +159,74 @@ export function handleNotificationEvent(event: ChatSocketEvent) {
     isNew = true
     return [notification, ...prev]
   })
-  if (!isNew) return
-
-  bumpUnreadCount(1)
-  refreshUnreadCount()
+  if (!isNew) return false
 
   if (notification.type === "file_shared") {
+    bumpUnreadCount(1)
+    refreshUnreadCount()
     const actor = notification.actorName || "Someone"
     const title = notification.title || "a file"
-    toast(`📎 ${actor} shared "${title}" with you`, {
-      action: {
-        label: "View",
-        onClick: () => openFileNotification(notification),
-      },
-      duration: 10_000,
-    })
+    const useLiquidAlert =
+      isNativeIOSPlatform() && liquidActivityIslandAlertsEnabled()
+    if (useLiquidAlert) {
+      enqueueActivityIslandNotification({
+        id: notification.notificationId,
+        kind: notification.type,
+        eyebrow: "Files",
+        title: `${actor} shared a file`,
+        body: title,
+        actionLabel: "View file",
+        onAction: () => openFileNotification(notification),
+      })
+    } else {
+      toast(`📎 ${actor} shared "${title}" with you`, {
+        action: {
+          label: "View",
+          onClick: () => openFileNotification(notification),
+        },
+        duration: 10_000,
+      })
+    }
+  } else if (notification.type === "friend_request") {
+    const actor = notification.actorName || "Someone"
+    const title = notification.title || "Friend request"
+    const body = notification.body || `${actor} wants to be friends.`
+    const useLiquidAlert =
+      isNativeIOSPlatform() && liquidActivityIslandAlertsEnabled()
+    if (useLiquidAlert) {
+      enqueueActivityIslandNotification({
+        id: notification.notificationId,
+        kind: notification.type,
+        eyebrow: "Friends",
+        title,
+        body,
+        actionLabel: "Open friends",
+        onAction: requestFriends,
+      })
+    } else {
+      toast(title, {
+        id: notification.notificationId,
+        description: body,
+        action: {
+          label: "Open",
+          onClick: requestFriends,
+        },
+        duration: 10_000,
+      })
+    }
   }
+  return true
+}
+
+export function handleNotificationEvent(event: ChatSocketEvent) {
+  const parsed = NotificationSchema.safeParse(event.data)
+  if (!parsed.success) {
+    if (import.meta.env.DEV) {
+      console.warn("[notifications] Dropped malformed notification", event.data)
+    }
+    return
+  }
+  handleIncomingNotification(parsed.data)
 }
 
 /**

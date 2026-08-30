@@ -1,5 +1,9 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  enqueueActivityIslandNotification,
+  resetActivityIslandNotificationsForTests,
+} from "@/lib/activityIslandNotifications"
 import V2ActivityIsland from "./V2ActivityIsland"
 import {
   resetV2NotificationsForTest,
@@ -7,20 +11,16 @@ import {
   v2NotificationsPopoverOpen,
 } from "./v2Notifications"
 
-// The bell serves two independent flags, so the mock must distinguish them —
-// a single shared accessor would make "gen_ui off" and "notifications off"
-// indistinguishable and hide the notifications-only path entirely.
 const mocks = vi.hoisted(() => ({
   flags: { gen_ui: true, notifications: false } as Record<string, boolean>,
+  runtime: "web" as "web" | "native-ios",
+  presentationMode: "software" as "software" | "physical" | "resolving",
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () => mocks.flags[key] ?? false,
 }))
 
-// The popover's task rows can switch workspace before opening a detail. These
-// bell tests exercise only visibility/focus, so keep that directory inert and
-// avoid requiring the full authenticated query-provider stack.
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   useWorkspaceDirectory: () => ({
     activeWorkspace: () => undefined,
@@ -29,11 +29,23 @@ vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   }),
 }))
 
+vi.mock("@/lib/activityIslandDevice", () => ({
+  activityIslandPresentationMode: () => mocks.presentationMode,
+  getActivityIslandDeviceContext: () => ({
+    runtime: mocks.runtime,
+    isNative: mocks.runtime === "native-ios",
+    safeAreaAware: mocks.runtime === "native-ios",
+  }),
+}))
+
 afterEach(() => {
   resetV2NotificationsForTest()
+  resetActivityIslandNotificationsForTests()
   mocks.flags = { gen_ui: true, notifications: false }
+  mocks.runtime = "web"
+  mocks.presentationMode = "software"
+  vi.useRealTimers()
 })
-
 describe("V2ActivityIsland", () => {
   it("is the notification bell and toggles the popover", async () => {
     render(() => <V2ActivityIsland />)
@@ -44,7 +56,6 @@ describe("V2ActivityIsland", () => {
 
     await fireEvent.click(bell)
     expect(v2NotificationsPopoverOpen()).toBe(true)
-    // The empty state invites rather than dead-ends.
     expect(screen.getByText("You're all caught up")).toBeInTheDocument()
 
     await fireEvent.click(bell)
@@ -72,8 +83,6 @@ describe("V2ActivityIsland", () => {
     expect(screen.getByRole("button", { name: "View all" })).toBeInTheDocument()
   })
 
-  // Escape handling from #2359 — kept verbatim; it does not touch the flag
-  // mock, so it works unchanged against the flag-aware version below.
   it("closes on Escape and returns focus to the bell", async () => {
     render(() => <V2ActivityIsland />)
 
@@ -98,23 +107,126 @@ describe("V2ActivityIsland", () => {
     expect(v2NotificationsPopoverOpen()).toBe(true)
   })
 
-  // Replaces #2359's "renders nothing without the gen_ui flag": the bell now
-  // serves two flags, so the old single-accessor mock could not tell "gen_ui
-  // off" from "notifications off". Both must be off for it to disappear.
-  it("renders nothing when both flags are off", () => {
+  it("renders no bell when both flags are off", () => {
     mocks.flags = { gen_ui: false, notifications: false }
     const { container } = render(() => <V2ActivityIsland />)
     expect(container.querySelector("button")).toBeNull()
   })
 
-  // The durable inbox is a feature in its own right: someone can have it
-  // without ever being in the Gen UI experiment, and the bell is their ONLY
-  // way to reach it.
   it("shows the bell for a notifications-only user", () => {
     mocks.flags = { gen_ui: false, notifications: true }
     render(() => <V2ActivityIsland />)
     expect(
       screen.getByRole("button", { name: "Notifications" })
     ).toBeInTheDocument()
+  })
+
+  it("reveals a native iOS notification and runs its contextual action", async () => {
+    mocks.runtime = "native-ios"
+    mocks.presentationMode = "physical"
+    const onAction = vi.fn()
+    enqueueActivityIslandNotification({
+      id: "notification-1",
+      kind: "file_shared",
+      eyebrow: "Files",
+      title: "Ada shared a file",
+      body: "Project notes",
+      actionLabel: "View file",
+      onAction,
+    })
+
+    const { container } = render(() => <V2ActivityIsland />)
+
+    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
+      "is-physical"
+    )
+    expect(container.querySelector(".v2-card-indicator-toggle")).toBeNull()
+    expect(container.querySelector(".v2-island-notification")).toHaveAttribute(
+      "data-island-presentation",
+      "physical"
+    )
+    expect(
+      container.querySelector(".v2-island-physical-bridge")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Project notes")).toBeInTheDocument()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Open notification/ })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "View file" }))
+
+    expect(onAction).toHaveBeenCalledOnce()
+    expect(screen.queryByText("Project notes")).not.toBeInTheDocument()
+  })
+
+  it("keeps the notification control while a software notification grows", async () => {
+    vi.useFakeTimers()
+    mocks.runtime = "native-ios"
+    enqueueActivityIslandNotification({
+      id: "notification-growing",
+      kind: "friend_request",
+      eyebrow: "Friends",
+      title: "Ada sent a friend request",
+      body: "Tap to review",
+    })
+
+    const { container } = render(() => <V2ActivityIsland />)
+    const notification = container.querySelector(".v2-island-notification")
+
+    expect(
+      screen.getByRole("button", { name: "Notifications" })
+    ).toBeInTheDocument()
+    expect(notification).toHaveAttribute("data-island-phase", "growing")
+    expect(screen.getByText("Ada sent a friend request")).toBeInTheDocument()
+
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    expect(notification).toHaveAttribute("data-island-phase", "preview")
+  })
+
+  it("keeps an opened notification until the user explicitly dismisses it", async () => {
+    vi.useFakeTimers()
+    mocks.runtime = "native-ios"
+    enqueueActivityIslandNotification({
+      id: "notification-persistent",
+      kind: "friend_request",
+      eyebrow: "Friends",
+      title: "Ada sent a friend request",
+      body: "Tap to review",
+      actionLabel: "Review request",
+    })
+
+    render(() => <V2ActivityIsland />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Open notification/ })
+    )
+    await vi.advanceTimersByTimeAsync(16_000)
+
+    expect(screen.getByText("Ada sent a friend request")).toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Dismiss notification" })
+    )
+    expect(
+      screen.queryByText("Ada sent a friend request")
+    ).not.toBeInTheDocument()
+  })
+
+  it("automatically dismisses a notification that remains a preview", async () => {
+    vi.useFakeTimers()
+    mocks.runtime = "native-ios"
+    enqueueActivityIslandNotification({
+      id: "notification-timeout",
+      kind: "friend_request",
+      eyebrow: "Friends",
+      title: "Ada sent a friend request",
+      body: "Tap to review",
+    })
+
+    render(() => <V2ActivityIsland />)
+    await vi.advanceTimersByTimeAsync(8_000)
+
+    expect(
+      screen.queryByText("Ada sent a friend request")
+    ).not.toBeInTheDocument()
   })
 })
