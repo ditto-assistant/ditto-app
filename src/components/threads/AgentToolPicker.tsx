@@ -1,5 +1,5 @@
 import { Lock, Search, Wrench } from "lucide-solid"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import type { AgentTool, AgentToolsResponse } from "@/api/agentTools"
 import { msg, T, useT, Var } from "@/i18n"
 
@@ -75,6 +75,22 @@ export function AgentToolPicker(props: {
     }
     props.onModeChange(mode)
   }
+
+  // If the user switched to "custom" before the catalog resolved, the initial
+  // seed above snapshotted an empty catalog. Re-seed once the catalog arrives
+  // so the selection isn't silently stuck empty (which keeps Save disabled).
+  createEffect(
+    on(
+      () => props.catalog,
+      (catalog, prev) => {
+        if (!catalog || prev) return
+        if (props.mode === "custom" && props.selected.length === 0) {
+          props.onSelectedChange(available().map((tool) => tool.name))
+        }
+      },
+      { defer: true }
+    )
+  )
 
   const toggle = (name: string) => {
     const next = new Set(selectedSet())
@@ -195,89 +211,106 @@ export function AgentToolPicker(props: {
                   </p>
                 }
               >
-                <For
-                  each={groups()}
+                <Show
+                  when={props.catalog}
                   fallback={
                     <p class="p-3 text-xs text-muted-foreground">
-                      <T>No matching tools</T>
+                      <T>Tools are not available in this space.</T>
                     </p>
                   }
                 >
-                  {(group) => {
-                    const selectable = () =>
-                      group.tools.filter((tool) => tool.available)
-                    const allSelected = () =>
-                      selectable().length > 0 &&
-                      selectable().every((tool) => selectedSet().has(tool.name))
-                    const blockedReason = () =>
-                      group.tools.find((tool) => tool.blockedReason)
-                        ?.blockedReason
-                    return (
-                      <div class="mb-2 last:mb-0">
-                        <button
-                          type="button"
-                          disabled={selectable().length === 0}
-                          onClick={() => toggleGroup(group.tools)}
-                          class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted/60 disabled:cursor-not-allowed"
-                        >
-                          <Show
-                            when={selectable().length > 0}
-                            fallback={
-                              <Lock class="h-3.5 w-3.5 text-muted-foreground" />
-                            }
+                  <For
+                    each={groups()}
+                    fallback={
+                      <p class="p-3 text-xs text-muted-foreground">
+                        <T>No matching tools</T>
+                      </p>
+                    }
+                  >
+                    {(group) => {
+                      const selectable = () =>
+                        group.tools.filter((tool) => tool.available)
+                      const allSelected = () =>
+                        selectable().length > 0 &&
+                        selectable().every((tool) =>
+                          selectedSet().has(tool.name)
+                        )
+                      const blockedReason = () =>
+                        group.tools.find((tool) => tool.blockedReason)
+                          ?.blockedReason
+                      return (
+                        <div class="mb-2 last:mb-0">
+                          <button
+                            type="button"
+                            disabled={selectable().length === 0}
+                            onClick={() => toggleGroup(group.tools)}
+                            class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted/60 disabled:cursor-not-allowed"
                           >
-                            <input
-                              type="checkbox"
-                              checked={allSelected()}
-                              readOnly
-                              tabIndex={-1}
-                              class="h-3.5 w-3.5 accent-primary"
-                            />
-                          </Show>
-                          <span class="flex-1 text-xs font-semibold">
-                            {group.label}
-                          </span>
-                          <span class="text-[11px] text-muted-foreground">
-                            {group.tools.length}
-                          </span>
-                        </button>
-                        <Show when={blockedReason()}>
-                          {(reason) => (
-                            <p class="px-7 pb-1 text-[11px] leading-4 text-muted-foreground">
-                              {reason()}
-                            </p>
-                          )}
-                        </Show>
-                        <div class="grid grid-cols-1 gap-0.5 sm:grid-cols-2">
-                          <For each={group.tools}>
-                            {(tool) => (
-                              <label
-                                class={`flex min-w-0 items-start gap-2 rounded-md px-2 py-1.5 ${tool.available ? "cursor-pointer hover:bg-muted/50" : "cursor-not-allowed opacity-55"}`}
-                                title={tool.description}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={selectedSet().has(tool.name)}
-                                  disabled={!tool.available}
-                                  onChange={() => toggle(tool.name)}
-                                  class="mt-0.5 h-3.5 w-3.5 shrink-0 accent-primary"
-                                />
-                                <span class="min-w-0">
-                                  <span class="block truncate text-xs text-foreground">
-                                    {tool.label}
-                                  </span>
-                                  <span class="block truncate font-mono text-[10px] text-muted-foreground">
-                                    {tool.name}
-                                  </span>
-                                </span>
-                              </label>
+                            <Show
+                              when={selectable().length > 0}
+                              fallback={
+                                <Lock class="h-3.5 w-3.5 text-muted-foreground" />
+                              }
+                            >
+                              <input
+                                type="checkbox"
+                                checked={allSelected()}
+                                readOnly
+                                tabIndex={-1}
+                                class="h-3.5 w-3.5 accent-primary"
+                              />
+                            </Show>
+                            <span class="flex-1 text-xs font-semibold">
+                              {group.label}
+                            </span>
+                            <span class="text-[11px] text-muted-foreground">
+                              {group.tools.length}
+                            </span>
+                          </button>
+                          <Show when={blockedReason()}>
+                            {(reason) => (
+                              <p class="px-7 pb-1 text-[11px] leading-4 text-muted-foreground">
+                                {reason()}
+                              </p>
                             )}
-                          </For>
+                          </Show>
+                          <div class="grid grid-cols-1 gap-0.5 sm:grid-cols-2">
+                            <For each={group.tools}>
+                              {(tool) => {
+                                // An unavailable tool can still be *deselected*
+                                // if it's currently on the allowlist.
+                                const interactive = () =>
+                                  tool.available || selectedSet().has(tool.name)
+                                return (
+                                  <label
+                                    class={`flex min-w-0 items-start gap-2 rounded-md px-2 py-1.5 ${interactive() ? "cursor-pointer hover:bg-muted/50" : "cursor-not-allowed"} ${tool.available ? "" : "opacity-55"}`}
+                                    title={tool.description}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={selectedSet().has(tool.name)}
+                                      disabled={!interactive()}
+                                      onChange={() => toggle(tool.name)}
+                                      class="mt-0.5 h-3.5 w-3.5 shrink-0 accent-primary"
+                                    />
+                                    <span class="min-w-0">
+                                      <span class="block truncate text-xs text-foreground">
+                                        {tool.label}
+                                      </span>
+                                      <span class="block truncate font-mono text-[10px] text-muted-foreground">
+                                        {tool.name}
+                                      </span>
+                                    </span>
+                                  </label>
+                                )
+                              }}
+                            </For>
+                          </div>
                         </div>
-                      </div>
-                    )
-                  }}
-                </For>
+                      )
+                    }}
+                  </For>
+                </Show>
               </Show>
             </Show>
           </div>

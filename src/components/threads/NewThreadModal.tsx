@@ -192,49 +192,15 @@ export function NewThreadModal() {
       if (editing) {
         const session = editingSession()!
         const uid = user()?.uid
-        let ttId = thoughtTrainId()
 
-        // If no thought train exists yet but user added items, create one
-        if (uid && !ttId && allItems().length > 0) {
-          const createRes = await fetchWithDittoHeaders(
-            `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                name: title() || session.title || "Agent",
-              }),
-            }
-          )
-          if (createRes.ok) {
-            const trainData = (await createRes.json()) as { id: number }
-            ttId = trainData.id
-            // Update session metadata with the new thought_train_id
-            await updateThread(session.id, {
-              metadata: { thought_train_id: ttId },
-            })
-          }
-        }
+        // The thought-train sync below is best-effort: if any of these
+        // intermediate writes fail, we still want the final updateThread —
+        // which carries the title and the tool allowlist — to run.
+        try {
+          let ttId = thoughtTrainId()
 
-        if (uid && ttId) {
-          // Verify the thought train exists in this environment's DB.
-          // Session metadata may reference a thought train from a different
-          // environment (staging vs prod share the same S3 bucket).
-          const verifyRes = await fetchWithDittoHeaders(
-            `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`
-          )
-          let trainExists = false
-          if (verifyRes.ok) {
-            const data = (await verifyRes.json()) as {
-              thought_trains: { id: number }[]
-            }
-            trainExists = data.thought_trains?.some(
-              (t: { id: number }) => t.id === ttId
-            )
-          }
-
-          // Recreate thought train if it doesn't exist in this environment
-          if (!trainExists) {
+          // If no thought train exists yet but user added items, create one
+          if (uid && !ttId && allItems().length > 0) {
             const createRes = await fetchWithDittoHeaders(
               `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`,
               {
@@ -248,44 +214,89 @@ export function NewThreadModal() {
             if (createRes.ok) {
               const trainData = (await createRes.json()) as { id: number }
               ttId = trainData.id
+              // Update session metadata with the new thought_train_id
               await updateThread(session.id, {
                 metadata: { thought_train_id: ttId },
               })
-              // All items are new since we recreated the train
-              setOriginalItemIds(new Map())
             }
           }
 
-          // Remove items that were in original but not in current
-          const currentRefIds = new Set(allItems().map((i) => i.referenceId))
-          for (const [refId, itemId] of originalItemIds()) {
-            if (!currentRefIds.has(refId)) {
-              await fetchWithDittoHeaders(
-                `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains/${ttId}/items/${itemId}`,
-                { method: "DELETE" }
+          if (uid && ttId) {
+            // Verify the thought train exists in this environment's DB.
+            // Session metadata may reference a thought train from a different
+            // environment (staging vs prod share the same S3 bucket).
+            const verifyRes = await fetchWithDittoHeaders(
+              `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`
+            )
+            let trainExists = false
+            if (verifyRes.ok) {
+              const data = (await verifyRes.json()) as {
+                thought_trains: { id: number }[]
+              }
+              trainExists = data.thought_trains?.some(
+                (t: { id: number }) => t.id === ttId
               )
             }
-          }
-          // Add items that are new (not in original)
-          for (const item of allItems()) {
-            if (!originalItemIds().has(item.referenceId)) {
-              await fetchWithDittoHeaders(
-                `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains/${ttId}/items`,
+
+            // Recreate thought train if it doesn't exist in this environment
+            if (!trainExists) {
+              const createRes = await fetchWithDittoHeaders(
+                `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`,
                 {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({
-                    item_type: item.type,
-                    reference_id: item.referenceId,
-                    label: item.label,
-                    content: item.content || undefined,
+                    name: title() || session.title || "Agent",
                   }),
                 }
               )
+              if (createRes.ok) {
+                const trainData = (await createRes.json()) as { id: number }
+                ttId = trainData.id
+                await updateThread(session.id, {
+                  metadata: { thought_train_id: ttId },
+                })
+                // All items are new since we recreated the train
+                setOriginalItemIds(new Map())
+              }
+            }
+
+            // Remove items that were in original but not in current
+            const currentRefIds = new Set(allItems().map((i) => i.referenceId))
+            for (const [refId, itemId] of originalItemIds()) {
+              if (!currentRefIds.has(refId)) {
+                await fetchWithDittoHeaders(
+                  `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains/${ttId}/items/${itemId}`,
+                  { method: "DELETE" }
+                )
+              }
+            }
+            // Add items that are new (not in original)
+            for (const item of allItems()) {
+              if (!originalItemIds().has(item.referenceId)) {
+                await fetchWithDittoHeaders(
+                  `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains/${ttId}/items`,
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      item_type: item.type,
+                      reference_id: item.referenceId,
+                      label: item.label,
+                      content: item.content || undefined,
+                    }),
+                  }
+                )
+              }
             }
           }
+        } catch (e) {
+          console.error("Failed to sync agent context:", e)
+          toast.error(t(msg("Some agent context could not be saved")))
         }
 
+        // Deliberately last: this write carries allowedTools (and the title),
+        // so the intermediate metadata updates above can't clobber it.
         await updateThread(session.id, {
           title: title() || undefined,
           allowedTools: toolMode() === "all" ? [] : selectedTools(),
@@ -405,7 +416,10 @@ export function NewThreadModal() {
               ? agentToolsQuery.data
               : undefined
           }
-          loading={agentToolsQuery.isPending || agentToolsQuery.isLoading}
+          // isLoading (isPending && isFetching) — NOT isPending: a disabled
+          // query (graph not ready / read-only) stays "pending" forever, which
+          // would trap the picker in "Loading tools…".
+          loading={agentToolsQuery.isLoading}
           error={agentToolsQuery.isError}
           mode={toolMode()}
           selected={selectedTools()}
