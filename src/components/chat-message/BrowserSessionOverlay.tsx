@@ -54,7 +54,7 @@ export function BrowserSessionOverlayHost() {
             class="min-h-0 flex-1 border-0 bg-black"
             src={browserViewURL()}
             title="Remote browser control"
-            allow="clipboard-read; clipboard-write; fullscreen"
+            allow="autoplay; clipboard-read; clipboard-write; fullscreen"
           />
         </div>
       </Portal>
