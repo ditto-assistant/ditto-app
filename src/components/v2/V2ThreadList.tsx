@@ -26,6 +26,12 @@ import {
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  keyboardShortcut,
+  shortcutAriaKeyShortcuts,
+  shortcutDisplayParts,
+} from "@/lib/keyboardShortcuts"
+import { getPlatformInfo } from "@/lib/platform"
 
 export default function V2ThreadList(props: {
   onNavigate?: () => void
@@ -38,6 +44,7 @@ export default function V2ThreadList(props: {
 }) {
   const { activeThreadId, isError, isPending, sessions } = useThreads()
   const surfaces = useSurfaceCoordinator()
+  const { isMac } = getPlatformInfo()
   const searchInputId = createUniqueId()
   let searchInputRef: HTMLInputElement | undefined
   const [searchQuery, setSearchQuery] = createSignal("")
@@ -45,6 +52,8 @@ export default function V2ThreadList(props: {
     searchQuery().trim().toLocaleLowerCase()
   )
   const isSearching = createMemo(() => normalizedSearchQuery().length > 0)
+  const searchShortcutParts = () =>
+    shortcutDisplayParts(keyboardShortcut("search-chats"), isMac)
   const visibleSessions = createMemo(() =>
     sortSessionsByRecency(
       sessions().filter(
@@ -161,8 +170,20 @@ export default function V2ThreadList(props: {
           placeholder="Search chats"
           autocomplete="off"
           spellcheck={false}
+          data-v2-chat-search-input="true"
+          aria-keyshortcuts={shortcutAriaKeyShortcuts(
+            keyboardShortcut("search-chats"),
+            isMac
+          )}
           onInput={(event) => setSearchQuery(event.currentTarget.value)}
         />
+        <Show when={!isSearching()}>
+          <kbd class="v2-chat-search-shortcut" aria-hidden="true">
+            <For each={searchShortcutParts()}>
+              {(part) => <span>{part}</span>}
+            </For>
+          </kbd>
+        </Show>
         <Show when={isSearching()}>
           <button
             type="button"

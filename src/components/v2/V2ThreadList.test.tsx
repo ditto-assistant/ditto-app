@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import V2ThreadList from "./V2ThreadList"
+import {
+  keyboardShortcut,
+  shortcutAriaKeyShortcuts,
+} from "@/lib/keyboardShortcuts"
 
 const BASE_SESSIONS = [
   {
@@ -72,6 +76,19 @@ describe("V2ThreadList", () => {
     const create = screen.getByRole("button", { name: "Create" })
     expect(create).toHaveAttribute("data-variant", "compact")
     expect(create.closest("header")).toBeTruthy()
+  })
+
+  it("advertises the customizable chat-search shortcut", () => {
+    render(() => <V2ThreadList />)
+
+    const search = screen.getByRole("searchbox", { name: "Search chats" })
+    expect(search).toHaveAttribute(
+      "aria-keyshortcuts",
+      shortcutAriaKeyShortcuts(keyboardShortcut("search-chats"))
+    )
+    expect(
+      search.closest(".v2-chat-search")?.querySelector("kbd")
+    ).toHaveTextContent(/F$/)
   })
 
   it("folds external agents into a collapsed section that reports the latest", () => {
