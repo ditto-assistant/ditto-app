@@ -5,6 +5,7 @@ import V2SearchSurface, {
   MAX_ARTIFACT_PAGE_STEPS,
   shouldWalkArtifactPage,
 } from "./V2SearchSurface"
+import { requestV2SearchNavigation } from "./v2SearchComposer"
 
 const mocks = vi.hoisted(() => ({
   query: "",
@@ -25,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   artifacts: [] as Array<Record<string, unknown>>,
   memorySearch: vi.fn(),
   memoryClear: vi.fn(),
+  askDitto: vi.fn(),
 }))
 
 // The Search panel always spawns a Ditto turn; stubbing the hook keeps these
@@ -37,7 +39,7 @@ vi.mock("@/hooks/useSearchCardAnswer", () => ({
     error: () => "",
     sessionID: () => null,
     askedQuery: () => "",
-    ask: vi.fn(),
+    ask: mocks.askDitto,
     cancel: vi.fn(),
     clear: vi.fn(),
   }),
@@ -157,8 +159,9 @@ describe("V2 search surface", () => {
     expect(
       screen.getByRole("heading", { name: "What are you looking for?" })
     ).toBeVisible()
-    expect(screen.getByText("Start typing")).toBeVisible()
-    expect(screen.getByText(/Ditto reads your memories/)).toBeVisible()
+    expect(screen.getByText("Type to jump")).toBeVisible()
+    expect(screen.getByText("Ask Ditto")).toBeVisible()
+    expect(screen.getByText(/synthesized answer/)).toBeVisible()
     // The composer hint is redundant while the empty state is teaching it.
     expect(screen.queryByText("Press Enter to ask Ditto")).toBeNull()
 
@@ -176,7 +179,12 @@ describe("V2 search surface", () => {
     render(() => <V2SearchSurface />)
 
     expect(screen.queryByRole("searchbox")).toBeNull()
-    expect(screen.getByText(/Results for/)).toBeInTheDocument()
+    expect(screen.getByText("Quick navigation")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: /Ask Ditto about “quarterly plan”/i,
+      })
+    ).toBeInTheDocument()
   })
 
   it("opens a matching chat result straight from the panel", () => {
@@ -185,6 +193,27 @@ describe("V2 search surface", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Quarterly plan/i }))
     expect(mocks.openThread).toHaveBeenCalledWith("thread-1")
+  })
+
+  it("selects the first direct hit and keeps Ask Ditto as a separate action", () => {
+    mocks.query = "quarterly"
+    render(() => <V2SearchSurface />)
+
+    const chat = screen.getByRole("button", { name: /Quarterly plan/i })
+    const ask = screen.getByRole("button", {
+      name: /Ask Ditto about “quarterly”/i,
+    })
+    expect(chat).toHaveAttribute("data-selected", "true")
+
+    requestV2SearchNavigation("next")
+    expect(ask).toHaveAttribute("data-selected", "true")
+
+    requestV2SearchNavigation("previous")
+    requestV2SearchNavigation("activate")
+    expect(mocks.openThread).toHaveBeenCalledWith("thread-1")
+
+    fireEvent.click(ask)
+    expect(mocks.askDitto).toHaveBeenCalledWith("quarterly")
   })
 })
 

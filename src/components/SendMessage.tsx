@@ -184,7 +184,11 @@ import {
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   requestV2SearchAsk,
+  requestV2SearchClear,
+  requestV2SearchNavigation,
+  v2SearchActiveDescendant,
   v2SearchClearRequest,
+  v2SearchRestoreRequest,
 } from "@/components/v2/v2SearchComposer"
 import {
   type A2UIClientAction,
@@ -1929,6 +1933,19 @@ export default function SendMessage(props: SendMessageProps) {
       (count) => {
         if (count === 0) return
         setMessage("")
+      },
+      { defer: true }
+    )
+  )
+  // Reopening a saved Search answer must restore the text as well as the card.
+  // Otherwise the surface showed one query while the composer still displayed
+  // whatever the user had typed before choosing the history row.
+  createEffect(
+    on(
+      v2SearchRestoreRequest,
+      (request) => {
+        if (request.seq === 0) return
+        setMessage(request.query)
       },
       { defer: true }
     )
@@ -4606,6 +4623,45 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
+    if (searchComposerActive() && !e.isComposing) {
+      if (
+        e.key === "ArrowDown" &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault()
+        requestV2SearchNavigation("next")
+        return
+      }
+      if (
+        e.key === "ArrowUp" &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault()
+        requestV2SearchNavigation("previous")
+        return
+      }
+      if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        if (e.ctrlKey || e.metaKey) {
+          void handleSubmit(e)
+        } else {
+          requestV2SearchNavigation("activate")
+        }
+        return
+      }
+      if (e.key === "Escape" && message().trim()) {
+        e.preventDefault()
+        requestV2SearchClear()
+        return
+      }
+    }
+
     if (e.key === "Escape" && editingMessage()) {
       e.preventDefault()
       cancelMessageEdit()
@@ -5748,12 +5804,31 @@ export default function SendMessage(props: SendMessageProps) {
                   // The placeholder is state-dependent, so it cannot be the
                   // accessible name either — and a placeholder is not a label:
                   // it disappears the moment there is text to read it against.
-                  aria-label={t(msg("Message Ditto"))}
+                  aria-label={
+                    searchComposerActive()
+                      ? t(msg("Search Ditto"))
+                      : t(msg("Message Ditto"))
+                  }
                   autofocus={shouldUseMobileAutofocus()}
-                  aria-keyshortcuts={shortcutAriaKeyShortcuts(
-                    keyboardShortcut("focus-chat-input"),
-                    isMac
-                  )}
+                  aria-controls={
+                    searchComposerActive() && v2SearchActiveDescendant()
+                      ? "v2-search-quick-results"
+                      : undefined
+                  }
+                  aria-activedescendant={
+                    searchComposerActive()
+                      ? v2SearchActiveDescendant()
+                      : undefined
+                  }
+                  aria-keyshortcuts={
+                    searchComposerActive()
+                      ? "ArrowUp ArrowDown Enter Meta+Enter Control+Enter Escape"
+                      : shortcutAriaKeyShortcuts(
+                          keyboardShortcut("focus-chat-input"),
+                          isMac
+                        )
+                  }
+                  enterkeyhint={searchComposerActive() ? "search" : undefined}
                   onKeyDown={handleKeyDown}
                   value={message()}
                   aria-describedby={
@@ -6568,11 +6643,13 @@ export default function SendMessage(props: SendMessageProps) {
                                     ? "Uploading files..."
                                     : composerWriteBlockedReason()
                                       ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
-                                      : shouldQueueSubmit()
-                                        ? "Queue message"
-                                        : editingMessage()
-                                          ? "Save message edit"
-                                          : "Send message"
+                                      : searchComposerActive()
+                                        ? "Ask Ditto"
+                                        : shouldQueueSubmit()
+                                          ? "Queue message"
+                                          : editingMessage()
+                                            ? "Save message edit"
+                                            : "Send message"
                             }
                             class={
                               isVisibleAgentStreaming() && !composerHasText()
@@ -6609,6 +6686,9 @@ export default function SendMessage(props: SendMessageProps) {
                               </Match>
                               <Match when={isUploading()}>
                                 <T>Uploading files...</T>
+                              </Match>
+                              <Match when={searchComposerActive()}>
+                                <T>Ask Ditto</T>
                               </Match>
                               <Match
                                 when={
