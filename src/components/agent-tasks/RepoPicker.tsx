@@ -120,8 +120,8 @@ export function RepoPicker(props: RepoPickerProps) {
                 title={r.url}
                 class={
                   props.value === r.url
-                    ? "flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
-                    : "flex items-center gap-1 rounded-md border border-border/60 bg-muted/30 px-2 py-0.5 text-[11px] hover:bg-muted"
+                    ? "flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
+                    : "flex items-center gap-1 rounded-md border border-border/60 bg-muted/30 px-2 py-0.5 text-[11px] hover:bg-muted max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
                 }
               >
                 <FolderGit2 class="h-3 w-3 text-muted-foreground" />
@@ -178,16 +178,16 @@ export function RepoPicker(props: RepoPickerProps) {
           aria-expanded={listVisible()}
           aria-controls={listboxId}
           aria-activedescendant={activeOptionId()}
-          class="w-full rounded-md border border-input bg-background px-3 py-2 pr-16 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+          class="w-full rounded-md border border-input bg-background px-3 py-2 pr-16 text-sm focus:outline-none focus:ring-1 focus:ring-ring max-sm:min-h-11 max-sm:pr-24 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:pr-24"
         />
 
-        <div class="absolute inset-y-0 right-2 flex items-center gap-1">
+        <div class="absolute inset-y-0 right-2 flex items-center gap-1 max-sm:right-0 max-sm:gap-0 [@media(pointer:coarse)]:right-0 [@media(pointer:coarse)]:gap-0">
           <Show when={props.value}>
             <button
               type="button"
               onClick={clear}
               aria-label={t(msg("Clear repository"))}
-              class="rounded p-0.5 text-muted-foreground hover:text-foreground"
+              class="inline-flex items-center justify-center rounded p-0.5 text-muted-foreground hover:text-foreground max-sm:min-h-11 max-sm:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
             >
               <X class="h-3.5 w-3.5" />
             </button>
@@ -202,7 +202,7 @@ export function RepoPicker(props: RepoPickerProps) {
               aria-label={t(msg("Toggle repository list"))}
               aria-expanded={listVisible()}
               aria-controls={listboxId}
-              class="rounded p-0.5 text-muted-foreground hover:text-foreground"
+              class="inline-flex items-center justify-center rounded p-0.5 text-muted-foreground hover:text-foreground max-sm:min-h-11 max-sm:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
             >
               <ChevronDown class="h-3.5 w-3.5" />
             </button>
@@ -247,7 +247,7 @@ export function RepoPicker(props: RepoPickerProps) {
                         e.preventDefault()
                         pickRepo(repo)
                       }}
-                      class="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-muted/60"
+                      class="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-muted/60 max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
                       classList={{
                         "bg-muted/60": activeIndex() === index(),
                       }}

@@ -569,7 +569,7 @@ export default function Modal({
                   setFullscreenTouched(true)
                   setIsFullscreen((prev) => !prev)
                 }}
-                class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors"
+                class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors max-sm:min-h-11 max-sm:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                 aria-label={
                   isFullscreen()
                     ? t(msg("Exit fullscreen"))
@@ -583,7 +583,7 @@ export default function Modal({
             </Show>
             <button
               onClick={closeModal}
-              class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors"
+              class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors max-sm:min-h-11 max-sm:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
               aria-label={t(msg("Close"))}
             >
               <X size={18} />

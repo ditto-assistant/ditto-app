@@ -250,10 +250,19 @@ export function SingleAgentTab(props: {
       <WorkspaceWriteState reason={graphBlockedReason()} />
 
       <div class="mt-auto flex items-center justify-end gap-2 pt-2">
-        <Button variant="outline" onClick={props.close} disabled={submitting()}>
+        <Button
+          variant="outline"
+          class="max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
+          onClick={props.close}
+          disabled={submitting()}
+        >
           <T>Cancel</T>
         </Button>
-        <Button onClick={onSubmit} disabled={!canSubmit() || submitting()}>
+        <Button
+          class="max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
+          onClick={onSubmit}
+          disabled={!canSubmit() || submitting()}
+        >
           <Show when={submitting()} fallback={<T>Run task</T>}>
             <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />{" "}
             <T>Dispatching…</T>
@@ -410,7 +419,7 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
               onInput={(e) =>
                 setMaxParallel(parseInt(e.currentTarget.value, 10))
               }
-              class="w-full"
+              class="w-full max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
             />
             <p class="text-[11px] text-muted-foreground">
               <T>
@@ -433,12 +442,17 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
           <div class="mt-auto flex items-center justify-end gap-2 pt-2">
             <Button
               variant="outline"
+              class="max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
               onClick={props.close}
               disabled={stage() === "planning"}
             >
               <T>Cancel</T>
             </Button>
-            <Button onClick={onPlan} disabled={!canPlan()}>
+            <Button
+              class="max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
+              onClick={onPlan}
+              disabled={!canPlan()}
+            >
               <Show
                 when={stage() === "planning"}
                 fallback={<T>Plan workflow</T>}
@@ -472,12 +486,14 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
           <div class="mt-auto flex items-center justify-between gap-2 pt-2">
             <Button
               variant="outline"
+              class="max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
               onClick={onDiscard}
               disabled={stage() === "approving"}
             >
               <T>Discard plan</T>
             </Button>
             <Button
+              class="max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
               onClick={onApprove}
               disabled={
                 stage() === "approving" ||
@@ -617,9 +633,11 @@ function TemplatePicker(props: {
           <button
             type="button"
             onClick={() => props.onPick(tpl.value)}
-            class="rounded-md border border-border/60 bg-muted/30 px-2 py-0.5 text-[11px] hover:bg-muted"
+            class="group inline-flex items-center rounded-md text-[11px] outline-none max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11 focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {t(tpl.label)}
+            <span class="rounded-md border border-border/60 bg-muted/30 px-2 py-0.5 group-hover:bg-muted">
+              {t(tpl.label)}
+            </span>
           </button>
         )}
       </For>
@@ -669,13 +687,17 @@ function BillingPill(props: {
       type="button"
       aria-pressed={props.current === props.value}
       onClick={() => props.onPick(props.value)}
-      class={
-        props.current === props.value
-          ? "rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
-          : "rounded-md border border-border bg-background px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted"
-      }
+      class="group inline-flex items-center rounded-md outline-none max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11 focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {props.label}
+      <span
+        class={
+          props.current === props.value
+            ? "rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+            : "rounded-md border border-border bg-background px-2.5 py-1 text-xs text-muted-foreground group-hover:bg-muted"
+        }
+      >
+        {props.label}
+      </span>
     </button>
   )
 }
