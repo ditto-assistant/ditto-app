@@ -18,6 +18,17 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () => mocks.flags[key] ?? false,
 }))
 
+// The popover's task rows can switch workspace before opening a detail. These
+// bell tests exercise only visibility/focus, so keep that directory inert and
+// avoid requiring the full authenticated query-provider stack.
+vi.mock("@/hooks/useWorkspaceDirectory", () => ({
+  useWorkspaceDirectory: () => ({
+    activeWorkspace: () => undefined,
+    workspaces: () => [],
+    selectWorkspace: vi.fn(),
+  }),
+}))
+
 afterEach(() => {
   resetV2NotificationsForTest()
   mocks.flags = { gen_ui: true, notifications: false }

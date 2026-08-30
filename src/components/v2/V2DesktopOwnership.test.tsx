@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   focusMainInput: vi.fn(),
   isDesktop: vi.fn(() => true),
   requestAgentTasks: vi.fn(),
+  returnFromFiles: vi.fn(),
   requestFiles: vi.fn(),
   requestMainAgent: vi.fn(),
   requestNewChat: vi.fn(),
@@ -24,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   selectFileCategory: vi.fn(),
   openFileArtifact: vi.fn(),
   filesMemoryView: undefined as unknown as () => "closed" | "list" | "graph",
+  filesReturnSurface: "new-chat",
+  directoryView: "list",
+  previewTarget: null as Record<string, unknown> | null,
   setFilesMemoryView: undefined as unknown as (
     view: "closed" | "list" | "graph"
   ) => void,
@@ -152,6 +156,7 @@ vi.mock("@/hooks/useHomeScreen", async () => {
   mocks.setFilesMemoryView = setFilesMemoryView
   return {
     filesMemoryView,
+    filesReturnSurface: () => mocks.filesReturnSurface,
     mainSurface: () => "files",
     memoriesTab: () => "subjects",
     settingsSurfaceTab: () => "general",
@@ -162,6 +167,7 @@ vi.mock("@/hooks/useHomeScreen", async () => {
     requestSearch: mocks.requestSearch,
     requestSettings: mocks.requestSettings,
     requestThreadView: mocks.requestThreadView,
+    returnFromFiles: mocks.returnFromFiles,
     setFilesMemoryView,
     setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
   }
@@ -251,9 +257,14 @@ vi.mock("@/components/memories/MemoryMapView", () => ({
   default: () => <div role="application" aria-label="Knowledge graph viewer" />,
 }))
 
+vi.mock("./V2FilePreview", () => ({
+  default: () => <div>File preview</div>,
+}))
+
 vi.mock("./V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({
-    view: () => "list",
+    view: () => mocks.directoryView,
+    previewTarget: () => mocks.previewTarget,
     category: () => "docs",
     selectedArtifact: () => null,
     query: () => "",
@@ -326,6 +337,9 @@ describe("V2 desktop content ownership", () => {
     mocks.setFilesMemoryView("closed")
     mocks.fileArtifacts = []
     mocks.searchArtifacts = []
+    mocks.filesReturnSurface = "new-chat"
+    mocks.directoryView = "list"
+    mocks.previewTarget = null
     mocks.isDesktop.mockReturnValue(true)
     vi.clearAllMocks()
   })
@@ -455,6 +469,38 @@ describe("V2 desktop content ownership", () => {
     // DittoStorage is BYOK; an unconfigured provider says nothing at all now,
     // so the connection row is absent rather than reading "Not connected".
     expect(within(main).queryByText("DittoStorage")).not.toBeInTheDocument()
+  })
+
+  it("returns to Tasks after opening a task project in Files at desktop and mobile widths", async () => {
+    mocks.filesReturnSurface = "agent-tasks"
+    const desktop = render(() => <V2FilesSurface />)
+
+    await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
+    expect(mocks.returnFromFiles).toHaveBeenCalledTimes(1)
+
+    desktop.unmount()
+    mocks.isDesktop.mockReturnValue(false)
+    render(() => <V2FilesSurface />)
+
+    await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
+    expect(mocks.returnFromFiles).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps the Tasks return available in create and preview views", async () => {
+    mocks.filesReturnSurface = "agent-tasks"
+    mocks.directoryView = "create"
+    const createView = render(() => <V2FilesSurface />)
+
+    await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
+    expect(mocks.returnFromFiles).toHaveBeenCalledTimes(1)
+
+    createView.unmount()
+    mocks.directoryView = "editor"
+    mocks.previewTarget = { agentId: "main", artifactId: "artifact-1" }
+    render(() => <V2FilesSurface />)
+
+    await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
+    expect(mocks.returnFromFiles).toHaveBeenCalledTimes(2)
   })
 
   it("switches the desktop Files sidebar between folders and settings", async () => {
