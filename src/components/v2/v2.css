@@ -3656,6 +3656,254 @@ button.v2-search-result {
   letter-spacing: 0.04em;
 }
 
+/* Navigation-first Search directory. V1's command palette felt fast because
+   every keystroke produced grouped destinations with a selected top hit. Keep
+   that density here while the composer remains the single input for V2. */
+.v2-search-quick {
+  display: grid;
+  width: min(100%, 48rem);
+  margin-inline: auto;
+  padding-bottom: 24px;
+  gap: 10px;
+}
+
+.v2-search-quick-heading {
+  display: flex;
+  min-height: 38px;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.v2-search-quick-heading > span:first-child {
+  display: grid;
+  gap: 2px;
+}
+
+.v2-search-quick-heading strong {
+  color: var(--v2-ink);
+  font-size: 14px;
+  font-weight: 740;
+}
+
+.v2-search-quick-heading small,
+.v2-search-quick-status {
+  color: var(--v2-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.v2-search-keyboard-hint {
+  display: inline-flex;
+  align-items: center;
+  padding-bottom: 1px;
+  color: var(--v2-muted);
+  font-size: 10px;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.v2-search-keyboard-hint kbd {
+  min-width: 21px;
+  padding: 2px 5px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 6px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.v2-search-quick-directory {
+  overflow: hidden;
+  border: 1px solid var(--v2-line);
+  border-radius: 16px;
+  background: var(--v2-panel-surface);
+}
+
+.v2-search-quick-group + .v2-search-quick-group {
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-search-quick-group-heading {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  background: color-mix(in oklch, var(--v2-raised) 42%, transparent);
+  color: var(--v2-muted);
+}
+
+.v2-search-quick-group-heading > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.v2-search-quick-group-heading .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.v2-search-quick-group-heading strong,
+.v2-search-quick-group-heading small {
+  font-size: 10px;
+  font-weight: 760;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.v2-search-quick-group > ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.v2-search-quick-group li + li,
+.v2-search-quick-ask {
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-search-quick-row,
+.v2-search-quick-ask {
+  display: grid;
+  width: 100%;
+  min-height: 58px;
+  align-items: center;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  padding: 8px 12px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: inherit;
+  gap: 11px;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  text-align: left;
+  transition:
+    background-color var(--v2-motion-state) var(--v2-ease-out-quart),
+    box-shadow var(--v2-motion-state) var(--v2-ease-out-quart);
+}
+
+.v2-search-quick-row:hover,
+.v2-search-quick-row.is-selected,
+.v2-search-quick-ask:hover,
+.v2-search-quick-ask.is-selected {
+  background: var(--v2-selection);
+}
+
+.v2-search-quick-row.is-selected,
+.v2-search-quick-ask.is-selected {
+  box-shadow: inset 0 0 0 1px
+    color-mix(in oklch, var(--v2-ink) 24%, transparent);
+}
+
+.v2-search-quick-row:focus-visible,
+.v2-search-quick-ask:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-search-quick-row-icon,
+.v2-search-quick-ask-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-search-quick-row-icon .v2-icon,
+.v2-search-quick-ask-icon .v2-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.v2-search-quick-row-copy {
+  display: grid;
+  overflow: hidden;
+  min-width: 0;
+  gap: 2px;
+}
+
+.v2-search-quick-row-copy > strong,
+.v2-search-quick-row-copy > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-search-quick-row-copy > strong {
+  font-size: 13px;
+  font-weight: 690;
+}
+
+.v2-search-quick-row-copy > small {
+  color: var(--v2-muted);
+  font-size: 11px;
+}
+
+.v2-search-quick-row-action {
+  color: var(--v2-muted);
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.v2-search-quick-ask {
+  min-height: 64px;
+  background: color-mix(in oklch, var(--v2-raised) 28%, transparent);
+}
+
+.v2-search-quick-ask-icon {
+  border-radius: 50%;
+}
+
+.v2-search-quick-status {
+  margin: 0;
+  padding: 2px 4px 0;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .v2-search-keyboard-hint,
+  .v2-search-quick-row-action,
+  .v2-search-quick-ask-key {
+    display: none;
+  }
+
+  .v2-search-quick {
+    width: 100%;
+    padding-bottom: 16px;
+  }
+
+  .v2-search-quick-heading {
+    min-height: 34px;
+  }
+
+  .v2-search-quick-directory {
+    border-radius: 14px;
+  }
+
+  .v2-search-quick-row,
+  .v2-search-quick-ask {
+    min-height: 60px;
+    padding: 9px 11px;
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+
+  .v2-search-quick-ask {
+    min-height: 66px;
+  }
+}
+
 .v2-search-answer-error {
   margin: 0 0 10px;
   color: var(--v2-danger, oklch(63% 0.2 25));

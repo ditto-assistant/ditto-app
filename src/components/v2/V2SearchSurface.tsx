@@ -1,6 +1,8 @@
 import {
   createEffect,
   createMemo,
+  createSignal,
+  For,
   Match,
   on,
   onCleanup,
@@ -11,7 +13,7 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { Memory } from "@/api/memories"
 import { friendDisplayName, type FriendUser } from "@/api/friends"
 import { settingsNavItems } from "@/components/modals/Settings/settingsNav"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import {
   ALL_AGENT_ARTIFACTS_ID,
   useAgentArtifactsInfinite,
@@ -31,12 +33,13 @@ import { renderGenerativeCard } from "@/components/chat-message/GenerativeCardRu
 import {
   type InstantGroup,
   mergeInstantResultsIntoCard,
-  provisionalInstantCard,
 } from "@/components/v2/v2SearchCardMerge"
 import {
   requestV2SearchClear,
+  setV2SearchActiveDescendant,
   setV2SearchCardFlowActive,
   v2SearchAskRequest,
+  v2SearchNavigationRequest,
   v2SearchRestoreRequest,
 } from "@/components/v2/v2SearchComposer"
 import { getMemoryText } from "@/lib/memory-utils"
@@ -48,6 +51,35 @@ function memoryTitle(memory: Memory): string {
 
 /** Rows shown per result group. */
 const RESULT_LIMIT = 12
+const QUICK_RESULT_LIMIT = 5
+const ASK_DITTO_ITEM_ID = "v2-search-ask-ditto"
+
+interface QuickNavigationGroup extends InstantGroup {
+  icon: V2IconName
+}
+
+interface QuickNavigationItem {
+  id: string
+  domId: string
+}
+
+export function quickResultDomID(id: string): string {
+  return `v2-search-result-${encodeURIComponent(id)}`
+}
+
+export function resolveQuickSelection(
+  current: string | null,
+  items: readonly QuickNavigationItem[]
+): string | null {
+  if (
+    current &&
+    current !== ASK_DITTO_ITEM_ID &&
+    items.some((item) => item.domId === current)
+  ) {
+    return current
+  }
+  return items[0]?.domId ?? null
+}
 
 /**
  * Hard ceiling on how many artifact pages Search will walk.
@@ -102,6 +134,7 @@ export default function V2SearchSurface() {
   const files = useV2FilesDirectory()
   const unifiedSearch = useUnifiedMemorySearch()
   const dittoAnswer = useSearchCardAnswer()
+  const [selectedItemID, setSelectedItemID] = createSignal<string | null>(null)
   let memorySearchTimer: ReturnType<typeof setTimeout> | undefined
 
   const normalizedQuery = createMemo(() => query().trim().toLowerCase())
@@ -248,7 +281,7 @@ export default function V2SearchSurface() {
       groups.push({
         title: "People",
         hits: people().map((person) => ({
-          id: `person:${person.username}`,
+          id: `person:${person.uid}`,
           label: friendDisplayName(person) || `@${person.username}`,
           description: person.username
             ? `@${person.username}`
@@ -303,20 +336,49 @@ export default function V2SearchSurface() {
     return groups
   })
 
-  // One panel: Ditto's card with the instant hits folded in once it lands,
-  // and the instant hits alone in a placeholder card until then.
-  const panelCard = createMemo<string | null>(() => {
-    const answered = dittoAnswer.card()
-    if (answered) {
-      return mergeInstantResultsIntoCard(answered, instantGroups()) ?? answered
+  const quickNavigationGroups = createMemo<QuickNavigationGroup[]>(() => {
+    const iconFor = (title: string): V2IconName => {
+      switch (title) {
+        case "Chats":
+          return "chats"
+        case "People":
+          return "people"
+        case "Files":
+          return "folder"
+        case "Memories":
+          return "memory-folder"
+        case "Settings":
+          return "interface-settings"
+        default:
+          return "search"
+      }
     }
-    const phase =
-      dittoAnswer.status() === "working"
-        ? "working"
-        : dittoAnswer.status() === "error"
-          ? "failed"
-          : "idle"
-    return provisionalInstantCard(query().trim(), instantGroups(), phase)
+
+    return instantGroups().map((group) => ({
+      ...group,
+      icon: iconFor(group.title),
+      hits: group.hits.slice(0, QUICK_RESULT_LIMIT),
+    }))
+  })
+
+  const quickNavigationItems = createMemo<QuickNavigationItem[]>(() => [
+    ...quickNavigationGroups().flatMap((group) =>
+      group.hits.map((hit) => ({
+        id: hit.id,
+        domId: quickResultDomID(hit.id),
+      }))
+    ),
+    { id: "ask", domId: ASK_DITTO_ITEM_ID },
+  ])
+
+  // Once Ditto answers, fold the literal matches into its card. Before that,
+  // instant hits use the native quick-navigation directory below: it is denser,
+  // keyboard-selectable, and keeps direct destinations visually distinct from
+  // the slower synthesized answer.
+  const answerCard = createMemo<string | null>(() => {
+    const answered = dittoAnswer.card()
+    if (!answered) return null
+    return mergeInstantResultsIntoCard(answered, instantGroups()) ?? answered
   })
 
   // The composer hides while a turn is actually running — there is nothing to
@@ -332,7 +394,13 @@ export default function V2SearchSurface() {
   createEffect(() => {
     setV2SearchCardFlowActive(dittoAnswer.status() === "working")
   })
-  onCleanup(() => setV2SearchCardFlowActive(false))
+  onCleanup(() => {
+    setV2SearchCardFlowActive(false)
+    // Direct results remain useful while Ditto synthesizes an answer. If one
+    // takes the user away, stop the sessionless prompt before the next chat
+    // turn reaches the backend's single-stream lock.
+    if (dittoAnswer.status() === "working") dittoAnswer.cancel()
+  })
 
   // The composer is this surface's input, and it lives in ChatFeed's chrome
   // rather than here, so its submit arrives as a bumped counter.
@@ -441,6 +509,77 @@ export default function V2SearchSurface() {
     }
   }
 
+  const quickNavigationVisible = (): boolean =>
+    normalizedQuery().length >= 2 && !answerCard()
+
+  const moveQuickSelection = (delta: number): void => {
+    const items = quickNavigationItems()
+    if (items.length === 0) return
+    const currentIndex = items.findIndex(
+      (item) => item.domId === selectedItemID()
+    )
+    const safeIndex = currentIndex < 0 ? 0 : currentIndex
+    const nextIndex = (safeIndex + delta + items.length) % items.length
+    setSelectedItemID(items[nextIndex].domId)
+  }
+
+  const activateQuickSelection = (): void => {
+    const items = quickNavigationItems()
+    const selected =
+      items.find((item) => item.domId === selectedItemID()) ?? items[0]
+    // Asking is deliberately explicit: Cmd/Ctrl+Enter or the Ask row itself.
+    // Plain Enter only opens a direct destination, so a query with no literal
+    // match cannot silently switch modes and start an answer turn.
+    if (!selected || selected.domId === ASK_DITTO_ITEM_ID) return
+    activateInstantHit(selected.id)
+  }
+
+  // Keep the first visible destination selected, but preserve the reader's
+  // selection while a refined query still contains that same result.
+  createEffect(() => {
+    const visible = quickNavigationVisible()
+    const items = quickNavigationItems()
+    setSelectedItemID((current) => {
+      if (!visible) return null
+      return resolveQuickSelection(current, items)
+    })
+  })
+
+  // Focus deliberately remains in the composer. Keep the selected row visible
+  // and expose it through aria-activedescendant instead of moving DOM focus on
+  // every arrow press.
+  createEffect(() => {
+    const selected = quickNavigationVisible() ? selectedItemID() : null
+    setV2SearchActiveDescendant(selected ?? undefined)
+    if (!selected) return
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(selected)?.scrollIntoView({ block: "nearest" })
+    })
+    onCleanup(() => cancelAnimationFrame(frame))
+  })
+  onCleanup(() => setV2SearchActiveDescendant())
+
+  createEffect(
+    on(
+      v2SearchNavigationRequest,
+      (request) => {
+        if (request.seq === 0 || !quickNavigationVisible()) return
+        switch (request.action) {
+          case "next":
+            moveQuickSelection(1)
+            return
+          case "previous":
+            moveQuickSelection(-1)
+            return
+          case "activate":
+            activateQuickSelection()
+            return
+        }
+      },
+      { defer: true }
+    )
+  )
+
   return (
     <section
       class="v2-depth-surface v2-search-surface"
@@ -452,7 +591,7 @@ export default function V2SearchSurface() {
             <p class="v2-files-eyebrow">Search</p>
             <h1>Find anything</h1>
           </span>
-          <p>Search across the parts of Ditto you can access.</p>
+          <p>Open a result now, or ask Ditto for an answer.</p>
         </header>
 
         <div class="v2-search-results" aria-live="polite">
@@ -472,16 +611,17 @@ export default function V2SearchSurface() {
                 </p>
                 <ul class="v2-search-empty-modes">
                   <li>
-                    <strong>Start typing</strong>
-                    <small>Instant matches appear as you go.</small>
+                    <strong>Type to jump</strong>
+                    <small>
+                      Instant matches appear as you go. Use <kbd>↑</kbd>
+                      <kbd>↓</kbd>, then <kbd>Enter</kbd> to open one.
+                    </small>
                   </li>
                   <li>
-                    <strong>
-                      Press <kbd>Enter</kbd>
-                    </strong>
+                    <strong>Ask Ditto</strong>
                     <small>
-                      Ditto reads your memories and answers the question behind
-                      the query.
+                      Press <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> when
+                      you want a synthesized answer from your memories.
                     </small>
                   </li>
                 </ul>
@@ -492,7 +632,7 @@ export default function V2SearchSurface() {
                 Enter at least two characters.
               </div>
             </Match>
-            <Match when={panelCard()}>
+            <Match when={answerCard()}>
               {(output) => (
                 <div
                   class="v2-search-panel"
@@ -512,9 +652,6 @@ export default function V2SearchSurface() {
                       onStop={dittoAnswer.cancel}
                     />
                   </Show>
-                  {/* Rendered here, not in a later Switch arm: the panel arm
-                      matches whenever there are instant results, so an arm
-                      below it never runs and the failure stayed invisible. */}
                   <Show when={dittoAnswer.status() === "error"}>
                     <p class="v2-search-answer-error" role="alert">
                       {dittoAnswer.error()}
@@ -528,32 +665,153 @@ export default function V2SearchSurface() {
                 </div>
               )}
             </Match>
-            <Match when={dittoAnswer.status() === "error"}>
-              <div class="v2-directory-state" role="alert">
-                {dittoAnswer.error()}
-              </div>
-            </Match>
-            <Match when={dittoAnswer.status() === "working"}>
-              <div class="v2-search-panel is-thinking">
+            <Match when={true}>
+              <div class="v2-search-quick">
                 <Show when={dittoAnswer.askedQuery()}>
                   <QueuedQuery
                     query={dittoAnswer.askedQuery()}
                     onNewSearch={startNewSearch}
                   />
                 </Show>
-                <DittoThinking
-                  query={dittoAnswer.askedQuery()}
-                  onStop={dittoAnswer.cancel}
-                />
+                <Show when={dittoAnswer.status() === "working"}>
+                  <DittoThinking
+                    query={dittoAnswer.askedQuery()}
+                    onStop={dittoAnswer.cancel}
+                  />
+                </Show>
+                <Show when={dittoAnswer.status() === "error"}>
+                  <p class="v2-search-answer-error" role="alert">
+                    {dittoAnswer.error()}
+                  </p>
+                </Show>
+
+                <div class="v2-search-quick-heading">
+                  <span>
+                    <strong>Quick navigation</strong>
+                    <small>Direct matches across your Ditto</small>
+                  </span>
+                  <span class="v2-search-keyboard-hint" aria-hidden="true">
+                    <kbd>↑</kbd>
+                    <kbd>↓</kbd> move <kbd>↵</kbd> open
+                  </span>
+                </div>
+
+                <div
+                  id="v2-search-quick-results"
+                  class="v2-search-quick-directory"
+                  aria-label="Quick navigation results"
+                >
+                  <For each={quickNavigationGroups()}>
+                    {(group) => (
+                      <section class="v2-search-quick-group">
+                        <header class="v2-search-quick-group-heading">
+                          <span>
+                            <V2Icon name={group.icon} />
+                            <strong>{group.title}</strong>
+                          </span>
+                          <small>{group.hits.length}</small>
+                        </header>
+                        <ul>
+                          <For each={group.hits}>
+                            {(hit) => {
+                              const domId = quickResultDomID(hit.id)
+                              const selected = () => selectedItemID() === domId
+                              return (
+                                <li>
+                                  <button
+                                    id={domId}
+                                    type="button"
+                                    class="v2-search-quick-row"
+                                    classList={{ "is-selected": selected() }}
+                                    data-selected={
+                                      selected() ? "true" : undefined
+                                    }
+                                    aria-current={
+                                      selected() ? "true" : undefined
+                                    }
+                                    onMouseEnter={() =>
+                                      setSelectedItemID(domId)
+                                    }
+                                    onClick={() => activateInstantHit(hit.id)}
+                                  >
+                                    <span
+                                      class="v2-search-quick-row-icon"
+                                      aria-hidden="true"
+                                    >
+                                      <V2Icon name={group.icon} />
+                                    </span>
+                                    <span class="v2-search-quick-row-copy">
+                                      <strong>{hit.label}</strong>
+                                      <small>{hit.description}</small>
+                                    </span>
+                                    <span
+                                      class="v2-search-quick-row-action"
+                                      aria-hidden="true"
+                                    >
+                                      {selected() ? "Open ↵" : "Open"}
+                                    </span>
+                                  </button>
+                                </li>
+                              )
+                            }}
+                          </For>
+                        </ul>
+                      </section>
+                    )}
+                  </For>
+
+                  <button
+                    id={ASK_DITTO_ITEM_ID}
+                    type="button"
+                    class="v2-search-quick-ask"
+                    classList={{
+                      "is-selected": selectedItemID() === ASK_DITTO_ITEM_ID,
+                    }}
+                    data-selected={
+                      selectedItemID() === ASK_DITTO_ITEM_ID
+                        ? "true"
+                        : undefined
+                    }
+                    aria-current={
+                      selectedItemID() === ASK_DITTO_ITEM_ID
+                        ? "true"
+                        : undefined
+                    }
+                    aria-label={`Ask Ditto about “${query().trim()}”`}
+                    onMouseEnter={() => setSelectedItemID(ASK_DITTO_ITEM_ID)}
+                    onClick={() => askDitto(query())}
+                  >
+                    <span class="v2-search-quick-ask-icon" aria-hidden="true">
+                      <V2Icon name="search" />
+                    </span>
+                    <span class="v2-search-quick-row-copy">
+                      <strong>Ask Ditto about “{query().trim()}”</strong>
+                      <small>
+                        Search your memories and synthesize an answer
+                      </small>
+                    </span>
+                    <span
+                      class="v2-search-quick-row-action v2-search-quick-ask-key"
+                      aria-hidden="true"
+                    >
+                      ⌘/Ctrl ↵
+                    </span>
+                  </button>
+                </div>
+
+                <Show when={isSearching()}>
+                  <p class="v2-search-quick-status" role="status">
+                    Finding more matches…
+                  </p>
+                </Show>
+                <Show
+                  when={!isSearching() && quickNavigationGroups().length === 0}
+                >
+                  <p class="v2-search-quick-status">
+                    No direct matches yet. Ask Ditto to search by meaning.
+                  </p>
+                </Show>
               </div>
-            </Match>
-            <Match when={isSearching()}>
-              <div class="v2-directory-state" role="status">
-                Searching…
-              </div>
-            </Match>
-            <Match when={true}>
-              <div class="v2-directory-state">No matching results.</div>
             </Match>
           </Switch>
         </div>

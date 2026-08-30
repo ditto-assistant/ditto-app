@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest"
 import {
   requestV2SearchAsk,
   requestV2SearchClear,
+  requestV2SearchNavigation,
+  setV2SearchActiveDescendant,
+  v2SearchActiveDescendant,
   v2SearchAskRequest,
   v2SearchClearRequest,
+  v2SearchNavigationRequest,
 } from "./v2SearchComposer"
 
 describe("v2SearchComposer bridge", () => {
@@ -50,5 +54,26 @@ describe("v2SearchComposer bridge", () => {
     requestV2SearchClear()
     drain()
     expect(seen).toHaveLength(1)
+  })
+
+  it("carries quick-navigation keyboard intent without firing an ask", () => {
+    const askBefore = v2SearchAskRequest().seq
+    const navigationBefore = v2SearchNavigationRequest().seq
+
+    requestV2SearchNavigation("next")
+
+    expect(v2SearchNavigationRequest()).toEqual({
+      seq: navigationBefore + 1,
+      action: "next",
+    })
+    expect(v2SearchAskRequest().seq).toBe(askBefore)
+  })
+
+  it("shares the selected result id for aria-activedescendant", () => {
+    setV2SearchActiveDescendant("v2-search-result-thread-1")
+    expect(v2SearchActiveDescendant()).toBe("v2-search-result-thread-1")
+
+    setV2SearchActiveDescendant()
+    expect(v2SearchActiveDescendant()).toBeUndefined()
   })
 })
