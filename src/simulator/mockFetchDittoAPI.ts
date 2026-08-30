@@ -1512,6 +1512,18 @@ function simulatorSearchCard(uiId: string, title: string, body: string) {
 
 let simulatorSearchHistory: SimulatorSearchHistoryEntry[] = [
   {
+    id: "sh-launch-plan",
+    query: "launch plan",
+    uiId: "call_sh_launch_plan",
+    kgId: "",
+    createdAt: "2026-08-29T16:05:00.000Z",
+    card: simulatorSearchCard(
+      "call_sh_launch_plan",
+      "About \u201Claunch plan\u201D",
+      "The direction was agreed in #launch-room on Tuesday, the working doc lives in plans/launch-partner-checklist.md, and the Beta Testers group still has two open questions waiting on an answer."
+    ),
+  },
+  {
     id: "sh-standup",
     query: "what did I decide about the standup format",
     uiId: "call_sh_standup",
@@ -1537,14 +1549,26 @@ let simulatorSearchHistory: SimulatorSearchHistoryEntry[] = [
   },
   {
     id: "sh-onboarding",
-    query: "miner onboarding steps",
+    query: "who owns partner onboarding",
     uiId: "call_sh_onboarding",
+    kgId: "",
+    createdAt: "2026-08-28T18:20:00.000Z",
+    card: simulatorSearchCard(
+      "call_sh_onboarding",
+      "Partner onboarding owner",
+      "Priya picked it up after the Meridian Labs kickoff; Marcus covers the technical walkthrough."
+    ),
+  },
+  {
+    id: "sh-pricing",
+    query: "pricing feedback from beta testers",
+    uiId: "call_sh_pricing",
     kgId: "",
     createdAt: "2026-08-28T09:05:00.000Z",
     card: simulatorSearchCard(
-      "call_sh_onboarding",
-      "Miner onboarding",
-      "Register the hotkey, sync the harness, then run the smoke suite before staking."
+      "call_sh_pricing",
+      "Pricing feedback",
+      "Three testers asked for a flat team plan; two said per-seat was fine if usage rolled over."
     ),
   },
 ]
