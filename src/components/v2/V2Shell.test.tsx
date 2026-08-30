@@ -12,6 +12,7 @@ import V2ProfileMenu from "./V2ProfileMenu"
 import V2Shell from "./V2Shell"
 
 const mocks = vi.hoisted(() => ({
+  createHotkey: vi.fn(),
   isDesktop: true,
   mainSurface: "new-chat",
   activeThreadID: null as string | null,
@@ -28,7 +29,9 @@ const mocks = vi.hoisted(() => ({
 // solid-store, whose dist ships raw .jsx that vitest externalises and Node
 // cannot load — so every test whose subject imports it mocks the module, the
 // same way GraphSwitcher, SendMessage, QuickSearch, and ComposeModal do.
-vi.mock("@tanstack/solid-hotkeys", () => ({ createHotkey: vi.fn() }))
+vi.mock("@tanstack/solid-hotkeys", () => ({
+  createHotkey: mocks.createHotkey,
+}))
 
 vi.mock("@/components/v2/V2ActivityIsland", () => ({
   default: () => (
@@ -205,6 +208,19 @@ const firePointer = async (
 }
 
 describe("V2Shell desktop sidebar", () => {
+  const runChatSearchShortcut = (): void => {
+    const chatSearchHotkey = mocks.createHotkey.mock.calls.find(([binding]) => {
+      const shortcut = (
+        binding as () => { key: string; mod?: boolean; shift?: boolean }
+      )()
+      return shortcut.key === "F" && shortcut.mod && shortcut.shift
+    })
+
+    expect(chatSearchHotkey).toBeDefined()
+    const runChatSearch = chatSearchHotkey?.[1] as () => void
+    runChatSearch()
+  }
+
   const expectDesktopPrimaryNavigation = (): void => {
     const navigation = screen.getByRole("navigation", {
       name: "Primary navigation",
@@ -270,6 +286,30 @@ describe("V2Shell desktop sidebar", () => {
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Expand sidebar" })).toBeNull()
     expectDesktopPrimaryNavigation()
+  })
+
+  it("opens and focuses chat search with its dedicated shortcut", () => {
+    const { unmount } = render(() => (
+      <V2Shell chatFeed={<div>Chat canvas</div>} />
+    ))
+
+    runChatSearchShortcut()
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+
+    mocks.openNewChat.mockClear()
+    const input = document.createElement("input")
+    input.dataset.v2ChatSearchInput = "true"
+    input.value = "roadmap"
+    document.body.append(input)
+
+    runChatSearchShortcut()
+    expect(document.activeElement).toBe(input)
+    expect(input.selectionStart).toBe(0)
+    expect(input.selectionEnd).toBe(input.value.length)
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+
+    input.remove()
+    unmount()
   })
 
   it("reveals Load older messages from the desktop header card", async () => {
@@ -671,6 +711,41 @@ describe("V2Shell desktop sidebar", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(screen.getByRole("main")).toBe(main)
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("closes the mobile drawer before routing and focusing chat search", async () => {
+    mocks.isDesktop = false
+    mocks.mainSurface = "chat"
+    mocks.activeThreadID = "chat-1"
+
+    const { unmount } = render(() => (
+      <V2Shell chatFeed={<V2ProfileMenu label="Open conversation menu" />} />
+    ))
+    const main = screen.getByRole("main")
+    const input = document.createElement("input")
+    input.dataset.v2ChatSearchInput = "true"
+    input.value = "roadmap"
+    main.append(input)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open conversation menu" })
+    )
+    const drawer = await screen.findByRole("dialog", {
+      name: "Account and workspace sidebar",
+    })
+
+    runChatSearchShortcut()
+
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+    expect(document.activeElement).not.toBe(input)
+    expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(input))
+    expect(input.selectionStart).toBe(0)
+    expect(input.selectionEnd).toBe(input.value.length)
+
+    input.remove()
+    unmount()
   })
 
   it("opens scoped settings inside the utility drawer", async () => {
