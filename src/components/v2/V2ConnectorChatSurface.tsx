@@ -329,6 +329,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // failed-send restores below and the live `@ditto` prefix detection both
   // feed off it.
   const [draft, setDraft] = createSignal("")
+  const [threadRetry, setThreadRetry] = createSignal<{
+    actionId: string
+    sessionID: string
+    text: string
+  } | null>(null)
   let fieldRef: HTMLTextAreaElement | undefined
   const setFieldRef = (element: HTMLTextAreaElement): void => {
     fieldRef = element
@@ -339,14 +344,27 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const restoreDraftAfterSendError = (
     text: string,
     forSessionID: string
-  ): void => {
-    if (forSessionID !== props.session.id) return
-    if (draft().trim().length > 0) return
+  ): boolean => {
+    if (forSessionID !== props.session.id) return false
+    if (draft().trim().length > 0) return false
     setDraft(text)
+    return true
+  }
+
+  const restoreThreadDraftAfterSendError = (
+    text: string,
+    forSessionID: string,
+    actionId: string
+  ): void => {
+    if (!restoreDraftAfterSendError(text, forSessionID)) return
+    // Preserve the idempotency key alongside the restored text. If the
+    // provider accepted the send but the response was lost, submitting this
+    // unchanged draft again replays the receipt instead of double-posting.
+    setThreadRetry({ actionId, sessionID: forSessionID, text: text.trim() })
   }
 
   const thread = useConnectorMessages(() => props.session.id, {
-    onSendError: restoreDraftAfterSendError,
+    onSendError: restoreThreadDraftAfterSendError,
   })
   const connections = useConnectorConnections()
   useConnectorAutoSync(() => props.session)
@@ -481,6 +499,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         // new one (and a failed-send restore for the old thread is already
         // session-guarded above).
         setDraft("")
+        setThreadRetry(null)
         if (fieldRef) fieldRef.style.height = ""
       },
       { defer: true }
@@ -518,12 +537,19 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       if (dittoChat.isSending()) return
       const text = draftHasDittoPrefix(raw) ? stripDittoPrefix(raw) : raw.trim()
       if (!text) return
+      setThreadRetry(null)
       dittoChat.send(text)
     } else {
       if (!composer().enabled || thread.isSending()) return
       const text = raw.trim()
       if (!text) return
-      thread.send(text)
+      const retry = threadRetry()
+      const retryActionId =
+        retry?.sessionID === props.session.id && retry.text === text
+          ? retry.actionId
+          : undefined
+      setThreadRetry(null)
+      thread.send(text, retryActionId)
     }
     setDraft("")
     if (fieldRef) fieldRef.style.height = ""
@@ -712,7 +738,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               }
               value={draft()}
               onInput={(event) => {
-                setDraft(event.currentTarget.value)
+                const next = event.currentTarget.value
+                const retry = threadRetry()
+                // The retry key belongs only to the exact restored message.
+                // Once the user edits it, even editing back to the same text
+                // is a new intent and must receive a fresh key.
+                if (retry && next !== retry.text) setThreadRetry(null)
+                setDraft(next)
                 autoGrow(event.currentTarget)
               }}
               onKeyDown={(event) => {
