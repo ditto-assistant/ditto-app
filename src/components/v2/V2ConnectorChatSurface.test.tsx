@@ -32,6 +32,9 @@ const mocks = vi.hoisted(() => ({
   threadSending: false,
   dittoSending: false,
   pendingExchange: null as ConnectorPrivateExchange | null,
+  threadOnSendError: undefined as
+    | ((text: string, sessionID: string, actionId: string) => void)
+    | undefined,
 }))
 
 const platformMessage = {
@@ -46,17 +49,25 @@ const platformMessage = {
 }
 
 vi.mock("@/hooks/useConnectorMessages", () => ({
-  useConnectorMessages: () => ({
-    messages: () => mocks.messages,
-    hasMore: () => false,
-    fetchOlder: () => Promise.resolve(),
-    isFetchingOlder: () => false,
-    isPending: () => mocks.messagesPending,
-    isError: () => mocks.messagesError,
-    decision: () => "native" as const,
-    send: mocks.threadSend,
-    isSending: () => mocks.threadSending,
-  }),
+  useConnectorMessages: (
+    _sessionID: unknown,
+    opts?: {
+      onSendError?: (text: string, sessionID: string, actionId: string) => void
+    }
+  ) => {
+    mocks.threadOnSendError = opts?.onSendError
+    return {
+      messages: () => mocks.messages,
+      hasMore: () => false,
+      fetchOlder: () => Promise.resolve(),
+      isFetchingOlder: () => false,
+      isPending: () => mocks.messagesPending,
+      isError: () => mocks.messagesError,
+      decision: () => "native" as const,
+      send: mocks.threadSend,
+      isSending: () => mocks.threadSending,
+    }
+  },
   useConnectorConnections: () => ({
     isPending: false,
     data: [mocks.connection],
@@ -141,6 +152,8 @@ beforeEach(() => {
   mocks.threadSending = false
   mocks.dittoSending = false
   mocks.pendingExchange = null
+  mocks.connection.provider = "telegram"
+  mocks.threadOnSendError = undefined
 })
 
 /**
@@ -223,7 +236,7 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     expect(composer().getAttribute("data-mode")).toBe("thread")
     type("shipping now")
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenCalledWith("shipping now")
+    expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", undefined)
     expect(mocks.dittoSend).not.toHaveBeenCalled()
   })
 
@@ -293,6 +306,33 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     expect(field().value).toBe("こんにちは")
   })
 
+  it("reuses the failed send id only for the unchanged restored draft", () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+
+    type("ship release")
+    submitViaEnter()
+    mocks.threadOnSendError?.("ship release", active.id, "action-1")
+    expect(field().value).toBe("ship release")
+
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenLastCalledWith(
+      "ship release",
+      "action-1"
+    )
+
+    mocks.threadOnSendError?.("ship release", active.id, "action-1")
+    type(" ship release")
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", undefined)
+
+    mocks.threadOnSendError?.("ship release", active.id, "action-1")
+    type("ship release!")
+    type("ship release")
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", undefined)
+  })
+
   it("clears the draft when the surface switches to another thread", () => {
     const [current, setCurrent] = createSignal(session())
     render(() => <V2ConnectorChatSurface session={current()} />)
@@ -318,5 +358,65 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     expect(card.textContent).toContain("Launch prep is on track.")
     // The platform message renders outside the card, never inside it.
     expect(card.textContent).not.toContain("who owns the status page?")
+  })
+})
+
+describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
+  it("routes Slack thread sends through the platform composer as the user", () => {
+    mocks.connection.provider = "slack"
+    mocks.connection.capabilities = {
+      canSend: true,
+      sendHint: "",
+      sendMode: "user",
+    }
+    render(() => (
+      <V2ConnectorChatSurface
+        session={session({
+          metadata: {
+            source: "slack",
+            provider: "slack",
+            logoKey: "slack",
+            connector: "Slack",
+            chat: "#launch",
+          },
+        })}
+      />
+    ))
+
+    expect(screen.getByText("Synced via Ditto · read + send")).toBeTruthy()
+    type("shipping now")
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", undefined)
+  })
+
+  it("discloses Discord webhook delivery and routes the send", () => {
+    mocks.connection.provider = "discord"
+    mocks.connection.capabilities = {
+      canSend: true,
+      sendHint: "Posts via a bot webhook",
+      sendMode: "webhook",
+    }
+    render(() => (
+      <V2ConnectorChatSurface
+        session={session({
+          metadata: {
+            source: "discord",
+            provider: "discord",
+            logoKey: "discord",
+            connector: "Discord",
+            chat: "#general",
+          },
+        })}
+      />
+    ))
+
+    expect(
+      screen.getByText(
+        "Synced via Ditto · read + send · posts as you via a bot webhook"
+      )
+    ).toBeTruthy()
+    type("hello from Ditto")
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledWith("hello from Ditto", undefined)
   })
 })
