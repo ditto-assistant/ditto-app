@@ -1354,9 +1354,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
 
   return (
     <Switch>
-      <Match
-        when={auth.isLoading() || keysQuery.isLoading || keysQuery.isPending}
-      >
+      <Match when={auth.isLoading()}>
         <div class="min-w-0 max-w-full p-4 space-y-6">
           <Card>
             <CardHeader>

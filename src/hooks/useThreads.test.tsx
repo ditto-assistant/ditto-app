@@ -184,6 +184,7 @@ describe("ThreadProvider", () => {
       thoughtTrainItems: [],
       metadata: created.metadata,
       clientRequestID: "search-request-1",
+      allowedTools: [],
     })
   })
 
