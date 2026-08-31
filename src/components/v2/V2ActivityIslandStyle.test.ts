@@ -129,19 +129,19 @@ describe("V2 activity island styles", () => {
       /\.v2-island-task-activity \{[^}]*--v2-island-compact-shoulder-inset: 0px;/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-compact-ink \{[\s\S]*?top: -24px;[\s\S]*?width: min\(var\(--v2-island-task-compact-width\), 100%\);[\s\S]*?height: 34px;[\s\S]*?fill: var\(--v2-island\);/
+      /\.v2-island-task-compact-ink \{[\s\S]*?top: -24px;[\s\S]*?width: min\(var\(--v2-island-task-compact-width\), 100%\);[\s\S]*?height: 37px;[\s\S]*?fill: var\(--v2-island\);/
     )
     expect(activityIsland).toMatch(
-      /const COMPACT_TASK_INK_PATH =\s*"M17 0C17 7 0 9 0 22C0 28\.6 5\.4 34 12 34H148C154\.6 34 160 28\.6 160 22C160 9 143 7 143 0Z"/
+      /const COMPACT_TASK_INK_PATH =\s*"M19 0C19 8 0 10 0 22C0 30\.3 6\.7 37 15 37H145C153\.3 37 160 30\.3 160 22C160 10 141 8 141 0Z"/
     )
     expect(activityIsland).toMatch(
-      /<svg\s+class="v2-island-task-compact-ink"[\s\S]*?viewBox="0 0 160 34"/
+      /<svg\s+class="v2-island-task-compact-ink"[\s\S]*?viewBox="0 0 160 37"/
     )
     expect(styles).toMatch(
       /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulders \{[\s\S]*?display: none;/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?min-height: 46px;[\s\S]*?gap: 9px;[\s\S]*?margin-top: -34px;[\s\S]*?padding: 20px 16px 2px;[\s\S]*?background: transparent;/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?min-height: 46px;[\s\S]*?gap: 9px;[\s\S]*?margin-top: -34px;[\s\S]*?padding: 24px 16px 0;[\s\S]*?background: transparent;/
     )
     expect(styles).not.toMatch(
       /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview::before/

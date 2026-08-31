@@ -738,9 +738,9 @@
     var(--v2-ease-out-expo) both;
 }
 
-/* The compact state has one continuous, symmetric outline. Its 126px neck
-   underlaps the native pill, then eases into vertical sides and rounded lower
-   corners without stitching a panel shoulder to a separate capsule. */
+/* The compact state has one continuous, symmetric outline. Its 122px neck
+   nests 2px behind each side of the native pill, then eases into vertical
+   sides and rounded lower corners without exposing an antialiased seam. */
 .v2-island-task-compact-ink {
   position: absolute;
   z-index: 0;
@@ -748,7 +748,7 @@
   left: 50%;
   display: block;
   width: min(var(--v2-island-task-compact-width), 100%);
-  height: 34px;
+  height: 37px;
   overflow: visible;
   fill: var(--v2-island);
   pointer-events: none;
@@ -764,7 +764,7 @@
   min-height: 46px;
   gap: 9px;
   margin-top: -34px;
-  padding: 20px 16px 2px;
+  padding: 24px 16px 0;
   border: 0;
   background: transparent;
   box-shadow: none;
