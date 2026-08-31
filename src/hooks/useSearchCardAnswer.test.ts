@@ -504,16 +504,21 @@ describe("useSearchCardAnswer carries the search flow's own context", () => {
 
       const followUp = mocks.calls[1] as { input: Array<{ content: string }> }
       expect(followUp.input).toHaveLength(2)
-      expect(followUp.input[0].content).toContain(
-        "Earlier in this search session"
-      )
-      expect(followUp.input[0].content).toContain(
-        "japanese food near muscle shoals"
-      )
-      expect(followUp.input[0].content).toContain("Sakura House")
-      expect(followUp.input[1].content).toBe(
+      // THE QUERY MUST BE THE FIRST TEXT PART. The backend's UserTextInput()
+      // takes the first text part as "the" query and feeds it to retrieval
+      // embedding AND the search-history writer. With the context first,
+      // history stored the entire context blob as the query — which then
+      // rendered as a wall of text in the recents chips, the queued bubble,
+      // and the composer on restore — and retrieval embedded the blob instead
+      // of the user's question.
+      expect(followUp.input[0].content).toBe(
         "which one is closest to downtown?"
       )
+      expect(followUp.input[1].content).toContain("in this search session")
+      expect(followUp.input[1].content).toContain(
+        "japanese food near muscle shoals"
+      )
+      expect(followUp.input[1].content).toContain("Sakura House")
       dispose()
     })
   })
@@ -548,7 +553,8 @@ describe("useSearchCardAnswer carries the search flow's own context", () => {
       await answer.ask("a follow-up")
       const followUp = mocks.calls[1] as { input: Array<{ content: string }> }
       expect(followUp.input).toHaveLength(2)
-      expect(followUp.input[0].content).toContain("first question")
+      expect(followUp.input[0].content).toBe("a follow-up")
+      expect(followUp.input[1].content).toContain("first question")
       dispose()
     })
   })
@@ -583,7 +589,8 @@ describe("useSearchCardAnswer carries the search flow's own context", () => {
       await answer.ask("more like the first one")
       const followUp = mocks.calls[0] as { input: Array<{ content: string }> }
       expect(followUp.input).toHaveLength(2)
-      expect(followUp.input[0].content).toContain("Sakura House")
+      expect(followUp.input[0].content).toBe("more like the first one")
+      expect(followUp.input[1].content).toContain("Sakura House")
       dispose()
     })
   })
@@ -673,8 +680,9 @@ describe("useSearchCardAnswer and two-phase answers", () => {
       // The follow-up context carries the FINAL card, not "working on it".
       await answer.ask("which one is closest?")
       const followUp = mocks.calls[1] as { input: Array<{ content: string }> }
-      expect(followUp.input[0].content).toContain("Sakura House")
-      expect(followUp.input[0].content).not.toContain("Looking things up")
+      expect(followUp.input[0].content).toBe("which one is closest?")
+      expect(followUp.input[1].content).toContain("Sakura House")
+      expect(followUp.input[1].content).not.toContain("Looking things up")
       dispose()
     })
   })

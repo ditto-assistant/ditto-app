@@ -522,9 +522,11 @@ export default function V2SearchSurface() {
   const quickNavigationVisible = (): boolean =>
     normalizedQuery().length >= 2 &&
     !answerCard() &&
-    // While a turn runs the status card owns the pane; showing "Ask Ditto
-    // about X" for the same X mid-flight offered a confusing re-run.
-    dittoAnswer.status() !== "working"
+    // Quick navigation belongs to the TYPING phase. Once a search has been
+    // asked — running, answered, or failed — the panel owns the pane, and a
+    // lingering "Ask Ditto about X" card under the live status was both
+    // clutter and a confusing re-run offer.
+    dittoAnswer.status() === "idle"
 
   const moveQuickSelection = (delta: number): void => {
     const items = quickNavigationItems()
@@ -720,134 +722,141 @@ export default function V2SearchSurface() {
                   </p>
                 </Show>
 
-                <div class="v2-search-quick-heading">
-                  <span>
-                    <strong>Quick navigation</strong>
-                    <small>Direct matches across your Ditto</small>
-                  </span>
-                  <span class="v2-search-keyboard-hint" aria-hidden="true">
-                    <kbd>↑</kbd>
-                    <kbd>↓</kbd> move <kbd>↵</kbd> open
-                  </span>
-                </div>
-
-                <div
-                  id="v2-search-quick-results"
-                  class="v2-search-quick-directory"
-                  aria-label="Quick navigation results"
-                >
-                  <Key
-                    each={quickNavigationGroups()}
-                    by={(group) => group.title}
-                  >
-                    {(group) => (
-                      <section class="v2-search-quick-group">
-                        <header class="v2-search-quick-group-heading">
-                          <span>
-                            <V2Icon name={group().icon} />
-                            <strong>{group().title}</strong>
-                          </span>
-                          <small>{group().hits.length}</small>
-                        </header>
-                        <ul>
-                          <Key each={group().hits} by={(hit) => hit.id}>
-                            {(hit) => {
-                              const domId = quickResultDomID(hit().id)
-                              const selected = () => selectedItemID() === domId
-                              return (
-                                <li>
-                                  <button
-                                    id={domId}
-                                    type="button"
-                                    class="v2-search-quick-row"
-                                    classList={{ "is-selected": selected() }}
-                                    data-selected={
-                                      selected() ? "true" : undefined
-                                    }
-                                    aria-current={
-                                      selected() ? "true" : undefined
-                                    }
-                                    onMouseEnter={() =>
-                                      setSelectedItemID(domId)
-                                    }
-                                    onClick={() => activateInstantHit(hit().id)}
-                                  >
-                                    <span
-                                      class="v2-search-quick-row-icon"
-                                      aria-hidden="true"
-                                    >
-                                      <V2Icon name={group().icon} />
-                                    </span>
-                                    <span class="v2-search-quick-row-copy">
-                                      <strong>{hit().label}</strong>
-                                      <small>{hit().description}</small>
-                                    </span>
-                                    <span
-                                      class="v2-search-quick-row-action"
-                                      aria-hidden="true"
-                                    >
-                                      {selected() ? "Open ↵" : "Open"}
-                                    </span>
-                                  </button>
-                                </li>
-                              )
-                            }}
-                          </Key>
-                        </ul>
-                      </section>
-                    )}
-                  </Key>
-
-                  <button
-                    id={ASK_DITTO_ITEM_ID}
-                    type="button"
-                    class="v2-search-quick-ask"
-                    classList={{
-                      "is-selected": selectedItemID() === ASK_DITTO_ITEM_ID,
-                    }}
-                    data-selected={
-                      selectedItemID() === ASK_DITTO_ITEM_ID
-                        ? "true"
-                        : undefined
-                    }
-                    aria-current={
-                      selectedItemID() === ASK_DITTO_ITEM_ID
-                        ? "true"
-                        : undefined
-                    }
-                    aria-label={`Ask Ditto about “${query().trim()}”`}
-                    onMouseEnter={() => setSelectedItemID(ASK_DITTO_ITEM_ID)}
-                    onClick={() => askDitto(query())}
-                  >
-                    <span class="v2-search-quick-ask-icon" aria-hidden="true">
-                      <V2Icon name="search" />
+                <Show when={quickNavigationVisible()}>
+                  <div class="v2-search-quick-heading">
+                    <span>
+                      <strong>Quick navigation</strong>
+                      <small>Direct matches across your Ditto</small>
                     </span>
-                    <span class="v2-search-quick-row-copy">
-                      <strong>Ask Ditto about “{query().trim()}”</strong>
-                      <small>
-                        Search your memories and synthesize an answer
-                      </small>
+                    <span class="v2-search-keyboard-hint" aria-hidden="true">
+                      <kbd>↑</kbd>
+                      <kbd>↓</kbd> move <kbd>↵</kbd> open
                     </span>
-                    <span
-                      class="v2-search-quick-row-action v2-search-quick-ask-key"
-                      aria-hidden="true"
+                  </div>
+
+                  <div
+                    id="v2-search-quick-results"
+                    class="v2-search-quick-directory"
+                    aria-label="Quick navigation results"
+                  >
+                    <Key
+                      each={quickNavigationGroups()}
+                      by={(group) => group.title}
                     >
-                      ⌘/Ctrl ↵
-                    </span>
-                  </button>
-                </div>
+                      {(group) => (
+                        <section class="v2-search-quick-group">
+                          <header class="v2-search-quick-group-heading">
+                            <span>
+                              <V2Icon name={group().icon} />
+                              <strong>{group().title}</strong>
+                            </span>
+                            <small>{group().hits.length}</small>
+                          </header>
+                          <ul>
+                            <Key each={group().hits} by={(hit) => hit.id}>
+                              {(hit) => {
+                                const domId = quickResultDomID(hit().id)
+                                const selected = () =>
+                                  selectedItemID() === domId
+                                return (
+                                  <li>
+                                    <button
+                                      id={domId}
+                                      type="button"
+                                      class="v2-search-quick-row"
+                                      classList={{ "is-selected": selected() }}
+                                      data-selected={
+                                        selected() ? "true" : undefined
+                                      }
+                                      aria-current={
+                                        selected() ? "true" : undefined
+                                      }
+                                      onMouseEnter={() =>
+                                        setSelectedItemID(domId)
+                                      }
+                                      onClick={() =>
+                                        activateInstantHit(hit().id)
+                                      }
+                                    >
+                                      <span
+                                        class="v2-search-quick-row-icon"
+                                        aria-hidden="true"
+                                      >
+                                        <V2Icon name={group().icon} />
+                                      </span>
+                                      <span class="v2-search-quick-row-copy">
+                                        <strong>{hit().label}</strong>
+                                        <small>{hit().description}</small>
+                                      </span>
+                                      <span
+                                        class="v2-search-quick-row-action"
+                                        aria-hidden="true"
+                                      >
+                                        {selected() ? "Open ↵" : "Open"}
+                                      </span>
+                                    </button>
+                                  </li>
+                                )
+                              }}
+                            </Key>
+                          </ul>
+                        </section>
+                      )}
+                    </Key>
 
-                <Show when={isSearching()}>
-                  <p class="v2-search-quick-status" role="status">
-                    Finding more matches…
-                  </p>
-                </Show>
-                <Show
-                  when={!isSearching() && quickNavigationGroups().length === 0}
-                >
-                  <p class="v2-search-quick-status">
-                    No direct matches yet. Ask Ditto to search by meaning.
-                  </p>
+                    <button
+                      id={ASK_DITTO_ITEM_ID}
+                      type="button"
+                      class="v2-search-quick-ask"
+                      classList={{
+                        "is-selected": selectedItemID() === ASK_DITTO_ITEM_ID,
+                      }}
+                      data-selected={
+                        selectedItemID() === ASK_DITTO_ITEM_ID
+                          ? "true"
+                          : undefined
+                      }
+                      aria-current={
+                        selectedItemID() === ASK_DITTO_ITEM_ID
+                          ? "true"
+                          : undefined
+                      }
+                      aria-label={`Ask Ditto about “${query().trim()}”`}
+                      onMouseEnter={() => setSelectedItemID(ASK_DITTO_ITEM_ID)}
+                      onClick={() => askDitto(query())}
+                    >
+                      <span class="v2-search-quick-ask-icon" aria-hidden="true">
+                        <V2Icon name="search" />
+                      </span>
+                      <span class="v2-search-quick-row-copy">
+                        <strong>Ask Ditto about “{query().trim()}”</strong>
+                        <small>
+                          Search your memories and synthesize an answer
+                        </small>
+                      </span>
+                      <span
+                        class="v2-search-quick-row-action v2-search-quick-ask-key"
+                        aria-hidden="true"
+                      >
+                        ⌘/Ctrl ↵
+                      </span>
+                    </button>
+                  </div>
+
+                  <Show when={isSearching()}>
+                    <p class="v2-search-quick-status" role="status">
+                      Finding more matches…
+                    </p>
+                  </Show>
+                  <Show
+                    when={
+                      !isSearching() && quickNavigationGroups().length === 0
+                    }
+                  >
+                    <p class="v2-search-quick-status">
+                      No direct matches yet. Ask Ditto to search by meaning.
+                    </p>
+                  </Show>
                 </Show>
               </div>
             </Match>
@@ -901,9 +910,12 @@ function RecentSearches() {
                 <button
                   type="button"
                   class="v2-search-recent-chip"
+                  title={entry.query}
                   onClick={() => reopen(entry)}
                 >
-                  {entry.query}
+                  {entry.query.length > 60
+                    ? `${entry.query.slice(0, 57).trimEnd()}…`
+                    : entry.query}
                 </button>
               </li>
             )}

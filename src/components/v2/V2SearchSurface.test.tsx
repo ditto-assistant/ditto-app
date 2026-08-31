@@ -271,16 +271,28 @@ describe("V2 search surface", () => {
     expect(mocks.askDitto).not.toHaveBeenCalled()
   })
 
-  it("cancels a working answer when direct navigation unmounts Search", () => {
+  it("cancels a working answer when navigation unmounts Search", () => {
     mocks.query = "quarterly"
     mocks.answerStatus = "working"
     const view = render(() => <V2SearchSurface />)
 
-    fireEvent.click(screen.getByRole("button", { name: /Quarterly plan/i }))
     view.unmount()
 
-    expect(mocks.openThread).toHaveBeenCalledWith("thread-1")
     expect(mocks.cancelDitto).toHaveBeenCalledTimes(1)
+  })
+
+  // Quick navigation belongs to the TYPING phase. Once a turn is running the
+  // status card owns the pane — a lingering "Ask Ditto about X" under the live
+  // progress was clutter and a confusing offer to re-run the search in flight.
+  // (This test used to click a quick-nav row mid-turn as its way to navigate;
+  // that row is now correctly absent.)
+  it("hides quick navigation while a turn is running", () => {
+    mocks.query = "quarterly"
+    mocks.answerStatus = "working"
+    render(() => <V2SearchSurface />)
+
+    expect(screen.queryByRole("button", { name: /Quarterly plan/i })).toBeNull()
+    expect(screen.queryByText("Quick navigation")).toBeNull()
   })
 })
 
