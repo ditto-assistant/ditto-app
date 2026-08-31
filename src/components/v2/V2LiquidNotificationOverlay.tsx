@@ -6,6 +6,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
+import { Bell } from "lucide-solid"
 import { V2Icon } from "@/components/v2/V2Brand"
 import {
   activityIslandNotifications,
@@ -17,6 +18,8 @@ import { getActivityIslandDeviceContext } from "@/lib/activityIslandDevice"
 
 const NOTIFICATION_VISIBLE_MS = 8_000
 const LIQUID_GROW_MS = 2_000
+const COMPACT_NOTIFICATION_INK_PATH =
+  "M21 0C21 9 0 12 0 26C0 35.4 7.6 43 17 43H159C168.4 43 176 35.4 176 26C176 12 155 9 155 0Z"
 const LIQUID_SHOULDER_BODY_PATH = "M50 24C77.6 24 100 13.3 100 0V28H50Z"
 const LIQUID_SHOULDER_OUTLINE_PATH = "M50 24C77.6 24 100 13.3 100 0"
 
@@ -24,6 +27,32 @@ type LiquidNotificationPhase = "growing" | "preview" | "expanded"
 
 interface V2LiquidNotificationOverlayProps {
   presentationMode: ActivityIslandPresentationMode
+}
+
+export function activityIslandNotificationPreviewLabel(kind: string): string {
+  switch (kind) {
+    case "file_shared":
+      return "File shared"
+    case "friend_request":
+      return "Friend request"
+    case "friend_accepted":
+      return "Friend accepted"
+    case "agent_job_completed":
+      return "Task completed"
+    case "agent_job_failed":
+      return "Task failed"
+    case "turn_completed":
+      return "Reply ready"
+    case "workflow_run_finished":
+      return "Workflow finished"
+    case "graph_transfer_requested":
+      return "Graph transfer"
+    case "folder_merge_suggested":
+    case "memory_merge_pending":
+      return "Merge suggested"
+    default:
+      return "Ditto update"
+  }
 }
 
 export function V2IslandLiquidShoulders(
@@ -163,26 +192,37 @@ export default function V2LiquidNotificationOverlay(
           }}
         >
           <V2IslandLiquidShoulders presentationMode={props.presentationMode} />
+          <Show when={props.presentationMode === "physical"}>
+            <svg
+              class="v2-island-notification-compact-ink"
+              viewBox="0 0 176 43"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path d={COMPACT_NOTIFICATION_INK_PATH} />
+            </svg>
+          </Show>
           <Show
             when={phase() === "expanded"}
             fallback={
               <button
                 type="button"
                 class="v2-island-notification-preview"
-                aria-label={`Open notification from ${notification().eyebrow}: ${notification().title}. ${notification().body}`}
+                aria-label={`Open notification: ${activityIslandNotificationPreviewLabel(notification().kind)}`}
                 aria-expanded="false"
                 aria-controls="v2-island-notification-detail"
                 onClick={openNotification}
               >
-                <span class="v2-island-notification-preview-copy">
-                  <strong>{notification().title}</strong>
-                  <span>{notification().body}</span>
+                <span
+                  class="v2-island-mark v2-island-notification-mark"
+                  aria-hidden="true"
+                >
+                  <Bell />
                 </span>
-                <span class="v2-island-ripple-edge" aria-hidden="true">
-                  <svg viewBox="0 0 280 18" preserveAspectRatio="none">
-                    <path d="M0 0H280V3C266 3 259 14 244 11C229 8 221 16 205 12C189 8 180 17 164 12C147 7 138 18 121 12C105 7 94 16 78 11C62 6 52 15 35 10C18 6 12 8 0 5Z" />
-                  </svg>
+                <span class="v2-island-summary">
+                  {activityIslandNotificationPreviewLabel(notification().kind)}
                 </span>
+                <span class="v2-island-live-dot" aria-hidden="true" />
               </button>
             }
           >

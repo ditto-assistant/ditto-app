@@ -37,7 +37,7 @@ describe("V2 activity island styles", () => {
     )
   })
 
-  it("grows a compact rippling preview from the software island", () => {
+  it("grows a compact ripple-free preview from the software island", () => {
     expect(styles).toMatch(
       /\.v2-island-anchor\.has-liquid-notification\.is-software[\s\S]*?\.v2-card-indicator-toggle \{[\s\S]*?border-color: transparent;[\s\S]*?border-radius: 22px 22px 12px 12px;/
     )
@@ -48,9 +48,10 @@ describe("V2 activity island styles", () => {
       /\.v2-island-notification\[data-island-phase="growing"\][\s\S]*?\.v2-island-notification-preview \{[\s\S]*?animation: v2-island-ink-grow/
     )
     expect(styles).toMatch(
-      /\.v2-island-notification\[data-island-phase="growing"\][\s\S]*?\.v2-island-ripple-edge \{[\s\S]*?animation: v2-island-ripple-grow/
+      /\.v2-island-notification \{[\s\S]*?--v2-island-notification-compact-width: 176px;[\s\S]*?--v2-island-compact-shoulder-inset: 0px;/
     )
-    expect(styles).toMatch(/--v2-island-ripple-duration: 2s;/)
+    expect(styles).not.toContain("v2-island-ripple")
+    expect(overlay).not.toContain("v2-island-ripple")
   })
 
   it("joins every phase with smoothly outlined, underlapping liquid shoulders", () => {
@@ -149,6 +150,23 @@ describe("V2 activity island styles", () => {
     expect(styles).toMatch(
       /\.v2-island-task-preview \{[\s\S]*?width: min\(var\(--v2-island-task-compact-width\), 100%\);[\s\S]*?min-height: 44px;/
     )
+  })
+
+  it("uses a slightly deeper task-shaped silhouette for compact notifications", () => {
+    expect(styles).toMatch(
+      /\.v2-island-notification-compact-ink \{[\s\S]*?top: -24px;[\s\S]*?width: min\(var\(--v2-island-notification-compact-width\), 100%\);[\s\S]*?height: 43px;[\s\S]*?fill: var\(--v2-island\);/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-notification\[data-island-presentation="physical"\][\s\S]*?\.v2-island-notification-preview \{[\s\S]*?margin-top: -34px;[\s\S]*?padding: 25px 14px 3px;[\s\S]*?background: transparent;/
+    )
+    expect(overlay).toMatch(
+      /const COMPACT_NOTIFICATION_INK_PATH =\s*"M21 0C21 9 0 12 0 26C0 35\.4 7\.6 43 17 43H159C168\.4 43 176 35\.4 176 26C176 12 155 9 155 0Z"/
+    )
+    expect(overlay).toMatch(
+      /<svg\s+class="v2-island-notification-compact-ink"[\s\S]*?viewBox="0 0 176 43"/
+    )
+    expect(overlay).toContain("activityIslandNotificationPreviewLabel")
+    expect(overlay).not.toContain("v2-island-notification-preview-copy")
   })
 
   it("expands physical activity above the clipped chat header", () => {

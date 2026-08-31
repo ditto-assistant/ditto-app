@@ -220,11 +220,16 @@ describe("V2ActivityIsland", () => {
     expect(
       container.querySelector(".v2-island-physical-bridge")
     ).toBeInTheDocument()
-    expect(screen.getByText("Project notes")).toBeInTheDocument()
+    expect(screen.getByText("File shared")).toBeInTheDocument()
+    expect(screen.queryByText("Ada shared a file")).toBeNull()
+    expect(screen.queryByText("Project notes")).toBeNull()
+    expect(container.querySelector(".v2-island-ripple-edge")).toBeNull()
 
     await fireEvent.click(
       screen.getByRole("button", { name: /Open notification/ })
     )
+    expect(screen.getByText("Ada shared a file")).toBeInTheDocument()
+    expect(screen.getByText("Project notes")).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "View file" }))
 
     expect(onAction).toHaveBeenCalledOnce()
@@ -256,7 +261,10 @@ describe("V2ActivityIsland", () => {
       screen.getByRole("button", { name: "Notifications" })
     ).toBeInTheDocument()
     expect(notification).toHaveAttribute("data-island-phase", "growing")
-    expect(screen.getByText("Ada sent a friend request")).toBeInTheDocument()
+    expect(screen.getByText("Friend request")).toBeInTheDocument()
+    expect(screen.queryByText("Ada sent a friend request")).toBeNull()
+    expect(screen.queryByText("Tap to review")).toBeNull()
+    expect(container.querySelector(".v2-island-ripple-edge")).toBeNull()
 
     await vi.advanceTimersByTimeAsync(2_000)
 
@@ -302,10 +310,9 @@ describe("V2ActivityIsland", () => {
     })
 
     render(() => <V2ActivityIsland />)
+    expect(screen.getByText("Friend request")).toBeInTheDocument()
     await vi.advanceTimersByTimeAsync(8_000)
 
-    expect(
-      screen.queryByText("Ada sent a friend request")
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText("Friend request")).not.toBeInTheDocument()
   })
 })
