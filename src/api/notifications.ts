@@ -2,7 +2,7 @@ import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
- * Internal notifications (currently file-share notifications). The realtime
+ * Internal notifications. The realtime
  * payload arrives on the `user:<uid>` chat-socket topic as a frame with
  * `type: "notification"`; the same shape is served by the REST list endpoint so
  * a reload rehydrates the badge/list without waiting for a socket frame.

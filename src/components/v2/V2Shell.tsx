@@ -343,7 +343,11 @@ function V2ActivityIslandBoundary() {
   return (
     <Suspense
       fallback={
-        <div class="v2-card-indicator-anchor" aria-hidden="true">
+        <div
+          class="v2-card-indicator-anchor v2-island-anchor is-resolving"
+          data-island-presentation="resolving"
+          aria-hidden="true"
+        >
           <div class="v2-card-indicator-toggle" />
         </div>
       }
@@ -466,7 +470,6 @@ function V2ShellHeader(props: {
 
         <h1 class="v2-header-title">{headerTitle()}</h1>
       </Show>
-
       <Show when={showWorkspaceInHeader()}>
         <V2HeaderWorkspaceBoundary
           drawerOpen={memoryDrawerOpen()}

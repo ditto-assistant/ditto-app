@@ -1,6 +1,13 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Login from "@/components/Login"
+
+const authStyles = readFileSync(
+  resolve("src/components/v2/v2-auth.css"),
+  "utf8"
+)
 
 const mocks = vi.hoisted(() => ({
   authUser: null as {
@@ -278,6 +285,15 @@ describe("Login", () => {
     expect(scrollRoot).toHaveClass("overflow-y-auto")
     expect(scrollRoot).toHaveClass("[-webkit-overflow-scrolling:touch]")
     expect(scrollRoot).toHaveClass("[touch-action:pan-y]")
+  })
+
+  it("keeps login content below native safe areas", () => {
+    expect(authStyles).toMatch(
+      /\.v2-auth-shell \{[\s\S]*?padding-top:\s*calc\(\s*env\(safe-area-inset-top, 0px\)\s*\+\s*clamp\(0\.75rem, 2dvh, 1\.5rem\)\s*\);/
+    )
+    expect(authStyles).toMatch(
+      /\.v2-auth-shell \{[\s\S]*?padding-bottom:\s*calc\(\s*env\(safe-area-inset-bottom, 0px\)\s*\+\s*clamp\(0\.75rem, 2dvh, 1\.5rem\)\s*\);/
+    )
   })
 
   it("signs out the unverified signup session when returning to login", async () => {
