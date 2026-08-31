@@ -39,6 +39,7 @@ import {
   onCleanup,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { toast } from "sonner-solid"
@@ -314,12 +315,28 @@ const Login = () => {
         ? verificationResendCooldownLabel()
         : defaultLabel
 
+  // The slide animation is reserved for the picker ↔ email-form exchange
+  // inside create-account. A sign-in ↔ create-account flip must swap the card
+  // instantly — the form collapsible would otherwise visibly slide shut while
+  // the picker pops in, a layout jump on what should be a clean swap. The
+  // double rAF re-enables transitions only after the swapped layout painted.
+  const [suppressAnimation, setSuppressAnimation] = createSignal(false)
+  const swapInstantly = (apply: () => void) => {
+    setSuppressAnimation(true)
+    apply()
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => setSuppressAnimation(false))
+    )
+  }
+
   // Follow the URL after mount too, so browser back/forward between /login
   // and /signup flips the form. Both paths resolve to this same route entry
   // (path={["/login", "/signup"]}), so the component stays mounted and only
   // the mode changes.
   createEffect(() => {
-    setIsCreatingAccount(location.pathname.endsWith("/signup"))
+    const creating = location.pathname.endsWith("/signup")
+    if (creating === untrack(isCreatingAccount)) return
+    swapInstantly(() => setIsCreatingAccount(creating))
   })
 
   // Create-account leads with the one-tap providers; the email form hides
@@ -346,8 +363,10 @@ const Login = () => {
   // friends for the post-auth bounce, but dropping the signup-only ?method=).
   const switchMode = (mode: "signin" | "signup") => {
     setVerificationMessage("")
-    setIsCreatingAccount(mode === "signup")
-    setEmailSignupMode(false)
+    swapInstantly(() => {
+      setIsCreatingAccount(mode === "signup")
+      setEmailSignupMode(false)
+    })
     const params = new URLSearchParams(location.search)
     params.delete("method")
     const search = params.toString()
@@ -886,8 +905,11 @@ const Login = () => {
   // hidden and form state survives the round trip.
   const Collapsible = (props: { open: boolean; children: JSX.Element }) => (
     <div
-      class="grid transition-all duration-300 ease-in-out"
+      class="grid"
       classList={{
+        // Dropped during mode swaps so both collapsibles snap to their new
+        // default states instead of sliding (see swapInstantly).
+        "transition-all duration-300 ease-in-out": !suppressAnimation(),
         "[grid-template-rows:1fr] translate-y-0 opacity-100": props.open,
         "pointer-events-none [grid-template-rows:0fr] -translate-y-2 opacity-0":
           !props.open,
