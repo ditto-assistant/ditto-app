@@ -105,6 +105,10 @@ export default function V2LiquidNotificationOverlay(
   const [autoDismissPaused, setAutoDismissPaused] = createSignal(false)
   const [phase, setPhase] = createSignal<LiquidNotificationPhase>("growing")
   let autoDismissTimeout: number | undefined
+  let notificationRef: HTMLElement | undefined
+  const setNotificationRef = (element: HTMLElement): void => {
+    notificationRef = element
+  }
   const deviceContext = getActivityIslandDeviceContext()
   const visibleNotification = createMemo(() => {
     if (
@@ -172,10 +176,26 @@ export default function V2LiquidNotificationOverlay(
     )
   )
 
+  createEffect(() => {
+    if (phase() !== "expanded" || !visibleNotification()) return
+
+    const dismissFromOutside = (event: PointerEvent): void => {
+      const target = event.target
+      if (target instanceof Node && notificationRef?.contains(target)) return
+      dismissNotification()
+    }
+
+    document.addEventListener("pointerdown", dismissFromOutside)
+    onCleanup(() =>
+      document.removeEventListener("pointerdown", dismissFromOutside)
+    )
+  })
+
   return (
     <Show when={visibleNotification()}>
       {(notification) => (
         <section
+          ref={setNotificationRef}
           class="v2-island-notification"
           data-island-presentation={props.presentationMode}
           data-island-phase={phase()}

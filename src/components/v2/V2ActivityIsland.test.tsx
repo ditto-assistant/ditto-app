@@ -311,6 +311,32 @@ describe("V2ActivityIsland", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("dismisses an expanded notification when tapped outside", async () => {
+    mocks.runtime = "native-ios"
+    enqueueActivityIslandNotification({
+      id: "notification-outside-tap",
+      kind: "friend_request",
+      eyebrow: "Friends",
+      title: "Ada sent a friend request",
+      body: "Tap to review",
+      actionLabel: "Review request",
+    })
+
+    render(() => <V2ActivityIsland />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Open notification/ })
+    )
+
+    const detail = screen.getByText("Tap to review")
+    await fireEvent.pointerDown(detail)
+    expect(screen.getByText("Ada sent a friend request")).toBeInTheDocument()
+
+    await fireEvent.pointerDown(document.body)
+    expect(
+      screen.queryByText("Ada sent a friend request")
+    ).not.toBeInTheDocument()
+  })
+
   it("automatically dismisses a notification that remains a preview", async () => {
     vi.useFakeTimers()
     mocks.runtime = "native-ios"
