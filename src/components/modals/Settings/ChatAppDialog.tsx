@@ -76,7 +76,7 @@ export interface ChatApp {
 export type ConnectStep =
   | { kind: "challenge"; challenge: Challenge }
   | { kind: "done" }
-  | { kind: "error" }
+  | { kind: "error"; error?: Error }
 
 /**
  * One app's settings: history sync on top, the in-app /ditto bot underneath.
@@ -119,6 +119,13 @@ export function connectorQRIntro(connector: QRConnector): string {
     return "Ditto will link as a Google Messages web device. Your Android phone must remain online. QR pairing may not be available for every account or region."
   }
   return "Ditto will create a linked device. Your primary phone stays in control and must remain active."
+}
+
+export function devicePairingNeedsRestart(error?: Error): boolean {
+  if (!error) return false
+  return /(?:session|qr code) expired|different backend instance/i.test(
+    error.message
+  )
 }
 
 export const ChatAppDialog: Component<{
@@ -418,6 +425,7 @@ const ConnectForm: Component<{
   const [submitting, setSubmitting] = createSignal(false)
   const [polling, setPolling] = createSignal(false)
   const [deviceFailed, setDeviceFailed] = createSignal(false)
+  const [deviceNeedsRestart, setDeviceNeedsRestart] = createSignal(false)
   const [qrFailed, setQrFailed] = createSignal(false)
   const [phone, setPhone] = createSignal("") // E.164 from PhoneInput
   const [cookies, setCookies] = createSignal("")
@@ -474,6 +482,7 @@ const ConnectForm: Component<{
       setChallenge(step.challenge)
       setAnswer("")
       setDeviceFailed(false)
+      setDeviceNeedsRestart(false)
       if (step.challenge.kind === "qr" || step.challenge.kind === "emoji") {
         scheduleDevicePoll(step.challenge)
       }
@@ -504,6 +513,7 @@ const ConnectForm: Component<{
         setPolling(false)
         if (step.kind === "error") {
           setDeviceFailed(true)
+          setDeviceNeedsRestart(devicePairingNeedsRestart(step.error))
           return
         }
         acceptStep(step)
@@ -592,6 +602,23 @@ const ConnectForm: Component<{
       // Keep the button disabled while the browser navigates to the authorize
       // page; re-enabling mid-redirect invites a double connect.
       if (!redirecting) setSubmitting(false)
+    }
+  }
+
+  const restartDevicePairing = async () => {
+    stopDevicePolling()
+    setDeviceFailed(false)
+    setDeviceNeedsRestart(false)
+    setChallenge(null)
+    setSubmitting(true)
+    try {
+      acceptStep(
+        await props.onConnect(props.connector.id, {
+          start: "1",
+        })
+      )
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -782,7 +809,9 @@ const ConnectForm: Component<{
                 size="sm"
                 onClick={() => {
                   const current = deviceChallenge()
-                  if (current) {
+                  if (deviceNeedsRestart()) {
+                    void restartDevicePairing()
+                  } else if (current) {
                     setDeviceFailed(false)
                     scheduleDevicePoll(current)
                   }

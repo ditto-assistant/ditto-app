@@ -202,7 +202,7 @@ export function useChatApps() {
           error: result.err.message,
         })
       )
-      return { kind: "error" }
+      return { kind: "error", error: result.err }
     }
     const challenge = result.ok.challenge
     if (challenge) {

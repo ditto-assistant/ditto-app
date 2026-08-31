@@ -3,6 +3,7 @@ import {
   connectorQRAlt,
   connectorQRInstructions,
   connectorQRIntro,
+  devicePairingNeedsRestart,
 } from "./ChatAppDialog"
 
 describe("connector QR guidance", () => {
@@ -27,6 +28,27 @@ describe("connector QR guidance", () => {
     expect(connectorQRInstructions(connector)).toContain("Link a device")
     expect(connectorQRIntro(connector)).toContain(
       "Your primary phone stays in control"
+    )
+  })
+})
+
+describe("device pairing retries", () => {
+  it("starts a fresh flow after an expired server-side session", () => {
+    expect(
+      devicePairingNeedsRestart(
+        new Error("HTTP 422: whatsapp: QR session expired — start again")
+      )
+    ).toBe(true)
+    expect(
+      devicePairingNeedsRestart(
+        new Error("pairing reached a different backend instance")
+      )
+    ).toBe(true)
+  })
+
+  it("retries the same flow after a transient request failure", () => {
+    expect(devicePairingNeedsRestart(new Error("Network request failed"))).toBe(
+      false
     )
   })
 })
