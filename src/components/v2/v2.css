@@ -17313,7 +17313,7 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     border-radius: 28px;
     padding: 5px 7px !important;
     background: var(--v2-surface) !important;
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.08) !important;
+    box-shadow: none !important;
   }
 
   .v2-product-shell
@@ -17331,6 +17331,35 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
+  }
+
+  /* The context shelf and message row are one physical card. Keep their
+     perimeter on the same rule when focus moves into either half; otherwise
+     the lower row brightens by itself and reads as a glowing second panel. */
+  .v2-product-shell .composer-form-body:focus-within,
+  .v2-product-shell .composer-form-body:focus-within .v2-composer-context-deck {
+    border-color: color-mix(in srgb, var(--v2-ink) 42%, var(--v2-line));
+  }
+
+  html:not(.dark) .v2-product-shell .composer-form-body:focus-within,
+  html:not(.dark)
+    .v2-product-shell
+    .composer-form-body:focus-within
+    .v2-composer-context-deck {
+    border-color: color-mix(
+      in oklch,
+      var(--v2-message-sent) 62%,
+      var(--v2-line)
+    );
+  }
+
+  .v2-product-shell
+    .composer-form-body:focus-within:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
+    ) {
+    border-top-color: transparent;
   }
 
   .v2-product-shell .composer-form-body::before {
