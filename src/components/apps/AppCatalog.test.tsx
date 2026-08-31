@@ -298,14 +298,10 @@ describe("AppCatalog", () => {
     expect(mocks.connect).not.toHaveBeenCalled()
   })
 
-  it("makes developer-configured apps explicitly unavailable", () => {
+  it("never shows apps that require Ditto-side provider setup", () => {
     render(() => <AppCatalog />)
 
-    expect(screen.getAllByText("Needs Ditto setup")).not.toHaveLength(0)
-    expect(screen.getByText("Not available")).toBeInTheDocument()
-    expect(
-      screen.getByText(/There is nothing you need to configure/i)
-    ).toBeInTheDocument()
+    expect(screen.queryByText("NotebookLM")).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: /Connect NotebookLM/i })
     ).not.toBeInTheDocument()

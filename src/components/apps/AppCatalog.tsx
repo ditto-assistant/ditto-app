@@ -6,7 +6,6 @@ import {
   Grid2X2,
   List,
   Loader2,
-  LockKeyhole,
   Search,
   Unplug,
 } from "lucide-solid"
@@ -55,7 +54,6 @@ const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "needs_attention", label: "Needs attention" },
   { value: "connecting", label: "Connecting" },
   { value: "available", label: "Available" },
-  { value: "setup_required", label: "Needs Ditto setup" },
 ]
 
 const statusRank: Record<ComposioAppConnectionStatus, number> = {
@@ -77,7 +75,6 @@ const readView = (): CatalogView => {
 
 const statusLabel = (status: ComposioAppConnectionStatus) => {
   if (status === "needs_attention") return "Needs attention"
-  if (status === "setup_required") return "Needs Ditto setup"
   if (status === "connecting") return "Connecting"
   if (status === "connected") return "Connected"
   return "Available"
@@ -135,16 +132,6 @@ const CatalogFilterMenu: Component<{
 const AppStatus: Component<{ status: ComposioAppConnectionStatus }> = (
   props
 ) => {
-  const t = useT()
-  const setupExplanation = () =>
-    props.status === "setup_required"
-      ? t(
-          msg(
-            "Ditto must configure this integration before users can connect it. No action is needed from you."
-          )
-        )
-      : undefined
-
   return (
     <span
       class={cn(
@@ -154,12 +141,9 @@ const AppStatus: Component<{ status: ComposioAppConnectionStatus }> = (
         props.status === "needs_attention" &&
           "bg-destructive/10 text-destructive",
         props.status === "connecting" && "bg-primary/10 text-primary",
-        props.status === "setup_required" &&
-          "bg-amber-500/10 text-amber-700 dark:text-amber-300",
         props.status === "available" && "bg-muted text-muted-foreground"
       )}
-      title={setupExplanation()}
-      aria-label={setupExplanation() ?? statusLabel(props.status)}
+      aria-label={statusLabel(props.status)}
     >
       <Show when={props.status === "connected"}>
         <CheckCircle2 class="h-3 w-3" aria-hidden="true" />
@@ -240,6 +224,9 @@ export const AppCatalog: Component = () => {
   const apps = createMemo(() =>
     pages()
       .flatMap((page) => page.apps)
+      // The backend omits these. Keep this guard so a stale client cache can
+      // never surface a Ditto-internal setup queue to customers.
+      .filter((app) => app.connectionStatus !== "setup_required")
       .sort(
         (a, b) =>
           statusRank[a.connectionStatus] - statusRank[b.connectionStatus] ||
@@ -436,18 +423,6 @@ export const AppCatalog: Component = () => {
       </div>
 
       <Show
-        when={apps().some((app) => app.connectionStatus === "setup_required")}
-      >
-        <p class="flex items-start gap-2 rounded-md bg-muted/50 px-3 py-2 text-xs leading-5 text-muted-foreground">
-          <LockKeyhole class="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <T>
-            Needs Ditto setup means Ditto must add provider credentials before
-            anyone can connect this app. There is nothing you need to configure.
-          </T>
-        </p>
-      </Show>
-
-      <Show
         when={!catalog.isPending}
         fallback={<CatalogSkeleton view={view()} />}
       >
@@ -541,10 +516,7 @@ const CatalogApp: Component<{
   onConnect: () => void
   onDisconnect: () => void
 }> = (props) => {
-  const t = useT()
   const connected = () => props.app.connectionStatus === "connected"
-  const setupRequired = () =>
-    props.app.connectionStatus === "setup_required" && !connected()
   const busy = () => props.connecting || props.disconnecting
   const actionLabel = () => {
     if (props.disconnecting) return "Disconnecting…"
@@ -606,57 +578,40 @@ const CatalogApp: Component<{
           </T>
         </span>
         <Show
-          when={!setupRequired()}
+          when={!props.app.noAuth || connected()}
           fallback={
-            <span
-              class="inline-flex min-h-11 min-w-24 items-center justify-center gap-1.5 rounded-md bg-muted px-3 text-xs font-medium text-muted-foreground"
-              title={t(
-                msg(
-                  "Ditto must configure this integration before users can connect it. No action is needed from you."
-                )
-              )}
-            >
-              <LockKeyhole class="h-4 w-4" aria-hidden="true" />
-              <T>Not available</T>
+            <span class="inline-flex min-h-11 min-w-24 items-center justify-center gap-1.5 rounded-md bg-muted px-3 text-xs font-medium text-muted-foreground">
+              <CheckCircle2 class="h-4 w-4" aria-hidden="true" />
+              <T>Ready · no setup</T>
             </span>
           }
         >
-          <Show
-            when={!props.app.noAuth || connected()}
-            fallback={
-              <span class="inline-flex min-h-11 min-w-24 items-center justify-center gap-1.5 rounded-md bg-muted px-3 text-xs font-medium text-muted-foreground">
-                <CheckCircle2 class="h-4 w-4" aria-hidden="true" />
-                <T>Ready · no setup</T>
-              </span>
+          <Button
+            variant={connected() ? "ghost" : "outline"}
+            size="sm"
+            class={cn(
+              "min-h-11 min-w-24",
+              connected() && "text-muted-foreground hover:text-destructive"
+            )}
+            disabled={busy() || props.app.connectionStatus === "connecting"}
+            onClick={() =>
+              connected() ? props.onDisconnect() : props.onConnect()
             }
           >
-            <Button
-              variant={connected() ? "ghost" : "outline"}
-              size="sm"
-              class={cn(
-                "min-h-11 min-w-24",
-                connected() && "text-muted-foreground hover:text-destructive"
-              )}
-              disabled={busy() || props.app.connectionStatus === "connecting"}
-              onClick={() =>
-                connected() ? props.onDisconnect() : props.onConnect()
+            <Show
+              when={busy()}
+              fallback={
+                connected() ? (
+                  <Unplug class="h-4 w-4" />
+                ) : (
+                  <ExternalLink class="h-4 w-4" />
+                )
               }
             >
-              <Show
-                when={busy()}
-                fallback={
-                  connected() ? (
-                    <Unplug class="h-4 w-4" />
-                  ) : (
-                    <ExternalLink class="h-4 w-4" />
-                  )
-                }
-              >
-                <Loader2 class="h-4 w-4 animate-spin" />
-              </Show>
-              {actionLabel()}
-            </Button>
-          </Show>
+              <Loader2 class="h-4 w-4 animate-spin" />
+            </Show>
+            {actionLabel()}
+          </Button>
         </Show>
       </div>
     </article>
