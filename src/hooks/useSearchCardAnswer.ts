@@ -408,13 +408,21 @@ export function useSearchCardAnswer(): SearchCardAnswer {
         // Without it a follow-up ("the second one", "closer to downtown")
         // reads as a brand-new question: search turns are sessionless, so
         // session-scoped short-term memory has nothing for them.
+        // The QUERY must be the FIRST text part. The backend's
+        // UserTextInput() takes the first text part as "the" query and feeds
+        // it to retrieval embedding AND the search-history writer — with the
+        // context first, history stored the whole context blob as the query
+        // (which then leaked into recents chips, the queued bubble, and the
+        // composer on restore) and retrieval embedded the blob instead of
+        // what the user asked.
         input:
           contextTail.length > 0
             ? [
+                { type: "text", content: trimmed },
                 {
                   type: "text",
                   content:
-                    "Earlier in this search session:\n" +
+                    "For context, earlier in this search session:\n" +
                     contextTail
                       .map(
                         (turn) =>
@@ -423,7 +431,6 @@ export function useSearchCardAnswer(): SearchCardAnswer {
                       )
                       .join("\n---\n"),
                 },
-                { type: "text", content: trimmed },
               ]
             : [{ type: "text", content: trimmed }],
         // No session: the backend skips persistence entirely for a Search-card

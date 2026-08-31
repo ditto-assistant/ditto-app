@@ -1665,6 +1665,22 @@ function simulatorSearchCard(uiId: string, title: string, body: string) {
 
 let simulatorSearchHistory: SimulatorSearchHistoryEntry[] = [
   {
+    // A row the part-order bug wrote: the follow-up CONTEXT stored as the
+    // query. The hook filters these on read; if one ever renders as a chip
+    // again, the hygiene QA fails on it.
+    id: "sh-poisoned",
+    query:
+      "Earlier in this search session: User searched: Japanese food near me You answered: Where should I search tonight? I found an old reference to downtown Florence.",
+    uiId: "call_sh_poisoned",
+    kgId: "",
+    createdAt: "2026-08-30T09:00:00.000Z",
+    card: simulatorSearchCard(
+      "call_sh_poisoned",
+      "About a poisoned entry",
+      "Never rendered — the hook filters this row out."
+    ),
+  },
+  {
     id: "sh-launch-plan",
     query: "launch plan",
     uiId: "call_sh_launch_plan",
