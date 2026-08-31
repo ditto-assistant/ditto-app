@@ -13,13 +13,13 @@ const copy: Record<
     eyebrow: "Company administration",
     title: "Company controls have a new home",
     description:
-      "Manage company members, roles, verified domains, invitations, and shared workspaces in the Admin Console.",
+      "Review your organizations in the Admin Console. Creation, members, roles, domains, invitations, and shared-workspace controls will move there before this handoff is activated.",
   },
   developer: {
     eyebrow: "Developer tools",
     title: "Build and publish in Developer Console",
     description:
-      "Create apps, manage OAuth settings and credentials, and prepare integrations for publishing in the Developer Console.",
+      "Review your applications in Developer Console. App creation, OAuth, credentials, and publishing controls will move there before this handoff is activated.",
   },
 }
 
