@@ -701,9 +701,14 @@
   transform-origin: 50% 0;
 }
 
-.v2-island-task-activity .v2-island-liquid-shoulders {
+.v2-island-task-activity .v2-island-liquid-shoulders,
+.v2-island-task-compact-ink {
   animation: v2-island-liquid-shoulders-grow var(--v2-island-arrival-duration)
     var(--v2-ease-out-expo) both;
+}
+
+.v2-island-task-activity.is-expanded .v2-island-task-compact-ink {
+  display: none;
 }
 
 .v2-island-task-activity.is-expanded .v2-island-liquid-shoulders {
@@ -733,54 +738,41 @@
     var(--v2-ease-out-expo) both;
 }
 
-/* Size the compact shoulders intrinsically instead of slicing the full-width
-   SVG with a clip. The narrow side columns now preserve the whole Bézier, so
-   the native pill flows into the rounded Working capsule without hard ears. */
-.v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulders {
+/* The compact state has one continuous, symmetric outline. Its 126px neck
+   underlaps the native pill, then eases into vertical sides and rounded lower
+   corners without stitching a panel shoulder to a separate capsule. */
+.v2-island-task-compact-ink {
+  position: absolute;
   z-index: 0;
+  top: -24px;
+  left: 50%;
+  display: block;
   width: min(var(--v2-island-task-compact-width), 100%);
-  grid-template-columns: minmax(0, 1fr) var(--v2-island-neck-width) minmax(
-      0,
-      1fr
-    );
-  clip-path: none;
+  height: 34px;
+  overflow: visible;
+  fill: var(--v2-island);
+  pointer-events: none;
+  transform: translateX(-50%);
+  transform-origin: 50% 0;
 }
 
-/* The compact curve joins the capsule's top edge at y=14. Scaling the shared
-   panel curve keeps both silhouettes mathematically identical and lets the
-   shoulder morph smoothly instead of snapping when the panel expands. */
-.v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulder {
-  transform: scaleY(0.583333);
-}
-
-.v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulder-outline {
+.v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulders {
   display: none;
 }
 
 .v2-island-task-activity:not(.is-expanded) .v2-island-task-preview {
   min-height: 46px;
+  gap: 9px;
   margin-top: -34px;
-  padding-top: 20px;
-  padding-bottom: 2px;
+  padding: 20px 16px 2px;
   border: 0;
   background: transparent;
   box-shadow: none;
 }
 
-/* The compact control exceeds the 44px touch minimum while its visible ink is
-   only 22px tall below the native pill. The slight depth rounds the side lobes
-   and lowers the content without crowding the workspace trigger. */
-.v2-island-task-activity:not(.is-expanded) .v2-island-task-preview::before {
-  position: absolute;
-  z-index: -1;
-  inset: 24px 0 0;
-  border-radius: inherit;
-  background: var(--v2-island);
-  content: "";
-}
-
 .v2-island-task-activity:not(.is-expanded) .v2-island-live-dot {
-  top: 28px;
+  position: static;
+  flex: 0 0 auto;
 }
 
 .v2-island-task-detail {

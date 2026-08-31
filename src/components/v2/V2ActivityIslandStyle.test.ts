@@ -129,25 +129,25 @@ describe("V2 activity island styles", () => {
       /\.v2-island-task-activity \{[^}]*--v2-island-compact-shoulder-inset: 0px;/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulders \{[\s\S]*?z-index: 0;[\s\S]*?width: min\(var\(--v2-island-task-compact-width\), 100%\);[\s\S]*?grid-template-columns:[\s\S]*?var\(--v2-island-neck-width\)[\s\S]*?clip-path: none;/
+      /\.v2-island-task-compact-ink \{[\s\S]*?top: -24px;[\s\S]*?width: min\(var\(--v2-island-task-compact-width\), 100%\);[\s\S]*?height: 34px;[\s\S]*?fill: var\(--v2-island\);/
+    )
+    expect(activityIsland).toMatch(
+      /const COMPACT_TASK_INK_PATH =\s*"M17 0C17 7 0 9 0 22C0 28\.6 5\.4 34 12 34H148C154\.6 34 160 28\.6 160 22C160 9 143 7 143 0Z"/
+    )
+    expect(activityIsland).toMatch(
+      /<svg\s+class="v2-island-task-compact-ink"[\s\S]*?viewBox="0 0 160 34"/
     )
     expect(styles).toMatch(
-      /\.v2-island-liquid-shoulder \{[\s\S]*?transform: scaleY\(1\);[\s\S]*?transform-origin: 50% 0;[\s\S]*?transition: transform var\(--v2-island-expand-duration\) var\(--v2-ease-out-expo\);/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulders \{[\s\S]*?display: none;/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulder \{[\s\S]*?transform: scaleY\(0\.583333\);/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?min-height: 46px;[\s\S]*?gap: 9px;[\s\S]*?margin-top: -34px;[\s\S]*?padding: 20px 16px 2px;[\s\S]*?background: transparent;/
+    )
+    expect(styles).not.toMatch(
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview::before/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\)\s+\.v2-island-liquid-shoulder-outline \{[\s\S]*?display: none;/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?min-height: 46px;[\s\S]*?margin-top: -34px;[\s\S]*?padding-top: 20px;[\s\S]*?padding-bottom: 2px;[\s\S]*?background: transparent;/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview::before \{[\s\S]*?position: absolute;[\s\S]*?z-index: -1;[\s\S]*?inset: 24px 0 0;[\s\S]*?background: var\(--v2-island\);/
-    )
-    expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-live-dot \{[\s\S]*?top: 28px;/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-live-dot \{[\s\S]*?position: static;[\s\S]*?flex: 0 0 auto;/
     )
     expect(styles).toMatch(
       /\.v2-island-task-preview \{[\s\S]*?width: min\(var\(--v2-island-task-compact-width\), 100%\);[\s\S]*?min-height: 44px;/

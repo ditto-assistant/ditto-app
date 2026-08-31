@@ -22,6 +22,10 @@ import {
   activityIslandPresentationMode,
   getActivityIslandDeviceContext,
 } from "@/lib/activityIslandDevice"
+
+const COMPACT_TASK_INK_PATH =
+  "M17 0C17 7 0 9 0 22C0 28.6 5.4 34 12 34H148C154.6 34 160 28.6 160 22C160 9 143 7 143 0Z"
+
 /**
  * The top-right control is the notification bell (Aug 28 redesign — it was
  * the swipe-deck toggle). Native iOS can also grow a transient liquid alert
@@ -135,6 +139,14 @@ export default function V2ActivityIsland() {
           data-island-presentation="physical"
           aria-live="polite"
         >
+          <svg
+            class="v2-island-task-compact-ink"
+            viewBox="0 0 160 34"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path d={COMPACT_TASK_INK_PATH} />
+          </svg>
           <V2IslandLiquidShoulders presentationMode="physical" />
           <Show
             when={expanded()}
