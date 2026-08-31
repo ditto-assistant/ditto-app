@@ -20,6 +20,20 @@ const mocks = vi.hoisted(() => ({
 
 const apps = [
   {
+    slug: "notebook_lm",
+    name: "NotebookLM",
+    description: "Search notebooks.",
+    categories: ["Productivity"],
+    toolCount: 11,
+    triggerCount: 0,
+    authSchemes: ["OAUTH2"],
+    noAuth: false,
+    iconUrl: "https://assets.example.com/notebook-lm.png",
+    source: "composio" as const,
+    connections: [],
+    connectionStatus: "setup_required" as const,
+  },
+  {
     slug: "calculator",
     name: "Calculator",
     description: "Evaluate mathematical expressions without an account.",
@@ -98,6 +112,7 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 
 describe("AppCatalog", () => {
   beforeEach(() => {
+    window.history.replaceState({}, "", "/settings/apps")
     localStorage.clear()
     mocks.connect.mockReset()
     mocks.disconnect.mockReset()
@@ -190,6 +205,25 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it("closes the hosted callback window and notifies the opener", () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/settings/apps?composio_connection=complete"
+    )
+    const close = vi.spyOn(window, "close").mockImplementation(() => undefined)
+
+    render(() => <AppCatalog />)
+
+    expect(close).toHaveBeenCalledOnce()
+    expect(
+      localStorage.getItem("apps:composio-connection-complete")
+    ).not.toBeNull()
+    expect(window.location.search).toBe("")
+    expect(mocks.refetch).toHaveBeenCalledOnce()
+    close.mockRestore()
+  })
+
   it("does not start a mutation when the popup is blocked", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null)
     render(() => <AppCatalog />)
@@ -229,6 +263,19 @@ describe("AppCatalog", () => {
       screen.queryByRole("button", { name: /Enable Calculator/i })
     ).not.toBeInTheDocument()
     expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("makes developer-configured apps explicitly unavailable", () => {
+    render(() => <AppCatalog />)
+
+    expect(screen.getAllByText("Needs Ditto setup")).not.toHaveLength(0)
+    expect(screen.getByText("Not available")).toBeInTheDocument()
+    expect(
+      screen.getByText(/There is nothing you need to configure/i)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Connect NotebookLM/i })
+    ).not.toBeInTheDocument()
   })
 
   it("loads the next server page on demand", () => {
