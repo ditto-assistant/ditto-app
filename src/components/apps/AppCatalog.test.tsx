@@ -136,30 +136,63 @@ describe("AppCatalog", () => {
   })
 
   it("keeps search, status, and category server-driven", async () => {
-    vi.useFakeTimers()
     render(() => <AppCatalog />)
 
     fireEvent.input(screen.getByRole("searchbox"), {
       target: { value: "calendar" },
     })
-    fireEvent.change(
-      screen.getByRole("combobox", { name: "Connection status" }),
-      {
-        target: { value: "connected" },
-      }
-    )
-    fireEvent.change(screen.getByRole("combobox", { name: "App category" }), {
-      target: { value: "Productivity" },
+    const statusTrigger = screen.getByRole("button", {
+      name: "Connection status",
     })
-    await vi.advanceTimersByTimeAsync(251)
+    fireEvent.pointerDown(statusTrigger, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(statusTrigger, { button: 0, pointerType: "mouse" })
+    fireEvent.click(statusTrigger)
+    const connectedOption = await screen.findByRole("menuitemradio", {
+      name: "Connected",
+    })
+    fireEvent.pointerDown(connectedOption, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(connectedOption, { button: 0, pointerType: "mouse" })
+    fireEvent.click(connectedOption)
+    const categoryTrigger = await screen.findByRole("button", {
+      name: "App category",
+    })
+    fireEvent.pointerDown(categoryTrigger, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(categoryTrigger, { button: 0, pointerType: "mouse" })
+    fireEvent.click(categoryTrigger)
+    const productivityOption = await screen.findByRole("menuitemradio", {
+      name: "Productivity",
+    })
+    fireEvent.pointerDown(productivityOption, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(productivityOption, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.click(productivityOption)
 
-    expect(mocks.options?.()).toMatchObject({
-      query: "calendar",
-      status: "connected",
-      category: "Productivity",
-      limit: 50,
-    })
-    vi.useRealTimers()
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({
+        query: "calendar",
+        status: "connected",
+        category: "Productivity",
+        limit: 50,
+      })
+    )
+
+    expect(
+      screen.queryByRole("combobox", { name: "App category" })
+    ).not.toBeInTheDocument()
   })
 
   it("opens the hosted connect flow and confirms disconnects", async () => {

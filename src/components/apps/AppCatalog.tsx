@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   ExternalLink,
   Grid2X2,
   List,
@@ -31,6 +32,13 @@ import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import AppIcon from "./AppIcon"
 import { Button } from "../ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu"
 import { Skeleton } from "../ui/skeleton"
 
 type CatalogView = "list" | "cards"
@@ -73,6 +81,55 @@ const statusLabel = (status: ComposioAppConnectionStatus) => {
   if (status === "connecting") return "Connecting"
   if (status === "connected") return "Connected"
   return "Available"
+}
+
+type CatalogFilterOption = {
+  value: string
+  label: string
+}
+
+const CatalogFilterMenu: Component<{
+  label: string
+  value: string
+  options: CatalogFilterOption[]
+  onChange: (value: string) => void
+  class?: string
+}> = (props) => {
+  const selectedLabel = () =>
+    props.options.find((option) => option.value === props.value)?.label ??
+    props.options[0]?.label
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={props.label}
+        class={cn(
+          "group flex h-11 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring data-[expanded]:bg-accent/50",
+          props.class
+        )}
+      >
+        <span class="truncate">{selectedLabel()}</span>
+        <ChevronDown
+          class="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[expanded]:rotate-180"
+          aria-hidden="true"
+        />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="w-[min(20rem,calc(100vw-2rem))] max-h-80">
+        <DropdownMenuRadioGroup
+          value={props.value}
+          onChange={(value) => props.onChange(value as string)}
+        >
+          <For each={props.options}>
+            {(option) => (
+              <DropdownMenuRadioItem value={option.value} closeOnSelect>
+                <span class="truncate">{option.label}</span>
+              </DropdownMenuRadioItem>
+            )}
+          </For>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 }
 
 const AppStatus: Component<{ status: ComposioAppConnectionStatus }> = (
@@ -191,6 +248,10 @@ export const AppCatalog: Component = () => {
   )
   const total = createMemo(() => pages()[0]?.total ?? 0)
   const categories = createMemo(() => pages()[0]?.categories ?? [])
+  const categoryOptions = createMemo<CatalogFilterOption[]>(() => [
+    { value: "", label: t(msg("All categories")) },
+    ...categories().map((value) => ({ value, label: value })),
+  ])
 
   const setView = (next: CatalogView) => {
     setViewSignal(next)
@@ -342,39 +403,20 @@ export const AppCatalog: Component = () => {
             class="h-11 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
-        <label>
-          <span class="sr-only">
-            <T>Connection status</T>
-          </span>
-          <select
-            value={status()}
-            onChange={(event) =>
-              setStatus(event.currentTarget.value as StatusFilter)
-            }
-            class="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-44"
-          >
-            <For each={STATUS_OPTIONS}>
-              {(option) => <option value={option.value}>{option.label}</option>}
-            </For>
-          </select>
-        </label>
-        <label>
-          <span class="sr-only">
-            <T>App category</T>
-          </span>
-          <select
-            value={category()}
-            onChange={(event) => setCategory(event.currentTarget.value)}
-            class="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-44"
-          >
-            <option value="">
-              <T>All categories</T>
-            </option>
-            <For each={categories()}>
-              {(value) => <option value={value}>{value}</option>}
-            </For>
-          </select>
-        </label>
+        <CatalogFilterMenu
+          label={t(msg("Connection status"))}
+          value={status()}
+          options={STATUS_OPTIONS}
+          onChange={(value) => setStatus(value as StatusFilter)}
+          class="sm:w-44"
+        />
+        <CatalogFilterMenu
+          label={t(msg("App category"))}
+          value={category()}
+          options={categoryOptions()}
+          onChange={setCategory}
+          class="sm:w-56"
+        />
       </div>
 
       <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
