@@ -90,15 +90,15 @@ describe("V2 material style contract", () => {
     )
   })
 
-  it("centers each desktop header asset within an equal third", () => {
+  it("anchors desktop header controls to the pill edges", () => {
     expect(styles).toMatch(
-      /@media \(min-width: 1024px\) \{[\s\S]*?\.v2-shell-header \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);[\s\S]*?column-gap: 0;[\s\S]*?padding: 5px 0;/
+      /@media \(min-width: 1024px\) \{[\s\S]*?\.v2-shell-header \{[\s\S]*?grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\);[\s\S]*?padding: 5px 12px;/
     )
     expect(styles).toMatch(
-      /\.v2-shell-header \.v2-header-title\.is-desktop \{[\s\S]*?justify-self: stretch;[\s\S]*?text-align: center;/
+      /\.v2-shell-header \.v2-header-title\.is-desktop \{[\s\S]*?justify-self: start;[\s\S]*?padding-inline: 8px;/
     )
     expect(styles).toMatch(
-      /\.v2-shell-header > \.v2-card-indicator-anchor \{[\s\S]*?grid-column: 3;[\s\S]*?justify-self: center;/
+      /\.v2-shell-header > \.v2-card-indicator-anchor \{[\s\S]*?grid-column: 3;[\s\S]*?justify-self: end;/
     )
   })
 
@@ -118,6 +118,9 @@ describe("V2 material style contract", () => {
     expect(styles).toMatch(/\.v2-header-history-panel \{[\s\S]*?padding: 8px;/)
     expect(styles).toMatch(
       /\.v2-header-history-panel\[data-active="true"\] \{[\s\S]*?visibility: visible;[\s\S]*?transform: translate3d\(0, 0, 0\) scale\(1\);/
+    )
+    expect(styles).toMatch(
+      /@media \(min-width: 1024px\) \{[\s\S]*?\.v2-shell-header \{[\s\S]*?grid-template-rows: 52px 0;[\s\S]*?\.v2-shell-header\[data-history-layout="history"\] \{[\s\S]*?grid-template-rows: 52px 60px;/
     )
   })
 

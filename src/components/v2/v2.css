@@ -17215,16 +17215,20 @@ html:is(.dark, :not(.dark))
   .v2-shell-header {
     width: min(calc(100% - 24px), var(--v2-command-rail-max));
     min-height: 64px;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    column-gap: 0;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-rows: 52px 0;
     margin: 12px auto 0;
     border: 1px solid var(--v2-line);
     border-radius: 28px;
-    padding: 5px 0;
+    padding: 5px 12px;
     background: var(--v2-surface);
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.08);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+
+  .v2-shell-header[data-history-layout="history"] {
+    grid-template-rows: 52px 60px;
   }
 
   .v2-shell-header .v2-header-title.is-desktop {
@@ -17234,21 +17238,20 @@ html:is(.dark, :not(.dark))
     width: auto;
     height: auto;
     align-self: center;
-    justify-self: stretch;
+    justify-self: start;
     overflow: hidden;
-    padding-inline: 0;
+    padding-inline: 8px;
     clip: auto;
     color: var(--v2-ink);
     font-size: var(--v2-font-control);
     font-weight: 650;
-    text-align: center;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .v2-shell-header > .v2-card-indicator-anchor {
     grid-column: 3;
-    justify-self: center;
+    justify-self: end;
   }
 
   /* Memory and history share the header card's lower edge. The drawer overlaps
