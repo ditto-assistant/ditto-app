@@ -74,7 +74,7 @@ describe("V2 material style contract", () => {
 
   it("centers the memory dropdown between the mobile header controls", () => {
     expect(styles).toMatch(
-      /\.v2-shell-header \{[\s\S]*?grid-template-columns: 44px minmax\(0, 1fr\) auto;/
+      /\.v2-shell-header \{[\s\S]*?grid-template-columns: 68px minmax\(0, 1fr\) 68px;/
     )
     expect(styles).toMatch(
       /\.v2-shell-header > \.v2-workspace-context \{[\s\S]*?grid-column: 2;[\s\S]*?width: 100%;/
@@ -84,6 +84,9 @@ describe("V2 material style contract", () => {
     )
     expect(styles).toMatch(
       /\.v2-shell-header > \.v2-card-indicator-anchor \{[\s\S]*?grid-column: 3;/
+    )
+    expect(styles).toMatch(
+      /@media \(max-width: 359px\) \{[\s\S]*?\.v2-shell-header \.v2-workspace-trigger \{[\s\S]*?gap: 3px;[\s\S]*?padding-inline: 0;[\s\S]*?\.v2-shell-header \.v2-workspace-trigger-icon \{[\s\S]*?width: 24px;/
     )
   })
 
@@ -101,11 +104,18 @@ describe("V2 material style contract", () => {
 
   it("grows Load older messages from the matching header shelf", () => {
     expect(styles).toMatch(
-      /\.v2-shell-header\[data-history-layout="history"\] \{[\s\S]*?grid-template-rows: minmax\(var\(--v2-target-min\), 1fr\) 52px;/
+      /\.v2-shell-header \{[\s\S]*?grid-template-rows: minmax\(var\(--v2-target-min\), 1fr\) 0px;[\s\S]*?row-gap: 0;/
+    )
+    expect(styles).toMatch(
+      /\.v2-shell-header\[data-history-layout="history"\] \{[\s\S]*?grid-template-rows: minmax\(var\(--v2-target-min\), 1fr\) 60px;/
     )
     expect(styles).toMatch(
       /\.v2-header-history-deck \{[\s\S]*?grid-column: 1 \/ -1;[\s\S]*?grid-row: 2;/
     )
+    expect(styles).toMatch(
+      /\.v2-shell-header\[data-history-layout="history"\] \.v2-header-history-deck \{[\s\S]*?height: 60px;/
+    )
+    expect(styles).toMatch(/\.v2-header-history-panel \{[\s\S]*?padding: 8px;/)
     expect(styles).toMatch(
       /\.v2-header-history-panel\[data-active="true"\] \{[\s\S]*?visibility: visible;[\s\S]*?transform: translate3d\(0, 0, 0\) scale\(1\);/
     )

@@ -215,7 +215,7 @@
   position: relative;
   z-index: 30;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: 68px minmax(0, 1fr) 68px;
   align-items: center;
   gap: 8px;
   min-height: calc(64px + env(safe-area-inset-top));
@@ -267,6 +267,17 @@
 .v2-shell-header .v2-workspace-trigger-caret {
   width: 14px;
   height: 14px;
+}
+
+@media (max-width: 359px) {
+  .v2-shell-header .v2-workspace-trigger {
+    gap: 3px;
+    padding-inline: 0;
+  }
+
+  .v2-shell-header .v2-workspace-trigger-icon {
+    width: 24px;
+  }
 }
 
 .v2-header-workspace-skeleton {
@@ -17032,6 +17043,7 @@ html:is(.dark, :not(.dark))
    lets the control retract after anchor-preserving pagination. */
 .v2-shell-header {
   grid-template-rows: minmax(var(--v2-target-min), 1fr) 0px;
+  row-gap: 0;
   overflow: hidden;
   border-bottom: 1px solid color-mix(in srgb, var(--v2-ink) 9%, transparent);
   border-radius: 0 0 20px 20px;
@@ -17054,7 +17066,7 @@ html:is(.dark, :not(.dark))
 }
 
 .v2-shell-header[data-history-layout="history"] {
-  grid-template-rows: minmax(var(--v2-target-min), 1fr) 52px;
+  grid-template-rows: minmax(var(--v2-target-min), 1fr) 60px;
 }
 
 .v2-shell-header
@@ -17080,7 +17092,7 @@ html:is(.dark, :not(.dark))
 }
 
 .v2-shell-header[data-history-layout="history"] .v2-header-history-deck {
-  height: 52px;
+  height: 60px;
 }
 
 .v2-header-history-panel {
@@ -17090,7 +17102,7 @@ html:is(.dark, :not(.dark))
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  padding: 0 8px 8px;
+  padding: 8px;
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
@@ -17213,7 +17225,7 @@ html:is(.dark, :not(.dark))
 @media (min-width: 1024px) {
   .v2-shell-header {
     width: min(calc(100% - 24px), var(--v2-command-rail-max));
-    min-height: 56px;
+    min-height: 64px;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     column-gap: 0;
     margin: 12px auto 0;
