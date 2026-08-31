@@ -37,12 +37,24 @@ const mocks = vi.hoisted(() => ({
 // The Search panel always spawns a Ditto turn; stubbing the hook keeps these
 // tests on surface behavior instead of auth/network, and leaving it "idle" with
 // no card exercises the provisional-card path that renders the instant hits.
+// The recent-searches chips fetch history via solid-query; these tests render
+// the surface without providers, so the hook is stubbed the same way the
+// sidebar stubs its history rail.
+vi.mock("@/hooks/useSearchHistory", () => ({
+  useSearchHistory: () => ({
+    query: { isPending: false, isError: false },
+    entries: () => [],
+    genUIEnabled: () => false,
+  }),
+}))
+
 vi.mock("@/hooks/useSearchCardAnswer", () => ({
   useSearchCardAnswer: () => ({
     card: () => null,
     status: () => mocks.answerStatus,
     error: () => "",
     sessionID: () => null,
+    steps: () => [],
     askedQuery: () => "",
     ask: mocks.askDitto,
     cancel: mocks.cancelDitto,
@@ -168,7 +180,7 @@ describe("V2 search surface", () => {
     ).toBeVisible()
     expect(screen.getByText("Type to jump")).toBeVisible()
     expect(screen.getByText("Ask Ditto")).toBeVisible()
-    expect(screen.getByText(/synthesized answer/)).toBeVisible()
+    expect(screen.getByText(/synthesized answer from everything/)).toBeVisible()
     // The composer hint is redundant while the empty state is teaching it.
     expect(screen.queryByText("Press Enter to ask Ditto")).toBeNull()
 

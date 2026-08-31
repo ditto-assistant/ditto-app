@@ -3618,6 +3618,14 @@ export default function SendMessage(props: SendMessageProps) {
       // calls `dittoAnswer.clear()` whenever the query changes — so clearing on
       // submit wipes the answer that was just asked for. "New search" is what
       // resets the box, via the bridge below.
+      //
+      // Drop the caret on a touch device so the on-screen keyboard closes.
+      // The composer hides itself while the turn runs, but a hidden input can
+      // keep focus — on iOS especially — leaving the keyboard up over the
+      // activity panel, so the search looked like it had done nothing. Desktop
+      // keeps focus: there is no keyboard in the way and the query is right
+      // there to refine.
+      if (isMobile || isTablet) textAreaRef?.blur()
       return { status: "started" }
     }
     const submittedMessageText = currentComposerMessage()

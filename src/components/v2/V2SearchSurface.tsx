@@ -22,11 +22,17 @@ import { useUserSearch } from "@/hooks/useFriends"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
+import {
+  searchHistoryCardOutput,
+  type SearchHistoryEntry,
+} from "@/api/searchHistory"
+import { useSearchHistory } from "@/hooks/useSearchHistory"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import {
   type SearchCardAnswerStatus,
+  type SearchStep,
   useSearchCardAnswer,
 } from "@/hooks/useSearchCardAnswer"
 import { renderGenerativeCard } from "@/components/chat-message/GenerativeCardRuntime"
@@ -36,12 +42,14 @@ import {
 } from "@/components/v2/v2SearchCardMerge"
 import {
   requestV2SearchClear,
+  requestV2SearchRestore,
   setV2SearchActiveDescendant,
   setV2SearchCardFlowActive,
   v2SearchAskRequest,
   v2SearchNavigationRequest,
   v2SearchRestoreRequest,
 } from "@/components/v2/v2SearchComposer"
+import { Key } from "@solid-primitives/keyed"
 import { getMemoryText } from "@/lib/memory-utils"
 
 function memoryTitle(memory: Memory): string {
@@ -443,7 +451,9 @@ export default function V2SearchSurface() {
   )
 
   const startNewSearch = (): void => {
-    dittoAnswer.clear()
+    // reset, not clear: clear() runs on every keystroke and keeps the flow's
+    // context; New search is the one gesture that ends the flow.
+    dittoAnswer.reset()
     surfaces.setSearchQuery("")
     // The composer owns its own text; clearing only the shared query left the
     // old term in the box for the next search to be appended to.
@@ -510,7 +520,11 @@ export default function V2SearchSurface() {
   }
 
   const quickNavigationVisible = (): boolean =>
-    normalizedQuery().length >= 2 && !answerCard()
+    normalizedQuery().length >= 2 &&
+    !answerCard() &&
+    // While a turn runs the status card owns the pane; showing "Ask Ditto
+    // about X" for the same X mid-flight offered a confusing re-run.
+    dittoAnswer.status() !== "working"
 
   const moveQuickSelection = (delta: number): void => {
     const items = quickNavigationItems()
@@ -520,7 +534,13 @@ export default function V2SearchSurface() {
     )
     const safeIndex = currentIndex < 0 ? 0 : currentIndex
     const nextIndex = (safeIndex + delta + items.length) % items.length
-    setSelectedItemID(items[nextIndex].domId)
+    const next = items[nextIndex].domId
+    setSelectedItemID(next)
+    // The one selection change that is the user's own gesture — keep it on
+    // screen. Typing never scrolls (see the activedescendant effect above).
+    requestAnimationFrame(() => {
+      document.getElementById(next)?.scrollIntoView({ block: "nearest" })
+    })
   }
 
   const activateQuickSelection = (): void => {
@@ -545,17 +565,18 @@ export default function V2SearchSurface() {
     })
   })
 
-  // Focus deliberately remains in the composer. Keep the selected row visible
-  // and expose it through aria-activedescendant instead of moving DOM focus on
-  // every arrow press.
+  // Focus deliberately remains in the composer. Expose the selection through
+  // aria-activedescendant instead of moving DOM focus.
+  //
+  // Deliberately NO scrollIntoView here: this effect also runs on every
+  // KEYSTROKE (typing re-resolves the selection to the first row), and
+  // scrolling then yanked the page to the top on each character — and on iOS
+  // the programmatic scroll could dismiss the keyboard mid-word. Scrolling
+  // the selection into view belongs to the arrow keys, where the selection
+  // change is the user's own gesture.
   createEffect(() => {
     const selected = quickNavigationVisible() ? selectedItemID() : null
     setV2SearchActiveDescendant(selected ?? undefined)
-    if (!selected) return
-    const frame = requestAnimationFrame(() => {
-      document.getElementById(selected)?.scrollIntoView({ block: "nearest" })
-    })
-    onCleanup(() => cancelAnimationFrame(frame))
   })
   onCleanup(() => setV2SearchActiveDescendant())
 
@@ -621,10 +642,12 @@ export default function V2SearchSurface() {
                     <strong>Ask Ditto</strong>
                     <small>
                       Press <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> when
-                      you want a synthesized answer from your memories.
+                      you want a synthesized answer from everything you can
+                      reach.
                     </small>
                   </li>
                 </ul>
+                <RecentSearches />
               </section>
             </Match>
             <Match when={normalizedQuery().length < 2}>
@@ -649,6 +672,7 @@ export default function V2SearchSurface() {
                   <Show when={dittoAnswer.status() === "working"}>
                     <DittoThinking
                       query={dittoAnswer.askedQuery()}
+                      steps={dittoAnswer.steps()}
                       onStop={dittoAnswer.cancel}
                     />
                   </Show>
@@ -662,6 +686,16 @@ export default function V2SearchSurface() {
                     attentionDeckEnabled: false,
                     onItemActivate: activateInstantHit,
                   })}
+                  <Show when={dittoAnswer.status() === "ready"}>
+                    <button
+                      type="button"
+                      class="v2-search-new is-footer"
+                      onClick={startNewSearch}
+                    >
+                      <V2Icon name="search" />
+                      Start a new search
+                    </button>
+                  </Show>
                 </div>
               )}
             </Match>
@@ -676,6 +710,7 @@ export default function V2SearchSurface() {
                 <Show when={dittoAnswer.status() === "working"}>
                   <DittoThinking
                     query={dittoAnswer.askedQuery()}
+                    steps={dittoAnswer.steps()}
                     onStop={dittoAnswer.cancel}
                   />
                 </Show>
@@ -701,20 +736,23 @@ export default function V2SearchSurface() {
                   class="v2-search-quick-directory"
                   aria-label="Quick navigation results"
                 >
-                  <For each={quickNavigationGroups()}>
+                  <Key
+                    each={quickNavigationGroups()}
+                    by={(group) => group.title}
+                  >
                     {(group) => (
                       <section class="v2-search-quick-group">
                         <header class="v2-search-quick-group-heading">
                           <span>
-                            <V2Icon name={group.icon} />
-                            <strong>{group.title}</strong>
+                            <V2Icon name={group().icon} />
+                            <strong>{group().title}</strong>
                           </span>
-                          <small>{group.hits.length}</small>
+                          <small>{group().hits.length}</small>
                         </header>
                         <ul>
-                          <For each={group.hits}>
+                          <Key each={group().hits} by={(hit) => hit.id}>
                             {(hit) => {
-                              const domId = quickResultDomID(hit.id)
+                              const domId = quickResultDomID(hit().id)
                               const selected = () => selectedItemID() === domId
                               return (
                                 <li>
@@ -732,17 +770,17 @@ export default function V2SearchSurface() {
                                     onMouseEnter={() =>
                                       setSelectedItemID(domId)
                                     }
-                                    onClick={() => activateInstantHit(hit.id)}
+                                    onClick={() => activateInstantHit(hit().id)}
                                   >
                                     <span
                                       class="v2-search-quick-row-icon"
                                       aria-hidden="true"
                                     >
-                                      <V2Icon name={group.icon} />
+                                      <V2Icon name={group().icon} />
                                     </span>
                                     <span class="v2-search-quick-row-copy">
-                                      <strong>{hit.label}</strong>
-                                      <small>{hit.description}</small>
+                                      <strong>{hit().label}</strong>
+                                      <small>{hit().description}</small>
                                     </span>
                                     <span
                                       class="v2-search-quick-row-action"
@@ -754,11 +792,11 @@ export default function V2SearchSurface() {
                                 </li>
                               )
                             }}
-                          </For>
+                          </Key>
                         </ul>
                       </section>
                     )}
-                  </For>
+                  </Key>
 
                   <button
                     id={ASK_DITTO_ITEM_ID}
@@ -826,15 +864,86 @@ export default function V2SearchSurface() {
  * "nothing happened" — this names what Ditto is doing and keeps moving while
  * it does it.
  */
-function DittoThinking(props: { query: string; onStop: () => void }) {
+/**
+ * Up to five prior searches as a quiet chip row on the empty state.
+ *
+ * The full history lives in the left rail — which a phone only reaches through
+ * the drawer, so on narrow screens recents were effectively invisible. The
+ * empty state is where every mobile search UI puts them, and it is exactly the
+ * moment they help: the box is empty and the last few questions are the most
+ * likely next ones. Tapping restores the stored card without spending a turn.
+ *
+ * Deliberately chips, not the rail's list: no per-row delete, no clear button,
+ * no ages. Management stays in the rail; this row's only job is a fast way
+ * back in, so it stays one visual register below the tips above it.
+ */
+function RecentSearches() {
+  const surfaces = useSurfaceCoordinator()
+  const { entries, genUIEnabled } = useSearchHistory()
+  const recent = createMemo(() => entries().slice(0, 5))
+
+  const reopen = (entry: SearchHistoryEntry): void => {
+    const card = searchHistoryCardOutput(entry)
+    // A card that did not survive the round trip still restores the query, so
+    // the tap never does nothing.
+    if (card) requestV2SearchRestore(entry.query, card)
+    else surfaces.setSearchQuery(entry.query)
+  }
+
+  return (
+    <Show when={genUIEnabled() && recent().length > 0}>
+      <nav class="v2-search-recent" aria-label="Recent searches">
+        <span class="v2-search-recent-label">Recent</span>
+        <ul class="v2-search-recent-chips">
+          <For each={recent()}>
+            {(entry) => (
+              <li>
+                <button
+                  type="button"
+                  class="v2-search-recent-chip"
+                  onClick={() => reopen(entry)}
+                >
+                  {entry.query}
+                </button>
+              </li>
+            )}
+          </For>
+        </ul>
+      </nav>
+    </Show>
+  )
+}
+
+function DittoThinking(props: {
+  query: string
+  steps: SearchStep[]
+  onStop: () => void
+}) {
   return (
     <div class="v2-search-thinking" role="status" aria-live="polite">
       <span class="v2-search-thinking-scan" aria-hidden="true" />
       <span class="v2-search-thinking-copy">
-        <strong>Ditto is digging through your memories</strong>
+        {/* "your memories" undersold it and confused people whose answer came
+            from a file or a connector: the turn reaches across everything the
+            account can see, so say so. */}
+        <strong>Ditto is searching everything</strong>
         <small>
           {props.query ? `Working on “${props.query}”` : "Working on it"}
         </small>
+        {/* The steps stream in as the turn makes each call. Without them a
+            long search is one unchanging spinner and looks stuck. */}
+        <Show when={props.steps.length > 0}>
+          <ul class="v2-search-steps">
+            <For each={props.steps}>
+              {(step) => (
+                <li class="v2-search-step" data-status={step.status}>
+                  <span class="v2-search-step-mark" aria-hidden="true" />
+                  <span class="v2-search-step-label">{step.label}</span>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
       </span>
       {/* A smart search can take a while; stopping returns the surface without
           making the user wait the turn out, and the query stays put so it can
@@ -866,6 +975,7 @@ function QueuedQuery(props: { query: string; onNewSearch: () => void }) {
         class="v2-search-new"
         onClick={() => props.onNewSearch()}
       >
+        <V2Icon name="search" />
         New search
       </button>
       <span class="v2-search-queued-bubble">{props.query}</span>
