@@ -141,7 +141,7 @@ describe("V2 activity island styles", () => {
       /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulders \{[\s\S]*?display: none;/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?min-height: 46px;[\s\S]*?gap: 9px;[\s\S]*?margin-top: -34px;[\s\S]*?padding: 24px 16px 0;[\s\S]*?background: transparent;/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?min-height: 46px;[\s\S]*?gap: 9px;[\s\S]*?margin-top: -34px;[\s\S]*?padding: 23px 16px 1px;[\s\S]*?background: transparent;/
     )
     expect(styles).not.toMatch(
       /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview::before/
