@@ -1,6 +1,6 @@
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
-import { useNavigate, useSearchParams } from "@solidjs/router"
+import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
   type ActionCodeSettings,
@@ -175,13 +175,22 @@ const PasswordInput = (props: PasswordInputProps) => {
 const Login = () => {
   const t = useT()
   const navigate = useNavigate()
+  const location = useLocation()
   const { user: authUser, signOut } = useAuth()
   const [email, setEmail] = createSignal("")
   const [password, setPassword] = createSignal("")
   const [retypePassword, setRetypePassword] = createSignal("")
   const [firstName, setFirstName] = createSignal("")
   const [lastName, setLastName] = createSignal("")
-  const [isCreatingAccount, setIsCreatingAccount] = createSignal(false)
+  // Sign-up is a real route (/signup) so the landing page and docs can link
+  // straight into account creation, but the mode still lives in a signal: the
+  // router is mocked flat in tests and the email-signup success flow flips
+  // back to sign-in without waiting on navigation. The signal seeds from the
+  // entry pathname and the effect below keeps it following the URL (browser
+  // back/forward between /login and /signup included).
+  const [isCreatingAccount, setIsCreatingAccount] = createSignal(
+    location.pathname.endsWith("/signup")
+  )
   const [isNewSocialUser, setIsNewSocialUser] = createSignal(false)
   const [showPassword, setShowPassword] = createSignal(false)
   const [showRetypePassword, setShowRetypePassword] = createSignal(false)
@@ -295,6 +304,23 @@ const Login = () => {
         ? verificationResendCooldownLabel()
         : defaultLabel
 
+  // Follow the URL after mount too, so browser back/forward between /login
+  // and /signup flips the form. Both paths resolve to this same route entry
+  // (path={["/login", "/signup"]}), so the component stays mounted and only
+  // the mode changes.
+  createEffect(() => {
+    setIsCreatingAccount(location.pathname.endsWith("/signup"))
+  })
+
+  // Swap between sign-in and create-account. Sets the signal for an instant
+  // flip and navigates so the URL matches the mode (preserving ?redirect= and
+  // friends for the post-auth bounce).
+  const switchMode = (mode: "signin" | "signup") => {
+    setVerificationMessage("")
+    setIsCreatingAccount(mode === "signup")
+    navigate((mode === "signup" ? "/signup" : "/login") + location.search)
+  }
+
   // SolidJS: createEffect auto-tracks, no deps array. Signals must be called.
   createEffect(() => {
     const currentUser = authUser()
@@ -342,10 +368,9 @@ const Login = () => {
   const handleSignUp = async () => {
     // This is called after TOS acceptance, so just finish the signup process
     try {
-      setVerificationMessage(VERIFICATION_MESSAGES.VERIFICATION_SENT)
-
       // Switch back to sign-in mode and clear fields after successful signup
-      setIsCreatingAccount(false)
+      switchMode("signin")
+      setVerificationMessage(VERIFICATION_MESSAGES.VERIFICATION_SENT)
       setEmail("")
       setPassword("")
       setRetypePassword("")
@@ -373,7 +398,7 @@ const Login = () => {
     }
 
     setCreatedAccountEmail("")
-    setIsCreatingAccount(false)
+    switchMode("signin")
     setIsPasswordReset(false)
     setResetEmailSent(false)
     setEmail(signupEmail)
@@ -950,7 +975,7 @@ const Login = () => {
       track("signup_completed", { method: "email" })
 
       setCreatedAccountEmail(signupEmail)
-      setIsCreatingAccount(false)
+      switchMode("signin")
       setPassword("")
       setRetypePassword("")
       setFirstName("")
@@ -1302,32 +1327,26 @@ const Login = () => {
             </Match>
           </Switch>
 
-          <Show
-            when={
-              !createdAccountEmail() &&
-              !isCreatingAccount() &&
-              !isPasswordReset()
-            }
-          >
+          <Show when={!createdAccountEmail() && !isPasswordReset()}>
             <div class="relative py-1 sm:py-2">
               <div class="absolute inset-0 flex items-center">
                 <div class="w-full border-t border-border/50"></div>
               </div>
               <div class="relative flex justify-center text-xs uppercase">
                 <span class="bg-card px-3 text-muted-foreground">
-                  <T>or continue with</T>
+                  {/* Same providers create accounts too — the label just has
+                      to match the intent of the surrounding form. */}
+                  {isCreatingAccount() ? (
+                    <T>or sign up with</T>
+                  ) : (
+                    <T>or continue with</T>
+                  )}
                 </span>
               </div>
             </div>
           </Show>
 
-          <Show
-            when={
-              !createdAccountEmail() &&
-              !isCreatingAccount() &&
-              !isPasswordReset()
-            }
-          >
+          <Show when={!createdAccountEmail() && !isPasswordReset()}>
             <div class="flex flex-col gap-2 sm:gap-3">
               <For each={signInOptions}>
                 {(option) => (
@@ -1351,26 +1370,32 @@ const Login = () => {
           </Show>
 
           <Show when={!createdAccountEmail() && !isPasswordReset()}>
-            <p class="pt-2 text-center text-sm">
-              {isCreatingAccount() ? (
-                <T>Already have an account?</T>
-              ) : (
-                <T>Don't have an account?</T>
-              )}
-              <button
-                onClick={() => {
-                  setIsCreatingAccount(!isCreatingAccount())
-                  setVerificationMessage("")
-                }}
-                class="ml-1 font-medium text-link transition-colors hover:text-link/90"
+            {/* The other flow gets a real button, not a buried text link — new
+                visitors kept missing "Create one here" at the bottom of the
+                sign-in card. */}
+            <div class="space-y-2 pt-1">
+              <p class="text-center text-sm text-muted-foreground">
+                {isCreatingAccount() ? (
+                  <T>Already have an account?</T>
+                ) : (
+                  <T>Don't have an account?</T>
+                )}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                class="h-11 w-full rounded-md font-semibold"
+                onClick={() =>
+                  switchMode(isCreatingAccount() ? "signin" : "signup")
+                }
               >
                 {isCreatingAccount() ? (
-                  <T>Sign in here</T>
+                  <T>Sign in instead</T>
                 ) : (
-                  <T>Create one here</T>
+                  <T>Create an account</T>
                 )}
-              </button>
-            </p>
+              </Button>
+            </div>
           </Show>
 
           <Show when={!createdAccountEmail() && verificationMessage()}>

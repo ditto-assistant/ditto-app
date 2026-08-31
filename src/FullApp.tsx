@@ -282,8 +282,11 @@ const FullApp = () => {
                                   </RouterErrorBoundary>
                                 )}
                               >
+                                {/* One route, two paths: /signup renders the
+                                    same component in create-account mode and
+                                    toggling modes never remounts the card. */}
                                 <Route
-                                  path="/login"
+                                  path={["/login", "/signup"]}
                                   component={() => (
                                     <Layout class="login-layout">
                                       <Suspense
