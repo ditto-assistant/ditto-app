@@ -77,9 +77,9 @@ export function listGraphs(): Promise<
   return fetchDittoAPI("/api/v5/graphs", GraphsListResponseSchema)
 }
 
-// Create a lightweight dedicated graph — does NOT enable a developer org or
-// create a "My apps" entry (unlike createApp). Pass parentAppID to create the
-// graph OWNED BY one of your apps (so an app can own many graphs).
+// Create a lightweight dedicated graph without creating a developer app.
+// Pass parentAppID to create the graph OWNED BY one of your apps (so an app can
+// own many graphs).
 export function createDedicatedGraph(
   name: string,
   opts?: {

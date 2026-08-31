@@ -22,20 +22,20 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
 
 ### FE file INDEX (graph + company system)
 
-- API: `src/api/companies.ts` (companies, invite links, join, `joinLinkFor`,
-  company graphs), `src/api/appStore.ts` (graphs, graph keys + threads, graph
-  shares, transfers, `createDedicatedGraph`/`listCompanyGraphs`/`shareGraph`),
+- API: `src/api/companies.ts` (consumer company data plus invite-link info and
+  redemption; administrative mutations live in the Admin Console),
+  `src/api/appStore.ts` (graphs, graph keys + threads, graph shares, transfers,
+  `createDedicatedGraph`/`listCompanyGraphs`/`shareGraph`),
   `src/api/accessibleKnowledgeGraphs.ts`, `src/api/knowledgeGraphs.ts` (sharing
   settings + friend shares).
 - Hooks: `src/hooks/useCompanies.ts`, `src/hooks/useAppStore.ts`
   (`useGraphs`/`useCompanyGraphs`/`useProvisionCompanyGraph`/`useMintGraphKey`/
   `useGraphShares`/`useShareGraph`), `src/hooks/useAccessibleKnowledgeGraphs.ts`,
   `src/hooks/useActiveGraph.ts` (`useActiveGraphKgID`).
-- UI: `src/components/modals/Settings/CompaniesTabContent.tsx` (members, invite
-  links, **Graphs** subsection, transfers), `DedicatedGraphsSection.tsx` (create/
-  keys/threads/transfer/promote), `KnowledgeGraphsTabContent.tsx`
-  (`GraphSharingPanel` + `CompanyAccessManager`), `GraphKeyThreadEditor.tsx`,
-  `CompanyInviteAccept.tsx` (`/companies/join/:token`).
+- UI: `src/screens/CompanyInviteAccept.tsx` (consumer invite redemption;
+  `/companies/join/:token`), `DedicatedGraphsSection.tsx` (create/keys/threads/
+  transfer/promote), `KnowledgeGraphsTabContent.tsx`
+  (`GraphSharingPanel` + `CompanyAccessManager`), `GraphKeyThreadEditor.tsx`.
 
 ## Essential Commands
 
