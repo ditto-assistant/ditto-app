@@ -160,7 +160,7 @@ describe("V2 activity island styles", () => {
       /\.v2-island-notification\[data-island-presentation="physical"\][\s\S]*?\.v2-island-notification-preview \{[\s\S]*?margin-top: -34px;[\s\S]*?padding: 25px 14px 3px;[\s\S]*?background: transparent;/
     )
     expect(overlay).toMatch(
-      /const COMPACT_NOTIFICATION_INK_PATH =\s*"M21 0C21 9 0 12 0 26C0 35\.4 7\.6 43 17 43H159C168\.4 43 176 35\.4 176 26C176 12 155 9 155 0Z"/
+      /const COMPACT_NOTIFICATION_INK_PATH =\s*"M25 0C25 8 23 13 15 17C7 21 0 22 0 26C0 35\.4 7\.6 43 17 43H159C168\.4 43 176 35\.4 176 26C176 22 169 21 161 17C153 13 151 8 151 0Z"/
     )
     expect(overlay).toMatch(
       /<svg\s+class="v2-island-notification-compact-ink"[\s\S]*?viewBox="0 0 176 43"/
