@@ -4615,6 +4615,16 @@ describe("SendMessage", () => {
       expect(mockChatQueueRefetch).toHaveBeenCalled()
     })
 
+    it("spans the composer grid for a single queued message", () => {
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      expect(screen.getByTestId("chat-queue-panel")).toHaveClass(
+        "col-span-full",
+        "w-full"
+      )
+    })
+
     it("cancels a queued row over the socket", () => {
       mockChatQueueState = { items: [queueRow()] }
       renderSendMessage()
