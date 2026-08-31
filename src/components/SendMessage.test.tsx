@@ -533,6 +533,10 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useConnectorMessages", () => ({
+  useConnectorConnections: () => ({ data: [] }),
+}))
+
 vi.mock("@/hooks/useAIDataConsent", () => ({
   useAIDataConsent: () => ({
     ensureAIDataConsent: mockEnsureAIDataConsent,
@@ -983,6 +987,19 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     <div>{props.children}</div>
   ),
   DropdownMenuSeparator: () => <hr />,
+  DropdownMenuCheckboxItem: (props: {
+    children: JSX.Element
+    checked?: boolean
+    onChange?: (checked: boolean) => void
+  }) => (
+    <button
+      role="menuitemcheckbox"
+      aria-checked={props.checked}
+      onClick={() => props.onChange?.(!props.checked)}
+    >
+      {props.children}
+    </button>
+  ),
   DropdownMenuSub: (props: { children: JSX.Element }) => (
     <div>{props.children}</div>
   ),
@@ -996,6 +1013,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuItem: (props: {
     children: JSX.Element
     onClick?: () => void
+    onSelect?: () => void
     onPointerDown?: () => void
     disabled?: boolean
     class?: string
@@ -1003,7 +1021,10 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     <button
       data-testid="dropdown-item"
       disabled={props.disabled}
-      onClick={props.onClick}
+      onClick={() => {
+        props.onClick?.()
+        props.onSelect?.()
+      }}
     >
       {props.children}
     </button>
@@ -1014,6 +1035,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     ref?: HTMLButtonElement | ((element: HTMLButtonElement) => void)
     disabled?: boolean
     "aria-label"?: string
+    "aria-pressed"?: boolean
     class?: string
     onClick?: () => void
     onPointerDown?: () => void
@@ -1026,6 +1048,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
         ref={setRef}
         disabled={props.disabled}
         aria-label={props["aria-label"]}
+        aria-pressed={props["aria-pressed"]}
         class={props.class}
         onClick={props.onClick}
         onPointerDown={props.onPointerDown}
@@ -4039,6 +4062,19 @@ describe("SendMessage", () => {
       ).toMatchObject({
         surfaceContext: { kind: "search_card", version: 1 },
       })
+    })
+
+    it("preserves selected chat-app recall sources in queued metadata", () => {
+      expect(
+        queuedPromptMetadata(
+          [{ type: "text", content: "Use my Telegram context." }],
+          "app_company_owner",
+          false,
+          undefined,
+          undefined,
+          ["telegram"]
+        )
+      ).toMatchObject({ memorySourceProviders: ["telegram"] })
     })
 
     it("does not enqueue when the thread changes during a same-workspace upload", async () => {
@@ -7236,8 +7272,9 @@ describe("SendMessage", () => {
       // Toggle recall off — persisted, and the next send skips retrieval. The
       // context deck mirrors this control, so target the trailing-row toggle.
       fireEvent.click(
-        within(screen.getByTestId("composer-trailing-actions")).getByLabelText(
-          "Memory recall on"
+        within(screen.getByTestId("composer-trailing-actions")).getByRole(
+          "menuitemcheckbox",
+          { name: "Automatic recall" }
         )
       )
       expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
@@ -7256,7 +7293,9 @@ describe("SendMessage", () => {
       expect(toggle).toHaveAttribute("aria-pressed", "true")
       expect(toggle).toHaveClass("h-11", "w-11", "sm:h-10", "sm:w-10")
       expect(screen.getByText("Automatic memory recall is on")).toBeVisible()
-      fireEvent.click(toggle)
+      fireEvent.click(
+        screen.getByRole("menuitemcheckbox", { name: "Automatic recall" })
+      )
       expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
       expect(toggle).toHaveAttribute("aria-pressed", "false")
       const recallOffTooltip = screen.getByText(
@@ -7286,12 +7325,20 @@ describe("SendMessage", () => {
       const trailingActions = () =>
         within(screen.getByTestId("composer-trailing-actions"))
 
-      fireEvent.click(trailingActions().getByLabelText("Memory recall on"))
+      fireEvent.click(
+        trailingActions().getByRole("menuitemcheckbox", {
+          name: "Automatic recall",
+        })
+      )
       expect(toast.info).toHaveBeenCalledWith(
         "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
       )
 
-      fireEvent.click(trailingActions().getByLabelText("Memory recall off"))
+      fireEvent.click(
+        trailingActions().getByRole("menuitemcheckbox", {
+          name: "Automatic recall",
+        })
+      )
       expect(toast.info).toHaveBeenCalledWith("Automatic memory recall is on")
     })
 

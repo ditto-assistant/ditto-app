@@ -87,11 +87,10 @@ describe("Settings → Apps rows", () => {
     expect(shell).toContain("<T>Coming soon</T>")
   })
 
-  it("offers Sync from a chat app's row without opening its dialog", () => {
-    expect(appsTab).toContain('aria-label={t(msg("Sync {{name}}")')
-    expect(appsTab).toMatch(
-      /onClick=\{\(\) => void chat\.handleSync\(conn\(\)\)/
-    )
+  it("keeps chat history automatic instead of exposing manual sync", () => {
+    expect(appsTab).not.toContain('aria-label={t(msg("Sync {{name}}")')
+    expect(appsTab).not.toContain("chat.handleSync")
+    expect(chatDialog).toContain("<T>Updates automatically</T>")
   })
 })
 
@@ -116,8 +115,8 @@ describe("Apps tab consolidation", () => {
     expect(homeScreen).toMatch(/case "connections":\s*\n\s*return "apps"/)
   })
 
-  it("splits a chat app into connect-and-sync and the in-app /ditto bot", () => {
-    expect(chatDialog).toContain("<T>Connect and sync</T>")
+  it("splits a chat app into automatic history and the in-app /ditto bot", () => {
+    expect(chatDialog).toContain("<T>Chat history</T>")
     expect(chatDialog).toContain("/ditto in {app().name}")
     // The bot half is the chat app's own panel, not a second connector card.
     expect(chatDialog).toContain("<SlackBotPanel />")

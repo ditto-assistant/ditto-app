@@ -17,8 +17,10 @@ import { useThreads } from "@/hooks/useThreads"
 import {
   groupConnectorSessions,
   isConnectorFolderOpen,
+  loadChatAppsOpen,
   loadConnectorFolderPrefs,
   loadExternalAgentsOpen,
+  persistChatAppsOpen,
   persistConnectorFolderPrefs,
   persistExternalAgentsOpen,
   ungroupedConnectorSessions,
@@ -114,6 +116,18 @@ export default function V2ThreadList(props: {
     )
   )
   const [externalOpen, setExternalOpen] = createSignal(loadExternalAgentsOpen())
+  const [chatAppsOpen, setChatAppsOpen] = createSignal(loadChatAppsOpen())
+  const connectorThreadCount = createMemo(() =>
+    connectorFolders().reduce(
+      (total, folder) => total + folder.sessions.length,
+      0
+    )
+  )
+  const toggleChatApps = (): void => {
+    const next = !chatAppsOpen()
+    setChatAppsOpen(next)
+    persistChatAppsOpen(next)
+  }
   const toggleExternal = (): void => {
     const next = !externalOpen()
     setExternalOpen(next)
@@ -261,92 +275,119 @@ export default function V2ThreadList(props: {
 
       <Show when={!isSearching()}>
         <Show when={connectorFolders().length > 0}>
-          <section class="v2-connected-sources" aria-label="Connections">
-            <p>Connections</p>
-            <For each={connectorFolders()}>
-              {(folder) => (
-                <div class="v2-connector-folder">
-                  <button
-                    type="button"
-                    class="v2-connector-folder-header"
-                    onClick={() =>
-                      toggleFolder(folder.key, folder.sessions.length)
-                    }
-                    aria-expanded={isFolderOpen(
-                      folder.key,
-                      folder.sessions.length
-                    )}
-                    aria-controls={`v2-connector-folder-${folder.key}`}
-                  >
-                    {/* Decorative: the folder name sits right beside it, so a
-                      screen reader announcing "telegram logo Telegram" says
-                      the same thing twice. */}
-                    <span aria-hidden="true">
-                      <ConnectorLogo logoKey={folder.logoKey} size={16} />
-                    </span>
-                    <span class="v2-connector-folder-label">
-                      {folder.label}
-                    </span>
-                    <span class="v2-connector-folder-count">
-                      {folder.sessions.length}
-                    </span>
-                    <span
-                      class="v2-connector-folder-chevron"
-                      classList={{
-                        "is-open": isFolderOpen(
+          <section class="v2-connected-sources" aria-label="Chat apps">
+            <button
+              type="button"
+              class="v2-chat-apps-header"
+              onClick={toggleChatApps}
+              aria-expanded={chatAppsOpen()}
+              aria-controls="v2-chat-apps-list"
+            >
+              <span class="v2-chat-apps-mark" aria-hidden="true">
+                <V2Icon name="chat" />
+              </span>
+              <span class="v2-chat-apps-label">Chat apps</span>
+              <span class="v2-connector-folder-count">
+                {connectorThreadCount()}
+              </span>
+              <span
+                class="v2-connector-folder-chevron"
+                classList={{ "is-open": chatAppsOpen() }}
+                aria-hidden="true"
+              >
+                <V2Icon name="forward" />
+              </span>
+            </button>
+            <Show when={chatAppsOpen()}>
+              <div id="v2-chat-apps-list" class="v2-chat-apps-list">
+                <For each={connectorFolders()}>
+                  {(folder) => (
+                    <div class="v2-connector-folder">
+                      <button
+                        type="button"
+                        class="v2-connector-folder-header"
+                        onClick={() =>
+                          toggleFolder(folder.key, folder.sessions.length)
+                        }
+                        aria-expanded={isFolderOpen(
                           folder.key,
                           folder.sessions.length
-                        ),
-                      }}
-                      aria-hidden="true"
-                    >
-                      <V2Icon name="forward" />
-                    </span>
-                  </button>
-                  <Show when={isFolderOpen(folder.key, folder.sessions.length)}>
-                    <div
-                      id={`v2-connector-folder-${folder.key}`}
-                      class="v2-connector-folder-list"
-                    >
-                      <For each={folder.sessions}>
-                        {(session) => (
-                          <button
-                            type="button"
-                            class="v2-thread-row is-connector-thread"
-                            classList={{
-                              "is-selected":
-                                mainSurface() === "chat" &&
-                                activeThreadId() === session.id,
-                            }}
-                            onClick={() => openSession(session.id)}
-                          >
-                            {/* Decorative for the same reason, and louder: every
+                        )}
+                        aria-controls={`v2-connector-folder-${folder.key}`}
+                      >
+                        {/* Decorative: the folder name sits right beside it, so a
+                      screen reader announcing "telegram logo Telegram" says
+                      the same thing twice. */}
+                        <span aria-hidden="true">
+                          <ConnectorLogo logoKey={folder.logoKey} size={16} />
+                        </span>
+                        <span class="v2-connector-folder-label">
+                          {folder.label}
+                        </span>
+                        <span class="v2-connector-folder-count">
+                          {folder.sessions.length}
+                        </span>
+                        <span
+                          class="v2-connector-folder-chevron"
+                          classList={{
+                            "is-open": isFolderOpen(
+                              folder.key,
+                              folder.sessions.length
+                            ),
+                          }}
+                          aria-hidden="true"
+                        >
+                          <V2Icon name="forward" />
+                        </span>
+                      </button>
+                      <Show
+                        when={isFolderOpen(folder.key, folder.sessions.length)}
+                      >
+                        <div
+                          id={`v2-connector-folder-${folder.key}`}
+                          class="v2-connector-folder-list"
+                        >
+                          <For each={folder.sessions}>
+                            {(session) => (
+                              <button
+                                type="button"
+                                class="v2-thread-row is-connector-thread"
+                                classList={{
+                                  "is-selected":
+                                    mainSurface() === "chat" &&
+                                    activeThreadId() === session.id,
+                                }}
+                                onClick={() => openSession(session.id)}
+                              >
+                                {/* Decorative for the same reason, and louder: every
                               row in the folder carries the same mark, so it
                               prefixes "telegram logo" to all twelve names. */}
-                            <span class="v2-thread-mark" aria-hidden="true">
-                              <ConnectorLogo
-                                logoKey={folder.logoKey}
-                                size={14}
-                              />
-                            </span>
-                            <span>
-                              <strong>
-                                {connectorTitles().get(session.id) ||
-                                  session.title ||
-                                  "Untitled chat"}
-                              </strong>
-                              <small>
-                                {formatThreadUpdatedAt(session.updatedAt)}
-                              </small>
-                            </span>
-                          </button>
-                        )}
-                      </For>
+                                <span class="v2-thread-mark" aria-hidden="true">
+                                  <ConnectorLogo
+                                    logoKey={folder.logoKey}
+                                    size={14}
+                                  />
+                                </span>
+                                <span>
+                                  <strong>
+                                    {connectorTitles().get(session.id) ||
+                                      session.title ||
+                                      "Untitled chat"}
+                                  </strong>
+                                  <small>
+                                    {formatThreadUpdatedAt(session.updatedAt)}
+                                  </small>
+                                </span>
+                              </button>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
                     </div>
-                  </Show>
-                </div>
-              )}
-            </For>
+                  )}
+                </For>
+              </div>
+            </Show>
           </section>
         </Show>
 

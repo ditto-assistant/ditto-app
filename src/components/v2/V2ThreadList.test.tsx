@@ -148,7 +148,7 @@ describe("V2ThreadList", () => {
     try {
       render(() => <V2ThreadList />)
 
-      const connections = screen.getByRole("region", { name: "Connections" })
+      const connections = screen.getByRole("region", { name: "Chat apps" })
       const external = screen.getByRole("region", { name: "External agents" })
       expect(
         connections.contains(screen.getByRole("button", { name: /Mom/ }))
@@ -277,7 +277,7 @@ describe("V2ThreadList", () => {
     try {
       render(() => <V2ThreadList />)
 
-      const connections = screen.getByRole("region", { name: "Connections" })
+      const connections = screen.getByRole("region", { name: "Chat apps" })
       const folders = within(connections).getAllByRole("button", {
         name: /Telegram|Discord/,
       })
@@ -357,9 +357,9 @@ describe("V2ThreadList", () => {
       localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
       render(() => <V2ThreadList />)
 
-      // Scoped to Connections: the External agents section holds a loose
+      // Scoped to Chat apps: the External agents section holds a loose
       // "Telegram" source row of its own.
-      const connections = screen.getByRole("region", { name: "Connections" })
+      const connections = screen.getByRole("region", { name: "Chat apps" })
       const folder = within(connections).getByRole("button", {
         name: (accessibleName) =>
           accessibleName.includes("Telegram") && accessibleName.includes("2"),
@@ -387,6 +387,39 @@ describe("V2ThreadList", () => {
     }
   })
 
+  it("collapses the whole chat-app directory and remembers the choice", () => {
+    mocks.sessions = [
+      ...BASE_SESSIONS,
+      {
+        id: "tg-chat",
+        type: "external",
+        title: "Design group",
+        status: "connected",
+        updatedAt: "2026-07-20T09:00:00Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+    ]
+    try {
+      localStorage.removeItem("ditto:sidebar:chat-apps-open")
+      render(() => <V2ThreadList />)
+      const chatApps = screen.getByRole("region", { name: "Chat apps" })
+      const header = within(chatApps).getByRole("button", {
+        name: /Chat apps.*1/,
+      })
+      expect(header).toHaveAttribute("aria-expanded", "true")
+
+      fireEvent.click(header)
+      expect(header).toHaveAttribute("aria-expanded", "false")
+      expect(
+        within(chatApps).queryByRole("button", { name: /Telegram/ })
+      ).toBeNull()
+      expect(localStorage.getItem("ditto:sidebar:chat-apps-open")).toBe("0")
+    } finally {
+      mocks.sessions = BASE_SESSIONS
+      localStorage.removeItem("ditto:sidebar:chat-apps-open")
+    }
+  })
+
   it("auto-collapses a large connector folder and a tap expands it (mobile regression)", () => {
     // Over the size threshold (8) a folder defaults to COLLAPSED — on mobile
     // this directory IS the Chats surface, and 12 expanded Telegram threads
@@ -409,7 +442,7 @@ describe("V2ThreadList", () => {
       localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
       render(() => <V2ThreadList showCreate />)
 
-      const connections = screen.getByRole("region", { name: "Connections" })
+      const connections = screen.getByRole("region", { name: "Chat apps" })
       const folder = within(connections).getByRole("button", {
         name: (accessibleName) =>
           accessibleName.includes("Telegram") && accessibleName.includes("12"),
@@ -459,7 +492,7 @@ describe("V2ThreadList", () => {
       localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
       render(() => <V2ThreadList />)
 
-      const connections = screen.getByRole("region", { name: "Connections" })
+      const connections = screen.getByRole("region", { name: "Chat apps" })
       const folder = within(connections).getByRole("button", {
         name: (accessibleName) => accessibleName.includes("Telegram"),
       })

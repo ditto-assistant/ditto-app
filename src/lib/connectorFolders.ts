@@ -24,6 +24,25 @@ export interface ConnectorFolder {
  */
 export const CONNECTOR_FOLDER_PREFS_KEY = "ditto:sidebar:connector-folder-prefs"
 
+/** The whole chat-app directory can be folded independently of each app. */
+export const CHAT_APPS_OPEN_KEY = "ditto:sidebar:chat-apps-open"
+
+export function loadChatAppsOpen(): boolean {
+  try {
+    return localStorage.getItem(CHAT_APPS_OPEN_KEY) !== "0"
+  } catch {
+    return true
+  }
+}
+
+export function persistChatAppsOpen(open: boolean): void {
+  try {
+    localStorage.setItem(CHAT_APPS_OPEN_KEY, open ? "1" : "0")
+  } catch {
+    /* private mode / quota — the section just reverts to open */
+  }
+}
+
 /**
  * The V2 sidebar's original storage: an array of explicitly COLLAPSED keys.
  * Read once for migration into the shared prefs record, never written again.

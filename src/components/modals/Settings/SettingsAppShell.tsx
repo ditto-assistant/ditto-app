@@ -63,7 +63,7 @@ export const SettingsAppStatusPill: Component<{
 
 /**
  * One app in the Apps list: what it is, whether it's working, and the single
- * action worth taking without opening anything (Sync, Reconnect).
+ * action worth taking without opening anything (for example, Reconnect).
  *
  * The open target is a real, empty button laid over the row rather than a
  * ::after on the name. Generated content is returned by elementFromPoint but
@@ -77,7 +77,7 @@ export const SettingsAppRow: Component<{
   name: string
   summary: JSX.Element
   status: SettingsAppStatus
-  /** Inline control shown before the pill (e.g. Sync). Must carry `relative z-10`. */
+  /** Inline control shown before the pill. Must carry `relative z-10`. */
   action?: JSX.Element
   onOpen: () => void
 }> = (props) => {
@@ -111,7 +111,7 @@ export const SettingsAppRow: Component<{
 /**
  * A labelled block inside an app's dialog.
  *
- * Apps do more than one job (sync history AND host a bot; hold accounts AND
+ * Apps do more than one job (keep history current AND host a bot; hold accounts AND
  * expose tools), and those jobs have different controls. Giving each its own
  * heading is what keeps a dialog readable instead of one undifferentiated wall.
  */
