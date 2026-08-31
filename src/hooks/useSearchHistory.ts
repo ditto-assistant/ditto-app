@@ -73,10 +73,25 @@ export function useSearchHistory() {
    * makes this safe.
    */
   const entries = createMemo<SearchHistoryEntry[]>(() =>
-    query.isSuccess ? (query.data?.items ?? []) : []
+    query.isSuccess
+      ? (query.data?.items ?? []).filter(isDisplayableSearchHistoryEntry)
+      : []
   )
 
   return { query, entries, genUIEnabled }
+}
+
+/**
+ * Rows a broken build wrote with the follow-up CONTEXT stored as the query
+ * ("Earlier in this search session: …"). They render as walls of text in the
+ * recents chips and, restored, dump that wall into the composer. Filtered on
+ * read so every consumer — the sidebar, the empty-state chips — is clean
+ * without a data migration; the poisoned rows age out under the retention cap.
+ */
+export function isDisplayableSearchHistoryEntry(entry: {
+  query: string
+}): boolean {
+  return !entry.query.includes("in this search session:")
 }
 
 const OkSchema = z.object({}).passthrough()

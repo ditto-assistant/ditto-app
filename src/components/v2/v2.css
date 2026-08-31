@@ -5411,6 +5411,14 @@ button.v2-search-result {
   list-style: none;
 }
 
+/* Without min-width:0 a flex item refuses to shrink below its content, so a
+   long query blew the chip out of the container edge-to-edge instead of
+   ellipsizing inside it. */
+.v2-search-recent-chips > li {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .v2-search-recent-chip {
   overflow: hidden;
   max-width: 100%;
