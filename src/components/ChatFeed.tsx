@@ -67,6 +67,7 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
+import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { LazyShow } from "@/lib/LazyShow"
@@ -163,6 +164,7 @@ import FailedChatPrompt from "./chat-message/FailedChatPrompt"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 import {
   AgentTasksSkeleton,
+  BrowserSkeleton,
   FilesSkeleton,
   MemoriesSkeleton,
 } from "./skeletons/SurfaceSkeletons"
@@ -636,6 +638,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     () => isNewChatSurface() && !isLoading() && failedPrompts().length === 0
   )
   const showFiles = createMemo(() => mainSurface() === "files")
+  const showBrowser = createMemo(() => mainSurface() === "browser")
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
@@ -757,6 +760,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               initialWorkspaceId={filesInitialWorkspaceId()}
               sessions={sessions()}
             />
+          </Suspense>
+        </Match>
+
+        <Match when={showBrowser()}>
+          <Suspense fallback={<BrowserSkeleton />}>
+            <BrowserSurface />
           </Suspense>
         </Match>
 

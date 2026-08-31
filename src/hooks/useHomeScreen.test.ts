@@ -3,6 +3,7 @@ import {
   mainSurface,
   normalizeSettingsSurfaceTab,
   requestAgentTasks,
+  requestBrowser,
   requestedFilesWorkspaceId,
   requestFiles,
   requestMemories,
@@ -142,5 +143,12 @@ describe("useHomeScreen files navigation", () => {
     returnFromFiles()
     requestFiles()
     expect(requestedFilesWorkspaceId()).toBeUndefined()
+  })
+})
+
+describe("useHomeScreen browser navigation", () => {
+  it("opens the persistent browser surface", () => {
+    requestBrowser()
+    expect(mainSurface()).toBe("browser")
   })
 })

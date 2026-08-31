@@ -3,6 +3,7 @@ import { createSignal } from "solid-js"
 export type MainSurface =
   | "new-chat"
   | "chat"
+  | "browser"
   | "files"
   | "settings"
   | "agent-tasks"
@@ -26,6 +27,7 @@ const isHomeVisible = () => mainSurface() === "new-chat"
 
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
+const requestBrowser = () => setMainSurface("browser")
 const requestFiles = (options: RequestFilesOptions = {}) => {
   const currentSurface = mainSurface()
   if (currentSurface !== "files") {
@@ -258,6 +260,7 @@ export {
   requestedFilesWorkspaceId,
   requestAgentTasks,
   requestAutomations,
+  requestBrowser,
   requestFiles,
   requestHome,
   requestMainAgent,

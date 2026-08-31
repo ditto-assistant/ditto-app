@@ -3,6 +3,7 @@ import {
   Brain,
   Briefcase,
   LucideIcon,
+  Monitor,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -29,6 +30,7 @@ import {
 } from "@/components/ui/tooltip"
 import {
   mainSurface,
+  requestBrowser,
   requestFiles,
   requestMemories,
   requestNewChat,
@@ -137,6 +139,13 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
+  const openBrowser = () => {
+    track("browser", { action: "view", entry: "sidebar_nav" })
+    setRightSidebarOpen(false)
+    requestBrowser()
+    if (!props.persistent) props.onClose()
+  }
+
   const primaryActions = (): SidebarAction[] => [
     {
       label: msg("New chat"),
@@ -154,6 +163,12 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       selected: mainSurface() === "files",
       badge: runningJobCount(),
       redBadge: fileNotificationsUnreadCount(),
+    },
+    {
+      label: msg("Browser"),
+      icon: Monitor,
+      onClick: openBrowser,
+      selected: mainSurface() === "browser",
     },
     {
       label: msg("Memories"),
