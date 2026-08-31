@@ -1063,6 +1063,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       case "tool_result_image": {
         // Tool result with image URL in Content field (e.g., create_image tool)
         if (!part.toolCallResponse) return null
+        const imageOriginToolName = part.toolCallResponse.id
+          ? toolCallNames().get(part.toolCallResponse.id)
+          : undefined
+        if (
+          imageOriginToolName === "browser_navigate" ||
+          imageOriginToolName === "browser_inspect"
+        ) {
+          const session = parseBrowserToolResult(part.toolCallResponse.output)
+          if (session) return <BrowserSessionCard session={session} />
+        }
         const imageToolResultKey = `${key}-tool-result-image`
         // Reactive getters so SolidJS re-evaluates when content changes
         // (empty → data URL partial → final presigned URL)

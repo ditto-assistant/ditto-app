@@ -14,6 +14,7 @@ import {
   Suspense,
   Switch,
 } from "solid-js"
+import { Portal } from "solid-js/web"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import "./ChatFeed.css"
@@ -164,7 +165,6 @@ import FailedChatPrompt from "./chat-message/FailedChatPrompt"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 import {
   AgentTasksSkeleton,
-  BrowserSkeleton,
   FilesSkeleton,
   MemoriesSkeleton,
 } from "./skeletons/SurfaceSkeletons"
@@ -763,12 +763,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Suspense>
         </Match>
 
-        <Match when={showBrowser()}>
-          <Suspense fallback={<BrowserSkeleton />}>
-            <BrowserSurface />
-          </Suspense>
-        </Match>
-
         <Match when={showSettings()}>
           {/* Belt-and-suspenders boundary matching the sibling surfaces:
               LazyShow provides the inner Settings boundary, but nothing else
@@ -907,6 +901,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </CustomScrollToBottom>
         </Match>
       </Switch>
+      <Show when={showBrowser()}>
+        <Portal>
+          <BrowserSurface />
+        </Portal>
+      </Show>
     </div>
   )
 }

@@ -10,6 +10,13 @@ const BrowserToolResultSchema = z.object({
 })
 
 export function parseBrowserToolResult(value: unknown) {
+  if (typeof value === "string") {
+    try {
+      return parseBrowserToolResult(JSON.parse(value))
+    } catch {
+      return null
+    }
+  }
   const result = BrowserToolResultSchema.safeParse(value)
   return result.success ? result.data : null
 }
