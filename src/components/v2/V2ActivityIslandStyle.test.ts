@@ -84,9 +84,6 @@ describe("V2 activity island styles", () => {
     )
     expect(overlay.match(/d=\{LIQUID_SHOULDER_BODY_PATH\}/g)).toHaveLength(2)
     expect(overlay.match(/d=\{LIQUID_SHOULDER_OUTLINE_PATH\}/g)).toHaveLength(2)
-    expect(activityIsland).toContain(
-      '<V2IslandLiquidShoulders presentationMode="physical" />'
-    )
     expect(overlay).toContain('transform="translate(100 0) scale(-1 1)"')
     expect(styles).toMatch(
       /\.v2-island-notification\[data-island-phase="expanded"\][\s\S]*?\.v2-island-liquid-shoulders \{[\s\S]*?clip-path: inset\(0\);/
@@ -106,7 +103,7 @@ describe("V2 activity island styles", () => {
     expect(styles).toMatch(
       /\.v2-island-task-activity \{[\s\S]*?pointer-events: auto;/
     )
-    expect(activityIsland).toContain("<V2IslandLiquidShoulders")
+    expect(activityIsland).not.toContain("<V2IslandLiquidShoulders")
   })
 
   it("centers physical island surfaces on the viewport", () => {
@@ -138,7 +135,7 @@ describe("V2 activity island styles", () => {
       /<svg\s+class="v2-island-task-compact-ink"[\s\S]*?viewBox="0 0 160 37"/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-liquid-shoulders \{[\s\S]*?display: none;/
+      /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-expanded-ink \{[\s\S]*?display: none;/
     )
     expect(styles).toMatch(
       /\.v2-island-task-activity:not\(\.is-expanded\) \.v2-island-task-preview \{[\s\S]*?min-height: 46px;[\s\S]*?gap: 9px;[\s\S]*?margin-top: -34px;[\s\S]*?padding: 23px 16px 1px;[\s\S]*?background: transparent;/
@@ -159,8 +156,28 @@ describe("V2 activity island styles", () => {
       /\.v2-shell-header:has\([\s\S]*?\.v2-island-anchor:is\([\s\S]*?\.has-foreground-activity,[\s\S]*?\.has-liquid-notification[\s\S]*?\)[\s\S]*?\) \{[\s\S]*?overflow: visible;/
     )
     expect(styles).toMatch(
-      /\.v2-island-task-detail \{[\s\S]*?width: 100%;[\s\S]*?animation: v2-island-notification-expand/
+      /\.v2-island-task-expanded-ink \{[\s\S]*?top: -24px;[\s\S]*?width: 100%;[\s\S]*?height: 150px;[\s\S]*?fill: var\(--v2-island\);[\s\S]*?animation: v2-island-task-ink-expand/
     )
+    expect(styles).toMatch(
+      /@keyframes v2-island-task-ink-expand \{[\s\S]*?transform: translate3d\(-50%, -8px, 0\) scale\(0\.82, 0\.46\);[\s\S]*?transform: translate3d\(-50%, 0, 0\) scale\(1\);/
+    )
+    expect(activityIsland).toMatch(
+      /const EXPANDED_TASK_INK_PATH =\s*"M85 0C85 15 73 22 56 26C43 28 29 28 20 28C9 28 0 37 0 48V126C0 139\.3 10\.7 150 24 150H268C281\.3 150 292 139\.3 292 126V48C292 37 283 28 272 28C263 28 249 28 236 26C219 22 207 15 207 0Z"/
+    )
+    expect(activityIsland).toMatch(
+      /<svg\s+class="v2-island-task-expanded-ink"[\s\S]*?viewBox="0 0 292 150"/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-task-detail \{[\s\S]*?width: 100%;[\s\S]*?min-height: 126px;[\s\S]*?gap: 6px;[\s\S]*?border: 0;[\s\S]*?border-radius: 0;[\s\S]*?padding: 12px 14px 4px;[\s\S]*?background: transparent;[\s\S]*?box-shadow: none;[\s\S]*?animation: v2-island-notification-expand/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-task-title \{[\s\S]*?font-size: 14px;[\s\S]*?text-align: center;/
+    )
+    expect(styles).toMatch(
+      /\.v2-island-action \{[\s\S]*?min-height: 44px;[\s\S]*?justify-content: center;[\s\S]*?gap: 8px;[\s\S]*?border: 0;[\s\S]*?background: transparent;/
+    )
+    expect(activityIsland).not.toContain("Background work")
+    expect(activityIsland).not.toContain("Collapse task activity")
   })
 
   it("keeps long expanded notification copy scrollable", () => {

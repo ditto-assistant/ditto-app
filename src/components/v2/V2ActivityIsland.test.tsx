@@ -151,7 +151,10 @@ describe("V2ActivityIsland", () => {
       "physical"
     )
     expect(
-      container.querySelector(".v2-island-physical-bridge")
+      container.querySelector(".v2-island-task-compact-ink")
+    ).toBeInTheDocument()
+    expect(
+      container.querySelector(".v2-island-task-expanded-ink")
     ).toBeInTheDocument()
     expect(screen.getByText("Working")).toBeInTheDocument()
 
@@ -160,6 +163,13 @@ describe("V2ActivityIsland", () => {
     )
 
     expect(screen.getByText("1 task running")).toBeInTheDocument()
+    expect(screen.queryByText("Background work")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Collapse task activity" })
+    ).toBeNull()
+    expect(
+      screen.getByRole("region", { name: "Running task activity" })
+    ).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "Open tasks" }))
 
     expect(mocks.requestAgentTasks).toHaveBeenCalledOnce()

@@ -2,9 +2,7 @@ import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
 import { Bell } from "lucide-solid"
 import { FLAG_GEN_UI, FLAG_NOTIFICATIONS } from "@/api/features"
 import { V2Icon } from "@/components/v2/V2Brand"
-import V2LiquidNotificationOverlay, {
-  V2IslandLiquidShoulders,
-} from "@/components/v2/V2LiquidNotificationOverlay"
+import V2LiquidNotificationOverlay from "@/components/v2/V2LiquidNotificationOverlay"
 import { V2NotificationsPopover } from "@/components/v2/V2NotificationsPanel"
 import {
   toggleV2NotificationsPopover,
@@ -25,6 +23,8 @@ import {
 
 const COMPACT_TASK_INK_PATH =
   "M19 0C19 8 0 10 0 22C0 30.3 6.7 37 15 37H145C153.3 37 160 30.3 160 22C160 10 141 8 141 0Z"
+const EXPANDED_TASK_INK_PATH =
+  "M85 0C85 15 73 22 56 26C43 28 29 28 20 28C9 28 0 37 0 48V126C0 139.3 10.7 150 24 150H268C281.3 150 292 139.3 292 126V48C292 37 283 28 272 28C263 28 249 28 236 26C219 22 207 15 207 0Z"
 
 /**
  * The top-right control is the notification bell (Aug 28 redesign — it was
@@ -58,7 +58,6 @@ export default function V2ActivityIsland() {
   const taskContext = () => {
     const count = runningJobCount()
     return {
-      kicker: "Background work",
       title: `${count} ${count === 1 ? "task" : "tasks"} running`,
       detail: "Ditto is continuing the work without displacing this screen.",
       action: "Open tasks",
@@ -147,7 +146,14 @@ export default function V2ActivityIsland() {
           >
             <path d={COMPACT_TASK_INK_PATH} />
           </svg>
-          <V2IslandLiquidShoulders presentationMode="physical" />
+          <svg
+            class="v2-island-task-expanded-ink"
+            viewBox="0 0 292 150"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path d={EXPANDED_TASK_INK_PATH} />
+          </svg>
           <Show
             when={expanded()}
             fallback={
@@ -171,21 +177,15 @@ export default function V2ActivityIsland() {
               </button>
             }
           >
-            <div id="v2-island-task-detail" class="v2-island-task-detail">
-              <div class="v2-island-panel-heading">
-                <span>
-                  <small>{taskContext().kicker}</small>
-                  <strong>{taskContext().title}</strong>
-                </span>
-                <button
-                  type="button"
-                  class="v2-island-notification-close"
-                  aria-label="Collapse task activity"
-                  onClick={() => setExpanded(false)}
-                >
-                  <V2Icon name="close" />
-                </button>
-              </div>
+            <div
+              id="v2-island-task-detail"
+              class="v2-island-task-detail"
+              role="region"
+              aria-label="Running task activity"
+            >
+              <strong class="v2-island-task-title">
+                {taskContext().title}
+              </strong>
               <p>{taskContext().detail}</p>
               <button
                 type="button"

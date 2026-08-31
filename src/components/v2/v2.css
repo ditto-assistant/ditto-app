@@ -701,7 +701,6 @@
   transform-origin: 50% 0;
 }
 
-.v2-island-task-activity .v2-island-liquid-shoulders,
 .v2-island-task-compact-ink {
   animation: v2-island-liquid-shoulders-grow var(--v2-island-arrival-duration)
     var(--v2-ease-out-expo) both;
@@ -709,10 +708,6 @@
 
 .v2-island-task-activity.is-expanded .v2-island-task-compact-ink {
   display: none;
-}
-
-.v2-island-task-activity.is-expanded .v2-island-liquid-shoulders {
-  clip-path: inset(0);
 }
 
 .v2-island-task-preview {
@@ -756,7 +751,24 @@
   transform-origin: 50% 0;
 }
 
-.v2-island-task-activity:not(.is-expanded) .v2-island-liquid-shoulders {
+.v2-island-task-expanded-ink {
+  position: absolute;
+  z-index: 0;
+  top: -24px;
+  left: 50%;
+  display: block;
+  width: 100%;
+  height: 150px;
+  overflow: visible;
+  fill: var(--v2-island);
+  pointer-events: none;
+  transform: translateX(-50%);
+  transform-origin: 50% 24px;
+  animation: v2-island-task-ink-expand var(--v2-island-expand-duration)
+    var(--v2-ease-out-expo) both;
+}
+
+.v2-island-task-activity:not(.is-expanded) .v2-island-task-expanded-ink {
   display: none;
 }
 
@@ -780,25 +792,59 @@
   z-index: 1;
   display: grid;
   width: 100%;
-  gap: 10px;
-  overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 0.08);
-  border-radius: 18px 18px 24px 24px;
-  padding: 14px;
-  background: var(--v2-island);
+  min-height: 126px;
+  align-content: start;
+  gap: 6px;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  padding: 12px 14px 4px;
+  background: transparent;
   color: var(--v2-island-ink);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 0.38);
+  box-shadow: none;
   transform-origin: 50% 0;
   animation: v2-island-notification-expand var(--v2-island-expand-duration)
     var(--v2-ease-out-expo) both;
 }
 
+.v2-island-task-title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 720;
+  line-height: 1.3;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .v2-island-task-detail > p {
-  min-height: 30px;
+  min-height: 0;
   margin: 0;
   color: var(--v2-island-muted);
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.v2-island-action {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 0 0 20px 20px;
+  padding: 0;
+  background: transparent;
+  color: var(--v2-island-ink);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.v2-island-action .v2-icon {
+  width: 16px;
+  height: 16px;
 }
 .v2-island-notification {
   --v2-island-arrival-duration: 900ms;
@@ -1093,13 +1139,23 @@
   }
 }
 
+@keyframes v2-island-task-ink-expand {
+  from {
+    opacity: 0.72;
+    clip-path: inset(0 9% 62% round 26px);
+    transform: translate3d(-50%, -8px, 0) scale(0.82, 0.46);
+  }
+
+  to {
+    opacity: 1;
+    clip-path: inset(0 round 18px 18px 24px 24px);
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+}
+
 @media (orientation: landscape) {
   .v2-island-task-activity {
     top: 0;
-  }
-
-  .v2-island-task-activity .v2-island-liquid-shoulders {
-    display: none;
   }
 
   .v2-island-notification[data-island-presentation="physical"] {
@@ -1114,6 +1170,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .v2-island-task-preview,
+  .v2-island-task-expanded-ink,
   .v2-island-task-detail,
   .v2-island-notification-preview,
   .v2-island-notification-detail,
@@ -1212,6 +1269,7 @@
 
 .v2-island-notification-preview:focus-visible,
 .v2-island-task-preview:focus-visible,
+.v2-island-action:focus-visible,
 .v2-island-notification-close:focus-visible,
 .v2-island-notification-action:focus-visible {
   outline: 2px solid currentColor;
