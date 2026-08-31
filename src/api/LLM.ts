@@ -763,7 +763,9 @@ const simulatorSearchCard = (query: string): Record<string, unknown> => ({
         {
           id: "src-1",
           label: "#launch-room · Slack",
-          value: "Apr 29",
+          // A URL value renders as an Open link — the simulator carries one so
+          // that path is exercisable without a backend.
+          value: "https://example.com/launch-room",
           description: "Decision thread — direction agreed, owners assigned.",
           status: "complete",
         },
@@ -960,7 +962,73 @@ export async function prompt(opts: {
     // Search always answers as a card, mirroring the forced tool choice the
     // backend applies for this surface.
     if (opts.surfaceContext?.kind === "search_card") {
-      await new Promise((resolve) => setTimeout(resolve, 900))
+      // QA harnesses cannot see a network request here — this path never makes
+      // one — so the input is logged for them to assert on. Simulator only.
+      console.debug("[sim] search input", JSON.stringify(opts.input))
+      // Walk the same tool calls a real search makes, so the live step list on
+      // the Search panel is exercisable without a backend. Without this the
+      // simulator answered instantly and the streaming UI could not be seen at
+      // all, which is how it shipped as one unchanging spinner.
+      // The real backend seeds memories for the turn and streams what it used,
+      // before any tool runs. Mirror that so the panel's first row is
+      // exercisable here too.
+      opts.onSeedMemories?.({
+        memories: [
+          { pairID: "sim-seed-1", preview: "Launch planning thread" },
+          { pairID: "sim-seed-2", preview: "Timeline decision" },
+        ],
+      })
+      // Mirror the two-phase answers the backend's search policy produces:
+      // the forced first gen_ui call lands as a brief status card, the model
+      // keeps gathering, and the real answer replaces it. The panel must stay
+      // "working" (steps + Stop visible) across that whole stretch.
+      opts.onToolResult?.({
+        id: "sim-search-status-card",
+        output: JSON.stringify(
+          simulatorA2UIEnvelope({
+            kind: "gen_ui",
+            version: "1",
+            uiId: "sim-search-status",
+            placement: "inline",
+            presentation: "status",
+            state: "working",
+            eyebrow: "SEARCHING",
+            title: `Working on \u201C${inputText.trim().slice(0, 40)}\u201D`,
+            summary: "Gathering current options before answering.",
+            // The card schema requires at least one section; real status
+            // cards carry a progress section like this one.
+            sections: [
+              {
+                type: "progress",
+                title: "Search status",
+                body: "",
+                items: [
+                  {
+                    id: "gather",
+                    label: "Finding current options",
+                    value: "",
+                    description: "Checking local results and direct links.",
+                    status: "working",
+                  },
+                ],
+              },
+            ],
+            actions: [],
+            inputs: [],
+          })
+        ),
+      })
+      const simulatedSteps: Array<{ id: string; name: string }> = [
+        { id: "sim-step-memories", name: "search_memories" },
+        { id: "sim-step-subjects", name: "search_subjects" },
+        { id: "sim-step-files", name: "list_artifacts" },
+      ]
+      for (const step of simulatedSteps) {
+        opts.onToolCalls?.([{ ...step, args: "{}" }])
+        await new Promise((resolve) => setTimeout(resolve, 700))
+        opts.onToolCallCompleted?.(step.id, step.name)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500))
       opts.onToolResult?.({
         id: "sim-search-card",
         output: JSON.stringify(

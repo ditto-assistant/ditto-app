@@ -12,6 +12,114 @@ import {
 
 export type SearchCardAnswerStatus = "idle" | "working" | "ready" | "error"
 
+/** How many prior exchanges ride along with a follow-up ask. */
+const TRANSCRIPT_CONTEXT_TURNS = 5
+
+/**
+ * Boil a gen_ui card down to the text a follow-up needs: title, summary, and
+ * the rows it showed. The full card JSON is transport, not context — resending
+ * it whole would spend the window on component ids and a2ui bindings.
+ */
+export function searchCardDigest(rawCard: string): string {
+  try {
+    const parsed = JSON.parse(rawCard) as {
+      title?: unknown
+      summary?: unknown
+      sections?: Array<{
+        title?: unknown
+        body?: unknown
+        items?: Array<{ label?: unknown; description?: unknown }>
+      }>
+    }
+    const lines: string[] = []
+    if (typeof parsed.title === "string" && parsed.title) {
+      lines.push(parsed.title)
+    }
+    if (typeof parsed.summary === "string" && parsed.summary) {
+      lines.push(parsed.summary)
+    }
+    for (const section of parsed.sections ?? []) {
+      if (typeof section.title === "string" && section.title) {
+        lines.push(section.title + ":")
+      }
+      if (typeof section.body === "string" && section.body) {
+        lines.push(section.body)
+      }
+      for (const item of section.items ?? []) {
+        if (typeof item.label === "string" && item.label) {
+          const description =
+            typeof item.description === "string" && item.description
+              ? ` — ${item.description}`
+              : ""
+          lines.push(`- ${item.label}${description}`)
+        }
+      }
+    }
+    return lines.join("\n").slice(0, 2000)
+  } catch {
+    return ""
+  }
+}
+
+/**
+ * True when a card is a mid-turn placeholder — the "working on it" card the
+ * answer policy has the model send while it gathers. A turn must never END on
+ * one of these: the user reported staring at "Working" forever because the
+ * model wrote its findings as prose (which this surface discards) and the
+ * status card was the last gen_ui it sent.
+ */
+export function isInterimStatusCard(rawCard: string): boolean {
+  try {
+    const parsed = JSON.parse(rawCard) as { state?: unknown }
+    return parsed.state === "working"
+  } catch {
+    return false
+  }
+}
+
+/** Retrieval happens once per turn, so its row has a fixed id. */
+const SEED_STEP_ID = "seed-memories"
+
+/** One step of the search turn, as it happens. */
+export interface SearchStep {
+  id: string
+  /** Raw tool name, e.g. "search_memories". */
+  name: string
+  /** Human-readable label for the row. */
+  label: string
+  status: "running" | "done"
+}
+
+/**
+ * Turn a snake_case (or MCP-prefixed) tool name into something a person reads.
+ * "search_memories" -> "Searching memories"; "heyditto__fetch_memories" ->
+ * "Fetching memories". Unknown tools still render as words rather than an id.
+ */
+export function searchStepLabel(name: string): string {
+  const bare = name.split("__").pop() ?? name
+  const words = bare.replace(/[_-]+/g, " ").trim()
+  if (!words) return "Working"
+  const [verb, ...rest] = words.split(" ")
+  const gerund = VERB_GERUNDS[verb.toLowerCase()]
+  const tail = rest.join(" ")
+  if (gerund) return tail ? `${gerund} ${tail}` : gerund
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+// Only the verbs the search turn actually reaches for. Anything else falls
+// back to the raw words, which reads fine and never invents a wrong tense.
+const VERB_GERUNDS: Record<string, string> = {
+  search: "Searching",
+  fetch: "Fetching",
+  list: "Listing",
+  read: "Reading",
+  get: "Reading",
+  aggregate: "Counting",
+  save: "Saving",
+  create: "Creating",
+  update: "Updating",
+}
+
 export interface SearchCardAnswer {
   /** Raw `gen_ui` tool output, ready for renderGenerativeCard. */
   card: () => string | null
@@ -24,6 +132,16 @@ export interface SearchCardAnswer {
   sessionID: () => null
   /** The query the running or finished turn was asked, for the queued bubble. */
   askedQuery: () => string
+  /**
+   * What Ditto is doing right now, in order.
+   *
+   * The turn already streamed this — `prompt` has exposed onToolCalls /
+   * onToolCallCompleted all along and this surface simply dropped them, so a
+   * search that fans out across memories, files and connectors showed one
+   * unchanging spinner for its whole duration. Surfacing the steps is the
+   * difference between "it is thinking" and "it is reading your files".
+   */
+  steps: () => SearchStep[]
   ask: (query: string) => Promise<void>
   /** Abandon the running turn so the user can retry without waiting it out. */
   cancel: () => void
@@ -37,6 +155,8 @@ export interface SearchCardAnswer {
    */
   restore: (query: string, card: string) => void
   clear: () => void
+  /** Clear AND forget the flow's context. What "New search" means. */
+  reset: () => void
 }
 
 /**
@@ -63,6 +183,45 @@ export function useSearchCardAnswer(): SearchCardAnswer {
   const [status, setStatus] = createSignal<SearchCardAnswerStatus>("idle")
   const [error, setError] = createSignal("")
   const [askedQuery, setAskedQuery] = createSignal("")
+  const [steps, setSteps] = createSignal<SearchStep[]>([])
+  // What was asked and answered so far in THIS search flow. Search turns are
+  // sessionless by design — nothing is persisted, so the backend's short-term
+  // memory (which is session-scoped) has nothing to recall and every follow-up
+  // arrived cold: answering a card's question re-asked the original question
+  // from scratch. The surface holds its own tail instead and sends it along.
+  let transcript: Array<{ asked: string; answered: string }> = []
+
+  const noteToolCalls = (calls: { id: string; name: string }[]): void => {
+    if (calls.length === 0) return
+    setSteps((current) => {
+      const seen = new Set(current.map((step) => step.id))
+      const added = calls
+        .filter((call) => !seen.has(call.id))
+        .map((call) => ({
+          id: call.id,
+          name: call.name,
+          label: searchStepLabel(call.name),
+          status: "running" as const,
+        }))
+      return added.length > 0 ? [...current, ...added] : current
+    })
+  }
+
+  const completeToolCall = (id: string, name: string): void => {
+    setSteps((current) => {
+      if (current.some((step) => step.id === id)) {
+        return current.map((step) =>
+          step.id === id ? { ...step, status: "done" as const } : step
+        )
+      }
+      // Some providers only announce a call once it finishes; show it done
+      // rather than dropping the only evidence the work happened.
+      return [
+        ...current,
+        { id, name, label: searchStepLabel(name), status: "done" as const },
+      ]
+    })
+  }
 
   // Only the newest ask may write results. Without this, a slow first query can
   // land after a faster second one and overwrite the card the user is reading.
@@ -122,7 +281,21 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     setCard(null)
     setError("")
     setAskedQuery("")
+    setSteps([])
     setStatus("idle")
+  }
+
+  /**
+   * End the search FLOW, not just the panel.
+   *
+   * These are different lifetimes and conflating them broke follow-ups: the
+   * surface calls `clear()` on every query edit (typing a follow-up included),
+   * so hanging the transcript off it erased the context at exactly the moment
+   * it was about to be used. Only "New search" ends the flow.
+   */
+  const reset = (): void => {
+    clear()
+    transcript = []
   }
 
   /**
@@ -157,6 +330,8 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     setAskedQuery(query)
     setCard(card)
     setStatus("ready")
+    const digest = searchCardDigest(card)
+    transcript = digest ? [{ asked: query, answered: digest }] : []
   }
 
   const ask = async (query: string): Promise<void> => {
@@ -187,7 +362,9 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     setStatus("working")
     setError("")
     setAskedQuery(trimmed)
+    setSteps([])
 
+    const contextTail = transcript.slice(-TRANSCRIPT_CONTEXT_TURNS)
     promptInFlight = true
     try {
       let received: string | null = null
@@ -198,7 +375,57 @@ export function useSearchCardAnswer(): SearchCardAnswer {
         textCallback: (chunk) => {
           streamedText = chunk
         },
-        input: [{ type: "text", content: trimmed }],
+        // The server retrieves memories for the turn before the model runs and
+        // streams what it seeded. That is real work the panel can otherwise
+        // never show: the first turn of a Search forces the gen_ui tool, so a
+        // simple search can answer with NO tool calls at all and the step list
+        // would sit empty. This is always true and always available.
+        onSeedMemories: (seed) => {
+          if (!isCurrent()) return
+          const count = seed.memories?.length ?? 0
+          if (count === 0) return
+          setSteps((current) =>
+            current.some((step) => step.id === SEED_STEP_ID)
+              ? current
+              : [
+                  {
+                    id: SEED_STEP_ID,
+                    name: "seed_memories",
+                    label: `Recalled ${count} ${count === 1 ? "memory" : "memories"}`,
+                    status: "done" as const,
+                  },
+                  ...current,
+                ]
+          )
+        },
+        onToolCalls: (calls) => {
+          if (isCurrent()) noteToolCalls(calls)
+        },
+        onToolCallCompleted: (id, name) => {
+          if (isCurrent()) completeToolCall(id, name)
+        },
+        // The tail of this search flow rides along as a separate text part.
+        // Without it a follow-up ("the second one", "closer to downtown")
+        // reads as a brand-new question: search turns are sessionless, so
+        // session-scoped short-term memory has nothing for them.
+        input:
+          contextTail.length > 0
+            ? [
+                {
+                  type: "text",
+                  content:
+                    "Earlier in this search session:\n" +
+                    contextTail
+                      .map(
+                        (turn) =>
+                          `User searched: ${turn.asked}\n` +
+                          `You answered:\n${turn.answered}`
+                      )
+                      .join("\n---\n"),
+                },
+                { type: "text", content: trimmed },
+              ]
+            : [{ type: "text", content: trimmed }],
         // No session: the backend skips persistence entirely for a Search-card
         // turn, so there is no thread to target and nothing is written.
         sessionId: null,
@@ -211,28 +438,57 @@ export function useSearchCardAnswer(): SearchCardAnswer {
           // card, not the card itself.
           if (matchGenerativeCard(toolResult.output)?.kind !== "gen_ui") return
           received = toolResult.output
-          if (isCurrent()) {
-            setCard(toolResult.output)
-            setStatus("ready")
-          }
+          // Render each card as it lands, but stay "working" until the turn
+          // actually ends. The backend's answer policy makes searches
+          // two-phase — a brief status card while it gathers, then the real
+          // answer — and flipping to "ready" on the FIRST card hid the live
+          // steps and the Stop button for all of phase two: the user stared
+          // at a static "Working" card with no evidence anything was moving
+          // and no way out.
+          if (isCurrent()) setCard(toolResult.output)
         },
       })
 
       if (!isCurrent()) return
-      if (received === null) {
-        // The model can answer in prose despite the forced tool choice, and
-        // the flag may be off entirely. Either way the answer is real, so it
-        // is piped into a card here rather than thrown away — a Search always
-        // ends in Gen UI.
-        const synthesized = answerCardFromText(trimmed, streamedText)
-        if (synthesized) {
-          setCard(synthesized)
-          setStatus("ready")
-          return
+      const finish = (card: string, answeredForContext: string): void => {
+        setCard(card)
+        setStatus("ready")
+        // Record the exchange once, from the FINAL answer — digesting the
+        // interim status card would waste a transcript slot on "working on
+        // it" and could evict a real earlier exchange.
+        if (answeredForContext) {
+          transcript = [
+            ...transcript.slice(-(TRANSCRIPT_CONTEXT_TURNS - 1)),
+            { asked: trimmed, answered: answeredForContext },
+          ]
         }
-        setStatus("error")
-        setError("Ditto did not return an answer for this search.")
       }
+
+      if (received !== null && !isInterimStatusCard(received)) {
+        finish(received, searchCardDigest(received))
+        return
+      }
+
+      // The turn ended without a real answer card: either no gen_ui at all
+      // (flag off, or the model ignored the forced choice on retry paths), or
+      // the model's LAST card was the mid-turn status placeholder and it wrote
+      // its actual findings as prose. Both looked like a search stuck on
+      // "Working" forever. The prose is real — wrap it in a card rather than
+      // discard it. A Search always ends in Gen UI.
+      const synthesized = answerCardFromText(trimmed, streamedText)
+      if (synthesized) {
+        finish(synthesized, streamedText.slice(0, 2000))
+        return
+      }
+      if (received !== null) {
+        // A status card and no prose: nothing better to show, but pretending
+        // the search finished would be a lie. Say so and offer the way out.
+        setStatus("error")
+        setError("Ditto didn’t finish this search. Try sending it again.")
+        return
+      }
+      setStatus("error")
+      setError("Ditto did not return an answer for this search.")
     } catch (caught) {
       if (!isCurrent()) return
       setStatus("error")
@@ -254,9 +510,11 @@ export function useSearchCardAnswer(): SearchCardAnswer {
     error,
     sessionID: () => null,
     askedQuery,
+    steps,
     ask,
     cancel,
     restore,
+    reset,
     clear,
   }
 }

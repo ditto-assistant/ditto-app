@@ -4556,15 +4556,33 @@ button.v2-search-result {
 }
 
 .v2-search-new {
-  padding: 5px 12px;
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  padding: 6px 14px;
   border: 1px solid var(--v2-control-border);
   border-radius: 999px;
-  background: transparent;
-  color: var(--v2-muted);
+  background: var(--v2-panel-surface);
+  color: var(--v2-ink);
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
+  gap: 7px;
+}
+
+.v2-search-new .v2-icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* The way out at the END of an answer, where a phone reader already is.
+   Full-width and 44px tall so the primary exit is also the easiest target. */
+.v2-search-new.is-footer {
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+  margin-top: 12px;
 }
 
 .v2-search-new:hover {
@@ -4611,7 +4629,7 @@ button.v2-search-result {
 
 .v2-search-thinking {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   padding: 12px 14px;
   border: 1px solid var(--v2-line);
   border-radius: 14px;
@@ -4661,6 +4679,8 @@ button.v2-search-result {
 
 .v2-search-thinking-copy {
   display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 2px;
 }
@@ -4671,8 +4691,164 @@ button.v2-search-result {
 }
 
 .v2-search-thinking-copy > small {
+  overflow: hidden;
   color: var(--v2-muted);
   font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* While refining a query the match list legitimately shrinks — but on a
+   scrolled phone that shrink CLAMPED the scroll position to the top on the
+   very next keystroke, which read as "it scrolls to top every time I type".
+   A stable minimum height keeps the page under the user's thumb; the blank
+   tail below a short list is transient and far cheaper than the yank. */
+@media (max-width: 768px) {
+  .v2-search-quick-directory {
+    min-height: 62vh;
+  }
+}
+
+/* Recent searches on the empty state — the only recents a phone can see
+   without opening the drawer. One visual register quieter than the tips
+   above: muted label, small chips, no controls. */
+.v2-search-recent {
+  display: flex;
+  margin-top: 22px;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v2-search-recent-label {
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.v2-search-recent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+  list-style: none;
+}
+
+.v2-search-recent-chip {
+  overflow: hidden;
+  max-width: 100%;
+  /* 44px min touch target without looking like a pill of that height: the
+     padding keeps the visual chip compact while the hit area stays honest. */
+  min-height: 36px;
+  padding: 7px 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  background: var(--v2-panel-surface);
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-search-recent-chip:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-search-recent-chip:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+/* The live step list. Each row appears as the turn makes the call, so the
+   panel reads as progress rather than one unchanging spinner. */
+.v2-search-steps {
+  display: flex;
+  margin: 8px 0 0;
+  flex-direction: column;
+  padding-left: 0;
+  gap: 4px;
+  list-style: none;
+}
+
+.v2-search-step {
+  display: flex;
+  align-items: center;
+  color: var(--v2-muted);
+  font-size: 12px;
+  gap: 8px;
+  line-height: 1.3;
+}
+
+.v2-search-step-mark {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
+  opacity: 0.5;
+}
+
+/* The call still running is the one worth looking at. */
+.v2-search-step[data-status="running"] {
+  color: var(--v2-ink);
+}
+
+.v2-search-step[data-status="running"] .v2-search-step-mark {
+  animation: v2-search-step-pulse 1.2s ease-in-out infinite;
+  opacity: 1;
+}
+
+/* Finished calls collapse to a filled dot — present as context, not competing
+   with the live row for attention. */
+.v2-search-step[data-status="done"] .v2-search-step-mark::after {
+  position: absolute;
+  border-radius: 50%;
+  background: currentcolor;
+  content: "";
+  inset: 2px;
+}
+
+@keyframes v2-search-step-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-search-step[data-status="running"] .v2-search-step-mark {
+    animation: none;
+  }
+}
+
+/* Narrow screens: the query line and Stop stop competing for one row. Stop
+   moves under the copy at full width so it stays a comfortable touch target
+   instead of being squeezed against the panel edge. */
+@media (max-width: 560px) {
+  .v2-search-thinking {
+    flex-wrap: wrap;
+  }
+
+  .v2-search-thinking-copy {
+    flex-basis: calc(100% - 34px);
+  }
+
+  .v2-search-thinking .v2-search-stop {
+    width: 100%;
+    min-height: 44px;
+    margin-top: 10px;
+    flex: 1 0 100%;
+  }
 }
 
 /* The provisional card stays legible while Ditto works; it dims rather than
@@ -5608,6 +5784,25 @@ button.v2-search-result {
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A value that is a link: quiet but unmistakably tappable. */
+.v2-gen-ui-item-value.is-link {
+  padding: 6px 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  color: var(--v2-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.v2-gen-ui-item-value.is-link:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-item-value.is-link:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
 }
 
 .v2-gen-ui-actions {

@@ -139,12 +139,26 @@ vi.mock("@/hooks/useFriends", () => {
   }
 })
 
+// The recent-searches chips fetch history via solid-query; these tests render
+// the surface without providers, so the hook is stubbed the same way the
+// sidebar stubs its history rail.
+vi.mock("@/hooks/useSearchHistory", () => ({
+  useSearchHistory: () => ({
+    query: { isPending: false, isError: false },
+    entries: () => [],
+    genUIEnabled: () => false,
+  }),
+}))
+
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({
     data: { features: {} },
     isLoading: false,
     isPending: false,
   }),
+  // Fail-closed, like the real hook with no flags resolved: the recent-search
+  // chips stay hidden and these ownership tests keep testing the shell.
+  useFeature: () => () => false,
 }))
 
 vi.mock("@/hooks/useHomeScreen", async () => {
