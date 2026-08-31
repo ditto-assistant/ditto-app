@@ -18,8 +18,10 @@ import { getActivityIslandDeviceContext } from "@/lib/activityIslandDevice"
 
 const NOTIFICATION_VISIBLE_MS = 8_000
 const LIQUID_GROW_MS = 2_000
+// The 25px end-cap radius leaves a 126px straight span, matching the physical
+// Dynamic Island while the upward overlap hides its inward lower corners.
 const COMPACT_NOTIFICATION_INK_PATH =
-  "M25 0C25 8 23 13 15 17C7 21 0 22 0 26C0 35.4 7.6 43 17 43H159C168.4 43 176 35.4 176 26C176 22 169 21 161 17C153 13 151 8 151 0Z"
+  "M25 0H151C164.8 0 176 11.2 176 25C176 38.8 164.8 50 151 50H25C11.2 50 0 38.8 0 25C0 11.2 11.2 0 25 0Z"
 const LIQUID_SHOULDER_BODY_PATH = "M50 24C77.6 24 100 13.3 100 0V28H50Z"
 const LIQUID_SHOULDER_OUTLINE_PATH = "M50 24C77.6 24 100 13.3 100 0"
 
@@ -195,7 +197,7 @@ export default function V2LiquidNotificationOverlay(
           <Show when={props.presentationMode === "physical"}>
             <svg
               class="v2-island-notification-compact-ink"
-              viewBox="0 0 176 43"
+              viewBox="0 0 176 50"
               preserveAspectRatio="none"
               aria-hidden="true"
             >

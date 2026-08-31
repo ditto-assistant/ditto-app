@@ -976,11 +976,11 @@
 .v2-island-notification-compact-ink {
   position: absolute;
   z-index: 0;
-  top: -24px;
+  top: -31px;
   left: 50%;
   display: block;
   width: min(var(--v2-island-notification-compact-width), 100%);
-  height: 43px;
+  height: 50px;
   overflow: visible;
   fill: var(--v2-island);
   pointer-events: none;

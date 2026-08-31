@@ -152,18 +152,18 @@ describe("V2 activity island styles", () => {
     )
   })
 
-  it("uses a slightly deeper task-shaped silhouette for compact notifications", () => {
+  it("uses a second capsule silhouette for compact notifications", () => {
     expect(styles).toMatch(
-      /\.v2-island-notification-compact-ink \{[\s\S]*?top: -24px;[\s\S]*?width: min\(var\(--v2-island-notification-compact-width\), 100%\);[\s\S]*?height: 43px;[\s\S]*?fill: var\(--v2-island\);/
+      /\.v2-island-notification-compact-ink \{[\s\S]*?top: -31px;[\s\S]*?width: min\(var\(--v2-island-notification-compact-width\), 100%\);[\s\S]*?height: 50px;[\s\S]*?fill: var\(--v2-island\);/
     )
     expect(styles).toMatch(
       /\.v2-island-notification\[data-island-presentation="physical"\][\s\S]*?\.v2-island-notification-preview \{[\s\S]*?margin-top: -34px;[\s\S]*?padding: 25px 14px 3px;[\s\S]*?background: transparent;/
     )
     expect(overlay).toMatch(
-      /const COMPACT_NOTIFICATION_INK_PATH =\s*"M25 0C25 8 23 13 15 17C7 21 0 22 0 26C0 35\.4 7\.6 43 17 43H159C168\.4 43 176 35\.4 176 26C176 22 169 21 161 17C153 13 151 8 151 0Z"/
+      /const COMPACT_NOTIFICATION_INK_PATH =\s*"M25 0H151C164\.8 0 176 11\.2 176 25C176 38\.8 164\.8 50 151 50H25C11\.2 50 0 38\.8 0 25C0 11\.2 11\.2 0 25 0Z"/
     )
     expect(overlay).toMatch(
-      /<svg\s+class="v2-island-notification-compact-ink"[\s\S]*?viewBox="0 0 176 43"/
+      /<svg\s+class="v2-island-notification-compact-ink"[\s\S]*?viewBox="0 0 176 50"/
     )
     expect(overlay).toContain("activityIslandNotificationPreviewLabel")
     expect(overlay).not.toContain("v2-island-notification-preview-copy")
