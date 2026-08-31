@@ -1,16 +1,62 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatSocketEvent } from "@/api/chatSocket"
+import {
+  activityIslandNotifications,
+  resetActivityIslandNotificationsForTests,
+} from "@/lib/activityIslandNotifications"
 import { handleNotificationEvent } from "./useNotifications"
 
-const toast = vi.hoisted(() => ({
-  error: vi.fn(),
-  warning: vi.fn(),
-}))
+const toast = vi.hoisted(() =>
+  Object.assign(vi.fn(), {
+    error: vi.fn(),
+    warning: vi.fn(),
+  })
+)
 
 vi.mock("sonner-solid", () => ({ toast }))
 
+vi.mock("@/lib/platform", () => ({
+  isNativeIOSPlatform: () => true,
+}))
+
+vi.mock("@/lib/queryClient", () => ({
+  queryClient: {
+    invalidateQueries: vi.fn(),
+    setQueriesData: vi.fn(),
+  },
+}))
+
 beforeEach(() => {
   vi.clearAllMocks()
+  resetActivityIslandNotificationsForTests()
+})
+
+describe("friend request notifications", () => {
+  it("shows a realtime friend request in the liquid island", () => {
+    handleNotificationEvent({
+      type: "notification",
+      data: {
+        notificationId: "friend-request-42",
+        type: "friend_request",
+        actorUid: "sender-1",
+        actorName: "@alan",
+        title: "Friend request",
+        body: "@alan wants to be friends.",
+        resourceId: "42",
+        createdAt: "2026-08-15T20:00:00Z",
+      },
+    } as ChatSocketEvent)
+
+    expect(activityIslandNotifications()).toEqual([
+      expect.objectContaining({
+        id: "friend-request-42",
+        kind: "friend_request",
+        eyebrow: "Friends",
+        title: "Friend request",
+        body: "@alan wants to be friends.",
+      }),
+    ])
+  })
 })
 
 describe("workflow notifications", () => {

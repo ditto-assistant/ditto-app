@@ -1,11 +1,16 @@
-import { type Component, For, Show } from "solid-js"
+import { type Component, For, onMount, Show } from "solid-js"
 import { FLAG_NOTIFICATIONS } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
-import {
-  NOTIFICATION_KINDS,
-  useNotificationPreferences,
-} from "@/hooks/useNotificationInbox"
 import DittoSwitch from "@/components/brand/DittoSwitch"
+import {
+  dittoLiveActivityCapabilities,
+  nativeNotificationPermission,
+  nativeNotificationRegistrationState,
+  refreshDittoLiveActivityCapabilities,
+  refreshNativeNotificationPermission,
+  requestNativeNotificationPermission,
+} from "@/components/NativeNotificationsController"
+import { Button } from "@/components/ui/button"
+import { Bell, CheckCircle2, Info, Settings2 } from "@/components/v2/V2AppIcons"
 import {
   V2SettingsEmpty,
   V2SettingsGroup,
@@ -13,9 +18,47 @@ import {
   V2SettingsPage,
   V2SettingsRow,
 } from "@/components/v2/V2SettingsPrimitives"
+import { useFeature } from "@/hooks/useFeatures"
+import {
+  NOTIFICATION_KINDS,
+  useNotificationPreferences,
+} from "@/hooks/useNotificationInbox"
+import {
+  enqueueActivityIslandNotification,
+  liquidActivityIslandAlertsEnabled,
+  setLiquidActivityIslandAlertsEnabled,
+} from "@/lib/activityIslandNotifications"
+import { openNativeAppSettings } from "@/lib/nativeAppSettings"
+import { isNativeIOSPlatform } from "@/lib/platform"
+
+function statusLabel(): string {
+  switch (nativeNotificationPermission()) {
+    case "granted":
+      return "Allowed"
+    case "denied":
+      return "Blocked in iOS Settings"
+    case "prompt":
+      return "Not requested"
+    case "unavailable":
+      return "Available in the native iPhone app"
+  }
+}
+
+function registrationLabel(): string {
+  switch (nativeNotificationRegistrationState()) {
+    case "registered":
+      return "This iPhone is connected"
+    case "registering":
+      return "Connecting this iPhone"
+    case "error":
+      return "Ditto could not register this iPhone yet"
+    case "idle":
+      return "Waiting for notification access"
+  }
+}
 
 /**
- * Per-kind mutes for the notification inbox.
+ * Durable notification preferences plus native iOS delivery controls.
  *
  * The tab guards itself rather than relying on being hidden from the nav: a
  * deep link to /settings/notifications must not show controls for a feature the
@@ -24,6 +67,12 @@ import {
 const NotificationsTabContent: Component = () => {
   const enabled = useFeature(FLAG_NOTIFICATIONS)
   const { query, isEnabled, update } = useNotificationPreferences()
+  const nativeIOS = isNativeIOSPlatform()
+
+  onMount(() => {
+    void refreshNativeNotificationPermission()
+    void refreshDittoLiveActivityCapabilities()
+  })
 
   const toggle = (kind: string, next: boolean): void => {
     // A PARTIAL write: only this kind is sent, so toggling one switch can never
@@ -31,11 +80,26 @@ const NotificationsTabContent: Component = () => {
     update.mutate({ [kind]: next })
   }
 
+  const enableNotifications = async (): Promise<void> => {
+    const permission = await requestNativeNotificationPermission()
+    if (permission === "denied") void openNativeAppSettings()
+  }
+
+  const previewLiquidAlert = (): void => {
+    enqueueActivityIslandNotification({
+      id: `notification-preview-${Date.now()}`,
+      kind: "preview",
+      eyebrow: "Ditto",
+      title: "Your island is ready",
+      body: "Important updates will flow from the top of your iPhone.",
+    })
+  }
+
   return (
     <V2SettingsPage>
       <V2SettingsIntro
         title="Notifications"
-        description="Choose what waits for you in the bell. Anything you turn off is never recorded at all. It isn't hidden from you after the fact."
+        description="Choose how Ditto reaches you and what waits for you in the bell. Anything you turn off is never recorded at all."
       />
       <Show
         when={enabled()}
@@ -46,6 +110,91 @@ const NotificationsTabContent: Component = () => {
           />
         }
       >
+        <V2SettingsGroup
+          title="Native delivery"
+          description="Control alerts delivered by the native iPhone app."
+          action={
+            <Show when={nativeIOS && liquidActivityIslandAlertsEnabled()}>
+              <Button size="sm" variant="outline" onClick={previewLiquidAlert}>
+                Preview liquid alert
+              </Button>
+            </Show>
+          }
+        >
+          <V2SettingsRow
+            icon={<Bell aria-hidden="true" />}
+            title="iPhone notifications"
+            description={statusLabel()}
+            action={
+              <Show when={nativeIOS}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (nativeNotificationPermission() === "denied") {
+                      void openNativeAppSettings()
+                    } else {
+                      void enableNotifications()
+                    }
+                  }}
+                >
+                  {nativeNotificationPermission() === "denied"
+                    ? "Open Settings"
+                    : nativeNotificationPermission() === "granted"
+                      ? "Allowed"
+                      : "Enable"}
+                </Button>
+              </Show>
+            }
+          />
+          <V2SettingsRow
+            icon={<CheckCircle2 aria-hidden="true" />}
+            title="Device connection"
+            description={registrationLabel()}
+          />
+          <V2SettingsRow
+            icon={<Settings2 aria-hidden="true" />}
+            title="Live Activities"
+            description={
+              dittoLiveActivityCapabilities().supported
+                ? dittoLiveActivityCapabilities().enabled
+                  ? "Ongoing tasks can appear in the Dynamic Island and on the Lock Screen."
+                  : "Live Activities are disabled in iOS Settings."
+                : "Requires an ActivityKit-capable iPhone."
+            }
+            action={
+              <Show
+                when={
+                  nativeIOS &&
+                  dittoLiveActivityCapabilities().supported &&
+                  !dittoLiveActivityCapabilities().enabled
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void openNativeAppSettings()}
+                >
+                  Open Settings
+                </Button>
+              </Show>
+            }
+          />
+          <V2SettingsRow
+            icon={<Info aria-hidden="true" />}
+            title="Liquid in-app alerts"
+            description="Grow alerts below the physical Dynamic Island or Ditto's software island while the app is open."
+            action={
+              <DittoSwitch
+                checked={liquidActivityIslandAlertsEnabled()}
+                label="Liquid in-app alerts"
+                disabled={!nativeIOS}
+                onChange={setLiquidActivityIslandAlertsEnabled}
+              />
+            }
+          />
+        </V2SettingsGroup>
+
         <V2SettingsGroup title="What to notify me about">
           <Show
             when={!query.isPending}
@@ -56,10 +205,6 @@ const NotificationsTabContent: Component = () => {
                 <V2SettingsRow
                   title={item.label}
                   description={item.hint}
-                  // `action`, not `children`: the content slot is a
-                  // `flex: 1 1 auto` column meant for blocks, which stretches a
-                  // switch across the whole row. The action slot is `flex: none`
-                  // and centred, which is what a compact control wants.
                   action={
                     <DittoSwitch
                       checked={isEnabled(item.kind)}

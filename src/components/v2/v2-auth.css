@@ -19,6 +19,12 @@
   --ring: oklch(94% 0.006 265);
   background: var(--background) !important;
   color: var(--foreground);
+  padding-top: calc(
+    env(safe-area-inset-top, 0px) + clamp(0.75rem, 2dvh, 1.5rem)
+  );
+  padding-bottom: calc(
+    env(safe-area-inset-bottom, 0px) + clamp(0.75rem, 2dvh, 1.5rem)
+  );
   font-family:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   line-height: normal;
@@ -93,6 +99,13 @@
 .v2-auth-shell [data-slot="button"][data-variant="default"] {
   background: var(--foreground) !important;
   color: var(--card) !important;
+}
+
+@media (min-width: 640px) {
+  .v2-auth-shell {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 2rem);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 2rem);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

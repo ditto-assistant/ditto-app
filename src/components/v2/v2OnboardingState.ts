@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js"
 import { z } from "zod"
+import { isNativeIOSPlatform } from "@/lib/platform"
 import type { Memory } from "@/types/memory"
 
 // v2 resets the stored deck: the card set, its order, and the resolution
@@ -12,6 +13,7 @@ export const V2OnboardingCardIDSchema = z.enum([
   "connect-chats",
   "claim-handle",
   "connect-agents",
+  "enable-notifications",
   "setup-complete",
 ])
 
@@ -124,6 +126,12 @@ const SETUP: V2OnboardingSetup = {
       summary: "Give Codex or Claude Code the same memory you have, over MCP.",
     },
     {
+      id: "enable-notifications",
+      title: "Keep Ditto close",
+      summary:
+        "Let shared files and ongoing work reach you when Ditto is in the background.",
+    },
+    {
       id: "setup-complete",
       title: "You're set up",
       summary: "What is connected, and where to go next.",
@@ -134,7 +142,11 @@ const SETUP: V2OnboardingSetup = {
 /** Cards that represent real setup work, excluding the closing summary. */
 export function v2OnboardingTaskCardIDs(): V2OnboardingCardID[] {
   return SETUP.cards
-    .filter((card) => card.id !== "setup-complete")
+    .filter(
+      (card) =>
+        card.id !== "setup-complete" &&
+        (card.id !== "enable-notifications" || isNativeIOSPlatform())
+    )
     .map((card) => card.id)
 }
 
@@ -296,7 +308,11 @@ export function hasUnresolvedV2OnboardingCards(uid: string): boolean {
   const state = readStoredState(uid)
   return (
     state.active &&
-    SETUP.cards.some((card) => state.resolutions[card.id] === undefined)
+    SETUP.cards.some(
+      (card) =>
+        (card.id !== "enable-notifications" || isNativeIOSPlatform()) &&
+        state.resolutions[card.id] === undefined
+    )
   )
 }
 
