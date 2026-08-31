@@ -142,7 +142,9 @@ describe("V2ActivityIsland", () => {
 
     const { container } = render(() => <V2ActivityIsland />)
 
-    expect(container.querySelector(".v2-card-indicator-toggle")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Notifications" })
+    ).toBeInTheDocument()
     expect(container.querySelector(".v2-island-anchor")).toHaveClass(
       "has-foreground-activity"
     )
@@ -175,17 +177,21 @@ describe("V2ActivityIsland", () => {
     expect(mocks.requestAgentTasks).toHaveBeenCalledOnce()
   })
 
-  it("leaves the physical island idle when there is no running work", () => {
+  it("keeps the notification bell active beside an idle physical island", async () => {
     mocks.runtime = "native-ios"
     mocks.presentationMode = "physical"
 
     const { container } = render(() => <V2ActivityIsland />)
 
-    expect(container.querySelector(".v2-card-indicator-toggle")).toBeNull()
+    const bell = screen.getByRole("button", { name: "Notifications" })
+    expect(bell).toBeEnabled()
     expect(container.querySelector(".v2-island-anchor")).not.toHaveClass(
       "has-foreground-activity"
     )
     expect(container.querySelector(".v2-island-task-activity")).toBeNull()
+
+    await fireEvent.click(bell)
+    expect(v2NotificationsPopoverOpen()).toBe(true)
   })
 
   it("reveals a native iOS notification and runs its contextual action", async () => {
@@ -212,7 +218,8 @@ describe("V2ActivityIsland", () => {
       "has-foreground-activity"
     )
     expect(container.querySelector(".v2-island-task-activity")).toBeNull()
-    expect(container.querySelector(".v2-card-indicator-toggle")).toBeNull()
+    const bell = screen.getByRole("button", { name: "Notifications" })
+    expect(bell).toBeEnabled()
     expect(container.querySelector(".v2-island-notification")).toHaveAttribute(
       "data-island-presentation",
       "physical"
@@ -225,9 +232,15 @@ describe("V2ActivityIsland", () => {
     expect(screen.queryByText("Project notes")).toBeNull()
     expect(container.querySelector(".v2-island-ripple-edge")).toBeNull()
 
+    await fireEvent.click(bell)
+    expect(v2NotificationsPopoverOpen()).toBe(true)
+    await fireEvent.click(bell)
+    expect(v2NotificationsPopoverOpen()).toBe(false)
+
     await fireEvent.click(
       screen.getByRole("button", { name: /Open notification/ })
     )
+    expect(v2NotificationsPopoverOpen()).toBe(false)
     expect(screen.getByText("Ada shared a file")).toBeInTheDocument()
     expect(screen.getByText("Project notes")).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "View file" }))

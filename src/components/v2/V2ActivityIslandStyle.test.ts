@@ -28,12 +28,16 @@ describe("V2 activity island styles", () => {
     expect(styles).not.toContain("is-notch")
   })
 
-  it("keeps unresolved and idle physical island anchors non-interactive", () => {
+  it("keeps empty anchors inert without disabling the notification bell", () => {
     expect(styles).toMatch(
-      /\.v2-island-anchor\.is-resolving,[\s\S]*?\.v2-island-anchor\.is-physical:not\(\.has-foreground-activity\):not\(\s*\.has-liquid-notification\s*\) \{[\s\S]*?pointer-events: none;/
+      /\.v2-island-anchor\.is-resolving:not\(\.has-notification-control\),[\s\S]*?\.v2-island-anchor\.is-physical:not\(\.has-foreground-activity\):not\(\s*\.has-liquid-notification\s*\):not\(\.has-notification-control\) \{[\s\S]*?pointer-events: none;/
     )
     expect(styles).toMatch(
-      /\.v2-island-anchor\.has-foreground-activity \{[\s\S]*?pointer-events: auto;/
+      /\.v2-island-anchor:is\([\s\S]*?\.has-notification-control,[\s\S]*?\.has-foreground-activity,[\s\S]*?\.has-liquid-notification[\s\S]*?\) \{[\s\S]*?pointer-events: auto;/
+    )
+    expect(activityIsland).toContain('"has-notification-control": visible()')
+    expect(activityIsland).toMatch(
+      /<Show when=\{visible\(\)\}>[\s\S]*?class="v2-card-indicator-toggle"/
     )
   })
 

@@ -98,6 +98,7 @@ export default function V2ActivityIsland() {
         "is-physical": presentationMode() === "physical",
         "is-software": presentationMode() === "software",
         "is-resolving": presentationMode() === "resolving",
+        "has-notification-control": visible(),
         "has-liquid-notification": hasLiquidNotification(),
         "has-foreground-activity": hasPhysicalActivity(),
       }}
@@ -106,7 +107,7 @@ export default function V2ActivityIsland() {
       data-safe-area-aware={deviceContext.safeAreaAware ? "true" : "false"}
       data-island-presentation={presentationMode()}
     >
-      <Show when={visible() && presentationMode() === "software"}>
+      <Show when={visible()}>
         <button
           type="button"
           class="v2-card-indicator-toggle"

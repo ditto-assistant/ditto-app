@@ -629,14 +629,18 @@
   --v2-island: #000;
 }
 
-.v2-island-anchor.is-resolving,
+.v2-island-anchor.is-resolving:not(.has-notification-control),
 .v2-island-anchor.is-physical:not(.has-foreground-activity):not(
     .has-liquid-notification
-  ) {
+  ):not(.has-notification-control) {
   pointer-events: none;
 }
 
-.v2-island-anchor.has-foreground-activity {
+.v2-island-anchor:is(
+  .has-notification-control,
+  .has-foreground-activity,
+  .has-liquid-notification
+) {
   pointer-events: auto;
 }
 
