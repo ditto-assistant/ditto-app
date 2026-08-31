@@ -204,9 +204,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     const sessionUpdate = nextUser
       ? syncFirstPartySession(nextUser)
       : clearFirstPartySession()
-    await sessionUpdate.catch((err) => {
-      console.warn("Unable to update shared HeyDitto session:", err)
-    })
+    await sessionUpdate
   }
 
   const resetNativeAuthSession = async (action: string) => {
@@ -240,6 +238,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
     await logOutNativePurchases("before account switch")
     await resetNativeAuthSession("before account switch")
     setActiveAccountSession(accountID)
+    // Do not let callers open a sibling console until the shared cookie
+    // represents the newly active account.
+    await refreshSharedBrowserSession()
     resetAccountScopedState()
   }
 
