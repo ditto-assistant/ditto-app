@@ -112,6 +112,11 @@ const AppCard: Component<{
                 <Var>{props.app.toolCount}</Var> tools
               </T>
             </span>
+            <Show when={props.app.id === "docs"}>
+              <Badge variant="secondary" class="px-1.5 py-0 text-[10px]">
+                DOCX
+              </Badge>
+            </Show>
           </div>
           <p class="text-xs text-muted-foreground mt-0.5 truncate">
             {t(props.app.description)}
