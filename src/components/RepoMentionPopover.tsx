@@ -28,7 +28,10 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
 
   return (
     <Show when={props.visible && (props.isLoading || filtered().length > 0)}>
-      <div class="absolute bottom-full left-0 right-0 mb-1 z-50 max-h-[300px] overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-lg">
+      <div
+        data-repo-mention-popover
+        class="absolute bottom-full left-0 right-0 mb-1 z-50 max-h-[300px] overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-lg"
+      >
         <div class="px-2 py-1 text-[10px] text-muted-foreground">
           <T>Repositories</T>
         </div>

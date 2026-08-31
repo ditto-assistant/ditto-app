@@ -1155,6 +1155,7 @@ function renderSendMessage() {
 beforeEach(() => {
   vi.clearAllMocks()
   delete window.__dittoDesktopInitialComposerAutofocusDone
+  delete window.__dittoComposerFocusLeaseUntil
   localStorage.removeItem("ditto-memory-recall")
 
   // Reset signals to defaults
@@ -1422,7 +1423,7 @@ describe("SendMessage", () => {
       })
     })
 
-    it("restores textarea focus after activating repo mentions", async () => {
+    it("restores textarea focus when the repo picker blurs after opening", async () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId("message-textarea")
@@ -1432,11 +1433,53 @@ describe("SendMessage", () => {
       fireEvent.input(textarea, {
         target: { value: "@" },
       })
+
+      // Let the old one-frame mention workaround and mount autofocus burst
+      // expire. The production bug happens after picker/query work settles.
+      await new Promise((resolve) => setTimeout(resolve, 400))
       textarea.blur()
 
       await waitFor(() => {
         expect(document.activeElement).toBe(textarea)
       })
+    })
+
+    it("restores focus after an active desktop composer remount", async () => {
+      const firstRender = renderSendMessage()
+      const firstTextarea = screen.getByTestId("message-textarea")
+      firstTextarea.focus()
+      fireEvent.input(firstTextarea, {
+        target: { value: "still typing" },
+      })
+
+      firstRender.unmount()
+      renderSendMessage()
+      const remountedTextarea = screen.getByTestId("message-textarea")
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(remountedTextarea)
+      })
+    })
+
+    it("does not restore focus after an intentional pointer interaction", async () => {
+      renderSendMessage()
+      const textarea = screen.getByTestId("message-textarea")
+      const otherButton = document.createElement("button")
+      document.body.appendChild(otherButton)
+
+      try {
+        textarea.focus()
+        fireEvent.input(textarea, {
+          target: { value: "@" },
+        })
+        fireEvent.pointerDown(otherButton)
+        otherButton.focus()
+
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(document.activeElement).toBe(otherButton)
+      } finally {
+        otherButton.remove()
+      }
     })
 
     it("restores textarea focus after selecting a repo mention", async () => {

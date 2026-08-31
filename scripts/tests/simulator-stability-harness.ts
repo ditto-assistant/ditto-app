@@ -1033,6 +1033,90 @@ async function runComposerRefocusStability(page: Page) {
   return { composerFocusCalls: snapshot.composerFocusCalls }
 }
 
+async function runRepoMentionFocusStability(page: Page) {
+  await page.evaluate(async () => {
+    window.__dittoSimulator!.openNewChat()
+    await window.__dittoSimulator!.configureGitHub({
+      connected: true,
+      repoDelayMs: 900,
+      repos: [
+        {
+          id: 1,
+          name: "ditto-app",
+          fullName: "ditto-assistant/ditto-app",
+          private: true,
+          description: "Ditto desktop app",
+          htmlUrl: "https://github.com/ditto-assistant/ditto-app",
+          cloneUrl: "https://github.com/ditto-assistant/ditto-app.git",
+          language: "TypeScript",
+          defaultBranch: "main",
+        },
+      ],
+    })
+  })
+
+  const textarea = page.getByPlaceholder("Message Ditto")
+  await textarea.waitFor({ state: "visible", timeout: 30_000 })
+  await textarea.focus()
+  await page.evaluate(() => {
+    window.__dittoStabilityProbe!.resetFocusCount()
+    window.__dittoStabilityProbe!.resetComposerMutationCount()
+    window.__dittoStabilityProbe!.resetMainContentRemovalCount()
+  })
+
+  await page.keyboard.down("Shift")
+  await page.keyboard.press("Digit2")
+  await page.keyboard.up("Shift")
+  await page.getByText("ditto-app", { exact: true }).waitFor({
+    state: "visible",
+    timeout: 5_000,
+  })
+  // Reproduce the delayed focusout that the old one-frame workaround missed:
+  // the picker/query has finished opening before the browser drops focus.
+  await textarea.evaluate((element) => element.blur())
+  await page.waitForFunction(() => {
+    const composer = document.querySelector(
+      "textarea[placeholder='Message Ditto'], textarea[aria-label='Message Ditto']"
+    )
+    return document.activeElement === composer
+  })
+  await textarea.pressSequentially("ditto", { delay: 180 })
+
+  const [value, textareaFocused, snapshot] = await Promise.all([
+    textarea.inputValue(),
+    textarea.evaluate((element) => document.activeElement === element),
+    stabilitySnapshot(page),
+  ])
+
+  if (value !== "@ditto") {
+    throw new Error(
+      `repo mention typing was interrupted after opening the picker: value=${JSON.stringify(value)}`
+    )
+  }
+  if (!textareaFocused) {
+    throw new Error("repo mention picker stole focus from the composer")
+  }
+  if (snapshot.mainContentRemovals > 0 || snapshot.composerRemovals > 0) {
+    throw new Error(
+      `repo mention picker remounted UI: mainContentRemovals=${snapshot.mainContentRemovals}, composerRemovals=${snapshot.composerRemovals}, events=${JSON.stringify(snapshot.composerRemovalEvents)}`
+    )
+  }
+  if (snapshot.composerBlurEvents !== 1) {
+    throw new Error(
+      `expected one injected repo-picker blur, saw ${snapshot.composerBlurEvents}`
+    )
+  }
+
+  return {
+    value,
+    textareaFocused,
+    recoveredInjectedBlur: snapshot.composerBlurEvents === 1,
+    composerBlurEvents: snapshot.composerBlurEvents,
+    composerRemovals: snapshot.composerRemovals,
+    mainContentRemovals: snapshot.mainContentRemovals,
+  }
+}
+
 async function runNewChatSettingsReturnFocusStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openNewChat())
   const textarea = page.getByPlaceholder("Message Ditto")
@@ -1565,6 +1649,10 @@ async function main() {
     {
       id: "composer-window-focus-does-not-double-refocus",
       run: () => runComposerRefocusStability(page),
+    },
+    {
+      id: "repo-mention-keeps-composer-focused",
+      run: () => runRepoMentionFocusStability(page),
     },
     {
       id: "new-chat-settings-return-keeps-composer-focus-stable",
