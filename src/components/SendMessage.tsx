@@ -192,8 +192,25 @@ import type { Model, Vendor } from "@/types/llm"
 declare global {
   interface Window {
     __dittoDesktopInitialComposerAutofocusDone?: boolean
+    __dittoComposerFocusLeaseUntil?: number
   }
 }
+
+const COMPOSER_FOCUS_LEASE_MS = 5_000
+
+// Treat a recently typed desktop composer as the focus owner long enough for
+// lazy picker/query work or a transient remount to finish. Intentional focus
+// moves cancel the lease in the pointer/blur handlers below.
+const renewComposerFocusLease = () => {
+  window.__dittoComposerFocusLeaseUntil = Date.now() + COMPOSER_FOCUS_LEASE_MS
+}
+
+const clearComposerFocusLease = () => {
+  delete window.__dittoComposerFocusLeaseUntil
+}
+
+const hasComposerFocusLease = () =>
+  (window.__dittoComposerFocusLeaseUntil ?? 0) > Date.now()
 
 const QUEUE_AUTO_RUN_DELAY_MS = 1000
 const QUEUE_REORDER_COOLDOWN_MS = 3000
@@ -4118,6 +4135,9 @@ export default function SendMessage(props: SendMessageProps) {
   const handleTextareaChange = (
     e: Event & { currentTarget: HTMLTextAreaElement }
   ) => {
+    if (shouldAutoFocusTextarea()) {
+      renewComposerFocusLease()
+    }
     const val = e.currentTarget.value
     setMessage(val)
 
@@ -4135,7 +4155,6 @@ export default function SendMessage(props: SendMessageProps) {
           setMentionQuery(query)
           setMentionStartPos(lastAtIndex)
           setMentionIndex(0)
-          scheduleMentionTextareaFocus()
           return
         }
       }
@@ -4549,8 +4568,28 @@ export default function SendMessage(props: SendMessageProps) {
       scheduleTextareaFocusForExplicitRequest()
     })
 
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!hasComposerFocusLease()) return
+      if (!(event.target instanceof Element)) {
+        clearComposerFocusLease()
+        return
+      }
+      if (
+        event.target === textAreaRef ||
+        event.target.closest("[data-repo-mention-popover]")
+      ) {
+        return
+      }
+      clearComposerFocusLease()
+    }
+
     scheduleInitialDesktopTextareaFocus()
     scheduleMobileTextareaFocusAfterSurfaceReturn()
+    if (hasComposerFocusLease()) {
+      scheduleTextareaFocusBurst()
+    }
+    document.addEventListener("pointerdown", handlePointerDown, true)
+    window.addEventListener("blur", clearComposerFocusLease)
     document.addEventListener("visibilitychange", onVisible)
     window.addEventListener(
       "focus",
@@ -4563,6 +4602,8 @@ export default function SendMessage(props: SendMessageProps) {
 
     onCleanup(() => {
       document.removeEventListener("visibilitychange", onVisible)
+      document.removeEventListener("pointerdown", handlePointerDown, true)
+      window.removeEventListener("blur", clearComposerFocusLease)
       window.removeEventListener(
         "focus",
         scheduleMobileTextareaFocusAfterSurfaceReturn
@@ -5129,7 +5170,31 @@ export default function SendMessage(props: SendMessageProps) {
                     setIsTextareaFocused(true)
                     requestAnimationFrame(scrollTextareaIntoView)
                   }}
-                  onBlur={() => setIsTextareaFocused(false)}
+                  onBlur={(event) => {
+                    setIsTextareaFocused(false)
+                    if (!hasComposerFocusLease()) return
+                    if (!shouldAutoFocusTextarea()) {
+                      clearComposerFocusLease()
+                      return
+                    }
+                    if (
+                      event.relatedTarget instanceof Element &&
+                      !event.relatedTarget.closest(
+                        "[data-repo-mention-popover]"
+                      )
+                    ) {
+                      clearComposerFocusLease()
+                      return
+                    }
+                    if (
+                      document.visibilityState === "hidden" ||
+                      hasActiveModalRoot()
+                    ) {
+                      clearComposerFocusLease()
+                      return
+                    }
+                    scheduleMentionTextareaFocus({ force: true })
+                  }}
                   placeholder={
                     shouldQueueSubmit()
                       ? composerHasText()

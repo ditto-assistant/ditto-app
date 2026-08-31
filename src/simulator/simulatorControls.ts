@@ -24,6 +24,7 @@ import {
   type SimulatorOverride,
   type SimulatorOverrideMatcher,
 } from "./simulatorOverrides"
+import { configureSimulatorGitHub } from "./simulatorGitHub"
 
 type ThreadsContext = ReturnType<typeof useThreads>
 
@@ -96,6 +97,22 @@ declare global {
       clearEndpointOverrides: () => void
       /** Snapshot of active overrides, for assertions. */
       listEndpointOverrides: () => ReturnType<typeof listSimulatorOverrides>
+      /** Seed GitHub query state for repo-mention interaction scenarios. */
+      configureGitHub: (options: {
+        connected: boolean
+        repos?: Array<{
+          id: number
+          name: string
+          fullName: string
+          private: boolean
+          description: string
+          htmlUrl: string
+          cloneUrl: string
+          language: string
+          defaultBranch: string
+        }>
+        repoDelayMs?: number
+      }) => Promise<void>
       /** Open the agent-tasks panel (right pane) deterministically. */
       openAgentTasks: () => void
       /** Refetch the agent jobs + workflows queries (background — keeps data). */
@@ -229,6 +246,15 @@ export function installSimulatorControls(
     clearEndpointOverride: (matcher) => clearSimulatorOverride(matcher),
     clearEndpointOverrides: () => clearSimulatorOverrides(),
     listEndpointOverrides: () => listSimulatorOverrides(),
+    configureGitHub: async (options) => {
+      configureSimulatorGitHub(options)
+      await queryClient.resetQueries({
+        queryKey: ["github-status", SIMULATOR_USER_ID],
+      })
+      await queryClient.resetQueries({
+        queryKey: ["github-repos", SIMULATOR_USER_ID],
+      })
+    },
     openAgentTasks: () => {
       setRightPaneTab("agent-tasks")
       setRightSidebarOpen(true)

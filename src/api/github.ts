@@ -88,12 +88,9 @@ export async function exchangeGitHubCode(
 
 export async function getGitHubStatus(userId: string): Promise<GitHubStatus> {
   if (import.meta.env.VITE_SIMULATOR) {
-    return {
-      connected: false,
-      reauthorizationRequired: false,
-      connection: null,
-      dittoAccounts: [],
-    }
+    const { getSimulatorGitHubStatus } =
+      await import("@/simulator/simulatorGitHub")
+    return getSimulatorGitHubStatus()
   }
 
   const res = await fetchWithDittoHeaders(
@@ -120,7 +117,9 @@ export async function disconnectGitHub(userId: string): Promise<void> {
 
 export async function listGitHubRepos(userId: string): Promise<GitHubRepo[]> {
   if (import.meta.env.VITE_SIMULATOR) {
-    return []
+    const { listSimulatorGitHubRepos } =
+      await import("@/simulator/simulatorGitHub")
+    return listSimulatorGitHubRepos()
   }
 
   const res = await fetchWithDittoHeaders(
