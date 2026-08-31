@@ -22,7 +22,6 @@ import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import LiveMode from "@/components/LiveMode"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
-import { BrowserSessionOverlayHost } from "@/components/chat-message/BrowserSessionOverlay"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
@@ -546,7 +545,6 @@ const FullApp = () => {
                               </Route>
                             </Router>
                             <FeedbackCommentModalHost />
-                            <BrowserSessionOverlayHost />
                           </BookmarkProvider>
                         </ModalProvider>
                       </MemoryNodeViewerProvider>
