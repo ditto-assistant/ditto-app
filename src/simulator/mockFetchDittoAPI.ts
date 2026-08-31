@@ -1647,8 +1647,8 @@ let simulatorCrossAppGrants: SimulatorCrossAppGrant[] = []
 // would make the pane indistinguishable from the flag being off.
 // --- Chat connectors (Settings → Apps) ---
 // The catalog mirrors the shapes the backend advertises: a live OAuth provider
-// (Slack), a live phone/challenge provider (Telegram), WhatsApp QR pairing, and
-// Google Messages cookie + emoji pairing. Discord is live but starts
+// (Slack), a live phone/challenge provider (Telegram), and WhatsApp and Google
+// Messages QR pairing. Discord is live but starts
 // unconnected, which is what makes the mixed connected/not-connected list
 // worth looking at in the simulator.
 const simulatorConnectorCatalog = [
@@ -1705,7 +1705,7 @@ const simulatorConnectorCatalog = [
   {
     id: "googlemessages",
     name: "Google Messages",
-    authKind: "cookies",
+    authKind: "qr",
     logoKey: "googlemessages",
     description:
       "Sync SMS and RCS conversations through your paired Android phone.",
@@ -1714,7 +1714,7 @@ const simulatorConnectorCatalog = [
     officialApi: false,
     risk: "medium",
     setupSummary:
-      "Import a Messages for web session, then confirm the matching emoji on Android.",
+      "Link Ditto as a Google Messages web device by scanning a QR code from Device pairing on Android. Availability depends on your account and region.",
     setupUrl: "https://github.com/mautrix/gmessages",
   },
 ]
@@ -3022,6 +3022,7 @@ const handleSimulatorRequest = (
       }
     }
     if (catalogEntry?.authKind === "qr" && !creds._state) {
+      const googleMessages = provider === "googlemessages"
       return {
         handled: true,
         status: 200,
@@ -3029,8 +3030,12 @@ const handleSimulatorRequest = (
           challenge: {
             field: "poll",
             kind: "qr",
-            prompt: "DITTO-SIMULATOR-WHATSAPP-PAIRING",
-            state: "simulator-whatsapp-pairing-state",
+            prompt: googleMessages
+              ? "DITTO-SIMULATOR-GOOGLE-MESSAGES-PAIRING"
+              : "DITTO-SIMULATOR-WHATSAPP-PAIRING",
+            state: googleMessages
+              ? "simulator-google-messages-pairing-state"
+              : "simulator-whatsapp-pairing-state",
           },
         },
       }

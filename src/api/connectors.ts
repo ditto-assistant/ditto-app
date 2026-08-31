@@ -8,8 +8,8 @@ import { Result } from "@/types/common"
 //   token        → a bearer/user token
 //   phone        → phone number + login code (Telegram)
 //   oauth        → server-driven redirect flow (Slack, Discord; no inline form)
-//   qr           → scan a QR to link a device (WhatsApp)
-//   cookies      → import a web session, then confirm pairing (Google Messages)
+//   qr           → scan a QR to link a device (WhatsApp, Google Messages)
+//   cookies      → compatibility flow for bridges that import a web session
 //   unknown      → a kind this build predates; that one card degrades
 //
 // Deliberately not a bare enum: the catalog is a single array, so one

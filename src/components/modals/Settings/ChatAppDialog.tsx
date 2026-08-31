@@ -94,6 +94,33 @@ export function chatAppStatus(app: ChatApp): SettingsAppStatus {
   return "available"
 }
 
+type QRConnector = Pick<Connector, "id" | "name">
+
+export function connectorQRAlt(connector: QRConnector): string {
+  if (connector.id === "whatsapp") return "WhatsApp linked-device QR code"
+  if (connector.id === "googlemessages") {
+    return "Google Messages device-pairing QR code"
+  }
+  return `${connector.name} device-pairing QR code`
+}
+
+export function connectorQRInstructions(connector: QRConnector): string {
+  if (connector.id === "whatsapp") {
+    return "In WhatsApp, open Linked devices, choose Link a device, and scan this code."
+  }
+  if (connector.id === "googlemessages") {
+    return "On your Android phone, open Google Messages, tap your profile picture, choose Device pairing, then QR code scanner and scan this code."
+  }
+  return `Open ${connector.name} on your primary phone and scan this code from its device-pairing screen.`
+}
+
+export function connectorQRIntro(connector: QRConnector): string {
+  if (connector.id === "googlemessages") {
+    return "Ditto will link as a Google Messages web device. Your Android phone must remain online. QR pairing may not be available for every account or region."
+  }
+  return "Ditto will create a linked device. Your primary phone stays in control and must remain active."
+}
+
 export const ChatAppDialog: Component<{
   app: ChatApp | null
   onRefresh: () => void
@@ -631,7 +658,7 @@ const ConnectForm: Component<{
                   {(url) => (
                     <img
                       src={url()}
-                      alt="WhatsApp linked-device QR code"
+                      alt={connectorQRAlt(props.connector)}
                       class="mx-auto h-60 w-60 rounded-xl border bg-white p-2"
                     />
                   )}
@@ -647,10 +674,7 @@ const ConnectForm: Component<{
                     </T>
                   }
                 >
-                  <T>
-                    In WhatsApp, open Linked devices, choose Link a device, and
-                    scan this code.
-                  </T>
+                  {connectorQRInstructions(props.connector)}
                 </Show>
               </p>
               <p
@@ -695,10 +719,7 @@ const ConnectForm: Component<{
 
         <Match when={!challenge() && props.connector.authKind === "qr"}>
           <p class="text-xs text-muted-foreground">
-            <T>
-              Ditto will create a linked device. Your primary phone stays in
-              control and must remain active.
-            </T>
+            {connectorQRIntro(props.connector)}
           </p>
         </Match>
 
