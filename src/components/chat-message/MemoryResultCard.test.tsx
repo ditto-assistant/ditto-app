@@ -40,15 +40,36 @@ describe("MemoryResultCard", () => {
       screen.getByText("Can we simplify the memory search cards?")
     ).toBeInTheDocument()
     expect(
-      screen.getByText(
+      screen.queryByText(
         "Lead with what each conversation was about and keep metadata quiet."
       )
-    ).toBeInTheDocument()
+    ).not.toBeInTheDocument()
     expect(screen.getByText("Conversation")).toBeInTheDocument()
     expect(screen.getByText("May 21, 2026")).toBeInTheDocument()
     expect(screen.queryByText(/a96d63c0/i)).not.toBeInTheDocument()
 
     fireEvent.click(card)
     expect(mockViewMemory).toHaveBeenCalledWith("memory-a96d63c0")
+  })
+
+  it("uses a real server title above an independent summary", () => {
+    render(() => (
+      <MemoryResultCard
+        type="memory"
+        result={{
+          id: "memory-33ab82d8",
+          title: "Memory Search Preview Design",
+          summary:
+            "Peyton prefers compact result cards with quiet metadata and no exposed identifiers.",
+        }}
+      />
+    ))
+
+    expect(screen.getByText("Memory Search Preview Design")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Peyton prefers compact result cards with quiet metadata and no exposed identifiers."
+      )
+    ).toBeInTheDocument()
   })
 })

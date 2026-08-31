@@ -6,7 +6,7 @@ import {
 } from "./memory-result-preview"
 
 describe("buildMemoryResultPreview", () => {
-  it("turns a conversation preview into a title and supporting excerpt", () => {
+  it("uses the user side as the only headline when no real title exists", () => {
     expect(
       buildMemoryResultPreview({
         preview:
@@ -14,11 +14,10 @@ describe("buildMemoryResultPreview", () => {
       })
     ).toEqual({
       title: "We decided to ship the new onboarding on Tuesday.",
-      detail: "The remaining work is the empty state and analytics event.",
     })
   })
 
-  it("uses readable content instead of a generic or identifier-like title", () => {
+  it("does not split one summary into a fake title and description", () => {
     expect(
       buildMemoryResultPreview({
         title: "Memory a96d63c0",
@@ -26,8 +25,22 @@ describe("buildMemoryResultPreview", () => {
           "Peyton prefers compact result cards. The action should stay discoverable without a View label.",
       })
     ).toEqual({
-      title: "Peyton prefers compact result cards.",
-      detail: "The action should stay discoverable without a View label.",
+      title:
+        "Peyton prefers compact result cards. The action should stay discoverable without a View label.",
+    })
+  })
+
+  it("shows supporting text only when the server supplies a real title", () => {
+    expect(
+      buildMemoryResultPreview({
+        title: "Memory Search Preview Design",
+        summary:
+          "Peyton prefers compact result cards with quiet metadata and no exposed identifiers.",
+      })
+    ).toEqual({
+      title: "Memory Search Preview Design",
+      detail:
+        "Peyton prefers compact result cards with quiet metadata and no exposed identifiers.",
     })
   })
 

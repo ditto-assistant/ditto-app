@@ -73,14 +73,10 @@ function splitConversationPreview(value: string): MemoryPreview | null {
   const title = cleanMemoryText(
     user?.replace(USER_PREFIX, "") ?? ditto?.replace(DITTO_PREFIX, "")
   )
-  const detail = cleanMemoryText(
-    user && ditto ? ditto.replace(DITTO_PREFIX, "") : undefined
-  )
 
   if (!title) return null
   return {
-    title: truncateAtWord(title, 110),
-    detail: detail ? truncateAtWord(detail, 180) : undefined,
+    title: truncateAtWord(title, 180),
   }
 }
 
@@ -88,15 +84,8 @@ function splitNaturalPreview(value: string): MemoryPreview {
   const cleaned = cleanMemoryText(value)
   if (!cleaned) return { title: "Past conversation" }
 
-  const sentenceEnd = cleaned.slice(0, 111).search(/[.!?](?:\s|$)/)
-  const titleEnd =
-    sentenceEnd >= 24 ? sentenceEnd + 1 : Math.min(96, cleaned.length)
-  const title = truncateAtWord(cleaned.slice(0, titleEnd), 96)
-  const detail = cleaned.slice(titleEnd).trim()
-
   return {
-    title,
-    detail: detail ? truncateAtWord(detail, 180) : undefined,
+    title: truncateAtWord(cleaned, 180),
   }
 }
 
