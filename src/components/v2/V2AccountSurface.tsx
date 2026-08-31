@@ -36,12 +36,14 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { formatDollarBalance } from "@/lib/billingFormat"
+import type { DittoAccountSession } from "@/lib/firebase"
 import { planTierDisplayName } from "@/lib/planTierNames"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 interface V2AccountSurfaceProps {
   settingsSurface: JSX.Element
+  navigateToAccountLogin?: (path: string) => void
 }
 
 export default function V2AccountSurface(props: V2AccountSurfaceProps) {
@@ -57,7 +59,13 @@ export default function V2AccountSurface(props: V2AccountSurfaceProps) {
         />
       }
     >
-      <V2AccountLanding onOpenSettingsNavigation={navigation.openSidebar} />
+      <V2AccountLanding
+        onOpenSettingsNavigation={navigation.openSidebar}
+        navigateToAccountLogin={
+          props.navigateToAccountLogin ??
+          ((path) => window.location.assign(path))
+        }
+      />
     </Show>
   )
 }
@@ -208,6 +216,25 @@ interface ConnectedService {
   detail: string
 }
 
+type AccountIdentity = Pick<
+  DittoAccountSession,
+  "uid" | "email" | "displayName" | "photoURL"
+>
+
+function accountLabel(account: AccountIdentity): string {
+  return account.displayName?.trim() || account.email || "Ditto account"
+}
+
+function accountDetail(account: AccountIdentity): string {
+  const label = accountLabel(account)
+  const detail = account.email || account.uid
+  return detail === label ? "" : detail
+}
+
+function accountInitial(account: AccountIdentity): string {
+  return accountLabel(account).charAt(0).toUpperCase() || "D"
+}
+
 function ConnectedServiceMark(props: { service: ConnectedService }) {
   return (
     <span class="v2-profile-service-mark" aria-hidden="true">
@@ -228,8 +255,18 @@ function ConnectedServiceMark(props: { service: ConnectedService }) {
   )
 }
 
-function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
-  const { user, signOut } = useAuth()
+function V2AccountLanding(props: {
+  onOpenSettingsNavigation: () => void
+  navigateToAccountLogin: (path: string) => void
+}) {
+  const {
+    user,
+    accountSessions,
+    activeAccountID,
+    addAccount,
+    switchAccount,
+    signOut,
+  } = useAuth()
   const surfaces = useSurfaceCoordinator()
   const profile = useUser()
   const storage = useHippiusStorage()
@@ -255,6 +292,15 @@ function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
     return profile.data?.avatarURL || user()?.photoURL || ""
   })
   const [avatarFailed, setAvatarFailed] = createSignal(false)
+  const [accountSwitcherOpen, setAccountSwitcherOpen] = createSignal(false)
+  const [switchingAccountID, setSwitchingAccountID] = createSignal<
+    string | null
+  >(null)
+  const [addingAccount, setAddingAccount] = createSignal(false)
+  const [accountError, setAccountError] = createSignal("")
+  let accountSwitcherTrigger: HTMLButtonElement | undefined
+  let firstSwitchTarget: HTMLButtonElement | undefined
+  let addAccountTarget: HTMLButtonElement | undefined
   createEffect(on(avatarURL, () => setAvatarFailed(false)))
   const description = createMemo(() => {
     if (profile.isPending || profile.isLoading) return ""
@@ -370,6 +416,122 @@ function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
         return "Chats"
     }
   })
+  const activeAccount = createMemo<AccountIdentity | undefined>(() => {
+    const savedAccount = accountSessions().find(
+      (account) => account.id === activeAccountID()
+    )
+    if (savedAccount) return savedAccount
+
+    const activeUser = user()
+    if (!activeUser) return undefined
+    return {
+      uid: activeUser.uid,
+      email: activeUser.email,
+      displayName: activeUser.displayName,
+      photoURL: activeUser.photoURL,
+    }
+  })
+  const accountChangePending = () =>
+    switchingAccountID() !== null || addingAccount()
+
+  const changeAccount = async (accountID: string): Promise<void> => {
+    if (accountChangePending() || accountID === activeAccountID()) {
+      return
+    }
+
+    setAccountError("")
+    setSwitchingAccountID(accountID)
+    try {
+      await switchAccount(accountID)
+      closeAccountSwitcher()
+    } catch (error) {
+      console.error("Unable to switch Ditto accounts:", error)
+      setAccountError("Couldn’t switch accounts. Please try again.")
+    } finally {
+      setSwitchingAccountID(null)
+    }
+  }
+
+  const useAnotherAccount = async (): Promise<void> => {
+    if (accountChangePending()) return
+
+    setAccountError("")
+    setAddingAccount(true)
+    try {
+      const returnPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+      await addAccount()
+      props.navigateToAccountLogin(
+        `/login?redirect=${encodeURIComponent(returnPath)}`
+      )
+    } catch (error) {
+      console.error("Unable to add a Ditto account:", error)
+      setAccountError("Couldn’t start sign-in. Please try again.")
+      setAddingAccount(false)
+    }
+  }
+
+  const closeAccountSwitcher = (): void => {
+    setAccountSwitcherOpen(false)
+    queueMicrotask(() => accountSwitcherTrigger?.focus())
+  }
+
+  const toggleAccountSwitcher = (): void => {
+    if (accountSwitcherOpen()) {
+      closeAccountSwitcher()
+      return
+    }
+
+    firstSwitchTarget = undefined
+    addAccountTarget = undefined
+    setAccountError("")
+    setAccountSwitcherOpen(true)
+    queueMicrotask(() => (firstSwitchTarget ?? addAccountTarget)?.focus())
+  }
+
+  const handleAccountSwitcherKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") {
+      event.preventDefault()
+      closeAccountSwitcher()
+      return
+    }
+
+    if (event.key === "Tab") {
+      setAccountSwitcherOpen(false)
+      return
+    }
+
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      return
+    }
+
+    const menu = event.currentTarget
+    if (!(menu instanceof HTMLDivElement)) return
+
+    const menuItems: HTMLButtonElement[] = Array.from(
+      menu.querySelectorAll<HTMLButtonElement>(
+        "[role='menuitem']:not(:disabled)"
+      )
+    )
+    if (menuItems.length === 0) return
+
+    event.preventDefault()
+    const currentIndex = menuItems.indexOf(
+      document.activeElement as HTMLButtonElement
+    )
+    let nextIndex = currentIndex
+    if (event.key === "Home") nextIndex = 0
+    if (event.key === "End") nextIndex = menuItems.length - 1
+    if (event.key === "ArrowDown") {
+      nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % menuItems.length
+    }
+    if (event.key === "ArrowUp") {
+      nextIndex =
+        currentIndex < 0
+          ? menuItems.length - 1
+          : (currentIndex - 1 + menuItems.length) % menuItems.length
+    }
+    menuItems[nextIndex]?.focus()
+  }
 
   const openSettingsTab = (tab: SettingsSurfaceTab): void => {
     surfaces.openSettings(tab)
@@ -426,7 +588,31 @@ function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
                 />
               </Show>
             </span>
-            <h1 id="v2-profile-name">{name()}</h1>
+            <div class="v2-profile-heading-row">
+              <h1 id="v2-profile-name">{name()}</h1>
+              <Show when={activeAccount()}>
+                {(account) => (
+                  <button
+                    ref={(element) => {
+                      accountSwitcherTrigger = element
+                    }}
+                    type="button"
+                    class="v2-account-switcher-trigger"
+                    aria-label={`Switch account. Current account: ${accountLabel(account())}`}
+                    aria-haspopup="menu"
+                    aria-expanded={accountSwitcherOpen()}
+                    aria-controls="v2-account-switcher"
+                    onClick={toggleAccountSwitcher}
+                  >
+                    <span>{account().email || accountLabel(account())}</span>
+                    <V2Icon
+                      name="down"
+                      class={accountSwitcherOpen() ? "is-open" : ""}
+                    />
+                  </button>
+                )}
+              </Show>
+            </div>
             <Show when={handle()}>
               <p class="v2-profile-handle">@{handle()}</p>
             </Show>
@@ -442,6 +628,101 @@ function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
                     </a>
                   )}
                 </For>
+              </div>
+            </Show>
+
+            <Show when={accountSwitcherOpen()}>
+              <div class="v2-account-switcher">
+                <div
+                  id="v2-account-switcher"
+                  class="v2-account-switcher-list"
+                  role="menu"
+                  aria-label="Signed in accounts"
+                  onKeyDown={handleAccountSwitcherKeyDown}
+                >
+                  <For each={accountSessions()}>
+                    {(account) => {
+                      const isActive = () => account.id === activeAccountID()
+                      const detail = () => accountDetail(account)
+                      return (
+                        <button
+                          ref={(element) => {
+                            if (!isActive() && !firstSwitchTarget) {
+                              firstSwitchTarget = element
+                            }
+                          }}
+                          type="button"
+                          role="menuitem"
+                          class="v2-account-switcher-row"
+                          classList={{ "is-active": isActive() }}
+                          aria-label={
+                            isActive()
+                              ? `Current account: ${accountLabel(account)}`
+                              : `Switch to ${accountLabel(account)}, ${account.email || account.uid}`
+                          }
+                          aria-current={isActive() ? "true" : undefined}
+                          aria-busy={
+                            switchingAccountID() === account.id
+                              ? "true"
+                              : undefined
+                          }
+                          disabled={accountChangePending() || isActive()}
+                          onClick={() => void changeAccount(account.id)}
+                        >
+                          <span
+                            class="v2-account-switcher-avatar"
+                            aria-hidden="true"
+                          >
+                            <Show
+                              when={account.photoURL}
+                              fallback={accountInitial(account)}
+                            >
+                              {(photoURL) => <img src={photoURL()} alt="" />}
+                            </Show>
+                          </span>
+                          <span class="v2-account-switcher-copy">
+                            <strong>{accountLabel(account)}</strong>
+                            <Show when={detail()}>
+                              {(value) => <small>{value()}</small>}
+                            </Show>
+                          </span>
+                          <span class="v2-account-switcher-state">
+                            {switchingAccountID() === account.id
+                              ? "Switching…"
+                              : isActive()
+                                ? "Current"
+                                : "Switch"}
+                          </span>
+                        </button>
+                      )
+                    }}
+                  </For>
+
+                  <button
+                    ref={(element) => {
+                      addAccountTarget = element
+                    }}
+                    type="button"
+                    role="menuitem"
+                    class="v2-account-switcher-add"
+                    aria-busy={addingAccount() ? "true" : undefined}
+                    disabled={accountChangePending()}
+                    onClick={() => void useAnotherAccount()}
+                  >
+                    <V2Icon name="plus" />
+                    <span>
+                      {addingAccount()
+                        ? "Opening sign-in…"
+                        : "Add another account"}
+                    </span>
+                  </button>
+                </div>
+
+                <Show when={accountError()}>
+                  <p class="v2-account-switcher-error" role="alert">
+                    {accountError()}
+                  </p>
+                </Show>
               </div>
             </Show>
           </div>
