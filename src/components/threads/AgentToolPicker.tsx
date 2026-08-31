@@ -52,7 +52,10 @@ const groupLabel = (tool: AgentTool) => {
   if (tool.group === "settings") return "App settings"
   if (tool.group === "google") return "Google Workspace"
   if (tool.group === "github") return "GitHub"
-  return tool.connectionName || "MCP connections"
+  if (tool.group === "composio" || tool.group === "app")
+    return tool.connectionName || "Connected apps"
+  if (tool.group === "mcp") return tool.connectionName || "MCP connections"
+  return tool.connectionName || tool.group || "Other tools"
 }
 
 export function AgentToolPicker(props: {
@@ -83,7 +86,7 @@ export function AgentToolPicker(props: {
         name,
         label: name.replaceAll("_", " "),
         description: "This tool is not currently connected.",
-        group: "mcp" as const,
+        group: "mcp",
         connectionId: "unavailable",
         connectionName: "Unavailable",
         personalConnection: true,

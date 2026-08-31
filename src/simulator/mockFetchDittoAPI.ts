@@ -2938,6 +2938,120 @@ const handleSimulatorRequest = (
     }
   }
 
+  const composioCatalogMatch = path.match(
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps(?:\?([^#]*))?$/
+  )
+  if (method === "GET" && composioCatalogMatch) {
+    const params = new URLSearchParams(composioCatalogMatch[1] ?? "")
+    const query = (params.get("query") ?? "").toLowerCase()
+    const status = params.get("status") ?? ""
+    const category = params.get("category") ?? ""
+    const catalog = [
+      {
+        slug: "gmail",
+        name: "Gmail",
+        description: "Read, draft, and send email from Ditto.",
+        categories: ["Productivity", "Communication"],
+        toolCount: 42,
+        triggerCount: 3,
+        authSchemes: ["OAUTH2"],
+        noAuth: false,
+        iconUrl: "https://assets.heyditto.ai/apps/gmail.png",
+        source: "composio",
+        connections: [{ id: "sim-gmail", status: "ACTIVE", alias: "Personal" }],
+        connectionStatus: "connected",
+      },
+      {
+        slug: "notion",
+        name: "Notion",
+        description: "Search, create, and update pages and databases.",
+        categories: ["Productivity"],
+        toolCount: 53,
+        triggerCount: 0,
+        authSchemes: ["OAUTH2"],
+        noAuth: false,
+        iconUrl: "https://assets.heyditto.ai/apps/notion.png",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+      },
+      {
+        slug: "linear",
+        name: "Linear",
+        description: "Search and manage issues, projects, and comments.",
+        categories: ["Developer tools", "Project management"],
+        toolCount: 46,
+        triggerCount: 2,
+        authSchemes: ["OAUTH2"],
+        noAuth: false,
+        iconUrl: "https://assets.heyditto.ai/apps/linear.png",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+      },
+      {
+        slug: "hubspot",
+        name: "HubSpot",
+        description: "Work with contacts, companies, deals, and tickets.",
+        categories: ["CRM"],
+        toolCount: 244,
+        triggerCount: 8,
+        authSchemes: ["OAUTH2"],
+        noAuth: false,
+        iconUrl: "https://assets.heyditto.ai/apps/hubspot.png",
+        source: "composio",
+        connections: [],
+        connectionStatus: "needs_attention",
+      },
+    ]
+    const filtered = catalog.filter(
+      (app) =>
+        (!query ||
+          app.name.toLowerCase().includes(query) ||
+          app.description.toLowerCase().includes(query)) &&
+        (!status || app.connectionStatus === status) &&
+        (!category || app.categories.includes(category))
+    )
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        apps: filtered,
+        total: filtered.length,
+        categories: [
+          "Communication",
+          "CRM",
+          "Developer tools",
+          "Productivity",
+          "Project management",
+        ],
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps\/[^/]+\/connect$/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        redirectUrl: "https://connect.composio.dev/simulator",
+        connectedAccountId: "sim-connected-account",
+      },
+    }
+  }
+
+  if (
+    method === "DELETE" &&
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps\/[^/]+\/connections\/[^/]+$/.test(
+      path
+    )
+  ) {
+    return { handled: true, status: 200, body: { success: true } }
+  }
+
   if (/^\/api\/v2\/users\/[^/]+\/github\/status/.test(path)) {
     return {
       handled: true,

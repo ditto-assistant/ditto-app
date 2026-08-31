@@ -1,0 +1,138 @@
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/solid-query"
+import type { Accessor } from "solid-js"
+import {
+  type ComposioAppsParams,
+  type ComposioAppsResponse,
+  type ComposioConnectRequest,
+  type ComposioConnectResponse,
+  type ComposioDisconnectResponse,
+  connectComposioApp,
+  disconnectComposioApp,
+  listComposioApps,
+} from "@/api/composio"
+import { useAuth } from "@/hooks/useAuth"
+
+export const COMPOSIO_APPS_QUERY_KEY = "composio-apps"
+
+const DEFAULT_PAGE_SIZE = 50
+
+function unwrap<T>(result: { ok?: T; err?: Error }): T {
+  if (result.err) throw result.err
+  return result.ok as T
+}
+
+export interface UseComposioAppsOptions extends Omit<
+  ComposioAppsParams,
+  "cursor"
+> {
+  enabled?: boolean
+}
+
+export function useComposioApps(
+  options: Accessor<UseComposioAppsOptions> = () => ({})
+) {
+  const { user } = useAuth()
+
+  return useInfiniteQuery<ComposioAppsResponse, Error>(() => {
+    const userId = user()?.uid
+    const current = options()
+    const query = current.query?.trim() ?? ""
+    const category = current.category?.trim() ?? ""
+    const limit = current.limit ?? DEFAULT_PAGE_SIZE
+
+    return {
+      queryKey: [
+        COMPOSIO_APPS_QUERY_KEY,
+        userId,
+        query,
+        current.status ?? "",
+        category,
+        limit,
+      ],
+      queryFn: async ({ pageParam = "" }) =>
+        unwrap(
+          await listComposioApps(userId as string, {
+            query,
+            status: current.status,
+            category,
+            cursor: String(pageParam || "") || undefined,
+            limit,
+          })
+        ),
+      initialPageParam: "",
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+      placeholderData: (previousData) => previousData,
+      enabled: !!userId && current.enabled !== false,
+      staleTime: 5 * 60_000,
+      refetchInterval: (catalogQuery) =>
+        catalogQuery.state.data?.pages.some((page) =>
+          page.apps.some((app) => app.connectionStatus === "connecting")
+        )
+          ? 3_000
+          : false,
+      // Returning from Composio's hosted connection flow is the primary status
+      // refresh path. The backend owns account polling; the browser only
+      // refreshes this catalog and consumes its normalized connection status.
+      refetchOnWindowFocus: true,
+    }
+  })
+}
+
+export interface ConnectComposioAppVariables extends ComposioConnectRequest {
+  slug: string
+}
+
+export interface DisconnectComposioAppVariables {
+  slug: string
+  connectionId: string
+}
+
+function useInvalidateComposioCaches() {
+  const queryClient = useQueryClient()
+
+  return () => {
+    void queryClient.invalidateQueries({
+      queryKey: [COMPOSIO_APPS_QUERY_KEY],
+    })
+    void queryClient.invalidateQueries({ queryKey: ["automation-tools"] })
+    void queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
+  }
+}
+
+export function useConnectComposioApp() {
+  const { user } = useAuth()
+  const invalidateCaches = useInvalidateComposioCaches()
+
+  return useMutation<
+    ComposioConnectResponse,
+    Error,
+    ConnectComposioAppVariables
+  >(() => ({
+    mutationFn: async ({ slug, alias }) =>
+      unwrap(
+        await connectComposioApp(user()!.uid, slug, {
+          ...(alias ? { alias } : {}),
+        })
+      ),
+    onSuccess: invalidateCaches,
+  }))
+}
+
+export function useDisconnectComposioApp() {
+  const { user } = useAuth()
+  const invalidateCaches = useInvalidateComposioCaches()
+
+  return useMutation<
+    ComposioDisconnectResponse,
+    Error,
+    DisconnectComposioAppVariables
+  >(() => ({
+    mutationFn: async ({ slug, connectionId }) =>
+      unwrap(await disconnectComposioApp(user()!.uid, slug, connectionId)),
+    onSuccess: invalidateCaches,
+  }))
+}

@@ -4,7 +4,9 @@ export const AgentToolSchema = z.object({
   name: z.string(),
   label: z.string(),
   description: z.string().optional().default(""),
-  group: z.enum(["ditto", "settings", "google", "github", "mcp"]),
+  // Provider-backed apps add new groups without requiring an app release.
+  // Keep this open-ended and let the picker render unfamiliar groups by name.
+  group: z.string(),
   connectionId: z.string().optional().default(""),
   connectionName: z.string().optional().default(""),
   personalConnection: z.boolean().optional().default(false),

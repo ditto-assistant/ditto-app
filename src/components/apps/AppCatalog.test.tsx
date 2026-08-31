@@ -1,0 +1,239 @@
+/// <reference lib="dom" />
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import AppCatalog from "./AppCatalog"
+
+const mocks = vi.hoisted(() => ({
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+  confirm: vi.fn(),
+  refetch: vi.fn(),
+  fetchNextPage: vi.fn(),
+  options: undefined as undefined | (() => Record<string, unknown>),
+}))
+
+const apps = [
+  {
+    slug: "calculator",
+    name: "Calculator",
+    description: "Evaluate mathematical expressions without an account.",
+    categories: ["Utilities"],
+    toolCount: 4,
+    triggerCount: 0,
+    authSchemes: [],
+    noAuth: true,
+    iconUrl: "https://assets.example.com/calculator.png",
+    source: "composio" as const,
+    connections: [],
+    connectionStatus: "available" as const,
+  },
+  {
+    slug: "notion",
+    name: "Notion",
+    description: "Search and update pages.",
+    categories: ["Productivity"],
+    toolCount: 53,
+    triggerCount: 0,
+    authSchemes: ["OAUTH2"],
+    noAuth: false,
+    iconUrl: "https://assets.example.com/notion.png",
+    source: "composio" as const,
+    connections: [],
+    connectionStatus: "available" as const,
+  },
+  {
+    slug: "gmail",
+    name: "Gmail",
+    description: "Read and send email.",
+    categories: ["Communication"],
+    toolCount: 42,
+    triggerCount: 3,
+    authSchemes: ["OAUTH2"],
+    noAuth: false,
+    iconUrl: "https://assets.example.com/gmail.png",
+    source: "composio" as const,
+    connections: [{ id: "ca-1", status: "ACTIVE" as const, alias: "Work" }],
+    connectionStatus: "connected" as const,
+  },
+]
+
+vi.mock("@/hooks/useComposioApps", () => ({
+  useComposioApps: (options: () => Record<string, unknown>) => {
+    mocks.options = options
+    return {
+      data: {
+        pages: [
+          { apps, total: 1432, categories: ["Communication", "Productivity"] },
+        ],
+      },
+      isPending: false,
+      isError: false,
+      hasNextPage: true,
+      isFetchingNextPage: false,
+      refetch: mocks.refetch,
+      fetchNextPage: mocks.fetchNextPage,
+    }
+  },
+  useConnectComposioApp: () => ({
+    isPending: false,
+    variables: undefined,
+    mutate: mocks.connect,
+  }),
+  useDisconnectComposioApp: () => ({
+    isPending: false,
+    variables: undefined,
+    mutate: mocks.disconnect,
+  }),
+}))
+
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: mocks.confirm }),
+}))
+
+describe("AppCatalog", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    mocks.connect.mockReset()
+    mocks.disconnect.mockReset()
+    mocks.confirm.mockReset()
+    mocks.refetch.mockReset()
+    mocks.fetchNextPage.mockReset()
+    mocks.options = undefined
+  })
+
+  afterEach(cleanup)
+
+  it("defaults to a dense list and persists the optional card view", () => {
+    render(() => <AppCatalog />)
+
+    expect(screen.getByRole("radio", { name: "List view" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    fireEvent.click(screen.getByRole("radio", { name: "Card view" }))
+    expect(localStorage.getItem("apps:catalog-view")).toBe("cards")
+  })
+
+  it("keeps search, status, and category server-driven", async () => {
+    vi.useFakeTimers()
+    render(() => <AppCatalog />)
+
+    fireEvent.input(screen.getByRole("searchbox"), {
+      target: { value: "calendar" },
+    })
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Connection status" }),
+      {
+        target: { value: "connected" },
+      }
+    )
+    fireEvent.change(screen.getByRole("combobox", { name: "App category" }), {
+      target: { value: "Productivity" },
+    })
+    await vi.advanceTimersByTimeAsync(251)
+
+    expect(mocks.options?.()).toMatchObject({
+      query: "calendar",
+      status: "connected",
+      category: "Productivity",
+      limit: 50,
+    })
+    vi.useRealTimers()
+  })
+
+  it("opens the hosted connect flow and confirms disconnects", async () => {
+    const popup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    mocks.connect.mockImplementation(
+      (
+        _variables,
+        callbacks: { onSuccess: (value: { redirectUrl: string }) => void }
+      ) => {
+        expect(open).toHaveBeenCalledWith(
+          "",
+          "ditto-composio-connect",
+          "popup,width=560,height=760"
+        )
+        callbacks.onSuccess({
+          redirectUrl: "https://connect.composio.dev/session",
+        })
+      }
+    )
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Connect$/ }))
+    await waitFor(() =>
+      expect(popup.location.href).toBe("https://connect.composio.dev/session")
+    )
+    expect(popup.opener).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: /Disconnect$/ }))
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Disconnect Gmail?",
+        variant: "destructive",
+      })
+    )
+    open.mockRestore()
+  })
+
+  it("does not start a mutation when the popup is blocked", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null)
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: /^Connect$/ }))
+
+    expect(mocks.connect).not.toHaveBeenCalled()
+    open.mockRestore()
+  })
+
+  it("closes the reserved popup when the connection request fails", () => {
+    const popup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    mocks.connect.mockImplementation(
+      (_variables, callbacks: { onError: () => void }) => callbacks.onError()
+    )
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: /^Connect$/ }))
+
+    expect(popup.close).toHaveBeenCalledOnce()
+    open.mockRestore()
+  })
+
+  it("shows no-auth toolkits as ready without an action", () => {
+    render(() => <AppCatalog />)
+
+    expect(screen.getByText("Ready · no setup")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Enable Calculator/i })
+    ).not.toBeInTheDocument()
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("loads the next server page on demand", () => {
+    render(() => <AppCatalog />)
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }))
+    expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
+  })
+})
