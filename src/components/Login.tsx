@@ -1,6 +1,6 @@
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
-import { useNavigate, useSearchParams } from "@solidjs/router"
+import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
   type ActionCodeSettings,
@@ -19,17 +19,27 @@ import {
   TwitterAuthProvider,
   type User,
 } from "firebase/auth"
-import { AlertCircle, CheckCircle, Eye, EyeOff, MailCheck } from "lucide-solid"
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle,
+  Eye,
+  EyeOff,
+  Mail,
+  MailCheck,
+} from "lucide-solid"
 import {
   createEffect,
   createMemo,
   createResource,
   createSignal,
   For,
+  type JSX,
   Match,
   onCleanup,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { toast } from "sonner-solid"
@@ -175,13 +185,22 @@ const PasswordInput = (props: PasswordInputProps) => {
 const Login = () => {
   const t = useT()
   const navigate = useNavigate()
+  const location = useLocation()
   const { user: authUser, signOut } = useAuth()
   const [email, setEmail] = createSignal("")
   const [password, setPassword] = createSignal("")
   const [retypePassword, setRetypePassword] = createSignal("")
   const [firstName, setFirstName] = createSignal("")
   const [lastName, setLastName] = createSignal("")
-  const [isCreatingAccount, setIsCreatingAccount] = createSignal(false)
+  // Sign-up is a real route (/signup) so the landing page and docs can link
+  // straight into account creation, but the mode still lives in a signal: the
+  // router is mocked flat in tests and the email-signup success flow flips
+  // back to sign-in without waiting on navigation. The signal seeds from the
+  // entry pathname and the effect below keeps it following the URL (browser
+  // back/forward between /login and /signup included).
+  const [isCreatingAccount, setIsCreatingAccount] = createSignal(
+    location.pathname.endsWith("/signup")
+  )
   const [isNewSocialUser, setIsNewSocialUser] = createSignal(false)
   const [showPassword, setShowPassword] = createSignal(false)
   const [showRetypePassword, setShowRetypePassword] = createSignal(false)
@@ -204,10 +223,11 @@ const Login = () => {
     null
   )
   const [authReasonShown, setAuthReasonShown] = createSignal(false)
-  const [searchParams] = useSearchParams<{
+  const [searchParams, setSearchParams] = useSearchParams<{
     redirect?: string
     next?: string
     authReason?: string
+    method?: string
   }>()
   // Snapshot the post-login destination ONCE at mount. searchParams is reactive
   // and is cleared the instant we navigate away from /login. Two call sites
@@ -295,6 +315,66 @@ const Login = () => {
         ? verificationResendCooldownLabel()
         : defaultLabel
 
+  // The slide animation is reserved for the picker ↔ email-form exchange
+  // inside create-account. A sign-in ↔ create-account flip must swap the card
+  // instantly — the form collapsible would otherwise visibly slide shut while
+  // the picker pops in, a layout jump on what should be a clean swap. The
+  // double rAF re-enables transitions only after the swapped layout painted.
+  const [suppressAnimation, setSuppressAnimation] = createSignal(false)
+  const swapInstantly = (apply: () => void) => {
+    setSuppressAnimation(true)
+    apply()
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => setSuppressAnimation(false))
+    )
+  }
+
+  // Follow the URL after mount too, so browser back/forward between /login
+  // and /signup flips the form. Both paths resolve to this same route entry
+  // (path={["/login", "/signup"]}), so the component stays mounted and only
+  // the mode changes.
+  createEffect(() => {
+    const creating = location.pathname.endsWith("/signup")
+    if (creating === untrack(isCreatingAccount)) return
+    swapInstantly(() => setIsCreatingAccount(creating))
+  })
+
+  // Create-account leads with the one-tap providers; the email form hides
+  // behind an "Email" option so the card stays short. The choice lives in
+  // ?method=email so it survives reloads and the browser back button, but the
+  // signal drives the render for an instant flip (same pattern as the mode).
+  const [emailSignupMode, setEmailSignupMode] = createSignal(
+    searchParams.method === "email"
+  )
+  createEffect(() => {
+    setEmailSignupMode(searchParams.method === "email")
+  })
+  const enterEmailSignup = () => {
+    setEmailSignupMode(true)
+    setSearchParams({ method: "email" })
+  }
+  const exitEmailSignup = () => {
+    setEmailSignupMode(false)
+    setSearchParams({ method: undefined })
+  }
+
+  // Swap between sign-in and create-account. Sets the signal for an instant
+  // flip and navigates so the URL matches the mode (preserving ?redirect= and
+  // friends for the post-auth bounce, but dropping the signup-only ?method=).
+  const switchMode = (mode: "signin" | "signup") => {
+    setVerificationMessage("")
+    swapInstantly(() => {
+      setIsCreatingAccount(mode === "signup")
+      setEmailSignupMode(false)
+    })
+    const params = new URLSearchParams(location.search)
+    params.delete("method")
+    const search = params.toString()
+    navigate(
+      (mode === "signup" ? "/signup" : "/login") + (search ? `?${search}` : "")
+    )
+  }
+
   // SolidJS: createEffect auto-tracks, no deps array. Signals must be called.
   createEffect(() => {
     const currentUser = authUser()
@@ -342,10 +422,9 @@ const Login = () => {
   const handleSignUp = async () => {
     // This is called after TOS acceptance, so just finish the signup process
     try {
-      setVerificationMessage(VERIFICATION_MESSAGES.VERIFICATION_SENT)
-
       // Switch back to sign-in mode and clear fields after successful signup
-      setIsCreatingAccount(false)
+      switchMode("signin")
+      setVerificationMessage(VERIFICATION_MESSAGES.VERIFICATION_SENT)
       setEmail("")
       setPassword("")
       setRetypePassword("")
@@ -373,7 +452,7 @@ const Login = () => {
     }
 
     setCreatedAccountEmail("")
-    setIsCreatingAccount(false)
+    switchMode("signin")
     setIsPasswordReset(false)
     setResetEmailSent(false)
     setEmail(signupEmail)
@@ -799,6 +878,49 @@ const Login = () => {
       ? [appleOption, googleOption, twitterOption, githubOption]
       : [googleOption, appleOption, twitterOption, githubOption]
 
+  // Shared renderer for the social provider buttons — used below the sign-in
+  // form and at the top of the create-account picker.
+  const SocialProviderList = () => (
+    <For each={signInOptions}>
+      {(option) => (
+        <Button
+          variant="outline"
+          class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
+          onClick={option.onClick}
+          aria-label={option.ariaLabel}
+          disabled={isSubmitting() || socialProviderLoading() !== null}
+        >
+          <Dynamic component={option.icon} class="h-4 w-4" />
+          {socialProviderLoading() === option.loadingKey
+            ? t(msg("Opening {{label}}..."), { label: option.label })
+            : option.label}
+        </Button>
+      )}
+    </For>
+  )
+
+  // Height-collapse wrapper (CSS grid-rows trick) so sections can slide up
+  // and out — Solid's <Show> can't animate exits. Collapsed content stays
+  // mounted but inert/aria-hidden, so it can't be tabbed into or read while
+  // hidden and form state survives the round trip.
+  const Collapsible = (props: { open: boolean; children: JSX.Element }) => (
+    <div
+      class="grid"
+      classList={{
+        // Dropped during mode swaps so both collapsibles snap to their new
+        // default states instead of sliding (see swapInstantly).
+        "transition-all duration-300 ease-in-out": !suppressAnimation(),
+        "[grid-template-rows:1fr] translate-y-0 opacity-100": props.open,
+        "pointer-events-none [grid-template-rows:0fr] -translate-y-2 opacity-0":
+          !props.open,
+      }}
+      aria-hidden={!props.open}
+      inert={!props.open}
+    >
+      <div class="min-h-0 overflow-hidden">{props.children}</div>
+    </div>
+  )
+
   const handleResendVerification = async () => {
     if (verificationResendCoolingDown()) {
       toast.info(
@@ -950,7 +1072,7 @@ const Login = () => {
       track("signup_completed", { method: "email" })
 
       setCreatedAccountEmail(signupEmail)
-      setIsCreatingAccount(false)
+      switchMode("signin")
       setPassword("")
       setRetypePassword("")
       setFirstName("")
@@ -1165,143 +1287,191 @@ const Login = () => {
 
             {/* Sign in/Sign up form (default) */}
             <Match when={true}>
-              <form
-                onSubmit={
-                  isCreatingAccount() ? handleSignUpClick : handleSignIn
-                }
-              >
+              {/* Create-account leads with the one-tap providers; Email is
+                  just another option. Picking it slides this list up and out
+                  and reveals the form below — the back button reverses it.
+                  Both collapsibles share one wrapper so the collapsed one
+                  doesn't claim its own space-y gap. */}
+              <div>
                 <Show when={isCreatingAccount()}>
-                  <div class="mb-4 grid grid-cols-2 gap-3 sm:mb-5 sm:gap-4">
-                    <div class="space-y-2">
-                      <label
-                        for="login-first-name"
-                        class="text-sm font-medium text-foreground"
+                  <Collapsible open={!emailSignupMode()}>
+                    <div class="flex flex-col gap-2 sm:gap-3">
+                      <SocialProviderList />
+                      <Button
+                        variant="outline"
+                        class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
+                        onClick={enterEmailSignup}
+                        aria-label={t(msg("Sign up with email"))}
+                        disabled={
+                          isSubmitting() || socialProviderLoading() !== null
+                        }
                       >
-                        <T>First name</T>
-                      </label>
-                      <Input
-                        id="login-first-name"
-                        type="text"
-                        placeholder={t(msg("Jane"))}
-                        value={firstName()}
-                        onInput={(e) => setFirstName(e.currentTarget.value)}
-                        autocomplete="given-name"
-                        disabled={isSubmitting()}
-                        class="h-11 rounded-md bg-input px-3 shadow-none"
-                        required
-                      />
+                        <Mail class="h-4 w-4" />
+                        <T>Email</T>
+                      </Button>
                     </div>
-                    <div class="space-y-2">
-                      <label
-                        for="login-last-name"
-                        class="text-sm font-medium text-foreground"
-                      >
-                        <T>Last name</T>
-                      </label>
-                      <Input
-                        id="login-last-name"
-                        type="text"
-                        placeholder={t(msg("Doe"))}
-                        value={lastName()}
-                        onInput={(e) => setLastName(e.currentTarget.value)}
-                        autocomplete="family-name"
-                        disabled={isSubmitting()}
-                        class="h-11 rounded-md bg-input px-3 shadow-none"
-                        required
-                      />
-                    </div>
-                  </div>
+                  </Collapsible>
                 </Show>
 
-                <div class="space-y-[clamp(0.75rem,2dvh,1.25rem)]">
-                  <div class="space-y-2">
-                    <label
-                      for="login-email"
-                      class="text-sm font-medium text-foreground"
-                    >
-                      <T>Email</T>
-                    </label>
-                    <Input
-                      id="login-email"
-                      type="email"
-                      placeholder="you@example.com"
-                      value={email()}
-                      onInput={(e) => setEmail(e.currentTarget.value)}
-                      autocomplete="email"
-                      disabled={isSubmitting()}
-                      class="h-11 rounded-md bg-input px-3 shadow-none"
-                      required
-                    />
-                  </div>
-
-                  <PasswordInput
-                    id="login-password"
-                    label={t(msg("Password"))}
-                    placeholder={t(msg("Password"))}
-                    value={password()}
-                    onInput={(e) => setPassword(e.currentTarget.value)}
-                    showPassword={showPassword()}
-                    togglePasswordVisibility={togglePasswordVisibility}
-                    autoComplete={
-                      isCreatingAccount() ? "new-password" : "current-password"
-                    }
-                    disabled={isSubmitting()}
-                    required
-                  />
-
+                <Collapsible open={!isCreatingAccount() || emailSignupMode()}>
                   <Show when={isCreatingAccount()}>
-                    <PasswordInput
-                      id="login-retype-password"
-                      label={t(msg("Confirm password"))}
-                      placeholder={t(msg("Confirm password"))}
-                      value={retypePassword()}
-                      onInput={(e) => setRetypePassword(e.currentTarget.value)}
-                      showPassword={showRetypePassword()}
-                      togglePasswordVisibility={() =>
-                        setShowRetypePassword(!showRetypePassword())
-                      }
-                      autoComplete="new-password"
-                      disabled={isSubmitting()}
-                      required
-                    />
-                  </Show>
-
-                  <div class="pt-1 sm:pt-2">
                     <Button
-                      type="submit"
-                      disabled={isSubmitting()}
-                      class="h-11 w-full rounded-md font-semibold"
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      class="-ml-2 mb-3 text-muted-foreground"
+                      onClick={exitEmailSignup}
                     >
-                      {isSubmitting() ? (
-                        isCreatingAccount() ? (
-                          <T>Creating account...</T>
-                        ) : (
-                          <T>Signing in...</T>
-                        )
-                      ) : isCreatingAccount() ? (
-                        <T>Create account</T>
-                      ) : (
-                        <T>Sign in</T>
-                      )}
+                      <ArrowLeft class="h-4 w-4" />
+                      <T>All sign-up options</T>
                     </Button>
-                  </div>
-                </div>
-              </form>
-
-              <Show when={!isCreatingAccount()}>
-                <div class="text-center">
-                  <button
-                    type="button"
-                    onClick={() => setIsPasswordReset(true)}
-                    class="text-sm font-medium text-link transition-colors hover:text-link/90"
+                  </Show>
+                  <form
+                    onSubmit={
+                      isCreatingAccount() ? handleSignUpClick : handleSignIn
+                    }
                   >
-                    <T>Forgot your password?</T>
-                  </button>
-                </div>
-              </Show>
+                    <Show when={isCreatingAccount()}>
+                      <div class="mb-4 grid grid-cols-2 gap-3 sm:mb-5 sm:gap-4">
+                        <div class="space-y-2">
+                          <label
+                            for="login-first-name"
+                            class="text-sm font-medium text-foreground"
+                          >
+                            <T>First name</T>
+                          </label>
+                          <Input
+                            id="login-first-name"
+                            type="text"
+                            placeholder={t(msg("Jane"))}
+                            value={firstName()}
+                            onInput={(e) => setFirstName(e.currentTarget.value)}
+                            autocomplete="given-name"
+                            disabled={isSubmitting()}
+                            class="h-11 rounded-md bg-input px-3 shadow-none"
+                            required
+                          />
+                        </div>
+                        <div class="space-y-2">
+                          <label
+                            for="login-last-name"
+                            class="text-sm font-medium text-foreground"
+                          >
+                            <T>Last name</T>
+                          </label>
+                          <Input
+                            id="login-last-name"
+                            type="text"
+                            placeholder={t(msg("Doe"))}
+                            value={lastName()}
+                            onInput={(e) => setLastName(e.currentTarget.value)}
+                            autocomplete="family-name"
+                            disabled={isSubmitting()}
+                            class="h-11 rounded-md bg-input px-3 shadow-none"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <div class="space-y-[clamp(0.75rem,2dvh,1.25rem)]">
+                      <div class="space-y-2">
+                        <label
+                          for="login-email"
+                          class="text-sm font-medium text-foreground"
+                        >
+                          <T>Email</T>
+                        </label>
+                        <Input
+                          id="login-email"
+                          type="email"
+                          placeholder="you@example.com"
+                          value={email()}
+                          onInput={(e) => setEmail(e.currentTarget.value)}
+                          autocomplete="email"
+                          disabled={isSubmitting()}
+                          class="h-11 rounded-md bg-input px-3 shadow-none"
+                          required
+                        />
+                      </div>
+
+                      <PasswordInput
+                        id="login-password"
+                        label={t(msg("Password"))}
+                        placeholder={t(msg("Password"))}
+                        value={password()}
+                        onInput={(e) => setPassword(e.currentTarget.value)}
+                        showPassword={showPassword()}
+                        togglePasswordVisibility={togglePasswordVisibility}
+                        autoComplete={
+                          isCreatingAccount()
+                            ? "new-password"
+                            : "current-password"
+                        }
+                        disabled={isSubmitting()}
+                        required
+                      />
+
+                      <Show when={isCreatingAccount()}>
+                        <PasswordInput
+                          id="login-retype-password"
+                          label={t(msg("Confirm password"))}
+                          placeholder={t(msg("Confirm password"))}
+                          value={retypePassword()}
+                          onInput={(e) =>
+                            setRetypePassword(e.currentTarget.value)
+                          }
+                          showPassword={showRetypePassword()}
+                          togglePasswordVisibility={() =>
+                            setShowRetypePassword(!showRetypePassword())
+                          }
+                          autoComplete="new-password"
+                          disabled={isSubmitting()}
+                          required
+                        />
+                      </Show>
+
+                      <div class="pt-1 sm:pt-2">
+                        <Button
+                          type="submit"
+                          disabled={isSubmitting()}
+                          class="h-11 w-full rounded-md font-semibold"
+                        >
+                          {isSubmitting() ? (
+                            isCreatingAccount() ? (
+                              <T>Creating account...</T>
+                            ) : (
+                              <T>Signing in...</T>
+                            )
+                          ) : isCreatingAccount() ? (
+                            <T>Create account</T>
+                          ) : (
+                            <T>Sign in</T>
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  </form>
+
+                  <Show when={!isCreatingAccount()}>
+                    <div class="pt-[clamp(0.75rem,2dvh,1.5rem)] text-center">
+                      <button
+                        type="button"
+                        onClick={() => setIsPasswordReset(true)}
+                        class="text-sm font-medium text-link transition-colors hover:text-link/90"
+                      >
+                        <T>Forgot your password?</T>
+                      </button>
+                    </div>
+                  </Show>
+                </Collapsible>
+              </div>
             </Match>
           </Switch>
 
+          {/* Sign-in keeps the classic layout: form first, providers below a
+              divider. Create-account renders its providers in the picker
+              above instead. */}
           <Show
             when={
               !createdAccountEmail() &&
@@ -1319,58 +1489,38 @@ const Login = () => {
                 </span>
               </div>
             </div>
-          </Show>
-
-          <Show
-            when={
-              !createdAccountEmail() &&
-              !isCreatingAccount() &&
-              !isPasswordReset()
-            }
-          >
             <div class="flex flex-col gap-2 sm:gap-3">
-              <For each={signInOptions}>
-                {(option) => (
-                  <Button
-                    variant="outline"
-                    class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-                    onClick={option.onClick}
-                    aria-label={option.ariaLabel}
-                    disabled={
-                      isSubmitting() || socialProviderLoading() !== null
-                    }
-                  >
-                    <Dynamic component={option.icon} class="h-4 w-4" />
-                    {socialProviderLoading() === option.loadingKey
-                      ? t(msg("Opening {{label}}..."), { label: option.label })
-                      : option.label}
-                  </Button>
-                )}
-              </For>
+              <SocialProviderList />
             </div>
           </Show>
 
           <Show when={!createdAccountEmail() && !isPasswordReset()}>
-            <p class="pt-2 text-center text-sm">
-              {isCreatingAccount() ? (
-                <T>Already have an account?</T>
-              ) : (
-                <T>Don't have an account?</T>
-              )}
-              <button
-                onClick={() => {
-                  setIsCreatingAccount(!isCreatingAccount())
-                  setVerificationMessage("")
-                }}
-                class="ml-1 font-medium text-link transition-colors hover:text-link/90"
+            {/* The other flow gets a real button, not a buried text link — new
+                visitors kept missing "Create one here" at the bottom of the
+                sign-in card. */}
+            <div class="space-y-2 pt-1">
+              <p class="text-center text-sm text-muted-foreground">
+                {isCreatingAccount() ? (
+                  <T>Already have an account?</T>
+                ) : (
+                  <T>Don't have an account?</T>
+                )}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                class="h-11 w-full rounded-md font-semibold"
+                onClick={() =>
+                  switchMode(isCreatingAccount() ? "signin" : "signup")
+                }
               >
                 {isCreatingAccount() ? (
-                  <T>Sign in here</T>
+                  <T>Sign in instead</T>
                 ) : (
-                  <T>Create one here</T>
+                  <T>Create an account</T>
                 )}
-              </button>
-            </p>
+              </Button>
+            </div>
           </Show>
 
           <Show when={!createdAccountEmail() && verificationMessage()}>

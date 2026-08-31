@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Login from "@/components/Login"
 
 const mocks = vi.hoisted(() => ({
+  pathname: "/login",
   authUser: null as {
     uid: string
     email: string
@@ -10,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     providerData: unknown[]
   } | null,
   navigate: vi.fn(),
+  setSearchParams: vi.fn(),
   signOut: vi.fn(),
   createUserWithEmailAndPassword: vi.fn(),
   signInWithEmailAndPassword: vi.fn(),
@@ -18,8 +20,14 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@solidjs/router", () => ({
+  useLocation: () => ({
+    get pathname() {
+      return mocks.pathname
+    },
+    search: "",
+  }),
   useNavigate: () => mocks.navigate,
-  useSearchParams: () => [{}],
+  useSearchParams: () => [{}, mocks.setSearchParams],
 }))
 
 vi.mock("@capacitor/core", () => ({
@@ -125,6 +133,7 @@ function fillInput(label: string, value: string) {
 
 describe("Login", () => {
   beforeEach(() => {
+    mocks.pathname = "/login"
     mocks.authUser = null
     mocks.navigate.mockReset()
     mocks.signOut.mockReset()
@@ -222,10 +231,76 @@ describe("Login", () => {
     ).toHaveAttribute("aria-pressed", "true")
   })
 
+  it("opens /signup as a provider picker with Email as one of the options", () => {
+    mocks.pathname = "/signup"
+    render(() => <Login />)
+
+    expect(
+      screen.getByRole("heading", { name: "Create account" })
+    ).toBeInTheDocument()
+    // Providers lead; the email form (and its submit) stays hidden until the
+    // Email option is picked.
+    expect(
+      screen.getByRole("button", { name: "Continue with Google" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Sign up with email" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Create account" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("textbox", { name: "First name" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Sign in instead" })
+    ).toBeInTheDocument()
+  })
+
+  it("reveals the email form behind the Email option and hides the providers", () => {
+    mocks.pathname = "/signup"
+    render(() => <Login />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
+
+    expect(mocks.setSearchParams).toHaveBeenCalledWith({ method: "email" })
+    expect(
+      screen.getByRole("textbox", { name: "First name" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Create account" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Continue with Google" })
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "All sign-up options" }))
+
+    expect(mocks.setSearchParams).toHaveBeenCalledWith({ method: undefined })
+    expect(
+      screen.getByRole("button", { name: "Continue with Google" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Create account" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("navigates to /signup when switching to create-account mode", () => {
+    render(() => <Login />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+
+    expect(mocks.navigate).toHaveBeenCalledWith("/signup")
+    expect(
+      screen.getByRole("button", { name: "Sign up with email" })
+    ).toBeInTheDocument()
+  })
+
   it("shows a verification screen after email signup instead of opening terms", async () => {
     render(() => <Login />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Create one here" }))
+    fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+    fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
@@ -283,7 +358,8 @@ describe("Login", () => {
   it("signs out the unverified signup session when returning to login", async () => {
     render(() => <Login />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Create one here" }))
+    fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+    fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
@@ -307,7 +383,8 @@ describe("Login", () => {
   it("keeps the unverified-login resend button on cooldown after signup", async () => {
     render(() => <Login />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Create one here" }))
+    fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+    fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
