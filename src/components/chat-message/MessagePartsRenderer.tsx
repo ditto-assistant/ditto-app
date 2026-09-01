@@ -1324,6 +1324,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (isAbsorbedToolResult(part)) return null
         const { rawOutput, output, parsedOutput, isStringFallback } =
           parseToolResultOutput(part)
+        const interactiveOutput = getInteractiveToolResultRecord(rawOutput)
         const toolResultKey = `${key}-tool-result`
         const originToolName = part.toolCallResponse?.id
           ? toolCallNames().get(part.toolCallResponse.id)
