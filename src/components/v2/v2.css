@@ -14053,6 +14053,13 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     min-height: var(--v2-composer-plus-control) !important;
   }
 
+  /* The native interactive keyboard pan belongs to the feed above this fixed
+     command drawer. A small finger wobble on a drawer control must remain a
+     tap instead of entering the WKWebView scroll view's keyboard gesture. */
+  .v2-product-shell .v2-mobile-command-region button {
+    touch-action: none;
+  }
+
   .v2-product-shell
     .v2-mobile-command-region
     .composer-form-body:is(

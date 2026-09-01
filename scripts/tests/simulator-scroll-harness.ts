@@ -546,6 +546,137 @@ async function main() {
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
+        id: "v2-mobile-composer-controls-survive-imperfect-taps",
+        run: async () => {
+          if (viewport.id !== "mobile") {
+            return { skipped: "native phone composer interaction" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only composer interaction" }
+          }
+
+          const textarea = page.getByTestId("chat-composer-textarea")
+          await textarea.waitFor({ state: "visible", timeout: 45_000 })
+          await textarea.click()
+
+          const recall = page.locator(
+            '.v2-composer-context-panel > button[aria-label^="Memory recall"]'
+          )
+          await recall.waitFor({ state: "visible", timeout: 15_000 })
+          const pressedBefore = await recall.getAttribute("aria-pressed")
+          const box = await recall.boundingBox()
+          if (!box) throw new Error("Memory recall has no touch target")
+
+          const dispatchImperfectTouch = async (x: number, y: number) => {
+            const cdp = await page.context().newCDPSession(page)
+            try {
+              await cdp.send("Input.dispatchTouchEvent", {
+                type: "touchStart",
+                touchPoints: [{ x, y }],
+              })
+              await cdp.send("Input.dispatchTouchEvent", {
+                type: "touchMove",
+                touchPoints: [{ x: x + 3, y: y + 3 }],
+              })
+              await cdp.send("Input.dispatchTouchEvent", {
+                type: "touchEnd",
+                touchPoints: [],
+              })
+            } finally {
+              await cdp.detach()
+            }
+          }
+
+          await page.evaluate(() => {
+            const main = document.querySelector<HTMLElement>("#main-content")
+            const composer = document.querySelector<HTMLElement>(
+              '[data-testid="chat-composer-textarea"]'
+            )
+            if (!main || !composer) {
+              throw new Error("composer stability probe is incomplete")
+            }
+            main.dataset.imperfectTapProbe = "main"
+            composer.dataset.imperfectTapProbe = "composer"
+            document.documentElement.dataset.imperfectTapFocusEvents = "0"
+            composer.addEventListener("focus", () => {
+              const count = Number(
+                document.documentElement.dataset.imperfectTapFocusEvents ?? "0"
+              )
+              document.documentElement.dataset.imperfectTapFocusEvents = String(
+                count + 1
+              )
+            })
+          })
+
+          const x = box.x + box.width / 2
+          const y = box.y + box.height / 2
+          await dispatchImperfectTouch(x, y)
+          await page.waitForTimeout(250)
+
+          const pressedAfter = await recall.getAttribute("aria-pressed")
+          const metrics = await page.evaluate(() => {
+            const main = document.querySelector<HTMLElement>("#main-content")
+            const composer = document.querySelector<HTMLElement>(
+              '[data-testid="chat-composer-textarea"]'
+            )
+            return {
+              mainStable: main?.dataset.imperfectTapProbe === "main",
+              composerStable:
+                composer?.dataset.imperfectTapProbe === "composer",
+              composerFocused: document.activeElement === composer,
+              composerFocusEvents: Number(
+                document.documentElement.dataset.imperfectTapFocusEvents ?? "0"
+              ),
+            }
+          })
+
+          if (pressedAfter === pressedBefore) {
+            throw new Error(
+              "imperfect Recall tap was swallowed before the control activated"
+            )
+          }
+          if (!metrics.mainStable || !metrics.composerStable) {
+            throw new Error(
+              `composer tap replaced stable UI: ${JSON.stringify(metrics)}`
+            )
+          }
+          if (!metrics.composerFocused || metrics.composerFocusEvents !== 0) {
+            throw new Error(
+              `Recall tap did not preserve existing typing focus: ${JSON.stringify(metrics)}`
+            )
+          }
+
+          const modelContext = page.locator(
+            ".v2-composer-context-panel > button[aria-haspopup]"
+          )
+          const modelExpandedBefore =
+            await modelContext.getAttribute("aria-expanded")
+          const modelBox = await modelContext.boundingBox()
+          if (!modelBox) throw new Error("Model context has no touch target")
+
+          const modelX = modelBox.x + modelBox.width / 2
+          const modelY = modelBox.y + modelBox.height / 2
+          await dispatchImperfectTouch(modelX, modelY)
+          await page.waitForTimeout(250)
+
+          const modelExpandedAfter =
+            await modelContext.getAttribute("aria-expanded")
+          if (modelExpandedBefore === "true" || modelExpandedAfter !== "true") {
+            throw new Error(
+              `imperfect model tap did not open its menu: ${JSON.stringify({ modelExpandedBefore, modelExpandedAfter })}`
+            )
+          }
+
+          return {
+            pressedBefore,
+            pressedAfter,
+            modelExpandedBefore,
+            modelExpandedAfter,
+            ...metrics,
+          }
+        },
+      },
+      {
         // The mobile command drawer: one full-bleed surface holding the
         // composer row above the primary dock. This scenario pins the geometry
         // that reads as a single object — shared left edge and width between
