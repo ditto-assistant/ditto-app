@@ -55,4 +55,10 @@ describe("V2 mobile dock geometry", () => {
       /html:not\(\.dark\) \.v2-product-shell \.v2-dock-cluster \.v2-tab-button \{[\s\S]*?min-height: 46px;/
     )
   })
+
+  it("does not add fixed space below the native iOS dock", () => {
+    expect(styles).toMatch(
+      /body\.platform-native\.platform-ios\s+\.v2-product-shell\s+\.v2-mobile-command-region \{[\s\S]*?padding-bottom: env\(safe-area-inset-bottom, 0px\);/
+    )
+  })
 })
