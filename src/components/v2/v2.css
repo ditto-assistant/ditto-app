@@ -2949,6 +2949,20 @@ button.v2-person-row {
   object-fit: cover;
 }
 
+.v2-profile-connect-action.is-sent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--status-positive);
+  cursor: default;
+  opacity: 1;
+}
+
+.v2-profile-connect-action.is-sent .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+
 /* Keep the compact Connect label while making its button-owned hit area meet
    the phone touch-target minimum without changing row or desktop geometry. */
 @media (max-width: 479px) {

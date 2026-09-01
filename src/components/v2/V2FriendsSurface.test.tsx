@@ -26,7 +26,15 @@ const mocks = vi.hoisted(() => ({
     maya: "https://cdn.example.com/friends/maya.png",
     noa: "https://cdn.example.com/friends/noa.png",
   } as Record<string, string>,
-  sendRequestMutate: vi.fn(),
+  sendRequestMutate: vi.fn(
+    (
+      _input: unknown,
+      options?: { onSuccess?: () => void; onSettled?: () => void }
+    ) => {
+      options?.onSuccess?.()
+      options?.onSettled?.()
+    }
+  ),
   userSearchResults: [] as unknown[],
 }))
 
@@ -364,9 +372,55 @@ describe("V2FriendsSurface", () => {
     expect(samanthaConnect).toHaveTextContent("Connect")
 
     await fireEvent.click(samanthaConnect)
-    expect(mocks.sendRequestMutate).toHaveBeenCalledWith({
-      username: "samrivera",
+    expect(mocks.sendRequestMutate).toHaveBeenCalledWith(
+      { username: "samrivera" },
+      expect.objectContaining({
+        onSuccess: expect.any(Function),
+        onSettled: expect.any(Function),
+      })
+    )
+    const sent = screen.getByRole("button", {
+      name: "Friend request sent to Samantha Rivera (@samrivera)",
     })
+    expect(sent).toHaveTextContent("Sent")
+    expect(sent).toHaveClass("is-sent")
+    expect(sent).toBeDisabled()
+    expect(sent.querySelector('[data-v2-icon="check"]')).not.toBeNull()
+    expect(samConnect).toHaveTextContent("Connect")
+  })
+
+  it("restores Sent for an existing outgoing friend request", () => {
+    mocks.friendsView = "explore"
+    mocks.friendsSearchQuery = "sam"
+    mocks.userSearchResults = [
+      {
+        uid: "sam",
+        username: "sampatel",
+        firstName: "Sam",
+        lastName: "Patel",
+      },
+    ]
+    mocks.friendRequests = [
+      {
+        id: 12,
+        status: "pending",
+        direction: "outgoing",
+        recipient: {
+          uid: "sam",
+          username: "sampatel",
+          firstName: "Sam",
+          lastName: "Patel",
+        },
+      },
+    ]
+
+    render(() => <V2FriendsSurface />)
+
+    const sent = screen.getByRole("button", {
+      name: "Friend request sent to Sam Patel (@sampatel)",
+    })
+    expect(sent).toHaveTextContent("Sent")
+    expect(sent).toBeDisabled()
   })
 
   it("gives phone Connect actions a 44px button-owned hit area", () => {
@@ -378,5 +432,11 @@ describe("V2FriendsSurface", () => {
     expect(phoneTargetRule).toContain("width: max(100%, var(--v2-target-min))")
     expect(phoneTargetRule).toContain("height: var(--v2-target-min)")
     expect(tokens).toContain("--v2-target-min: 44px")
+  })
+
+  it("styles the Sent state with a positive semantic color", () => {
+    expect(styles).toMatch(
+      /\.v2-profile-connect-action\.is-sent\s*\{[^}]*color: var\(--status-positive\)/s
+    )
   })
 })
