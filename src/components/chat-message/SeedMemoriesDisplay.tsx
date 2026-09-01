@@ -35,6 +35,10 @@ import {
 } from "@/components/ui/collapsible"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { msg, T, useT, Var } from "@/i18n"
+import {
+  buildMemoryResultPreview,
+  formatMemoryDate,
+} from "./memory-result-preview"
 
 interface SeedMemory {
   pairID: string
@@ -473,6 +477,10 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
   // would be tagged "Semantic", which says nothing.
   const sourceLabel = () =>
     props.retrieval?.hybrid ? node()?.retrievedBy : undefined
+  const preview = createMemo(() =>
+    buildMemoryResultPreview({ preview: node()?.preview })
+  )
+  const memoryDate = createMemo(() => formatMemoryDate(node()?.timestamp))
 
   const reasonTags = createMemo(() => {
     const n = node()
@@ -521,15 +529,13 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                         </span>
                       </Match>
                       <Match when={nodeData().preview}>
-                        <span class="truncate text-xs">
-                          {nodeData().preview}
+                        <span class="line-clamp-2 text-xs leading-5">
+                          {preview().title}
                         </span>
                       </Match>
                       <Match when={true}>
                         <span class="text-xs">
-                          <T>
-                            View Memory <Var>{props.pairID.slice(-8)}</Var>
-                          </T>
+                          <T>Past conversation</T>
                         </span>
                       </Match>
                     </Switch>
@@ -560,9 +566,9 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                       )}
                     </Show>
                   </div>
-                  <Show when={nodeData().timestamp}>
+                  <Show when={memoryDate()}>
                     <span class="text-xs text-muted-foreground">
-                      {nodeData().timestamp}
+                      {memoryDate()}
                     </span>
                   </Show>
                 </div>
