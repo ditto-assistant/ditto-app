@@ -1058,6 +1058,10 @@ async function main() {
               headerWidth: headerBox.width,
               formRadius: formStyle.borderRadius,
               headerRadius: headerStyle.borderRadius,
+              formBottomLeftRadius: formStyle.borderBottomLeftRadius,
+              formBottomRightRadius: formStyle.borderBottomRightRadius,
+              headerBottomLeftRadius: headerStyle.borderBottomLeftRadius,
+              headerBottomRightRadius: headerStyle.borderBottomRightRadius,
               formBackground: formStyle.backgroundColor,
               headerBackground: headerStyle.backgroundColor,
               searchHeight: searchBox.height,
@@ -1077,16 +1081,19 @@ async function main() {
             throw new Error("desktop header and composer widths do not match")
           }
           if (
-            metrics.formRadius !== metrics.headerRadius ||
-            metrics.formBackground !== metrics.headerBackground
+            metrics.formBackground !== metrics.headerBackground ||
+            metrics.formBottomLeftRadius !== metrics.headerBottomLeftRadius ||
+            metrics.formBottomRightRadius !== metrics.headerBottomRightRadius
           ) {
-            throw new Error("desktop composer does not match the header card")
+            throw new Error(
+              `desktop composer does not match the header card: ${JSON.stringify(metrics)}`
+            )
           }
           if (
             !metrics.searchBeforeSend ||
             metrics.searchHeight < 44 ||
             metrics.composerSearchCount !== 1 ||
-            metrics.sidebarSearchCount !== 0
+            metrics.sidebarSearchCount !== 1
           ) {
             throw new Error("desktop Search ownership or geometry is wrong")
           }
@@ -1605,9 +1612,9 @@ async function main() {
               const result: {
                 sameHeader: boolean
                 sameMain: boolean
-                titleOffset?: number
+                titleEdgeGap?: number
                 memoryOffset?: number
-                bellOffset?: number
+                bellEdgeGap?: number
                 verticalDelta?: number
               } = {
                 sameHeader: currentHeader === header,
@@ -1631,6 +1638,9 @@ async function main() {
               const memoryBox = memory.getBoundingClientRect()
               const bellBox = bell.getBoundingClientRect()
               const headerBox = currentHeader.getBoundingClientRect()
+              const titleRange = document.createRange()
+              titleRange.selectNodeContents(title)
+              const titleContentBox = titleRange.getBoundingClientRect()
               const center = (box: DOMRect) => ({
                 x: box.left + box.width / 2,
                 y: box.top + box.height / 2,
@@ -1638,12 +1648,10 @@ async function main() {
               const titleCenter = center(titleBox)
               const memoryCenter = center(memoryBox)
               const bellCenter = center(bellBox)
-              result.titleOffset =
-                titleCenter.x - (headerBox.left + headerBox.width / 6)
+              result.titleEdgeGap = titleContentBox.left - headerBox.left
               result.memoryOffset =
                 memoryCenter.x - (headerBox.left + headerBox.width / 2)
-              result.bellOffset =
-                bellCenter.x - (headerBox.left + (headerBox.width * 5) / 6)
+              result.bellEdgeGap = headerBox.right - bellBox.right
               result.verticalDelta = Math.max(
                 Math.abs(titleCenter.y - memoryCenter.y),
                 Math.abs(bellCenter.y - memoryCenter.y)
@@ -1660,19 +1668,19 @@ async function main() {
           }
           if (
             viewport.id === "desktop" &&
-            (state.titleOffset === undefined ||
+            (state.titleEdgeGap === undefined ||
               state.memoryOffset === undefined ||
-              state.bellOffset === undefined ||
+              state.bellEdgeGap === undefined ||
               state.verticalDelta === undefined ||
-              Math.max(
-                Math.abs(state.titleOffset),
-                Math.abs(state.memoryOffset),
-                Math.abs(state.bellOffset)
-              ) > 1 ||
+              state.titleEdgeGap < 12 ||
+              state.titleEdgeGap > 24 ||
+              Math.abs(state.memoryOffset) > 1 ||
+              state.bellEdgeGap < 8 ||
+              state.bellEdgeGap > 20 ||
               state.verticalDelta > 1)
           ) {
             throw new Error(
-              `desktop header assets are not centered in equal regions: ${JSON.stringify(state)}`
+              `desktop header assets are not anchored to the pill edges: ${JSON.stringify(state)}`
             )
           }
 
