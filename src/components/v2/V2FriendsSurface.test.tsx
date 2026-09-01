@@ -17,6 +17,10 @@ const mocks = vi.hoisted(() => ({
   acceptMutate: vi.fn(),
   removeMutate: vi.fn(),
   removeMutateAsync: vi.fn(),
+  friendAvatarURLs: {
+    maya: "https://cdn.example.com/friends/maya.png",
+    noa: "https://cdn.example.com/friends/noa.png",
+  } as Record<string, string>,
 }))
 
 const friendship = {
@@ -45,7 +49,19 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ displayName: "Alan Gothard", email: "alan@example.com" }),
+    user: () => ({
+      displayName: "Alan Gothard",
+      email: "alan@example.com",
+      photoURL: "https://cdn.example.com/auth/alan.png",
+    }),
+  }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    data: { avatarURL: "https://cdn.example.com/profiles/alan.png" },
+    isLoading: false,
+    isPending: false,
   }),
 }))
 
@@ -83,6 +99,12 @@ vi.mock("@/hooks/useFriends", () => ({
     mutateAsync: mocks.removeMutateAsync,
   }),
   useSendFriendRequest: () => ({ isPending: false, mutate: vi.fn() }),
+  useFriendProfile: (username: () => string) => ({
+    data: { avatarURL: mocks.friendAvatarURLs[username()] ?? "" },
+    isLoading: false,
+    isPending: false,
+    isSuccess: true,
+  }),
   useUserSearch: () => ({
     data: [],
     isError: false,
@@ -108,6 +130,20 @@ describe("V2FriendsSurface", () => {
     expect(
       screen.getByRole("button", { name: /Alan Gothard/ })
     ).toBeInTheDocument()
+    expect(
+      container.querySelector(".v2-my-card-row .v2-person-avatar img")
+    ).toHaveAttribute("src", "https://cdn.example.com/profiles/alan.png")
+    const friendAvatar = container.querySelector(
+      ".v2-all-friends .v2-person-row .v2-person-avatar"
+    )
+    const friendAvatarImage = friendAvatar?.querySelector("img")
+    expect(friendAvatarImage).toHaveAttribute(
+      "src",
+      "https://cdn.example.com/friends/maya.png"
+    )
+    await fireEvent.error(friendAvatarImage!)
+    expect(friendAvatar?.querySelector("img")).toBeNull()
+    expect(friendAvatar).toHaveTextContent("MR")
     expect(
       screen.getByRole("tablist", { name: "Friends views" })
     ).toBeInTheDocument()
@@ -164,7 +200,7 @@ describe("V2FriendsSurface", () => {
     mocks.isDesktop = true
     mocks.selectedFriendshipId = 7
 
-    render(() => <V2FriendsSurface />)
+    const { container } = render(() => <V2FriendsSurface />)
 
     expect(
       screen.getByRole("heading", { name: "Maya Rivera" })
@@ -175,6 +211,9 @@ describe("V2FriendsSurface", () => {
     expect(
       screen.getByRole("button", { name: "Remove friend" })
     ).toBeInTheDocument()
+    expect(
+      container.querySelector(".v2-friend-profile-avatar img")
+    ).toHaveAttribute("src", "https://cdn.example.com/friends/maya.png")
     expect(screen.queryByRole("button", { name: /Video/ })).toBeNull()
   })
 
