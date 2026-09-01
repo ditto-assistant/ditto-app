@@ -16,7 +16,9 @@ import { toast } from "sonner-solid"
 import type {
   AgentArtifact,
   AgentArtifactAttachment,
+  AgentArtifactReadResult,
 } from "@/api/agentArtifacts"
+import { readAgentArtifact } from "@/api/agentArtifacts"
 import type { ShareVisibility } from "@/api/artifactShares"
 import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import { friendDisplayName, friendshipCounterpart } from "@/api/friends"
@@ -25,6 +27,13 @@ import {
   type ArtifactDetailsData,
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
+import {
+  type ArtifactImageURLLoader,
+  type ArtifactImageURLResolver,
+  isValidArtifactID,
+  MarkdownWysiwygEditor,
+  uniqueStrings,
+} from "@/components/artifacts/MarkdownWysiwygEditor"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -56,10 +65,12 @@ import {
   useUnpublishAgentArtifactShare,
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useFeature } from "@/hooks/useFeatures"
 import { useFriends } from "@/hooks/useFriends"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useThreads } from "@/hooks/useThreads"
+import { msg, T, useT } from "@/i18n"
 import {
   artifactDisplayKind,
   artifactOpenURL,
@@ -69,7 +80,9 @@ import {
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { parseCsv } from "@/lib/csvUtils"
+import { parseDittoLink } from "@/lib/ditto-links"
 import { formatTimestamp } from "@/lib/time"
+import { hasErrorStatus } from "@/types/errors"
 import {
   v2PreviewDownloadName,
   v2PreviewStatusLabel,
@@ -78,6 +91,11 @@ import {
 
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
 const DocxArtifactViewer = lazy(() => import("@/components/DocxArtifactViewer"))
+const artifactImageURLCacheKey = (
+  kgID: string,
+  agentId: string,
+  artifactId: string
+) => JSON.stringify([kgID, agentId, artifactId])
 
 /**
  * The single V2 file previewer. Every "open this file" affordance in the app
@@ -87,14 +105,15 @@ const DocxArtifactViewer = lazy(() => import("@/components/DocxArtifactViewer"))
  * Chrome is deliberately one bar. The previous layout stacked a 64px header, a
  * 68px Preview/Source segmented control and a 64px footer above a file that
  * often had only ~40% of a phone screen left to render into; the bar now folds
- * the mode toggle into a single pressed-state button, moves the file's actions
- * into an overflow menu, and shows save state inline instead of in a footer.
+ * the mode toggle into a single pressed-state button, keeps file actions
+ * compact on narrow surfaces, and shows save state inline instead of a footer.
  */
 export default function V2FilePreview(props: {
   target: V2FilePreviewTarget
   onBack: () => void
   onArtifactResolved?: (artifact: AgentArtifact) => void
 }) {
+  const t = useT()
   const [draft, setDraft] = createSignal(props.target.artifact?.content || "")
   const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
   const [shareOpen, setShareOpen] = createSignal(false)
@@ -102,8 +121,22 @@ export default function V2FilePreview(props: {
   const [renaming, setRenaming] = createSignal(false)
   const [confirmingDelete, setConfirmingDelete] = createSignal(false)
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
+  const [draftBaseRevision, setDraftBaseRevision] = createSignal<number | null>(
+    props.target.artifact?.revision ?? null
+  )
+  const [draftSourceContent, setDraftSourceContent] = createSignal(draft())
+  const [saveConflict, setSaveConflict] = createSignal(false)
+  const [conflictResolutionPending, setConflictResolutionPending] =
+    createSignal(false)
+  const [editorRestoreToken, setEditorRestoreToken] = createSignal(0)
+  const [artifactImageURLs, setArtifactImageURLs] = createSignal<
+    Record<string, string>
+  >({})
+  const [artifactImageHydrationToken, setArtifactImageHydrationToken] =
+    createSignal(0)
 
   const { sessions } = useThreads()
+  const activeKgID = useActiveGraphKgID()
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const allAgentIds = () => sessions().map((session) => session.id)
@@ -174,25 +207,83 @@ export default function V2FilePreview(props: {
   const title = createMemo(() => v2PreviewTitle(artifact()))
   const openURL = createMemo(() => artifactOpenURL(artifact(), attachment()))
   const status = createMemo(() =>
-    v2PreviewStatusLabel({
-      saving: updateArtifact.isPending,
-      renaming: renameArtifact.isPending,
-      deleting: deleteArtifact.isPending,
-      sourceMode: viewMode() === "source",
-      editable: editable(),
-    })
+    saveConflict()
+      ? t(msg("Save conflict"))
+      : v2PreviewStatusLabel({
+          saving: updateArtifact.isPending,
+          renaming: renameArtifact.isPending,
+          deleting: deleteArtifact.isPending,
+          sourceMode: viewMode() === "source",
+          editable: editable(),
+        })
   )
 
+  const replaceDraftWithRemote = (
+    current: AgentArtifactReadResult,
+    restoreEditor: boolean
+  ): void => {
+    setDraft(current.content)
+    setDraftSourceContent(current.content)
+    setDraftBaseRevision(current.revision)
+    setSaveConflict(false)
+    if (restoreEditor) setEditorRestoreToken((token) => token + 1)
+  }
+
+  let draftArtifactId = ""
+  let hasInitializedDraft = false
   createEffect(() => {
-    const content = detail()?.content
-    if (content !== undefined) setDraft(content)
+    const current = detail()
+    if (!current || current.artifact.id !== props.target.artifactId) return
+
+    if (draftArtifactId !== current.artifact.id) {
+      draftArtifactId = current.artifact.id
+      replaceDraftWithRemote(current, hasInitializedDraft)
+      hasInitializedDraft = true
+      return
+    }
+
+    const baseRevision = draftBaseRevision()
+    if (baseRevision !== null && current.revision < baseRevision) return
+    if (
+      current.revision === baseRevision &&
+      current.content === draftSourceContent()
+    ) {
+      return
+    }
+
+    // A focused contenteditable intentionally owns its DOM until the user
+    // resolves the interruption. Never pair that older DOM with a newer CAS
+    // revision: an explicit conflict path must decide which content wins.
+    if (current.content !== draftSourceContent()) {
+      if (current.content === draft()) {
+        setDraftSourceContent(current.content)
+        setDraftBaseRevision(current.revision)
+        setSaveConflict(false)
+      } else if (draft() === draftSourceContent()) {
+        // The user has not edited this draft. Adopt the remote update instead
+        // of offering to overwrite it with unchanged, stale content. Force the
+        // contenteditable DOM to refresh even when it currently owns focus.
+        replaceDraftWithRemote(current, true)
+      } else {
+        setSaveConflict(true)
+      }
+      return
+    }
+
+    // Metadata-only revisions do not change the Markdown source, so adopting
+    // their revision cannot overwrite remote content.
+    setDraftBaseRevision(current.revision)
   })
   createEffect(
     on(
       () => props.target.artifactId,
       () => {
+        draftArtifactId = ""
         setViewMode("preview")
         setRenaming(false)
+        setSaveConflict(false)
+        setArtifactImageURLs({})
+        setArtifactImageHydrationToken((token) => token + 1)
       },
       { defer: true }
     )
@@ -251,16 +342,153 @@ export default function V2FilePreview(props: {
     )
   )
 
-  const save = (): void => {
-    const current = detail()
+  const save = async (options?: {
+    baseRevision?: number
+    allowConflict?: boolean
+    content?: string
+  }): Promise<void> => {
     const file = artifact()
-    if (!current || !file) return
-    updateArtifact.mutate({
-      agentId: file.agentId,
-      artifactId: file.id,
-      content: draft(),
-      baseRevision: current.revision,
-    })
+    const baseRevision = options?.baseRevision ?? draftBaseRevision()
+    if (
+      !file ||
+      baseRevision === null ||
+      updateArtifact.isPending ||
+      (saveConflict() && !options?.allowConflict)
+    ) {
+      return
+    }
+    const artifactId = file.id
+    const content = options?.content ?? draft()
+    try {
+      const updated = await updateArtifact.mutateAsync({
+        agentId: file.agentId,
+        artifactId,
+        content,
+        baseRevision,
+      })
+      if (props.target.artifactId !== artifactId) return
+      setDraftSourceContent(content)
+      setDraftBaseRevision(updated.revision)
+      setSaveConflict(false)
+    } catch (error) {
+      if (hasErrorStatus(error, 409)) setSaveConflict(true)
+    }
+  }
+
+  const refetchConflictVersion = async (
+    artifactId: string
+  ): Promise<AgentArtifactReadResult | undefined> => {
+    const refreshed = await readQuery.refetch()
+    if (!refreshed.isSuccess) return undefined
+    const current = refreshed.data
+    if (
+      !current ||
+      current.artifact.id !== artifactId ||
+      props.target.artifactId !== artifactId
+    ) {
+      return undefined
+    }
+    return current
+  }
+
+  const reloadLatest = async (): Promise<void> => {
+    if (conflictResolutionPending()) return
+    const artifactId = props.target.artifactId
+    setConflictResolutionPending(true)
+    try {
+      const current = await refetchConflictVersion(artifactId)
+      if (current) replaceDraftWithRemote(current, true)
+    } finally {
+      setConflictResolutionPending(false)
+    }
+  }
+
+  const keepMyEdits = async (): Promise<void> => {
+    if (conflictResolutionPending()) return
+    const artifactId = props.target.artifactId
+    const content = draft()
+    setConflictResolutionPending(true)
+    try {
+      const current = await refetchConflictVersion(artifactId)
+      if (!current) return
+      await save({
+        baseRevision: current.revision,
+        allowConflict: true,
+        content,
+      })
+    } finally {
+      setConflictResolutionPending(false)
+    }
+  }
+
+  const resolveArtifactImageURL: ArtifactImageURLResolver = (href) => {
+    const parsed = parseDittoLink(href)
+    const kgID = activeKgID()
+    if (
+      kgID === undefined ||
+      !parsed ||
+      parsed.kind !== "artifact" ||
+      !isValidArtifactID(parsed.id)
+    ) {
+      return undefined
+    }
+    const candidates = uniqueStrings([
+      parsed.agentId,
+      props.target.agentId,
+      artifact()?.agentId,
+      "main",
+    ])
+    for (const candidateAgentId of candidates) {
+      const resolved =
+        artifactImageURLs()[
+          artifactImageURLCacheKey(kgID, candidateAgentId, parsed.id)
+        ]
+      if (resolved) return resolved
+    }
+    return undefined
+  }
+
+  const loadArtifactImageURL: ArtifactImageURLLoader = async (href) => {
+    const resolved = resolveArtifactImageURL(href)
+    if (resolved) return resolved
+    const parsed = parseDittoLink(href)
+    const kgID = activeKgID()
+    if (
+      kgID === undefined ||
+      !parsed ||
+      parsed.kind !== "artifact" ||
+      !isValidArtifactID(parsed.id)
+    ) {
+      return undefined
+    }
+
+    const candidates = uniqueStrings([
+      parsed.agentId,
+      props.target.agentId,
+      artifact()?.agentId,
+      "main",
+    ])
+    for (const candidateAgentId of candidates) {
+      try {
+        const result = await readAgentArtifact(
+          candidateAgentId,
+          parsed.id,
+          kgID
+        )
+        const url = artifactOpenURL(result.artifact, result.attachment)
+        if (!url) continue
+        setArtifactImageURLs((current) => ({
+          ...current,
+          [artifactImageURLCacheKey(kgID, candidateAgentId, parsed.id)]: url,
+        }))
+        setArtifactImageHydrationToken((token) => token + 1)
+        return url
+      } catch {
+        // Artifact links can omit or outlive their owner agent. Continue
+        // through the same candidate fallback sequence as the legacy editor.
+      }
+    }
+    return undefined
   }
 
   const commitRename = (nextPath: string): void => {
@@ -418,7 +646,13 @@ export default function V2FilePreview(props: {
               type="button"
               class="v2-preview-action"
               aria-pressed={viewMode() === "source"}
-              aria-label="Show file source"
+              aria-label={
+                viewMode() === "source"
+                  ? displayKind() === "markdown" && editable()
+                    ? t(msg("Show visual editor"))
+                    : t(msg("Show file preview"))
+                  : t(msg("Show file source"))
+              }
               classList={{ "is-active": viewMode() === "source" }}
               onClick={() =>
                 setViewMode(viewMode() === "source" ? "preview" : "source")
@@ -427,16 +661,70 @@ export default function V2FilePreview(props: {
               <V2Icon name="code-mode" />
             </button>
           </Show>
-          <Show when={editable() && canShowSource() && viewMode() === "source"}>
+          <Show
+            when={
+              editable() &&
+              canShowSource() &&
+              (viewMode() === "source" || displayKind() === "markdown")
+            }
+          >
             <button
               type="button"
               class="v2-preview-save"
-              disabled={updateArtifact.isPending}
-              onClick={save}
+              disabled={updateArtifact.isPending || saveConflict()}
+              onClick={() => void save()}
             >
               Save
             </button>
           </Show>
+          <div
+            class="v2-preview-ribbon"
+            role="group"
+            aria-label={t(msg("File actions"))}
+          >
+            <button
+              type="button"
+              class="v2-preview-ribbon-action"
+              onClick={() => setShareOpen(true)}
+            >
+              <V2Icon name="share" />
+              <span>
+                <T>Share</T>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="v2-preview-ribbon-action"
+              onClick={openDetails}
+            >
+              <V2Icon name="info" />
+              <span>
+                <T>Details</T>
+              </span>
+            </button>
+            <Show when={canCopyContent()}>
+              <button
+                type="button"
+                class="v2-preview-ribbon-action"
+                onClick={() => void copy(draft(), "Contents")}
+              >
+                <V2Icon name="copy" />
+                <span>
+                  <T>Copy contents</T>
+                </span>
+              </button>
+            </Show>
+            <button
+              type="button"
+              class="v2-preview-ribbon-action"
+              onClick={download}
+            >
+              <V2Icon name="down" />
+              <span>
+                <T>Download</T>
+              </span>
+            </button>
+          </div>
           <button
             type="button"
             class="v2-preview-action"
@@ -453,8 +741,10 @@ export default function V2FilePreview(props: {
             <DropdownMenuTrigger
               as="button"
               type="button"
-              class="v2-preview-action"
-              aria-label={`File actions for ${title()}`}
+              class="v2-preview-action v2-preview-overflow"
+              aria-label={t(msg("More file actions for {{title}}"), {
+                title: title(),
+              })}
             >
               <V2Icon name="more" />
             </DropdownMenuTrigger>
@@ -529,6 +819,30 @@ export default function V2FilePreview(props: {
         </div>
       </header>
 
+      <Show when={saveConflict()}>
+        <div class="v2-preview-conflict" role="alert">
+          <span>
+            <T>This file changed elsewhere. Choose which version to keep.</T>
+          </span>
+          <div class="v2-preview-conflict-actions">
+            <button
+              type="button"
+              disabled={conflictResolutionPending()}
+              onClick={() => void reloadLatest()}
+            >
+              <T>Load latest</T>
+            </button>
+            <button
+              type="button"
+              disabled={updateArtifact.isPending || conflictResolutionPending()}
+              onClick={() => void keepMyEdits()}
+            >
+              <T>Keep my edits</T>
+            </button>
+          </div>
+        </div>
+      </Show>
+
       <div class="v2-preview-canvas">
         <Switch>
           <Match when={readQuery.isPending || readQuery.isLoading}>
@@ -554,6 +868,20 @@ export default function V2FilePreview(props: {
               readOnly={!editable()}
               aria-label={`Edit ${title()}`}
             />
+          </Match>
+          <Match when={displayKind() === "markdown" && editable()}>
+            <div class="v2-preview-wysiwyg">
+              <MarkdownWysiwygEditor
+                content={draft()}
+                setContent={(value) => setDraft(value)}
+                onSave={save}
+                restoreToken={editorRestoreToken()}
+                imageHydrationToken={artifactImageHydrationToken()}
+                canEdit={editable()}
+                resolveArtifactImageURL={resolveArtifactImageURL}
+                loadArtifactImageURL={loadArtifactImageURL}
+              />
+            </div>
           </Match>
           <Match when={artifact()}>
             {(file) => (

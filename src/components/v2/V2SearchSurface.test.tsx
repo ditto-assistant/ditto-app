@@ -1,11 +1,8 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import V2SearchSurface, {
-  type ArtifactWalkState,
-  MAX_ARTIFACT_PAGE_STEPS,
   quickResultDomID,
   resolveQuickSelection,
-  shouldWalkArtifactPage,
 } from "./V2SearchSurface"
 import { requestV2SearchNavigation } from "./v2SearchComposer"
 
@@ -131,7 +128,34 @@ vi.mock("@/hooks/useMemoryNodeViewer", () => ({
   setPendingMemory: vi.fn(),
 }))
 
+function setViewport(width: number, coarsePointer = false): void {
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    value: width,
+  })
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: vi.fn((query: string) => {
+      const matches =
+        (query.includes("max-width: 767px") && width <= 767) ||
+        (query.includes("pointer: coarse") && coarsePointer)
+      return {
+        matches,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(() => true),
+      } as MediaQueryList
+    }),
+  })
+}
+
 describe("V2 search surface", () => {
+  beforeEach(() => setViewport(1440))
+
   afterEach(() => {
     mocks.query = ""
     mocks.filter = "all"
@@ -188,6 +212,37 @@ describe("V2 search surface", () => {
     for (const label of ["All", "Chats", "People", "Files", "Settings"]) {
       expect(screen.queryByRole("button", { name: label })).toBeNull()
     }
+  })
+
+  it("keeps keyboard guidance available at 1440 × 900", () => {
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 900,
+    })
+    render(() => <V2SearchSurface />)
+
+    expect(screen.getByText("↑")).toBeVisible()
+    expect(screen.getByText("↓")).toBeVisible()
+    expect(screen.getByText("⌘")).toBeVisible()
+    expect(screen.getByText("Ctrl")).toBeVisible()
+    expect(screen.queryByText(/Tap a result to open it/)).toBeNull()
+    expect(screen.queryByText(/tap the visible Ask Ditto action/)).toBeNull()
+  })
+
+  it("shows accessible touch guidance at 390 × 844", () => {
+    setViewport(390, true)
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 844,
+    })
+    render(() => <V2SearchSurface />)
+
+    expect(screen.getByText(/Tap a result to open it/)).toBeVisible()
+    expect(screen.getByText(/tap the visible Ask Ditto action/)).toBeVisible()
+    expect(screen.queryByText("↑")).toBeNull()
+    expect(screen.queryByText("↓")).toBeNull()
+    expect(screen.queryByText("⌘")).toBeNull()
+    expect(screen.queryByText("Ctrl")).toBeNull()
   })
 
   // The surface no longer carries its own field: the composer is the search
@@ -293,69 +348,5 @@ describe("V2 search surface", () => {
 
     expect(screen.queryByRole("button", { name: /Quarterly plan/i })).toBeNull()
     expect(screen.queryByText("Quick navigation")).toBeNull()
-  })
-})
-
-describe("shouldWalkArtifactPage", () => {
-  // A search that is live, has more pages, and has found nothing yet: every
-  // guard is open, so the walk should advance.
-  const walking = (
-    over: Partial<ArtifactWalkState> = {}
-  ): ArtifactWalkState => ({
-    queryLength: 5,
-    answerStatus: "idle",
-    hasNextPage: true,
-    isFetching: false,
-    isFetchingNextPage: false,
-    loadedPages: 1,
-    matchCount: 0,
-    ...over,
-  })
-
-  it("walks while a live search still has pages and empty slots", () => {
-    expect(shouldWalkArtifactPage(walking())).toBe(true)
-  })
-
-  // The regression. In all-agents mode ONE page-step issues one request PER
-  // AGENT, so an unbounded walk on an account with ~100 agents fired thousands
-  // of concurrent requests (measured: 5,985 in 66s, still climbing at page 53)
-  // and starved the Ditto answer stream until it failed with
-  // ERR_CONNECTION_CLOSED. Drive the predicate exactly as the effect does and
-  // assert it terminates. A backend that always reports another page — which is
-  // what the real one did — must not keep it going.
-  it("stops after a bounded number of pages even if pages never run out", () => {
-    let loadedPages = 0
-    let steps = 0
-    while (shouldWalkArtifactPage(walking({ loadedPages }))) {
-      loadedPages += 1
-      steps += 1
-      expect(steps).toBeLessThanOrEqual(MAX_ARTIFACT_PAGE_STEPS)
-    }
-    expect(steps).toBe(MAX_ARTIFACT_PAGE_STEPS)
-    expect(loadedPages).toBe(MAX_ARTIFACT_PAGE_STEPS)
-  })
-
-  it("stops once the rendered list is already full", () => {
-    expect(shouldWalkArtifactPage(walking({ matchCount: 12 }))).toBe(false)
-  })
-
-  // The answer stream and these requests share one connection pool, and the
-  // answer is what the user pressed Enter for.
-  it("yields the connection pool while Ditto is answering", () => {
-    expect(shouldWalkArtifactPage(walking({ answerStatus: "working" }))).toBe(
-      false
-    )
-    expect(shouldWalkArtifactPage(walking({ answerStatus: "ready" }))).toBe(
-      true
-    )
-  })
-
-  it("stays idle without a search, without pages, or mid-flight", () => {
-    expect(shouldWalkArtifactPage(walking({ queryLength: 1 }))).toBe(false)
-    expect(shouldWalkArtifactPage(walking({ hasNextPage: false }))).toBe(false)
-    expect(shouldWalkArtifactPage(walking({ isFetching: true }))).toBe(false)
-    expect(shouldWalkArtifactPage(walking({ isFetchingNextPage: true }))).toBe(
-      false
-    )
   })
 })

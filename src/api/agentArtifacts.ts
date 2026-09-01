@@ -159,6 +159,11 @@ export interface ListAgentArtifactsOptions {
   // Restricts results to media artifacts of a kind server-side, so the
   // Images/Audio views load only what they show instead of scanning the corpus.
   kind?: "image" | "audio"
+  // Case-insensitive substring match over title, path, and original filename,
+  // applied server-side to the page AND the total. Search sends this instead
+  // of downloading the corpus and matching in the browser — the fan-out that
+  // saturated the connection pool on large accounts. Empty means no filter.
+  q?: string
   // When true, the server skips preview presigning and allows a larger page
   // size (up to 1000). Tree/folder views set this so a big project loads in one
   // request; previews are presigned on the per-artifact read instead.
@@ -222,6 +227,7 @@ export function listAgentArtifactsPage(
   if (options.fileType) params.set("fileType", options.fileType)
   if (options.contentType) params.set("contentType", options.contentType)
   if (options.path) params.set("path", options.path)
+  if (options.q) params.set("q", options.q)
   if (options.project) params.set("project", "true")
   if (options.projectDir) params.set("projectDir", options.projectDir)
   if (options.kind) params.set("kind", options.kind)
