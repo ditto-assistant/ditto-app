@@ -135,9 +135,10 @@ describe("AppCatalog", () => {
     expect(localStorage.getItem("apps:catalog-view")).toBe("cards")
   })
 
-  it("keeps search, status, and category server-driven", async () => {
+  it("keeps featured, search, status, and category server-driven", async () => {
     render(() => <AppCatalog />)
 
+    fireEvent.click(screen.getByRole("button", { name: "Featured" }))
     fireEvent.input(screen.getByRole("searchbox"), {
       target: { value: "calendar" },
     })
@@ -186,8 +187,14 @@ describe("AppCatalog", () => {
         query: "calendar",
         status: "connected",
         category: "Productivity",
+        featured: true,
         limit: 50,
       })
+    )
+
+    expect(screen.getByRole("button", { name: "Featured" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
     )
 
     expect(

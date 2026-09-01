@@ -51,6 +51,7 @@ export function useComposioApps(
         query,
         current.status ?? "",
         category,
+        current.featured ?? false,
         limit,
       ],
       queryFn: async ({ pageParam = "" }) =>
@@ -59,6 +60,7 @@ export function useComposioApps(
             query,
             status: current.status,
             category,
+            featured: current.featured,
             cursor: String(pageParam || "") || undefined,
             limit,
           })

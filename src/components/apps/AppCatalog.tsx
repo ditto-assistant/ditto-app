@@ -7,6 +7,7 @@ import {
   List,
   Loader2,
   Search,
+  Star,
   Unplug,
 } from "lucide-solid"
 import {
@@ -55,14 +56,6 @@ const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "connecting", label: "Connecting" },
   { value: "available", label: "Available" },
 ]
-
-const statusRank: Record<ComposioAppConnectionStatus, number> = {
-  needs_attention: 0,
-  connecting: 1,
-  connected: 2,
-  setup_required: 3,
-  available: 4,
-}
 
 const readView = (): CatalogView => {
   if (typeof window === "undefined") return "list"
@@ -174,6 +167,7 @@ export const AppCatalog: Component = () => {
   const [query, setQuery] = createSignal("")
   const [status, setStatus] = createSignal<StatusFilter>("")
   const [category, setCategory] = createSignal("")
+  const [featured, setFeatured] = createSignal(false)
   const [view, setViewSignal] = createSignal<CatalogView>(readView())
 
   createEffect(() => {
@@ -186,6 +180,7 @@ export const AppCatalog: Component = () => {
     query: query(),
     status: status() || undefined,
     category: category() || undefined,
+    featured: featured() || undefined,
     limit: PAGE_SIZE,
   }))
   const connect = useConnectComposioApp()
@@ -251,11 +246,6 @@ export const AppCatalog: Component = () => {
       // The backend omits these. Keep this guard so a stale client cache can
       // never surface a Ditto-internal setup queue to customers.
       .filter((app) => app.connectionStatus !== "setup_required")
-      .sort(
-        (a, b) =>
-          statusRank[a.connectionStatus] - statusRank[b.connectionStatus] ||
-          a.name.localeCompare(b.name)
-      )
   )
   const total = createMemo(() => pages()[0]?.total ?? 0)
   const categories = createMemo(() => pages()[0]?.categories ?? [])
@@ -439,6 +429,18 @@ export const AppCatalog: Component = () => {
             class="h-11 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
+        <Button
+          variant={featured() ? "secondary" : "outline"}
+          class="h-11 shrink-0 justify-center px-3 sm:min-w-28"
+          aria-pressed={featured()}
+          onClick={() => setFeatured((value) => !value)}
+        >
+          <Star
+            class={cn("h-4 w-4", featured() && "fill-current")}
+            aria-hidden="true"
+          />
+          <T>Featured</T>
+        </Button>
         <CatalogFilterMenu
           label={t(msg("Connection status"))}
           value={status()}
