@@ -1,6 +1,11 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import V2FriendsSurface, { V2FriendsSidebarDirectory } from "./V2FriendsSurface"
+
+const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const tokens = readFileSync(resolve("src/components/v2/v2-tokens.css"), "utf8")
 
 const mocks = vi.hoisted(() => ({
   selectedFriendshipId: null as number | null,
@@ -21,6 +26,16 @@ const mocks = vi.hoisted(() => ({
     maya: "https://cdn.example.com/friends/maya.png",
     noa: "https://cdn.example.com/friends/noa.png",
   } as Record<string, string>,
+  sendRequestMutate: vi.fn(
+    (
+      _input: unknown,
+      options?: { onSuccess?: () => void; onSettled?: () => void }
+    ) => {
+      options?.onSuccess?.()
+      options?.onSettled?.()
+    }
+  ),
+  userSearchResults: [] as unknown[],
 }))
 
 const friendship = {
@@ -98,7 +113,10 @@ vi.mock("@/hooks/useFriends", () => ({
     mutate: mocks.removeMutate,
     mutateAsync: mocks.removeMutateAsync,
   }),
-  useSendFriendRequest: () => ({ isPending: false, mutate: vi.fn() }),
+  useSendFriendRequest: () => ({
+    isPending: false,
+    mutate: mocks.sendRequestMutate,
+  }),
   useFriendProfile: (username: () => string) => ({
     data: { avatarURL: mocks.friendAvatarURLs[username()] ?? "" },
     isLoading: false,
@@ -106,7 +124,7 @@ vi.mock("@/hooks/useFriends", () => ({
     isSuccess: true,
   }),
   useUserSearch: () => ({
-    data: [],
+    data: mocks.userSearchResults,
     isError: false,
     isLoading: false,
     isPending: false,
@@ -120,6 +138,7 @@ describe("V2FriendsSurface", () => {
     mocks.friendsView = "contacts"
     mocks.friendsSearchQuery = ""
     mocks.friendRequests = []
+    mocks.userSearchResults = []
     vi.clearAllMocks()
   })
 
@@ -311,5 +330,113 @@ describe("V2FriendsSurface", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Add friend" }))
     expect(mocks.openFriends).toHaveBeenCalledWith("explore")
+  })
+
+  it("identifies each profile in For You Connect actions", async () => {
+    mocks.friendsView = "explore"
+    mocks.friendsSearchQuery = "sam"
+    mocks.userSearchResults = [
+      {
+        uid: "sam",
+        username: "sampatel",
+        firstName: "Sam",
+        lastName: "Patel",
+      },
+      {
+        uid: "samantha",
+        username: "samrivera",
+        firstName: "Samantha",
+        lastName: "Rivera",
+      },
+    ]
+
+    render(() => <V2FriendsSurface />)
+
+    expect(
+      screen.getByRole("group", { name: "Sam Patel (@sampatel) profile" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("group", {
+        name: "Samantha Rivera (@samrivera) profile",
+      })
+    ).toBeInTheDocument()
+
+    const samConnect = screen.getByRole("button", {
+      name: "Connect with Sam Patel (@sampatel)",
+    })
+    const samanthaConnect = screen.getByRole("button", {
+      name: "Connect with Samantha Rivera (@samrivera)",
+    })
+    expect(samConnect).toHaveTextContent("Connect")
+    expect(samConnect).toHaveClass("v2-profile-connect-action")
+    expect(samanthaConnect).toHaveTextContent("Connect")
+
+    await fireEvent.click(samanthaConnect)
+    expect(mocks.sendRequestMutate).toHaveBeenCalledWith(
+      { username: "samrivera" },
+      expect.objectContaining({
+        onSuccess: expect.any(Function),
+        onSettled: expect.any(Function),
+      })
+    )
+    const sent = screen.getByRole("button", {
+      name: "Friend request sent to Samantha Rivera (@samrivera)",
+    })
+    expect(sent).toHaveTextContent("Sent")
+    expect(sent).toHaveClass("is-sent")
+    expect(sent).toBeDisabled()
+    expect(sent.querySelector('[data-v2-icon="check"]')).not.toBeNull()
+    expect(samConnect).toHaveTextContent("Connect")
+  })
+
+  it("restores Sent for an existing outgoing friend request", () => {
+    mocks.friendsView = "explore"
+    mocks.friendsSearchQuery = "sam"
+    mocks.userSearchResults = [
+      {
+        uid: "sam",
+        username: "sampatel",
+        firstName: "Sam",
+        lastName: "Patel",
+      },
+    ]
+    mocks.friendRequests = [
+      {
+        id: 12,
+        status: "pending",
+        direction: "outgoing",
+        recipient: {
+          uid: "sam",
+          username: "sampatel",
+          firstName: "Sam",
+          lastName: "Patel",
+        },
+      },
+    ]
+
+    render(() => <V2FriendsSurface />)
+
+    const sent = screen.getByRole("button", {
+      name: "Friend request sent to Sam Patel (@sampatel)",
+    })
+    expect(sent).toHaveTextContent("Sent")
+    expect(sent).toBeDisabled()
+  })
+
+  it("gives phone Connect actions a 44px button-owned hit area", () => {
+    const phoneTargetRule = styles.match(
+      /@media \(max-width: 479px\) \{\s*\.v2-profile-connect-action \{[^}]+\}\s*\.v2-profile-connect-action::after \{[^}]+\}/s
+    )?.[0]
+
+    expect(phoneTargetRule).toBeDefined()
+    expect(phoneTargetRule).toContain("width: max(100%, var(--v2-target-min))")
+    expect(phoneTargetRule).toContain("height: var(--v2-target-min)")
+    expect(tokens).toContain("--v2-target-min: 44px")
+  })
+
+  it("styles the Sent state with a positive semantic color", () => {
+    expect(styles).toMatch(
+      /\.v2-profile-connect-action\.is-sent\s*\{[^}]*color: var\(--status-positive\)/s
+    )
   })
 })

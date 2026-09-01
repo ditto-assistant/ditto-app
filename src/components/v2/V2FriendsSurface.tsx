@@ -71,6 +71,17 @@ function V2PersonAvatar(props: {
   )
 }
 
+function profileIdentity(user: FriendUser): string {
+  const displayName = friendDisplayName(user)
+  const username = user.username?.trim() ?? ""
+
+  if (displayName && username && displayName !== username) {
+    return `${displayName} (@${username})`
+  }
+  if (username) return `@${username}`
+  return displayName || "Ditto user"
+}
+
 function compareFriendships(
   left: Friendship,
   right: Friendship,
@@ -300,6 +311,10 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
             <FriendExplore
               id={`${directoryId}-explore-panel`}
               labelledBy={`${directoryId}-explore-tab`}
+              requests={requests()}
+              requestsPending={
+                requestsQuery.isPending || requestsQuery.isLoading
+              }
             />
           </Match>
         </Switch>
@@ -557,7 +572,12 @@ function ContactsView(props: {
   )
 }
 
-function FriendExplore(props: { id: string; labelledBy: string }) {
+function FriendExplore(props: {
+  id: string
+  labelledBy: string
+  requests: Friendship[]
+  requestsPending: boolean
+}) {
   const surfaces = useSurfaceCoordinator()
   const [input, setInput] = createSignal(surfaces.friendsSearchQuery())
   const [term, setTerm] = createSignal(surfaces.friendsSearchQuery().trim())
@@ -566,9 +586,23 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
 
   const search = useUserSearch(term)
   const sendRequest = useSendFriendRequest()
+  const [sendingProfileUID, setSendingProfileUID] = createSignal<string | null>(
+    null
+  )
+  const [sentProfileUIDs, setSentProfileUIDs] = createSignal<string[]>([])
   const results = createMemo<FriendUser[]>(() =>
     search.isLoading || search.isPending ? [] : (search.data ?? [])
   )
+  const outgoingPendingUIDs = createMemo<string[]>(() => {
+    if (props.requestsPending) return []
+    return props.requests.flatMap((request) => {
+      if (request.status !== "pending" || request.direction !== "outgoing") {
+        return []
+      }
+      const person = friendshipCounterpart(request)
+      return person?.uid ? [person.uid] : []
+    })
+  })
 
   const updateSearch = (value: string): void => {
     setInput(value)
@@ -592,6 +626,9 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
     const email = searchedEmail()
     return email ? { email } : null
   }
+  const requestSentFor = (profile: FriendUser): boolean =>
+    sentProfileUIDs().includes(profile.uid) ||
+    outgoingPendingUIDs().includes(profile.uid)
 
   return (
     <div
@@ -633,36 +670,77 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
         </Match>
         <Match when={results().length > 0}>
           <For each={results()}>
-            {(profile) => (
-              <div class="v2-person-row">
-                <V2PersonAvatar
-                  user={profile}
-                  fallback={initialsFor(profile)}
-                />
-                <span class="v2-person-copy">
-                  <strong>
-                    {friendDisplayName(profile) || `@${profile.username}`}
-                  </strong>
-                  <small>
-                    {profile.username
-                      ? `@${profile.username} · Ditto`
-                      : "Ditto profile"}
-                  </small>
-                </span>
-                <button
-                  type="button"
-                  class="v2-request-action is-accept"
-                  classList={{ "is-pending": sendRequest.isPending }}
-                  disabled={sendRequest.isPending || !requestTargetFor(profile)}
-                  onClick={() => {
-                    const target = requestTargetFor(profile)
-                    if (target) sendRequest.mutate(target)
-                  }}
+            {(profile) => {
+              const isSent = (): boolean => requestSentFor(profile)
+              const isSending = (): boolean =>
+                sendingProfileUID() === profile.uid && sendRequest.isPending
+              const actionLabel = (): string => {
+                const identity = profileIdentity(profile)
+                if (isSent()) return `Friend request sent to ${identity}`
+                if (isSending()) return `Sending friend request to ${identity}`
+                return `Connect with ${identity}`
+              }
+
+              return (
+                <div
+                  class="v2-person-row"
+                  role="group"
+                  aria-label={`${profileIdentity(profile)} profile`}
                 >
-                  Connect
-                </button>
-              </div>
-            )}
+                  <V2PersonAvatar
+                    user={profile}
+                    fallback={initialsFor(profile)}
+                  />
+                  <span class="v2-person-copy">
+                    <strong>
+                      {friendDisplayName(profile) || `@${profile.username}`}
+                    </strong>
+                    <small>
+                      {profile.username
+                        ? `@${profile.username} · Ditto`
+                        : "Ditto profile"}
+                    </small>
+                  </span>
+                  <button
+                    type="button"
+                    class="v2-request-action v2-profile-connect-action is-accept"
+                    aria-label={actionLabel()}
+                    classList={{
+                      "is-pending": isSending(),
+                      "is-sent": isSent(),
+                    }}
+                    disabled={
+                      sendRequest.isPending ||
+                      props.requestsPending ||
+                      isSent() ||
+                      !requestTargetFor(profile)
+                    }
+                    onClick={() => {
+                      const target = requestTargetFor(profile)
+                      if (!target || isSent()) return
+                      setSendingProfileUID(profile.uid)
+                      sendRequest.mutate(target, {
+                        onSuccess: () =>
+                          setSentProfileUIDs((uids) =>
+                            uids.includes(profile.uid)
+                              ? uids
+                              : [...uids, profile.uid]
+                          ),
+                        onSettled: () => setSendingProfileUID(null),
+                      })
+                    }}
+                  >
+                    <Switch fallback="Connect">
+                      <Match when={isSent()}>
+                        <V2Icon name="check" />
+                        Sent
+                      </Match>
+                      <Match when={isSending()}>Sending…</Match>
+                    </Switch>
+                  </button>
+                </div>
+              )
+            }}
           </For>
         </Match>
       </Switch>
