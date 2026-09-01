@@ -2896,6 +2896,12 @@ const handleSimulatorRequest = (
       },
     }
   }
+  if (method === "GET" && path === "/api/v5/company-invitations") {
+    return { handled: true, status: 200, body: { invitations: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/company-join-options") {
+    return { handled: true, status: 200, body: { companies: [] } }
+  }
   if (method === "GET" && path === "/api/v5/companies/sim-company/graphs") {
     return {
       handled: true,
