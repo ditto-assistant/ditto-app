@@ -2,7 +2,7 @@ import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
 import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
-import { Toaster } from "sonner-solid"
+import { AppToaster } from "@/components/ui/AppToaster"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
 import PageLoader from "@/components/ui/loading/PageLoader"
@@ -69,13 +69,7 @@ const ToasterWrapper = () => {
 
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
-      <Toaster
-        position="top-center"
-        closeButton
-        richColors
-        offset={toasterLayout.offset}
-        style={toasterLayout.style}
-      />
+      <AppToaster offset={toasterLayout.offset} style={toasterLayout.style} />
     </Portal>
   )
 }

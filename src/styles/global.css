@@ -8,6 +8,21 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Sonner's 20px X button is too small for touch and its public Toaster API
+   cannot currently provide the internal close-button label. AppToaster owns
+   the label workaround; this class keeps the same 12px glyph while expanding
+   the actual mobile/coarse-pointer hit box to our 44px minimum. */
+@media (max-width: 767px), (pointer: coarse) {
+  [data-sonner-toast] [data-close-button].ditto-toast-close-button {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    background: transparent !important;
+    border-color: transparent !important;
+  }
+}
+
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
