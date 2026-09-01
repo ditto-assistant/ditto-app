@@ -17519,3 +17519,39 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     opacity: 1;
   }
 }
+
+/* Mobile chat density pass. */
+@media (max-width: 1023px) {
+  /* Keyboard shortcuts stay available to attached keyboards through
+     aria-keyshortcuts, but the visual keycap is desktop chrome. */
+  .v2-product-shell .v2-chat-search-shortcut {
+    display: none;
+  }
+
+  .v2-product-shell .v2-thread-directory {
+    gap: 0;
+  }
+
+  .v2-product-shell .v2-chat-search {
+    margin-block: 4px 7px;
+  }
+
+  .v2-product-shell .v2-thread-row,
+  .v2-product-shell .v2-external-agents-header {
+    min-height: 52px;
+  }
+
+  .v2-product-shell .v2-thread-row {
+    padding-block: 4px;
+  }
+
+  .v2-product-shell .v2-external-agents {
+    margin-block: 2px 4px;
+  }
+
+  .v2-product-shell .v2-mobile-command-region {
+    row-gap: 6px;
+    padding: 6px 14px calc(8px + env(safe-area-inset-bottom));
+  }
+}
+/* End mobile chat density pass. */
