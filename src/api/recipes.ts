@@ -165,7 +165,8 @@ export const RecipeSchema = z.object({
     .array(RecipeEdgeSchema)
     .nullish()
     .transform((v) => v ?? []),
-  // Declared input signature (typed params with defaults).
+  // Declared input signature (typed params with defaults). Unlike steps and
+  // edges, the list endpoint includes this so run affordances can collect input.
   inputSchema: z
     .array(InputParamSchema)
     .nullish()

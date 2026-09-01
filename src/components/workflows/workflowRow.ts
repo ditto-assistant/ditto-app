@@ -24,6 +24,14 @@ export function recipeNeedsInputs(
   return recipe.inputSchema.length > 0
 }
 
+export function dispatchRecipeRun(
+  recipe: Pick<Recipe, "id" | "inputSchema">,
+  actions: { run: (id: string) => void; collectInputs: (id: string) => void }
+): void {
+  const action = recipeNeedsInputs(recipe) ? actions.collectInputs : actions.run
+  action(recipe.id)
+}
+
 /**
  * buildWorkflowRows merges automations + recipes into one deduplicated list.
  *

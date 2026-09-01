@@ -48,7 +48,7 @@ import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
 import {
   buildWorkflowRows,
-  recipeNeedsInputs,
+  dispatchRecipeRun,
   type WorkflowRow,
 } from "./workflowRow"
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
@@ -588,6 +588,7 @@ const WorkflowsSurface: Component = () => {
                                             (row as { recipe: Recipe }).recipe
                                           }
                                           onOpen={() => editWorkflow(row)}
+                                          onCollectInputs={openRecipe}
                                           onRun={(id) =>
                                             runRecipe.mutate({
                                               id,
@@ -807,6 +808,7 @@ const AutomationRow: Component<{
 const RecipeRow: Component<{
   recipe: Recipe
   onOpen: () => void
+  onCollectInputs: (id: string) => void
   onRun: (id: string) => void
   onDelete: (id: string) => void
 }> = (props) => {
@@ -852,7 +854,10 @@ const RecipeRow: Component<{
             title={t(msg("Run now"))}
             aria-label={t(msg("Run now"))}
             onClick={() =>
-              recipeNeedsInputs(r()) ? props.onOpen() : props.onRun(r().id)
+              dispatchRecipeRun(r(), {
+                run: props.onRun,
+                collectInputs: props.onCollectInputs,
+              })
             }
           >
             <Play size={15} />
