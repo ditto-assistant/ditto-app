@@ -543,6 +543,23 @@ describe("V2FilesDirectory", () => {
     ).toBeNull()
   })
 
+  it("keeps each file action as a labeled sibling button", () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <V2FileDirectoryList variant="main" />
+      </V2FilesDirectoryProvider>
+    ))
+
+    const row = screen.getByRole("button", { name: "Open Project brief" })
+    const action = screen.getByRole("button", {
+      name: "File actions for Project brief",
+    })
+
+    expect(action.tagName).toBe("BUTTON")
+    expect(action.closest(".v2-file-row-wrap")).toContainElement(row)
+    expect(row).not.toContainElement(action)
+  })
+
   it("treats disabled Hippius storage as paused even with stale credentials", () => {
     mocks.storageStatus = {
       configured: true,

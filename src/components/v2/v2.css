@@ -16283,6 +16283,18 @@ html.dark
     color 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Keep the desktop row compact while giving touch layouts the full native
+   button target. The glyph stays independently sized by the icon-control
+   rules below, so this expands the hit area without enlarging the visual. */
+@media (max-width: 1023px) {
+  .v2-file-row-menu {
+    width: var(--v2-target-min);
+    min-width: var(--v2-target-min);
+    height: var(--v2-target-min);
+    min-height: var(--v2-target-min);
+  }
+}
+
 .v2-file-row-menu:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--v2-raised) 62%, transparent);
   color: var(--v2-ink);
