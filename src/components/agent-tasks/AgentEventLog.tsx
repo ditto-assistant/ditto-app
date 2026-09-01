@@ -775,7 +775,8 @@ export function AgentEventLog(props: AgentEventLogProps) {
       <button
         type="button"
         onClick={() => setExpanded(!expanded())}
-        class="flex w-full items-center gap-2 border-b border-border px-4 py-2.5 text-left transition-colors hover:bg-white/[0.02]"
+        aria-expanded={expanded()}
+        class="flex min-h-11 w-full items-center gap-2 border-b border-border px-4 py-2.5 text-left transition-colors hover:bg-white/[0.02]"
       >
         <div
           class={`h-2 w-2 rounded-full ${props.isRunning ? "bg-green-500 animate-pulse" : "bg-muted-foreground/40"}`}
