@@ -212,7 +212,7 @@ describe("AppCatalog", () => {
       ) => {
         expect(open).toHaveBeenCalledWith(
           "",
-          "ditto-composio-connect",
+          expect.stringMatching(/^ditto-composio-connect-.*-notion$/),
           "popup,width=560,height=760"
         )
         callbacks.onSuccess({

@@ -280,12 +280,11 @@ export const AppCatalog: Component = () => {
 
     // Create the window in the click event's synchronous call stack so browser
     // popup blockers recognize it as user-initiated. The async mutation only
-    // decides where that already-open window navigates.
-    const popup = window.open(
-      "",
-      "ditto-composio-connect",
-      "popup,width=560,height=760"
-    )
+    // decides where that already-open window navigates. Scope the name to this
+    // preview and toolkit so Chrome cannot reuse a stale OAuth window opened by
+    // another deployment.
+    const popupName = `ditto-composio-connect-${window.location.host}-${app.slug}`
+    const popup = window.open("", popupName, "popup,width=560,height=760")
     if (!popup) {
       toast.error(
         t(msg("Allow pop-ups to connect {{name}}."), { name: app.name })
