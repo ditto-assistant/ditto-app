@@ -110,6 +110,8 @@ export const ConnectionSchema = z.object({
     .optional()
     .transform((v) => v ?? 0),
   lastSyncedAt: z.coerce.date().nullable().optional(),
+  lastCheckedAt: z.coerce.date().nullable().optional(),
+  isCatchingUp: z.boolean().optional().default(false),
   lastError: z.string().optional().default(""),
   logoKey: z.string().optional().default(""),
   capabilities: ConnectionCapabilitiesSchema.optional(),

@@ -383,13 +383,14 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
       />
     ))
 
-    expect(screen.getByText("Synced via Ditto · read + send")).toBeTruthy()
+    expect(screen.getByText("Slack")).toBeTruthy()
+    expect(screen.queryByText(/Synced via Ditto/)).toBeNull()
     type("shipping now")
     submitViaEnter()
     expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", undefined)
   })
 
-  it("discloses Discord webhook delivery and routes the send", () => {
+  it("routes Discord sends without transport status in the chat header", () => {
     mocks.connection.provider = "discord"
     mocks.connection.capabilities = {
       canSend: true,
@@ -410,11 +411,8 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
       />
     ))
 
-    expect(
-      screen.getByText(
-        "Synced via Ditto · read + send · posts as you via a bot webhook"
-      )
-    ).toBeTruthy()
+    expect(screen.getByText("Discord")).toBeTruthy()
+    expect(screen.queryByText(/Synced via Ditto/)).toBeNull()
     type("hello from Ditto")
     submitViaEnter()
     expect(mocks.threadSend).toHaveBeenCalledWith("hello from Ditto", undefined)

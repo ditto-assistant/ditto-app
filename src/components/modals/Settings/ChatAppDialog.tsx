@@ -194,21 +194,11 @@ const ConnectPanel: Component<{
       </p>
     }
   >
-    {/* Connected: counts, freshness, and the two things you can do. */}
+    {/* Connected: diagnostics and the one destructive action. */}
     <Match when={props.app.connection}>
       {(conn) => (
         <div class="space-y-3">
-          <p class="text-xs text-muted-foreground">
-            {conn().messageCount.toLocaleString()} <T>messages</T>
-            <Show when={conn().lastSyncedAt}>
-              {(date) => (
-                <>
-                  {" · "}
-                  <T>last synced</T> {formatRelative(date())}
-                </>
-              )}
-            </Show>
-          </p>
+          <ConnectionDiagnostics connection={conn()} />
           <Show when={conn().lastError}>
             <p
               class="flex items-start gap-1.5 text-xs text-destructive"
@@ -221,10 +211,7 @@ const ConnectPanel: Component<{
               {conn().lastError}
             </p>
           </Show>
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs text-muted-foreground">
-              <T>Updates automatically</T>
-            </span>
+          <div class="flex justify-end">
             <Button
               size="sm"
               variant="ghost"
@@ -282,6 +269,79 @@ const ConnectPanel: Component<{
     </Match>
   </Switch>
 )
+
+const ConnectionDiagnostics: Component<{ connection: Connection }> = (
+  props
+) => {
+  const connectionLabel = (): JSX.Element => {
+    switch (props.connection.status) {
+      case "error":
+        return <T>Needs attention</T>
+      case "pending":
+        return <T>Connecting</T>
+      case "disconnected":
+        return <T>Disconnected</T>
+      default:
+        return <T>Connected</T>
+    }
+  }
+
+  return (
+    <dl class="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border bg-muted/20 p-3">
+      <div class="min-w-0">
+        <dt class="text-[11px] font-medium text-muted-foreground">
+          <T>Connection</T>
+        </dt>
+        <dd class="truncate text-sm text-foreground">{connectionLabel()}</dd>
+      </div>
+      <div class="min-w-0">
+        <dt class="text-[11px] font-medium text-muted-foreground">
+          <T>Updates</T>
+        </dt>
+        <dd class="truncate text-sm text-foreground">
+          <Show
+            fallback={<T>Automatic</T>}
+            when={props.connection.isCatchingUp}
+          >
+            <T>Catching up</T>
+          </Show>
+        </dd>
+      </div>
+      <Show when={props.connection.lastCheckedAt}>
+        {(date) => (
+          <div class="min-w-0">
+            <dt class="text-[11px] font-medium text-muted-foreground">
+              <T>Last update check</T>
+            </dt>
+            <dd class="truncate text-sm text-foreground">
+              {formatRelative(date())}
+            </dd>
+          </div>
+        )}
+      </Show>
+      <Show when={props.connection.lastSyncedAt}>
+        {(date) => (
+          <div class="min-w-0">
+            <dt class="text-[11px] font-medium text-muted-foreground">
+              <T>Last message activity</T>
+            </dt>
+            <dd class="truncate text-sm text-foreground">
+              {formatRelative(date())}
+            </dd>
+          </div>
+        )}
+      </Show>
+      <div class="min-w-0">
+        <dt class="text-[11px] font-medium text-muted-foreground">
+          <T>Messages imported</T>
+        </dt>
+        <dd class="truncate text-sm text-foreground">
+          {props.connection.messageCount.toLocaleString()}
+        </dd>
+      </div>
+    </dl>
+  )
+}
 
 /**
  * Credential form, shaped by the connector's authKind. Drives the (possibly
