@@ -31,6 +31,11 @@ const mocks = vi.hoisted(() => ({
     isLoading: false,
     isError: false,
   },
+  share: {
+    data: undefined as unknown,
+    isPending: false,
+    isLoading: false,
+  },
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -60,7 +65,7 @@ const idleQuery = { data: undefined, isPending: false, isLoading: false }
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   ALL_AGENT_ARTIFACTS_ID: "all",
   useAgentArtifactRead: () => mocks.read,
-  useAgentArtifactShare: () => idleQuery,
+  useAgentArtifactShare: () => mocks.share,
   useShareAccessList: () => idleQuery,
   useUpdateAgentArtifactContent: () => ({
     isPending: false,
@@ -96,6 +101,11 @@ describe("V2FilePreview", () => {
       isLoading: false,
       isError: false,
     }
+    mocks.share = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+    }
   })
 
   // The point of the redesign: chrome is one bar, not header + segmented
@@ -130,6 +140,56 @@ describe("V2FilePreview", () => {
       })
     ).toHaveClass("v2-preview-overflow")
   })
+
+  it.each([759, 760, 761])(
+    "keeps every secondary file action reachable at %ipx",
+    async (width) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: width,
+      })
+      mocks.read = {
+        ...mocks.read,
+        data: {
+          artifact: {
+            ...artifact,
+            fileURL: "https://files.example.test/project-brief.md",
+          },
+          content: "# Brief",
+          revision: 3,
+        },
+      }
+      mocks.share = {
+        data: { publicUrl: "https://share.example.test/project-brief" },
+        isPending: false,
+        isLoading: false,
+      }
+      renderPreview()
+
+      const trigger = screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+      await fireEvent.pointerDown(trigger, {
+        button: 0,
+        pointerType: "mouse",
+      })
+      await fireEvent.pointerUp(trigger, {
+        button: 0,
+        pointerType: "mouse",
+      })
+      await fireEvent.click(trigger)
+
+      for (const action of [
+        "Rename",
+        "Copy path",
+        "Copy share link",
+        "Open in new tab",
+        "Delete",
+      ]) {
+        expect(screen.getByRole("menuitem", { name: action })).toBeVisible()
+      }
+    }
+  )
 
   it("offers a labelled fullscreen toggle that reports its state", async () => {
     renderPreview()

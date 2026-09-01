@@ -21,7 +21,7 @@ describe("V2 file preview responsive action ribbon", () => {
     expect(wideContainerRule).toMatch(
       /\.v2-preview-ribbon\s*\{[\s\S]*?display:\s*flex/
     )
-    expect(wideContainerRule).toMatch(
+    expect(styles).not.toMatch(
       /\.v2-preview-overflow\s*\{[\s\S]*?display:\s*none/
     )
   })
