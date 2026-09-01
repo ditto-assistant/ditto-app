@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/solid-query"
 import { type Connection, listConnections } from "@/api/connectors"
 import { FLAG_CHAT_CONNECTORS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
+import { useGitHubStatus } from "@/hooks/useGitHub"
 import { useAuth } from "@/hooks/useAuth"
 import {
   removeV2Notification,
@@ -10,7 +11,17 @@ import {
 } from "@/components/v2/v2Notifications"
 
 /**
- * Surfaces broken chat-app connections in the notification inbox.
+ * Surfaces apps in the "needs attention" state in the notification inbox.
+ *
+ * Settings → Apps has exactly TWO sources of that state, and they are
+ * unrelated to each other — missing one is how the first version of this
+ * shipped without covering GitHub, which is the one a real user hit:
+ *
+ *   chatAppStatus   -> connection.status === "error"      (listConnections)
+ *   githubAppStatus -> status.reauthorizationRequired      (getGitHubStatus)
+ *
+ * Google has no attention state today. If a third source appears, it belongs
+ * here too — the inbox should mirror the tab, not a subset of it.
  *
  * A connection that fails — an expired Telegram session, a Slack token that
  * stopped working — lands in `status: "error"` and Settings → Apps labels it
@@ -68,6 +79,20 @@ export function reconcileAttention(
   }
 }
 
+/** GitHub's row is keyed separately — it is not a chat connection. */
+const GITHUB_ID = "local:connector-attention:github"
+
+/**
+ * GitHub asks for the user when its OAuth grant needs renewing. Note this is
+ * NOT "not connected": a user who never linked GitHub is not a problem to
+ * report, only one whose working link has lapsed.
+ */
+export function githubNeedsAttention(
+  status: { reauthorizationRequired?: boolean } | undefined
+): boolean {
+  return status?.reauthorizationRequired === true
+}
+
 /**
  * Mount ONCE, high in the authenticated shell.
  *
@@ -123,6 +148,33 @@ export function useConnectorAttention() {
       })
     }
     raised = new Set(attention.map((c) => c.provider))
+  })
+
+  // GitHub, whose attention state is reauthorizationRequired rather than a
+  // connection status. NOT gated on chat_connectors — GitHub is not a chat
+  // app, and gating it there is what made the first version miss it.
+  const github = useGitHubStatus()
+  let githubRaised = false
+  createEffect(() => {
+    if (!github.isSuccess) return
+    const needsAuth = githubNeedsAttention(github.data)
+    if (needsAuth) {
+      upsertV2Notification({
+        id: GITHUB_ID,
+        kind: "mcp",
+        title: "GitHub needs attention",
+        body: "Reconnect to keep Ditto Code working.",
+        href: "/settings/apps",
+        severity: "warning",
+        timestamp: Date.now(),
+      })
+      githubRaised = true
+      return
+    }
+    if (githubRaised) {
+      removeV2Notification(GITHUB_ID)
+      githubRaised = false
+    }
   })
 
   // Leaving the shell should not leave stale rows behind.

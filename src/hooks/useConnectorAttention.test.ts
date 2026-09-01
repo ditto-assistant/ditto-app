@@ -3,6 +3,7 @@ import type { Connection } from "@/api/connectors"
 import {
   connectionLabel,
   connectionsNeedingAttention,
+  githubNeedsAttention,
   reconcileAttention,
 } from "./useConnectorAttention"
 
@@ -119,5 +120,28 @@ describe("reconcileAttention", () => {
     const { raise, clear } = reconcileAttention(new Set(), [])
     expect(raise).toEqual([])
     expect(clear).toEqual([])
+  })
+})
+
+// The first version of this feature covered chat connectors and missed
+// GitHub — whose attention state is a completely separate field on a
+// completely separate query — and GitHub was the one a real user hit.
+describe("githubNeedsAttention", () => {
+  it("flags a lapsed authorization", () => {
+    expect(githubNeedsAttention({ reauthorizationRequired: true })).toBe(true)
+  })
+
+  it("a healthy connection is not attention", () => {
+    expect(githubNeedsAttention({ reauthorizationRequired: false })).toBe(false)
+  })
+
+  // Never linking GitHub is not a problem to report.
+  it("an absent field is not attention", () => {
+    expect(githubNeedsAttention({})).toBe(false)
+  })
+
+  // Pending/failed query: absence of data is not evidence of a problem.
+  it("undefined status is not attention", () => {
+    expect(githubNeedsAttention(undefined)).toBe(false)
   })
 })
