@@ -1695,7 +1695,25 @@ async function runV2NewTaskTouchTargets(page: Page) {
     )
   }
 
-  await page.evaluate(() => window.__dittoSimulator!.openAgentTasks())
+  await page.evaluate(async () => {
+    await window.__dittoSimulator!.configureGitHub({
+      connected: true,
+      repos: [
+        {
+          id: 1,
+          name: "ditto-app",
+          fullName: "ditto-assistant/ditto-app",
+          private: true,
+          description: "The Ditto web app.",
+          htmlUrl: "https://github.com/ditto-assistant/ditto-app",
+          cloneUrl: "https://github.com/ditto-assistant/ditto-app.git",
+          language: "TypeScript",
+          defaultBranch: "v2",
+        },
+      ],
+    })
+    window.__dittoSimulator!.openAgentTasks()
+  })
   const newTask = page.getByRole("button", { name: "New Task", exact: true })
   await newTask.waitFor({ state: "visible", timeout: 30_000 })
   const metrics: Record<string, { width: number; height: number }> = {
