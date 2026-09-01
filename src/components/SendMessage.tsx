@@ -182,6 +182,7 @@ import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import {
   chatAppProviderIsSelected,
   type ChatAppRecallPreference,
+  pruneChatAppRecallPreference,
   readChatAppRecallPreference,
   selectedChatAppProviders,
   toggleChatAppProvider,
@@ -808,6 +809,22 @@ export default function SendMessage(props: SendMessageProps) {
     setChatAppRecall(next)
     writeChatAppRecallPreference(next)
   }
+  createEffect(() => {
+    if (!connections.isSuccess) return
+    const preference = chatAppRecall()
+    const disconnectedProviders = new Set(
+      (connections.data ?? [])
+        .filter((connection) => connection.status === "disconnected")
+        .map((connection) => connection.provider)
+    )
+    const next = pruneChatAppRecallPreference(
+      preference,
+      preference.providers.filter(
+        (provider) => !disconnectedProviders.has(provider)
+      )
+    )
+    if (next !== preference) setChatAppRecallPreference(next)
+  })
   const memorySourceProviders = (): string[] =>
     memoryRecallEnabled() ? selectedChatAppProviders(chatAppRecall()) : []
   const toggleChatAppRecall = (provider: string, enabled: boolean): void => {
@@ -831,7 +848,7 @@ export default function SendMessage(props: SendMessageProps) {
       </DropdownMenuCheckboxItem>
       <DropdownMenuSeparator />
       <DropdownMenuLabel>
-        <T>Chat apps</T>
+        <T>Chats in other Dittos</T>
       </DropdownMenuLabel>
       <DropdownMenuItem
         class="min-h-11"
@@ -839,7 +856,7 @@ export default function SendMessage(props: SendMessageProps) {
           setChatAppRecallPreference({ mode: "all", providers: [] })
         }
       >
-        <T>All chat apps</T>
+        <T>Use all connected chats</T>
       </DropdownMenuItem>
       <DropdownMenuItem
         class="min-h-11"
@@ -847,13 +864,13 @@ export default function SendMessage(props: SendMessageProps) {
           setChatAppRecallPreference({ mode: "none", providers: [] })
         }
       >
-        <T>No chat apps</T>
+        <T>Don't use chats elsewhere</T>
       </DropdownMenuItem>
       <Show
         when={chatApps().length > 0}
         fallback={
           <DropdownMenuItem class="min-h-11" disabled>
-            <T>No chat apps connected</T>
+            <T>No chats connected</T>
           </DropdownMenuItem>
         }
       >
@@ -1684,7 +1701,10 @@ export default function SendMessage(props: SendMessageProps) {
   const composerHasText = () => composerText().trim().length > 0
   const visibleScrollToBottomControl = () => {
     const control = props.scrollToBottomControl
-    return control?.visible && !isV2ContextMenuOpen() && !isModelSwitchOpen()
+    return control?.visible &&
+      !isV2ContextMenuOpen() &&
+      !isV2RecallMenuOpen() &&
+      !isModelSwitchOpen()
       ? control
       : null
   }
@@ -1700,6 +1720,7 @@ export default function SendMessage(props: SendMessageProps) {
     return composerHasText() ||
       isTextareaFocused() ||
       isV2ContextMenuOpen() ||
+      isV2RecallMenuOpen() ||
       isModelSwitchOpen()
       ? "context"
       : "idle"

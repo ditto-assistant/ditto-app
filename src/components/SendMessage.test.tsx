@@ -197,6 +197,14 @@ const mockSessions = createSignal<
   }>
 >([])
 const mockStreamingSessionId = createSignal<string | null>(null)
+const mockConnectorConnections = createSignal<
+  Array<{
+    provider: string
+    status: "active" | "disconnected" | "error" | "pending"
+    name: string
+    logoKey: string
+  }>
+>([])
 const mockSetActiveThreadId = vi.fn((id: string | null) =>
   mockActiveThreadId[1](id)
 )
@@ -534,7 +542,14 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useConnectorMessages", () => ({
-  useConnectorConnections: () => ({ data: [] }),
+  useConnectorConnections: () => ({
+    get data() {
+      return mockConnectorConnections[0]()
+    },
+    get isSuccess() {
+      return true
+    },
+  }),
 }))
 
 vi.mock("@/hooks/useAIDataConsent", () => ({
@@ -1039,9 +1054,33 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     class?: string
     onClick?: () => void
     onPointerDown?: () => void
+    "oncapture:pointerdown"?: (event: PointerEvent) => void
+    "oncapture:pointerup"?: (event: PointerEvent) => void
+    "oncapture:pointercancel"?: (event: PointerEvent) => void
+    "oncapture:click"?: (event: MouseEvent) => void
   }) => {
     const setRef = (element: HTMLButtonElement) => {
       if (typeof props.ref === "function") props.ref(element)
+      element.addEventListener(
+        "pointerdown",
+        (event) => props["oncapture:pointerdown"]?.(event),
+        { capture: true }
+      )
+      element.addEventListener(
+        "pointerup",
+        (event) => props["oncapture:pointerup"]?.(event),
+        { capture: true }
+      )
+      element.addEventListener(
+        "pointercancel",
+        (event) => props["oncapture:pointercancel"]?.(event),
+        { capture: true }
+      )
+      element.addEventListener(
+        "click",
+        (event) => props["oncapture:click"]?.(event),
+        { capture: true }
+      )
     }
     return (
       <button
@@ -1265,6 +1304,7 @@ beforeEach(() => {
   delete window.__dittoDesktopInitialComposerAutofocusDone
   delete window.__dittoComposerFocusLeaseUntil
   localStorage.removeItem("ditto-memory-recall")
+  localStorage.removeItem("ditto-memory-chat-apps")
 
   // Reset signals to defaults
   mockMessage[1]("")
@@ -1293,6 +1333,7 @@ beforeEach(() => {
   mockActiveThreadId[1](null)
   mockSessions[1]([])
   mockStreamingSessionId[1](null)
+  mockConnectorConnections[1]([])
   mockSocketStatus[1]("degraded")
   mockCommandProtocolEnabled[1](false)
   mockSocketClientEnabled = true
@@ -2084,6 +2125,36 @@ describe("SendMessage", () => {
           name: "Memory recall on",
         })
       ).toBeEnabled()
+    })
+
+    it("keeps the V2 context shelf open while its Recall menu owns focus", () => {
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      const deck = document.querySelector(
+        ".v2-composer-context-deck"
+      ) as HTMLElement
+
+      fireEvent.focus(textarea)
+      const recall = within(deck).getByRole("button", {
+        name: "Memory recall on",
+      })
+      fireEvent.pointerDown(recall, {
+        button: 0,
+        pointerId: 1,
+        clientX: 10,
+        clientY: 10,
+      })
+      fireEvent.pointerUp(recall, {
+        button: 0,
+        pointerId: 1,
+        clientX: 10,
+        clientY: 10,
+      })
+      fireEvent.blur(textarea)
+
+      expect(deck).toHaveAttribute("data-layout", "context")
+      expect(recall).toBeEnabled()
     })
 
     it("opens desktop model options inside the attached composer drawer", () => {
@@ -7245,6 +7316,55 @@ describe("SendMessage", () => {
   // Memory Update Dispatch
   // --------------------------------------------------------------------------
   describe("memory update dispatch", () => {
+    it("prunes an explicitly disconnected app but preserves transient errors", async () => {
+      localStorage.setItem(
+        "ditto-memory-chat-apps",
+        JSON.stringify({ mode: "custom", providers: ["telegram"] })
+      )
+      mockConnectorConnections[1]([
+        {
+          provider: "telegram",
+          status: "active",
+          name: "Telegram",
+          logoKey: "telegram",
+        },
+      ])
+      renderSendMessage()
+
+      expect(
+        JSON.parse(localStorage.getItem("ditto-memory-chat-apps") ?? "")
+      ).toEqual({ mode: "custom", providers: ["telegram"] })
+
+      mockConnectorConnections[1]([
+        {
+          provider: "telegram",
+          status: "error",
+          name: "Telegram",
+          logoKey: "telegram",
+        },
+      ])
+
+      await Promise.resolve()
+      expect(
+        JSON.parse(localStorage.getItem("ditto-memory-chat-apps") ?? "")
+      ).toEqual({ mode: "custom", providers: ["telegram"] })
+
+      mockConnectorConnections[1]([
+        {
+          provider: "telegram",
+          status: "disconnected",
+          name: "Telegram",
+          logoKey: "telegram",
+        },
+      ])
+
+      await waitFor(() => {
+        expect(
+          JSON.parse(localStorage.getItem("ditto-memory-chat-apps") ?? "")
+        ).toEqual({ mode: "none", providers: [] })
+      })
+    })
+
     it("dispatches memory updated event on successful submit", async () => {
       mockMessage[1]("hello")
       renderSendMessage()

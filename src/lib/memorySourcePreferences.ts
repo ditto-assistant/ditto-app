@@ -66,6 +66,28 @@ export function chatAppProviderIsSelected(
   )
 }
 
+export function pruneChatAppRecallPreference(
+  preference: ChatAppRecallPreference,
+  availableProviders: string[]
+): ChatAppRecallPreference {
+  if (preference.mode !== "custom") return preference
+
+  const available = new Set(availableProviders)
+  const providers = [
+    ...new Set(preference.providers.filter((item) => available.has(item))),
+  ].sort()
+  if (
+    providers.length === preference.providers.length &&
+    providers.every(
+      (provider, index) => provider === preference.providers[index]
+    )
+  ) {
+    return preference
+  }
+  if (providers.length === 0) return { mode: "none", providers: [] }
+  return { mode: "custom", providers }
+}
+
 export function toggleChatAppProvider(
   preference: ChatAppRecallPreference,
   provider: string,

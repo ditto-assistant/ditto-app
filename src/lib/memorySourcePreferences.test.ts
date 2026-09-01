@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import {
   CHAT_APP_RECALL_STORAGE_KEY,
   chatAppProviderIsSelected,
+  pruneChatAppRecallPreference,
   readChatAppRecallPreference,
   selectedChatAppProviders,
   toggleChatAppProvider,
@@ -59,6 +60,20 @@ describe("chat app recall preferences", () => {
         false,
         ["telegram", "slack"]
       )
+    ).toEqual({ mode: "none", providers: [] })
+  })
+
+  it("prunes disconnected providers as the live connection list changes", () => {
+    expect(
+      pruneChatAppRecallPreference(
+        { mode: "custom", providers: ["discord", "telegram"] },
+        ["telegram", "slack"]
+      )
+    ).toEqual({ mode: "custom", providers: ["telegram"] })
+    expect(
+      pruneChatAppRecallPreference({ mode: "custom", providers: ["discord"] }, [
+        "telegram",
+      ])
     ).toEqual({ mode: "none", providers: [] })
   })
 })

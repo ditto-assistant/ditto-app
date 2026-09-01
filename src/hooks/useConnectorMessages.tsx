@@ -41,7 +41,11 @@ import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const CONNECTOR_MESSAGES_PAGE_SIZE = 50
-const CONNECTOR_MESSAGES_POLL_MS = 15_000
+// The hosted Telegram worker consumes MTProto updates continuously. Poll the
+// local projection quickly while a thread is open so those pushed updates are
+// visible to the user within a couple of seconds; the query is disabled when
+// no connector thread is selected.
+export const CONNECTOR_MESSAGES_POLL_MS = 2_000
 
 const messagesQueryKey = (uid: string | undefined, sessionID: string | null) =>
   ["connector-messages", uid, sessionID] as const

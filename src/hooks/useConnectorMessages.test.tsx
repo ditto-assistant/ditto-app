@@ -37,7 +37,10 @@ vi.mock("sonner-solid", () => ({
   toast: { error: vi.fn() },
 }))
 
-import { useConnectorMessages } from "./useConnectorMessages"
+import {
+  CONNECTOR_MESSAGES_POLL_MS,
+  useConnectorMessages,
+} from "./useConnectorMessages"
 
 const emptyPage: ConnectorMessagesPage = {
   messages: [],
@@ -147,5 +150,11 @@ describe("useConnectorMessages send", () => {
       "retry me",
       "same-logical-send"
     )
+  })
+})
+
+describe("useConnectorMessages freshness", () => {
+  it("keeps an open connector chat within two seconds of its live projection", () => {
+    expect(CONNECTOR_MESSAGES_POLL_MS).toBe(2_000)
   })
 })
