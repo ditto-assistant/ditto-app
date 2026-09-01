@@ -19,7 +19,11 @@ const config: CapacitorConfig = {
     androidScheme: "https",
   },
   ios: {
-    contentInset: "automatic",
+    // V2 owns the real device inset with env(safe-area-inset-*). Letting
+    // UIScrollView adjust the WKWebView as well applies the top inset twice,
+    // leaves the native controller showing behind the status bar, and pushes
+    // the header down even on phones without a Dynamic Island.
+    contentInset: "never",
     allowsLinkPreview: false,
     // UIKit's interactive keyboard dismissal is driven by the WKWebView's
     // scroll-view pan recognizer. The document itself stays viewport-locked in
