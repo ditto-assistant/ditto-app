@@ -26,6 +26,7 @@ import type { FilterValues } from "@/hooks/useAllServices"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
 import { msg, T, useT } from "@/i18n"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import type { ProviderCatalogID } from "@/lib/provider-catalogs"
 import {
   PROVIDER_CATALOG_ORDER,
@@ -190,6 +191,7 @@ export const ModelPreferencesModal: Component = () => {
                       )}
                       aria-label={t(msg("List view"))}
                       aria-pressed={viewMode() === "list"}
+                      onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                       onClick={() => setViewMode("list")}
                     >
                       <List class="h-4 w-4" />
@@ -211,6 +213,7 @@ export const ModelPreferencesModal: Component = () => {
                       aria-label={t(msg("Card view"))}
                       aria-pressed={viewMode() === "grid"}
                       disabled={fusion.enabled()}
+                      onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                       onClick={() => setViewMode("grid")}
                     >
                       <LayoutGrid class="h-4 w-4" />

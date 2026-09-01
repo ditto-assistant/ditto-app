@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { FilterValues } from "@/hooks/useAllServices"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
 const mocks = vi.hoisted(() => ({
   filters: {
@@ -105,6 +106,11 @@ describe("Models settings controls", () => {
     fireEvent.click(cardView)
     expect(cardView).toHaveAttribute("aria-pressed", "true")
     expect(listView).toHaveAttribute("aria-pressed", "false")
+
+    fireEvent.pointerDown(listView)
+    fireEvent.pointerDown(cardView)
+    expect(triggerHaptic).toHaveBeenNthCalledWith(1, HapticPattern.Light)
+    expect(triggerHaptic).toHaveBeenNthCalledWith(2, HapticPattern.Light)
 
     fireEvent.click(moreFilters)
     expect(
