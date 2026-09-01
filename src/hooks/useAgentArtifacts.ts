@@ -79,6 +79,7 @@ export const agentArtifactKeys = {
       filters.project ? "project" : "",
       filters.compact ? "compact" : "",
       filters.kind ?? "",
+      filters.q ?? "",
       pageSize,
       scopeKey,
     ] as const,
@@ -385,6 +386,7 @@ export type AgentArtifactListFilters = Pick<
   | "project"
   | "compact"
   | "kind"
+  | "q"
 >
 
 export function useAgentArtifacts(
