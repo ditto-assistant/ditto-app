@@ -88,14 +88,12 @@ export const FusionModeControl: Component<FusionModeControlProps> = (props) => {
         </span>
       </button>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            aria-label={t(msg("What is Fusion?"))}
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <Info class="h-4 w-4" />
-          </button>
+        <TooltipTrigger
+          type="button"
+          aria-label={t(msg("What is Fusion?"))}
+          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <Info class="h-4 w-4" />
         </TooltipTrigger>
         <TooltipContent class="max-w-[260px]">
           <T>
