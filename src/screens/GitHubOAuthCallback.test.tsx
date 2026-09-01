@@ -120,9 +120,8 @@ describe("GitHubOAuthCallback", () => {
     )
   })
 
-  it("returns hosted OAuth results to an allowed preview origin", () => {
-    const previewOrigin =
-      "https://ditto-app-dev--pr2097-nallen-github-connec-jwu0zev7.web.app"
+  it("returns hosted OAuth results to the V2 production origin", () => {
+    const v2Origin = "https://v2.heyditto.ai"
     window.history.pushState(
       {},
       "",
@@ -132,7 +131,7 @@ describe("GitHubOAuthCallback", () => {
     render(() => <GitHubOAuthCallback />)
     window.dispatchEvent(
       new MessageEvent("message", {
-        origin: previewOrigin,
+        origin: v2Origin,
         source: mocks.opener,
         data: { type: GITHUB_CALLBACK_TARGET_MESSAGE_TYPE },
       })
@@ -144,7 +143,7 @@ describe("GitHubOAuthCallback", () => {
         code: "code-1",
         state: "state-1",
       }),
-      previewOrigin
+      v2Origin
     )
   })
 
