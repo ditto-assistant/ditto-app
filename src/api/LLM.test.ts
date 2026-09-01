@@ -356,6 +356,18 @@ describe("prompt", () => {
     expect(body.skipMemories).toBe(true)
   })
 
+  it("serializes selected chat-app recall sources", async () => {
+    await promptFn({
+      input: [makeInput()],
+      memorySourceProviders: ["telegram", "slack"],
+    })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body.memorySourceProviders).toEqual(["telegram", "slack"])
+  })
+
   it("serializes the validated A2UI action without reshaping it", async () => {
     const a2uiAction = {
       version: "v0.9" as const,

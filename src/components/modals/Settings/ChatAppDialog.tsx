@@ -4,7 +4,6 @@ import {
   Loader2,
   MessageSquareDashed,
   Plus,
-  RefreshCw,
   Trash2,
   X,
 } from "lucide-solid"
@@ -90,13 +89,11 @@ export function chatAppStatus(app: ChatApp): SettingsAppStatus {
 
 export const ChatAppDialog: Component<{
   app: ChatApp | null
-  syncing: boolean
   onOpenChange: (open: boolean) => void
   onConnect: (
     provider: string,
     creds: ConnectorCredentials
   ) => Promise<ConnectStep>
-  onSync: (conn: Connection) => void
   onDisconnect: (conn: Connection) => void
 }> = (props) => {
   const [formOpen, setFormOpen] = createSignal(false)
@@ -125,21 +122,19 @@ export const ChatAppDialog: Component<{
           status={chatAppStatus(app())}
         >
           <SettingsAppSection
-            title={<T>Connect and sync</T>}
+            title={<T>Chat history</T>}
             description={
               <T>
-                Bring this app's history into Ditto's memory. Read-only, and you
-                choose when to sync.
+                Bring this app's history into Ditto's memory. Updates happen
+                automatically while the connection is active.
               </T>
             }
           >
             <ConnectPanel
               app={app()}
-              syncing={props.syncing}
               formOpen={formOpen()}
               onToggleForm={() => setFormOpen((open) => !open)}
               onConnect={props.onConnect}
-              onSync={props.onSync}
               onDisconnect={props.onDisconnect}
             />
           </SettingsAppSection>
@@ -181,17 +176,15 @@ export const ChatAppDialog: Component<{
   )
 }
 
-/** The history-sync half: connect, then sync or disconnect. */
+/** The history half: connect once, then updates continue automatically. */
 const ConnectPanel: Component<{
   app: ChatApp
-  syncing: boolean
   formOpen: boolean
   onToggleForm: () => void
   onConnect: (
     provider: string,
     creds: ConnectorCredentials
   ) => Promise<ConnectStep>
-  onSync: (conn: Connection) => void
   onDisconnect: (conn: Connection) => void
 }> = (props) => (
   <Switch
@@ -228,32 +221,15 @@ const ConnectPanel: Component<{
               {conn().lastError}
             </p>
           </Show>
-          <div class="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => props.onSync(conn())}
-              disabled={props.syncing}
-            >
-              <Show
-                when={props.syncing}
-                fallback={
-                  <>
-                    <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
-                    <T>Sync now</T>
-                  </>
-                }
-              >
-                <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                <T>Syncing...</T>
-              </Show>
-            </Button>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs text-muted-foreground">
+              <T>Updates automatically</T>
+            </span>
             <Button
               size="sm"
               variant="ghost"
               class="text-muted-foreground hover:text-destructive"
               onClick={() => props.onDisconnect(conn())}
-              disabled={props.syncing}
             >
               <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
               <T>Disconnect</T>

@@ -71,6 +71,7 @@ import {
 import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
@@ -94,8 +95,10 @@ import {
 } from "@/components/ui/card"
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -125,6 +128,7 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
+import { useConnectorConnections } from "@/hooks/useConnectorMessages"
 import {
   type RollbackData,
   useConversationHistory,
@@ -175,6 +179,15 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
+import {
+  chatAppProviderIsSelected,
+  type ChatAppRecallPreference,
+  pruneChatAppRecallPreference,
+  readChatAppRecallPreference,
+  selectedChatAppProviders,
+  toggleChatAppProvider,
+  writeChatAppRecallPreference,
+} from "@/lib/memorySourcePreferences"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
@@ -288,7 +301,8 @@ export const queuedPromptMetadata = (
   kgID: string,
   skipMemories = false,
   a2uiAction?: A2UIClientAction,
-  surfaceContext?: ConversationSurfaceContext
+  surfaceContext?: ConversationSurfaceContext,
+  memorySourceProviders: string[] = []
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -297,6 +311,7 @@ export const queuedPromptMetadata = (
   kgID,
   requestContext: getPromptRequestContext(),
   ...(skipMemories ? { skipMemories: true } : {}),
+  ...(memorySourceProviders.length > 0 ? { memorySourceProviders } : {}),
   ...(a2uiAction ? { a2uiAction } : {}),
   ...(surfaceContext ? { surfaceContext } : {}),
 })
@@ -759,15 +774,122 @@ export default function SendMessage(props: SendMessageProps) {
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
   const [isV2ContextMenuOpen, setIsV2ContextMenuOpen] = createSignal(false)
+  const [isV2RecallMenuOpen, setIsV2RecallMenuOpen] = createSignal(false)
   const [memoryRecallEnabled, setMemoryRecallEnabled] = createSignal(
     readMemoryRecallPreference()
   )
-  const toggleMemoryRecall = () => {
-    const next = !memoryRecallEnabled()
+  const connections = useConnectorConnections()
+  const chatApps = createMemo(() => {
+    const seen = new Set<string>()
+    return (connections.data ?? [])
+      .filter(
+        (connection) =>
+          connection.status === "active" && !seen.has(connection.provider)
+      )
+      .map((connection) => {
+        seen.add(connection.provider)
+        return {
+          provider: connection.provider,
+          label:
+            connection.name ||
+            connection.provider.charAt(0).toUpperCase() +
+              connection.provider.slice(1),
+          logoKey: connection.logoKey || connection.provider,
+        }
+      })
+  })
+  const [chatAppRecall, setChatAppRecall] =
+    createSignal<ChatAppRecallPreference>(readChatAppRecallPreference())
+  const setRecallEnabled = (next: boolean) => {
     setMemoryRecallEnabled(next)
     writeMemoryRecallPreference(next)
     toast.info(t(next ? MEMORY_RECALL_ON_MESSAGE : MEMORY_RECALL_OFF_MESSAGE))
   }
+  const setChatAppRecallPreference = (next: ChatAppRecallPreference) => {
+    setChatAppRecall(next)
+    writeChatAppRecallPreference(next)
+  }
+  createEffect(() => {
+    if (!connections.isSuccess) return
+    const preference = chatAppRecall()
+    const disconnectedProviders = new Set(
+      (connections.data ?? [])
+        .filter((connection) => connection.status === "disconnected")
+        .map((connection) => connection.provider)
+    )
+    const next = pruneChatAppRecallPreference(
+      preference,
+      preference.providers.filter(
+        (provider) => !disconnectedProviders.has(provider)
+      )
+    )
+    if (next !== preference) setChatAppRecallPreference(next)
+  })
+  const memorySourceProviders = (): string[] =>
+    memoryRecallEnabled() ? selectedChatAppProviders(chatAppRecall()) : []
+  const toggleChatAppRecall = (provider: string, enabled: boolean): void => {
+    setChatAppRecallPreference(
+      toggleChatAppProvider(
+        chatAppRecall(),
+        provider,
+        enabled,
+        chatApps().map((app) => app.provider)
+      )
+    )
+  }
+  const recallMenuItems = () => (
+    <>
+      <DropdownMenuCheckboxItem
+        class="min-h-11"
+        checked={memoryRecallEnabled()}
+        onChange={setRecallEnabled}
+      >
+        <T>Automatic recall</T>
+      </DropdownMenuCheckboxItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel>
+        <T>Chats in other Dittos</T>
+      </DropdownMenuLabel>
+      <DropdownMenuItem
+        class="min-h-11"
+        onSelect={() =>
+          setChatAppRecallPreference({ mode: "all", providers: [] })
+        }
+      >
+        <T>Use all connected chats</T>
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        class="min-h-11"
+        onSelect={() =>
+          setChatAppRecallPreference({ mode: "none", providers: [] })
+        }
+      >
+        <T>Don't use chats elsewhere</T>
+      </DropdownMenuItem>
+      <Show
+        when={chatApps().length > 0}
+        fallback={
+          <DropdownMenuItem class="min-h-11" disabled>
+            <T>No chats connected</T>
+          </DropdownMenuItem>
+        }
+      >
+        <DropdownMenuSeparator />
+        <For each={chatApps()}>
+          {(app) => (
+            <DropdownMenuCheckboxItem
+              class="min-h-11"
+              checked={chatAppProviderIsSelected(chatAppRecall(), app.provider)}
+              onChange={(enabled) => toggleChatAppRecall(app.provider, enabled)}
+            >
+              <ConnectorLogo logoKey={app.logoKey} size={16} />
+              <span>{app.label}</span>
+            </DropdownMenuCheckboxItem>
+          )}
+        </For>
+      </Show>
+    </>
+  )
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
   const openModelSwitch = (
@@ -1579,7 +1701,10 @@ export default function SendMessage(props: SendMessageProps) {
   const composerHasText = () => composerText().trim().length > 0
   const visibleScrollToBottomControl = () => {
     const control = props.scrollToBottomControl
-    return control?.visible && !isV2ContextMenuOpen() && !isModelSwitchOpen()
+    return control?.visible &&
+      !isV2ContextMenuOpen() &&
+      !isV2RecallMenuOpen() &&
+      !isModelSwitchOpen()
       ? control
       : null
   }
@@ -1595,6 +1720,7 @@ export default function SendMessage(props: SendMessageProps) {
     return composerHasText() ||
       isTextareaFocused() ||
       isV2ContextMenuOpen() ||
+      isV2RecallMenuOpen() ||
       isModelSwitchOpen()
       ? "context"
       : "idle"
@@ -2945,7 +3071,8 @@ export default function SendMessage(props: SendMessageProps) {
             target.kgID,
             !memoryRecallEnabled(),
             a2uiAction,
-            surfaceContext
+            surfaceContext,
+            memorySourceProviders()
           ),
         },
       })
@@ -3029,6 +3156,11 @@ export default function SendMessage(props: SendMessageProps) {
     const metadata = queueEditMetadata(row, row.content)
     const parsedAction = A2UIClientActionSchema.safeParse(metadata.a2uiAction)
     const rawSurface = metadata.surfaceContext
+    const memorySourceProviders = Array.isArray(metadata.memorySourceProviders)
+      ? metadata.memorySourceProviders.filter(
+          (provider): provider is string => typeof provider === "string"
+        )
+      : []
     const surfaceContext: ConversationSurfaceContext | undefined =
       rawSurface &&
       typeof rawSurface === "object" &&
@@ -3038,6 +3170,7 @@ export default function SendMessage(props: SendMessageProps) {
         : undefined
     return {
       skipMemories: metadata.skipMemories === true ? true : undefined,
+      memorySourceProviders,
       a2uiAction: parsedAction.success ? parsedAction.data : undefined,
       surfaceContext,
     }
@@ -3383,6 +3516,7 @@ export default function SendMessage(props: SendMessageProps) {
         kgID: target.kgID,
         clientMessageID,
         skipMemories: queuedOptions.skipMemories,
+        memorySourceProviders: queuedOptions.memorySourceProviders,
         a2uiAction: queuedOptions.a2uiAction,
         surfaceContext: queuedOptions.surfaceContext,
         textCallback: (chunk) => {
@@ -4017,7 +4151,8 @@ export default function SendMessage(props: SendMessageProps) {
                 target.kgID,
                 !memoryRecallEnabled(),
                 submittedGenUIAction,
-                surfaceContext
+                surfaceContext,
+                memorySourceProviders()
               ),
             },
           })
@@ -4067,6 +4202,7 @@ export default function SendMessage(props: SendMessageProps) {
           kgID: target.kgID,
           clientMessageID: interactiveClientMessageID,
           skipMemories: memoryRecallEnabled() ? undefined : true,
+          memorySourceProviders: memorySourceProviders(),
           a2uiAction: submittedGenUIAction,
           surfaceContext,
           textCallback: (chunk) => {
@@ -5981,36 +6117,66 @@ export default function SendMessage(props: SendMessageProps) {
                       aria-hidden={!isV2ContextPanelVisible()}
                     >
                       <span class="v2-composer-deck-label">Context</span>
-                      <button
-                        type="button"
-                        class="v2-composer-context-chip"
-                        aria-label={
-                          memoryRecallEnabled()
-                            ? t(msg("Memory recall on"))
-                            : t(msg("Memory recall off"))
-                        }
-                        aria-pressed={memoryRecallEnabled()}
-                        tabIndex={isV2ContextPanelVisible() ? 0 : -1}
-                        disabled={!isV2ContextPanelVisible()}
-                        onClick={(event) => {
-                          // Pointer activation is completed on pointer-up below
-                          // so WebKit cannot lose an imperfect tap while its
-                          // outer scroll view evaluates a keyboard drag.
-                          if (event.detail === 0) toggleMemoryRecall()
-                        }}
-                        onPointerDown={preserveV2ComposerContextFocus}
-                        onPointerUp={(event) => {
-                          if (completeV2ComposerContextTap(event)) {
-                            toggleMemoryRecall()
-                          }
-                        }}
-                        onPointerCancel={cancelV2ComposerContextTap}
+                      <DropdownMenu
+                        open={isV2RecallMenuOpen()}
+                        onOpenChange={setIsV2RecallMenuOpen}
                       >
-                        <V2Icon name="bookmark" />
-                        <span>
-                          Recall {memoryRecallEnabled() ? "on" : "off"}
-                        </span>
-                      </button>
+                        <DropdownMenuTrigger
+                          class="v2-composer-context-chip"
+                          aria-label={
+                            memoryRecallEnabled()
+                              ? t(msg("Memory recall on"))
+                              : t(msg("Memory recall off"))
+                          }
+                          aria-pressed={memoryRecallEnabled()}
+                          tabIndex={isV2ContextPanelVisible() ? 0 : -1}
+                          disabled={!isV2ContextPanelVisible()}
+                          oncapture:pointerdown={(
+                            event: PointerEvent & {
+                              currentTarget: HTMLButtonElement
+                            }
+                          ) => {
+                            event.stopPropagation()
+                            preserveV2ComposerContextFocus(event)
+                          }}
+                          oncapture:pointerup={(
+                            event: PointerEvent & {
+                              currentTarget: HTMLButtonElement
+                            }
+                          ) => {
+                            event.stopPropagation()
+                            if (completeV2ComposerContextTap(event)) {
+                              setIsV2RecallMenuOpen(!isV2RecallMenuOpen())
+                            }
+                          }}
+                          oncapture:pointercancel={(
+                            event: PointerEvent & {
+                              currentTarget: HTMLButtonElement
+                            }
+                          ) => {
+                            event.stopPropagation()
+                            cancelV2ComposerContextTap(event)
+                          }}
+                          oncapture:click={(
+                            event: MouseEvent & {
+                              currentTarget: HTMLButtonElement
+                            }
+                          ) => {
+                            if (event.detail === 0) return
+                            event.preventDefault()
+                            event.stopPropagation()
+                          }}
+                        >
+                          <V2Icon name="bookmark" />
+                          <span>
+                            Recall {memoryRecallEnabled() ? "on" : "off"}
+                          </span>
+                          <ChevronDown class="size-3" aria-hidden="true" />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent>
+                          {recallMenuItems()}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
 
                       <Show when={!isDesktopViewport()}>
                         <DropdownMenu
@@ -6556,40 +6722,42 @@ export default function SendMessage(props: SendMessageProps) {
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
                       <div class="v2-composer-memory-slot">
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={toggleMemoryRecall}
-                              aria-label={
-                                memoryRecallEnabled()
-                                  ? t(msg("Memory recall on"))
-                                  : t(msg("Memory recall off"))
-                              }
-                              aria-pressed={memoryRecallEnabled()}
-                              class={cn(
-                                "h-11 w-11 sm:h-10 sm:w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all",
-                                !memoryRecallEnabled() &&
-                                  "text-muted-foreground/60 ring-dashed"
-                              )}
-                              onPointerDown={vibrateLight}
-                            >
-                              <Brain
+                        <DropdownMenu placement="top-end">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <DropdownMenuTrigger
+                                aria-label={
+                                  memoryRecallEnabled()
+                                    ? t(msg("Memory recall on"))
+                                    : t(msg("Memory recall off"))
+                                }
+                                aria-pressed={memoryRecallEnabled()}
                                 class={cn(
-                                  "h-5 w-5",
-                                  !memoryRecallEnabled() && "opacity-50"
+                                  "inline-flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface outline-none hover:scale-110 hover:ring-primary hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50 transition-all",
+                                  !memoryRecallEnabled() &&
+                                    "text-muted-foreground/60 ring-dashed"
                                 )}
-                                aria-hidden="true"
-                              />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
-                            {memoryRecallEnabled()
-                              ? t(MEMORY_RECALL_ON_MESSAGE)
-                              : t(MEMORY_RECALL_OFF_MESSAGE)}
-                          </TooltipContent>
-                        </Tooltip>
+                                onPointerDown={vibrateLight}
+                              >
+                                <Brain
+                                  class={cn(
+                                    "h-5 w-5",
+                                    !memoryRecallEnabled() && "opacity-50"
+                                  )}
+                                  aria-hidden="true"
+                                />
+                              </DropdownMenuTrigger>
+                            </TooltipTrigger>
+                            <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
+                              {memoryRecallEnabled()
+                                ? t(MEMORY_RECALL_ON_MESSAGE)
+                                : t(MEMORY_RECALL_OFF_MESSAGE)}
+                            </TooltipContent>
+                          </Tooltip>
+                          <DropdownMenuContent>
+                            {recallMenuItems()}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
 
                       <Show when={hasAudioInput()}>

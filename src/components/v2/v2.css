@@ -10607,15 +10607,52 @@ button.v2-search-result {
 
 .v2-connected-sources {
   display: grid;
-  gap: 7px;
+  gap: 3px;
   padding: 0 8px 8px;
 }
 
-.v2-connected-sources > p {
-  margin: 0;
+.v2-chat-apps-header {
+  display: flex;
+  min-height: var(--v2-directory-row-min);
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 12px;
+  padding: 6px 9px;
+  background: transparent;
+  color: var(--v2-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.v2-chat-apps-header:hover {
+  background: var(--v2-raised);
+}
+
+.v2-chat-apps-mark {
+  display: grid;
+  place-items: center;
   color: var(--v2-muted);
-  font-size: var(--v2-font-meta);
-  font-weight: 700;
+}
+
+.v2-chat-apps-mark .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.v2-chat-apps-label {
+  min-width: 0;
+  flex: 1;
+  font-size: var(--v2-font-body);
+  font-weight: 650;
+}
+
+.v2-chat-apps-list {
+  display: grid;
+  gap: 7px;
+  margin-left: 13px;
+  border-left: 1px solid var(--v2-line);
+  padding-left: 4px;
 }
 
 /* Connector-thread folders: one collapsible group per connected service

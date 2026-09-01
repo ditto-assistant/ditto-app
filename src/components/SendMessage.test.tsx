@@ -197,6 +197,14 @@ const mockSessions = createSignal<
   }>
 >([])
 const mockStreamingSessionId = createSignal<string | null>(null)
+const mockConnectorConnections = createSignal<
+  Array<{
+    provider: string
+    status: "active" | "disconnected" | "error" | "pending"
+    name: string
+    logoKey: string
+  }>
+>([])
 const mockSetActiveThreadId = vi.fn((id: string | null) =>
   mockActiveThreadId[1](id)
 )
@@ -530,6 +538,17 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: mockAuthUser[0],
     isLoading: mockIsAuthLoading[0],
+  }),
+}))
+
+vi.mock("@/hooks/useConnectorMessages", () => ({
+  useConnectorConnections: () => ({
+    get data() {
+      return mockConnectorConnections[0]()
+    },
+    get isSuccess() {
+      return true
+    },
   }),
 }))
 
@@ -983,6 +1002,19 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     <div>{props.children}</div>
   ),
   DropdownMenuSeparator: () => <hr />,
+  DropdownMenuCheckboxItem: (props: {
+    children: JSX.Element
+    checked?: boolean
+    onChange?: (checked: boolean) => void
+  }) => (
+    <button
+      role="menuitemcheckbox"
+      aria-checked={props.checked}
+      onClick={() => props.onChange?.(!props.checked)}
+    >
+      {props.children}
+    </button>
+  ),
   DropdownMenuSub: (props: { children: JSX.Element }) => (
     <div>{props.children}</div>
   ),
@@ -996,6 +1028,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuItem: (props: {
     children: JSX.Element
     onClick?: () => void
+    onSelect?: () => void
     onPointerDown?: () => void
     disabled?: boolean
     class?: string
@@ -1003,7 +1036,10 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     <button
       data-testid="dropdown-item"
       disabled={props.disabled}
-      onClick={props.onClick}
+      onClick={() => {
+        props.onClick?.()
+        props.onSelect?.()
+      }}
     >
       {props.children}
     </button>
@@ -1014,18 +1050,44 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     ref?: HTMLButtonElement | ((element: HTMLButtonElement) => void)
     disabled?: boolean
     "aria-label"?: string
+    "aria-pressed"?: boolean
     class?: string
     onClick?: () => void
     onPointerDown?: () => void
+    "oncapture:pointerdown"?: (event: PointerEvent) => void
+    "oncapture:pointerup"?: (event: PointerEvent) => void
+    "oncapture:pointercancel"?: (event: PointerEvent) => void
+    "oncapture:click"?: (event: MouseEvent) => void
   }) => {
     const setRef = (element: HTMLButtonElement) => {
       if (typeof props.ref === "function") props.ref(element)
+      element.addEventListener(
+        "pointerdown",
+        (event) => props["oncapture:pointerdown"]?.(event),
+        { capture: true }
+      )
+      element.addEventListener(
+        "pointerup",
+        (event) => props["oncapture:pointerup"]?.(event),
+        { capture: true }
+      )
+      element.addEventListener(
+        "pointercancel",
+        (event) => props["oncapture:pointercancel"]?.(event),
+        { capture: true }
+      )
+      element.addEventListener(
+        "click",
+        (event) => props["oncapture:click"]?.(event),
+        { capture: true }
+      )
     }
     return (
       <button
         ref={setRef}
         disabled={props.disabled}
         aria-label={props["aria-label"]}
+        aria-pressed={props["aria-pressed"]}
         class={props.class}
         onClick={props.onClick}
         onPointerDown={props.onPointerDown}
@@ -1242,6 +1304,7 @@ beforeEach(() => {
   delete window.__dittoDesktopInitialComposerAutofocusDone
   delete window.__dittoComposerFocusLeaseUntil
   localStorage.removeItem("ditto-memory-recall")
+  localStorage.removeItem("ditto-memory-chat-apps")
 
   // Reset signals to defaults
   mockMessage[1]("")
@@ -1270,6 +1333,7 @@ beforeEach(() => {
   mockActiveThreadId[1](null)
   mockSessions[1]([])
   mockStreamingSessionId[1](null)
+  mockConnectorConnections[1]([])
   mockSocketStatus[1]("degraded")
   mockCommandProtocolEnabled[1](false)
   mockSocketClientEnabled = true
@@ -2061,6 +2125,36 @@ describe("SendMessage", () => {
           name: "Memory recall on",
         })
       ).toBeEnabled()
+    })
+
+    it("keeps the V2 context shelf open while its Recall menu owns focus", () => {
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      const deck = document.querySelector(
+        ".v2-composer-context-deck"
+      ) as HTMLElement
+
+      fireEvent.focus(textarea)
+      const recall = within(deck).getByRole("button", {
+        name: "Memory recall on",
+      })
+      fireEvent.pointerDown(recall, {
+        button: 0,
+        pointerId: 1,
+        clientX: 10,
+        clientY: 10,
+      })
+      fireEvent.pointerUp(recall, {
+        button: 0,
+        pointerId: 1,
+        clientX: 10,
+        clientY: 10,
+      })
+      fireEvent.blur(textarea)
+
+      expect(deck).toHaveAttribute("data-layout", "context")
+      expect(recall).toBeEnabled()
     })
 
     it("opens desktop model options inside the attached composer drawer", () => {
@@ -4039,6 +4133,19 @@ describe("SendMessage", () => {
       ).toMatchObject({
         surfaceContext: { kind: "search_card", version: 1 },
       })
+    })
+
+    it("preserves selected chat-app recall sources in queued metadata", () => {
+      expect(
+        queuedPromptMetadata(
+          [{ type: "text", content: "Use my Telegram context." }],
+          "app_company_owner",
+          false,
+          undefined,
+          undefined,
+          ["telegram"]
+        )
+      ).toMatchObject({ memorySourceProviders: ["telegram"] })
     })
 
     it("does not enqueue when the thread changes during a same-workspace upload", async () => {
@@ -7209,6 +7316,55 @@ describe("SendMessage", () => {
   // Memory Update Dispatch
   // --------------------------------------------------------------------------
   describe("memory update dispatch", () => {
+    it("prunes an explicitly disconnected app but preserves transient errors", async () => {
+      localStorage.setItem(
+        "ditto-memory-chat-apps",
+        JSON.stringify({ mode: "custom", providers: ["telegram"] })
+      )
+      mockConnectorConnections[1]([
+        {
+          provider: "telegram",
+          status: "active",
+          name: "Telegram",
+          logoKey: "telegram",
+        },
+      ])
+      renderSendMessage()
+
+      expect(
+        JSON.parse(localStorage.getItem("ditto-memory-chat-apps") ?? "")
+      ).toEqual({ mode: "custom", providers: ["telegram"] })
+
+      mockConnectorConnections[1]([
+        {
+          provider: "telegram",
+          status: "error",
+          name: "Telegram",
+          logoKey: "telegram",
+        },
+      ])
+
+      await Promise.resolve()
+      expect(
+        JSON.parse(localStorage.getItem("ditto-memory-chat-apps") ?? "")
+      ).toEqual({ mode: "custom", providers: ["telegram"] })
+
+      mockConnectorConnections[1]([
+        {
+          provider: "telegram",
+          status: "disconnected",
+          name: "Telegram",
+          logoKey: "telegram",
+        },
+      ])
+
+      await waitFor(() => {
+        expect(
+          JSON.parse(localStorage.getItem("ditto-memory-chat-apps") ?? "")
+        ).toEqual({ mode: "none", providers: [] })
+      })
+    })
+
     it("dispatches memory updated event on successful submit", async () => {
       mockMessage[1]("hello")
       renderSendMessage()
@@ -7236,8 +7392,9 @@ describe("SendMessage", () => {
       // Toggle recall off — persisted, and the next send skips retrieval. The
       // context deck mirrors this control, so target the trailing-row toggle.
       fireEvent.click(
-        within(screen.getByTestId("composer-trailing-actions")).getByLabelText(
-          "Memory recall on"
+        within(screen.getByTestId("composer-trailing-actions")).getByRole(
+          "menuitemcheckbox",
+          { name: "Automatic recall" }
         )
       )
       expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
@@ -7256,7 +7413,9 @@ describe("SendMessage", () => {
       expect(toggle).toHaveAttribute("aria-pressed", "true")
       expect(toggle).toHaveClass("h-11", "w-11", "sm:h-10", "sm:w-10")
       expect(screen.getByText("Automatic memory recall is on")).toBeVisible()
-      fireEvent.click(toggle)
+      fireEvent.click(
+        screen.getByRole("menuitemcheckbox", { name: "Automatic recall" })
+      )
       expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
       expect(toggle).toHaveAttribute("aria-pressed", "false")
       const recallOffTooltip = screen.getByText(
@@ -7286,12 +7445,20 @@ describe("SendMessage", () => {
       const trailingActions = () =>
         within(screen.getByTestId("composer-trailing-actions"))
 
-      fireEvent.click(trailingActions().getByLabelText("Memory recall on"))
+      fireEvent.click(
+        trailingActions().getByRole("menuitemcheckbox", {
+          name: "Automatic recall",
+        })
+      )
       expect(toast.info).toHaveBeenCalledWith(
         "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
       )
 
-      fireEvent.click(trailingActions().getByLabelText("Memory recall off"))
+      fireEvent.click(
+        trailingActions().getByRole("menuitemcheckbox", {
+          name: "Automatic recall",
+        })
+      )
       expect(toast.info).toHaveBeenCalledWith("Automatic memory recall is on")
     })
 

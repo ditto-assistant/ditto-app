@@ -942,6 +942,9 @@ export async function prompt(opts: {
   // When true the backend skips automatic long-term memory retrieval for this
   // message. Explicit memory tools remain available to the model.
   skipMemories?: boolean
+  // Connected chat apps whose user-owned memory graphs may supplement the
+  // active workspace. "*" means every active app; omitted/empty means none.
+  memorySourceProviders?: string[]
   // When provided, the backend persists this instead of the raw input.
   inputSummary?: PromptV2Content[]
   // When provided, the backend persists this instead of the raw LLM output.
@@ -1217,6 +1220,9 @@ export async function prompt(opts: {
     }
     if (opts.skipMemories) {
       body.skipMemories = true
+    }
+    if (opts.memorySourceProviders?.length) {
+      body.memorySourceProviders = opts.memorySourceProviders
     }
     if (opts.inputSummary) {
       body.inputSummary = opts.inputSummary

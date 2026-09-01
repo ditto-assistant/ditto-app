@@ -10,7 +10,6 @@ import {
   Lock,
   MessageSquare,
   Plus,
-  RefreshCw,
   Search,
   Server,
   Slack,
@@ -273,8 +272,8 @@ const AppsTabContent: Component = () => {
         title={<T>Your apps</T>}
         description={
           <T>
-            Chat apps sync history and can host a Ditto you talk to in the app.
-            The rest give Ditto tools to work with.
+            Chat apps keep history up to date and can host a Ditto you talk to
+            in the app. The rest give Ditto tools to work with.
           </T>
         }
       >
@@ -320,38 +319,6 @@ const AppsTabContent: Component = () => {
                   name={app.name}
                   summary={chatAppSummary(app, t)}
                   status={chatAppStatus(app)}
-                  action={
-                    <Show when={app.connection}>
-                      {(conn) => (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          class="relative z-10"
-                          onClick={() => void chat.handleSync(conn())}
-                          disabled={chat.isSyncing(conn())}
-                          aria-label={t(msg("Sync {{name}}"), {
-                            name: app.name,
-                          })}
-                        >
-                          <Show
-                            when={chat.isSyncing(conn())}
-                            fallback={
-                              <RefreshCw
-                                class="h-3.5 w-3.5"
-                                aria-hidden="true"
-                              />
-                            }
-                          >
-                            <Loader2
-                              class="h-3.5 w-3.5 animate-spin"
-                              aria-hidden="true"
-                            />
-                          </Show>
-                          <T>Sync</T>
-                        </Button>
-                      )}
-                    </Show>
-                  }
                   onOpen={() => setOpenAppId(app.id)}
                 />
               )}
@@ -398,7 +365,6 @@ const AppsTabContent: Component = () => {
 
       <ChatAppDialog
         app={openChatApp()}
-        syncing={chat.isSyncing(openChatApp()?.connection)}
         onOpenChange={(open) => {
           if (!open) setOpenAppId(null)
         }}
@@ -407,7 +373,6 @@ const AppsTabContent: Component = () => {
           if (step.kind === "done") setOpenAppId(null)
           return step
         }}
-        onSync={chat.handleSync}
         onDisconnect={chat.handleDisconnect}
       />
 

@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal } from "solid-js"
+import { createMemo, createResource } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   Connection,
@@ -8,7 +8,6 @@ import {
   disconnectConnection,
   listConnections,
   listConnectors,
-  syncConnection,
 } from "@/api/connectors"
 import { FLAG_DISCORD, FLAG_SLACK } from "@/api/features"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
@@ -66,9 +65,6 @@ export function useChatApps() {
       return result.err ? { err: result.err } : { ok: result.ok }
     }
   )
-
-  // Per-connection in-flight sync ids, so each row spins independently.
-  const [syncing, setSyncing] = createSignal<Set<string>>(new Set())
 
   const unwrap = <T,>(outcome: ListOutcome<T> | undefined): T | null =>
     outcome && "ok" in outcome ? outcome.ok : null
@@ -175,15 +171,6 @@ export function useChatApps() {
     return entries
   })
 
-  const setRowSyncing = (id: string, on: boolean) => {
-    setSyncing((prev) => {
-      const next = new Set(prev)
-      if (on) next.add(id)
-      else next.delete(id)
-      return next
-    })
-  }
-
   // Drives one round of the (possibly interactive) connect flow. Returns the
   // next challenge to present, "done" when the connection is live, or "error"
   // (toast already shown) so the form can let the user retry the same step.
@@ -238,31 +225,6 @@ export function useChatApps() {
     return { kind: "done" }
   }
 
-  const handleSync = async (conn: Connection) => {
-    setRowSyncing(conn.id, true)
-    track("connectors", { action: "sync", provider: conn.provider })
-    try {
-      const result = await syncConnection(conn.id)
-      if (result.err || !result.ok) {
-        toast.error(
-          t(msg("Sync failed: {{error}}"), {
-            error: result.err?.message ?? t(msg("Unknown error")),
-          })
-        )
-        return
-      }
-      const synced = result.ok.synced
-      toast.success(
-        synced > 0
-          ? t(msg("Synced {{count}} new messages."), { count: synced })
-          : t(msg("Already up to date."))
-      )
-      void refetchConnections()
-    } finally {
-      setRowSyncing(conn.id, false)
-    }
-  }
-
   const handleDisconnect = (conn: Connection) => {
     const label = conn.displayName || conn.name || conn.provider
     showConfirmationDialog({
@@ -299,9 +261,7 @@ export function useChatApps() {
     loading: () => connectorsResource.loading,
     error: listError,
     retryLists,
-    isSyncing: (conn?: Connection) => syncing().has(conn?.id ?? ""),
     handleConnect,
-    handleSync,
     handleDisconnect,
   }
 }
