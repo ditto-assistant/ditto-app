@@ -3,9 +3,11 @@ import {
   ComposioAppsResponseSchema,
   ComposioConnectResponseSchema,
   ComposioDisconnectResponseSchema,
+  ComposioUpdateConnectionResponseSchema,
   connectComposioApp,
   disconnectComposioApp,
   listComposioApps,
+  updateComposioConnectionAlias,
 } from "./composio"
 
 const fetchDittoAPI = vi.hoisted(() => vi.fn())
@@ -166,6 +168,24 @@ describe("Composio API", () => {
       "/api/v2/users/user%2Fone/composio/apps/google%2Fcalendar/connections/ca%2F123",
       ComposioDisconnectResponseSchema,
       { method: "DELETE" }
+    )
+  })
+
+  it("updates one encoded connection alias", async () => {
+    fetchDittoAPI.mockResolvedValue({ ok: { success: true } })
+
+    const result = await updateComposioConnectionAlias(
+      "user/one",
+      "google/calendar",
+      "ca/123",
+      "Work"
+    )
+
+    expect(result).toEqual({ ok: { success: true } })
+    expect(fetchDittoAPI).toHaveBeenCalledWith(
+      "/api/v2/users/user%2Fone/composio/apps/google%2Fcalendar/connections/ca%2F123",
+      ComposioUpdateConnectionResponseSchema,
+      { method: "PATCH", body: { alias: "Work" } }
     )
   })
 })

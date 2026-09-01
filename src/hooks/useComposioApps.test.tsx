@@ -9,18 +9,21 @@ import {
   type UseComposioAppsOptions,
   useConnectComposioApp,
   useDisconnectComposioApp,
+  useUpdateComposioConnectionAlias,
 } from "./useComposioApps"
 
 const mocks = vi.hoisted(() => ({
   listComposioApps: vi.fn(),
   connectComposioApp: vi.fn(),
   disconnectComposioApp: vi.fn(),
+  updateComposioConnectionAlias: vi.fn(),
 }))
 
 vi.mock("@/api/composio", () => ({
   listComposioApps: mocks.listComposioApps,
   connectComposioApp: mocks.connectComposioApp,
   disconnectComposioApp: mocks.disconnectComposioApp,
+  updateComposioConnectionAlias: mocks.updateComposioConnectionAlias,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -53,6 +56,7 @@ describe("useComposioApps", () => {
     mocks.listComposioApps.mockReset()
     mocks.connectComposioApp.mockReset()
     mocks.disconnectComposioApp.mockReset()
+    mocks.updateComposioConnectionAlias.mockReset()
   })
 
   afterEach(() => {
@@ -174,6 +178,35 @@ describe("useComposioApps", () => {
     })
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: ["automation-tools"],
+    })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["agent-tools"] })
+  })
+
+  it("updates an account alias and invalidates app tool catalogs", async () => {
+    mocks.updateComposioConnectionAlias.mockResolvedValue({
+      ok: { success: true },
+    })
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    const updateAlias = renderWithClient(() =>
+      useUpdateComposioConnectionAlias()
+    )
+
+    await expect(
+      updateAlias().mutateAsync({
+        slug: "gmail",
+        connectionId: "ca_123",
+        alias: "Work",
+      })
+    ).resolves.toEqual({ success: true })
+
+    expect(mocks.updateComposioConnectionAlias).toHaveBeenCalledWith(
+      "user-1",
+      "gmail",
+      "ca_123",
+      "Work"
+    )
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: [COMPOSIO_APPS_QUERY_KEY],
     })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["agent-tools"] })
   })

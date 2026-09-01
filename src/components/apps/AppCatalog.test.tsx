@@ -12,6 +12,7 @@ import AppCatalog from "./AppCatalog"
 const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
   disconnect: vi.fn(),
+  updateAlias: vi.fn(),
   confirm: vi.fn(),
   refetch: vi.fn(),
   fetchNextPage: vi.fn(),
@@ -104,6 +105,11 @@ vi.mock("@/hooks/useComposioApps", () => ({
     variables: undefined,
     mutate: mocks.disconnect,
   }),
+  useUpdateComposioConnectionAlias: () => ({
+    isPending: false,
+    variables: undefined,
+    mutate: mocks.updateAlias,
+  }),
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -116,6 +122,7 @@ describe("AppCatalog", () => {
     localStorage.clear()
     mocks.connect.mockReset()
     mocks.disconnect.mockReset()
+    mocks.updateAlias.mockReset()
     mocks.confirm.mockReset()
     mocks.refetch.mockReset()
     mocks.fetchNextPage.mockReset()
@@ -235,12 +242,41 @@ describe("AppCatalog", () => {
     )
     expect(popup.opener).toBeNull()
 
-    fireEvent.click(screen.getByRole("button", { name: /Disconnect$/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    expect(
+      screen.getByRole("heading", { name: "Manage Gmail accounts" })
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect Work" }))
     expect(mocks.confirm).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: "Disconnect Gmail?",
+        title: "Disconnect Work from Gmail?",
         variant: "destructive",
       })
+    )
+    open.mockRestore()
+  })
+
+  it("labels new accounts and starts a second hosted connection", () => {
+    const popup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    fireEvent.input(screen.getByPlaceholderText("Account label, e.g. Work"), {
+      target: { value: "Personal" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Connect account" }))
+
+    expect(mocks.connect).toHaveBeenCalledWith(
+      { slug: "gmail", alias: "Personal" },
+      expect.objectContaining({ onSuccess: expect.any(Function) })
     )
     open.mockRestore()
   })

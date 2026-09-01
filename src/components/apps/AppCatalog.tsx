@@ -6,9 +6,12 @@ import {
   Grid2X2,
   List,
   Loader2,
+  Pencil,
+  Plus,
   Search,
   Star,
   Unplug,
+  Users,
 } from "lucide-solid"
 import {
   type Component,
@@ -21,11 +24,16 @@ import {
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import type { ComposioApp, ComposioAppConnectionStatus } from "@/api/composio"
+import type {
+  ComposioApp,
+  ComposioAppConnectionStatus,
+  ComposioConnection,
+} from "@/api/composio"
 import {
   useComposioApps,
   useConnectComposioApp,
   useDisconnectComposioApp,
+  useUpdateComposioConnectionAlias,
 } from "@/hooks/useComposioApps"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
@@ -40,6 +48,13 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu"
 import { Skeleton } from "../ui/skeleton"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "../ui/dialog"
 
 type CatalogView = "list" | "cards"
 type StatusFilter = "" | ComposioAppConnectionStatus
@@ -169,6 +184,7 @@ export const AppCatalog: Component = () => {
   const [category, setCategory] = createSignal("")
   const [featured, setFeatured] = createSignal(false)
   const [view, setViewSignal] = createSignal<CatalogView>(readView())
+  const [managedAppSlug, setManagedAppSlug] = createSignal<string>()
 
   createEffect(() => {
     const value = searchInput()
@@ -185,6 +201,7 @@ export const AppCatalog: Component = () => {
   }))
   const connect = useConnectComposioApp()
   const disconnect = useDisconnectComposioApp()
+  const updateAlias = useUpdateComposioConnectionAlias()
   let activeConnectionPopup: ActiveConnectionPopup | undefined
 
   onMount(() => {
@@ -249,6 +266,9 @@ export const AppCatalog: Component = () => {
   )
   const total = createMemo(() => pages()[0]?.total ?? 0)
   const categories = createMemo(() => pages()[0]?.categories ?? [])
+  const managedApp = createMemo(() =>
+    apps().find((app) => app.slug === managedAppSlug())
+  )
   const categoryOptions = createMemo<CatalogFilterOption[]>(() => [
     { value: "", label: t(msg("All categories")) },
     ...categories().map((value) => ({ value, label: value })),
@@ -263,7 +283,7 @@ export const AppCatalog: Component = () => {
     }
   }
 
-  const handleConnect = (app: ComposioApp) => {
+  const handleConnect = (app: ComposioApp, alias = "") => {
     // No-auth toolkits are already usable and must never enter Composio's
     // connected-account flow.
     if (app.noAuth || app.connectionStatus === "setup_required") return
@@ -288,7 +308,7 @@ export const AppCatalog: Component = () => {
     }
 
     connect.mutate(
-      { slug: app.slug },
+      { slug: app.slug, ...(alias.trim() ? { alias: alias.trim() } : {}) },
       {
         onSuccess: ({ redirectUrl, connectedAccountId }) => {
           popup.location.href = redirectUrl
@@ -331,13 +351,15 @@ export const AppCatalog: Component = () => {
     )
   }
 
-  const handleDisconnect = (app: ComposioApp) => {
-    const connection =
-      app.connections.find((candidate) => candidate.status === "ACTIVE") ??
-      app.connections[0]
-    if (!connection) return
+  const handleDisconnect = (
+    app: ComposioApp,
+    connection: ComposioConnection
+  ) => {
     showConfirmationDialog({
-      title: t(msg("Disconnect {{name}}?"), { name: app.name }),
+      title: t(msg("Disconnect {{account}} from {{name}}?"), {
+        account: connection.alias || "this account",
+        name: app.name,
+      }),
       content: t(
         msg(
           "Ditto will no longer be able to use this account. You can reconnect it at any time."
@@ -352,7 +374,9 @@ export const AppCatalog: Component = () => {
           {
             onSuccess: () =>
               toast.success(
-                t(msg("{{name}} disconnected."), { name: app.name })
+                t(msg("{{account}} disconnected."), {
+                  account: connection.alias || app.name,
+                })
               ),
             onError: () =>
               toast.error(
@@ -531,7 +555,7 @@ export const AppCatalog: Component = () => {
                       disconnect.variables?.slug === app.slug
                     }
                     onConnect={() => handleConnect(app)}
-                    onDisconnect={() => handleDisconnect(app)}
+                    onManage={() => setManagedAppSlug(app.slug)}
                   />
                 )}
               </For>
@@ -555,6 +579,46 @@ export const AppCatalog: Component = () => {
           </Button>
         </div>
       </Show>
+
+      <Show when={managedApp()} keyed>
+        {(app) => (
+          <AccountManagerDialog
+            app={app}
+            open={managedAppSlug() === app.slug}
+            connecting={
+              connect.isPending && connect.variables?.slug === app.slug
+            }
+            disconnectingId={
+              disconnect.isPending && disconnect.variables?.slug === app.slug
+                ? disconnect.variables.connectionId
+                : undefined
+            }
+            updatingId={
+              updateAlias.isPending && updateAlias.variables?.slug === app.slug
+                ? updateAlias.variables.connectionId
+                : undefined
+            }
+            onOpenChange={(open) => !open && setManagedAppSlug(undefined)}
+            onAddAccount={(alias) => handleConnect(app, alias)}
+            onDisconnect={(connection) => handleDisconnect(app, connection)}
+            onUpdateAlias={(connection, alias) =>
+              updateAlias.mutate(
+                { slug: app.slug, connectionId: connection.id, alias },
+                {
+                  onSuccess: () =>
+                    toast.success(
+                      t(msg("Account label saved for {{name}}."), {
+                        name: app.name,
+                      })
+                    ),
+                  onError: () =>
+                    toast.error(t(msg("Couldn't save that account label."))),
+                }
+              )
+            }
+          />
+        )}
+      </Show>
     </section>
   )
 }
@@ -565,16 +629,15 @@ const CatalogApp: Component<{
   connecting: boolean
   disconnecting: boolean
   onConnect: () => void
-  onDisconnect: () => void
+  onManage: () => void
 }> = (props) => {
   const connected = () => props.app.connectionStatus === "connected"
   const busy = () => props.connecting || props.disconnecting
   const actionLabel = () => {
-    if (props.disconnecting) return "Disconnecting…"
+    if (props.disconnecting) return "Updating…"
     if (props.connecting || props.app.connectionStatus === "connecting")
       return "Connecting…"
-    if (connected()) return "Disconnect"
-    if (props.app.connectionStatus === "needs_attention") return "Reconnect"
+    if (props.app.connections.length > 0) return "Manage"
     return props.app.noAuth ? "Enable" : "Connect"
   }
 
@@ -638,22 +701,24 @@ const CatalogApp: Component<{
           }
         >
           <Button
-            variant={connected() ? "ghost" : "outline"}
+            variant={props.app.connections.length > 0 ? "ghost" : "outline"}
             size="sm"
             class={cn(
               "min-h-11 min-w-24",
-              connected() && "text-muted-foreground hover:text-destructive"
+              props.app.connections.length > 0 && "text-foreground"
             )}
             disabled={busy() || props.app.connectionStatus === "connecting"}
             onClick={() =>
-              connected() ? props.onDisconnect() : props.onConnect()
+              props.app.connections.length > 0
+                ? props.onManage()
+                : props.onConnect()
             }
           >
             <Show
               when={busy()}
               fallback={
-                connected() ? (
-                  <Unplug class="h-4 w-4" />
+                props.app.connections.length > 0 ? (
+                  <Users class="h-4 w-4" />
                 ) : (
                   <ExternalLink class="h-4 w-4" />
                 )
@@ -666,6 +731,261 @@ const CatalogApp: Component<{
         </Show>
       </div>
     </article>
+  )
+}
+
+const AccountManagerDialog: Component<{
+  app: ComposioApp
+  open: boolean
+  connecting: boolean
+  disconnectingId?: string
+  updatingId?: string
+  onOpenChange: (open: boolean) => void
+  onAddAccount: (alias: string) => void
+  onDisconnect: (connection: ComposioConnection) => void
+  onUpdateAlias: (connection: ComposioConnection, alias: string) => void
+}> = (props) => {
+  const t = useT()
+  const [newAlias, setNewAlias] = createSignal("")
+  const activeConnections = () =>
+    props.app.connections.filter((connection) => connection.status === "ACTIVE")
+  const hasUnlabeledAccount = () =>
+    activeConnections().some((connection) => !connection.alias.trim())
+  const duplicateAlias = () => {
+    const candidate = newAlias().trim().toLocaleLowerCase()
+    return (
+      candidate !== "" &&
+      props.app.connections.some(
+        (connection) =>
+          connection.alias.trim().toLocaleLowerCase() === candidate
+      )
+    )
+  }
+  const atAccountLimit = () => activeConnections().length >= 10
+  const canAdd = () =>
+    newAlias().trim().length > 0 &&
+    newAlias().trim().length <= 120 &&
+    !duplicateAlias() &&
+    !hasUnlabeledAccount() &&
+    !atAccountLimit() &&
+    !props.connecting
+
+  const addAccount = () => {
+    if (!canAdd()) return
+    props.onAddAccount(newAlias().trim())
+    setNewAlias("")
+  }
+
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogContent class="max-h-[min(48rem,calc(100dvh-2rem))] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader class="pr-8">
+          <div class="flex items-center gap-3 text-left">
+            <AppIcon
+              url={props.app.iconUrl}
+              alt=""
+              class="h-11 w-11 shrink-0"
+            />
+            <div class="min-w-0">
+              <DialogTitle class="truncate">
+                <T>
+                  Manage <Var>{props.app.name}</Var> accounts
+                </T>
+              </DialogTitle>
+              <DialogDescription class="mt-1 text-pretty">
+                <T>
+                  Give each account a clear label. When more than one is
+                  connected, Ditto selects the labeled account explicitly.
+                </T>
+              </DialogDescription>
+            </div>
+          </div>
+        </DialogHeader>
+
+        <div class="divide-y divide-border rounded-lg border border-border">
+          <For each={props.app.connections}>
+            {(connection, index) => (
+              <ConnectionAccountRow
+                appName={props.app.name}
+                connection={connection}
+                fallbackLabel={t(msg("Account {{number}}"), {
+                  number: index() + 1,
+                })}
+                updating={props.updatingId === connection.id}
+                disconnecting={props.disconnectingId === connection.id}
+                onSave={(alias) => props.onUpdateAlias(connection, alias)}
+                onDisconnect={() => props.onDisconnect(connection)}
+              />
+            )}
+          </For>
+        </div>
+
+        <form
+          class="space-y-3 rounded-lg bg-muted/45 p-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            addAccount()
+          }}
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-semibold text-foreground">
+                <T>Add another account</T>
+              </h3>
+              <p class="mt-0.5 text-xs leading-5 text-muted-foreground">
+                <Show
+                  when={!hasUnlabeledAccount()}
+                  fallback={
+                    <T>
+                      Label the connected account above before adding another.
+                    </T>
+                  }
+                >
+                  <T>
+                    The label helps Ditto distinguish work, personal, and team
+                    accounts.
+                  </T>
+                </Show>
+              </p>
+            </div>
+            <span class="shrink-0 text-xs tabular-nums text-muted-foreground">
+              <Var>{activeConnections().length}</Var>/10
+            </span>
+          </div>
+          <div class="flex flex-col gap-2 sm:flex-row">
+            <label class="min-w-0 flex-1">
+              <span class="sr-only">
+                <T>New account label</T>
+              </span>
+              <input
+                value={newAlias()}
+                onInput={(event) => setNewAlias(event.currentTarget.value)}
+                maxLength={120}
+                placeholder={t(msg("Account label, e.g. Work"))}
+                disabled={hasUnlabeledAccount() || atAccountLimit()}
+                aria-invalid={duplicateAlias()}
+                class="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+              />
+            </label>
+            <Button
+              type="submit"
+              class="min-h-11 shrink-0"
+              disabled={!canAdd()}
+            >
+              <Show
+                when={!props.connecting}
+                fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+              >
+                <Plus class="h-4 w-4" />
+              </Show>
+              <Show fallback={<T>Connect account</T>} when={props.connecting}>
+                <T>Connecting…</T>
+              </Show>
+            </Button>
+          </div>
+          <Show when={duplicateAlias()}>
+            <p class="text-xs text-destructive" role="alert">
+              <T>Use a different label for each account.</T>
+            </p>
+          </Show>
+          <Show when={atAccountLimit()}>
+            <p class="text-xs text-muted-foreground">
+              <T>This app has reached the 10-account limit.</T>
+            </p>
+          </Show>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const ConnectionAccountRow: Component<{
+  appName: string
+  connection: ComposioConnection
+  fallbackLabel: string
+  updating: boolean
+  disconnecting: boolean
+  onSave: (alias: string) => void
+  onDisconnect: () => void
+}> = (props) => {
+  const t = useT()
+  const [alias, setAlias] = createSignal(props.connection.alias)
+  createEffect(() => setAlias(props.connection.alias))
+  const normalizedAlias = () => alias().trim()
+  const changed = () => normalizedAlias() !== props.connection.alias.trim()
+  const active = () => props.connection.status === "ACTIVE"
+
+  return (
+    <div class="flex flex-col gap-3 p-3 sm:flex-row sm:items-center">
+      <div class="flex min-w-0 flex-1 items-center gap-3">
+        <span
+          class={cn(
+            "flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground",
+            active() && "text-foreground"
+          )}
+        >
+          <Users class="h-4 w-4" aria-hidden="true" />
+        </span>
+        <div class="min-w-0 flex-1">
+          <label class="relative block">
+            <span class="sr-only">
+              <T>
+                Label for <Var>{props.appName}</Var> account
+              </T>
+            </span>
+            <Pencil class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <input
+              value={alias()}
+              onInput={(event) => setAlias(event.currentTarget.value)}
+              maxLength={120}
+              placeholder={props.fallbackLabel}
+              class="h-10 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </label>
+          <p class="mt-1 text-[11px] text-muted-foreground">
+            {active() ? <T>Ready to use</T> : props.connection.status}
+          </p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2">
+        <Show when={changed()}>
+          <Button
+            variant="outline"
+            size="sm"
+            class="min-h-10"
+            disabled={!normalizedAlias() || props.updating}
+            onClick={() => props.onSave(normalizedAlias())}
+          >
+            <Show
+              when={!props.updating}
+              fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+            >
+              <T>Save label</T>
+            </Show>
+          </Button>
+        </Show>
+        <Button
+          variant="ghost"
+          size="sm"
+          class="min-h-10 text-muted-foreground hover:text-destructive"
+          disabled={props.disconnecting}
+          aria-label={t(msg("Disconnect {{account}}"), {
+            account: props.connection.alias || props.fallbackLabel,
+          })}
+          onClick={props.onDisconnect}
+        >
+          <Show
+            when={!props.disconnecting}
+            fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+          >
+            <Unplug class="h-4 w-4" />
+          </Show>
+          <span class="hidden sm:inline">
+            <T>Disconnect</T>
+          </span>
+        </Button>
+      </div>
+    </div>
   )
 }
 

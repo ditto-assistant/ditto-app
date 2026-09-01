@@ -10,9 +10,11 @@ import {
   type ComposioConnectRequest,
   type ComposioConnectResponse,
   type ComposioDisconnectResponse,
+  type ComposioUpdateConnectionResponse,
   connectComposioApp,
   disconnectComposioApp,
   listComposioApps,
+  updateComposioConnectionAlias,
 } from "@/api/composio"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -93,6 +95,12 @@ export interface DisconnectComposioAppVariables {
   connectionId: string
 }
 
+export interface UpdateComposioConnectionAliasVariables {
+  slug: string
+  connectionId: string
+  alias: string
+}
+
 function useInvalidateComposioCaches() {
   const queryClient = useQueryClient()
 
@@ -135,6 +143,28 @@ export function useDisconnectComposioApp() {
   >(() => ({
     mutationFn: async ({ slug, connectionId }) =>
       unwrap(await disconnectComposioApp(user()!.uid, slug, connectionId)),
+    onSuccess: invalidateCaches,
+  }))
+}
+
+export function useUpdateComposioConnectionAlias() {
+  const { user } = useAuth()
+  const invalidateCaches = useInvalidateComposioCaches()
+
+  return useMutation<
+    ComposioUpdateConnectionResponse,
+    Error,
+    UpdateComposioConnectionAliasVariables
+  >(() => ({
+    mutationFn: async ({ slug, connectionId, alias }) =>
+      unwrap(
+        await updateComposioConnectionAlias(
+          user()!.uid,
+          slug,
+          connectionId,
+          alias
+        )
+      ),
     onSuccess: invalidateCaches,
   }))
 }

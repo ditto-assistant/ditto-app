@@ -84,6 +84,14 @@ export type ComposioDisconnectResponse = z.infer<
   typeof ComposioDisconnectResponseSchema
 >
 
+export const ComposioUpdateConnectionResponseSchema = z.object({
+  success: z.literal(true),
+})
+
+export type ComposioUpdateConnectionResponse = z.infer<
+  typeof ComposioUpdateConnectionResponseSchema
+>
+
 export interface ComposioAppsParams {
   query?: string
   status?: ComposioAppConnectionStatus
@@ -147,5 +155,18 @@ export function disconnectComposioApp(
     `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}`,
     ComposioDisconnectResponseSchema,
     { method: "DELETE" }
+  )
+}
+
+export function updateComposioConnectionAlias(
+  userId: string,
+  slug: string,
+  connectionId: string,
+  alias: string
+): Promise<Result<ComposioUpdateConnectionResponse>> {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}`,
+    ComposioUpdateConnectionResponseSchema,
+    { method: "PATCH", body: { alias } }
   )
 }
