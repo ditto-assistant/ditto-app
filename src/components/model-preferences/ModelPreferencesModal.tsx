@@ -13,7 +13,7 @@ import {
   createSignal,
   Show,
 } from "solid-js"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
   Tooltip,
@@ -26,6 +26,7 @@ import type { FilterValues } from "@/hooks/useAllServices"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
 import { msg, T, useT } from "@/i18n"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import type { ProviderCatalogID } from "@/lib/provider-catalogs"
 import {
   PROVIDER_CATALOG_ORDER,
@@ -180,21 +181,20 @@ export const ModelPreferencesModal: Component = () => {
                   aria-label={t(msg("Model view"))}
                 >
                   <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        class={cn(
-                          "h-10 w-10 rounded-[6px] text-muted-foreground md:h-8 md:w-8",
-                          viewMode() === "list" &&
-                            "bg-background text-foreground shadow-xs"
-                        )}
-                        aria-label={t(msg("List view"))}
-                        aria-pressed={viewMode() === "list"}
-                        onClick={() => setViewMode("list")}
-                      >
-                        <List class="h-4 w-4" />
-                      </Button>
+                    <TooltipTrigger
+                      type="button"
+                      class={cn(
+                        buttonVariants({ variant: "ghost", size: "icon" }),
+                        "h-10 w-10 rounded-[6px] text-muted-foreground md:h-8 md:w-8",
+                        viewMode() === "list" &&
+                          "bg-background text-foreground shadow-xs"
+                      )}
+                      aria-label={t(msg("List view"))}
+                      aria-pressed={viewMode() === "list"}
+                      onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                      onClick={() => setViewMode("list")}
+                    >
+                      <List class="h-4 w-4" />
                     </TooltipTrigger>
                     <TooltipContent>
                       <T>List</T>
@@ -202,22 +202,21 @@ export const ModelPreferencesModal: Component = () => {
                   </Tooltip>
 
                   <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        class={cn(
-                          "h-10 w-10 rounded-[6px] text-muted-foreground md:h-8 md:w-8",
-                          viewMode() === "grid" &&
-                            "bg-background text-foreground shadow-xs"
-                        )}
-                        aria-label={t(msg("Card view"))}
-                        aria-pressed={viewMode() === "grid"}
-                        disabled={fusion.enabled()}
-                        onClick={() => setViewMode("grid")}
-                      >
-                        <LayoutGrid class="h-4 w-4" />
-                      </Button>
+                    <TooltipTrigger
+                      type="button"
+                      class={cn(
+                        buttonVariants({ variant: "ghost", size: "icon" }),
+                        "h-10 w-10 rounded-[6px] text-muted-foreground md:h-8 md:w-8",
+                        viewMode() === "grid" &&
+                          "bg-background text-foreground shadow-xs"
+                      )}
+                      aria-label={t(msg("Card view"))}
+                      aria-pressed={viewMode() === "grid"}
+                      disabled={fusion.enabled()}
+                      onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                      onClick={() => setViewMode("grid")}
+                    >
+                      <LayoutGrid class="h-4 w-4" />
                     </TooltipTrigger>
                     <TooltipContent>
                       {fusion.enabled() ? (
