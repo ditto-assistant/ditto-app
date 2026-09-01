@@ -21,7 +21,10 @@ const config: CapacitorConfig = {
   ios: {
     contentInset: "automatic",
     allowsLinkPreview: false,
-    scrollEnabled: false,
+    // UIKit's interactive keyboard dismissal is driven by the WKWebView's
+    // scroll-view pan recognizer. The document itself stays viewport-locked in
+    // CSS, while chat and list surfaces keep their existing inner scrollers.
+    scrollEnabled: true,
   },
   android: {
     allowMixedContent: false,

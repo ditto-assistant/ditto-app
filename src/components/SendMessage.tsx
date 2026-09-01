@@ -5252,6 +5252,42 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
+  const v2ContextPointerStarts = new Map<
+    number,
+    { clientX: number; clientY: number }
+  >()
+  const preserveV2ComposerContextFocus = (
+    event: PointerEvent & { currentTarget: HTMLButtonElement }
+  ): void => {
+    if (event.button !== 0) return
+
+    // These controls live in a shelf whose visibility follows textarea focus.
+    // Moving focus on pointer-down collapses and disables the shelf before the
+    // pointer-up click can land. Keep an already-focused composer focused;
+    // keyboard navigation still gives the controls normal focus semantics.
+    if (document.activeElement === textAreaRef) event.preventDefault()
+    v2ContextPointerStarts.set(event.pointerId, {
+      clientX: event.clientX,
+      clientY: event.clientY,
+    })
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    vibrateLight()
+  }
+  const completeV2ComposerContextTap = (event: PointerEvent): boolean => {
+    const start = v2ContextPointerStarts.get(event.pointerId)
+    v2ContextPointerStarts.delete(event.pointerId)
+    if (!start) return false
+
+    return (
+      Math.hypot(
+        event.clientX - start.clientX,
+        event.clientY - start.clientY
+      ) <= 12
+    )
+  }
+  const cancelV2ComposerContextTap = (event: PointerEvent): void => {
+    v2ContextPointerStarts.delete(event.pointerId)
+  }
 
   return (
     <div
@@ -5870,8 +5906,19 @@ export default function SendMessage(props: SendMessageProps) {
                         aria-pressed={memoryRecallEnabled()}
                         tabIndex={isV2ContextPanelVisible() ? 0 : -1}
                         disabled={!isV2ContextPanelVisible()}
-                        onClick={toggleMemoryRecall}
-                        onPointerDown={vibrateLight}
+                        onClick={(event) => {
+                          // Pointer activation is completed on pointer-up below
+                          // so WebKit cannot lose an imperfect tap while its
+                          // outer scroll view evaluates a keyboard drag.
+                          if (event.detail === 0) toggleMemoryRecall()
+                        }}
+                        onPointerDown={preserveV2ComposerContextFocus}
+                        onPointerUp={(event) => {
+                          if (completeV2ComposerContextTap(event)) {
+                            toggleMemoryRecall()
+                          }
+                        }}
+                        onPointerCancel={cancelV2ComposerContextTap}
                       >
                         <V2Icon name="bookmark" />
                         <span>
@@ -5892,7 +5939,44 @@ export default function SendMessage(props: SendMessageProps) {
                             disabled={
                               !isV2ContextPanelVisible() || isUploading()
                             }
-                            onPointerDown={vibrateLight}
+                            oncapture:pointerdown={(
+                              event: PointerEvent & {
+                                currentTarget: HTMLButtonElement
+                              }
+                            ) => {
+                              // Own pointer activation instead of Kobalte's
+                              // touch-click path: WebKit may omit that click
+                              // after a harmless amount of finger movement.
+                              event.stopPropagation()
+                              preserveV2ComposerContextFocus(event)
+                            }}
+                            oncapture:pointerup={(
+                              event: PointerEvent & {
+                                currentTarget: HTMLButtonElement
+                              }
+                            ) => {
+                              event.stopPropagation()
+                              if (completeV2ComposerContextTap(event)) {
+                                setIsV2ContextMenuOpen(!isV2ContextMenuOpen())
+                              }
+                            }}
+                            oncapture:pointercancel={(
+                              event: PointerEvent & {
+                                currentTarget: HTMLButtonElement
+                              }
+                            ) => {
+                              event.stopPropagation()
+                              cancelV2ComposerContextTap(event)
+                            }}
+                            oncapture:click={(
+                              event: MouseEvent & {
+                                currentTarget: HTMLButtonElement
+                              }
+                            ) => {
+                              if (event.detail === 0) return
+                              event.preventDefault()
+                              event.stopPropagation()
+                            }}
                           >
                             <V2Icon name="bolt" />
                             <span class="v2-composer-model-name">
