@@ -311,6 +311,10 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
             <FriendExplore
               id={`${directoryId}-explore-panel`}
               labelledBy={`${directoryId}-explore-tab`}
+              requests={requests()}
+              requestsPending={
+                requestsQuery.isPending || requestsQuery.isLoading
+              }
             />
           </Match>
         </Switch>
@@ -568,7 +572,12 @@ function ContactsView(props: {
   )
 }
 
-function FriendExplore(props: { id: string; labelledBy: string }) {
+function FriendExplore(props: {
+  id: string
+  labelledBy: string
+  requests: Friendship[]
+  requestsPending: boolean
+}) {
   const surfaces = useSurfaceCoordinator()
   const [input, setInput] = createSignal(surfaces.friendsSearchQuery())
   const [term, setTerm] = createSignal(surfaces.friendsSearchQuery().trim())
@@ -576,7 +585,6 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
   onCleanup(() => clearTimeout(debounceTimer))
 
   const search = useUserSearch(term)
-  const requestsQuery = useFriendRequests()
   const sendRequest = useSendFriendRequest()
   const [sendingProfileUID, setSendingProfileUID] = createSignal<string | null>(
     null
@@ -586,8 +594,8 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
     search.isLoading || search.isPending ? [] : (search.data ?? [])
   )
   const outgoingPendingUIDs = createMemo<string[]>(() => {
-    if (requestsQuery.isPending) return []
-    return (requestsQuery.data ?? []).flatMap((request) => {
+    if (props.requestsPending) return []
+    return props.requests.flatMap((request) => {
       if (request.status !== "pending" || request.direction !== "outgoing") {
         return []
       }
@@ -703,6 +711,7 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
                     }}
                     disabled={
                       sendRequest.isPending ||
+                      props.requestsPending ||
                       isSent() ||
                       !requestTargetFor(profile)
                     }
