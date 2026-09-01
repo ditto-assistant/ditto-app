@@ -1164,6 +1164,15 @@ async function main() {
             const formStyle = getComputedStyle(form)
             const contextStyle = getComputedStyle(contextPanel)
             const jumpStyle = getComputedStyle(jump)
+            const colorAlpha = (color: string) => {
+              const legacyAlpha = color.match(
+                /^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/
+              )?.[1]
+              if (legacyAlpha !== undefined) return Number(legacyAlpha)
+
+              const modernAlpha = color.match(/\/\s*([\d.]+)\s*\)$/)?.[1]
+              return modernAlpha === undefined ? 1 : Number(modernAlpha)
+            }
 
             return {
               shelf: {
@@ -1182,6 +1191,7 @@ async function main() {
               formTopRadius: formStyle.borderTopLeftRadius,
               formBottomRadius: formStyle.borderBottomLeftRadius,
               formTopBorderColor: formStyle.borderTopColor,
+              formTopBorderAlpha: colorAlpha(formStyle.borderTopColor),
               shelfBackground: shelfStyle.backgroundColor,
               formBackground: formStyle.backgroundColor,
               jumpBottom: jumpBox.bottom,
@@ -1246,7 +1256,7 @@ async function main() {
             Math.abs(metrics.shelf.width - metrics.formWidth) > 1 ||
             metrics.shelfTopRadius !== metrics.formBottomRadius ||
             metrics.formTopRadius !== "0px" ||
-            metrics.formTopBorderColor !== "rgba(0, 0, 0, 0)" ||
+            metrics.formTopBorderAlpha > 0.01 ||
             metrics.shelfBackground !== metrics.formBackground
           ) {
             throw new Error(
