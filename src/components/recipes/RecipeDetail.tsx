@@ -72,9 +72,10 @@ export const RecipeDetail: Component<{
   // is NEVER seeded from the partial list row (which omits steps/edges/inputs);
   // seeding from that and saving would wipe the whole graph.
   const [editSnapshot, setEditSnapshot] = createSignal<Recipe | null>(null)
-  // The list omits steps/edges/inputSchema (json omitempty), so fetch the full
-  // recipe for the flow graph, steps, and inputs — falling back to the list row
-  // for read-only display only (never for editing).
+  // The list omits steps/edges, so fetch the full recipe for the flow graph and
+  // step bodies — falling back to the list row for read-only display only
+  // (never for editing). InputSchema is present on list rows so the list-level
+  // run affordance can route parameterized workflows here first.
   const detail = useRecipe(() => props.recipe.id)
   const recipe = () => (detail.isSuccess ? detail.data : props.recipe)
   const runs = useRecipeRuns(() => props.recipe.id)

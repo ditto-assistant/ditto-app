@@ -46,7 +46,11 @@ import { formatCron } from "@/components/automations/cronFormat"
 import { RecipeDetail } from "@/components/recipes/RecipeDetail"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
-import { buildWorkflowRows, type WorkflowRow } from "./workflowRow"
+import {
+  buildWorkflowRows,
+  dispatchRecipeRun,
+  type WorkflowRow,
+} from "./workflowRow"
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
 import type { WorkflowTemplate } from "./workflowTemplates"
 import { WorkflowEditor } from "./WorkflowEditor"
@@ -584,6 +588,7 @@ const WorkflowsSurface: Component = () => {
                                             (row as { recipe: Recipe }).recipe
                                           }
                                           onOpen={() => editWorkflow(row)}
+                                          onCollectInputs={openRecipe}
                                           onRun={(id) =>
                                             runRecipe.mutate({
                                               id,
@@ -803,6 +808,7 @@ const AutomationRow: Component<{
 const RecipeRow: Component<{
   recipe: Recipe
   onOpen: () => void
+  onCollectInputs: (id: string) => void
   onRun: (id: string) => void
   onDelete: (id: string) => void
 }> = (props) => {
@@ -847,7 +853,12 @@ const RecipeRow: Component<{
             variant="ghost"
             title={t(msg("Run now"))}
             aria-label={t(msg("Run now"))}
-            onClick={() => props.onRun(r().id)}
+            onClick={() =>
+              dispatchRecipeRun(r(), {
+                run: props.onRun,
+                collectInputs: props.onCollectInputs,
+              })
+            }
           >
             <Play size={15} />
           </Button>
