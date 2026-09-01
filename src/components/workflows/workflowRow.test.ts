@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Automation } from "@/api/automations"
 import type { Recipe } from "@/api/recipes"
-import { buildWorkflowRows } from "./workflowRow"
+import { buildWorkflowRows, recipeNeedsInputs } from "./workflowRow"
 
 // Minimal factories — the dedup logic only reads id/updatedAt/status/
 // executionMode/recipeId, so partials cast to the full type keep tests focused.
@@ -80,5 +80,26 @@ describe("buildWorkflowRows", () => {
       [recipe({ id: "r1", updatedAt: "2026-07-19T00:00:00Z" })]
     )
     expect(rows.map((r) => r.id)).toEqual(["r1", "a1"])
+  })
+})
+
+describe("recipeNeedsInputs", () => {
+  it("routes workflows with a declared signature through the input form", () => {
+    expect(
+      recipeNeedsInputs({
+        inputSchema: [
+          {
+            name: "recipient_name",
+            type: "string",
+            required: true,
+            description: "Recipient name",
+          },
+        ],
+      })
+    ).toBe(true)
+  })
+
+  it("keeps one-click run for workflows without inputs", () => {
+    expect(recipeNeedsInputs({ inputSchema: [] })).toBe(false)
   })
 })

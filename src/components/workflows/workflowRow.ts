@@ -17,6 +17,13 @@ export type WorkflowRow =
     }
   | { kind: "recipe"; id: string; updatedAt: string; recipe: Recipe }
 
+/** A declared input signature must be collected before a workflow can run. */
+export function recipeNeedsInputs(
+  recipe: Pick<Recipe, "inputSchema">
+): boolean {
+  return recipe.inputSchema.length > 0
+}
+
 /**
  * buildWorkflowRows merges automations + recipes into one deduplicated list.
  *

@@ -46,7 +46,11 @@ import { formatCron } from "@/components/automations/cronFormat"
 import { RecipeDetail } from "@/components/recipes/RecipeDetail"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
-import { buildWorkflowRows, type WorkflowRow } from "./workflowRow"
+import {
+  buildWorkflowRows,
+  recipeNeedsInputs,
+  type WorkflowRow,
+} from "./workflowRow"
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
 import type { WorkflowTemplate } from "./workflowTemplates"
 import { WorkflowEditor } from "./WorkflowEditor"
@@ -847,7 +851,9 @@ const RecipeRow: Component<{
             variant="ghost"
             title={t(msg("Run now"))}
             aria-label={t(msg("Run now"))}
-            onClick={() => props.onRun(r().id)}
+            onClick={() =>
+              recipeNeedsInputs(r()) ? props.onOpen() : props.onRun(r().id)
+            }
           >
             <Play size={15} />
           </Button>
