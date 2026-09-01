@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   readArtifact: vi.fn(),
   refetch: vi.fn(),
   openImage: vi.fn(),
+  activeKgIDAccessor: vi.fn<() => string | undefined>(),
   read: {
     data: undefined as unknown,
     isPending: false,
@@ -70,7 +71,7 @@ vi.mock("@/hooks/useFeatures", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphKgID: () => mocks.activeKgIDAccessor,
 }))
 
 vi.mock("@/hooks/useFriends", () => ({
@@ -167,6 +168,8 @@ describe("V2FilePreview", () => {
     }))
     mocks.update.mockResolvedValue({ ...artifact, revision: 4 })
     mocks.readArtifact.mockReset()
+    mocks.activeKgIDAccessor.mockReset()
+    mocks.activeKgIDAccessor.mockReturnValue("")
   })
 
   // The point of the redesign: chrome is one bar, not header + segmented
@@ -589,6 +592,68 @@ describe("V2FilePreview", () => {
       imageId,
       ""
     )
+  })
+
+  it("reloads same-agent image embeds after the active graph changes", async () => {
+    const imageId = "55555555-5555-4555-8555-555555555555"
+    const imageHref = `ditto://artifact/image-agent/${imageId}`
+    const [activeKgID, setActiveKgID] = createSignal("graph-a")
+    const [read, setRead] = createSignal({
+      ...mocks.read,
+      data: {
+        artifact,
+        content: `![Graph A chart](${imageHref})`,
+        revision: 3,
+      },
+    })
+    mocks.activeKgIDAccessor.mockImplementation(activeKgID)
+    mocks.readAccessor.mockImplementation(read)
+    mocks.readArtifact.mockImplementation(
+      async (agentId: string, artifactId: string, kgID: string) => ({
+        artifact: {
+          ...artifact,
+          id: artifactId,
+          agentId,
+          fileType: "png",
+          contentType: "image/png",
+          previewURL: `https://cdn.example.com/${kgID}.png`,
+        },
+      })
+    )
+    renderPreview()
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("img", { name: "Graph A chart" })
+      ).toHaveAttribute("src", "https://cdn.example.com/graph-a.png")
+    )
+    expect(mocks.readArtifact).toHaveBeenCalledWith(
+      "image-agent",
+      imageId,
+      "graph-a"
+    )
+
+    setActiveKgID("graph-b")
+    setRead({
+      ...read(),
+      data: {
+        artifact,
+        content: `![Graph B chart](${imageHref})`,
+        revision: 4,
+      },
+    })
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("img", { name: "Graph B chart" })
+      ).toHaveAttribute("src", "https://cdn.example.com/graph-b.png")
+    )
+    expect(mocks.readArtifact).toHaveBeenCalledWith(
+      "image-agent",
+      imageId,
+      "graph-b"
+    )
+    expect(mocks.readArtifact).toHaveBeenCalledTimes(2)
   })
 
   it("shows a real failure when a ditto artifact image cannot be loaded", async () => {
