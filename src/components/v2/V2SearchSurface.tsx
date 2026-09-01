@@ -455,8 +455,7 @@ export default function V2SearchSurface() {
     // context; New search is the one gesture that ends the flow.
     dittoAnswer.reset()
     surfaces.setSearchQuery("")
-    // The composer owns its own text; clearing only the shared query left the
-    // old term in the box for the next search to be appended to.
+    // Notify the borrowed composer DOM as well as clearing the coordinator.
     requestV2SearchClear()
   }
 

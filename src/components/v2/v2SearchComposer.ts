@@ -3,11 +3,9 @@ import { createSignal } from "solid-js"
 /**
  * Bridge between the chat composer and the Search surface.
  *
- * Search has one input, not two. The surface used to carry its own field above
- * the results while the composer sat below it doing something else entirely —
- * two boxes on one screen, neither obviously the one to type in. The composer
- * is the input now, so it needs a way to hand its text and its submit to a
- * surface that renders somewhere else in the tree.
+ * Search has one visible input, not two. It borrows the always-mounted composer
+ * DOM while keeping its query separate from the chat draft; this bridge carries
+ * submit/reset/restore intent to the Search surface elsewhere in the tree.
  *
  * A module-level signal rather than context: the composer lives in ChatFeed's
  * chrome and the surface inside its Switch, so there is no shared provider to
@@ -33,15 +31,9 @@ export function requestV2SearchAsk(text: string): void {
 }
 
 /**
- * Bumped when Search wants the composer emptied — "New search", and every
- * submit.
- *
- * The composer owns its own text, and the Search surface only ever wrote to the
- * shared query signal. So "New search" cleared the surface's copy while the
- * composer silently kept the old text, and the next thing typed was appended to
- * it: searching "world news" and then "food near me" asked Ditto
- * "world newsfood near me". The agent answered the mash-up with another
- * clarifying card, which is what the looping felt like.
+ * Bumped when Search wants its query emptied. The visible textarea lives in the
+ * composer tree, so it still observes this reset even though the query itself is
+ * owned by the surface coordinator rather than chat-draft storage.
  */
 const [searchClearRequest, setSearchClearRequest] = createSignal(0)
 
