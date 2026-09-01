@@ -63,6 +63,7 @@ import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/useFeatures"
 import { visibleSettingsNavItems } from "./settingsNav"
+import "./V2SettingsMobileCraft.css"
 
 const SETTINGS_SURFACE_PANEL_ID = "settings-surface-panel"
 const settingsTabId = (tabId: string) => `settings-tab-${tabId}`
