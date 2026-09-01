@@ -7313,7 +7313,7 @@ describe("SendMessage", () => {
 })
 
 // ============================================================================
-// Search composer: the box must not carry text between searches
+// Search composer: query state and the chat draft have independent lifecycles
 // ============================================================================
 
 describe("Search composer text lifecycle", () => {
@@ -7324,7 +7324,34 @@ describe("Search composer text lifecycle", () => {
   }
 
   afterEach(() => {
-    useSurfaceCoordinator().openNewChat()
+    const surfaces = useSurfaceCoordinator()
+    surfaces.setSearchQuery("")
+    surfaces.openNewChat()
+  })
+
+  it("keeps an existing chat draft separate from the search query", () => {
+    const surfaces = useSurfaceCoordinator()
+    surfaces.openNewChat()
+    mockMessage[1]("private chat draft")
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "message-textarea"
+    ) as HTMLTextAreaElement
+
+    expect(textarea.value).toBe("private chat draft")
+
+    surfaces.openSearch()
+    expect(textarea.value).toBe("")
+    fireEvent.input(textarea, { target: { value: "ux-leak-test" } })
+
+    expect(textarea.value).toBe("ux-leak-test")
+    expect(mockMessage[0]()).toBe("private chat draft")
+
+    surfaces.openNewChat()
+    expect(textarea.value).toBe("private chat draft")
+
+    surfaces.openSearch()
+    expect(textarea.value).toBe("ux-leak-test")
   })
 
   it("hands an explicitly asked query over and keeps it for refining", () => {

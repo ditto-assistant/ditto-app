@@ -841,11 +841,33 @@ export default function SendMessage(props: SendMessageProps) {
 
   onCleanup(() => commandRollbackDataByTurnID.clear())
 
+  // Search borrows the composer's DOM, not the chat draft behind it. Routing
+  // reads and writes at this boundary keeps a private query out of the
+  // per-agent draft store while preserving the ordinary chat draft verbatim.
+  const composerSurfaces = useSurfaceCoordinator()
+  const searchComposerActive = (): boolean => mainSurface() === "search"
+  const composerText = (): string =>
+    searchComposerActive() ? composerSurfaces.searchQuery() : message()
+  const setComposerText = (value: string): void => {
+    if (searchComposerActive()) {
+      composerSurfaces.setSearchQuery(value)
+      return
+    }
+    setMessage(value)
+  }
+  const appendToComposerText = (text: string): void => {
+    if (searchComposerActive()) {
+      composerSurfaces.setSearchQuery(composerText() + text)
+      return
+    }
+    appendToMessage(text)
+  }
+
   // Submission is a DOM event boundary. Capture the value the user can see at
   // that boundary instead of trusting a draft signal that may still reflect a
   // prior graph while Solid finishes a graph/new-chat transition.
   const currentComposerMessage = () =>
-    textAreaRef?.isConnected ? textAreaRef.value : message()
+    textAreaRef?.isConnected ? textAreaRef.value : composerText()
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   const fusion = useFusionModels()
@@ -1554,7 +1576,7 @@ export default function SendMessage(props: SendMessageProps) {
         isLocalStreamActive() ||
         isAnySessionStreaming())
   )
-  const composerHasText = () => message().trim().length > 0
+  const composerHasText = () => composerText().trim().length > 0
   const visibleScrollToBottomControl = () => {
     const control = props.scrollToBottomControl
     return control?.visible && !isV2ContextMenuOpen() && !isModelSwitchOpen()
@@ -1918,34 +1940,26 @@ export default function SendMessage(props: SendMessageProps) {
   // On Search the composer IS the search box: the surface no longer carries a
   // second field above the results, so this input drives the instant filter and
   // Enter hands the query to Ditto.
-  const searchComposerActive = (): boolean => mainSurface() === "search"
-  const composerSurfaces = useSurfaceCoordinator()
-  createEffect(() => {
-    if (!searchComposerActive()) return
-    composerSurfaces.setSearchQuery(message())
-  })
-  // "New search" lives on the Search surface but the text lives here, so the
-  // reset arrives as a bumped counter. Without this the surface cleared only
-  // its own copy of the query and the composer kept the old text.
+  // "New search" resets only Search's own state. The chat draft underneath
+  // remains available when the person returns to Chats.
   createEffect(
     on(
       v2SearchClearRequest,
       (count) => {
         if (count === 0) return
-        setMessage("")
+        composerSurfaces.setSearchQuery("")
       },
       { defer: true }
     )
   )
-  // Reopening a saved Search answer must restore the text as well as the card.
-  // Otherwise the surface showed one query while the composer still displayed
-  // whatever the user had typed before choosing the history row.
+  // Reopening a saved Search answer restores Search's query without replacing
+  // the in-progress message waiting on the Chats surface.
   createEffect(
     on(
       v2SearchRestoreRequest,
       (request) => {
         if (request.seq === 0) return
-        setMessage(request.query)
+        composerSurfaces.setSearchQuery(request.query)
       },
       { defer: true }
     )
@@ -4663,7 +4677,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
         return
       }
-      if (e.key === "Escape" && message().trim()) {
+      if (e.key === "Escape" && composerText().trim()) {
         e.preventDefault()
         requestV2SearchClear()
         return
@@ -4684,7 +4698,7 @@ export default function SendMessage(props: SendMessageProps) {
           handleSubmit()
         } else {
           e.preventDefault()
-          appendToMessage("\n")
+          appendToComposerText("\n")
         }
       }
     } else {
@@ -4709,7 +4723,7 @@ export default function SendMessage(props: SendMessageProps) {
           handleSubmit()
         } else if (!wantsNewLine && (e.ctrlKey || e.metaKey)) {
           e.preventDefault()
-          appendToMessage("\n")
+          appendToComposerText("\n")
         } else if (e.shiftKey) {
           // Allow shift+enter for newlines
         } else if (wantsNewLine) {
@@ -4729,7 +4743,14 @@ export default function SendMessage(props: SendMessageProps) {
       renewComposerFocusLease()
     }
     const val = e.currentTarget.value
-    setMessage(val)
+    setComposerText(val)
+
+    // Search syntax is plain text. In particular, typing "@" here must not
+    // open the chat-only repository mention palette or mutate chat draft state.
+    if (searchComposerActive()) {
+      setMentionActive(false)
+      return
+    }
 
     // Detect @ mention
     const cursorPos = e.currentTarget.selectionStart ?? val.length
@@ -4777,7 +4798,7 @@ export default function SendMessage(props: SendMessageProps) {
     const pastedText = event.clipboardData?.getData("text/plain") ?? ""
     if (!pastedText.trim()) return
     const nextLength = nextTextareaValueLength(
-      message(),
+      composerText(),
       pastedText,
       event.target
     )
@@ -4919,7 +4940,7 @@ export default function SendMessage(props: SendMessageProps) {
   const handleVoiceTranscribe = (text: string) => {
     setIsVoiceRecording(false)
     track("compose", { action: "transcribe", context: "voice_recording" })
-    appendToMessage(text)
+    appendToComposerText(text)
   }
 
   const handleImagePreviewClick = (imageUrl: string) => {
@@ -4951,7 +4972,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Auto-resize when message changes (debounced)
   useAutoResizeTextarea(() => textAreaRef, {
-    value: message(),
+    value: composerText(),
     maxHeight: 200,
     debounceMs: 100,
   })
@@ -5874,7 +5895,7 @@ export default function SendMessage(props: SendMessageProps) {
                   }
                   enterkeyhint={searchComposerActive() ? "search" : undefined}
                   onKeyDown={handleKeyDown}
-                  value={message()}
+                  value={composerText()}
                   aria-describedby={
                     editingMessage()
                       ? "composer-workspace-status message-edit-status"

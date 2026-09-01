@@ -1185,6 +1185,99 @@ async function runNewChatSettingsReturnFocusStability(
 }
 
 /**
+ * Search and Chat share one always-mounted composer element in V2, but they do
+ * not share text state. A search term is private query state; the ordinary chat
+ * draft must remain untouched while Search is active and return when Chats is
+ * reopened. Drive the exact 390x844 dock path from #2384 and keep the shell / DOM
+ * identity assertions beside the value assertions so the fix cannot trade the
+ * leak for a focus- or scroll-destroying remount.
+ */
+async function runV2MobileSearchChatDraftIsolation(page: Page) {
+  await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+  const textarea = page.getByTestId("chat-composer-textarea")
+  await textarea.waitFor({ state: "visible", timeout: 30_000 })
+  await textarea.fill("private chat draft")
+
+  await page.evaluate(() => {
+    const main = document.querySelector("#main-content")
+    const composer = document.querySelector(
+      '[data-testid="chat-composer-textarea"]'
+    )
+    if (!main || !composer) throw new Error("draft isolation probe is missing")
+    main.setAttribute("data-draft-isolation-probe", "main")
+    composer.setAttribute("data-draft-isolation-probe", "composer")
+    window.__dittoStabilityProbe!.resetComposerMutationCount()
+    window.__dittoStabilityProbe!.resetMainContentRemovalCount()
+  })
+
+  await page.locator(".v2-tab-bar button.is-detached-search").click()
+  await page.locator("[data-main-surface='search']").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  if ((await textarea.inputValue()) !== "") {
+    throw new Error("Search inherited the private chat draft")
+  }
+
+  await textarea.fill("ux-leak-test")
+  await page
+    .locator(".v2-tab-bar button.v2-tab-button", { hasText: "Chats" })
+    .click()
+  await page.locator(".v2-home-surface").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  const restoredChatDraft = await textarea.inputValue()
+  if (restoredChatDraft !== "private chat draft") {
+    throw new Error(
+      `Chats restored ${JSON.stringify(restoredChatDraft)} instead of the existing draft`
+    )
+  }
+
+  await page.locator(".v2-tab-bar button.is-detached-search").click()
+  await page.locator("[data-main-surface='search']").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  const restoredSearchQuery = await textarea.inputValue()
+  if (restoredSearchQuery !== "ux-leak-test") {
+    throw new Error(
+      `Search restored ${JSON.stringify(restoredSearchQuery)} instead of its own query`
+    )
+  }
+
+  const identity = await page.evaluate(() => ({
+    mainContentStable:
+      document
+        .querySelector("#main-content")
+        ?.getAttribute("data-draft-isolation-probe") === "main",
+    composerStable:
+      document
+        .querySelector('[data-testid="chat-composer-textarea"]')
+        ?.getAttribute("data-draft-isolation-probe") === "composer",
+  }))
+  const snapshot = await stabilitySnapshot(page)
+  if (
+    !identity.mainContentStable ||
+    !identity.composerStable ||
+    snapshot.mainContentRemovals > 0 ||
+    snapshot.composerRemovals > 0
+  ) {
+    throw new Error(
+      `Search/Chat navigation replaced stable UI: identity=${JSON.stringify(identity)} snapshot=${JSON.stringify(snapshot)}`
+    )
+  }
+
+  return {
+    viewport: `${await page.evaluate(() => window.innerWidth)}x${await page.evaluate(() => window.innerHeight)}`,
+    restoredChatDraft,
+    restoredSearchQuery,
+    mainContentRemovals: snapshot.mainContentRemovals,
+    composerRemovals: snapshot.composerRemovals,
+  }
+}
+
+/**
  * The V2 counterpart to the legacy mobile-drawer scenario. V2 replaces the
  * hamburger + ThreadDrawer with a profile trigger and `.v2-mobile-sidebar`, but
  * the invariant is identical: opening the drawer and walking cold Settings tabs
@@ -1467,6 +1560,12 @@ async function main() {
       page: mobilePage,
       shell: "v2",
       run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
+    },
+    {
+      id: "v2-mobile-search-chat-drafts-are-isolated",
+      page: mobilePage,
+      shell: "v2",
+      run: () => runV2MobileSearchChatDraftIsolation(mobilePage),
     },
     // These scenarios navigate their shared pages to the Memories surface, so
     // keep them last to avoid leaving graph queries pending for shell tests.
