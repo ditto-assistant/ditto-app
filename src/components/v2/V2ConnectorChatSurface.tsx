@@ -59,7 +59,6 @@ import {
   connectorPlatformForProvider,
   type ConnectorPlatformItem,
   type ConnectorPrivateItem,
-  connectorSendStatus,
   connectorTimeLabel,
   draftHasDittoPrefix,
   effectiveComposerMode,
@@ -384,26 +383,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       connection: connection(),
     })
   )
-  const syncStatusLabel = () => {
-    switch (
-      connectorSendStatus({
-        composerEnabled: composer().enabled,
-        sendMode: connection()?.capabilities?.sendMode,
-      })
-    ) {
-      case "read-send-webhook":
-        // Honest about the mechanism: the message posts as the user via a
-        // bot webhook (Discord), not from their own account session.
-        return t(
-          msg("Synced via Ditto · read + send · posts as you via a bot webhook")
-        )
-      case "read-send":
-        return t(msg("Synced via Ditto · read + send"))
-      default:
-        return t(msg("Synced via Ditto · read-only"))
-    }
-  }
-
+  const threadSendDisclosure = createMemo(() => {
+    if (!composer().enabled) return ""
+    return connection()?.capabilities?.sendHint.trim() ?? ""
+  })
   // Private "silent Ditto" exchanges on this same session (memory pairs, the
   // normal Ditto prompt flow) — nothing here touches the platform send path.
   const dittoChat = useConnectorDittoChat(() => props.session.id, {
@@ -581,8 +564,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           <h2 class="v2-connector-chat-title">{chatLabel()}</h2>
           <p class="v2-connector-chat-subtitle">
             <span class="v2-connector-chat-provider">{providerLabel()}</span>
-            <span aria-hidden="true">·</span>
-            <span>{syncStatusLabel()}</span>
           </p>
         </div>
       </header>
@@ -681,11 +662,24 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           <Show
             when={mode() === "ditto"}
             fallback={
-              <Show when={!composer().enabled}>
-                <p class="v2-connector-composer-hint" role="status">
-                  {composer().hint}
-                </p>
-              </Show>
+              <>
+                <Show when={!composer().enabled}>
+                  <p class="v2-connector-composer-hint" role="status">
+                    {composer().hint}
+                  </p>
+                </Show>
+                <Show when={threadSendDisclosure()}>
+                  {(disclosure) => (
+                    <p
+                      class="v2-connector-composer-hint"
+                      role="note"
+                      data-testid="thread-send-disclosure"
+                    >
+                      {disclosure()}
+                    </p>
+                  )}
+                </Show>
+              </>
             }
           >
             <p

@@ -118,3 +118,70 @@ describe("useChatApps error handling", () => {
     expect(screen.getByText("apps: 0")).toBeTruthy()
   })
 })
+
+describe("useChatApps diagnostics refresh", () => {
+  it("retains the live connection after a refresh error and permits recovery", async () => {
+    vi.clearAllMocks()
+    mocks.listConnectors.mockResolvedValue({
+      ok: [
+        {
+          id: "telegram",
+          name: "Telegram",
+          authKind: "phone",
+          logoKey: "telegram",
+          description: "",
+          enabled: true,
+          comingSoon: false,
+          officialApi: false,
+          setupSummary: "",
+          setupUrl: "",
+        },
+      ],
+    })
+    const connection = {
+      id: "connection-1",
+      provider: "telegram",
+      status: "active",
+      messageCount: 12,
+      isCatchingUp: true,
+    }
+    mocks.listConnections
+      .mockResolvedValueOnce({ ok: [connection] })
+      .mockResolvedValueOnce({ err: new Error("refresh failed") })
+      .mockResolvedValueOnce({
+        ok: [{ ...connection, isCatchingUp: false, messageCount: 13 }],
+      })
+
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    const Probe = () => {
+      chatApps = useChatApps()
+      return (
+        <>
+          <p>
+            status: {chatApps.apps()[0]?.connection?.status ?? "not connected"}
+          </p>
+          <p>messages: {chatApps.apps()[0]?.connection?.messageCount ?? 0}</p>
+          <p>error: {chatApps.error()?.message ?? "none"}</p>
+        </>
+      )
+    }
+    render(() => <Probe />)
+
+    await waitFor(() => expect(screen.getByText("status: active")).toBeTruthy())
+    expect(screen.getByText("messages: 12")).toBeTruthy()
+    chatApps?.refreshConnections()
+    await waitFor(() => expect(mocks.listConnections).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(screen.getByText("error: refresh failed")).toBeTruthy()
+    )
+
+    expect(screen.getByText("status: active")).toBeTruthy()
+    expect(screen.getByText("messages: 12")).toBeTruthy()
+
+    chatApps?.refreshConnections()
+    await waitFor(() => expect(mocks.listConnections).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(screen.getByText("messages: 13")).toBeTruthy())
+    expect(screen.getByText("status: active")).toBeTruthy()
+    expect(screen.getByText("error: none")).toBeTruthy()
+  })
+})

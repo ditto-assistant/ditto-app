@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   ConnectionCapabilitiesSchema,
+  ConnectionSchema,
   ConnectorMessageSchema,
   ConnectorMessagesPageSchema,
 } from "./connectors"
@@ -61,5 +62,26 @@ describe("connector-thread wire schemas (backend#2270)", () => {
         sendMode: "telepathy",
       }).sendMode
     ).toBeUndefined()
+  })
+
+  it("parses connection diagnostics without changing older responses", () => {
+    const diagnostic = ConnectionSchema.parse({
+      id: "connection-1",
+      provider: "telegram",
+      status: "active",
+      lastCheckedAt: "2026-09-01T12:00:00Z",
+      lastSyncedAt: "2026-09-01T11:55:00Z",
+      isCatchingUp: true,
+    })
+    expect(diagnostic.lastCheckedAt).toEqual(new Date("2026-09-01T12:00:00Z"))
+    expect(diagnostic.isCatchingUp).toBe(true)
+
+    const legacy = ConnectionSchema.parse({
+      id: "connection-2",
+      provider: "discord",
+      status: "active",
+    })
+    expect(legacy.lastCheckedAt).toBeUndefined()
+    expect(legacy.isCatchingUp).toBe(false)
   })
 })

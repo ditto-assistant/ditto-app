@@ -75,7 +75,6 @@ import {
   type SettingsAppStatus,
 } from "./SettingsAppShell"
 import { useChatApps } from "./useChatApps"
-import { formatRelative } from "./passport/formatters"
 import { track } from "@/lib/analytics"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { knowledgeGraphLabel } from "@/api/accessibleKnowledgeGraphs"
@@ -365,6 +364,7 @@ const AppsTabContent: Component = () => {
 
       <ChatAppDialog
         app={openChatApp()}
+        onRefresh={chat.refreshConnections}
         onOpenChange={(open) => {
           if (!open) setOpenAppId(null)
         }}
@@ -473,11 +473,6 @@ function chatAppSummary(app: ChatApp, t: ReturnType<typeof useT>): string {
         count: conn.messageCount.toLocaleString(),
       })
     )
-    if (conn.lastSyncedAt) {
-      parts.push(
-        t(msg("synced {{when}}"), { when: formatRelative(conn.lastSyncedAt) })
-      )
-    }
   }
   if (parts.length > 0) return parts.join(" · ")
   // Nothing live yet: say what the app would do. The pill already carries

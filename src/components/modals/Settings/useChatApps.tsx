@@ -69,10 +69,13 @@ export function useChatApps() {
   const unwrap = <T,>(outcome: ListOutcome<T> | undefined): T | null =>
     outcome && "ok" in outcome ? outcome.ok : null
 
-  const connections = createMemo<Connection[]>(() => {
-    if (connectionsResource.loading) return []
-    return unwrap(connectionsResource.latest) ?? []
-  })
+  const connections = createMemo<Connection[]>((previous = []) => {
+    // `loading` is also true during a background refetch, and a failed refresh
+    // replaces `latest` with its error outcome. Keep the last good rows mounted
+    // in both cases so an open diagnostics dialog and its poll can recover.
+    const outcome = connectionsResource.latest
+    return outcome && "ok" in outcome ? outcome.ok : previous
+  }, [])
 
   // Map provider id to its LIVE connection, so a row knows whether to offer
   // "Connect" or the connected state.
@@ -108,6 +111,13 @@ export function useChatApps() {
 
   const retryLists = () => {
     void refetchConnectors()
+    void refetchConnections()
+  }
+
+  // Used by the open connection dialog only. Keep freshness scoped to the
+  // diagnostics surface instead of polling every Apps row in the background.
+  const refreshConnections = () => {
+    if (connectionsResource.loading) return
     void refetchConnections()
   }
 
@@ -261,6 +271,7 @@ export function useChatApps() {
     loading: () => connectorsResource.loading,
     error: listError,
     retryLists,
+    refreshConnections,
     handleConnect,
     handleDisconnect,
   }
