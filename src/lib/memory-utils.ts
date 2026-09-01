@@ -60,6 +60,29 @@ export function isAgentSavedMemoryPair(
   )
 }
 
+/**
+ * Client-only placeholder id prefixes for message rows that have NOT been
+ * persisted as a durable pair yet. Optimistic local sends use `pending-<ts>`
+ * (see `addOptimisticMessage`) and remote WS-stream slots use `remote-<ts>`
+ * (see `startRemoteStream`) in `useConversationHistory`. A durable pair id is a
+ * bare UUID with no such prefix.
+ */
+const CLIENT_PLACEHOLDER_ID_PREFIXES = ["pending-", "remote-"] as const
+
+/**
+ * Whether `id` is a client-only placeholder for a not-yet-finalized message
+ * rather than a persisted pair id. Sending one of these to the delete endpoint
+ * yields a 404 and leaves the UI in a half-deleted state, so callers must guard
+ * against it and wait for finalization instead. See incident: a `remote-*` id
+ * was sent to `DELETE /conversations/:id`, 404'd, and blanked the thread view.
+ */
+export function isClientPlaceholderPairId(
+  id: string | null | undefined
+): boolean {
+  if (!id) return false
+  return CLIENT_PLACEHOLDER_ID_PREFIXES.some((prefix) => id.startsWith(prefix))
+}
+
 function fallbackTextContent(text?: string | null): ContentV2[] | undefined {
   if (!text) return undefined
   return [{ type: "text", content: text }]
