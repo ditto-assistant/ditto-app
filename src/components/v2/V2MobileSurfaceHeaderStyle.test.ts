@@ -34,4 +34,10 @@ describe("V2 mobile surface header rhythm", () => {
       /\.v2-friends-surface \.v2-segmented\s*\{[\s\S]*?margin-block-start: 0;/
     )
   })
+
+  it("adds an iOS buffer above the aligned Friends controls", () => {
+    expect(styles).toMatch(
+      /body\.platform-ios\s+\.v2-product-shell\s+\.v2-friends-header \{[\s\S]*?min-height: calc\(var\(--v2-mobile-surface-header\) \+ var\(--v2-space-2\)\);[\s\S]*?padding-block: calc\(1px \+ var\(--v2-space-2\)\) 1px;/
+    )
+  })
 })

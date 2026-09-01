@@ -1,9 +1,11 @@
 import {
+  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
   For,
   Match,
+  on,
   onCleanup,
   Show,
   Switch,
@@ -18,6 +20,7 @@ import {
 import { V2Icon } from "@/components/v2/V2Brand"
 import {
   useAcceptFriendRequest,
+  useFriendProfile,
   useFriendRequests,
   useFriends,
   useRemoveFriend,
@@ -27,6 +30,7 @@ import {
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
+import { useUser } from "@/hooks/useUser"
 import { v2DisplayName, v2Initials } from "@/components/v2/v2DisplayIdentity"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { toast } from "sonner-solid"
@@ -38,6 +42,32 @@ function initialsFor(user: FriendUser | null | undefined): string {
   return v2Initials(
     { displayName: friendDisplayName(user), username: user?.username },
     "D"
+  )
+}
+
+function V2PersonAvatar(props: {
+  user?: FriendUser | null
+  fallback: string
+  src?: string
+  class?: string
+}) {
+  const profile = useFriendProfile(() => props.user?.username ?? "")
+  const avatarURL = createMemo(
+    () => props.src || (profile.isSuccess ? profile.data?.avatarURL || "" : "")
+  )
+  const [avatarFailed, setAvatarFailed] = createSignal(false)
+
+  createEffect(on(avatarURL, () => setAvatarFailed(false)))
+
+  return (
+    <span
+      class={`v2-person-avatar${props.class ? ` ${props.class}` : ""}`}
+      aria-hidden="true"
+    >
+      <Show when={avatarURL() && !avatarFailed()} fallback={props.fallback}>
+        <img src={avatarURL()} alt="" onError={() => setAvatarFailed(true)} />
+      </Show>
+    </span>
   )
 }
 
@@ -121,6 +151,7 @@ export function V2FriendsSidebarDirectory() {
 function V2FriendsDirectory(props: { sidebar?: boolean }) {
   const surfaces = useSurfaceCoordinator()
   const { user } = useAuth()
+  const profile = useUser()
   const directoryId = createUniqueId()
   const [sortDirection, setSortDirection] =
     createSignal<SortDirection>("ascending")
@@ -162,6 +193,10 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
       "Your profile"
     )
   )
+  const myAvatarURL = createMemo(() => {
+    if (profile.isPending || profile.isLoading) return user()?.photoURL || ""
+    return profile.data?.avatarURL || user()?.photoURL || ""
+  })
 
   const showExplore = (): void => {
     surfaces.openFriends("explore")
@@ -230,6 +265,7 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
               headingIdPrefix={directoryId}
               myName={myName()}
               myEmail={user()?.email ?? null}
+              myAvatarURL={myAvatarURL()}
               friends={groupedFriends()}
               requests={requests()}
               isLoading={
@@ -278,6 +314,7 @@ function ContactsView(props: {
   headingIdPrefix: string
   myName: string
   myEmail: string | null
+  myAvatarURL: string
   friends: [string, Friendship[]][]
   requests: Friendship[]
   isLoading: boolean
@@ -317,9 +354,10 @@ function ContactsView(props: {
           aria-label={`Open ${props.myName} profile`}
           onClick={props.onOpenMyCard}
         >
-          <span class="v2-person-avatar" aria-hidden="true">
-            {v2Initials(props.myName, "D")}
-          </span>
+          <V2PersonAvatar
+            fallback={v2Initials(props.myName, "D")}
+            src={props.myAvatarURL}
+          />
           <span class="v2-person-copy">
             <strong>{props.myName}</strong>
             <small>{props.myEmail || "View your Ditto profile"}</small>
@@ -355,9 +393,10 @@ function ContactsView(props: {
                   const incoming = () => friendship.direction === "incoming"
                   return (
                     <div class="v2-person-row v2-request-row">
-                      <span class="v2-person-avatar" aria-hidden="true">
-                        {initialsFor(person())}
-                      </span>
+                      <V2PersonAvatar
+                        user={person()}
+                        fallback={initialsFor(person())}
+                      />
                       <span class="v2-person-copy">
                         <strong>
                           {friendDisplayName(person()) || "Ditto user"}
@@ -488,9 +527,10 @@ function ContactsView(props: {
                           class="v2-person-row"
                           onClick={() => surfaces.openFriend(friendship.id)}
                         >
-                          <span class="v2-person-avatar" aria-hidden="true">
-                            {initialsFor(person())}
-                          </span>
+                          <V2PersonAvatar
+                            user={person()}
+                            fallback={initialsFor(person())}
+                          />
                           <span class="v2-person-copy">
                             <strong>
                               {friendDisplayName(person()) || "Ditto user"}
@@ -595,9 +635,10 @@ function FriendExplore(props: { id: string; labelledBy: string }) {
           <For each={results()}>
             {(profile) => (
               <div class="v2-person-row">
-                <span class="v2-person-avatar" aria-hidden="true">
-                  {initialsFor(profile)}
-                </span>
+                <V2PersonAvatar
+                  user={profile}
+                  fallback={initialsFor(profile)}
+                />
                 <span class="v2-person-copy">
                   <strong>
                     {friendDisplayName(profile) || `@${profile.username}`}
@@ -702,9 +743,11 @@ function V2FriendDetail(props: {
           </Match>
           <Match when={props.friendship}>
             <div class="v2-friend-profile-hero">
-              <span class="v2-friend-profile-avatar">
-                {initialsFor(person())}
-              </span>
+              <V2PersonAvatar
+                class="v2-friend-profile-avatar"
+                user={person()}
+                fallback={initialsFor(person())}
+              />
               <h1>{name()}</h1>
               <Show when={person()?.username}>
                 <p>@{person()?.username}</p>

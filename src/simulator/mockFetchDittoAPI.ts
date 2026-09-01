@@ -748,30 +748,34 @@ const simulatorSearchMemories = [
   },
 ]
 
-const simulatorFriendDirectory: Array<SimulatorFriendUser & { email: string }> =
-  [
-    {
-      uid: "sim-friend-1",
-      username: "jordanlee",
-      firstName: "Jordan",
-      lastName: "Lee",
-      email: "jordan@example.com",
-    },
-    {
-      uid: "sim-friend-2",
-      username: "sampatel",
-      firstName: "Sam",
-      lastName: "Patel",
-      email: "sam@example.com",
-    },
-    {
-      uid: "sim-friend-3",
-      username: "rivertan",
-      firstName: "River",
-      lastName: "Tan",
-      email: "river@example.com",
-    },
-  ]
+const simulatorFriendDirectory: Array<
+  SimulatorFriendUser & { email: string; avatarURL: string }
+> = [
+  {
+    uid: "sim-friend-1",
+    username: "jordanlee",
+    firstName: "Jordan",
+    lastName: "Lee",
+    email: "jordan@example.com",
+    avatarURL: "/icons/round/user-avatar-192x192.png",
+  },
+  {
+    uid: "sim-friend-2",
+    username: "sampatel",
+    firstName: "Sam",
+    lastName: "Patel",
+    email: "sam@example.com",
+    avatarURL: "/icons/round/ditto-avatar-192x192.png",
+  },
+  {
+    uid: "sim-friend-3",
+    username: "rivertan",
+    firstName: "River",
+    lastName: "Tan",
+    email: "river@example.com",
+    avatarURL: "",
+  },
+]
 
 const toSimulatorFriendUser = (user: {
   uid: string
@@ -4183,6 +4187,36 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { memories, details: {}, externalMemories: [] },
+    }
+  }
+
+  const publicFriendProfileMatch = path.match(
+    /^\/api\/v4\/profile\/([^/?]+)(?:\?|$)/
+  )
+  if (method === "GET" && publicFriendProfileMatch) {
+    const username = decodeURIComponent(
+      publicFriendProfileMatch[1]
+    ).toLowerCase()
+    const profile = simulatorFriendDirectory.find(
+      (user) => user.username.toLowerCase() === username
+    )
+    if (!profile) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "profile not found" },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        uid: profile.uid,
+        username: profile.username,
+        first_name: profile.firstName,
+        last_name: profile.lastName,
+        avatar_url: profile.avatarURL,
+      },
     }
   }
 
