@@ -8373,7 +8373,7 @@ button.v2-search-result {
 /* One bar, not three. The previewer used to stack a 64px header, a 68px
    Preview/Source segmented control and a 64px footer — ~196px of chrome before
    a phone rendered a single line of the file. The bar below folds the mode
-   toggle into a pressed-state icon button, moves per-file actions into an
+   toggle into a pressed-state icon button, keeps narrow-surface actions in an
    overflow menu, and reports save state inline, so the canvas keeps the height
    the footer used to spend on the words "MD PREVIEW". */
 .v2-file-preview {
@@ -8394,6 +8394,7 @@ button.v2-search-result {
 }
 
 .v2-preview-bar {
+  container: v2-file-preview / inline-size;
   display: flex;
   min-height: calc(52px + env(safe-area-inset-top));
   flex: none;
@@ -8499,6 +8500,43 @@ button.v2-search-result {
   gap: 2px;
 }
 
+.v2-preview-ribbon {
+  display: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.v2-preview-ribbon-action {
+  display: inline-flex;
+  min-height: var(--v2-target-min, 44px);
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 12px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 680;
+  white-space: nowrap;
+}
+
+.v2-preview-ribbon-action .v2-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.v2-preview-ribbon-action:is(:hover, :focus-visible) {
+  background: var(--v2-raised);
+}
+
+@container v2-file-preview (min-width: 760px) {
+  .v2-preview-ribbon {
+    display: flex;
+  }
+}
+
 .v2-preview-save {
   min-width: 64px;
   min-height: 36px;
@@ -8513,6 +8551,42 @@ button.v2-search-result {
 }
 
 .v2-preview-save:disabled {
+  opacity: 0.5;
+}
+
+.v2-preview-conflict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  border-bottom: 1px solid color-mix(in srgb, #d97706 32%, transparent);
+  padding: 10px 14px;
+  background: color-mix(in srgb, #d97706 10%, var(--v2-surface));
+  color: var(--v2-ink);
+  font-size: 13px;
+}
+
+.v2-preview-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.v2-preview-conflict-actions button {
+  min-height: 36px;
+  border: 1px solid color-mix(in srgb, var(--v2-ink) 18%, transparent);
+  border-radius: 10px;
+  padding: 0 12px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.v2-preview-conflict-actions button:disabled {
+  cursor: default;
   opacity: 0.5;
 }
 
@@ -8545,6 +8619,16 @@ button.v2-search-result {
     SFMono-Regular,
     Menlo,
     monospace;
+}
+
+.v2-preview-wysiwyg {
+  height: 100%;
+  overflow: hidden;
+  background: var(--v2-surface);
+}
+
+.v2-preview-wysiwyg > div {
+  background: var(--v2-surface);
 }
 
 .v2-pdf-preview {

@@ -1,7 +1,15 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import { DittoHTTPError } from "@/types/errors"
 import V2FilePreview from "./V2FilePreview"
 
 const artifact = {
@@ -24,13 +32,34 @@ const mocks = vi.hoisted(() => ({
   rename: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
+  readArtifact: vi.fn(),
+  refetch: vi.fn(),
   openImage: vi.fn(),
+  activeKgIDAccessor: vi.fn<() => string | undefined>(),
   read: {
     data: undefined as unknown,
     isPending: false,
     isLoading: false,
     isError: false,
   },
+  share: {
+    data: undefined as unknown,
+    isPending: false,
+    isLoading: false,
+  },
+  readAccessor: vi.fn<
+    () => {
+      data: unknown
+      isPending: boolean
+      isLoading: boolean
+      isError: boolean
+    }
+  >(),
+}))
+
+vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
+  readAgentArtifact: mocks.readArtifact,
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -41,12 +70,28 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => true,
 }))
 
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => mocks.activeKgIDAccessor,
+}))
+
 vi.mock("@/hooks/useFriends", () => ({
   useFriends: () => ({ data: [], isPending: false, isLoading: false }),
 }))
 
 vi.mock("@/hooks/useImageViewerHandler", () => ({
   useImageViewerHandler: () => ({ handleImageClick: mocks.openImage }),
+}))
+
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
+}))
+
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({ viewMemory: vi.fn() }),
+}))
+
+vi.mock("@/hooks/useSubjectViewer", () => ({
+  useSubjectViewer: () => ({ viewSubjectById: vi.fn() }),
 }))
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
@@ -59,12 +104,27 @@ const idleQuery = { data: undefined, isPending: false, isLoading: false }
 
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   ALL_AGENT_ARTIFACTS_ID: "all",
-  useAgentArtifactRead: () => mocks.read,
-  useAgentArtifactShare: () => idleQuery,
+  useAgentArtifactRead: () => ({
+    get data() {
+      return mocks.readAccessor().data
+    },
+    get isPending() {
+      return mocks.readAccessor().isPending
+    },
+    get isLoading() {
+      return mocks.readAccessor().isLoading
+    },
+    get isError() {
+      return mocks.readAccessor().isError
+    },
+    refetch: mocks.refetch,
+  }),
+  useAgentArtifactShare: () => mocks.share,
   useShareAccessList: () => idleQuery,
   useUpdateAgentArtifactContent: () => ({
     isPending: false,
     mutate: mocks.update,
+    mutateAsync: mocks.update,
   }),
   useRenameAgentArtifact: () => ({ isPending: false, mutate: mocks.rename }),
   useDeleteAgentArtifact: () => ({
@@ -96,6 +156,20 @@ describe("V2FilePreview", () => {
       isLoading: false,
       isError: false,
     }
+    mocks.share = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+    }
+    mocks.readAccessor.mockImplementation(() => mocks.read)
+    mocks.refetch.mockImplementation(async () => ({
+      data: mocks.read.data,
+      isSuccess: true,
+    }))
+    mocks.update.mockResolvedValue({ ...artifact, revision: 4 })
+    mocks.readArtifact.mockReset()
+    mocks.activeKgIDAccessor.mockReset()
+    mocks.activeKgIDAccessor.mockReturnValue("")
   })
 
   // The point of the redesign: chrome is one bar, not header + segmented
@@ -106,6 +180,80 @@ describe("V2FilePreview", () => {
     expect(document.querySelector(".v2-editor-tools")).toBeNull()
     expect(document.querySelector(".v2-editor-footer")).toBeNull()
   })
+
+  it("exposes common file actions in a desktop ribbon", () => {
+    renderPreview()
+
+    const ribbon = screen.getByRole("group", { name: "File actions" })
+    expect(
+      within(ribbon).getByRole("button", { name: "Share" })
+    ).toBeInTheDocument()
+    expect(
+      within(ribbon).getByRole("button", { name: "Details" })
+    ).toBeInTheDocument()
+    expect(
+      within(ribbon).getByRole("button", { name: "Copy contents" })
+    ).toBeInTheDocument()
+    expect(
+      within(ribbon).getByRole("button", { name: "Download" })
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+    ).toHaveClass("v2-preview-overflow")
+  })
+
+  it.each([759, 760, 761])(
+    "keeps every secondary file action reachable at %ipx",
+    async (width) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: width,
+      })
+      mocks.read = {
+        ...mocks.read,
+        data: {
+          artifact: {
+            ...artifact,
+            fileURL: "https://files.example.test/project-brief.md",
+          },
+          content: "# Brief",
+          revision: 3,
+        },
+      }
+      mocks.share = {
+        data: { publicUrl: "https://share.example.test/project-brief" },
+        isPending: false,
+        isLoading: false,
+      }
+      renderPreview()
+
+      const trigger = screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+      await fireEvent.pointerDown(trigger, {
+        button: 0,
+        pointerType: "mouse",
+      })
+      await fireEvent.pointerUp(trigger, {
+        button: 0,
+        pointerType: "mouse",
+      })
+      await fireEvent.click(trigger)
+
+      for (const action of [
+        "Rename",
+        "Copy path",
+        "Copy share link",
+        "Open in new tab",
+        "Delete",
+      ]) {
+        expect(screen.getByRole("menuitem", { name: action })).toBeVisible()
+      }
+    }
+  )
 
   it("offers a labelled fullscreen toggle that reports its state", async () => {
     renderPreview()
@@ -160,6 +308,398 @@ describe("V2FilePreview", () => {
 
     expect(toggle).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByRole("textbox", { name: /Edit/ })).toBeInTheDocument()
+  })
+
+  it("edits rendered Markdown in place with a source-mode escape hatch", async () => {
+    renderPreview()
+
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    expect(editor).toHaveAttribute("contenteditable", "true")
+    expect(within(editor).getByRole("heading", { name: "Brief" })).toBeVisible()
+    expect(
+      screen.queryByRole("textbox", { name: "Edit Project brief" })
+    ).toBeNull()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show file source" })
+    )
+
+    expect(
+      screen.getByRole("textbox", { name: "Edit Project brief" })
+    ).toHaveValue("# Brief")
+    expect(
+      screen.getByRole("button", { name: "Show visual editor" })
+    ).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("saves the visual Markdown draft on Cmd+S", async () => {
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.innerHTML = "<p>Revised brief</p>"
+
+    await fireEvent.input(editor)
+    await fireEvent.keyDown(editor, { key: "s", metaKey: true })
+
+    expect(mocks.update).toHaveBeenCalledWith({
+      agentId: "agent-9",
+      artifactId: "artifact-1",
+      content: "Revised brief",
+      baseRevision: 3,
+    })
+  })
+
+  it("keeps the original revision and blocks save when a focused draft conflicts with a remote read", async () => {
+    const [read, setRead] = createSignal(mocks.read)
+    mocks.readAccessor.mockImplementation(read)
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.innerHTML = "<p>My local draft</p>"
+    editor.focus()
+    await fireEvent.input(editor)
+
+    setRead({
+      ...mocks.read,
+      data: { artifact, content: "Remote revision", revision: 4 },
+    })
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This file changed elsewhere"
+      )
+    )
+    expect(editor).toHaveTextContent("My local draft")
+
+    await fireEvent.keyDown(editor, { key: "s", metaKey: true })
+
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole("button", { name: "Keep my edits" })
+    ).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Load latest" }))
+
+    await waitFor(() => expect(editor).toHaveTextContent("Remote revision"))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("adopts a remote update when the focused draft is still clean", async () => {
+    const [read, setRead] = createSignal(mocks.read)
+    mocks.readAccessor.mockImplementation(read)
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.focus()
+
+    setRead({
+      ...mocks.read,
+      data: { artifact, content: "Remote revision", revision: 4 },
+    })
+
+    await waitFor(() => expect(editor).toHaveTextContent("Remote revision"))
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByRole("button", { name: "Save" })).not.toBeDisabled()
+  })
+
+  it("replaces a focused editor when navigating to another file", async () => {
+    const [read, setRead] = createSignal(mocks.read)
+    const [target, setTarget] = createSignal({
+      artifactId: artifact.id,
+      agentId: artifact.agentId,
+      artifact,
+    })
+    mocks.readAccessor.mockImplementation(read)
+    render(() => <V2FilePreview target={target()} onBack={vi.fn()} />)
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.focus()
+
+    const nextArtifact = {
+      ...artifact,
+      id: "artifact-2",
+      title: "Second file",
+      path: "docs/Second file.md",
+      content: "# Second file",
+    }
+    setTarget({
+      artifactId: nextArtifact.id,
+      agentId: nextArtifact.agentId,
+      artifact: nextArtifact,
+    })
+    setRead({
+      ...mocks.read,
+      data: {
+        artifact: nextArtifact,
+        content: "# Second file",
+        revision: 1,
+      },
+    })
+
+    await waitFor(() => expect(editor).toHaveTextContent("Second file"))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("refetches before loading the latest version after a save conflict", async () => {
+    mocks.update.mockRejectedValueOnce(new DittoHTTPError(409, "Conflict"))
+    mocks.refetch.mockResolvedValueOnce({
+      data: { artifact, content: "Fresh remote revision", revision: 4 },
+      isSuccess: true,
+    })
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.innerHTML = "<p>My local draft</p>"
+    await fireEvent.input(editor)
+    await fireEvent.keyDown(editor, { key: "s", metaKey: true })
+
+    await screen.findByRole("alert")
+    await fireEvent.click(screen.getByRole("button", { name: "Load latest" }))
+
+    await waitFor(() =>
+      expect(editor).toHaveTextContent("Fresh remote revision")
+    )
+    expect(mocks.refetch).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("keeps the conflict visible when the latest version cannot be fetched", async () => {
+    mocks.update.mockRejectedValueOnce(new DittoHTTPError(409, "Conflict"))
+    mocks.refetch.mockResolvedValueOnce({
+      data: mocks.read.data,
+      isSuccess: false,
+    })
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.innerHTML = "<p>My local draft</p>"
+    await fireEvent.input(editor)
+    await fireEvent.keyDown(editor, { key: "s", metaKey: true })
+
+    await screen.findByRole("alert")
+    await fireEvent.click(screen.getByRole("button", { name: "Load latest" }))
+
+    await waitFor(() => expect(mocks.refetch).toHaveBeenCalledTimes(1))
+    expect(editor).toHaveTextContent("My local draft")
+    expect(screen.getByRole("alert")).toBeInTheDocument()
+  })
+
+  it("refetches the latest revision before keeping local edits", async () => {
+    mocks.update.mockRejectedValueOnce(new DittoHTTPError(409, "Conflict"))
+    mocks.refetch.mockResolvedValueOnce({
+      data: { artifact, content: "Fresh remote revision", revision: 4 },
+      isSuccess: true,
+    })
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.innerHTML = "<p>My local draft</p>"
+    await fireEvent.input(editor)
+    await fireEvent.keyDown(editor, { key: "s", metaKey: true })
+
+    await screen.findByRole("alert")
+    await fireEvent.click(screen.getByRole("button", { name: "Keep my edits" }))
+
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(2))
+    expect(mocks.update).toHaveBeenLastCalledWith({
+      agentId: "agent-9",
+      artifactId: "artifact-1",
+      content: "My local draft",
+      baseRevision: 4,
+    })
+    expect(mocks.refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("hydrates ditto artifact image embeds through the active graph", async () => {
+    const imageId = "22222222-2222-4222-8222-222222222222"
+    mocks.read = {
+      ...mocks.read,
+      data: {
+        artifact,
+        content: `![Generated chart](ditto://artifact/image-agent/${imageId})`,
+        revision: 3,
+      },
+    }
+    mocks.readArtifact.mockResolvedValue({
+      artifact: {
+        ...artifact,
+        id: imageId,
+        agentId: "image-agent",
+        fileType: "png",
+        contentType: "image/png",
+        previewURL: "https://cdn.example.com/chart.png",
+      },
+    })
+    renderPreview()
+
+    const image = screen.getByRole("img", { name: "Generated chart" })
+    await waitFor(() =>
+      expect(image).toHaveAttribute("src", "https://cdn.example.com/chart.png")
+    )
+    expect(mocks.readArtifact).toHaveBeenCalledWith("image-agent", imageId, "")
+    expect(screen.getByText("Loading image artifact")).toHaveClass("hidden")
+  })
+
+  it("keeps same-ID image embeds isolated by resolved agent", async () => {
+    const imageId = "44444444-4444-4444-8444-444444444444"
+    mocks.read = {
+      ...mocks.read,
+      data: {
+        artifact,
+        content: [
+          `![Agent A chart](ditto://artifact/image-agent-a/${imageId})`,
+          `![Agent B chart](ditto://artifact/image-agent-b/${imageId})`,
+        ].join("\n"),
+        revision: 3,
+      },
+    }
+    mocks.readArtifact.mockImplementation(async (agentId: string) => ({
+      artifact: {
+        ...artifact,
+        id: imageId,
+        agentId,
+        fileType: "png",
+        contentType: "image/png",
+        previewURL: `https://cdn.example.com/${agentId}.png`,
+      },
+    }))
+    renderPreview()
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("img", { name: "Agent A chart" })
+      ).toHaveAttribute("src", "https://cdn.example.com/image-agent-a.png")
+      expect(
+        screen.getByRole("img", { name: "Agent B chart" })
+      ).toHaveAttribute("src", "https://cdn.example.com/image-agent-b.png")
+    })
+    expect(mocks.readArtifact).toHaveBeenCalledWith(
+      "image-agent-a",
+      imageId,
+      ""
+    )
+    expect(mocks.readArtifact).toHaveBeenCalledWith(
+      "image-agent-b",
+      imageId,
+      ""
+    )
+  })
+
+  it("reloads same-agent image embeds after the active graph changes", async () => {
+    const imageId = "55555555-5555-4555-8555-555555555555"
+    const imageHref = `ditto://artifact/image-agent/${imageId}`
+    const [activeKgID, setActiveKgID] = createSignal("graph-a")
+    const [read, setRead] = createSignal({
+      ...mocks.read,
+      data: {
+        artifact,
+        content: `![Graph A chart](${imageHref})`,
+        revision: 3,
+      },
+    })
+    mocks.activeKgIDAccessor.mockImplementation(activeKgID)
+    mocks.readAccessor.mockImplementation(read)
+    mocks.readArtifact.mockImplementation(
+      async (agentId: string, artifactId: string, kgID: string) => ({
+        artifact: {
+          ...artifact,
+          id: artifactId,
+          agentId,
+          fileType: "png",
+          contentType: "image/png",
+          previewURL: `https://cdn.example.com/${kgID}.png`,
+        },
+      })
+    )
+    renderPreview()
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("img", { name: "Graph A chart" })
+      ).toHaveAttribute("src", "https://cdn.example.com/graph-a.png")
+    )
+    expect(mocks.readArtifact).toHaveBeenCalledWith(
+      "image-agent",
+      imageId,
+      "graph-a"
+    )
+
+    setActiveKgID("graph-b")
+    setRead({
+      ...read(),
+      data: {
+        artifact,
+        content: `![Graph B chart](${imageHref})`,
+        revision: 4,
+      },
+    })
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("img", { name: "Graph B chart" })
+      ).toHaveAttribute("src", "https://cdn.example.com/graph-b.png")
+    )
+    expect(mocks.readArtifact).toHaveBeenCalledWith(
+      "image-agent",
+      imageId,
+      "graph-b"
+    )
+    expect(mocks.readArtifact).toHaveBeenCalledTimes(2)
+  })
+
+  it("shows a real failure when a ditto artifact image cannot be loaded", async () => {
+    const imageId = "33333333-3333-4333-8333-333333333333"
+    mocks.read = {
+      ...mocks.read,
+      data: {
+        artifact,
+        content: `![Missing chart](ditto://artifact/image-agent/${imageId})`,
+        revision: 3,
+      },
+    }
+    mocks.readArtifact.mockRejectedValue(new Error("missing"))
+    renderPreview()
+
+    await waitFor(() =>
+      expect(
+        screen.getByText("Image artifact preview is unavailable")
+      ).toBeVisible()
+    )
+    expect(screen.getByRole("img", { name: "Missing chart" })).toHaveClass(
+      "hidden"
+    )
+  })
+
+  it("applies Markdown block shortcuts inside the visual editor", async () => {
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.innerHTML = "<p>#</p>"
+    editor.focus()
+    const shortcutText = editor.querySelector("p")?.firstChild
+    if (!shortcutText) throw new Error("Expected shortcut text")
+
+    const range = document.createRange()
+    range.setStart(shortcutText, 1)
+    range.collapse(true)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    await fireEvent.keyDown(editor, { key: " " })
+
+    expect(editor.querySelector("h1")).not.toBeNull()
+    expect(editor.querySelector("p")).toBeNull()
   })
 
   it("saves the source draft on Cmd+S", async () => {
