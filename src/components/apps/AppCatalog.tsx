@@ -85,6 +85,14 @@ type CatalogFilterOption = {
   label: string
 }
 
+type ActiveConnectionPopup = {
+  slug: string
+  connectedAccountId: string
+  pollTimer: number
+  cleanupTimer?: number
+  completed: boolean
+}
+
 const CatalogFilterMenu: Component<{
   label: string
   value: string
@@ -182,15 +190,31 @@ export const AppCatalog: Component = () => {
   }))
   const connect = useConnectComposioApp()
   const disconnect = useDisconnectComposioApp()
+  let activeConnectionPopup: ActiveConnectionPopup | undefined
 
   onMount(() => {
     const refreshCatalog = (event: StorageEvent) => {
       if (event.key === COMPOSIO_CONNECTION_COMPLETE_KEY) {
+        if (activeConnectionPopup) {
+          activeConnectionPopup.completed = true
+          window.clearInterval(activeConnectionPopup.pollTimer)
+          if (activeConnectionPopup.cleanupTimer !== undefined) {
+            window.clearTimeout(activeConnectionPopup.cleanupTimer)
+          }
+          activeConnectionPopup = undefined
+        }
         void catalog.refetch()
       }
     }
     window.addEventListener("storage", refreshCatalog)
-    onCleanup(() => window.removeEventListener("storage", refreshCatalog))
+    onCleanup(() => {
+      window.removeEventListener("storage", refreshCatalog)
+      if (!activeConnectionPopup) return
+      window.clearInterval(activeConnectionPopup.pollTimer)
+      if (activeConnectionPopup.cleanupTimer !== undefined) {
+        window.clearTimeout(activeConnectionPopup.cleanupTimer)
+      }
+    })
 
     const callback = new URL(window.location.href).searchParams.get(
       COMPOSIO_CALLBACK_PARAM
@@ -277,8 +301,34 @@ export const AppCatalog: Component = () => {
     connect.mutate(
       { slug: app.slug },
       {
-        onSuccess: ({ redirectUrl }) => {
+        onSuccess: ({ redirectUrl, connectedAccountId }) => {
           popup.location.href = redirectUrl
+
+          const flow: ActiveConnectionPopup = {
+            slug: app.slug,
+            connectedAccountId,
+            pollTimer: 0,
+            completed: false,
+          }
+          flow.pollTimer = window.setInterval(() => {
+            if (!popup.closed) return
+
+            window.clearInterval(flow.pollTimer)
+            // The completion marker is written immediately before the hosted
+            // callback closes. Give its storage event a brief chance to reach
+            // this tab before treating a closed popup as a cancelled flow.
+            flow.cleanupTimer = window.setTimeout(() => {
+              if (flow.completed) return
+              if (activeConnectionPopup === flow) {
+                activeConnectionPopup = undefined
+              }
+              disconnect.mutate(
+                { slug: flow.slug, connectionId: flow.connectedAccountId },
+                { onError: () => void catalog.refetch() }
+              )
+            }, 750)
+          }, 250)
+          activeConnectionPopup = flow
         },
         onError: () => {
           popup.close()

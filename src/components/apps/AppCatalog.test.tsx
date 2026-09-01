@@ -288,6 +288,87 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it("cleans up a pending connection when its popup is closed", async () => {
+    vi.useFakeTimers()
+    const popup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    mocks.connect.mockImplementation(
+      (
+        _variables,
+        callbacks: {
+          onSuccess: (value: {
+            redirectUrl: string
+            connectedAccountId: string
+          }) => void
+        }
+      ) =>
+        callbacks.onSuccess({
+          redirectUrl: "https://connect.composio.dev/session",
+          connectedAccountId: "ca-pending",
+        })
+    )
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: /^Connect$/ }))
+    popup.closed = true
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(mocks.disconnect).toHaveBeenCalledWith(
+      { slug: "notion", connectionId: "ca-pending" },
+      expect.objectContaining({ onError: expect.any(Function) })
+    )
+    open.mockRestore()
+    vi.useRealTimers()
+  })
+
+  it("preserves a connection completed before its popup closes", async () => {
+    vi.useFakeTimers()
+    const popup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    mocks.connect.mockImplementation(
+      (
+        _variables,
+        callbacks: {
+          onSuccess: (value: {
+            redirectUrl: string
+            connectedAccountId: string
+          }) => void
+        }
+      ) =>
+        callbacks.onSuccess({
+          redirectUrl: "https://connect.composio.dev/session",
+          connectedAccountId: "ca-active",
+        })
+    )
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: /^Connect$/ }))
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "apps:composio-connection-complete" })
+    )
+    popup.closed = true
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(mocks.disconnect).not.toHaveBeenCalled()
+    expect(mocks.refetch).toHaveBeenCalledOnce()
+    open.mockRestore()
+    vi.useRealTimers()
+  })
+
   it("shows no-auth toolkits as ready without an action", () => {
     render(() => <AppCatalog />)
 
