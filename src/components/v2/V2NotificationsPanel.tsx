@@ -178,7 +178,10 @@ export const V2NotificationList: Component<{
           {(entry) => {
             const Icon = kindIcon(entry)
             return (
-              <li class="v2-notification-item">
+              <li
+                class="v2-notification-item"
+                classList={{ "is-dismissible": !!entry.serverId }}
+              >
                 <button
                   type="button"
                   class="v2-notification-row"
