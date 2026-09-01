@@ -31,7 +31,6 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import {
-  type SearchCardAnswerStatus,
   type SearchStep,
   useSearchCardAnswer,
 } from "@/hooks/useSearchCardAnswer"
@@ -89,52 +88,6 @@ export function resolveQuickSelection(
   return items[0]?.domId ?? null
 }
 
-/**
- * Hard ceiling on how many artifact pages Search will walk.
- *
- * Artifacts have no server-side text filter, so matching is client-side over
- * whatever pages are cached — but in all-agents mode ONE page-step fans out one
- * request PER AGENT (see `useAgentArtifactsInfinite`). Walking to exhaustion
- * therefore cost `pages x agents` requests: an account with ~100 external agents
- * measured 5,985 requests in 66s and still climbing, saturating the connection
- * pool until the Ditto answer stream itself died with ERR_CONNECTION_CLOSED and
- * Search rendered "network error". Bound the walk; a few pages of 100 is already
- * far more than the {@link RESULT_LIMIT} rows the surface can show.
- */
-export const MAX_ARTIFACT_PAGE_STEPS = 3
-
-export interface ArtifactWalkState {
-  /** Length of the trimmed, lowercased search term. */
-  queryLength: number
-  /** Status of the Ditto answer turn; its stream shares the connection pool. */
-  answerStatus: SearchCardAnswerStatus
-  hasNextPage: boolean
-  isFetching: boolean
-  isFetchingNextPage: boolean
-  /** Pages already in cache. Each one cost a request per agent to fetch. */
-  loadedPages: number
-  /** Artifacts matching the term so far, capped at {@link RESULT_LIMIT}. */
-  matchCount: number
-}
-
-/**
- * Whether Search should pull one more page of artifacts. Every `false` here is
- * a termination condition, and the last three are the ones that keep an
- * all-agents walk from turning into thousands of concurrent requests.
- */
-export function shouldWalkArtifactPage(state: ArtifactWalkState): boolean {
-  if (state.queryLength < 2) return false
-  // Yield the connection pool: a walk racing the answer stream is what made the
-  // stream fail, and the answer matters more than an extra page of file hits.
-  if (state.answerStatus === "working") return false
-  if (!state.hasNextPage) return false
-  if (state.isFetching || state.isFetchingNextPage) return false
-  if (state.loadedPages >= MAX_ARTIFACT_PAGE_STEPS) return false
-  // Nothing left to fill; more pages cannot change what renders.
-  if (state.matchCount >= RESULT_LIMIT) return false
-  return true
-}
-
 export default function V2SearchSurface() {
   const surfaces = useSurfaceCoordinator()
   const query = surfaces.searchQuery
@@ -147,12 +100,28 @@ export default function V2SearchSurface() {
 
   const normalizedQuery = createMemo(() => query().trim().toLowerCase())
   const peopleQuery = useUserSearch(() => query())
+  // The term the artifacts request actually carries, debounced a keystroke
+  // behind the composer. `q` rides the query key, so feeding it raw would
+  // refire the per-agent fan-out on every character; 300ms matches the memory
+  // search debounce below.
+  const [artifactSearchTerm, setArtifactSearchTerm] = createSignal("")
+  let artifactSearchTimer: ReturnType<typeof setTimeout> | undefined
+  createEffect(() => {
+    const term = normalizedQuery()
+    clearTimeout(artifactSearchTimer)
+    artifactSearchTimer = setTimeout(() => setArtifactSearchTerm(term), 300)
+  })
+  onCleanup(() => clearTimeout(artifactSearchTimer))
   const artifactsQuery = useAgentArtifactsInfinite(
     () => ALL_AGENT_ARTIFACTS_ID,
-    () => ({ compact: true }),
+    // The server matches q against title, path, and original filename — the
+    // same fields the memo below checks — so page one of each agent IS the
+    // result set. This replaces downloading the corpus and matching in the
+    // browser, which is what the (now deleted) page walk existed to feed.
+    () => ({ compact: true, q: artifactSearchTerm() }),
     () => 100,
     {
-      enabled: () => normalizedQuery().length >= 2,
+      enabled: () => artifactSearchTerm().length >= 2,
       allAgentIds: () => sessions().map((session) => session.id),
     }
   )
@@ -211,6 +180,9 @@ export default function V2SearchSurface() {
 
   const artifacts = createMemo<AgentArtifact[]>(() => {
     if (artifactsQuery.isPending || artifactsQuery.isLoading) return []
+    // The server already matched q, but the composer runs a keystroke ahead of
+    // the debounced term — this same-fields filter keeps a stale page's rows
+    // from flashing as hits for the newer query during that gap.
     const term = normalizedQuery()
     return (artifactsQuery.data?.pages ?? [])
       .flatMap((page) => page.items)
@@ -222,26 +194,6 @@ export default function V2SearchSurface() {
           .includes(term)
       )
       .slice(0, RESULT_LIMIT)
-  })
-
-  // Page one is not the whole corpus, so without this a user with more than one
-  // page of files was told "no results" for anything older than page one. Walk
-  // further pages while a search is active — but only far enough to fill the
-  // list, and never while Ditto is answering, because these requests compete
-  // with that stream for the same connection pool. Reads here are in an effect,
-  // so they never suspend.
-  createEffect(() => {
-    const walk = shouldWalkArtifactPage({
-      queryLength: normalizedQuery().length,
-      answerStatus: dittoAnswer.status(),
-      hasNextPage: !!artifactsQuery.hasNextPage,
-      isFetching: !!artifactsQuery.isFetching,
-      isFetchingNextPage: !!artifactsQuery.isFetchingNextPage,
-      loadedPages: artifactsQuery.data?.pages.length ?? 0,
-      matchCount: artifacts().length,
-    })
-    if (!walk) return
-    void artifactsQuery.fetchNextPage()
   })
 
   const settings = createMemo(() => {

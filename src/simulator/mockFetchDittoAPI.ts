@@ -4547,11 +4547,24 @@ const handleSimulatorRequest = (
       100
     )
     const artifactType = params.get("artifactType") ?? ""
+    // Mirrors backend#2320: case-insensitive substring over title, path, and
+    // original filename, applied to the page AND the total.
+    const q = (params.get("q") ?? "").trim().toLowerCase()
     const fileType = params.get("fileType") ?? ""
     const contentType = params.get("contentType") ?? ""
     const exactPath = params.get("path") ?? ""
     const projectDir = params.get("projectDir") ?? ""
     const filteredArtifacts = simulatorArtifacts.filter((artifact) => {
+      if (
+        q &&
+        ![artifact.title, artifact.path, artifact.originalFilename]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(q)
+      ) {
+        return false
+      }
       if (artifact.agentId !== artifactsAgentId) return false
       if (artifactType && artifact.artifactType !== artifactType) return false
       if (fileType && artifact.fileType !== fileType) return false
