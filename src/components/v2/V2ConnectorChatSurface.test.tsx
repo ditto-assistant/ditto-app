@@ -385,6 +385,7 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
 
     expect(screen.getByText("Slack")).toBeTruthy()
     expect(screen.queryByText(/Synced via Ditto/)).toBeNull()
+    expect(screen.queryByTestId("thread-send-disclosure")).toBeNull()
     type("shipping now")
     submitViaEnter()
     expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", undefined)
@@ -413,6 +414,9 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
 
     expect(screen.getByText("Discord")).toBeTruthy()
     expect(screen.queryByText(/Synced via Ditto/)).toBeNull()
+    expect(screen.getByTestId("thread-send-disclosure")).toHaveTextContent(
+      "Posts via a bot webhook"
+    )
     type("hello from Ditto")
     submitViaEnter()
     expect(mocks.threadSend).toHaveBeenCalledWith("hello from Ditto", undefined)

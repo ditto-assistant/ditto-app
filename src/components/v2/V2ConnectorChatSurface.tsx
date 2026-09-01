@@ -383,6 +383,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       connection: connection(),
     })
   )
+  const threadSendDisclosure = createMemo(() => {
+    if (!composer().enabled) return ""
+    return connection()?.capabilities?.sendHint.trim() ?? ""
+  })
   // Private "silent Ditto" exchanges on this same session (memory pairs, the
   // normal Ditto prompt flow) — nothing here touches the platform send path.
   const dittoChat = useConnectorDittoChat(() => props.session.id, {
@@ -658,11 +662,24 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           <Show
             when={mode() === "ditto"}
             fallback={
-              <Show when={!composer().enabled}>
-                <p class="v2-connector-composer-hint" role="status">
-                  {composer().hint}
-                </p>
-              </Show>
+              <>
+                <Show when={!composer().enabled}>
+                  <p class="v2-connector-composer-hint" role="status">
+                    {composer().hint}
+                  </p>
+                </Show>
+                <Show when={threadSendDisclosure()}>
+                  {(disclosure) => (
+                    <p
+                      class="v2-connector-composer-hint"
+                      role="note"
+                      data-testid="thread-send-disclosure"
+                    >
+                      {disclosure()}
+                    </p>
+                  )}
+                </Show>
+              </>
             }
           >
             <p

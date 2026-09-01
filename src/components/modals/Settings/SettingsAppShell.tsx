@@ -14,13 +14,14 @@ import { cn } from "@/lib/utils"
  * How one app reads at a glance.
  *
  * Every integration in Settings → Apps answers the same question first: is this
- * thing working? The four states are the whole vocabulary, so a chat app, a
+ * thing working? The five states are the whole vocabulary, so a chat app, a
  * GitHub login, and a Google Workspace account are all comparable in one list
  * instead of each inventing its own way to say "connected".
  */
 export type SettingsAppStatus =
   | "connected"
   | "attention"
+  | "pending"
   | "available"
   | "coming-soon"
 
@@ -49,6 +50,9 @@ export const SettingsAppStatusPill: Component<{
       <Switch fallback={<T>Not connected</T>}>
         <Match when={props.status === "attention"}>
           <T>Needs attention</T>
+        </Match>
+        <Match when={props.status === "pending"}>
+          <T>Connecting</T>
         </Match>
         <Match when={props.status === "connected"}>
           <T>Connected</T>

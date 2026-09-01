@@ -92,8 +92,9 @@ describe("Settings → Apps rows", () => {
     expect(appsTab).not.toContain("chat.handleSync")
     expect(appsTab).not.toContain("conn.lastSyncedAt")
     expect(chatDialog).toContain("<T>Last update check</T>")
-    expect(chatDialog).toContain("<T>Last message activity</T>")
+    expect(chatDialog).toContain("<T>Last import with messages</T>")
     expect(chatDialog).toContain("<T>Catching up</T>")
+    expect(chatDialog).toContain('aria-live="polite"')
   })
 })
 

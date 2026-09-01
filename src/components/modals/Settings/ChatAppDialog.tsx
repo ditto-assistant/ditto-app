@@ -9,9 +9,13 @@ import {
 } from "lucide-solid"
 import {
   Component,
+  createEffect,
+  createMemo,
   createSignal,
   type JSX,
   Match,
+  on,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -82,6 +86,7 @@ export type ConnectStep =
 /** One word for a chat app's combined bot + sync state. */
 export function chatAppStatus(app: ChatApp): SettingsAppStatus {
   if (app.needsAttention) return "attention"
+  if (app.connection?.status === "pending") return "pending"
   if (app.connected) return "connected"
   if (app.comingSoon) return "coming-soon"
   return "available"
@@ -89,6 +94,7 @@ export function chatAppStatus(app: ChatApp): SettingsAppStatus {
 
 export const ChatAppDialog: Component<{
   app: ChatApp | null
+  onRefresh: () => void
   onOpenChange: (open: boolean) => void
   onConnect: (
     provider: string,
@@ -97,6 +103,19 @@ export const ChatAppDialog: Component<{
   onDisconnect: (conn: Connection) => void
 }> = (props) => {
   const [formOpen, setFormOpen] = createSignal(false)
+  const openConnectionID = createMemo(() => props.app?.connection?.id ?? null)
+
+  createEffect(
+    on(openConnectionID, (connectionID) => {
+      if (!connectionID) return
+      props.onRefresh()
+      const timer = window.setInterval(
+        props.onRefresh,
+        CONNECTION_DIAGNOSTICS_REFRESH_MS
+      )
+      onCleanup(() => window.clearInterval(timer))
+    })
+  )
 
   const closeAndReset = (open: boolean) => {
     if (!open) setFormOpen(false)
@@ -298,7 +317,12 @@ const ConnectionDiagnostics: Component<{ connection: Connection }> = (
         <dt class="text-[11px] font-medium text-muted-foreground">
           <T>Updates</T>
         </dt>
-        <dd class="truncate text-sm text-foreground">
+        <dd
+          class="truncate text-sm text-foreground"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
           <Show
             fallback={<T>Automatic</T>}
             when={props.connection.isCatchingUp}
@@ -323,7 +347,7 @@ const ConnectionDiagnostics: Component<{ connection: Connection }> = (
         {(date) => (
           <div class="min-w-0">
             <dt class="text-[11px] font-medium text-muted-foreground">
-              <T>Last message activity</T>
+              <T>Last import with messages</T>
             </dt>
             <dd class="truncate text-sm text-foreground">
               {formatRelative(date())}
@@ -342,6 +366,8 @@ const ConnectionDiagnostics: Component<{ connection: Connection }> = (
     </dl>
   )
 }
+
+export const CONNECTION_DIAGNOSTICS_REFRESH_MS = 5_000
 
 /**
  * Credential form, shaped by the connector's authKind. Drives the (possibly

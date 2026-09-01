@@ -364,6 +364,7 @@ const AppsTabContent: Component = () => {
 
       <ChatAppDialog
         app={openChatApp()}
+        onRefresh={chat.refreshConnections}
         onOpenChange={(open) => {
           if (!open) setOpenAppId(null)
         }}

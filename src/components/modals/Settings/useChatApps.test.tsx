@@ -118,3 +118,61 @@ describe("useChatApps error handling", () => {
     expect(screen.getByText("apps: 0")).toBeTruthy()
   })
 })
+
+describe("useChatApps diagnostics refresh", () => {
+  it("retains the live connection while a dialog-scoped refetch is pending", async () => {
+    vi.clearAllMocks()
+    mocks.listConnectors.mockResolvedValue({
+      ok: [
+        {
+          id: "telegram",
+          name: "Telegram",
+          authKind: "phone",
+          logoKey: "telegram",
+          description: "",
+          enabled: true,
+          comingSoon: false,
+          officialApi: false,
+          setupSummary: "",
+          setupUrl: "",
+        },
+      ],
+    })
+    const connection = {
+      id: "connection-1",
+      provider: "telegram",
+      status: "active",
+      messageCount: 12,
+      isCatchingUp: true,
+    }
+    let resolveRefresh!: (value: unknown) => void
+    mocks.listConnections
+      .mockResolvedValueOnce({ ok: [connection] })
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (resolveRefresh = resolve))
+      )
+
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    const Probe = () => {
+      chatApps = useChatApps()
+      return (
+        <p>
+          status: {chatApps.apps()[0]?.connection?.status ?? "not connected"}
+        </p>
+      )
+    }
+    render(() => <Probe />)
+
+    await waitFor(() => expect(screen.getByText("status: active")).toBeTruthy())
+    chatApps?.refreshConnections()
+    await waitFor(() => expect(mocks.listConnections).toHaveBeenCalledTimes(2))
+
+    expect(screen.getByText("status: active")).toBeTruthy()
+
+    resolveRefresh({
+      ok: [{ ...connection, isCatchingUp: false }],
+    })
+    await waitFor(() => expect(chatApps?.loading()).toBe(false))
+    expect(screen.getByText("status: active")).toBeTruthy()
+  })
+})

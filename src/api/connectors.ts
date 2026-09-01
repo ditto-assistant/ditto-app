@@ -75,8 +75,9 @@ export type ConnectorSendMode = z.infer<typeof ConnectorSendModeSchema>
 
 // What the user can DO on this connection beyond reading. `canSend` gates the
 // native connector-chat composer; `sendHint` explains a false (e.g. "Reconnect
-// Slack to enable sending"); `sendMode` labels HOW a send posts (header status
-// line) without changing the gating. Optional end to end: an older backend
+// Slack to enable sending") or discloses an enabled transport caveat beside the
+// composer; `sendMode` records HOW a send posts without changing the gating.
+// Optional end to end: an older backend
 // that omits the object simply reads as read-only.
 export const ConnectionCapabilitiesSchema = z.object({
   canSend: z
