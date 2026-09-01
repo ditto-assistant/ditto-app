@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import V2SearchSurface, {
   quickResultDomID,
   resolveQuickSelection,
@@ -128,7 +128,34 @@ vi.mock("@/hooks/useMemoryNodeViewer", () => ({
   setPendingMemory: vi.fn(),
 }))
 
+function setViewport(width: number, coarsePointer = false): void {
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    value: width,
+  })
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: vi.fn((query: string) => {
+      const matches =
+        (query.includes("max-width: 767px") && width <= 767) ||
+        (query.includes("pointer: coarse") && coarsePointer)
+      return {
+        matches,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(() => true),
+      } as MediaQueryList
+    }),
+  })
+}
+
 describe("V2 search surface", () => {
+  beforeEach(() => setViewport(1440))
+
   afterEach(() => {
     mocks.query = ""
     mocks.filter = "all"
@@ -185,6 +212,37 @@ describe("V2 search surface", () => {
     for (const label of ["All", "Chats", "People", "Files", "Settings"]) {
       expect(screen.queryByRole("button", { name: label })).toBeNull()
     }
+  })
+
+  it("keeps keyboard guidance available at 1440 × 900", () => {
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 900,
+    })
+    render(() => <V2SearchSurface />)
+
+    expect(screen.getByText("↑")).toBeVisible()
+    expect(screen.getByText("↓")).toBeVisible()
+    expect(screen.getByText("⌘")).toBeVisible()
+    expect(screen.getByText("Ctrl")).toBeVisible()
+    expect(screen.queryByText(/Tap a result to open it/)).toBeNull()
+    expect(screen.queryByText(/tap the visible Ask Ditto action/)).toBeNull()
+  })
+
+  it("shows accessible touch guidance at 390 × 844", () => {
+    setViewport(390, true)
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 844,
+    })
+    render(() => <V2SearchSurface />)
+
+    expect(screen.getByText(/Tap a result to open it/)).toBeVisible()
+    expect(screen.getByText(/tap the visible Ask Ditto action/)).toBeVisible()
+    expect(screen.queryByText("↑")).toBeNull()
+    expect(screen.queryByText("↓")).toBeNull()
+    expect(screen.queryByText("⌘")).toBeNull()
+    expect(screen.queryByText("Ctrl")).toBeNull()
   })
 
   // The surface no longer carries its own field: the composer is the search
