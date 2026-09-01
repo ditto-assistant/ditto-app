@@ -2100,7 +2100,7 @@ async function main() {
               .waitFor({ state: "visible", timeout: 45_000 })
 
             const metrics = await page.evaluate(
-              ({ title, main }) => {
+              async ({ title, main }) => {
                 const header = document.querySelector<HTMLElement>(
                   '.v2-shell-header[data-mobile-thread-layout="connector"]'
                 )
@@ -2171,6 +2171,20 @@ async function main() {
                 }).length
 
                 composer.focus({ preventScroll: true })
+                // Exercise the drawer while the reader is deliberately in the
+                // middle of history. A pinned cold-open can keep changing its
+                // raw scrollTop as late layout grows the transcript, even
+                // though the visible bottom anchor is correctly preserved.
+                // Mid-history disables that expected pin-to-bottom behavior,
+                // so any subsequent movement belongs to the header control.
+                const maxScroll = scroll.scrollHeight - scroll.clientHeight
+                scroll.scrollTop = maxScroll * 0.5
+                scroll.dispatchEvent(new Event("scroll"))
+                await new Promise<void>((resolve) =>
+                  requestAnimationFrame(() =>
+                    requestAnimationFrame(() => resolve())
+                  )
+                )
                 return {
                   sameMain: document.querySelector("#main-content") === main,
                   title: heading.textContent?.trim(),

@@ -91,7 +91,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
     const currentItem = contextRef?.querySelector<HTMLButtonElement>(
       '.v2-header-memory-drawer [role="menuitemradio"][aria-checked="true"]'
     )
-    currentItem?.focus()
+    currentItem?.focus({ preventScroll: true })
 
     const closeFromOutside = (event: PointerEvent): void => {
       if (!(event.target instanceof Node) || contextRef?.contains(event.target))
@@ -102,7 +102,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
       if (event.key !== "Escape") return
       event.preventDefault()
       props.onDrawerOpenChange?.(false)
-      triggerRef?.focus()
+      triggerRef?.focus({ preventScroll: true })
     }
 
     document.addEventListener("pointerdown", closeFromOutside)
