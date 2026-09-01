@@ -1492,10 +1492,23 @@ async function main() {
                 const commandBox = commandRegion.getBoundingClientRect()
                 const directoryBox = directoryElement.getBoundingClientRect()
                 const rowBox = lastRowElement.getBoundingClientRect()
-                return {
-                  composerCount: document.querySelectorAll(
+                const composers = Array.from(
+                  document.querySelectorAll<HTMLElement>(
                     '[data-testid="chat-composer-textarea"]'
-                  ).length,
+                  )
+                )
+                return {
+                  mountedComposerCount: composers.length,
+                  visibleComposerCount: composers.filter((composer) => {
+                    const box = composer.getBoundingClientRect()
+                    const style = getComputedStyle(composer)
+                    return (
+                      style.display !== "none" &&
+                      style.visibility !== "hidden" &&
+                      box.width > 0 &&
+                      box.height > 0
+                    )
+                  }).length,
                   commandTop: commandBox.top,
                   directoryBottom: directoryBox.bottom,
                   directoryScrollable:
@@ -1510,9 +1523,12 @@ async function main() {
                 }
               })
 
-              if (metrics.composerCount !== 0) {
+              if (
+                metrics.mountedComposerCount !== 1 ||
+                metrics.visibleComposerCount !== 0
+              ) {
                 throw new Error(
-                  `${size.label} Chats directory rendered a competing composer`
+                  `${size.label} Chats directory did not preserve exactly one hidden composer`
                 )
               }
               if (

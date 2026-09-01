@@ -1185,15 +1185,17 @@ async function runNewChatSettingsReturnFocusStability(
 }
 
 /**
- * Search and Chat share one always-mounted composer element in V2, but they do
- * not share text state. A search term is private query state; the ordinary chat
- * draft must remain untouched while Search is active and return when Chats is
- * reopened. Drive the exact 390x844 dock path from #2384 and keep the shell / DOM
- * identity assertions beside the value assertions so the fix cannot trade the
- * leak for a focus- or scroll-destroying remount.
+ * Search and an active Chat share one always-mounted composer element in V2,
+ * but they do not share text state. Narrow Chats home intentionally hides that
+ * composer so the directory can own the available height; reopening a thread
+ * must reveal the same chat draft and DOM node. Drive the exact 390x844 dock
+ * path from #2384 and keep the shell / DOM identity assertions beside the value
+ * assertions so the fix cannot trade the leak for a focus- or scroll-destroying
+ * remount.
  */
 async function runV2MobileSearchChatDraftIsolation(page: Page) {
-  await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+  const threadId = "sim-long"
+  await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
   const textarea = page.getByTestId("chat-composer-textarea")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   await textarea.fill("private chat draft")
@@ -1223,14 +1225,26 @@ async function runV2MobileSearchChatDraftIsolation(page: Page) {
   await page
     .locator(".v2-tab-bar button.v2-tab-button", { hasText: "Chats" })
     .click()
-  await page.locator(".v2-home-surface").waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
+  await textarea.waitFor({ state: "visible", timeout: 30_000 })
   const restoredChatDraft = await textarea.inputValue()
   if (restoredChatDraft !== "private chat draft") {
     throw new Error(
       `Chats restored ${JSON.stringify(restoredChatDraft)} instead of the existing draft`
+    )
+  }
+
+  await page.locator(".v2-header-back").click()
+  await page.locator(".v2-home-surface").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await textarea.waitFor({ state: "hidden", timeout: 30_000 })
+  await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
+  await textarea.waitFor({ state: "visible", timeout: 30_000 })
+  const restoredAfterDirectory = await textarea.inputValue()
+  if (restoredAfterDirectory !== "private chat draft") {
+    throw new Error(
+      `Reopened chat restored ${JSON.stringify(restoredAfterDirectory)} instead of the existing draft`
     )
   }
 
@@ -1271,6 +1285,7 @@ async function runV2MobileSearchChatDraftIsolation(page: Page) {
   return {
     viewport: `${await page.evaluate(() => window.innerWidth)}x${await page.evaluate(() => window.innerHeight)}`,
     restoredChatDraft,
+    restoredAfterDirectory,
     restoredSearchQuery,
     mainContentRemovals: snapshot.mainContentRemovals,
     composerRemovals: snapshot.composerRemovals,

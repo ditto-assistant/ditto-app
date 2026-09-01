@@ -270,6 +270,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     // conversation: follow-ups happen inside them, and the composer below
     // was a second input the agent was not listening to.
     !(mainSurface() === "search" && v2SearchCardFlowActive())
+  const keepComposerMounted = () =>
+    showComposer() || (mainSurface() === "new-chat" && !isDesktop())
   const attentionCardCache = new Map<
     string,
     { fingerprint: string; card: V2AttentionCard }
@@ -1440,8 +1442,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           class="v2-mobile-command-region"
           aria-label={t(msg("Ditto commands"))}
         >
-          <Show when={showComposer()}>
-            <div class="v2-primary-compose-shell">
+          <Show when={keepComposerMounted()}>
+            <div
+              class="v2-primary-compose-shell"
+              classList={{ hidden: !showComposer() }}
+              aria-hidden={showComposer() ? undefined : "true"}
+            >
               <Suspense
                 fallback={
                   <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
