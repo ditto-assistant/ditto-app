@@ -8,7 +8,6 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { AgentTasksSidebarRail } from "@/components/agent-tasks/AgentTasksSidebarRail"
 import { createStore } from "solid-js/store"
 import { V2FriendsSidebarDirectory } from "@/components/v2/V2FriendsSurface"
 import { V2FilesSidebarDirectory } from "@/components/v2/V2FilesSurface"
@@ -67,11 +66,6 @@ export default function V2SidebarContext(props: V2SidebarContextProps) {
         <Match when={activeDestination() === "files"}>
           <Show when={props.desktop}>
             <V2FilesSidebarDirectory />
-          </Show>
-        </Match>
-        <Match when={mainSurface() === "agent-tasks"}>
-          <Show when={props.desktop}>
-            <AgentTasksSidebarRail />
           </Show>
         </Match>
       </Switch>

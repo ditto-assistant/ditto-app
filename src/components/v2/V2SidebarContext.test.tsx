@@ -255,10 +255,6 @@ vi.mock("./V2TemporaryChatsSidebar", () => ({
   default: () => <div>Temporary chats rail</div>,
 }))
 
-vi.mock("@/components/agent-tasks/AgentTasksSidebarRail", () => ({
-  AgentTasksSidebarRail: () => <div>Tasks rail</div>,
-}))
-
 describe("V2SidebarContext", () => {
   afterEach(() => {
     mocks.surface = "friends"
@@ -279,7 +275,7 @@ describe("V2SidebarContext", () => {
     vi.clearAllMocks()
   })
 
-  it.each(["temporary", "memories"])(
+  it.each(["temporary"])(
     "does not duplicate the %s browser surface in a sidebar",
     (surface) => {
       mocks.surface = surface
@@ -308,16 +304,14 @@ describe("V2SidebarContext", () => {
     expect(screen.queryByText("Temporary chats rail")).not.toBeInTheDocument()
   })
 
-  it("puts the agent-tasks rail in the desktop sidebar only", () => {
+  it("keeps the Files folder directory available from Tasks", () => {
     mocks.surface = "agent-tasks"
 
     render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
-    expect(screen.getByText("Tasks rail")).toBeInTheDocument()
+    expect(
+      screen.getByRole("navigation", { name: "File folders" })
+    ).toBeInTheDocument()
     expect(screen.queryByText("Chats context")).not.toBeInTheDocument()
-
-    cleanup()
-    render(() => <V2SidebarContext onNavigate={mocks.onNavigate} />)
-    expect(screen.queryByText("Tasks rail")).not.toBeInTheDocument()
   })
 
   it("puts the Files folder directory in the desktop sidebar", () => {

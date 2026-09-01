@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import V2FilesSurface from "./V2FilesSurface"
+import V2FilesSurface, { V2FilesSidebarDirectory } from "./V2FilesSurface"
 import V2FriendsSurface from "./V2FriendsSurface"
 import V2HomeSurface from "./V2HomeSurface"
 import V2Shell from "./V2Shell"
@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   searchArtifacts: [] as Array<Record<string, unknown>>,
   searchQuery: "",
   searchFilter: "all",
+  mainSurface: "files",
   setMessage: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
 }))
@@ -159,7 +160,7 @@ vi.mock("@/hooks/useHomeScreen", async () => {
   return {
     filesMemoryView,
     filesReturnSurface: () => mocks.filesReturnSurface,
-    mainSurface: () => "files",
+    mainSurface: () => mocks.mainSurface,
     memoriesTab: () => "subjects",
     settingsSurfaceTab: () => "general",
     requestAgentTasks: mocks.requestAgentTasks,
@@ -342,6 +343,7 @@ describe("V2 desktop content ownership", () => {
     mocks.filesReturnSurface = "new-chat"
     mocks.directoryView = "list"
     mocks.previewTarget = null
+    mocks.mainSurface = "files"
     mocks.isDesktop.mockReturnValue(true)
     vi.clearAllMocks()
   })
@@ -539,6 +541,22 @@ describe("V2 desktop content ownership", () => {
       within(screen.getByRole("main")).getByRole("heading", { name: "Files" })
     ).toBeInTheDocument()
     expect(screen.getByRole("main")).toBe(main)
+  })
+
+  it("leaves Tasks when a different folder is selected", async () => {
+    mocks.mainSurface = "agent-tasks"
+    render(() => <V2FilesSidebarDirectory />)
+
+    expect(
+      screen.getByRole("button", { name: "Open Tasks folder" })
+    ).toHaveAttribute("aria-current", "page")
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Docs folder" })
+    )
+
+    expect(mocks.selectFileCategory).toHaveBeenCalledWith("docs")
+    expect(mocks.requestFiles).toHaveBeenCalledTimes(1)
   })
 
   it("renders graphs above subjects in the Files tray", async () => {

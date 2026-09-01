@@ -608,9 +608,7 @@ export default function V2Shell(props: V2ShellProps) {
 }
 
 function desktopShowsContextPane(): boolean {
-  return !(["search", "memories", "agent-tasks"] as const).includes(
-    mainSurface() as "search" | "memories" | "agent-tasks"
-  )
+  return mainSurface() !== "search"
 }
 
 function V2DesktopSidebarBoundary(props: {

@@ -816,28 +816,23 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it.each(["memories", "agent-tasks"])(
-    "uses the same full sidebar on %s without rail states",
+    "keeps the Folders context pane open on %s",
     (surface) => {
       mocks.mainSurface = surface
 
       render(() => <V2Shell chatFeed={<div>{surface} canvas</div>} />)
 
-      const shell = screen.getByRole("main").closest(".v2-product-shell")
-      expect(shell).toHaveClass("is-desktop-rail-only")
-      expect(document.querySelector(".v2-desktop-context-pane")).toBeNull()
-      expect(screen.queryByText("Memory selector")).toBeNull()
-      expect(screen.queryByText("Compact memory selector")).toBeNull()
-      expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
-      expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
+      const sidebar = screen.getByRole("complementary", {
+        name: "Ditto navigation",
+      })
+      expect(sidebar).toHaveAttribute("data-sidebar-state", "expanded")
       expect(
-        screen.getByRole("button", { name: "Settings" })
+        within(sidebar).getByRole("region", { name: "Folders navigation" })
       ).toBeInTheDocument()
+      expect(within(sidebar).getByText("Browse by folder")).toBeInTheDocument()
       expect(
-        screen.queryByRole("button", { name: /Open usage\. Balance/ })
-      ).toBeNull()
-      expect(
-        screen.queryByRole("button", { name: "Expand sidebar" })
-      ).toBeNull()
+        within(sidebar).getByRole("button", { name: "Collapse sidebar" })
+      ).toHaveAttribute("aria-expanded", "true")
       expectDesktopPrimaryNavigation()
     }
   )

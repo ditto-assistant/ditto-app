@@ -45,6 +45,7 @@ export function v2DestinationForSurface(
       return "friends"
     case "files":
     case "memories":
+    case "agent-tasks":
       return "files"
     case "temporary":
       return "temporary"
