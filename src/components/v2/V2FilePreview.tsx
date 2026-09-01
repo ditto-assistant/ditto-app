@@ -91,6 +91,11 @@ import {
 
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
 const DocxArtifactViewer = lazy(() => import("@/components/DocxArtifactViewer"))
+const artifactImageURLCacheKey = (
+  kgID: string,
+  agentId: string,
+  artifactId: string
+) => JSON.stringify([kgID, agentId, artifactId])
 
 /**
  * The single V2 file previewer. Every "open this file" affordance in the app
@@ -418,14 +423,29 @@ export default function V2FilePreview(props: {
 
   const resolveArtifactImageURL: ArtifactImageURLResolver = (href) => {
     const parsed = parseDittoLink(href)
+    const kgID = activeKgID()
     if (
+      kgID === undefined ||
       !parsed ||
       parsed.kind !== "artifact" ||
       !isValidArtifactID(parsed.id)
     ) {
       return undefined
     }
-    return artifactImageURLs()[parsed.id]
+    const candidates = uniqueStrings([
+      parsed.agentId,
+      props.target.agentId,
+      artifact()?.agentId,
+      "main",
+    ])
+    for (const candidateAgentId of candidates) {
+      const resolved =
+        artifactImageURLs()[
+          artifactImageURLCacheKey(kgID, candidateAgentId, parsed.id)
+        ]
+      if (resolved) return resolved
+    }
+    return undefined
   }
 
   const loadArtifactImageURL: ArtifactImageURLLoader = async (href) => {
@@ -459,7 +479,7 @@ export default function V2FilePreview(props: {
         if (!url) continue
         setArtifactImageURLs((current) => ({
           ...current,
-          [parsed.id]: url,
+          [artifactImageURLCacheKey(kgID, candidateAgentId, parsed.id)]: url,
         }))
         setArtifactImageHydrationToken((token) => token + 1)
         return url

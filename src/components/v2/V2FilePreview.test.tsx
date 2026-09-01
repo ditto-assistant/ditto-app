@@ -546,6 +546,51 @@ describe("V2FilePreview", () => {
     expect(screen.getByText("Loading image artifact")).toHaveClass("hidden")
   })
 
+  it("keeps same-ID image embeds isolated by resolved agent", async () => {
+    const imageId = "44444444-4444-4444-8444-444444444444"
+    mocks.read = {
+      ...mocks.read,
+      data: {
+        artifact,
+        content: [
+          `![Agent A chart](ditto://artifact/image-agent-a/${imageId})`,
+          `![Agent B chart](ditto://artifact/image-agent-b/${imageId})`,
+        ].join("\n"),
+        revision: 3,
+      },
+    }
+    mocks.readArtifact.mockImplementation(async (agentId: string) => ({
+      artifact: {
+        ...artifact,
+        id: imageId,
+        agentId,
+        fileType: "png",
+        contentType: "image/png",
+        previewURL: `https://cdn.example.com/${agentId}.png`,
+      },
+    }))
+    renderPreview()
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("img", { name: "Agent A chart" })
+      ).toHaveAttribute("src", "https://cdn.example.com/image-agent-a.png")
+      expect(
+        screen.getByRole("img", { name: "Agent B chart" })
+      ).toHaveAttribute("src", "https://cdn.example.com/image-agent-b.png")
+    })
+    expect(mocks.readArtifact).toHaveBeenCalledWith(
+      "image-agent-a",
+      imageId,
+      ""
+    )
+    expect(mocks.readArtifact).toHaveBeenCalledWith(
+      "image-agent-b",
+      imageId,
+      ""
+    )
+  })
+
   it("shows a real failure when a ditto artifact image cannot be loaded", async () => {
     const imageId = "33333333-3333-4333-8333-333333333333"
     mocks.read = {

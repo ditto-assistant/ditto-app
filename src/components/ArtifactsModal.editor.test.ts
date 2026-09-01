@@ -47,7 +47,9 @@ import {
   handleArtifactSaveShortcut,
   insertMarkdownPaste,
   isValidArtifactID,
+  markdownEditorFocusClasses,
   markdownToEditableHtml,
+  normalizeEditableMarkdownDOM,
   orderedListStartFromMarker,
   splitListAroundItem,
 } from "./artifacts/MarkdownWysiwygEditor"
@@ -432,6 +434,45 @@ describe("Markdown editor paste", () => {
       true
     )
     expect(clipboardHTMLHasImage("<p>Plain rich text</p>")).toBe(false)
+  })
+
+  it("normalizes a native rich-link paste before serializing it", () => {
+    const host = loadIntoDom("Before")
+    const paragraph = host.firstElementChild
+    if (!paragraph) throw new Error("Expected a paragraph")
+    paragraph.innerHTML =
+      'Before <a href="https://example.com/docs"><strong>Docs</strong></a>'
+
+    normalizeEditableMarkdownDOM(host)
+
+    const anchor = host.querySelector("a")
+    expect(anchor?.dataset.markdownLink).toBe(
+      "[**Docs**](https://example.com/docs)"
+    )
+    expect(editableElementToMarkdown(host)).toBe(
+      "Before [**Docs**](https://example.com/docs)"
+    )
+  })
+
+  it("preserves root-level one-line paste after structured content", () => {
+    const host = loadIntoDom("# Existing heading")
+    host.append(document.createTextNode("Pasted line"))
+
+    normalizeEditableMarkdownDOM(host)
+
+    expect(Array.from(host.children, (child) => child.tagName)).toEqual([
+      "H1",
+      "P",
+    ])
+    expect(editableElementToMarkdown(host)).toBe(
+      "# Existing heading\nPasted line"
+    )
+  })
+
+  it("keeps a visible keyboard focus treatment on the editor", () => {
+    expect(markdownEditorFocusClasses).toContain("outline-none")
+    expect(markdownEditorFocusClasses).toContain("focus-visible:ring-2")
+    expect(markdownEditorFocusClasses).toContain("focus-visible:ring-ring")
   })
 
   it("replaces a Cmd+A selection with parsed Markdown blocks", () => {

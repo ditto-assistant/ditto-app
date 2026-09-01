@@ -42,6 +42,8 @@ const defaultEditorMessages: MarkdownWysiwygEditorMessages = {
   toggleTask: "Toggle task",
   loadingImageArtifact: "Loading image artifact",
 }
+export const markdownEditorFocusClasses =
+  "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
 const transparentImageDataURL =
   "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
 export const artifactImageSelector =
@@ -722,6 +724,14 @@ const markdownTextFromNode = (node: Node): string => {
       : childText
   }
   const tagName = node.tagName.toLowerCase()
+  if (tagName === "a") {
+    const href = node.getAttribute("href") ?? ""
+    if (!href || !isSafeLinkHref(href)) return childText
+    const label = childText.replace(/([\\[\]])/g, "\\$1")
+    const title = node.getAttribute("title")
+    const titleMarkdown = title ? ` "${title.replace(/([\\"])/g, "\\$1")}"` : ""
+    return `[${label}](${href}${titleMarkdown})`
+  }
   if (tagName === "strong" || tagName === "b") return `**${childText}**`
   if (tagName === "em" || tagName === "i") return `*${childText}*`
   if (tagName === "u")
@@ -1101,6 +1111,38 @@ const shouldInsertMarkdownPaste = (root: HTMLElement, markdown: string) => {
 export const clipboardHTMLHasImage = (html: string) =>
   /<img(?:\s|>)/i.test(html)
 
+// Native rich-text paste can add ordinary anchors and top-level text nodes
+// that are not part of the editor's generated Markdown DOM. Normalize those
+// nodes before every sync so the rendered content and persisted source cannot
+// diverge after a paste.
+export const normalizeEditableMarkdownDOM = (root: HTMLElement) => {
+  for (const anchor of Array.from(
+    root.querySelectorAll<HTMLAnchorElement>("a:not([data-markdown-link])")
+  )) {
+    const href = anchor.getAttribute("href") ?? ""
+    if (!href || !isSafeLinkHref(href)) {
+      anchor.replaceWith(document.createTextNode(anchor.textContent ?? ""))
+      continue
+    }
+    anchor.dataset.markdownLink = markdownTextFromNode(anchor)
+    anchor.setAttribute("contenteditable", "false")
+    anchor.setAttribute("target", "_blank")
+    anchor.setAttribute("rel", "noopener noreferrer")
+  }
+
+  for (const child of Array.from(root.childNodes)) {
+    if (child.nodeType !== Node.TEXT_NODE) continue
+    const text = (child.textContent ?? "").replace(/\u00a0/g, " ")
+    if (text.trim() === "") {
+      child.remove()
+      continue
+    }
+    const paragraph = document.createElement("p")
+    paragraph.textContent = text
+    child.replaceWith(paragraph)
+  }
+}
+
 export const editableElementToMarkdown = (root: HTMLElement) => {
   const blocks: string[] = []
 
@@ -1108,7 +1150,14 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
     return markdownTextFromElement(root)
   }
 
-  for (const child of Array.from(root.children)) {
+  for (const childNode of Array.from(root.childNodes)) {
+    if (childNode.nodeType === Node.TEXT_NODE) {
+      const text = markdownTextFromNode(childNode)
+      if (text.trim() !== "") blocks.push(text)
+      continue
+    }
+    if (!(childNode instanceof Element)) continue
+    const child = childNode
     const tagName = child.tagName.toLowerCase()
     const imageMarkdown = markdownImageFromElement(child)
     if (imageMarkdown) {
@@ -1682,6 +1731,7 @@ export const MarkdownWysiwygEditor: Component<{
 
   const syncFromEditor = () => {
     if (!editorRef) return
+    normalizeEditableMarkdownDOM(editorRef)
     const nextContent = editableElementToMarkdown(editorRef)
     setRenderedMarkdown(nextContent)
     props.setContent(nextContent)
@@ -1777,7 +1827,8 @@ export const MarkdownWysiwygEditor: Component<{
           handleArtifactSaveShortcut(event, syncFromEditor, props.onSave)
         }}
         class={cn(
-          "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-6 outline-none after:block after:h-40 after:content-[''] lg:max-w-none sm:after:h-44",
+          "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-6 after:block after:h-40 after:content-[''] lg:max-w-none sm:after:h-44",
+          markdownEditorFocusClasses,
           "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>blockquote]:border-l [&>blockquote]:border-border [&>blockquote]:pl-4 [&>blockquote]:text-muted-foreground",
           "[&>h1]:mb-2 [&>h1]:mt-4 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-1.5 [&>h2]:mt-3 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-1 [&>h3]:mt-3 [&>h3]:text-base [&>h3]:font-semibold",
           "[&>ol]:my-2 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-1.5 [&>ul]:my-2 [&>ul]:list-disc [&>ul]:pl-6",
