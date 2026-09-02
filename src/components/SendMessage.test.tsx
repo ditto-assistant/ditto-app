@@ -998,6 +998,9 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuContent: (props: { children: JSX.Element }) => (
     <div data-testid="dropdown-content">{props.children}</div>
   ),
+  DropdownMenuGroup: (props: { children: JSX.Element }) => (
+    <div role="group">{props.children}</div>
+  ),
   DropdownMenuLabel: (props: { children: JSX.Element }) => (
     <div>{props.children}</div>
   ),
