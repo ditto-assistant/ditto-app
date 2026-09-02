@@ -3,10 +3,7 @@ import type { SecretMetadata } from "@/api/secrets"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Lock, Pencil, Trash2 } from "@/components/v2/V2AppIcons"
-import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-} from "@/components/v2/V2SettingsPrimitives"
+import { V2SettingsEmpty } from "@/components/v2/V2SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
 import {
   accessModeLabel,
@@ -75,7 +72,19 @@ export default function SecretsList(props: SecretsListProps) {
     >
       <For each={grouped()}>
         {(group) => (
-          <V2SettingsGroup title={scopeLabel(group.scope)}>
+          <>
+            {/*
+              One <ul> per scope inside the PARENT group's body, rather than a
+              nested V2SettingsGroup. A group body is a bordered, rounded card,
+              so nesting one draws a card inside a card. The primitives already
+              support this shape: `.v2-settings-group-body > ul + ul` puts a
+              divider between consecutive lists.
+            */}
+            <Show when={grouped().length > 1}>
+              <p class="px-3 pt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {scopeLabel(group.scope)}
+              </p>
+            </Show>
             <ul class="v2-settings-composed-body">
               <For each={group.items}>
                 {(secret) => (
@@ -159,7 +168,7 @@ export default function SecretsList(props: SecretsListProps) {
                 )}
               </For>
             </ul>
-          </V2SettingsGroup>
+          </>
         )}
       </For>
     </Show>
