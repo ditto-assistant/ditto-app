@@ -1,5 +1,6 @@
 import { z } from "zod"
-import { type A2UIClientAction } from "@/components/chat-message/genUIProtocol"
+import type { User } from "firebase/auth"
+import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { getToken } from "@/api/auth"
 import type { ConversationSurfaceContext } from "@/api/sessions"
 import { routes } from "@/firebaseConfig"
@@ -585,6 +586,8 @@ export async function getStreamStatus(userID: string) {
 
 // New simplified V2 caller that builds and sends `input` array (types.Content shape)
 export async function prompt(opts: {
+  /** Immutable principal for an account-scoped async prompt. */
+  user?: User
   input: PromptV2Content[]
   textCallback?: TextCallback | null
   pendingTextCallback?: TextCallback | null
@@ -812,7 +815,7 @@ export async function prompt(opts: {
 
   // Use array for efficient string building instead of concatenation
   const responseChunks: string[] = []
-  const tok = await getToken()
+  const tok = await getToken(opts.user)
   if (tok.err) throw tok.err
   if (!tok.ok) throw new Error("Unable to get token")
 

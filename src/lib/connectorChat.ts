@@ -17,6 +17,7 @@ import type {
   ConnectorMessagesPage,
   ConnectorSendMode,
 } from "@/api/connectors"
+import type { TokenUsage } from "@/api/LLM"
 import {
   type ConnectorPlatform,
   parseConnectorSource,
@@ -136,6 +137,8 @@ export interface ConnectorPrivateExchange {
    */
   sentAt: Date
   pending?: boolean
+  /** Exact provider totals and billed cost for this private Ditto turn. */
+  tokenUsage?: TokenUsage
 }
 
 const coerceDate = (value: Date | string): Date =>
@@ -193,7 +196,7 @@ export function connectorPrivateExchangeFromMemory(
     pair.timestamp instanceof Date
       ? pair.timestamp
       : parseSentAt(String(pair.timestamp))
-  return { id: pair.id, prompt, response, sentAt }
+  return { id: pair.id, prompt, response, sentAt, tokenUsage: pair.tokenUsage }
 }
 
 /** A decorated private exchange in the interleaved thread stream. */

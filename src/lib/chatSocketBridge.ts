@@ -123,6 +123,133 @@ export interface ChatBridgeScope {
   hasActivePendingMessage: boolean
 }
 
+export interface QueryInvalidationQueue {
+  enqueue: (queryKeys: readonly QueryKey[]) => void
+  dispose: () => void
+}
+
+/**
+ * Deduplicate invalidation hints and serialize their refetch waves. TanStack
+ * cancels an active refetch when invalidateQueries is called again by default;
+ * without this queue, a busy connector can keep restarting the same REST read
+ * before any response lands. Events received during a wave become one trailing
+ * wave, so the final committed projection is still fetched.
+ */
+export function createQueryInvalidationQueue(
+  invalidate: (queryKey: QueryKey) => Promise<unknown>
+): QueryInvalidationQueue {
+  const pending = new Map<string, QueryKey>()
+  let disposed = false
+  let scheduled = false
+  let running = false
+
+  const flush = async (): Promise<void> => {
+    scheduled = false
+    if (disposed || running) return
+    running = true
+    try {
+      while (!disposed && pending.size > 0) {
+        const queryKeys = [...pending.values()]
+        pending.clear()
+        await Promise.allSettled(
+          queryKeys.map((queryKey) => invalidate(queryKey))
+        )
+      }
+    } finally {
+      running = false
+    }
+  }
+
+  return {
+    enqueue: (queryKeys) => {
+      if (disposed) return
+      for (const queryKey of queryKeys) {
+        pending.set(JSON.stringify(queryKey), queryKey)
+      }
+      if (running || scheduled) return
+      scheduled = true
+      queueMicrotask(() => void flush())
+    },
+    dispose: () => {
+      disposed = true
+      pending.clear()
+    },
+  }
+}
+
+/**
+ * Map connector projection events onto their REST-backed query caches. The
+ * broker event is only an invalidation hint: message bodies still come from
+ * the paginated endpoint, and sync.required broad-invalidates the connector
+ * prefix after an unfillable replay gap.
+ */
+export function connectorEventInvalidations(
+  event: ChatSocketEvent,
+  selfUid: string
+): QueryKey[] {
+  if (!selfUid) return []
+  const ownTopic = userTopic(selfUid)
+  const isConnectorMessageUpdate = event.type === "connector.messages.updated"
+  const isConnectorThreadUpdate = event.type === "connector.threads.updated"
+  // The initial connection has no replay cursor, so non-stream events that
+  // land between the first REST response and broker subscription cannot be
+  // replayed. The server registers the subscription before acknowledging it;
+  // one broad rehydrate on that acknowledgement closes the gap.
+  const isConnectorSubscriptionReady =
+    event.type === "subscribed" && event.topic === ownTopic
+  const isConnectorResync =
+    event.type === "sync.required" && (!event.topic || event.topic === ownTopic)
+  if (
+    !isConnectorMessageUpdate &&
+    !isConnectorThreadUpdate &&
+    !isConnectorSubscriptionReady &&
+    !isConnectorResync
+  ) {
+    return []
+  }
+  if (
+    (isConnectorMessageUpdate || isConnectorThreadUpdate) &&
+    event.topic !== ownTopic
+  ) {
+    return []
+  }
+
+  const sessions = new Set<string>()
+  if (
+    event.data &&
+    typeof event.data === "object" &&
+    !Array.isArray(event.data)
+  ) {
+    const raw = (event.data as Record<string, unknown>).sessionIDs
+    if (Array.isArray(raw)) {
+      for (const value of raw) {
+        if (typeof value !== "string") continue
+        const sessionID = value.trim()
+        if (sessionID) sessions.add(sessionID)
+      }
+    }
+  }
+
+  const shouldRefreshMessages =
+    isConnectorMessageUpdate ||
+    isConnectorResync ||
+    isConnectorSubscriptionReady
+  const messageKeys: QueryKey[] = !shouldRefreshMessages
+    ? []
+    : sessions.size > 0 && !isConnectorResync && !isConnectorSubscriptionReady
+      ? [...sessions].map((sessionID) => [
+          "connector-messages",
+          selfUid,
+          sessionID,
+        ])
+      : [["connector-messages", selfUid]]
+  const sessionKeys: QueryKey[] =
+    isConnectorThreadUpdate || isConnectorResync || isConnectorSubscriptionReady
+      ? [["sessions"]]
+      : []
+  return [...messageKeys, ...sessionKeys]
+}
+
 const TERMINAL_MESSAGE_STATUSES: ReadonlySet<string> = new Set([
   "completed",
   "failed",

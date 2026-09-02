@@ -6,12 +6,17 @@
  * newly opened one.
  */
 
-import { renderHook } from "@solidjs/testing-library"
+import { renderHook, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ConnectorMessagesPage } from "@/api/connectors"
+import {
+  CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
+  publishChatSocketCapabilities,
+  publishChatSocketConnected,
+} from "@/api/chatSocket"
 
 const mocks = vi.hoisted(() => ({
   sendConnectorMessage: vi.fn(),
@@ -38,7 +43,8 @@ vi.mock("sonner-solid", () => ({
 }))
 
 import {
-  CONNECTOR_MESSAGES_POLL_MS,
+  CONNECTOR_MESSAGES_RECOVERY_POLL_MS,
+  connectorMessagesRecoveryInterval,
   useConnectorMessages,
 } from "./useConnectorMessages"
 
@@ -54,6 +60,8 @@ describe("useConnectorMessages send", () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
+    publishChatSocketCapabilities([])
+    publishChatSocketConnected(false)
     queryClient = new QueryClient({
       defaultOptions: {
         queries: { retry: false },
@@ -153,8 +161,52 @@ describe("useConnectorMessages send", () => {
   })
 })
 
-describe("useConnectorMessages freshness", () => {
-  it("keeps an open connector chat within two seconds of its live projection", () => {
-    expect(CONNECTOR_MESSAGES_POLL_MS).toBe(2_000)
+describe("useConnectorMessages recovery", () => {
+  it("polls unless a connected websocket negotiated connector events", () => {
+    expect(connectorMessagesRecoveryInterval(false, false)).toBe(
+      CONNECTOR_MESSAGES_RECOVERY_POLL_MS
+    )
+    expect(connectorMessagesRecoveryInterval(true, false)).toBe(
+      CONNECTOR_MESSAGES_RECOVERY_POLL_MS
+    )
+    expect(connectorMessagesRecoveryInterval(true, true)).toBe(false)
+  })
+
+  it("reactively disables recovery only after capability negotiation", async () => {
+    publishChatSocketCapabilities([])
+    publishChatSocketConnected(false)
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    mocks.listConnectorMessages.mockResolvedValue({ ok: emptyPage })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const [sessionID] = createSignal<string | null>("thread-recovery")
+    const hook = renderHook(() => useConnectorMessages(sessionID), { wrapper })
+    const refetchInterval = () =>
+      (
+        queryClient.getQueryCache().find({
+          queryKey: ["connector-messages", "u1", "thread-recovery"],
+        })?.options as { refetchInterval?: number | false } | undefined
+      )?.refetchInterval
+
+    await waitFor(() =>
+      expect(refetchInterval()).toBe(CONNECTOR_MESSAGES_RECOVERY_POLL_MS)
+    )
+    publishChatSocketConnected(true)
+    await waitFor(() =>
+      expect(refetchInterval()).toBe(CONNECTOR_MESSAGES_RECOVERY_POLL_MS)
+    )
+    publishChatSocketCapabilities([CONNECTOR_MESSAGE_EVENTS_CAPABILITY])
+    await waitFor(() => expect(refetchInterval()).toBe(false))
+    publishChatSocketConnected(false)
+    await waitFor(() =>
+      expect(refetchInterval()).toBe(CONNECTOR_MESSAGES_RECOVERY_POLL_MS)
+    )
+
+    hook.cleanup()
   })
 })
