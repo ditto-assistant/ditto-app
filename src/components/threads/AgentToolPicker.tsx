@@ -240,6 +240,33 @@ export function AgentToolPicker(props: {
     props.onSelectedChange([...next])
   }
 
+  const setConnectedAppAccessEnabled = (
+    group: ToolGroup,
+    access: ToolAccess,
+    enabled: boolean
+  ) => {
+    const accessTools = group.tools.filter(
+      (tool) => toolAccess(tool) === access
+    )
+    if (!enabled) {
+      setGroupEnabled(accessTools, false)
+      return
+    }
+
+    const next = new Set(selectedSet())
+    for (const app of connectedAppsFor(group)) {
+      const appEnabled = app.tools.some((tool) => next.has(tool.name))
+      if (!appEnabled) continue
+
+      for (const tool of app.tools) {
+        if (tool.available && toolAccess(tool) === access) {
+          next.add(tool.name)
+        }
+      }
+    }
+    props.onSelectedChange([...next])
+  }
+
   const openGroup = (id: string) => {
     setExpandedGroup((current) => (current === id ? null : id))
     setExpandedCategory(null)
@@ -530,7 +557,13 @@ export function AgentToolPicker(props: {
                                 <AccessLevelControls
                                   tools={group.tools}
                                   selected={selectedSet()}
-                                  onSetEnabled={setGroupEnabled}
+                                  onSetEnabled={(access, enabled) =>
+                                    setConnectedAppAccessEnabled(
+                                      group,
+                                      access,
+                                      enabled
+                                    )
+                                  }
                                 />
                               </Show>
 
@@ -871,7 +904,7 @@ function ConnectedAppRows(props: {
 function AccessLevelControls(props: {
   tools: AgentTool[]
   selected: Set<string>
-  onSetEnabled: (tools: AgentTool[], enabled: boolean) => void
+  onSetEnabled: (access: ToolAccess, enabled: boolean) => void
 }) {
   return (
     <div class="space-y-1.5">
@@ -919,7 +952,7 @@ function AccessLevelControls(props: {
                   checked={enabled()}
                   disabled={selectable().length === 0}
                   onChange={(next) =>
-                    props.onSetEnabled(accessGroup.tools, next)
+                    props.onSetEnabled(accessGroup.access, next)
                   }
                   aria-label={`${accessLabel(accessGroup.access)} connected app tools`}
                 />

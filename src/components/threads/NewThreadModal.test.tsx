@@ -313,6 +313,18 @@ vi.mock("@/hooks/useAgentTools", () => ({
           available: true,
           blockedReason: "",
         },
+        {
+          name: "composio__jira__jira_delete_issue",
+          label: "Delete Issue",
+          description: "Delete an issue in Jira",
+          group: "composio",
+          connectionId: "jira",
+          connectionName: "Jira",
+          personalConnection: true,
+          access: "destructive",
+          available: true,
+          blockedReason: "",
+        },
       ],
     },
   }),
@@ -423,6 +435,7 @@ describe("NewThreadModal", () => {
           "composio__notion__notion_create_page",
           "composio__notion__notion_delete_page",
           "composio__jira__jira_search_issues",
+          "composio__jira__jira_delete_issue",
         ],
       })
     )
@@ -562,6 +575,55 @@ describe("NewThreadModal", () => {
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Disable Search Pages" })
+    ).toBeInTheDocument()
+  })
+
+  it("re-enables an access level only for apps that are already on", () => {
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Connected apps/i }))
+
+    fireEvent.click(screen.getByRole("switch", { name: "Jira actions" }))
+    expect(
+      screen.getByRole("switch", { name: "Jira actions" })
+    ).not.toBeChecked()
+
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    )
+    expect(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    ).not.toBeChecked()
+
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    )
+    expect(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    ).toBeChecked()
+    expect(screen.getByRole("switch", { name: "Notion actions" })).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Jira actions" })
+    ).not.toBeChecked()
+
+    fireEvent.click(screen.getByRole("button", { name: /Jira/ }))
+    expect(
+      screen.getByRole("switch", { name: "Jira Read-only actions" })
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Jira Destructive actions" })
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole("button", { name: "Enable Delete Issue" })
     ).toBeInTheDocument()
   })
 })
