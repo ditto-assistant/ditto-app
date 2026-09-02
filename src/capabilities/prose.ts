@@ -385,7 +385,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
     howTo: [
       "Open Settings → Connections",
-      "Pick a chat app and follow its sign-in (Telegram sends a login code; Slack and Discord use OAuth)",
+      "Pick a chat app and follow its sign-in (Telegram sends a login code; Slack and Discord use OAuth; Google Messages pairs with your Google Account and a confirmation emoji on your phone, or a QR code as a fallback)",
       "Ditto reads your recent messages and files them into a per-app memory graph",
       "Ask Ditto about something you said there to confirm it recalls it",
     ],
