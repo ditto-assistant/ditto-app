@@ -44,6 +44,10 @@ vi.mock("./CreditTopUpCard", () => ({
   default: () => <div>Credit top-up</div>,
 }))
 
+vi.mock("./CryptoTopUpCard", () => ({
+  default: () => <div>Crypto top-up</div>,
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ email: "test@example.com", uid: "user-1" }),
