@@ -2966,8 +2966,17 @@ const handleSimulatorRequest = (
         noAuth: false,
         iconUrl: "https://assets.heyditto.ai/apps/gmail.png",
         source: "composio",
-        connections: [{ id: "sim-gmail", status: "ACTIVE", alias: "Personal" }],
+        connections: [
+          {
+            id: "sim-gmail",
+            status: "ACTIVE",
+            alias: "peyton@example.com",
+            label: "Personal",
+            identity: { email: "peyton@example.com", name: "Peyton" },
+          },
+        ],
         connectionStatus: "connected",
+        maxConnections: 10,
       },
       {
         slug: "notion",
@@ -2982,6 +2991,7 @@ const handleSimulatorRequest = (
         source: "composio",
         connections: [],
         connectionStatus: "available",
+        maxConnections: 10,
       },
       {
         slug: "linear",
@@ -2996,6 +3006,7 @@ const handleSimulatorRequest = (
         source: "composio",
         connections: [],
         connectionStatus: "available",
+        maxConnections: 10,
       },
       {
         slug: "hubspot",
@@ -3010,6 +3021,7 @@ const handleSimulatorRequest = (
         source: "composio",
         connections: [],
         connectionStatus: "needs_attention",
+        maxConnections: 10,
       },
     ]
     const filtered = catalog.filter(

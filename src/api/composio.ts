@@ -36,6 +36,13 @@ export const ComposioConnectionSchema = z.object({
   id: z.string(),
   status: ComposioConnectedAccountStatusSchema,
   alias: z.string(),
+  label: z.string().optional(),
+  identity: z
+    .object({
+      email: z.string().default(""),
+      name: z.string().default(""),
+    })
+    .optional(),
 })
 
 export type ComposioConnection = z.infer<typeof ComposioConnectionSchema>
@@ -53,6 +60,7 @@ export const ComposioAppSchema = z.object({
   source: z.literal("composio"),
   connections: z.array(ComposioConnectionSchema),
   connectionStatus: ComposioAppConnectionStatusSchema,
+  maxConnections: z.number().int().min(2).max(10).default(10),
 })
 
 export type ComposioApp = z.infer<typeof ComposioAppSchema>

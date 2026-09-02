@@ -18,6 +18,7 @@ const app = (slug: string, name: string, description: string): ComposioApp => ({
   source: "composio",
   connections: [],
   connectionStatus: "available",
+  maxConnections: 10,
 })
 
 describe("catalog presentation", () => {

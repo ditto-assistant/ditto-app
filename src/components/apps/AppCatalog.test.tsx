@@ -34,6 +34,7 @@ const apps = [
     source: "composio" as const,
     connections: [],
     connectionStatus: "setup_required" as const,
+    maxConnections: 10,
   },
   {
     slug: "calculator",
@@ -48,6 +49,7 @@ const apps = [
     source: "composio" as const,
     connections: [],
     connectionStatus: "available" as const,
+    maxConnections: 10,
   },
   {
     slug: "notion",
@@ -62,6 +64,7 @@ const apps = [
     source: "composio" as const,
     connections: [],
     connectionStatus: "available" as const,
+    maxConnections: 10,
   },
   {
     slug: "gmail",
@@ -74,8 +77,17 @@ const apps = [
     noAuth: false,
     iconUrl: "https://assets.example.com/gmail.png",
     source: "composio" as const,
-    connections: [{ id: "ca-1", status: "ACTIVE" as const, alias: "Work" }],
+    connections: [
+      {
+        id: "ca-1",
+        status: "ACTIVE" as const,
+        alias: "peyton@omniaura.ai",
+        label: "Work",
+        identity: { email: "peyton@omniaura.ai", name: "Peyton Spencer" },
+      },
+    ],
     connectionStatus: "connected" as const,
+    maxConnections: 10,
   },
 ]
 
@@ -251,7 +263,13 @@ describe("AppCatalog", () => {
     expect(
       screen.getByRole("heading", { name: "Manage Gmail accounts" })
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect Work" }))
+    expect(screen.getByText("p•••••@omniaura.ai")).toBeInTheDocument()
+    expect(screen.queryByText("peyton@omniaura.ai")).not.toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reveal account email" })
+    )
+    expect(screen.getByText("peyton@omniaura.ai")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: /Disconnect/ }))
     expect(mocks.confirm).toHaveBeenCalledWith(
       expect.objectContaining({
         title: "Disconnect Work from Gmail?",
@@ -261,7 +279,7 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
-  it("labels new accounts and starts a second hosted connection", () => {
+  it("starts a second hosted connection with one click and no label gate", () => {
     const popup = {
       opener: window,
       closed: false,
@@ -274,13 +292,15 @@ describe("AppCatalog", () => {
     render(() => <AppCatalog />)
 
     fireEvent.click(screen.getByRole("button", { name: "Manage" }))
-    fireEvent.input(screen.getByPlaceholderText("Account label, e.g. Work"), {
-      target: { value: "Personal" },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Connect account" }))
+    expect(
+      screen.queryByPlaceholderText("Account label, e.g. Work")
+    ).not.toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect another account" })
+    )
 
     expect(mocks.connect).toHaveBeenCalledWith(
-      { slug: "gmail", alias: "Personal" },
+      { slug: "gmail" },
       expect.objectContaining({ onSuccess: expect.any(Function) })
     )
     open.mockRestore()

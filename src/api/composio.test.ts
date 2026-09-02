@@ -30,8 +30,17 @@ const catalogResponse = {
       noAuth: false,
       iconUrl: "/api/v2/composio/icons/google-calendar",
       source: "composio" as const,
-      connections: [{ id: "ca_123", status: "ACTIVE" as const, alias: "Work" }],
+      connections: [
+        {
+          id: "ca_123",
+          status: "ACTIVE" as const,
+          alias: "peyton@omniaura.ai",
+          label: "Work",
+          identity: { email: "peyton@omniaura.ai", name: "Peyton Spencer" },
+        },
+      ],
       connectionStatus: "connected" as const,
+      maxConnections: 10,
     },
   ],
   nextCursor: "next page",
