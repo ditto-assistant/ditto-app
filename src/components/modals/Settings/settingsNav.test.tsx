@@ -121,7 +121,14 @@ describe("settingsNavItems", () => {
         "companies",
         "archived",
       ],
-      Connections: ["apps", "ditto-code", "storage", "mcp", "developer"],
+      Connections: [
+        "apps",
+        "ditto-code",
+        "storage",
+        "mcp",
+        "secrets",
+        "developer",
+      ],
       Notifications: ["notifications"],
       "Privacy & Data": ["memory", "import", "passport"],
       "Plans & Usage": ["usage"],
@@ -152,8 +159,8 @@ describe("settingsNavItems", () => {
       "Advanced",
     ])
     expect(actual).toEqual(expected)
-    expect(items.map((item) => item.id)).toHaveLength(25)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 25)
+    expect(items.map((item) => item.id)).toHaveLength(26)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 26)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {
@@ -184,6 +191,23 @@ describe("settingsNavItems", () => {
     expect(ids).not.toContain("app-store")
     expect(settingsNavItems().some((item) => item.label === "App Store")).toBe(
       false
+    )
+  })
+
+  it("registers the secrets tab under Connections", () => {
+    const item = settingsNavItems().find((entry) => entry.id === "secrets")
+    expect(item).toBeDefined()
+    expect(item?.label).toBe("Secrets")
+    expect(item?.section).toBe("Connections")
+  })
+
+  it("makes the secrets tab findable by what users actually call it", () => {
+    // Almost nobody searches for "secrets" — they look for "api key" or
+    // "password". Without the aliases the tab is effectively unreachable
+    // from Quick Search.
+    const item = settingsNavItems().find((entry) => entry.id === "secrets")
+    expect(item?.aliases).toEqual(
+      expect.arrayContaining(["api key", "credentials", "vault", "password"])
     )
   })
 

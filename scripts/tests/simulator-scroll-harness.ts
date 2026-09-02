@@ -365,6 +365,19 @@ async function sendMessage(page: Page, text: string) {
   trace("sendMessage: clicked send button")
 }
 
+/**
+ * Click one of the V2 primary destinations (the mobile dock / desktop rail).
+ * Both devices render the same `.v2-tab-button`s, and the inactive layout keeps
+ * its copy in the DOM, so the visible one is the one to drive.
+ */
+async function openV2PrimaryTab(page: Page, label: "Chats" | "Folders") {
+  const tab = page
+    .locator(`button.v2-tab-button[aria-label="${label}"]:visible`)
+    .first()
+  await tab.waitFor({ state: "visible", timeout: 15_000 })
+  await tab.click()
+}
+
 /** Top edge of the newest prompt row, relative to the top of the scroll view. */
 async function readPromptTop(page: Page): Promise<number> {
   const top = await page.evaluate(() => {
@@ -3302,30 +3315,63 @@ async function main() {
         },
       },
       {
-        id: "sidebar-open-mid-scroll",
+        // Replaces `sidebar-open-mid-scroll`. That scenario asserted the chat
+        // anchor survived opening the right-hand pane over the thread — a pane
+        // V2 does not have. The control it drove (`openFilesPreview()` with no
+        // arguments) wrote to a signal with no readers left, so the action under
+        // test never happened and the assertion passed vacuously.
+        //
+        // The V2 property is leave-and-return: Folders replaces the whole main
+        // surface and unmounts the transcript, so what has to survive is the
+        // reader's *position*, restored onto a freshly mounted feed. Driven
+        // through the primary dock, which is how a reader actually leaves and
+        // comes back — not through a thread re-open, which is an explicit "take
+        // me to the newest message" (see the surface-return-*-scrolls-to-bottom
+        // scenarios, which pin that separate contract).
+        id: "surface-return-resumes-reading-position",
         run: async () => {
-          // V2 has no right-hand sidebar: what used to slide a pane over the
-          // thread is now a surface navigation to Files, so there is no chat
-          // anchor left on screen to preserve. This scenario passed only while
-          // the control it drives was inert; a V2 equivalent belongs in a
-          // separate scenario that asserts the anchor across leave-and-return.
-          if ((await page.locator('[data-app-shell="v2"]').count()) > 0) {
-            return {
-              skipped:
-                "V2 opens Files as a surface, not a sidebar over the thread",
-            }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only primary dock" }
           }
           const before = await setScrollFraction(page, 0.45)
-          await page.evaluate(() => {
-            window.__dittoSimulator!.openFilesPreview()
+          await openV2PrimaryTab(page, "Folders")
+          await page.waitForFunction(
+            () => !document.querySelector(".messages-scroll-view"),
+            undefined,
+            { timeout: 45_000 }
+          )
+          await page.waitForTimeout(400)
+          await openV2PrimaryTab(page, "Chats")
+          await page.locator('[data-message-id="sim-long-40"]').waitFor({
+            state: "attached",
+            timeout: 45_000,
           })
-          await page.waitForTimeout(900)
+          await page.waitForTimeout(1_000)
           const after = await readScroll(page)
+
+          // The regression this replaces the vacuous scenario with: the fresh
+          // mount's bottom latch used to win, dumping the reader at the newest
+          // message every time they glanced at another surface.
+          if (after.wasAtBottom) {
+            throw new Error(
+              `returned pinned to bottom instead of resuming (${before.fractionFromTop.toFixed(3)} -> ${after.fractionFromTop.toFixed(3)})`
+            )
+          }
+          if (!before.anchor || !after.anchor) {
+            throw new Error("no message anchor to compare across the return")
+          }
+          if (before.anchor.messageId !== after.anchor.messageId) {
+            throw new Error(
+              `returned on a different message (${before.anchor.messageId} -> ${after.anchor.messageId})`
+            )
+          }
           assertAnchorPreserved(before, after)
           return {
             beforeTop: before.scrollTop,
             afterTop: after.scrollTop,
-            anchor: before.anchor?.messageId,
+            beforeFraction: before.fractionFromTop,
+            afterFraction: after.fractionFromTop,
+            anchor: after.anchor.messageId,
           }
         },
       },
@@ -3392,49 +3438,63 @@ async function main() {
         },
       },
       {
-        id: "sidebar-open-while-streaming",
+        // Replaces `sidebar-open-while-streaming`, vacuous for the same reason
+        // as its sibling above. The streaming variant is still worth asserting
+        // in V2: the tokens landing while the reader is away are exactly what
+        // makes a fresh mount want to pin to the bottom, so returning mid-stream
+        // is the harder half of leave-and-return.
+        id: "surface-return-while-streaming-resumes-reading-position",
         run: async () => {
-          // V2 has no right-hand sidebar: what used to slide a pane over the
-          // thread is now a surface navigation to Files, so there is no chat
-          // anchor left on screen to preserve. This scenario passed only while
-          // the control it drives was inert; a V2 equivalent belongs in a
-          // separate scenario that asserts the anchor across leave-and-return.
-          if ((await page.locator('[data-app-shell="v2"]').count()) > 0) {
-            return {
-              skipped:
-                "V2 opens Files as a surface, not a sidebar over the thread",
-            }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only primary dock" }
           }
-          await sendMessage(page, `sidebar-stream ${viewport.id}`)
+          await sendMessage(page, `surface-return-stream ${viewport.id}`)
           await page.waitForTimeout(500)
           const before = await setScrollFraction(page, 0.35)
           await traceScrollState(
             page,
-            `${viewport.id}/sidebar-open-while-streaming: before`,
+            `${viewport.id}/surface-return-while-streaming: before`,
             { before }
           )
-          await page.evaluate(() => {
-            window.__dittoSimulator!.openFilesPreview()
+          await openV2PrimaryTab(page, "Folders")
+          await page.waitForFunction(
+            () => !document.querySelector(".messages-scroll-view"),
+            undefined,
+            { timeout: 45_000 }
+          )
+          await page.waitForTimeout(400)
+          await openV2PrimaryTab(page, "Chats")
+          await page.locator('[data-message-id="sim-long-40"]').waitFor({
+            state: "attached",
+            timeout: 45_000,
           })
-          await page.waitForTimeout(120)
+          await page.waitForTimeout(1_200)
           await traceScrollState(
             page,
-            `${viewport.id}/sidebar-open-while-streaming: after open`
+            `${viewport.id}/surface-return-while-streaming: after return`
           )
-          await page
-            .getByText(/Simulator streamed response paragraph 1/)
-            .waitFor({
-              state: "visible",
-              timeout: 45_000,
-            })
-          await page.waitForTimeout(900)
           const after = await readScroll(page)
-          assertNotTopReset(before, after)
-          assertScrollTopStable(before, after, 180)
+
+          if (after.wasAtBottom) {
+            throw new Error(
+              `returned pinned to bottom instead of resuming (${before.fractionFromTop.toFixed(3)} -> ${after.fractionFromTop.toFixed(3)})`
+            )
+          }
+          if (!before.anchor || !after.anchor) {
+            throw new Error("no message anchor to compare across the return")
+          }
+          if (before.anchor.messageId !== after.anchor.messageId) {
+            throw new Error(
+              `returned on a different message (${before.anchor.messageId} -> ${after.anchor.messageId})`
+            )
+          }
+          assertAnchorPreserved(before, after)
           return {
             beforeTop: before.scrollTop,
             afterTop: after.scrollTop,
-            anchor: before.anchor?.messageId,
+            beforeFraction: before.fractionFromTop,
+            afterFraction: after.fractionFromTop,
+            anchor: after.anchor.messageId,
           }
         },
       },

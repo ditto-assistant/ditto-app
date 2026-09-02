@@ -275,6 +275,37 @@ export const RecipeApprovalCard: Component<{
   const canvas = createMemo(() => specToCanvas(spec() as RecipeWriteSpec))
   const schedule = () => props.proposal.schedule
 
+  // Tools the synthesizer proposes running WITHOUT asking each time. Gated tools
+  // (fetching a page, dispatching a coding job, sending) otherwise park the run
+  // mid-flight and wait for a human — which for a scheduled workflow means it
+  // quietly does nothing until someone notices. The user decides here, before
+  // anything is created, with the exact tool names in front of them.
+  const proposedAutoApprove = createMemo(() => {
+    const names = new Set<string>()
+    for (const st of steps())
+      for (const n of st.autoApproveTools ?? []) names.add(n)
+    return [...names].sort()
+  })
+  const [preauthorize, setPreauthorize] = createSignal(true)
+  // A scheduled workflow that pre-authorizes nothing will pause on its first
+  // gated call and stay paused between runs. Say so rather than let them find
+  // out from a run that reports "completed" having done nothing.
+  // A proposal only carries a schedule when it is actually scheduled; a manual
+  // workflow has none, and pausing for approval is expected when you are there.
+  const willPauseUnattended = () =>
+    !!schedule() && (proposedAutoApprove().length === 0 || !preauthorize())
+
+  // The spec actually sent on Apply: the proposal as-is, or with every step's
+  // pre-authorization stripped when the user declined it.
+  const specToApply = (): RecipeWriteSpec => {
+    const base = spec() as RecipeWriteSpec
+    if (preauthorize() || proposedAutoApprove().length === 0) return base
+    return {
+      ...base,
+      steps: (base.steps ?? []).map((st) => ({ ...st, autoApproveTools: [] })),
+    }
+  }
+
   // Mirrors WorkflowEditor.scheduleSpec: the schedule row is an automation in
   // "recipe" execution mode pointing at the workflow it triggers.
   const scheduleSpec = (
@@ -296,7 +327,7 @@ export const RecipeApprovalCard: Component<{
     setState("applying")
     try {
       const key = props.idempotencyKey
-      const body = spec() as RecipeWriteSpec
+      const body = specToApply()
       // An edit replaces a workflow that already exists, so there is nothing to
       // make idempotent by key — the PATCH is idempotent by target. A repeat
       // Apply just writes the same spec again.
@@ -513,6 +544,51 @@ export const RecipeApprovalCard: Component<{
                 </For>
               </Show>
             </ol>
+
+            {/* Informed consent, before anything is created. The tools are named
+                explicitly: "runs destructive actions automatically" tells a user
+                nothing actionable, while "read_links, execute_agent_job" lets
+                them judge it. */}
+            <Show when={proposedAutoApprove().length > 0}>
+              <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
+                <label class="flex cursor-pointer items-start gap-2">
+                  <input
+                    type="checkbox"
+                    class="mt-0.5 size-4 shrink-0 accent-amber-600"
+                    checked={preauthorize()}
+                    disabled={state() !== "pending"}
+                    onChange={(e) => setPreauthorize(e.currentTarget.checked)}
+                  />
+                  <span class="min-w-0">
+                    <span class="block text-sm font-medium text-amber-700 dark:text-amber-300">
+                      <T>Let it run these without asking each time</T>
+                    </span>
+                    <span class="mt-0.5 block font-mono text-xs text-amber-700/90 dark:text-amber-300/90">
+                      {proposedAutoApprove().join(", ")}
+                    </span>
+                    <span class="mt-1 block text-xs text-muted-foreground">
+                      <T>
+                        Uncheck to approve each one by hand. A scheduled
+                        workflow will then pause and wait for you every run.
+                      </T>
+                    </span>
+                  </span>
+                </label>
+              </div>
+            </Show>
+
+            <Show when={willPauseUnattended()}>
+              <div class="mt-3 flex items-start gap-1.5 rounded-md border border-border bg-muted/40 p-2.5 text-xs text-muted-foreground">
+                <AlertTriangle size={14} class="mt-0.5 shrink-0" />
+                <span>
+                  <T>
+                    This runs on a schedule, and its steps need your approval,
+                    so each run will pause until you review it in Settings →
+                    Workflows.
+                  </T>
+                </span>
+              </div>
+            </Show>
 
             <Show when={implications().length > 0}>
               <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">

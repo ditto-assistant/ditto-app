@@ -465,3 +465,62 @@ export const collapseGestureBuffer = (
     clearChatStreamReaderSnapshot(explicitSnapshot)
   }
 }
+
+/* ------------------------------------------------------------------------ *
+ * Leave-and-return reading position
+ *
+ * V2 has no right-hand pane. Opening Folders/Social/Search/Settings swaps the
+ * whole main surface, which unmounts the transcript; coming back mounts a
+ * fresh one, and CustomScrollToBottom's fresh-load latch pins it to the newest
+ * message. That is right for *opening a chat* and wrong for *coming back to
+ * the one you were reading* — a glance at Folders threw a mid-thread reader
+ * back to the bottom of a long thread.
+ *
+ * So the departure is captured synchronously (while the container is still
+ * mounted and measurable) and handed back to the next mount of the same feed.
+ * Only a mid-history reader is remembered — `shouldPreserveChatScroll` — so a
+ * bottom-pinned or top-parked reader keeps today's behavior exactly.
+ *
+ * Selecting a chat stays an explicit "take me to the newest message": every
+ * setActiveThreadId call clears the memory (see useThreads).
+ * ------------------------------------------------------------------------ */
+
+let activeChatFeedKey: string | null = null
+let chatSurfaceReturn: { key: string; snapshot: ChatScrollSnapshot } | null =
+  null
+
+/** Identity of the mounted transcript, `${userID}:${kgID}:${threadId}`. */
+export const setActiveChatFeedKey = (key: string | null) => {
+  activeChatFeedKey = key
+}
+
+/**
+ * Remember where the reader was as the chat surface is left. Must run
+ * synchronously *before* the surface signal changes — a detached container
+ * measures as scrollTop 0.
+ */
+export const rememberChatSurfaceDeparture = () => {
+  const key = activeChatFeedKey
+  if (key === null) {
+    chatSurfaceReturn = null
+    return
+  }
+  const snapshot = captureChatScrollState()
+  chatSurfaceReturn = shouldPreserveChatScroll(snapshot)
+    ? { key, snapshot }
+    : null
+}
+
+/** Consume the remembered position when it belongs to `key`. */
+export const takeChatSurfaceReturn = (
+  key: string
+): ChatScrollSnapshot | null => {
+  const remembered = chatSurfaceReturn
+  chatSurfaceReturn = null
+  return remembered?.key === key ? remembered.snapshot : null
+}
+
+/** Forget it — an explicit chat selection always opens at the newest message. */
+export const clearChatSurfaceReturn = () => {
+  chatSurfaceReturn = null
+}
