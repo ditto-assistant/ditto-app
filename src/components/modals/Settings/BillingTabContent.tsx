@@ -51,6 +51,7 @@ import {
 } from "@/lib/testFlightBilling"
 import { cn } from "@/lib/utils"
 import CreditTopUpCard from "./CreditTopUpCard"
+import CryptoTopUpCard from "./CryptoTopUpCard"
 import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
 
@@ -220,6 +221,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
       }
     >
       <CreditTopUpCard embedded={props.embedded} />
+      <CryptoTopUpCard />
       <Card class="rounded-lg border bg-card/80 shadow-sm">
         <CardHeader class="pb-3">
           <CardTitle class="flex items-center gap-2 text-base">
