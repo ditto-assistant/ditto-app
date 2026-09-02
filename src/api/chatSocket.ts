@@ -170,6 +170,7 @@ export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
 export const CHAT_EDIT_LEASE_CAPABILITY = "queue_edit_leases_v1"
 export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
 export const CHAT_QUEUE_REORDER_CAPABILITY = "queue_reorder_v1"
+export const CONNECTOR_MESSAGE_EVENTS_CAPABILITY = "connector_message_events_v1"
 
 export const CHAT_COMMAND_NAMES = [
   "turn.submit",
@@ -273,6 +274,9 @@ const [chatSocketRoutesAvailable, setChatSocketRoutesAvailable] =
 export { chatSocketRoutesAvailable }
 
 const [chatSocketConnected, setChatSocketConnectedSignal] = createSignal(false)
+const [chatSocketCapabilities, setChatSocketCapabilitiesSignal] = createSignal<
+  readonly string[]
+>([])
 
 /**
  * True while the app-session chat socket is OPEN. Published by
@@ -282,11 +286,18 @@ const [chatSocketConnected, setChatSocketConnectedSignal] = createSignal(false)
  * the safe fallback, so nothing regresses before the provider mounts or in
  * tests that render a hook in isolation.
  */
-export { chatSocketConnected }
+export { chatSocketCapabilities, chatSocketConnected }
 
 /** Publish the app-session socket's open/closed health (ChatSocketProvider only). */
 export function publishChatSocketConnected(connected: boolean) {
   setChatSocketConnectedSignal(connected)
+}
+
+/** Publish negotiated socket capabilities for hooks outside the provider. */
+export function publishChatSocketCapabilities(capabilities: readonly string[]) {
+  setChatSocketCapabilitiesSignal(
+    [...new Set(capabilities.filter(Boolean))].sort()
+  )
 }
 
 function isMissingRouteFallback(error: unknown): boolean {
@@ -963,9 +974,10 @@ export function createChatSocketClient(
       ])
       // Any successful mint proves the chat routes exist on this backend.
       setChatSocketRoutesAvailable(true)
-      if (ticket.capabilities && ticket.capabilities.length > 0) {
-        setCapabilities(ticket.capabilities)
-      }
+      // Capabilities are negotiated per dial. Clear stale capabilities when
+      // reconnecting through an older backend that omits this field; the
+      // server's ready frame can still add capabilities after the socket opens.
+      setCapabilities(ticket.capabilities ?? [])
     } catch (error) {
       dialing = false
       if (!started || session !== mySession) return

@@ -40,6 +40,7 @@ import {
   type ChatSocketEvent,
   type ChatSocketStatus,
   createChatSocketClient,
+  publishChatSocketCapabilities,
   publishChatSocketConnected,
   userTopic,
 } from "@/api/chatSocket"
@@ -202,6 +203,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeCapabilities?.()
     disposeCapabilities = null
     setCapabilities([])
+    publishChatSocketCapabilities([])
     failedMessageToasts.clear()
     currentThreadTopic = ""
     connectorUserTopicHydrated = false
@@ -465,7 +467,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         }
       }
     })
-    disposeCapabilities = next.onCapabilities(setCapabilities)
+    disposeCapabilities = next.onCapabilities((nextCapabilities) => {
+      setCapabilities(nextCapabilities)
+      publishChatSocketCapabilities(nextCapabilities)
+    })
     next.subscribe(userTopic(uid))
     next.connect()
     currentClient = next

@@ -30,7 +30,11 @@ import {
   sendConnectorMessage,
   syncConnection,
 } from "@/api/connectors"
-import { chatSocketConnected } from "@/api/chatSocket"
+import {
+  chatSocketCapabilities,
+  chatSocketConnected,
+  CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
+} from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
 import {
   connectionForProvider,
@@ -45,13 +49,17 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 const CONNECTOR_MESSAGES_PAGE_SIZE = 50
 // WebSocket invalidations are the realtime path. While the socket is degraded,
 // keep a slow REST recovery sweep so connector history still converges without
-// a manual refresh. A healthy socket disables polling entirely.
+// a manual refresh. Polling stops only when a healthy socket explicitly
+// negotiated connector-message events, preserving old-backend compatibility.
 export const CONNECTOR_MESSAGES_RECOVERY_POLL_MS = 60_000
 
 export const connectorMessagesRecoveryInterval = (
-  socketConnected: boolean
+  socketConnected: boolean,
+  connectorEventsSupported: boolean
 ): number | false =>
-  socketConnected ? false : CONNECTOR_MESSAGES_RECOVERY_POLL_MS
+  socketConnected && connectorEventsSupported
+    ? false
+    : CONNECTOR_MESSAGES_RECOVERY_POLL_MS
 
 const messagesQueryKey = (uid: string | undefined, sessionID: string | null) =>
   ["connector-messages", uid, sessionID] as const
@@ -147,7 +155,10 @@ export function useConnectorMessages(
     // Read the socket signal while building reactive Solid Query options.
     // Reading it only inside TanStack's interval callback does not subscribe
     // this options memo, so a later disconnect could leave polling disabled.
-    refetchInterval: connectorMessagesRecoveryInterval(chatSocketConnected()),
+    refetchInterval: connectorMessagesRecoveryInterval(
+      chatSocketConnected(),
+      chatSocketCapabilities().includes(CONNECTOR_MESSAGE_EVENTS_CAPABILITY)
+    ),
     staleTime: 5_000,
   }))
 

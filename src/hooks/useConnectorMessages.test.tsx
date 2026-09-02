@@ -12,7 +12,11 @@ import type { InfiniteData } from "@tanstack/solid-query"
 import { createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ConnectorMessagesPage } from "@/api/connectors"
-import { publishChatSocketConnected } from "@/api/chatSocket"
+import {
+  CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
+  publishChatSocketCapabilities,
+  publishChatSocketConnected,
+} from "@/api/chatSocket"
 
 const mocks = vi.hoisted(() => ({
   sendConnectorMessage: vi.fn(),
@@ -56,6 +60,7 @@ describe("useConnectorMessages send", () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
+    publishChatSocketCapabilities([])
     publishChatSocketConnected(false)
     queryClient = new QueryClient({
       defaultOptions: {
@@ -157,14 +162,18 @@ describe("useConnectorMessages send", () => {
 })
 
 describe("useConnectorMessages recovery", () => {
-  it("polls slowly only while the websocket is unavailable", () => {
-    expect(connectorMessagesRecoveryInterval(false)).toBe(
+  it("polls unless a connected websocket negotiated connector events", () => {
+    expect(connectorMessagesRecoveryInterval(false, false)).toBe(
       CONNECTOR_MESSAGES_RECOVERY_POLL_MS
     )
-    expect(connectorMessagesRecoveryInterval(true)).toBe(false)
+    expect(connectorMessagesRecoveryInterval(true, false)).toBe(
+      CONNECTOR_MESSAGES_RECOVERY_POLL_MS
+    )
+    expect(connectorMessagesRecoveryInterval(true, true)).toBe(false)
   })
 
-  it("reactively starts and stops the recovery interval with socket health", async () => {
+  it("reactively disables recovery only after capability negotiation", async () => {
+    publishChatSocketCapabilities([])
     publishChatSocketConnected(false)
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -188,6 +197,10 @@ describe("useConnectorMessages recovery", () => {
       expect(refetchInterval()).toBe(CONNECTOR_MESSAGES_RECOVERY_POLL_MS)
     )
     publishChatSocketConnected(true)
+    await waitFor(() =>
+      expect(refetchInterval()).toBe(CONNECTOR_MESSAGES_RECOVERY_POLL_MS)
+    )
+    publishChatSocketCapabilities([CONNECTOR_MESSAGE_EVENTS_CAPABILITY])
     await waitFor(() => expect(refetchInterval()).toBe(false))
     publishChatSocketConnected(false)
     await waitFor(() =>
