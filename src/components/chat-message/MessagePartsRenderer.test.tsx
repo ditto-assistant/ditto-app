@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
 import {
@@ -145,8 +146,9 @@ const openActivity = () => {
   const activityToggle = screen.getByRole("button", {
     name: /Working|Worked/i,
   })
-  expect(activityToggle).toHaveAttribute("aria-expanded", "false")
-  fireEvent.click(activityToggle)
+  if (activityToggle.getAttribute("aria-expanded") === "false") {
+    fireEvent.click(activityToggle)
+  }
   expect(activityToggle).toHaveAttribute("aria-expanded", "true")
   return activityToggle
 }
@@ -238,7 +240,10 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("Thought process")).toBeInTheDocument()
   })
 
-  it("labels pending activity as Working", () => {
+  it("opens pending activity and reveals arguments as they stream", () => {
+    const [streamingArgs, setStreamingArgs] = createSignal(
+      new Map([["call-search", `{"query":"dit`]])
+    )
     const parts: ContentV2[] = [
       {
         type: "tool_call",
@@ -256,13 +261,20 @@ describe("MessagePartsRenderer activity grouping", () => {
         parts={parts}
         keyPrefix="working-activity"
         isMessageStreaming
+        streamingArgs={streamingArgs}
       />
     ))
 
     const activityToggle = screen.getByRole("button", { name: /Working/i })
-    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
-    expect(screen.getByText("Searching the web...")).toBeInTheDocument()
+    expect(activityToggle).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getAllByText("Searching the web...").length).toBeGreaterThan(
+      0
+    )
     expect(screen.getByText("1 action")).toBeInTheDocument()
+    expect(screen.getByText(`{"query":"dit`)).toBeInTheDocument()
+
+    setStreamingArgs(new Map([["call-search", `{"query":"ditto"}`]]))
+    expect(screen.getByText(`{"query":"ditto"}`)).toBeInTheDocument()
   })
 
   it.each([

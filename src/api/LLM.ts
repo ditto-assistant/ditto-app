@@ -529,6 +529,62 @@ export async function prompt(opts: {
       return text
     }
 
+    if (inputText.toLowerCase().includes("tool argument streaming")) {
+      const pairId = `sim-tool-argument-stream-${Date.now()}`
+      const toolCallId = "sim-tool-argument-stream"
+      const toolName = "search_web"
+      const argumentDeltas = ['{"query":"', "t", "o", "o", "l", '"}']
+      let argumentsText = ""
+
+      for (const argumentDelta of argumentDeltas) {
+        await new Promise((resolve) => setTimeout(resolve, 180))
+        argumentsText += argumentDelta
+        opts.onToolCallProgress?.({
+          id: toolCallId,
+          name: toolName,
+          arguments: argumentDelta,
+        })
+      }
+      await new Promise((resolve) => setTimeout(resolve, 180))
+
+      opts.onToolCallCompleted?.(toolCallId, toolName)
+      opts.onToolResult?.({
+        id: toolCallId,
+        output: JSON.stringify({ result: "stream verified" }),
+      })
+      const text = "Simulator verified tool argument streaming."
+      opts.textCallback?.(text)
+
+      const memory = addSimulatorConversation(
+        opts.sessionId,
+        opts.input,
+        text,
+        pairId
+      )
+      memory.output = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: toolCallId,
+            name: toolName,
+            args: argumentsText,
+          },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: toolCallId,
+            output: JSON.stringify({ result: "stream verified" }),
+          },
+        },
+        { type: "text", content: text },
+      ]
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
     const simulatorStreamConfig =
       typeof window === "undefined"
         ? undefined

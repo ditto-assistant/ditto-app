@@ -1002,7 +1002,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   when={getRunCodeSource(part)}
                   fallback={
                     <div class="text-xs text-muted-foreground">
-                      <pre class="whitespace-pre-wrap wrap-break-word font-mono">
+                      <pre
+                        class="whitespace-pre-wrap wrap-break-word font-mono"
+                        data-tool-call-arguments={part.toolCall.id}
+                      >
                         {getToolCallArgsText(part)}
                       </pre>
                     </div>
@@ -2220,8 +2223,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const hasInteractiveToolResult = createMemo(() =>
       groupProps.items.some((item) => isInteractiveToolResult(item.part))
     )
+    const hasStreamingActivity = createMemo(() =>
+      groupProps.items.some(
+        (item) =>
+          (item.part.type === "reasoning" && !!item.part.isStreaming) ||
+          isToolCallStreaming(item.part)
+      )
+    )
     const getActivityOpen = () =>
-      collapsedStates()[groupProps.groupKey] ?? hasInteractiveToolResult()
+      collapsedStates()[groupProps.groupKey] ??
+      (hasStreamingActivity() || hasInteractiveToolResult())
     const activitySummary = createMemo(() => {
       let reasoningCount = 0
       let seedMemoryCount = 0
