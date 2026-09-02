@@ -7,11 +7,12 @@ const mocks = vi.hoisted(() => ({
   prompt: vi.fn(),
   fetchDittoAPIOrThrow: vi.fn(),
   toastError: vi.fn(),
+  currentUser: { uid: "u1" },
 }))
 
 vi.mock("@/api/LLM", () => ({ prompt: mocks.prompt }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+  useAuth: () => ({ user: () => mocks.currentUser }),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: mocks.fetchDittoAPIOrThrow,
@@ -33,6 +34,7 @@ describe("useConnectorDittoChat", () => {
     mocks.fetchDittoAPIOrThrow.mockReset()
     mocks.fetchDittoAPIOrThrow.mockResolvedValue({ items: [], nextCursor: "" })
     mocks.toastError.mockReset()
+    mocks.currentUser = { uid: "u1" }
   })
 
   const wrapper = (props: { children: JSX.Element }) => (
@@ -131,5 +133,73 @@ describe("useConnectorDittoChat", () => {
     await flush()
     await flush()
     expect(chatB.result.pendingExchange()).toBeNull()
+  })
+
+  it("isolates the same connector session between authenticated users", async () => {
+    const resolvers = new Map<string, (value: string) => void>()
+    mocks.prompt.mockImplementation(
+      (options: { user: { uid: string } }) =>
+        new Promise<string>((resolve) => {
+          resolvers.set(options.user.uid, resolve)
+        })
+    )
+    const [sessionID] = createSignal<string | null>(
+      "external:telegram:shared-session"
+    )
+    const chat = renderHook(() => useConnectorDittoChat(sessionID), { wrapper })
+
+    chat.result.send("private question from A")
+    const optionsA = mocks.prompt.mock.calls[0]?.[0]
+    optionsA.textCallback("private answer A")
+
+    mocks.currentUser = { uid: "u2" }
+    expect(chat.result.pendingExchange()).toBeNull()
+    chat.result.send("private question from B")
+    const optionsB = mocks.prompt.mock.calls[1]?.[0]
+    optionsB.textCallback("private answer B")
+    expect(chat.result.pendingExchange()?.response).toBe("private answer B")
+
+    mocks.currentUser = { uid: "u1" }
+    expect(chat.result.pendingExchange()?.response).toBe("private answer A")
+    resolvers.get("u1")?.("private answer A")
+    await flush()
+    await flush()
+    expect(chat.result.pendingExchange()).toBeNull()
+
+    mocks.currentUser = { uid: "u2" }
+    expect(chat.result.pendingExchange()?.response).toBe("private answer B")
+    resolvers.get("u2")?.("private answer B")
+    await flush()
+    await flush()
+    expect(chat.result.pendingExchange()).toBeNull()
+  })
+
+  it("does not restore a stale private draft after the account changes", async () => {
+    let rejectPrompt: (error: Error) => void = () => {}
+    mocks.prompt.mockImplementation(
+      () =>
+        new Promise<string>((_resolve, reject) => {
+          rejectPrompt = reject
+        })
+    )
+    const onSendError = vi.fn()
+    const [sessionID] = createSignal<string | null>(
+      "external:telegram:shared-session"
+    )
+    const chat = renderHook(
+      () => useConnectorDittoChat(sessionID, { onSendError }),
+      { wrapper }
+    )
+
+    chat.result.send("private draft from A")
+    mocks.currentUser = { uid: "u2" }
+    rejectPrompt(new Error("network failed"))
+    await flush()
+    await flush()
+
+    expect(onSendError).not.toHaveBeenCalled()
+    expect(mocks.toastError).not.toHaveBeenCalled()
+    mocks.currentUser = { uid: "u1" }
+    expect(chat.result.pendingExchange()).toBeNull()
   })
 })

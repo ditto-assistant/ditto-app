@@ -137,7 +137,8 @@ export function useConnectorDittoChat(
   const queryClient = useQueryClient()
 
   const pairsQuery = useQuery(() => {
-    const uid = user()?.uid
+    const currentUser = user()
+    const uid = currentUser?.uid
     const id = sessionID()
     return {
       // Same shape useDittoQuery builds: base key + uid for cache isolation.
@@ -162,7 +163,7 @@ export function useConnectorDittoChat(
           const data = await fetchDittoAPIOrThrow(
             (userId) => `/api/v2/users/${userId}/conversations?${params}`,
             PrivatePairsResponseSchema,
-            { signal }
+            { signal, user: currentUser ?? undefined }
           )
           // Legacy synced-transcript batch pairs are excluded (the
           // per-message stream already renders that content).
@@ -216,14 +217,16 @@ export function useConnectorDittoChat(
   const send = (text: string): void => {
     const trimmed = text.trim()
     if (!trimmed || activeRun() !== null) return
-    const uid = user()?.uid
+    const currentUser = user()
+    const uid = currentUser?.uid
     const id = sessionID()
-    if (!uid || !id) return
+    if (!currentUser || !uid || !id) return
     const run = newConnectorDittoRun(trimmed)
     const key = connectorDittoRunKey(uid, id)
     setConnectorDittoRun(uid, id, run)
 
     void prompt({
+      user: currentUser,
       input: [{ type: "text", content: trimmed }],
       sessionId: id,
       source: "connector_private",
@@ -246,6 +249,9 @@ export function useConnectorDittoChat(
         if (connectorDittoRuns().get(key) === run) {
           setConnectorDittoRun(uid, id, null)
         }
+        // Auth can change while an async request is in flight. Never surface
+        // user A's private prompt or error in user B's mounted composer.
+        if (user()?.uid !== uid) return
         toast.error(connectorDittoErrorMessage(error))
         opts?.onSendError?.(trimmed, id)
       })
