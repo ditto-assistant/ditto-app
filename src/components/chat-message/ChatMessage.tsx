@@ -266,6 +266,21 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     hasAndroidExplicitContentSafety(
       props.isUser ? props.inputParts : props.outputParts
     )
+  // Text responses are rendered through MarkdownRenderer in every assistant
+  // presentation path (plain messages, multipart responses, transcripts and
+  // summaries). Deriving this capability from the reactive source avoids one
+  // MutationObserver per message row while excluding image/tool-only replies.
+  const hasCopyableRenderedMarkdown = createMemo(() => {
+    if (props.isUser || isAndroidExplicitContentHidden()) return false
+    const text =
+      props.outputParts && props.outputParts.length > 0
+        ? props.outputParts
+            .filter((part) => part.type === "text")
+            .map((part) => part.content)
+            .join("")
+        : (props.content ?? "")
+    return text.trim().length > 0
+  })
   const shouldShowPendingModerationSmoke = () =>
     !props.isUser &&
     isNativePlatform() &&
@@ -707,6 +722,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             <Show when={!isOnboardingMessage()}>
               <MessageActions
                 isUser={props.isUser}
+                canCopyUnformatted={hasCopyableRenderedMarkdown()}
+                copyUnformattedSource={getMessageText()}
                 pairID={props.menuProps.id}
                 kgID={props.kgID}
                 hideActions={props.hideActions}

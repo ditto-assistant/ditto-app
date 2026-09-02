@@ -6,6 +6,7 @@ import {
   type JSX,
   lazy,
   Match,
+  on,
   onCleanup,
   onMount,
   Show,
@@ -33,7 +34,13 @@ import {
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { mainSurface, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { useAuth } from "@/hooks/useAuth"
+import {
+  mainSurface,
+  setSettingsSurfaceTab,
+  settingsSurfaceTab,
+  type SettingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -46,6 +53,12 @@ import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { useThreads } from "@/hooks/useThreads"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
+import {
+  rightPaneTab,
+  rightSidebarOpen,
+  setRightSidebarOpen,
+} from "@/hooks/useArtifactViewer"
+import { msg, T, useT } from "@/i18n"
 import {
   activateModalFocusTrap,
   restoreFocusAfterModalClose,
@@ -60,6 +73,8 @@ const V2MobileSettingsSurface = lazy(async () => {
   return { default: settings.SettingsSurfaceContent }
 })
 
+const V2FilesRightPane = lazy(() => import("@/components/v2/V2FilesRightPane"))
+
 interface V2ShellProps {
   chatFeed: JSX.Element
   loadOlderMessagesControl?: LoadOlderMessagesControl | null
@@ -67,10 +82,12 @@ interface V2ShellProps {
 
 export default function V2Shell(props: V2ShellProps) {
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const t = useT()
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
   const [sidebarClosing, setSidebarClosing] = createSignal(false)
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
+  const { user } = useAuth()
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()
   // The Spotlight-style palette V1 had: ⌘K anywhere, type a few letters, jump
@@ -124,6 +141,19 @@ export default function V2Shell(props: V2ShellProps) {
   }
   const sidebarMounted = (): boolean =>
     !isDesktop() && (sidebarOpen() || sidebarClosing())
+  const desktopFilePaneOpen = (): boolean =>
+    isDesktop() &&
+    mainSurface() !== "files" &&
+    rightPaneTab() === "files" &&
+    rightSidebarOpen()
+  let previewOwnerUserID = user()?.uid ?? null
+
+  createEffect(() => {
+    const nextUserID = user()?.uid ?? null
+    if (nextUserID === previewOwnerUserID) return
+    previewOwnerUserID = nextUserID
+    setRightSidebarOpen(false)
+  })
 
   const chatSearchInput = (): HTMLInputElement | undefined =>
     Array.from(
@@ -214,6 +244,23 @@ export default function V2Shell(props: V2ShellProps) {
     sidebarReturnFocus = null
   })
 
+  createEffect(() => {
+    if (
+      isDesktop() ||
+      !rightSidebarOpen() ||
+      rightPaneTab() !== "files" ||
+      mainSurface() === "files"
+    ) {
+      return
+    }
+
+    // A desktop preview cannot simply disappear when the viewport crosses the
+    // shell breakpoint. Keep the requested artifact intact and hand ownership
+    // to the narrow layout's full Files surface.
+    setRightSidebarOpen(false)
+    shellSurfaces.openFiles()
+  })
+
   // The global shortcuts that used to live in TopBar, which V2 deleted
   // when it retired the legacy shell (#2178). #2210 made every shortcut
   // user-editable from Settings and enumerates every shortcut there — so
@@ -280,6 +327,7 @@ export default function V2Shell(props: V2ShellProps) {
   onCleanup(() => {
     clearSidebarCloseTimer()
     cancelPendingChatSearchFocus()
+    setRightSidebarOpen(false)
   })
 
   return (
@@ -332,6 +380,11 @@ export default function V2Shell(props: V2ShellProps) {
 
         <div
           class="v2-shell-stage"
+          style={{
+            "grid-template-columns": desktopFilePaneOpen()
+              ? "minmax(0, 1fr) clamp(360px, 42vw, 680px)"
+              : undefined,
+          }}
           aria-hidden={sidebarMounted() ? "true" : undefined}
           inert={sidebarMounted() ? true : undefined}
         >
@@ -355,6 +408,21 @@ export default function V2Shell(props: V2ShellProps) {
               {props.chatFeed}
             </Suspense>
           </main>
+          <Show when={desktopFilePaneOpen()}>
+            <Suspense
+              fallback={
+                <aside
+                  class="relative z-20 col-start-2 row-start-1 row-end-3 flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-l border-border bg-background text-sm text-muted-foreground"
+                  aria-label={t(msg("File preview"))}
+                  role="complementary"
+                >
+                  <T>Opening file…</T>
+                </aside>
+              }
+            >
+              <V2FilesRightPane />
+            </Suspense>
+          </Show>
         </div>
 
         <Show when={sidebarOpen()}>
@@ -715,8 +783,8 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
   // narrow-only, where the drawer is the sole route into settings.
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const [section, setSection] = createSignal<V2MobileUtilitySection>("menu")
-  const [selectedSettingsTab, setSelectedSettingsTab] =
-    createSignal<SettingsSurfaceTab>("general")
+  let settingsBackButtonRef: HTMLButtonElement | undefined
+  let settingsToggleRef: HTMLButtonElement | undefined
   const isDesktopFiles = (): boolean => isDesktop() && mainSurface() === "files"
   const rootTitle = (): string => (isDesktopFiles() ? "Files" : "Menu")
   const title = (): string =>
@@ -724,11 +792,28 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
       ? rootTitle()
       : section() === "settings-directory"
         ? "Settings"
-        : settingsNavTitleForTab(selectedSettingsTab())
+        : settingsNavTitleForTab(settingsSurfaceTab())
   const openSettingsTab = (tab: SettingsSurfaceTab): void => {
-    setSelectedSettingsTab(tab)
+    setSettingsSurfaceTab(tab)
     setSection("settings")
   }
+
+  createEffect(
+    on(
+      section,
+      (nextSection, previousSection) => {
+        if (!previousSection) return
+        queueMicrotask(() => {
+          if (nextSection === "menu") {
+            settingsToggleRef?.focus({ preventScroll: true })
+            return
+          }
+          settingsBackButtonRef?.focus({ preventScroll: true })
+        })
+      },
+      { defer: true }
+    )
+  )
 
   return (
     <div
@@ -745,6 +830,9 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
       >
         <Show when={section() !== "menu"}>
           <button
+            ref={(element) => {
+              settingsBackButtonRef = element
+            }}
             type="button"
             class="v2-mobile-utility-back"
             onClick={() => setSection("menu")}
@@ -778,6 +866,9 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
         </Show>
         <Show when={section() === "menu" && isDesktop()}>
           <button
+            ref={(element) => {
+              settingsToggleRef = element
+            }}
             type="button"
             class="v2-sidebar-settings-toggle"
             onClick={() => setSection("settings-directory")}
@@ -855,8 +946,8 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
             >
               <div class="v2-mobile-settings-inline">
                 <V2MobileSettingsSurface
-                  activeTab={selectedSettingsTab}
-                  onTabChange={setSelectedSettingsTab}
+                  activeTab={settingsSurfaceTab}
+                  onTabChange={setSettingsSurfaceTab}
                   showDesktopSidebar={false}
                 />
               </div>

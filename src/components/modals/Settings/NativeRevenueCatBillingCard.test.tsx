@@ -359,8 +359,21 @@ describe("NativeRevenueCatBillingCard", () => {
       subscriptionStatus: "free",
     }
 
-    render(() => <NativeRevenueCatBillingCard embedded />)
+    const { container } = render(() => <NativeRevenueCatBillingCard embedded />)
 
+    expect(
+      screen.getByRole("region", { name: "Ditto billing" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("region", { name: "Subscription" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("region", { name: "Top up credits" })
+    ).toBeInTheDocument()
+    expect(container.querySelector('[data-slot="card"]')).toBeNull()
+    expect(
+      screen.getByText("Status").closest(".v2-settings-row")
+    ).not.toBeNull()
     expect(screen.getByText("Status")).toBeInTheDocument()
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.getAllByText("Tokens").length).toBeGreaterThan(0)

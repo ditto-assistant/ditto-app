@@ -23,8 +23,12 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 
 import {
+  rightSidebarOpen,
   selectedArtifactViewerAgentId,
   selectedArtifactViewerId,
+  setRightSidebarOpen,
+  rightPaneTab,
+  setRightPaneTab,
   useArtifactViewer,
 } from "./useArtifactViewer"
 import {
@@ -38,6 +42,8 @@ describe("useArtifactViewer", () => {
     openModal.mockClear()
     createOpenHandler.mockClear()
     openFiles.mockClear()
+    setRightSidebarOpen(false)
+    setRightPaneTab("agent-tasks")
     resetV2FilePreviewRequests()
   })
 
@@ -59,6 +65,8 @@ describe("useArtifactViewer", () => {
     })
     expect(openModal).not.toHaveBeenCalled()
     expect(createOpenHandler).not.toHaveBeenCalled()
+    expect(rightSidebarOpen()).toBe(wide)
+    expect(rightPaneTab()).toBe("files")
   })
 
   it("keeps the requested-artifact signal in sync for deep-link restore", () => {
@@ -105,7 +113,20 @@ describe("useArtifactViewer", () => {
     expect(openModal).not.toHaveBeenCalled()
   })
 
-  it("blurs the trigger so the previewer can take focus", () => {
+  it("preserves the trigger focus for a nonmodal desktop preview", () => {
+    const trigger = document.createElement("button")
+    document.body.append(trigger)
+    trigger.focus()
+    const { result } = renderHook(() => useArtifactViewer())
+
+    result.viewArtifact("artifact-1", "agent-1")
+
+    expect(document.activeElement).toBe(trigger)
+    trigger.remove()
+  })
+
+  it("blurs the trigger before opening the narrow full Files surface", () => {
+    widescreen = false
     const trigger = document.createElement("button")
     document.body.append(trigger)
     trigger.focus()

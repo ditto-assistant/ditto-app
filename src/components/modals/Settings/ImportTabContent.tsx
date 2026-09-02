@@ -37,10 +37,11 @@ import {
 } from "@/api/passport"
 import { Button } from "@/components/ui/button"
 import {
+  V2SettingsGroup,
   V2SettingsIntro,
   V2SettingsPage,
+  V2SettingsRow,
 } from "@/components/v2/V2SettingsPrimitives"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
 import InsightReport from "@/components/InsightReport"
@@ -148,13 +149,24 @@ export default function ImportTabContent() {
     }
     return null
   })
-  const [vendorsResource] = createResource(async () => {
-    const result = await listPassportVendors()
-    if (result.err) {
-      throw result.err
+  const [vendorsResource, { refetch: refetchVendors }] = createResource(
+    async (): Promise<{
+      vendors: PassportVendor[]
+      error: string | null
+    }> => {
+      const result = await listPassportVendors()
+      if (result.err) {
+        return {
+          vendors: [],
+          error: result.err.message,
+        }
+      }
+      return {
+        vendors: result.ok,
+        error: null,
+      }
     }
-    return result.ok
-  })
+  )
 
   // Import source (the vendor) is kept in the URL as `?source=` so it survives a
   // tab refresh — a user who picked "ChatGPT" and reloaded shouldn't be bounced
@@ -266,7 +278,7 @@ export default function ImportTabContent() {
   )
 
   const vendorOptions = createMemo<PassportVendor[]>(() => {
-    const fromServer = vendorsResource()
+    const fromServer = vendorsResource()?.vendors
     // Default selection is "paste", so the pre-load fallback must include it —
     // otherwise the <select> shows a value with no matching <option>.
     const base =
@@ -278,6 +290,7 @@ export default function ImportTabContent() {
           ]
     return orderVendors(base)
   })
+  const vendorLoadError = (): string | null => vendorsResource()?.error ?? null
 
   const handleFileSelect = (file: File | null) => {
     if (!file) {
@@ -480,261 +493,281 @@ export default function ImportTabContent() {
         }
       />
 
-      <Card class="min-w-0 max-w-full">
-        <CardHeader>
-          <CardTitle class="text-base">
-            <T>Import your memory</T>
-          </CardTitle>
-        </CardHeader>
-        <CardContent class="min-w-0 max-w-full space-y-4">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-xs text-muted-foreground" role="status">
-              <T>Importing into</T>
-            </span>
-            <GraphSwitcher />
-          </div>
-          <Show when={importBlockedReason()}>
-            {(reason) => (
-              <p
-                class="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-foreground"
-                role="status"
-                aria-live="polite"
-              >
-                <AlertTriangle
-                  class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                {reason()}
-              </p>
-            )}
-          </Show>
-          <div class="grid min-w-0 max-w-full gap-3 sm:grid-cols-[minmax(220px,260px)_1fr]">
-            <label class="flex min-w-0 max-w-full flex-col gap-1 text-xs font-medium text-muted-foreground">
-              <T>Source</T>
-              <select
-                value={selectedVendor()}
-                onChange={(e) =>
-                  setSelectedVendor(e.currentTarget.value as PassportVendorID)
-                }
-                disabled={uploading() || !!job() || !!importBlockedReason()}
-                aria-label={t(msg("Passport source vendor"))}
-                class="h-9 w-full min-w-0 max-w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"
-              >
-                <Show
-                  when={!vendorsResource.loading}
-                  fallback={<option>{t(msg("Loading…"))}</option>}
-                >
-                  <For each={vendorOptions()}>
-                    {(v) => (
-                      <option value={v.id} disabled={!isVendorEnabled(v.id)}>
-                        {v.label}
-                        {!isVendorEnabled(v.id)
-                          ? ` ${t(msg("(coming soon)"))}`
-                          : ""}
-                      </option>
-                    )}
-                  </For>
-                </Show>
-              </select>
-            </label>
-            <div class="flex min-w-0 max-w-full flex-col gap-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-              <p class="text-foreground">{currentVendorDetails().hint}</p>
-              <p>{currentVendorDetails().instructions}</p>
-            </div>
-          </div>
-
-          <Show when={!job()}>
-            <Show
-              when={selectedVendor() !== "paste"}
-              fallback={
-                <div class="space-y-2">
-                  <div class="space-y-2 rounded-md border bg-muted/40 p-3">
-                    <div class="flex items-center justify-between gap-2">
-                      <p class="text-xs font-medium text-foreground">
-                        <T>
-                          Don't have an export yet? Send this prompt to your
-                          other AI, then paste its reply below.
-                        </T>
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        class="shrink-0 gap-1.5"
-                        onClick={copyExportPrompt}
-                        aria-label={t(msg("Copy export prompt"))}
-                      >
-                        <Show
-                          when={promptCopied()}
-                          fallback={
-                            <>
-                              <Copy class="size-3.5" />
-                              <T>Copy prompt</T>
-                            </>
-                          }
-                        >
-                          <Check class="size-3.5" />
-                          <T>Copied</T>
-                        </Show>
-                      </Button>
-                    </div>
-                    <pre class="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-background px-3 py-2 text-xs text-muted-foreground">
-                      {PASTE_EXPORT_PROMPT}
-                    </pre>
-                  </div>
-                  <label
-                    for="passport-paste-json"
-                    class="text-xs font-medium text-muted-foreground"
-                  >
-                    <T>Paste JSON</T>
-                  </label>
-                  <textarea
-                    id="passport-paste-json"
-                    class="min-h-32 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                    placeholder='{"vendor":"paste","memories":[{"prompt":"...","response":"..."}]}'
-                    value={pasteJSON()}
-                    onInput={(e) => setPasteJSON(e.currentTarget.value)}
-                    disabled={uploading() || !!importBlockedReason()}
-                  />
-                </div>
-              }
+      <V2SettingsGroup
+        title={<T>Import your memory</T>}
+        bodyClass="min-w-0 max-w-full space-y-4 p-4"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs text-muted-foreground" role="status">
+            <T>Importing into</T>
+          </span>
+          <GraphSwitcher />
+        </div>
+        <Show when={importBlockedReason()}>
+          {(reason) => (
+            <p
+              class="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-foreground"
+              role="status"
+              aria-live="polite"
             >
-              <FileDropzone
-                file={selectedFile()}
-                accept={currentVendorDetails().accept}
-                disabled={
-                  uploading() ||
-                  !!importBlockedReason() ||
-                  !isVendorEnabled(selectedVendor())
-                }
-                allowFolder={currentVendorDetails().supportsFolder}
-                zipName={`${selectedVendor()}-folder.zip`}
-                onSelect={handleFileSelect}
+              <AlertTriangle
+                class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
               />
-            </Show>
-            <Show when={!isVendorEnabled(selectedVendor())}>
-              <p
-                class="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
-                role="status"
-              >
-                <T>
-                  The <Var>{selectedVendor()}</Var> adapter is still in QA. Pick
-                  ChatGPT, Ditto, or Paste for now.
-                </T>
-              </p>
-            </Show>
-            <Show when={errorMessage()}>
-              <p
-                class="flex items-center gap-2 text-sm text-destructive"
-                role="alert"
-              >
-                <AlertTriangle class="h-4 w-4" aria-hidden="true" />
-                {errorMessage()}
-              </p>
-            </Show>
-            <div class="flex items-center justify-end gap-2">
-              <Show when={selectedFile()}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => handleFileSelect(null)}
-                  disabled={uploading()}
-                >
-                  <T>Clear</T>
-                </Button>
-              </Show>
+              {reason()}
+            </p>
+          )}
+        </Show>
+        <Show when={vendorLoadError()}>
+          {(error) => (
+            <div
+              class="flex flex-col gap-3 rounded-md border border-destructive/35 bg-destructive/10 px-3 py-3 text-sm text-foreground sm:flex-row sm:items-center sm:justify-between"
+              role="alert"
+            >
+              <span>
+                <T>Import sources could not be loaded.</T> {error()}
+              </span>
               <Button
+                type="button"
+                variant="outline"
                 size="sm"
-                onClick={handleUpload}
-                disabled={
-                  uploading() ||
-                  !!importBlockedReason() ||
-                  !isVendorEnabled(selectedVendor()) ||
-                  (selectedVendor() === "paste"
-                    ? !pasteJSON().trim()
-                    : !selectedFile())
-                }
+                class="min-h-11 shrink-0"
+                onClick={() => void refetchVendors()}
               >
-                <Show
-                  when={uploading()}
-                  fallback={
-                    <span class="inline-flex items-center gap-2">
-                      <UploadCloud class="h-4 w-4" aria-hidden="true" />
-                      <T>Upload &amp; preview</T>
-                    </span>
-                  }
-                >
-                  <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-                  <T>Uploading…</T>
-                </Show>
+                <RefreshCw class="size-4" aria-hidden="true" />
+                <T>Try again</T>
               </Button>
             </div>
-          </Show>
+          )}
+        </Show>
+        <div class="grid min-w-0 max-w-full gap-3 sm:grid-cols-[minmax(220px,260px)_1fr]">
+          <label class="flex min-w-0 max-w-full flex-col gap-1 text-xs font-medium text-muted-foreground">
+            <T>Source</T>
+            <select
+              value={selectedVendor()}
+              onChange={(e) =>
+                setSelectedVendor(e.currentTarget.value as PassportVendorID)
+              }
+              disabled={
+                vendorsResource.loading ||
+                uploading() ||
+                !!job() ||
+                !!importBlockedReason()
+              }
+              aria-label={t(msg("Passport source vendor"))}
+              class="h-9 w-full min-w-0 max-w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"
+            >
+              <Show
+                when={!vendorsResource.loading}
+                fallback={<option>{t(msg("Loading…"))}</option>}
+              >
+                <For each={vendorOptions()}>
+                  {(v) => (
+                    <option value={v.id} disabled={!isVendorEnabled(v.id)}>
+                      {v.label}
+                      {!isVendorEnabled(v.id)
+                        ? ` ${t(msg("(coming soon)"))}`
+                        : ""}
+                    </option>
+                  )}
+                </For>
+              </Show>
+            </select>
+          </label>
+          <div class="flex min-w-0 max-w-full flex-col gap-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            <p class="text-foreground">{currentVendorDetails().hint}</p>
+            <p>{currentVendorDetails().instructions}</p>
+          </div>
+        </div>
 
-          <Show when={job()}>
-            {(currentJob) => (
-              <JobPanel
-                job={currentJob()}
-                onCommit={handleCommit}
-                onReset={handleReset}
-                committing={committing()}
-                commitDisabled={
-                  !!importBlockedReason() ||
-                  !jobTarget() ||
-                  !activeGraphTargetMatches(jobTarget()!, activeGraph())
-                }
-                commitDisabledReason={
-                  jobTarget() &&
-                  !activeGraphTargetMatches(jobTarget()!, activeGraph())
-                    ? t(
-                        msg(
-                          "This preview is locked to {{label}}. Switch back to continue."
-                        ),
-                        { label: jobTarget()?.label ?? "" }
-                      )
-                    : (importBlockedReason() ?? undefined)
-                }
-              />
-            )}
+        <Show when={!job()}>
+          <Show
+            when={selectedVendor() !== "paste"}
+            fallback={
+              <div class="space-y-2">
+                <div class="space-y-2 rounded-md border bg-muted/40 p-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <p class="text-xs font-medium text-foreground">
+                      <T>
+                        Don't have an export yet? Send this prompt to your other
+                        AI, then paste its reply below.
+                      </T>
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      class="shrink-0 gap-1.5"
+                      onClick={copyExportPrompt}
+                      aria-label={t(msg("Copy export prompt"))}
+                    >
+                      <Show
+                        when={promptCopied()}
+                        fallback={
+                          <>
+                            <Copy class="size-3.5" />
+                            <T>Copy prompt</T>
+                          </>
+                        }
+                      >
+                        <Check class="size-3.5" />
+                        <T>Copied</T>
+                      </Show>
+                    </Button>
+                  </div>
+                  <pre class="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-background px-3 py-2 text-xs text-muted-foreground">
+                    {PASTE_EXPORT_PROMPT}
+                  </pre>
+                </div>
+                <label
+                  for="passport-paste-json"
+                  class="text-xs font-medium text-muted-foreground"
+                >
+                  <T>Paste JSON</T>
+                </label>
+                <textarea
+                  id="passport-paste-json"
+                  class="min-h-32 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  placeholder='{"vendor":"paste","memories":[{"prompt":"...","response":"..."}]}'
+                  value={pasteJSON()}
+                  onInput={(e) => setPasteJSON(e.currentTarget.value)}
+                  disabled={uploading() || !!importBlockedReason()}
+                />
+              </div>
+            }
+          >
+            <FileDropzone
+              file={selectedFile()}
+              accept={currentVendorDetails().accept}
+              disabled={
+                uploading() ||
+                !!importBlockedReason() ||
+                !isVendorEnabled(selectedVendor())
+              }
+              allowFolder={currentVendorDetails().supportsFolder}
+              zipName={`${selectedVendor()}-folder.zip`}
+              onSelect={handleFileSelect}
+            />
           </Show>
-        </CardContent>
-      </Card>
+          <Show when={!isVendorEnabled(selectedVendor())}>
+            <p
+              class="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+              role="status"
+            >
+              <T>
+                The <Var>{selectedVendor()}</Var> adapter is still in QA. Pick
+                ChatGPT, Ditto, or Paste for now.
+              </T>
+            </p>
+          </Show>
+          <Show when={errorMessage()}>
+            <p
+              class="flex items-center gap-2 text-sm text-destructive"
+              role="alert"
+            >
+              <AlertTriangle class="h-4 w-4" aria-hidden="true" />
+              {errorMessage()}
+            </p>
+          </Show>
+          <div class="flex items-center justify-end gap-2">
+            <Show when={selectedFile()}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => handleFileSelect(null)}
+                disabled={uploading()}
+              >
+                <T>Clear</T>
+              </Button>
+            </Show>
+            <Button
+              size="sm"
+              onClick={handleUpload}
+              disabled={
+                uploading() ||
+                !!importBlockedReason() ||
+                !isVendorEnabled(selectedVendor()) ||
+                (selectedVendor() === "paste"
+                  ? !pasteJSON().trim()
+                  : !selectedFile())
+              }
+            >
+              <Show
+                when={uploading()}
+                fallback={
+                  <span class="inline-flex items-center gap-2">
+                    <UploadCloud class="h-4 w-4" aria-hidden="true" />
+                    <T>Upload &amp; preview</T>
+                  </span>
+                }
+              >
+                <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+                <T>Uploading…</T>
+              </Show>
+            </Button>
+          </div>
+        </Show>
 
-      <Card>
-        <CardHeader>
-          <CardTitle class="text-base">
-            <T>What gets imported?</T>
-          </CardTitle>
-        </CardHeader>
-        <CardContent class="space-y-2 text-sm text-muted-foreground">
-          <p>
-            <T>
-              Ditto pairs each user→assistant turn into a memory, runs it
-              through the same embedding + KG sync as your live chats, and tags
-              every imported row with its source (
-            </T>{" "}
-            <code class="rounded bg-muted px-1.5 py-0.5 text-xs">
-              import:chatgpt:conversation
-            </code>{" "}
-            <T>or</T>{" "}
-            <code class="rounded bg-muted px-1.5 py-0.5 text-xs">
-              import:chatgpt:bio
-            </code>
-            <T>
-              ) so you can audit exactly what landed. Re-importing the same
-              export is safe: each memory carries a stable vendor id and
-              duplicates are skipped, not duplicated.
-            </T>
-          </p>
-          <p>
-            <T>
-              Imports run as a background job: keep using Ditto, and your
-              workspace fills in. Subjects are regenerated automatically by the
-              knowledge graph sync once memories are in.
-            </T>
-          </p>
-        </CardContent>
-      </Card>
+        <Show when={job()}>
+          {(currentJob) => (
+            <JobPanel
+              job={currentJob()}
+              onCommit={handleCommit}
+              onReset={handleReset}
+              committing={committing()}
+              commitDisabled={
+                !!importBlockedReason() ||
+                !jobTarget() ||
+                !activeGraphTargetMatches(jobTarget()!, activeGraph())
+              }
+              commitDisabledReason={
+                jobTarget() &&
+                !activeGraphTargetMatches(jobTarget()!, activeGraph())
+                  ? t(
+                      msg(
+                        "This preview is locked to {{label}}. Switch back to continue."
+                      ),
+                      { label: jobTarget()?.label ?? "" }
+                    )
+                  : (importBlockedReason() ?? undefined)
+              }
+            />
+          )}
+        </Show>
+      </V2SettingsGroup>
+
+      <V2SettingsGroup title={<T>What gets imported?</T>}>
+        <V2SettingsRow class="items-start">
+          <div class="space-y-2 text-sm text-muted-foreground">
+            <p>
+              <T>
+                Ditto pairs each user→assistant turn into a memory, runs it
+                through the same embedding + KG sync as your live chats, and
+                tags every imported row with its source (
+              </T>{" "}
+              <code class="rounded bg-muted px-1.5 py-0.5 text-xs">
+                import:chatgpt:conversation
+              </code>{" "}
+              <T>or</T>{" "}
+              <code class="rounded bg-muted px-1.5 py-0.5 text-xs">
+                import:chatgpt:bio
+              </code>
+              <T>
+                ) so you can audit exactly what landed. Re-importing the same
+                export is safe: each memory carries a stable vendor id and
+                duplicates are skipped, not duplicated.
+              </T>
+            </p>
+            <p>
+              <T>
+                Imports run as a background job: keep using Ditto, and your
+                workspace fills in. Subjects are regenerated automatically by
+                the knowledge graph sync once memories are in.
+              </T>
+            </p>
+          </div>
+        </V2SettingsRow>
+      </V2SettingsGroup>
     </V2SettingsPage>
   )
 }

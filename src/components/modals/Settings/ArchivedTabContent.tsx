@@ -121,13 +121,13 @@ const ArchivedTabContent: Component = () => {
         title={<T>Archived agents</T>}
         bodyClass="v2-settings-composed-body"
         action={
-          <Show when={archivedQuery.isFetching}>
+          <Show when={archivedQuery.isFetching && !archivedQuery.isPending}>
             <LoaderCircle class="h-4 w-4 animate-spin text-muted-foreground" />
           </Show>
         }
       >
         <div class="v2-settings-toolbar relative">
-          <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search class="pointer-events-none absolute left-6 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search()}
             onInput={(event) => setSearch(event.currentTarget.value)}
@@ -153,63 +153,80 @@ const ArchivedTabContent: Component = () => {
               onRetry={() => archivedQuery.refetch()}
             />
           </Match>
-          <Match when={filteredSessions().length === 0}>
+          <Match when={archivedQuery.isLoading || archivedQuery.isPending}>
             <V2SettingsEmpty
-              title={
-                <Show
-                  when={search().trim()}
-                  fallback={<T>No archived agents</T>}
-                >
-                  <T>No archived agents match this search</T>
-                </Show>
+              icon={<LoaderCircle class="h-5 w-5 animate-spin" />}
+              title={<T>Loading archived agents</T>}
+            />
+          </Match>
+          <Match when={archivedSessions().length === 0}>
+            <V2SettingsEmpty
+              icon={<ArchiveRestore class="h-5 w-5" />}
+              title={<T>No archived agents</T>}
+              description={
+                <T>
+                  Agents you archive will appear here. You can restore or
+                  permanently delete them.
+                </T>
               }
             />
           </Match>
           <Match when={true}>
-            <div>
-              <For each={filteredSessions()}>
-                {(session) => (
-                  <div class="v2-settings-row">
-                    <div class="min-w-0 flex-1">
-                      <div class="truncate text-sm font-medium text-foreground">
-                        {session.title || t(msg("Untitled Agent"))}
+            <Show
+              when={filteredSessions().length > 0}
+              fallback={
+                <V2SettingsEmpty
+                  icon={<Search class="h-5 w-5" />}
+                  title={<T>No archived agents match this search</T>}
+                  description={<T>Try another name.</T>}
+                />
+              }
+            >
+              <div>
+                <For each={filteredSessions()}>
+                  {(session) => (
+                    <div class="v2-settings-row">
+                      <div class="min-w-0 flex-1">
+                        <div class="truncate text-sm font-medium text-foreground">
+                          {session.title || t(msg("Untitled Agent"))}
+                        </div>
+                        <div class="text-xs text-muted-foreground">
+                          <T>Archived agent - updated</T>{" "}
+                          {formatDate(session.updatedAt)}
+                        </div>
                       </div>
-                      <div class="text-xs text-muted-foreground">
-                        <T>Archived agent - updated</T>{" "}
-                        {formatDate(session.updatedAt)}
-                      </div>
+                      <Show when={isWritable()}>
+                        <div class="flex shrink-0 items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleUnarchive(session)}
+                            aria-label={t(msg("Unarchive {{name}}"), {
+                              name: session.title || t(msg("agent")),
+                            })}
+                          >
+                            <ArchiveRestore class="h-4 w-4" />
+                            <T>Unarchive</T>
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            class="text-destructive hover:text-destructive"
+                            onClick={() => handleDeleteForever(session)}
+                            aria-label={t(msg("Delete {{name}} forever"), {
+                              name: session.title || t(msg("agent")),
+                            })}
+                          >
+                            <Trash2 class="h-4 w-4" />
+                            <T>Delete forever</T>
+                          </Button>
+                        </div>
+                      </Show>
                     </div>
-                    <Show when={isWritable()}>
-                      <div class="flex shrink-0 items-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleUnarchive(session)}
-                          aria-label={t(msg("Unarchive {{name}}"), {
-                            name: session.title || t(msg("agent")),
-                          })}
-                        >
-                          <ArchiveRestore class="h-4 w-4" />
-                          <T>Unarchive</T>
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          class="text-destructive hover:text-destructive"
-                          onClick={() => handleDeleteForever(session)}
-                          aria-label={t(msg("Delete {{name}} forever"), {
-                            name: session.title || t(msg("agent")),
-                          })}
-                        >
-                          <Trash2 class="h-4 w-4" />
-                          <T>Delete forever</T>
-                        </Button>
-                      </div>
-                    </Show>
-                  </div>
-                )}
-              </For>
-            </div>
+                  )}
+                </For>
+              </div>
+            </Show>
           </Match>
         </Switch>
       </V2SettingsGroup>

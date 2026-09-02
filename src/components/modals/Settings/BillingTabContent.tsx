@@ -22,14 +22,11 @@ import {
   type SubscriptionTier,
 } from "@/api/subscriptions"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  V2SettingsGroup,
+  V2SettingsRow,
+} from "@/components/v2/V2SettingsPrimitives"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
@@ -42,10 +39,7 @@ import {
   loadBillingStoreEnvironment,
 } from "@/lib/billingEnvironment"
 import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
-import {
-  planTierDisplayName,
-  planTierPresentationText,
-} from "@/lib/planTierNames"
+import { planTierDisplayName } from "@/lib/planTierNames"
 import {
   canShowTestFlightBillingFields,
   formatTestFlightSubscriptionStatus,
@@ -98,9 +92,11 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   )
 
   const user = () =>
-    userQuery.isLoading || userQuery.isPending || userQuery.status !== "success"
+    userQuery.isLoading || userQuery.isPending || userQuery.isError
       ? undefined
       : userQuery.data
+  const isUserReady = (): boolean =>
+    !userQuery.isPending && !userQuery.isError && !!user()
 
   onMount(() => {
     void loadBillingStoreEnvironment().then(setBillingEnvironment)
@@ -174,6 +170,10 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   }
 
   const handleSubscribe = async () => {
+    if (!isUserReady()) {
+      toast.error(t(msg("Your billing profile is not available yet")))
+      return
+    }
     const tier = selectedTier()
     const price = monthlyPriceForTier(tier)
     if (!tier || !price) {
@@ -199,6 +199,10 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   }
 
   const handleManageSubscription = async () => {
+    if (!isUserReady()) {
+      toast.error(t(msg("Your billing profile is not available yet")))
+      return
+    }
     setBillingAction("portal")
     try {
       const session = await createBillingPortalSession({
@@ -224,211 +228,282 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
       }
     >
       <CreditTopUpCard embedded={props.embedded} />
-      <Card class="rounded-lg border bg-card/80 shadow-sm">
-        <CardHeader class="pb-3">
-          <CardTitle class="flex items-center gap-2 text-base">
+      <V2SettingsGroup
+        title={
+          <span class="flex items-center gap-2">
             <CreditCard class="h-4 w-4 text-muted-foreground" />
             <T>Ditto billing</T>
-          </CardTitle>
-          <CardDescription>
-            <T>
-              Set up Ditto-managed provider access when you do not want to bring
-              your own keys.
-            </T>
-          </CardDescription>
-        </CardHeader>
-        <CardContent class="space-y-5">
-          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div class="rounded-md border bg-background/60 p-3">
-              <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                <T>Status</T>
-              </div>
-              <div class="mt-1 text-sm font-medium">
-                {formatSubscriptionStatus(user()?.subscriptionStatus)}
-              </div>
-            </div>
-            <div class="rounded-md border bg-background/60 p-3">
-              <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                <T>Balance</T>
-              </div>
-              <div class="mt-1 text-sm font-medium">
-                {formatDollarBalance(user()?.balance)}
-              </div>
-            </div>
-            <Show when={showTestFlightFields()}>
-              <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
-                <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                  <T>Status - TestFlight</T>
-                </div>
-                <div class="mt-1 text-sm font-medium">
-                  {testFlightStatusLabel()}
-                </div>
-              </div>
+          </span>
+        }
+        description={
+          <T>
+            Set up Ditto-managed provider access when you do not want to bring
+            your own keys.
+          </T>
+        }
+      >
+        <Show when={userQuery.isError}>
+          <V2SettingsRow
+            tone="warning"
+            role="alert"
+            title={<T>Billing profile unavailable</T>}
+            description={
+              <T>
+                Ditto could not verify your current plan or balance. Financial
+                actions stay disabled until the profile loads.
+              </T>
+            }
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="min-h-11"
+                onClick={() => void userQuery.refetch()}
+              >
+                <T>Try again</T>
+              </Button>
+            }
+          />
+        </Show>
+        <V2SettingsRow
+          title={<T>Status</T>}
+          action={
+            <Show
+              when={!userQuery.isPending}
+              fallback={<Skeleton class="h-4 w-20 rounded" />}
+            >
+              <span class="text-sm font-medium">
+                {userQuery.isError
+                  ? t(msg("Unavailable"))
+                  : formatSubscriptionStatus(user()?.subscriptionStatus)}
+              </span>
             </Show>
-            <Show when={showTestFlightBalance()}>
-              <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
-                <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                  <T>Test Balance</T>
-                </div>
-                <div class="mt-1 text-sm font-medium">
-                  {formatDollarBalance(user()?.testBalance)}
-                </div>
-              </div>
+          }
+        />
+        <V2SettingsRow
+          title={<T>Balance</T>}
+          action={
+            <Show
+              when={!userQuery.isPending}
+              fallback={<Skeleton class="h-4 w-16 rounded" />}
+            >
+              <span class="text-sm font-medium">
+                {userQuery.isError
+                  ? t(msg("Unavailable"))
+                  : formatDollarBalance(user()?.balance)}
+              </span>
             </Show>
-          </div>
+          }
+        />
+        <Show when={showTestFlightFields()}>
+          <V2SettingsRow
+            title={<T>Status - TestFlight</T>}
+            tone="warning"
+            action={
+              <span class="text-sm font-medium">{testFlightStatusLabel()}</span>
+            }
+          />
+        </Show>
+        <Show when={showTestFlightBalance()}>
+          <V2SettingsRow
+            title={<T>Test Balance</T>}
+            tone="warning"
+            action={
+              <span class="text-sm font-medium">
+                {formatDollarBalance(user()?.testBalance)}
+              </span>
+            }
+          />
+        </Show>
 
-          <Show
-            when={isRevenueCatManagedSubscription()}
-            fallback={
-              <>
+        <Show
+          when={isRevenueCatManagedSubscription()}
+          fallback={
+            <>
+              <Show
+                when={!tiersQuery.isPending}
+                fallback={
+                  <div class="border-t">
+                    <For each={[0, 1, 2]}>
+                      {() => (
+                        <V2SettingsRow
+                          title={<Skeleton class="h-4 w-24 rounded" />}
+                          description={<Skeleton class="h-3 w-44 rounded" />}
+                          action={<Skeleton class="h-5 w-16 rounded" />}
+                        />
+                      )}
+                    </For>
+                  </div>
+                }
+              >
                 <Show
-                  when={!tiersQuery.isPending}
+                  when={paidTiers().length > 0}
                   fallback={
-                    <div class="grid gap-3 md:grid-cols-3">
-                      <Skeleton class="h-36 rounded-lg" />
-                      <Skeleton class="h-36 rounded-lg" />
-                      <Skeleton class="h-36 rounded-lg" />
-                    </div>
+                    <V2SettingsRow
+                      class="border-t"
+                      title={
+                        <T>Subscription tiers are not available right now.</T>
+                      }
+                      tone="warning"
+                      role="status"
+                    />
                   }
                 >
-                  <Show
-                    when={paidTiers().length > 0}
-                    fallback={
-                      <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
-                        <T>Subscription tiers are not available right now.</T>
-                      </div>
-                    }
-                  >
-                    <div class="grid gap-3 md:grid-cols-3">
-                      <For each={paidTiers()}>
-                        {(tier) => {
-                          const isSelected = () =>
-                            selectedTier()?.planTier === tier.planTier
-                          return (
-                            <button
-                              type="button"
-                              class={cn(
-                                "flex min-h-36 flex-col rounded-lg border bg-background/60 p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                                isSelected()
-                                  ? "border-primary bg-primary/10 text-foreground"
-                                  : "hover:bg-muted/45"
-                              )}
-                              onClick={() => setSelectedPlanTier(tier.planTier)}
-                              aria-pressed={isSelected()}
-                            >
-                              <div class="flex items-start justify-between gap-3">
-                                <div>
-                                  <div class="text-sm font-semibold">
-                                    {planTierDisplayName(
-                                      tier.planTier,
-                                      tier.name
+                  <ul class="m-0 list-none border-t p-0">
+                    <For each={paidTiers()}>
+                      {(tier) => {
+                        const isSelected = () =>
+                          selectedTier()?.planTier === tier.planTier
+                        const planLabelID = `billing-plan-${tier.planTier}-label`
+                        const planDescriptionID = `billing-plan-${tier.planTier}-description`
+                        const planPriceID = `billing-plan-${tier.planTier}-price`
+                        return (
+                          <V2SettingsRow
+                            as="li"
+                            class={cn(
+                              "relative transition-colors",
+                              !isSelected() && "hover:bg-muted/45"
+                            )}
+                            tone={isSelected() ? "positive" : "neutral"}
+                            title={
+                              <>
+                                <button
+                                  type="button"
+                                  class="v2-settings-row-open cursor-pointer bg-transparent"
+                                  aria-labelledby={`${planLabelID} ${planPriceID}`}
+                                  aria-describedby={planDescriptionID}
+                                  aria-pressed={isSelected()}
+                                  onClick={() =>
+                                    setSelectedPlanTier(tier.planTier)
+                                  }
+                                />
+                                <span
+                                  id={planLabelID}
+                                  class="flex flex-wrap items-center gap-2"
+                                >
+                                  {planTierDisplayName(
+                                    tier.planTier,
+                                    tier.name
+                                  )}
+                                  <Show when={tier.mostPopular}>
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
+                                      <Sparkles class="h-3 w-3" />
+                                      <T>Recommended</T>
+                                    </span>
+                                  </Show>
+                                </span>
+                              </>
+                            }
+                            description={
+                              <span id={planDescriptionID}>
+                                {tier.description}
+                              </span>
+                            }
+                            action={
+                              <span class="flex shrink-0 flex-col items-end gap-1 text-right">
+                                <span
+                                  id={planPriceID}
+                                  class="text-sm font-semibold text-foreground"
+                                >
+                                  {formatMonthlyPrice(tier)}
+                                </span>
+                                <Show when={isSelected()}>
+                                  <span class="flex items-center gap-1 text-xs font-medium text-primary">
+                                    <Check class="h-3.5 w-3.5" />
+                                    {currentPlanTier() === tier.planTier ? (
+                                      <T>Current plan</T>
+                                    ) : (
+                                      <T>Selected</T>
                                     )}
-                                  </div>
-                                  <div class="mt-1 text-2xl font-semibold tracking-tight">
-                                    {formatMonthlyPrice(tier)}
-                                  </div>
-                                </div>
-                                <Show when={tier.mostPopular}>
-                                  <span class="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
-                                    <Sparkles class="h-3 w-3" />
-                                    <T>Recommended</T>
                                   </span>
                                 </Show>
-                              </div>
-                              <p class="mt-3 line-clamp-2 text-sm text-muted-foreground">
-                                {planTierPresentationText(
-                                  tier.planTier,
-                                  tier.description
-                                )}
-                              </p>
-                              <Show when={isSelected()}>
-                                <span class="mt-auto flex items-center gap-1 pt-4 text-xs font-medium text-primary">
-                                  <Check class="h-3.5 w-3.5" />
-                                  {currentPlanTier() === tier.planTier ? (
-                                    <T>Current plan</T>
-                                  ) : (
-                                    <T>Selected</T>
-                                  )}
-                                </span>
-                              </Show>
-                            </button>
-                          )
-                        }}
-                      </For>
-                    </div>
-                  </Show>
+                              </span>
+                            }
+                          />
+                        )
+                      }}
+                    </For>
+                  </ul>
                 </Show>
+              </Show>
 
-                <Show
-                  when={canManageStripeSubscription()}
-                  fallback={
+              <Show
+                when={canManageStripeSubscription()}
+                fallback={
+                  <V2SettingsRow
+                    class="[&>.v2-settings-row-action]:w-full"
+                    action={
+                      <Button
+                        class="w-full"
+                        disabled={
+                          billingAction() !== null ||
+                          tiersQuery.isPending ||
+                          !selectedTier() ||
+                          !isUserReady()
+                        }
+                        onClick={handleSubscribe}
+                      >
+                        <Show
+                          when={billingAction() === "checkout"}
+                          fallback={
+                            <>
+                              <CreditCard class="h-4 w-4" />
+                              <T>
+                                Set up Ditto billing for{" "}
+                                <Var>{formatMonthlyPrice(selectedTier())}</Var>
+                              </T>
+                            </>
+                          }
+                        >
+                          <Loader2 class="h-4 w-4 animate-spin" />
+                          <T>Opening checkout</T>
+                        </Show>
+                      </Button>
+                    }
+                  />
+                }
+              >
+                <V2SettingsRow
+                  class="[&>.v2-settings-row-action]:w-full"
+                  action={
                     <Button
                       class="w-full"
-                      disabled={
-                        billingAction() !== null ||
-                        tiersQuery.isPending ||
-                        !selectedTier()
-                      }
-                      onClick={handleSubscribe}
+                      variant="outline"
+                      disabled={billingAction() !== null || !isUserReady()}
+                      onClick={handleManageSubscription}
                     >
                       <Show
-                        when={billingAction() === "checkout"}
+                        when={billingAction() === "portal"}
                         fallback={
                           <>
-                            <CreditCard class="h-4 w-4" />
-                            <T>
-                              Set up Ditto billing for{" "}
-                              <Var>{formatMonthlyPrice(selectedTier())}</Var>
-                            </T>
+                            <ExternalLink class="h-4 w-4" />
+                            <T>Manage subscription</T>
                           </>
                         }
                       >
                         <Loader2 class="h-4 w-4 animate-spin" />
-                        <T>Opening checkout</T>
+                        <T>Opening portal</T>
                       </Show>
                     </Button>
                   }
-                >
-                  <Button
-                    class="w-full"
-                    variant="outline"
-                    disabled={billingAction() !== null}
-                    onClick={handleManageSubscription}
-                  >
-                    <Show
-                      when={billingAction() === "portal"}
-                      fallback={
-                        <>
-                          <ExternalLink class="h-4 w-4" />
-                          <T>Manage subscription</T>
-                        </>
-                      }
-                    >
-                      <Loader2 class="h-4 w-4 animate-spin" />
-                      <T>Opening portal</T>
-                    </Show>
-                  </Button>
-                </Show>
-              </>
+                />
+              </Show>
+            </>
+          }
+        >
+          <V2SettingsRow
+            title={<T>Managed through Apple</T>}
+            description={
+              <T>
+                You chose to manage billing through Apple. Open Ditto on iOS or
+                Apple Subscriptions to make changes to this plan.
+              </T>
             }
-          >
-            <div
-              class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground"
-              role="status"
-            >
-              <div class="font-medium text-foreground">
-                <T>Managed through Apple</T>
-              </div>
-              <p class="mt-1">
-                <T>
-                  You chose to manage billing through Apple. Open Ditto on iOS
-                  or Apple Subscriptions to make changes to this plan.
-                </T>
-              </p>
-            </div>
-          </Show>
-        </CardContent>
-      </Card>
+            role="status"
+          />
+        </Show>
+      </V2SettingsGroup>
     </div>
   )
 }
