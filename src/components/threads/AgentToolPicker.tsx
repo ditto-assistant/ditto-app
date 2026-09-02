@@ -21,6 +21,40 @@ type ConnectedAppGroup = {
   allTools?: AgentTool[]
 }
 
+type ToolAccess = NonNullable<AgentTool["access"]>
+
+const TOOL_ACCESS_LEVELS = ["read_only", "write", "destructive"] as const
+
+const toolAccess = (tool: AgentTool): ToolAccess => tool.access ?? "write"
+
+const accessLabel = (access: ToolAccess) => {
+  if (access === "read_only") return "Read-only"
+  if (access === "destructive") return "Destructive"
+  return "Write"
+}
+
+const accessBadgeClass = (access: ToolAccess) => {
+  if (access === "read_only") {
+    return "border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]"
+  }
+  if (access === "destructive") {
+    return "border-destructive/30 bg-destructive/10 text-destructive"
+  }
+  return "border-[var(--status-warning)]/30 bg-[var(--status-warning)]/10 text-[var(--status-warning)]"
+}
+
+const accessDotClass = (access: ToolAccess) => {
+  if (access === "read_only") return "bg-[var(--status-positive)]"
+  if (access === "destructive") return "bg-destructive"
+  return "bg-[var(--status-warning)]"
+}
+
+const groupToolsByAccess = (tools: AgentTool[]) =>
+  TOOL_ACCESS_LEVELS.map((access) => ({
+    access,
+    tools: tools.filter((tool) => toolAccess(tool) === access),
+  })).filter((group) => group.tools.length > 0)
+
 const DITTO_CATEGORIES = [
   { id: "browser", label: "Browser" },
   { id: "memory", label: "Memory" },
@@ -62,6 +96,9 @@ const groupLabel = (tool: AgentTool) => {
   if (tool.group === "mcp") return tool.connectionName || "MCP connections"
   return tool.connectionName || tool.group || "Other tools"
 }
+
+const isConnectedAppSource = (source: AgentTool["group"]) =>
+  source === "composio" || source === "app"
 
 export function AgentToolPicker(props: {
   catalog?: AgentToolsResponse
@@ -107,7 +144,7 @@ export function AgentToolPicker(props: {
     const grouped = new Map<string, ToolGroup>()
     for (const tool of listedTools()) {
       const label = groupLabel(tool)
-      const connectedApp = tool.group === "composio" || tool.group === "app"
+      const connectedApp = isConnectedAppSource(tool.group)
       const id = connectedApp
         ? "composio:connected-apps"
         : `${tool.group}:${tool.connectionId || label}`
@@ -134,7 +171,7 @@ export function AgentToolPicker(props: {
   }
 
   const connectedAppsFor = (group: ToolGroup): ConnectedAppGroup[] => {
-    if (group.source !== "composio" && group.source !== "app") return []
+    if (!isConnectedAppSource(group.source)) return []
     const apps = new Map<string, ConnectedAppGroup>()
     for (const tool of group.tools) {
       const id = tool.connectionId || tool.connectionName || "connected-app"
@@ -469,12 +506,12 @@ export function AgentToolPicker(props: {
                                       setQuery(event.currentTarget.value)
                                     }
                                     placeholder={t(
-                                      group.source === "composio"
+                                      isConnectedAppSource(group.source)
                                         ? msg("Find an app or action…")
                                         : msg("Find a tool…")
                                     )}
                                     aria-label={t(
-                                      group.source === "composio"
+                                      isConnectedAppSource(group.source)
                                         ? msg("Find an app or action")
                                         : msg("Find a tool")
                                     )}
@@ -483,11 +520,19 @@ export function AgentToolPicker(props: {
                                 </div>
                               </Show>
 
+                              <Show when={isConnectedAppSource(group.source)}>
+                                <AccessLevelControls
+                                  tools={group.tools}
+                                  selected={selectedSet()}
+                                  onSetEnabled={setGroupEnabled}
+                                />
+                              </Show>
+
                               <Show
                                 when={group.source === "ditto" && !query()}
                                 fallback={
                                   <Show
-                                    when={group.source === "composio"}
+                                    when={isConnectedAppSource(group.source)}
                                     fallback={
                                       <ToolChips
                                         tools={filteredTools(group)}
@@ -722,60 +767,66 @@ function ConnectedAppRows(props: {
 
               <Show when={props.expanded === app.id}>
                 <div class="border-t border-border bg-muted/20">
-                  <For each={app.tools}>
-                    {(tool) => {
-                      const selected = () => props.selected.has(tool.name)
-                      const interactive = () => tool.available || selected()
-                      return (
-                        <button
-                          type="button"
-                          aria-pressed={selected()}
-                          aria-label={`${selected() ? "Disable" : "Enable"} ${tool.label}`}
-                          disabled={!interactive()}
-                          onClick={() => props.onToggle(tool.name)}
-                          class="flex min-h-10 w-full items-center gap-2 border-b border-border/70 px-3 py-2 text-left last:border-b-0 hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
+                  <For each={groupToolsByAccess(app.tools)}>
+                    {(accessGroup) => (
+                      <section
+                        aria-label={`${accessLabel(accessGroup.access)} actions`}
+                        class="border-b border-border last:border-b-0"
+                      >
+                        <div class="flex items-center gap-2 border-b border-border/70 bg-background/60 px-3 py-1.5">
                           <span
-                            class={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                              selected()
-                                ? "border-primary bg-primary text-primary-foreground"
-                                : "border-input bg-background"
-                            }`}
+                            class={`h-2 w-2 shrink-0 rounded-full ${accessDotClass(accessGroup.access)}`}
+                          />
+                          <span
+                            class={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${accessBadgeClass(accessGroup.access)}`}
                           >
-                            <Show when={selected()}>
-                              <Check class="h-3 w-3" />
-                            </Show>
+                            {accessLabel(accessGroup.access)}
                           </span>
-                          <span class="min-w-0 flex-1">
-                            <span class="flex min-w-0 items-center gap-1.5">
-                              <span class="truncate text-xs text-foreground">
-                                {tool.label}
-                              </span>
-                              <Show when={tool.access === "read_only"}>
-                                <span class="shrink-0 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                                  <T>Read-only</T>
-                                </span>
-                              </Show>
-                              <Show when={tool.access === "write"}>
-                                <span class="shrink-0 rounded-full bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-400">
-                                  <T>Write</T>
-                                </span>
-                              </Show>
-                              <Show when={tool.access === "destructive"}>
-                                <span class="shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
-                                  <T>Destructive</T>
-                                </span>
-                              </Show>
-                            </span>
-                            <Show when={tool.description}>
-                              <span class="block truncate text-[11px] text-muted-foreground">
-                                {tool.description}
-                              </span>
-                            </Show>
+                          <span class="text-[10px] text-muted-foreground">
+                            {accessGroup.tools.length}
                           </span>
-                        </button>
-                      )
-                    }}
+                        </div>
+                        <For each={accessGroup.tools}>
+                          {(tool) => {
+                            const selected = () => props.selected.has(tool.name)
+                            const interactive = () =>
+                              tool.available || selected()
+                            return (
+                              <button
+                                type="button"
+                                aria-pressed={selected()}
+                                aria-label={`${selected() ? "Disable" : "Enable"} ${tool.label}`}
+                                disabled={!interactive()}
+                                onClick={() => props.onToggle(tool.name)}
+                                class="flex min-h-10 w-full items-center gap-2 border-b border-border/70 px-3 py-2 text-left last:border-b-0 hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                <span
+                                  class={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                    selected()
+                                      ? "border-primary bg-primary text-primary-foreground"
+                                      : "border-input bg-background"
+                                  }`}
+                                >
+                                  <Show when={selected()}>
+                                    <Check class="h-3 w-3" />
+                                  </Show>
+                                </span>
+                                <span class="min-w-0 flex-1">
+                                  <span class="block truncate text-xs text-foreground">
+                                    {tool.label}
+                                  </span>
+                                  <Show when={tool.description}>
+                                    <span class="block truncate text-[11px] text-muted-foreground">
+                                      {tool.description}
+                                    </span>
+                                  </Show>
+                                </span>
+                              </button>
+                            )
+                          }}
+                        </For>
+                      </section>
+                    )}
                   </For>
                 </div>
               </Show>
@@ -783,6 +834,70 @@ function ConnectedAppRows(props: {
           )
         }}
       </For>
+    </div>
+  )
+}
+
+function AccessLevelControls(props: {
+  tools: AgentTool[]
+  selected: Set<string>
+  onSetEnabled: (tools: AgentTool[], enabled: boolean) => void
+}) {
+  return (
+    <div class="space-y-1.5">
+      <div class="flex items-end justify-between gap-2">
+        <div>
+          <p class="text-[11px] font-medium text-foreground">
+            <T>Access levels</T>
+          </p>
+          <p class="text-[10px] text-muted-foreground">
+            <T>Control every connected app action by risk.</T>
+          </p>
+        </div>
+      </div>
+      <div
+        class="overflow-hidden rounded-md border border-border bg-background"
+        role="group"
+        aria-label="Connected app access levels"
+      >
+        <For each={groupToolsByAccess(props.tools)}>
+          {(accessGroup) => {
+            const selectable = () =>
+              accessGroup.tools.filter((tool) => tool.available)
+            const selectedCount = () =>
+              accessGroup.tools.filter((tool) => props.selected.has(tool.name))
+                .length
+            const enabled = () => selectedCount() > 0
+
+            return (
+              <div class="flex min-h-11 items-center gap-2 border-b border-border px-2.5 py-2 last:border-b-0">
+                <span
+                  class={`h-2.5 w-2.5 shrink-0 rounded-full ${accessDotClass(accessGroup.access)}`}
+                />
+                <span class="min-w-0 flex-1">
+                  <span
+                    class={`inline-flex rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${accessBadgeClass(accessGroup.access)}`}
+                  >
+                    {accessLabel(accessGroup.access)}
+                  </span>
+                  <span class="ml-2 text-[10px] text-muted-foreground">
+                    {selectedCount()} <T>of</T> {accessGroup.tools.length}{" "}
+                    <T>enabled</T>
+                  </span>
+                </span>
+                <Switch
+                  checked={enabled()}
+                  disabled={selectable().length === 0}
+                  onChange={(next) =>
+                    props.onSetEnabled(accessGroup.tools, next)
+                  }
+                  aria-label={`${accessLabel(accessGroup.access)} connected app tools`}
+                />
+              </div>
+            )
+          }}
+        </For>
+      </div>
     </div>
   )
 }

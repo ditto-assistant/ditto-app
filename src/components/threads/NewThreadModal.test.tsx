@@ -273,6 +273,7 @@ vi.mock("@/hooks/useAgentTools", () => ({
           connectionId: "notion",
           connectionName: "Notion",
           personalConnection: true,
+          access: "read_only",
           available: true,
           blockedReason: "",
         },
@@ -284,6 +285,19 @@ vi.mock("@/hooks/useAgentTools", () => ({
           connectionId: "notion",
           connectionName: "Notion",
           personalConnection: true,
+          access: "write",
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "composio__notion__notion_delete_page",
+          label: "Delete Page",
+          description: "Delete a page in Notion",
+          group: "composio",
+          connectionId: "notion",
+          connectionName: "Notion",
+          personalConnection: true,
+          access: "destructive",
           available: true,
           blockedReason: "",
         },
@@ -295,6 +309,7 @@ vi.mock("@/hooks/useAgentTools", () => ({
           connectionId: "jira",
           connectionName: "Jira",
           personalConnection: true,
+          access: "read_only",
           available: true,
           blockedReason: "",
         },
@@ -406,6 +421,7 @@ describe("NewThreadModal", () => {
           "file_feedback_for_team",
           "composio__notion__notion_search_pages",
           "composio__notion__notion_create_page",
+          "composio__notion__notion_delete_page",
           "composio__jira__jira_search_issues",
         ],
       })
@@ -498,14 +514,36 @@ describe("NewThreadModal", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Connected apps/i }))
 
+    expect(
+      screen.getByRole("switch", {
+        name: "Read-only connected app tools",
+      })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Write connected app tools" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    ).toBeChecked()
     expect(screen.getByRole("switch", { name: "Notion actions" })).toBeChecked()
     expect(screen.getByRole("switch", { name: "Jira actions" })).toBeChecked()
     expect(
       screen.queryByRole("button", { name: "Disable Create Page" })
     ).not.toBeInTheDocument()
 
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    )
+
     fireEvent.click(screen.getByRole("button", { name: /Notion/ }))
 
+    expect(
+      screen.getByRole("button", { name: "Enable Delete Page" })
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Disable Create Page" }))
     expect(
       screen.getByRole("button", { name: "Enable Create Page" })
