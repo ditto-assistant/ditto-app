@@ -16438,6 +16438,9 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
 .v2-temporary-scroll {
   display: flex;
   flex-direction: column;
+  /* The composer floats over the bottom of this box (it is ChatFeed chrome,
+     not part of the surface), so the last turn needs room to clear it. */
+  padding-bottom: calc(var(--v2-composer-control, 48px) + 72px);
   gap: 18px;
 }
 

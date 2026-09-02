@@ -2042,7 +2042,7 @@ export default function SendMessage(props: SendMessageProps) {
     return composerHasText() ? "ready" : "idle"
   }
   const defaultComposerPlaceholder = (): string =>
-    temporaryComposerActive() ? "Message Ditto — not saved" : "Message Ditto"
+    temporaryComposerActive() ? "Temporary message" : "Message Ditto"
   // Keep the local "running" override until the authoritative row disappears.
   // That protects native run-now from stale REST/socket snapshots that replay
   // the row as queued even after prompt.status has already moved the composer

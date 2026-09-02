@@ -8,6 +8,7 @@ import {
   Switch,
 } from "solid-js"
 import { V2Icon } from "@/components/v2/V2Brand"
+import { useTemporaryChatsStore } from "@/hooks/useTemporaryChatsStore"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   activeTemporaryChatID,
@@ -30,6 +31,7 @@ export default function V2TemporaryChatsSidebar(props: {
   onNavigate?: () => void
 }) {
   const surfaces = useSurfaceCoordinator()
+  useTemporaryChatsStore()
   const chats = createMemo(() => temporaryChats())
   // One clock for the whole list, ticking once a minute so the "left" labels
   // count down without each row reading Date.now() on its own.

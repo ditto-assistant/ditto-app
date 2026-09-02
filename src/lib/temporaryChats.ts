@@ -22,8 +22,8 @@ export const TEMPORARY_CHAT_TTL_MS = 24 * 60 * 60 * 1000
 /** Sweep cadence for expired chats while the app is open. */
 const SWEEP_INTERVAL_MS = 60 * 1000
 
-/** Debounce for writing streamed tokens back to storage. */
-const PERSIST_DEBOUNCE_MS = 250
+/** Throttle for writing streamed tokens back to storage. */
+const PERSIST_THROTTLE_MS = 250
 
 /** Enough chats to be useful; the TTL keeps the list short anyway. */
 const MAX_CHATS = 50
@@ -219,14 +219,20 @@ function writeStoredActiveID(uid: string, id: string | null): void {
   }
 }
 
+/**
+ * Write soon, but not on every token. A throttle rather than a debounce: a
+ * stream delivers tokens faster than any debounce window, so a trailing
+ * debounce never settled and a reply mid-stream was never on disk — closing
+ * the tab lost the whole turn. With a leading-edge timer the write is at most
+ * PERSIST_THROTTLE_MS behind the screen.
+ */
 function persistSoon(): void {
   const uid = scope()
-  if (!uid) return
-  clearTimeout(persistTimer)
+  if (!uid || persistTimer) return
   persistTimer = setTimeout(() => {
     persistTimer = undefined
     writeStoredChats(uid, store.chats)
-  }, PERSIST_DEBOUNCE_MS)
+  }, PERSIST_THROTTLE_MS)
 }
 
 function persistNow(): void {

@@ -7448,7 +7448,7 @@ describe("Temporary Chats composer text lifecycle", () => {
     const textarea = screen.getByTestId(
       "message-textarea"
     ) as HTMLTextAreaElement
-    expect(textarea).toHaveAttribute("placeholder", "Message Ditto — not saved")
+    expect(textarea).toHaveAttribute("placeholder", "Temporary message")
 
     const before = v2TemporaryChatSendRequest().seq
     fireEvent.input(textarea, { target: { value: "world news" } })

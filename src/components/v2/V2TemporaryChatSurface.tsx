@@ -16,6 +16,7 @@ import {
 } from "@/components/v2/v2TemporaryChatComposer"
 import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useTemporaryChatsStore } from "@/hooks/useTemporaryChatsStore"
 import { useTemporaryChatTurn } from "@/hooks/useTemporaryChatTurn"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import {
@@ -46,6 +47,7 @@ const STARTERS = [
 export default function V2TemporaryChatSurface() {
   const surfaces = useSurfaceCoordinator()
   const { user } = useAuth()
+  useTemporaryChatsStore()
   const turn = useTemporaryChatTurn()
   const avatar = useUserAvatar()
   const chat = createMemo(() => activeTemporaryChat())
@@ -78,22 +80,37 @@ export default function V2TemporaryChatSurface() {
     )
   )
 
-  // Keep the newest turn in view while it streams. The surface owns a plain
-  // scroll box (not the chat feed's anchored scroller), so this is enough.
+  // Keep the newest turn in view. The surface owns a plain scroll box (not
+  // the chat feed's anchored scroller), so this is enough: a NEW turn always
+  // jumps to the bottom — the person just sent it and wants to see the reply
+  // land — while streamed tokens only nudge the box when the reader is already
+  // near the bottom, so scrolling up to re-read is never fought.
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let scrollRef!: HTMLDivElement
+  let seenMessageCount = 0
+  let seenChatID: string | undefined
   createEffect(() => {
-    const last = messages()[messages().length - 1]
-    if (!last) return
-    // Track the streaming text so each token nudges the box to the bottom.
+    const currentChatID = chat()?.id
+    const count = messages().length
+    const last = messages()[count - 1]
+    if (!last) {
+      seenMessageCount = 0
+      seenChatID = currentChatID
+      return
+    }
+    // Track the streaming text so each token re-runs this effect.
     void last.output.map((part) => part.content).join("")
     void last.status
+    const isNewTurn = currentChatID !== seenChatID || count > seenMessageCount
+    seenChatID = currentChatID
+    seenMessageCount = count
     requestAnimationFrame(() => {
       if (!scrollRef) return
       const distance =
         scrollRef.scrollHeight - scrollRef.scrollTop - scrollRef.clientHeight
-      // Don't fight a reader who scrolled up to re-read something.
-      if (distance < 240) scrollRef.scrollTop = scrollRef.scrollHeight
+      if (isNewTurn || distance < 240) {
+        scrollRef.scrollTop = scrollRef.scrollHeight
+      }
     })
   })
 
