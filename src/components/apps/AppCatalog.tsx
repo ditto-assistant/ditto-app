@@ -250,19 +250,29 @@ const CatalogFilterMenu: Component<{
   )
 }
 
-const AppStatus: Component<{ status: ComposioAppConnectionStatus }> = (
-  props
-) => {
+const AppStatus: Component<{
+  status: ComposioAppConnectionStatus
+  compact?: boolean
+}> = (props) => {
   return (
     <span
       class={cn(
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
+        "inline-flex items-center gap-1 text-[11px] font-medium",
+        !props.compact && "rounded-full px-2 py-0.5",
         props.status === "connected" &&
-          "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+          (props.compact
+            ? "text-[var(--status-positive)]"
+            : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"),
         props.status === "needs_attention" &&
-          "bg-destructive/10 text-destructive",
-        props.status === "connecting" && "bg-primary/10 text-primary",
-        props.status === "available" && "bg-muted text-muted-foreground"
+          (props.compact
+            ? "text-destructive"
+            : "bg-destructive/10 text-destructive"),
+        props.status === "connecting" &&
+          (props.compact ? "text-primary" : "bg-primary/10 text-primary"),
+        props.status === "available" &&
+          (props.compact
+            ? "text-muted-foreground"
+            : "bg-muted text-muted-foreground")
       )}
       aria-label={statusLabel(props.status)}
     >
@@ -688,7 +698,7 @@ export const AppCatalog: Component<{ nativeApps?: NativeCatalogApp[] }> = (
               class={cn(
                 view() === "list"
                   ? "overflow-hidden rounded-lg border border-border divide-y divide-border"
-                  : "grid gap-2 sm:grid-cols-2"
+                  : "grid grid-cols-2 gap-1 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
               )}
             >
               <For each={nativeApps()}>
@@ -788,19 +798,21 @@ const NativeCatalogAppRow: Component<{
         "group min-w-0 bg-background transition-colors hover:bg-muted/30",
         props.view === "list"
           ? "flex flex-col gap-3 p-3 sm:flex-row sm:items-center"
-          : "flex min-h-52 flex-col rounded-lg border border-border p-4"
+          : "flex min-h-44 flex-col rounded-xl p-3 outline-none ring-1 ring-transparent transition-[background-color,box-shadow] duration-150 hover:bg-muted/45 focus-within:bg-muted/45 focus-within:ring-ring/60"
       )}
     >
       <div
         class={cn(
           "flex min-w-0 gap-3",
-          props.view === "list" && "flex-1 items-center"
+          props.view === "list"
+            ? "flex-1 items-center"
+            : "flex-col items-start gap-2"
         )}
       >
         <div
           class={cn(
             "flex shrink-0 items-center justify-center rounded-lg bg-muted text-foreground",
-            props.view === "list" ? "h-10 w-10" : "h-11 w-11"
+            props.view === "list" ? "h-10 w-10" : "h-12 w-12 rounded-xl"
           )}
         >
           <Show
@@ -820,12 +832,14 @@ const NativeCatalogAppRow: Component<{
             <h3 class="truncate text-sm font-semibold text-foreground">
               {props.app.name}
             </h3>
-            <AppStatus status={status()} />
+            <AppStatus status={status()} compact={props.view === "cards"} />
           </div>
           <p
             class={cn(
-              "mt-0.5 text-xs leading-5 text-muted-foreground",
-              props.view === "list" ? "line-clamp-1" : "line-clamp-3"
+              "mt-0.5 text-xs text-muted-foreground",
+              props.view === "list"
+                ? "line-clamp-1 leading-5"
+                : "line-clamp-2 leading-4"
             )}
           >
             {props.app.description}
@@ -835,13 +849,18 @@ const NativeCatalogAppRow: Component<{
       <div
         class={cn(
           "flex items-center justify-end",
-          props.view === "cards" && "mt-auto pt-4"
+          props.view === "cards" && "mt-auto pt-2"
         )}
       >
         <Button
-          variant="ghost"
+          variant={props.view === "cards" ? "secondary" : "ghost"}
           size="sm"
-          class="min-h-11 min-w-24 text-foreground"
+          class={cn(
+            "text-foreground",
+            props.view === "list"
+              ? "min-h-11 min-w-24"
+              : "h-8 min-w-20 rounded-full px-3 text-xs shadow-none"
+          )}
           onClick={props.app.onManage}
         >
           <T>Manage</T>
@@ -875,31 +894,38 @@ const CatalogApp: Component<{
         "group min-w-0 bg-background transition-colors hover:bg-muted/30",
         props.view === "list"
           ? "flex flex-col gap-3 p-3 sm:flex-row sm:items-center"
-          : "flex min-h-52 flex-col rounded-lg border border-border p-4"
+          : "flex min-h-44 flex-col rounded-xl p-3 outline-none ring-1 ring-transparent transition-[background-color,box-shadow] duration-150 hover:bg-muted/45 focus-within:bg-muted/45 focus-within:ring-ring/60"
       )}
     >
       <div
         class={cn(
           "flex min-w-0 gap-3",
-          props.view === "list" && "flex-1 items-center"
+          props.view === "list"
+            ? "flex-1 items-center"
+            : "flex-col items-start gap-2"
         )}
       >
         <AppIcon
           url={props.app.iconUrl}
           alt=""
-          class={props.view === "list" ? "h-10 w-10" : "h-11 w-11"}
+          class={props.view === "list" ? "h-10 w-10" : "h-12 w-12 rounded-xl"}
         />
         <div class="min-w-0 flex-1">
           <div class="flex min-w-0 flex-wrap items-center gap-2">
             <h3 class="truncate text-sm font-semibold text-foreground">
               {props.app.name}
             </h3>
-            <AppStatus status={props.app.connectionStatus} />
+            <AppStatus
+              status={props.app.connectionStatus}
+              compact={props.view === "cards"}
+            />
           </div>
           <p
             class={cn(
-              "mt-0.5 text-xs leading-5 text-muted-foreground",
-              props.view === "list" ? "line-clamp-1" : "line-clamp-3"
+              "mt-0.5 text-xs text-muted-foreground",
+              props.view === "list"
+                ? "line-clamp-1 leading-5"
+                : "line-clamp-2 leading-4"
             )}
           >
             {props.app.description}
@@ -911,7 +937,7 @@ const CatalogApp: Component<{
           "flex items-center gap-3",
           props.view === "list"
             ? "justify-between sm:justify-end"
-            : "mt-auto justify-between pt-4"
+            : "mt-auto justify-between pt-2"
         )}
       >
         <span class="whitespace-nowrap text-[11px] text-muted-foreground">
@@ -922,17 +948,33 @@ const CatalogApp: Component<{
         <Show
           when={!props.app.noAuth || connected()}
           fallback={
-            <span class="inline-flex min-h-11 min-w-24 items-center justify-center gap-1.5 rounded-md bg-muted px-3 text-xs font-medium text-muted-foreground">
+            <span
+              class={cn(
+                "inline-flex min-w-24 items-center justify-center gap-1.5 bg-muted px-3 text-xs font-medium text-muted-foreground",
+                props.view === "list"
+                  ? "min-h-11 rounded-md"
+                  : "h-8 rounded-full"
+              )}
+            >
               <CheckCircle2 class="h-4 w-4" aria-hidden="true" />
               <T>Ready · no setup</T>
             </span>
           }
         >
           <Button
-            variant={props.app.connections.length > 0 ? "ghost" : "outline"}
+            variant={
+              props.view === "cards"
+                ? "secondary"
+                : props.app.connections.length > 0
+                  ? "ghost"
+                  : "outline"
+            }
             size="sm"
             class={cn(
-              "min-h-11 min-w-24",
+              "min-w-24",
+              props.view === "list"
+                ? "min-h-11"
+                : "h-8 rounded-full px-3 text-xs shadow-none",
               props.app.connections.length > 0 && "text-foreground"
             )}
             disabled={busy() || props.app.connectionStatus === "connecting"}
@@ -1264,7 +1306,11 @@ const privateConnectionName = (
 
 const CatalogSkeleton: Component<{ view: CatalogView }> = (props) => (
   <div
-    class={props.view === "list" ? "space-y-1" : "grid gap-2 sm:grid-cols-2"}
+    class={
+      props.view === "list"
+        ? "space-y-1"
+        : "grid grid-cols-2 gap-1 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
+    }
     aria-hidden="true"
   >
     <For each={[1, 2, 3, 4, 5, 6]}>
@@ -1273,7 +1319,7 @@ const CatalogSkeleton: Component<{ view: CatalogView }> = (props) => (
           class={
             props.view === "list"
               ? "h-[72px] w-full rounded-lg"
-              : "h-52 w-full rounded-lg"
+              : "h-44 w-full rounded-xl"
           }
         />
       )}
