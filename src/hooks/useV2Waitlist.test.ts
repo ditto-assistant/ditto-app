@@ -66,6 +66,7 @@ describe("useV2Access", () => {
     expect(shouldBypassV2Access(true, "[::1]")).toBe(true)
     expect(shouldBypassV2Access(false, "localhost")).toBe(false)
     expect(shouldBypassV2Access(true, "staging.heydittomobile.com")).toBe(false)
+    expect(shouldBypassV2Access(true, "localhost", true)).toBe(false)
   })
 
   it("grants a local development session while flags are unresolved", () => {

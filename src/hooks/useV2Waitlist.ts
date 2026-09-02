@@ -68,10 +68,12 @@ export type V2AccessState = "resolving" | "granted" | "waitlisted"
  */
 export function shouldBypassV2Access(
   isDev = import.meta.env.DEV,
-  hostname = typeof window === "undefined" ? "" : window.location.hostname
+  hostname = typeof window === "undefined" ? "" : window.location.hostname,
+  isSimulator = !!import.meta.env.VITE_SIMULATOR
 ): boolean {
   return (
     isDev &&
+    !isSimulator &&
     (hostname === "localhost" ||
       hostname === "127.0.0.1" ||
       hostname === "[::1]")
