@@ -11832,10 +11832,17 @@ html.dark
   display: none;
 }
 
+/* The composer's context deck floats up over the bottom of the scroll view,
+   so the list reserves room for it below the last row; the streaming gesture
+   buffer (`--gesture-buffer`, set inline by chat-scroll.ts) stacks on top of
+   that reserve — the shorthand `padding` used to overwrite it, which is what
+   stranded a just-sent prompt mid-screen instead of lifting it to the top. */
 .v2-product-shell .messages-list {
+  --chat-feed-bottom-reserve: 72px;
   width: min(100%, var(--v2-content-rail-max));
   margin-inline: auto;
-  padding: 12px clamp(16px, 3vw, var(--v2-message-inset)) 24px;
+  padding: 12px clamp(16px, 3vw, var(--v2-message-inset))
+    calc(var(--chat-feed-bottom-reserve) + var(--gesture-buffer, 0px));
 }
 
 .v2-product-shell .chat-message-row {
@@ -13665,7 +13672,9 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     the demo's compact one-to-one message geometry.
   */
   .v2-product-shell .messages-list {
-    padding: 22px 14px 18px;
+    --chat-feed-bottom-reserve: 18px;
+    padding: 22px 14px
+      calc(var(--chat-feed-bottom-reserve) + var(--gesture-buffer, 0px));
   }
 
   .v2-product-shell .message-pair {
