@@ -40,6 +40,7 @@ import {
   type ChatSocketEvent,
   type ChatSocketStatus,
   createChatSocketClient,
+  publishChatSocketCapabilities,
   publishChatSocketConnected,
   userTopic,
 } from "@/api/chatSocket"
@@ -58,6 +59,8 @@ import {
   chatEventInvalidations,
   chatQueueKey,
   type ChatQueueState,
+  connectorEventInvalidations,
+  createQueryInvalidationQueue,
   MAIN_SESSION_ID,
   planQueueMessage,
   planQueueSnapshot,
@@ -103,12 +106,16 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const [status, setStatus] = createSignal<ChatSocketStatus>("idle")
   const [client, setClient] = createSignal<ChatSocketClient | null>(null)
   const [capabilities, setCapabilities] = createSignal<readonly string[]>([])
+  const connectorInvalidations = createQueryInvalidationQueue((queryKey) =>
+    queryClient.invalidateQueries({ queryKey })
+  )
 
   // Lifecycle state lives OUTSIDE signals so the create/teardown effect does
   // not track its own writes (reading client() there would re-trigger it).
   let currentClient: ChatSocketClient | null = null
   let currentUid = ""
   let currentThreadTopic = ""
+  let connectorUserTopicHydrated = false
   let disposeStatus: (() => void) | null = null
   let disposeEvents: (() => void) | null = null
   let disposeCapabilities: (() => void) | null = null
@@ -137,13 +144,20 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   // ["sessions", kgID, uid] key), NOT the broad ["sessions"] prefix.
   let sessionsInvalidateTimer: ReturnType<typeof setTimeout> | null = null
   const pendingSessionsKgIDs = new Set<string>()
-  function scheduleSessionsInvalidation(kgID: string) {
-    pendingSessionsKgIDs.add(kgID)
+  let invalidateAllSessions = false
+  function scheduleSessionsInvalidation(kgID?: string) {
+    if (kgID === undefined) invalidateAllSessions = true
+    else pendingSessionsKgIDs.add(kgID)
     if (sessionsInvalidateTimer !== null) return
     sessionsInvalidateTimer = setTimeout(() => {
       sessionsInvalidateTimer = null
       const kgIDs = [...pendingSessionsKgIDs]
       pendingSessionsKgIDs.clear()
+      if (invalidateAllSessions) {
+        invalidateAllSessions = false
+        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        return
+      }
       for (const kg of kgIDs) {
         queryClient.invalidateQueries({ queryKey: ["sessions", kg] })
       }
@@ -189,8 +203,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeCapabilities?.()
     disposeCapabilities = null
     setCapabilities([])
+    publishChatSocketCapabilities([])
     failedMessageToasts.clear()
     currentThreadTopic = ""
+    connectorUserTopicHydrated = false
     const closing = currentClient
     currentClient = null
     setClient(null)
@@ -215,6 +231,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     })
     disposeStatus = next.onStatus((nextStatus) => {
       setStatus(nextStatus)
+      if (nextStatus !== "open") connectorUserTopicHydrated = false
       // Mirror open/closed health to the module-level signal so background
       // pollers can back off while the socket delivers realtime updates.
       publishChatSocketConnected(nextStatus === "open")
@@ -239,6 +256,32 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         handleNotificationEvent(event)
         return
       }
+
+      // Connector message bodies remain REST-backed. A committed provider
+      // projection change arrives on user:<uid>; invalidate only the affected
+      // connector threads. A replay gap broad-invalidates the prefix so REST
+      // rehydrates every active connector query before normal event handling
+      // continues for the agent-chat caches.
+      // The server re-acknowledges every already-subscribed topic whenever the
+      // active thread expands the desired set. Rehydrate once per socket open,
+      // not again on every thread switch; reconnect status resets this guard.
+      const ownUserSubscriptionReady =
+        event.type === "subscribed" && event.topic === userTopic(uid)
+      if (ownUserSubscriptionReady && connectorUserTopicHydrated) return
+      if (ownUserSubscriptionReady) connectorUserTopicHydrated = true
+
+      // Connector events have their own serialized invalidation queue. Do not
+      // route their sessions refresh through the 1.5s queued-turn debounce:
+      // delaying an initial socket rehydrate can land during unrelated composer
+      // interaction and remount the shell well after connection setup.
+      connectorInvalidations.enqueue(connectorEventInvalidations(event, uid))
+      if (
+        event.type === "connector.messages.updated" ||
+        event.type === "connector.threads.updated"
+      ) {
+        return
+      }
+
       if (event.type === "resume.miss" && event.threadID) {
         conversation.clearRemoteStream(event.threadID, event.graphID, {
           streamID: event.streamID || undefined,
@@ -424,7 +467,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         }
       }
     })
-    disposeCapabilities = next.onCapabilities(setCapabilities)
+    disposeCapabilities = next.onCapabilities((nextCapabilities) => {
+      setCapabilities(nextCapabilities)
+      publishChatSocketCapabilities(nextCapabilities)
+    })
     next.subscribe(userTopic(uid))
     next.connect()
     currentClient = next
@@ -454,6 +500,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
 
   onCleanup(() => {
     currentUid = ""
+    connectorInvalidations.dispose()
     if (sessionsInvalidateTimer !== null) {
       clearTimeout(sessionsInvalidateTimer)
       sessionsInvalidateTimer = null

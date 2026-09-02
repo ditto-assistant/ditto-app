@@ -1083,7 +1083,7 @@ async function runRepoMentionFocusStability(page: Page) {
   }
   if (snapshot.mainContentRemovals > 0 || snapshot.composerRemovals > 0) {
     throw new Error(
-      `repo mention picker remounted UI: mainContentRemovals=${snapshot.mainContentRemovals}, composerRemovals=${snapshot.composerRemovals}, events=${JSON.stringify(snapshot.composerRemovalEvents)}`
+      `repo mention picker remounted UI: mainContentRemovals=${snapshot.mainContentRemovals}, composerRemovals=${snapshot.composerRemovals}, pendingQueries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}, mainEvents=${JSON.stringify(snapshot.mainContentRemovalEvents)}, composerEvents=${JSON.stringify(snapshot.composerRemovalEvents)}`
     )
   }
   if (snapshot.composerBlurEvents !== 1) {

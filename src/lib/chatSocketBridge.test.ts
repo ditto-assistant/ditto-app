@@ -16,8 +16,10 @@ import {
   chatHistoryToQueueState,
   chatQueueKey,
   type ComposerScope,
+  connectorEventInvalidations,
   countQueuedMessages,
   countRunningMessages,
+  createQueryInvalidationQueue,
   eventTargetsScope,
   isPairFinalizedEvent,
   kgOwnerUid,
@@ -503,6 +505,110 @@ describe("chatEventInvalidations", () => {
     expect(
       chatEventInvalidations(finalizedOnActiveThread, scope({ selfUid: "" }))
     ).toEqual([])
+  })
+})
+
+describe("connectorEventInvalidations", () => {
+  it("targets only connector sessions named by an update", () => {
+    expect(
+      connectorEventInvalidations(
+        event({
+          type: "connector.messages.updated",
+          topic: userTopic(SELF),
+          data: {
+            sessionIDs: ["external:telegram:a", "external:telegram:b"],
+          },
+        }),
+        SELF
+      )
+    ).toEqual([
+      ["connector-messages", SELF, "external:telegram:a"],
+      ["connector-messages", SELF, "external:telegram:b"],
+    ])
+  })
+
+  it("refreshes only sessions after connector thread shells are durable", () => {
+    expect(
+      connectorEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+          data: { sessionIDs: ["external:telegram:new-thread"] },
+        }),
+        SELF
+      )
+    ).toEqual([["sessions"]])
+  })
+
+  it("broad-invalidates connector history after a replay gap", () => {
+    expect(
+      connectorEventInvalidations(
+        event({ type: "sync.required", topic: userTopic(SELF) }),
+        SELF
+      )
+    ).toEqual([["connector-messages", SELF], ["sessions"]])
+    expect(
+      connectorEventInvalidations(event({ type: "sync.required" }), SELF)
+    ).toEqual([["connector-messages", SELF], ["sessions"]])
+  })
+
+  it("rehydrates connector history after the own-user subscription is ready", () => {
+    expect(
+      connectorEventInvalidations(
+        event({ type: "subscribed", topic: userTopic(SELF) }),
+        SELF
+      )
+    ).toEqual([["connector-messages", SELF], ["sessions"]])
+    expect(
+      connectorEventInvalidations(
+        event({ type: "subscribed", topic: userTopic("other") }),
+        SELF
+      )
+    ).toEqual([])
+  })
+
+  it("ignores connector events for another user", () => {
+    expect(
+      connectorEventInvalidations(
+        event({
+          type: "connector.messages.updated",
+          topic: userTopic("other"),
+          data: { sessionIDs: ["external:telegram:a"] },
+        }),
+        SELF
+      )
+    ).toEqual([])
+  })
+})
+
+describe("createQueryInvalidationQueue", () => {
+  it("deduplicates bursts and runs one trailing wave after an active refetch", async () => {
+    const resolvers: Array<() => void> = []
+    const invalidate = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvers.push(resolve)
+        })
+    )
+    const queue = createQueryInvalidationQueue(invalidate)
+    const keyA = ["connector-messages", SELF, "session-a"] as const
+    const keyB = ["connector-messages", SELF, "session-b"] as const
+
+    queue.enqueue([keyA, keyA, keyB])
+    await Promise.resolve()
+    expect(invalidate.mock.calls).toEqual([[keyA], [keyB]])
+
+    queue.enqueue([keyA, keyA])
+    expect(invalidate).toHaveBeenCalledTimes(2)
+
+    resolvers.splice(0).forEach((resolve) => resolve())
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(invalidate).toHaveBeenCalledTimes(3)
+    expect(invalidate).toHaveBeenLastCalledWith(keyA)
+
+    resolvers.splice(0).forEach((resolve) => resolve())
+    queue.dispose()
   })
 })
 

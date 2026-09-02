@@ -15,6 +15,11 @@ import {
 } from "solid-js"
 import { z } from "zod"
 import {
+  chatSocketCapabilities,
+  chatSocketConnected,
+  CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
+} from "@/api/chatSocket"
+import {
   CreateSessionParams,
   Session,
   SessionListSchema,
@@ -31,6 +36,15 @@ import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 
 type SessionList = z.infer<typeof SessionListSchema>
 const SESSION_PAGE_SIZE = 50
+export const CONNECTOR_SESSIONS_RECOVERY_POLL_MS = 60_000
+
+export const connectorSessionsRecoveryInterval = (
+  socketConnected: boolean,
+  connectorEventsSupported: boolean
+): number | false =>
+  socketConnected && connectorEventsSupported
+    ? false
+    : CONNECTOR_SESSIONS_RECOVERY_POLL_MS
 
 interface ThreadContextType {
   activeThreadId: Accessor<string | null>
@@ -122,6 +136,14 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     initialPageParam: "",
     getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
     enabled: !!user()?.uid && activeKgID() !== undefined,
+    // A compatible socket delivers both message-row and durable-thread-shell
+    // events. Until that capability is negotiated, retain a slow sessions
+    // sweep so either frontend-first rollout or a degraded socket still reveals
+    // brand-new connector conversations without a manual reload.
+    refetchInterval: connectorSessionsRecoveryInterval(
+      chatSocketConnected(),
+      chatSocketCapabilities().includes(CONNECTOR_MESSAGE_EVENTS_CAPABILITY)
+    ),
     staleTime: 5 * 60 * 1000, // 5 min — show cached threads while refetching
     gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
   }))
