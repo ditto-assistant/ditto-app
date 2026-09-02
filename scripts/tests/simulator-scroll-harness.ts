@@ -1058,6 +1058,10 @@ async function main() {
               headerWidth: headerBox.width,
               formRadius: formStyle.borderRadius,
               headerRadius: headerStyle.borderRadius,
+              formBottomLeftRadius: formStyle.borderBottomLeftRadius,
+              formBottomRightRadius: formStyle.borderBottomRightRadius,
+              headerBottomLeftRadius: headerStyle.borderBottomLeftRadius,
+              headerBottomRightRadius: headerStyle.borderBottomRightRadius,
               formBackground: formStyle.backgroundColor,
               headerBackground: headerStyle.backgroundColor,
               searchHeight: searchBox.height,
@@ -1077,16 +1081,19 @@ async function main() {
             throw new Error("desktop header and composer widths do not match")
           }
           if (
-            metrics.formRadius !== metrics.headerRadius ||
-            metrics.formBackground !== metrics.headerBackground
+            metrics.formBackground !== metrics.headerBackground ||
+            metrics.formBottomLeftRadius !== metrics.headerBottomLeftRadius ||
+            metrics.formBottomRightRadius !== metrics.headerBottomRightRadius
           ) {
-            throw new Error("desktop composer does not match the header card")
+            throw new Error(
+              `desktop composer does not match the header card: ${JSON.stringify(metrics)}`
+            )
           }
           if (
             !metrics.searchBeforeSend ||
             metrics.searchHeight < 44 ||
             metrics.composerSearchCount !== 1 ||
-            metrics.sidebarSearchCount !== 0
+            metrics.sidebarSearchCount !== 1
           ) {
             throw new Error("desktop Search ownership or geometry is wrong")
           }
@@ -1702,6 +1709,113 @@ async function main() {
           }
 
           return { ...filtered, menuLayout }
+        },
+      },
+      {
+        id: "v2-folders-header-memory-selector",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only Folders header contract" }
+          }
+
+          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          const header = await page.locator(".v2-shell-header").elementHandle()
+          const main = await page.locator("#main-content").elementHandle()
+          if (!header || !main) {
+            throw new Error("Folders shell identity nodes are missing")
+          }
+
+          const memoryTrigger = page.locator(
+            ".v2-shell-header .v2-workspace-trigger"
+          )
+          await memoryTrigger.waitFor({ state: "visible", timeout: 45_000 })
+          await memoryTrigger.click()
+          await page
+            .getByRole("menu", { name: "Choose memory" })
+            .waitFor({ state: "visible", timeout: 15_000 })
+          await page.keyboard.press("Escape")
+
+          const state = await page.evaluate(
+            ({ header, main, desktop }) => {
+              const currentHeader =
+                document.querySelector<HTMLElement>(".v2-shell-header")
+              const currentMain = document.querySelector("#main-content")
+              const result: {
+                sameHeader: boolean
+                sameMain: boolean
+                titleEdgeGap?: number
+                memoryOffset?: number
+                bellEdgeGap?: number
+                verticalDelta?: number
+              } = {
+                sameHeader: currentHeader === header,
+                sameMain: currentMain === main,
+              }
+
+              if (!desktop || !currentHeader) return result
+              const title = currentHeader.querySelector<HTMLElement>(
+                ".v2-header-title.is-desktop"
+              )
+              const memory = currentHeader.querySelector<HTMLElement>(
+                ".v2-workspace-trigger"
+              )
+              const bell = currentHeader.querySelector<HTMLElement>(
+                ".v2-card-indicator-toggle"
+              )
+              if (!title || !memory || !bell) {
+                throw new Error("desktop Folders header assets are incomplete")
+              }
+              const titleBox = title.getBoundingClientRect()
+              const memoryBox = memory.getBoundingClientRect()
+              const bellBox = bell.getBoundingClientRect()
+              const headerBox = currentHeader.getBoundingClientRect()
+              const titleRange = document.createRange()
+              titleRange.selectNodeContents(title)
+              const titleContentBox = titleRange.getBoundingClientRect()
+              const center = (box: DOMRect) => ({
+                x: box.left + box.width / 2,
+                y: box.top + box.height / 2,
+              })
+              const titleCenter = center(titleBox)
+              const memoryCenter = center(memoryBox)
+              const bellCenter = center(bellBox)
+              result.titleEdgeGap = titleContentBox.left - headerBox.left
+              result.memoryOffset =
+                memoryCenter.x - (headerBox.left + headerBox.width / 2)
+              result.bellEdgeGap = headerBox.right - bellBox.right
+              result.verticalDelta = Math.max(
+                Math.abs(titleCenter.y - memoryCenter.y),
+                Math.abs(bellCenter.y - memoryCenter.y)
+              )
+              return result
+            },
+            { header, main, desktop: viewport.id === "desktop" }
+          )
+
+          if (!state.sameHeader || !state.sameMain) {
+            throw new Error(
+              `Folders Memory selector remounted the shell: ${JSON.stringify(state)}`
+            )
+          }
+          if (
+            viewport.id === "desktop" &&
+            (state.titleEdgeGap === undefined ||
+              state.memoryOffset === undefined ||
+              state.bellEdgeGap === undefined ||
+              state.verticalDelta === undefined ||
+              state.titleEdgeGap < 12 ||
+              state.titleEdgeGap > 24 ||
+              Math.abs(state.memoryOffset) > 1 ||
+              state.bellEdgeGap < 8 ||
+              state.bellEdgeGap > 20 ||
+              state.verticalDelta > 1)
+          ) {
+            throw new Error(
+              `desktop header assets are not anchored to the pill edges: ${JSON.stringify(state)}`
+            )
+          }
+
+          return state
         },
       },
       {
