@@ -190,9 +190,21 @@ export function connectorEventInvalidations(
   if (!selfUid) return []
   const ownTopic = userTopic(selfUid)
   const isConnectorUpdate = event.type === "connector.messages.updated"
+  // The initial connection has no replay cursor, so non-stream events that
+  // land between the first REST response and broker subscription cannot be
+  // replayed. The server registers the subscription before acknowledging it;
+  // one broad rehydrate on that acknowledgement closes the gap.
+  const isConnectorSubscriptionReady =
+    event.type === "subscribed" && event.topic === ownTopic
   const isConnectorResync =
     event.type === "sync.required" && (!event.topic || event.topic === ownTopic)
-  if (!isConnectorUpdate && !isConnectorResync) return []
+  if (
+    !isConnectorUpdate &&
+    !isConnectorSubscriptionReady &&
+    !isConnectorResync
+  ) {
+    return []
+  }
   if (isConnectorUpdate && event.topic !== ownTopic) return []
 
   const sessions = new Set<string>()
@@ -212,7 +224,7 @@ export function connectorEventInvalidations(
   }
 
   const messageKeys: QueryKey[] =
-    sessions.size > 0 && !isConnectorResync
+    sessions.size > 0 && !isConnectorResync && !isConnectorSubscriptionReady
       ? [...sessions].map((sessionID) => [
           "connector-messages",
           selfUid,

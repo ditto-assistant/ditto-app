@@ -114,6 +114,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   let currentClient: ChatSocketClient | null = null
   let currentUid = ""
   let currentThreadTopic = ""
+  let connectorUserTopicHydrated = false
   let disposeStatus: (() => void) | null = null
   let disposeEvents: (() => void) | null = null
   let disposeCapabilities: (() => void) | null = null
@@ -203,6 +204,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     setCapabilities([])
     failedMessageToasts.clear()
     currentThreadTopic = ""
+    connectorUserTopicHydrated = false
     const closing = currentClient
     currentClient = null
     setClient(null)
@@ -227,6 +229,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     })
     disposeStatus = next.onStatus((nextStatus) => {
       setStatus(nextStatus)
+      if (nextStatus !== "open") connectorUserTopicHydrated = false
       // Mirror open/closed health to the module-level signal so background
       // pollers can back off while the socket delivers realtime updates.
       publishChatSocketConnected(nextStatus === "open")
@@ -257,6 +260,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // connector threads. A replay gap broad-invalidates the prefix so REST
       // rehydrates every active connector query before normal event handling
       // continues for the agent-chat caches.
+      // The server re-acknowledges every already-subscribed topic whenever the
+      // active thread expands the desired set. Rehydrate once per socket open,
+      // not again on every thread switch; reconnect status resets this guard.
+      const ownUserSubscriptionReady =
+        event.type === "subscribed" && event.topic === userTopic(uid)
+      if (ownUserSubscriptionReady && connectorUserTopicHydrated) return
+      if (ownUserSubscriptionReady) connectorUserTopicHydrated = true
+
       const connectorQueryKeys = connectorEventInvalidations(event, uid)
       const connectorMessageQueryKeys: QueryKey[] = []
       for (const queryKey of connectorQueryKeys) {

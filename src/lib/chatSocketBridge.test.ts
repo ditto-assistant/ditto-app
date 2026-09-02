@@ -540,6 +540,21 @@ describe("connectorEventInvalidations", () => {
     ).toEqual([["connector-messages", SELF], ["sessions"]])
   })
 
+  it("rehydrates connector history after the own-user subscription is ready", () => {
+    expect(
+      connectorEventInvalidations(
+        event({ type: "subscribed", topic: userTopic(SELF) }),
+        SELF
+      )
+    ).toEqual([["connector-messages", SELF], ["sessions"]])
+    expect(
+      connectorEventInvalidations(
+        event({ type: "subscribed", topic: userTopic("other") }),
+        SELF
+      )
+    ).toEqual([])
+  })
+
   it("ignores connector events for another user", () => {
     expect(
       connectorEventInvalidations(

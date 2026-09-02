@@ -144,8 +144,10 @@ export function useConnectorMessages(
     getNextPageParam: (lastPage) =>
       lastPage.hasMore ? lastPage.nextCursor || undefined : undefined,
     enabled: !!user()?.uid && !!sessionID(),
-    refetchInterval: () =>
-      connectorMessagesRecoveryInterval(chatSocketConnected()),
+    // Read the socket signal while building reactive Solid Query options.
+    // Reading it only inside TanStack's interval callback does not subscribe
+    // this options memo, so a later disconnect could leave polling disabled.
+    refetchInterval: connectorMessagesRecoveryInterval(chatSocketConnected()),
     staleTime: 5_000,
   }))
 
