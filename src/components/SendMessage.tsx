@@ -93,6 +93,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -840,47 +841,54 @@ export default function SendMessage(props: SendMessageProps) {
         <T>Automatic recall</T>
       </DropdownMenuCheckboxItem>
       <DropdownMenuSeparator />
-      <DropdownMenuLabel>
-        <T>Chats in other Dittos</T>
-      </DropdownMenuLabel>
-      <DropdownMenuItem
-        class="min-h-11"
-        onSelect={() =>
-          setChatAppRecallPreference({ mode: "all", providers: [] })
-        }
-      >
-        <T>Use all connected chats</T>
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        class="min-h-11"
-        onSelect={() =>
-          setChatAppRecallPreference({ mode: "none", providers: [] })
-        }
-      >
-        <T>Don't use chats elsewhere</T>
-      </DropdownMenuItem>
-      <Show
-        when={chatApps().length > 0}
-        fallback={
-          <DropdownMenuItem class="min-h-11" disabled>
-            <T>No chats connected</T>
-          </DropdownMenuItem>
-        }
-      >
-        <DropdownMenuSeparator />
-        <For each={chatApps()}>
-          {(app) => (
-            <DropdownMenuCheckboxItem
-              class="min-h-11"
-              checked={chatAppProviderIsSelected(chatAppRecall(), app.provider)}
-              onChange={(enabled) => toggleChatAppRecall(app.provider, enabled)}
-            >
-              <ConnectorLogo logoKey={app.logoKey} size={16} />
-              <span>{app.label}</span>
-            </DropdownMenuCheckboxItem>
-          )}
-        </For>
-      </Show>
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>
+          <T>Chats in other Dittos</T>
+        </DropdownMenuLabel>
+        <DropdownMenuItem
+          class="min-h-11"
+          onSelect={() =>
+            setChatAppRecallPreference({ mode: "all", providers: [] })
+          }
+        >
+          <T>Use all connected chats</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          class="min-h-11"
+          onSelect={() =>
+            setChatAppRecallPreference({ mode: "none", providers: [] })
+          }
+        >
+          <T>Don't use chats elsewhere</T>
+        </DropdownMenuItem>
+        <Show
+          when={chatApps().length > 0}
+          fallback={
+            <DropdownMenuItem class="min-h-11" disabled>
+              <T>No chats connected</T>
+            </DropdownMenuItem>
+          }
+        >
+          <DropdownMenuSeparator />
+          <For each={chatApps()}>
+            {(app) => (
+              <DropdownMenuCheckboxItem
+                class="min-h-11"
+                checked={chatAppProviderIsSelected(
+                  chatAppRecall(),
+                  app.provider
+                )}
+                onChange={(enabled) =>
+                  toggleChatAppRecall(app.provider, enabled)
+                }
+              >
+                <ConnectorLogo logoKey={app.logoKey} size={16} />
+                <span>{app.label}</span>
+              </DropdownMenuCheckboxItem>
+            )}
+          </For>
+        </Show>
+      </DropdownMenuGroup>
     </>
   )
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
@@ -5548,7 +5556,7 @@ export default function SendMessage(props: SendMessageProps) {
                 <Show when={canUseThreadQueue() && activeQueuedCount() > 0}>
                   <div
                     data-testid="chat-queue-panel"
-                    class="mb-2 rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
+                    class="col-span-full mb-2 w-full rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
                   >
                     <div class="mb-2 flex items-center justify-between gap-2">
                       <div class="flex min-w-0 items-center gap-2">

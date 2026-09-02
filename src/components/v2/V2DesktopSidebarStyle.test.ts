@@ -7,6 +7,10 @@ const shellSource = readFileSync(
   resolve("src/components/v2/V2Shell.tsx"),
   "utf8"
 )
+const sidebarContextSource = readFileSync(
+  resolve("src/components/v2/V2SidebarContext.tsx"),
+  "utf8"
+)
 const finalDesktopStylesStart = styles.indexOf(
   "@media (min-width: 1024px) {\n  /* Desktop uses one quiet split-pane canvas. */"
 )
@@ -72,5 +76,15 @@ describe("V2 desktop sidebar style contract", () => {
     expect(finalDesktopStyles).toMatch(
       /\.v2-desktop-sidebar \.v2-sidebar-navigation \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/
     )
+  })
+
+  it("styles the Settings group trigger class rendered by the sidebar", () => {
+    expect(sidebarContextSource).toContain(
+      'class="v2-sidebar-settings-group-trigger"'
+    )
+    expect(styles).toMatch(
+      /\.v2-sidebar-settings-group-trigger \{[\s\S]*?display: grid;[\s\S]*?grid-template-columns: minmax\(0, 1fr\) auto 16px;/
+    )
+    expect(styles).not.toContain(".v2-sidebar-settings-group-label")
   })
 })

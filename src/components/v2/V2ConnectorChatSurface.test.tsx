@@ -32,9 +32,15 @@ const mocks = vi.hoisted(() => ({
   threadSending: false,
   dittoSending: false,
   pendingExchange: null as ConnectorPrivateExchange | null,
+  attachmentFetch: vi.fn(),
   threadOnSendError: undefined as
     | ((text: string, sessionID: string, actionId: string) => void)
     | undefined,
+}))
+
+vi.mock("@/api/connectors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/connectors")>()),
+  fetchConnectorAttachment: mocks.attachmentFetch,
 }))
 
 const platformMessage = {
@@ -152,8 +158,49 @@ beforeEach(() => {
   mocks.threadSending = false
   mocks.dittoSending = false
   mocks.pendingExchange = null
+  mocks.attachmentFetch.mockReset()
+  mocks.attachmentFetch.mockResolvedValue({
+    ok: new Blob(["photo"], { type: "image/jpeg" }),
+  })
   mocks.connection.provider = "telegram"
   mocks.threadOnSendError = undefined
+})
+
+describe("V2ConnectorChatSurface attachments", () => {
+  it("loads authenticated Telegram images and renders the actual media", async () => {
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:telegram-photo")
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {})
+    mocks.messages = [
+      {
+        ...platformMessage,
+        text: "",
+        attachments: [
+          {
+            type: "image",
+            name: "",
+            url: "/api/v5/users/u/connector-threads/t/messages/1/attachments/0",
+          },
+        ],
+      },
+    ]
+
+    const view = render(() => <V2ConnectorChatSurface session={session()} />)
+    const image = await screen.findByRole("img", { name: "Image attachment" })
+    expect(image.getAttribute("src")).toBe("blob:telegram-photo")
+    expect(mocks.attachmentFetch).toHaveBeenCalledWith(
+      "/api/v5/users/u/connector-threads/t/messages/1/attachments/0",
+      expect.any(AbortSignal)
+    )
+
+    view.unmount()
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:telegram-photo")
+    createObjectURL.mockRestore()
+    revokeObjectURL.mockRestore()
+  })
 })
 
 /**

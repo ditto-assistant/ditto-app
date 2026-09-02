@@ -66,7 +66,7 @@ vi.mock("@tanstack/solid-query", () => ({
         {
           description: "Monthly Ditto access",
           mostPopular: true,
-          name: "Pro",
+          name: "Spark",
           planTier: 1,
           prices: [
             {
@@ -168,7 +168,7 @@ describe("BillingTabContent", () => {
         "You chose to manage billing through Apple. Open Ditto on iOS or Apple Subscriptions to make changes to this plan."
       )
     ).toBeInTheDocument()
-    expect(screen.queryByText("Pro")).toBeNull()
+    expect(screen.queryByText("Flex")).toBeNull()
     expect(screen.queryByText("Manage subscription")).toBeNull()
     expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
   })
@@ -193,11 +193,11 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Balance")).toBeInTheDocument()
     expect(screen.getByText("$0.00")).toBeInTheDocument()
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Strong Ditto - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Plus - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
     expect(screen.getByText("$10.00")).toBeInTheDocument()
     expect(screen.getByText("Managed through Apple")).toBeInTheDocument()
-    expect(screen.queryByText("Pro")).toBeNull()
+    expect(screen.queryByText("Flex")).toBeNull()
     expect(screen.queryByText("Manage subscription")).toBeNull()
     expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
   })
@@ -219,7 +219,7 @@ describe("BillingTabContent", () => {
     render(() => <BillingTabContent />)
 
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Hero Ditto - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Pro - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
     expect(screen.getByText("$20.00")).toBeInTheDocument()
   })
@@ -242,7 +242,7 @@ describe("BillingTabContent", () => {
 
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("TestFlight")).toBeInTheDocument()
-    expect(screen.queryByText("Strong Ditto - TestFlight")).toBeNull()
+    expect(screen.queryByText("Plus - TestFlight")).toBeNull()
   })
 
   it("shows top-up-only test balance without TestFlight subscription state on web", () => {
@@ -265,7 +265,7 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
     expect(screen.getByText("$10.00")).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
-    expect(screen.getByText("Pro")).toBeInTheDocument()
+    expect(screen.getByText("Flex")).toBeInTheDocument()
   })
 
   it("hides TestFlight subscription fields in production on web", () => {
@@ -289,7 +289,7 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.getByText("Balance")).toBeInTheDocument()
     expect(screen.getByText("$0.00")).toBeInTheDocument()
-    expect(screen.getByText("Pro")).toBeInTheDocument()
+    expect(screen.getByText("Flex")).toBeInTheDocument()
     expect(screen.getByText(/Set up Ditto billing/)).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
     expect(screen.queryByText("Status - TestFlight")).toBeNull()

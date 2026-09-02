@@ -12,6 +12,23 @@ const mocks = vi.hoisted(() => ({
   openFiles: vi.fn(),
   openArtifact: vi.fn(),
   selectSourceFilter: vi.fn(),
+  profileData: {
+    balance: 2_500_000_000,
+    firstName: "Rowan",
+    lastName: "Ellis",
+    handle: "rowan",
+    profileDescription: "Building useful tools.",
+    profileLinks: [{ title: "Website", url: "https://example.com" }],
+  } as {
+    balance: number
+    firstName: string
+    handle: string
+    lastName: string
+    planTier?: number
+    profileDescription: string
+    profileLinks: Array<{ title: string; url: string }>
+    subscriptionStatus?: string
+  },
   storageStatus: {
     configured: true,
     enabled: true,
@@ -54,13 +71,8 @@ vi.mock("@/hooks/useThreads", () => ({
 
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
-    data: {
-      balance: 2_500_000_000,
-      firstName: "Rowan",
-      lastName: "Ellis",
-      handle: "rowan",
-      profileDescription: "Building useful tools.",
-      profileLinks: [{ title: "Website", url: "https://example.com" }],
+    get data() {
+      return mocks.profileData
     },
     isLoading: false,
     isPending: false,
@@ -151,6 +163,14 @@ vi.mock("@/components/v2/V2FilesDirectory", () => ({
 describe("V2AccountSurface", () => {
   afterEach(() => {
     mocks.settingsTab = "storage"
+    mocks.profileData = {
+      balance: 2_500_000_000,
+      firstName: "Rowan",
+      lastName: "Ellis",
+      handle: "rowan",
+      profileDescription: "Building useful tools.",
+      profileLinks: [{ title: "Website", url: "https://example.com" }],
+    }
     mocks.storageStatus = {
       configured: true,
       enabled: true,
@@ -316,6 +336,30 @@ describe("V2AccountSurface", () => {
     expect(screen.getByText("Claude")).toBeInTheDocument()
     expect(screen.getByText("Shared roadmap")).toBeInTheDocument()
     expect(screen.queryByText(/view public profile/i)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { planTier: 1, planName: "Flex" },
+    { planTier: 2, planName: "Plus" },
+    { planTier: 3, planName: "Pro" },
+  ])("names active plan tier $planTier $planName", ({ planTier, planName }) => {
+    mocks.settingsTab = "general"
+    mocks.profileData = {
+      ...mocks.profileData,
+      planTier,
+      subscriptionStatus: "active",
+    }
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    expect(screen.getByText(`${planName} · Active`)).toBeInTheDocument()
+    expect(screen.queryByText(`Plan tier ${planTier} · Active`)).toBeNull()
   })
 
   it("keeps connection and shared-object actions on their real routes", async () => {

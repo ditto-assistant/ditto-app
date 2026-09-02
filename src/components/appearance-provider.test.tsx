@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
       }
     | undefined,
   updateUserPreferences: vi.fn(),
+  syncNativeSystemBars: vi.fn(() => Promise.resolve()),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -38,6 +39,10 @@ vi.mock("@/hooks/useUser", () => ({
 
 vi.mock("@/api/userPreferences", () => ({
   updateUserPreferences: mocks.updateUserPreferences,
+}))
+
+vi.mock("@/lib/systemBars", () => ({
+  syncNativeSystemBars: mocks.syncNativeSystemBars,
 }))
 
 function makeUser(
@@ -137,6 +142,7 @@ describe("AppearanceProvider", () => {
     localStorage.clear()
     mocks.authUser = { uid: "user-1" }
     mocks.updateUserPreferences.mockReset()
+    mocks.syncNativeSystemBars.mockReset().mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -175,6 +181,19 @@ describe("AppearanceProvider", () => {
     ).toEqual({
       serverUpdatedAt: remoteUpdatedAt.toISOString(),
       pendingLocal: false,
+    })
+  })
+
+  it("keeps native system bars aligned with the effective appearance", async () => {
+    localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_APPEARANCE, theme: "dark" })
+    )
+
+    renderAppearanceProvider(makeUser({ theme: "dark" }))
+
+    await waitFor(() => {
+      expect(mocks.syncNativeSystemBars).toHaveBeenCalledWith("dark", "#161618")
     })
   })
 

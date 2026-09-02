@@ -16,6 +16,7 @@ import { useUser } from "@/hooks/useUser"
 import {
   Appearance,
   APPEARANCE_STORAGE_KEY,
+  appearanceMetaColor,
   AppearancePatch,
   applyAppearance,
   DEFAULT_APPEARANCE,
@@ -26,6 +27,7 @@ import {
   writeStoredAppearance,
   writeStoredAppearanceMeta,
 } from "@/lib/appearance"
+import { syncNativeSystemBars } from "@/lib/systemBars"
 
 interface AppearanceContextValue {
   appearance: () => Appearance
@@ -222,7 +224,16 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
   // Apply to the DOM whenever appearance or the OS color scheme changes
   // (the latter matters for theme === "system").
   createEffect(() => {
-    applyAppearance(document.documentElement, appearance(), !!prefersDark())
+    const next = appearance()
+    const darkPreferred = !!prefersDark()
+    const base = resolveBase(next.theme, darkPreferred)
+    applyAppearance(document.documentElement, next, darkPreferred)
+    void syncNativeSystemBars(
+      base,
+      appearanceMetaColor(next, darkPreferred)
+    ).catch((error) => {
+      console.warn("[appearance] failed to sync native system bars", error)
+    })
   })
 
   onCleanup(() => {

@@ -146,6 +146,7 @@ import {
   refreshNotificationInbox,
   useNotificationInbox,
 } from "@/hooks/useNotificationInbox"
+import { useConnectorAttention } from "@/hooks/useConnectorAttention"
 import {
   setV2CardReceiptScope,
   setV2CardSurfaceScope,
@@ -405,6 +406,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // the app-wide boundary and remount `#main-content`, losing scroll and focus
   // on every surface at once.
   useNotificationInbox()
+  // Broken chat-app connections surface in the same inbox. Client-derived
+  // rather than durable because no backend producer emits connector errors —
+  // see useConnectorAttention. Mounted here for the same reason as the inbox:
+  // it must run whether or not Settings is open, and it never reads .data
+  // during render.
+  useConnectorAttention()
   // Live server-side notifications ride the existing chat WebSocket user
   // topic — the same pipeline agent-job realtime already publishes on. The
   // generic "notification" envelope and "agent.job" events both map in.

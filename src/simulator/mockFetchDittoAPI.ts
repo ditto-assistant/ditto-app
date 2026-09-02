@@ -1725,12 +1725,14 @@ let simulatorConnections: SimulatorConnection[] = [
     provider: "slack",
     name: "omniaura",
     displayName: "Omni Aura",
-    status: "active",
+    // Seeded in the NEEDS-ATTENTION state so the notification path has
+    // something to render; Settings -> Apps shows the matching label.
+    status: "error",
     graphId: "app_slack_simulator",
     agentId: "sim-agent-slack",
     messageCount: 4821,
     lastSyncedAt: simulatorTimestamp,
-    lastError: "",
+    lastError: "Slack token expired — reconnect to resume syncing.",
     logoKey: "slack",
     // The read-only branch of the native connector chat composer: canSend
     // false renders the disabled bar carrying this hint, and sendMode

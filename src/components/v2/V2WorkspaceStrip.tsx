@@ -125,7 +125,16 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
   return (
     <Show
       when={!directory.isPending()}
-      fallback={<div class="v2-workspace-skeleton" aria-hidden="true" />}
+      fallback={
+        <div
+          class={
+            isHeaderDrawer()
+              ? "v2-header-workspace-skeleton"
+              : "v2-workspace-skeleton"
+          }
+          aria-hidden="true"
+        />
+      }
     >
       <section
         ref={contextRef}

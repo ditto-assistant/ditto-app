@@ -366,7 +366,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getAllByText("Tokens").length).toBeGreaterThan(0)
     expect(screen.getByText("2.500B tokens")).toBeInTheDocument()
     expect(screen.getByText("Subscription")).toBeInTheDocument()
-    expect(screen.getByText("Ditto Plus")).toBeInTheDocument()
+    expect(screen.getByText("Flex")).toBeInTheDocument()
     expect(screen.getByText("$9.99")).toBeInTheDocument()
     expect(screen.getByText("Tokens/month")).toBeInTheDocument()
     expect(screen.getByText("5.000B tokens")).toBeInTheDocument()
@@ -678,12 +678,12 @@ describe("NativeRevenueCatBillingCard", () => {
 
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Spark Ditto - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Flex - TestFlight")).toBeInTheDocument()
     expect(screen.getAllByText("Tokens").length).toBeGreaterThan(0)
     expect(screen.getByText("Test Tokens")).toBeInTheDocument()
     expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
     expect(screen.getByText("TestFlight purchase active")).toBeInTheDocument()
-    expect(screen.getByText("Ditto Plus - Monthly")).toBeInTheDocument()
+    expect(screen.getByText("Flex - Monthly")).toBeInTheDocument()
     expect(
       screen
         .getAllByRole("button", { name: /TestFlight active/i })
@@ -725,7 +725,7 @@ describe("NativeRevenueCatBillingCard", () => {
 
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.queryByText("Status - TestFlight")).toBeNull()
-    expect(screen.queryByText("Spark Ditto - TestFlight")).toBeNull()
+    expect(screen.queryByText("Flex - TestFlight")).toBeNull()
     expect(screen.queryByText("Test Tokens")).toBeNull()
     expect(screen.queryByText("TestFlight purchase active")).toBeNull()
     expect(
@@ -754,7 +754,7 @@ describe("NativeRevenueCatBillingCard", () => {
 
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("TestFlight")).toBeInTheDocument()
-    expect(screen.queryByText("Spark Ditto - TestFlight")).toBeNull()
+    expect(screen.queryByText("Flex - TestFlight")).toBeNull()
   })
 
   it("shows top-up-only test tokens without locking subscription tiers", () => {
@@ -841,7 +841,7 @@ describe("NativeRevenueCatBillingCard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
 
-    expect(screen.getByText("Ditto Plus Annual")).toBeInTheDocument()
+    expect(screen.getByText("Flex")).toBeInTheDocument()
     expect(screen.getByText("$99.99")).toBeInTheDocument()
     expect(screen.getByText("$8.33 / month")).toBeInTheDocument()
     expect(screen.getByText("Tokens/year")).toBeInTheDocument()
@@ -875,8 +875,8 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     expect(screen.getByText("Subscription active")).toBeInTheDocument()
-    expect(screen.getByText("Ditto Plus - Monthly")).toBeInTheDocument()
-    expect(screen.getByText("Ditto Plus")).toBeInTheDocument()
+    expect(screen.getByText("Flex - Monthly")).toBeInTheDocument()
+    expect(screen.getByText("Flex")).toBeInTheDocument()
     expect(screen.getAllByText("Current plan").length).toBeGreaterThan(0)
     expect(
       screen.queryByRole("button", { name: /Subscribe with Apple/i })
@@ -1026,7 +1026,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("Subscription scheduled")).toBeInTheDocument()
     expect(
       screen.getByText(
-        "You'll switch to Ditto Plus Annual - Yearly when your current Apple subscription period ends."
+        "You'll switch to Flex - Yearly when your current Apple subscription period ends."
       )
     ).toBeInTheDocument()
     expect(screen.getAllByText("Scheduled").length).toBeGreaterThan(0)
@@ -1210,7 +1210,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
     fireEvent.click(
       screen.getByRole("button", {
-        name: /Tier 1 Spark Ditto Annual/i,
+        name: /Tier 1 Flex/i,
       })
     )
     const primaryAction = screen.getByRole("button", {
@@ -1238,7 +1238,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("Subscription scheduled")).toBeInTheDocument()
     expect(
       screen.getByText(
-        "You'll switch to Spark Ditto Annual - Yearly when your current Apple subscription period ends."
+        "You'll switch to Flex - Yearly when your current Apple subscription period ends."
       )
     ).toBeInTheDocument()
     expect(screen.getAllByText("Scheduled").length).toBeGreaterThan(0)
@@ -1493,7 +1493,7 @@ describe("NativeRevenueCatBillingCard", () => {
 
     expect(screen.queryByText("TestFlight purchase active")).toBeNull()
     expect(screen.getAllByText("Subscription ending").length).toBeGreaterThan(0)
-    expect(screen.getByText("Ditto Plus Annual - Yearly")).toBeInTheDocument()
+    expect(screen.getByText("Flex - Yearly")).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: /Schedule change/i })
     ).not.toBeDisabled()
