@@ -191,6 +191,10 @@ describe("AppCatalog", () => {
     fireEvent.click(productivityOption)
 
     await waitFor(() =>
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    )
+
+    await waitFor(() =>
       expect(mocks.options?.()).toMatchObject({
         query: "calendar",
         status: "connected",

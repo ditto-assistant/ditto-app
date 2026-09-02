@@ -2938,6 +2938,14 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (method === "GET" && /^\/api\/v5\/users\/[^/]+\/connections$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { connections: [] },
+    }
+  }
+
   const composioCatalogMatch = path.match(
     /^\/api\/v2\/users\/[^/]+\/composio\/apps(?:\?([^#]*))?$/
   )
