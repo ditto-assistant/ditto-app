@@ -21,7 +21,6 @@ const [cardReceipts, setCardReceipts] = createSignal<V2CardReceipt[]>([])
 const [selectedCardID, setSelectedCardIDSignal] = createSignal("")
 const [cardReturnTarget, setCardReturnTargetSignal] =
   createSignal<V2CardReturnTarget | null>(null)
-const [searchCardRequest, setSearchCardRequest] = createSignal(0)
 
 export type V2CardReceipt = {
   id: string
@@ -35,11 +34,9 @@ export const v2CardAttentionCount = cardAttentionCount
 export const v2CardReceiptList = cardReceipts
 export const v2SelectedCardID = selectedCardID
 export const v2CardReturnTarget = cardReturnTarget
-export const v2SearchCardRequest = searchCardRequest
 
 let cardSurfaceScope = ""
 let cardReceiptScope = ""
-let consumedSearchCardRequest = 0
 
 const storageKey = (scope: string): string =>
   `ditto:v2-card-surface:${encodeURIComponent(scope)}`
@@ -115,23 +112,6 @@ export function showV2Cards(returnTarget?: V2CardReturnTarget): void {
 export function showV2AttentionCards(returnTarget?: V2CardReturnTarget): void {
   setSelectedCardIDSignal("")
   showV2Cards(returnTarget)
-}
-
-/**
- * Search is an action that starts a stable Gen UI card, not a standalone
- * browsing surface. The mounted ChatFeed consumes this request and creates the
- * backend session so every normal composer turn stays scoped to one card ID.
- */
-export function requestV2SearchCard(returnTarget?: V2CardReturnTarget): void {
-  showV2Cards(returnTarget)
-  setSearchCardRequest((current) => current + 1)
-}
-
-/** Consume each Search press once, even if ChatFeed is remounted. */
-export function consumeV2SearchCardRequest(request: number): boolean {
-  if (request <= consumedSearchCardRequest) return false
-  consumedSearchCardRequest = request
-  return true
 }
 
 export function showV2Chat(): V2CardReturnTarget | null {

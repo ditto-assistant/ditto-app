@@ -71,8 +71,8 @@ describe("V2 desktop sidebar style contract", () => {
     expect(finalDesktopStyles).not.toContain("v2-desktop-global-rail")
   })
 
-  it("centers the three desktop destinations after Search moves to composer", () => {
-    expect(shellSource).toContain('destination.id !== "search"')
+  it("centers the three desktop destinations after Temporary moves to composer", () => {
+    expect(shellSource).toContain('destination.id !== "temporary"')
     expect(finalDesktopStyles).toMatch(
       /\.v2-desktop-sidebar \.v2-sidebar-navigation \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/
     )

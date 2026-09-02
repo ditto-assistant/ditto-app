@@ -15,8 +15,8 @@ import {
   requestMainAgent,
   requestMemories,
   requestNewChat,
-  requestSearch,
   requestSettings,
+  requestTemporaryChats,
   setMainSurface,
   setMemoriesTab,
   setSettingsSurfaceTab,
@@ -26,18 +26,14 @@ import {
 import { useThreads } from "@/hooks/useThreads"
 import type { ParsedView } from "@/lib/viewRoutes"
 
-export type PrimarySurfaceDestination = "chats" | "friends" | "files" | "search"
-export type V2FriendsView = "contacts" | "explore"
-export type V2SearchFilter =
-  | "all"
+export type PrimarySurfaceDestination =
   | "chats"
-  | "people"
+  | "friends"
   | "files"
-  | "memories"
-  | "settings"
-
-type OpenSearchOptions = {
-  filter?: V2SearchFilter
+  | "temporary"
+export type V2FriendsView = "contacts" | "explore"
+type OpenTemporaryChatsOptions = {
+  /** Put the caret in the composer once the surface is up. */
   focus?: boolean
 }
 
@@ -46,9 +42,12 @@ const [friendsSearchQuery, setFriendsSearchQuery] = createSignal("")
 const [selectedFriendshipId, setSelectedFriendshipId] = createSignal<
   number | null
 >(null)
-const [searchQuery, setSearchQuery] = createSignal("")
-const [searchFilter, setSearchFilter] = createSignal<V2SearchFilter>("all")
-const [searchFocusRequest, setSearchFocusRequest] = createSignal(0)
+// The Temporary Chats composer draft. Separate from the per-thread chat draft
+// so a half-typed temporary message never lands in a saved thread, and vice
+// versa.
+const [temporaryChatDraft, setTemporaryChatDraft] = createSignal("")
+const [temporaryChatFocusRequest, setTemporaryChatFocusRequest] =
+  createSignal(0)
 
 export interface SurfaceCoordinator {
   surface: Accessor<MainSurface>
@@ -58,11 +57,9 @@ export interface SurfaceCoordinator {
   friendsView: Accessor<V2FriendsView>
   friendsSearchQuery: Accessor<string>
   selectedFriendshipId: Accessor<number | null>
-  searchQuery: Accessor<string>
-  searchFilter: Accessor<V2SearchFilter>
-  searchFocusRequest: Accessor<number>
-  setSearchQuery: (value: string) => void
-  setSearchFilter: (filter: V2SearchFilter) => void
+  temporaryChatDraft: Accessor<string>
+  temporaryChatFocusRequest: Accessor<number>
+  setTemporaryChatDraft: (value: string) => void
   setFriendsSearchQuery: (value: string) => void
   openPrimary: (destination: PrimarySurfaceDestination) => void
   openNewChat: () => void
@@ -72,7 +69,7 @@ export interface SurfaceCoordinator {
   openFriends: (view?: V2FriendsView) => void
   openFriend: (friendshipId: number) => void
   clearFriendSelection: () => void
-  openSearch: (options?: OpenSearchOptions) => void
+  openTemporaryChats: (options?: OpenTemporaryChatsOptions) => void
   openSettings: (tab?: SettingsSurfaceTab) => void
   openMemories: (tab?: MemoriesTab) => void
   openAgentTasks: () => void
@@ -138,18 +135,14 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     setSelectedFriendshipId(null)
   }
 
-  const openSearch = (options: OpenSearchOptions = {}): void => {
-    // Search opens the Search surface, always. It used to divert to a floating
-    // Search card in the Cards deck whenever gen_ui was on, which meant the
-    // button labelled Search produced a chat window rather than a search
-    // screen. The Search surface now renders Ditto's answer as a Gen UI panel
-    // itself, so the diversion has nothing left to offer.
+  const openTemporaryChats = (
+    options: OpenTemporaryChatsOptions = {}
+  ): void => {
     leaveCardSurface()
-    if (options.filter) setSearchFilter(options.filter)
     if (options.focus) {
-      setSearchFocusRequest((current) => current + 1)
+      setTemporaryChatFocusRequest((current) => current + 1)
     }
-    requestSearch()
+    requestTemporaryChats()
   }
 
   const openSettings = (tab?: SettingsSurfaceTab): void => {
@@ -170,7 +163,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openPrimary = (destination: PrimarySurfaceDestination): void => {
-    if (destination !== "search") leaveCardSurface()
+    if (destination !== "temporary") leaveCardSurface()
     switch (destination) {
       case "chats":
         if (activeThreadId()) requestMainAgent()
@@ -182,8 +175,8 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "files":
         openFiles({ workspaceId: null })
         break
-      case "search":
-        openSearch()
+      case "temporary":
+        openTemporaryChats()
         break
     }
   }
@@ -203,8 +196,8 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "friends":
         openFriends()
         break
-      case "search":
-        openSearch()
+      case "temporary":
+        openTemporaryChats()
         break
       case "settings":
         openSettings(view.settingsTab ?? undefined)
@@ -226,11 +219,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     friendsView,
     friendsSearchQuery,
     selectedFriendshipId,
-    searchQuery,
-    searchFilter,
-    searchFocusRequest,
-    setSearchQuery,
-    setSearchFilter,
+    temporaryChatDraft,
+    temporaryChatFocusRequest,
+    setTemporaryChatDraft,
     setFriendsSearchQuery,
     openPrimary,
     openNewChat,
@@ -240,7 +231,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openFriends,
     openFriend,
     clearFriendSelection,
-    openSearch,
+    openTemporaryChats,
     openSettings,
     openMemories,
     openAgentTasks,

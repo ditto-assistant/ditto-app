@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
 import {
   addV2CardReceipt,
-  consumeV2SearchCardRequest,
-  requestV2SearchCard,
   selectV2Card,
   setV2CardAttentionCount,
   setV2CardSurfaceScope,
@@ -13,7 +11,6 @@ import {
   v2CardReceiptList,
   v2CardReturnTarget,
   v2CardSurfaceView,
-  v2SearchCardRequest,
   v2SelectedCardID,
 } from "./v2CardSurfaceState"
 
@@ -43,21 +40,6 @@ describe("v2CardSurfaceState", () => {
     expect(v2CardAttentionCount()).toBe(0)
     expect(v2CardSurfaceView()).toBe("cards")
     showV2Chat()
-  })
-
-  it("requests a Search card while preserving the surface underneath", () => {
-    const before = v2SearchCardRequest()
-
-    requestV2SearchCard({ threadId: "regular-2", surface: "files" })
-
-    expect(v2SearchCardRequest()).toBe(before + 1)
-    expect(consumeV2SearchCardRequest(before + 1)).toBe(true)
-    expect(consumeV2SearchCardRequest(before + 1)).toBe(false)
-    expect(v2CardSurfaceView()).toBe("cards")
-    expect(v2CardReturnTarget()).toEqual({
-      threadId: "regular-2",
-      surface: "files",
-    })
   })
 
   it("preserves the selected card and regular conversation return target", () => {

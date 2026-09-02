@@ -139,7 +139,7 @@ describe("V2 material style contract", () => {
     )
   })
 
-  it("matches the desktop composer pill to the header and seats Search beside Send", () => {
+  it("matches the desktop composer pill to the header and seats Temporary beside Send", () => {
     const start = styles.indexOf("/* Desktop composer card")
     const end = styles.indexOf("/* End desktop composer card. */", start)
     const desktopComposer = styles.slice(start, end)
@@ -154,7 +154,7 @@ describe("V2 material style contract", () => {
       /grid-template-columns:[\s\S]*?var\(--v2-composer-control\) minmax\(0, 1fr\)[\s\S]*?var\(--v2-composer-control\);/
     )
     expect(desktopComposer).toMatch(
-      /\.v2-composer-search-slot \{[\s\S]*?grid-column: 3;[\s\S]*?display: block !important;/
+      /\.v2-composer-temporary-slot \{[\s\S]*?grid-column: 3;[\s\S]*?display: block !important;/
     )
     expect(desktopComposer).toMatch(
       /\.v2-composer-send-slot \{\s*grid-column: 4;/
@@ -220,7 +220,7 @@ describe("V2 material style contract", () => {
       /\.v2-mobile-command-region[\s\S]*?\.v2-dock-cluster \{[\s\S]*?padding: 2px 4px !important;[\s\S]*?background: var\(--v2-raised\) !important;/
     )
     expect(exception).toMatch(
-      /\.v2-mobile-command-region[\s\S]*?\.v2-tab-button\.is-detached-search \{[\s\S]*?background: var\(--v2-raised\) !important;/
+      /\.v2-mobile-command-region[\s\S]*?\.v2-tab-button\.is-detached-temporary \{[\s\S]*?background: var\(--v2-raised\) !important;/
     )
     expect(exception).not.toContain(".v2-sidebar-navigation")
   })

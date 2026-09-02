@@ -7,7 +7,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { showV2Cards, showV2Chat } from "./v2CardSurfaceState"
+import { showV2Chat } from "./v2CardSurfaceState"
 import V2MobileNavigation from "./V2MobileNavigation"
 import V2ProfileMenu from "./V2ProfileMenu"
 import V2Shell from "./V2Shell"
@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   openNewChat: vi.fn(),
   openPrimary: vi.fn(),
   openSettings: vi.fn(),
-  openSearch: vi.fn(),
+  openTemporaryChats: vi.fn(),
   openShortcutsModal: vi.fn(),
   previewTarget: null as {
     artifactId: string
@@ -50,6 +50,14 @@ const setIsDesktop = (value: boolean): void => {
 // same way GraphSwitcher, SendMessage, QuickSearch, and ComposeModal do.
 vi.mock("@tanstack/solid-hotkeys", () => ({
   createHotkey: mocks.createHotkey,
+}))
+
+vi.mock("@/components/QuickSearch", () => ({
+  default: (props: { isOpen: boolean }) => (
+    <div hidden={!props.isOpen} data-testid="quick-search-palette">
+      Quick search palette
+    </div>
+  ),
 }))
 
 vi.mock("@/components/v2/V2ActivityIsland", () => ({
@@ -224,7 +232,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestFiles: vi.fn(),
   requestFriends: vi.fn(),
   requestNewChat: vi.fn(),
-  requestSearch: vi.fn(),
+  requestTemporaryChats: vi.fn(),
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
 }))
@@ -244,7 +252,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openFiles: mocks.openFiles,
     openPrimary: mocks.openPrimary,
     openSettings: mocks.openSettings,
-    openSearch: mocks.openSearch,
+    openTemporaryChats: mocks.openTemporaryChats,
   }),
 }))
 
@@ -298,7 +306,7 @@ describe("V2Shell desktop sidebar", () => {
       expect(button).toHaveAttribute("title", destination)
     }
     expect(
-      within(navigation).queryByRole("button", { name: "Search" })
+      within(navigation).queryByRole("button", { name: "Temporary" })
     ).toBeNull()
     expect(within(navigation).getAllByRole("button")).toHaveLength(3)
   }
@@ -352,6 +360,32 @@ describe("V2Shell desktop sidebar", () => {
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Expand sidebar" })).toBeNull()
     expectDesktopPrimaryNavigation()
+  })
+
+  // The Spotlight-style palette V1 had: ⌘K toggles it from anywhere, and the
+  // sidebar carries a visible way in for people who never learn the key.
+  it("toggles the quick search palette with ⌘K and from the sidebar", () => {
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    const palette = () => screen.getByTestId("quick-search-palette")
+    expect(palette()).not.toBeVisible()
+
+    const quickSearchHotkey = mocks.createHotkey.mock.calls.find(
+      ([binding]) => {
+        const shortcut = (
+          binding as () => { key: string; mod?: boolean; shift?: boolean }
+        )()
+        return shortcut.key === "K" && shortcut.mod && !shortcut.shift
+      }
+    )
+    expect(quickSearchHotkey).toBeDefined()
+    const toggle = quickSearchHotkey?.[1] as () => void
+    toggle()
+    expect(palette()).toBeVisible()
+    toggle()
+    expect(palette()).not.toBeVisible()
+
+    fireEvent.click(screen.getByRole("button", { name: "Search everything" }))
+    expect(palette()).toBeVisible()
   })
 
   it("opens and focuses chat search with its dedicated shortcut", () => {
@@ -598,7 +632,7 @@ describe("V2Shell desktop sidebar", () => {
     expectDesktopPrimaryNavigation()
   })
 
-  it.each(["search", "memories", "agent-tasks"])(
+  it.each(["temporary", "memories", "agent-tasks"])(
     "uses the same full sidebar on %s without rail states",
     (surface) => {
       mocks.mainSurface = surface
@@ -652,7 +686,7 @@ describe("V2Shell desktop sidebar", () => {
     "new-chat",
     "friends",
     "files",
-    "search",
+    "temporary",
     "memories",
     "agent-tasks",
   ])(
@@ -731,7 +765,6 @@ describe("V2Shell desktop sidebar", () => {
       ["Chats", "chats", "chats-double-bubble"],
       ["Folders", "files", "files-folder-stack"],
       ["Social", "friends", "friends-sparkle"],
-      ["Search", "search", "search-sparkle"],
     ] as const
 
     for (const [label, destination, providedIcon] of expectedDestinations) {
@@ -742,29 +775,6 @@ describe("V2Shell desktop sidebar", () => {
       expect(icon).toHaveAttribute("data-v2-provided-icon", providedIcon)
       expect(icon).not.toHaveAttribute("data-hugeicon-icon")
     }
-  })
-
-  it("selects Search instead of Chats while a Search card is open", () => {
-    setIsDesktop(false)
-    mocks.mainSurface = "chat"
-    mocks.activeThreadID = "search-4"
-    mocks.sessions = [
-      {
-        id: "search-4",
-        metadata: { searchCard: { version: 1, state: "active" } },
-      },
-    ]
-    showV2Cards()
-
-    render(() => <V2MobileNavigation />)
-
-    expect(screen.getByRole("button", { name: "Search" })).toHaveAttribute(
-      "aria-current",
-      "page"
-    )
-    expect(screen.getByRole("button", { name: "Chats" })).not.toHaveAttribute(
-      "aria-current"
-    )
   })
 
   it("keeps the shared mobile dock beside Files contextual controls", () => {
@@ -1126,7 +1136,7 @@ describe("V2Shell desktop sidebar", () => {
       ["chat", "Chats"],
       ["friends", "Social"],
       ["files", "Folders"],
-      ["search", "Search"],
+      ["temporary", "Temporary chat"],
       ["settings", "Settings"],
       ["agent-tasks", "Tasks"],
       ["memories", "Memories"],
