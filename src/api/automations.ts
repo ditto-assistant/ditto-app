@@ -87,6 +87,11 @@ export const AutomationRunSchema = z.object({
   outputTokens: z.number().default(0),
   costMillicents: z.number().default(0),
   pendingActionsCount: z.number().default(0),
+  // For a recipe-backed automation this run is a PURE TRIGGER that finishes in
+  // ~25ms having only dispatched the real work; recipeRunId points at the run
+  // that actually did something. Without following it, a workflow that is still
+  // executing (or parked for approval) reads as "completed" instantly.
+  recipeRunId: z.string().default(""),
   createdAt: z.string(),
 })
 export type AutomationRun = z.infer<typeof AutomationRunSchema>

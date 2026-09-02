@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { RecipeRunSchema, runRecipeNow } from "./recipes"
+import {
+  listPendingRecipeActions,
+  RecipeRunSchema,
+  RecipeSchema,
+  runRecipeNow,
+} from "./recipes"
 
 const mockFetchDittoAPI = vi.fn()
 vi.mock("@/lib/fetchDittoAPI", () => ({
@@ -48,5 +53,72 @@ describe("RecipeRunSchema", () => {
       RecipeRunSchema.parse({ ...base, kgId: "app_company_owner" }).kgId
     ).toBe("app_company_owner")
     expect(RecipeRunSchema.parse(base).kgId).toBe("")
+  })
+})
+
+describe("listPendingRecipeActions", () => {
+  beforeEach(() => mockFetchDittoAPI.mockReset())
+
+  it("asks for the approvals inbox scoped to Personal Main", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { actions: [] } })
+    await listPendingRecipeActions("u1", "")
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
+    expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+      "/api/v2/users/u1/recipe-actions?kg="
+    )
+  })
+})
+
+// A backend that predates the run-state fields must still parse. Defaulting to
+// a hard failure here would blank the whole workflows list.
+describe("schema tolerance for older backends", () => {
+  it("parses a recipe with no run state", () => {
+    const r = RecipeSchema.parse({
+      id: "r1",
+      userId: "u1",
+      name: "Old",
+      enabled: true,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+    })
+    expect(r.pendingActionsCount).toBe(0)
+    expect(r.lastRunStatus ?? "").toBe("")
+  })
+
+  it("parses a run with no events", () => {
+    const run = RecipeRunSchema.parse({
+      id: "run1",
+      recipeId: "r1",
+      userId: "u1",
+      status: "completed",
+      trigger: "manual",
+      createdAt: "2026-01-01T00:00:00Z",
+    })
+    expect(run.events).toEqual([])
+  })
+
+  it("keeps a parked action's tool call id when present", () => {
+    const run = RecipeRunSchema.parse({
+      id: "run1",
+      recipeId: "r1",
+      userId: "u1",
+      status: "awaiting_approval",
+      trigger: "scheduled",
+      createdAt: "2026-01-01T00:00:00Z",
+      actions: [
+        {
+          id: "act1",
+          stepRunId: "sr1",
+          recipeRunId: "run1",
+          userId: "u1",
+          toolName: "read_links",
+          toolCallId: "call_abc",
+          status: "pending",
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+    })
+    expect(run.actions[0].toolCallId).toBe("call_abc")
   })
 })
