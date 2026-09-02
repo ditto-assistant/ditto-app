@@ -2,12 +2,37 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
+  appearanceMetaColor,
   applyAppearance,
   DEFAULT_APPEARANCE,
   normalizeAppearance,
   type Theme,
   THEMES,
 } from "./appearance"
+
+describe("appearanceMetaColor", () => {
+  it("uses a custom palette's actual background for native chrome", () => {
+    expect(
+      appearanceMetaColor(
+        {
+          ...DEFAULT_APPEARANCE,
+          theme: "custom",
+          customPalette: { "--background": "#102030" },
+        },
+        false
+      )
+    ).toBe("#102030")
+  })
+
+  it("falls back when a custom palette has no background override", () => {
+    expect(
+      appearanceMetaColor(
+        { ...DEFAULT_APPEARANCE, theme: "custom", customPalette: null },
+        false
+      )
+    ).toBe(THEMES.custom.metaColor)
+  })
+})
 
 const applyTheme = (theme: Theme, prefersDark = false) => {
   const root = document.createElement("html")

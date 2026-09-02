@@ -264,6 +264,20 @@ export function resolveBase(
   return THEMES[theme].base
 }
 
+export function appearanceMetaColor(
+  appearance: Appearance,
+  prefersDark: boolean
+): string {
+  const base = resolveBase(appearance.theme, prefersDark)
+  if (appearance.theme === "system") {
+    return base === "dark" ? "#161618" : "#f7f7f8"
+  }
+  if (appearance.theme === "custom") {
+    return appearance.customPalette?.["--background"] ?? THEMES.custom.metaColor
+  }
+  return THEMES[appearance.theme].metaColor
+}
+
 /**
  * Apply an appearance to a root element (normally document.documentElement).
  * Pure with respect to its inputs — the single source of truth for DOM mutation.
@@ -330,12 +344,7 @@ export function applyAppearance(
   }
 
   // PWA/mobile status-bar color
-  const metaColor =
-    appearance.theme === "system"
-      ? base === "dark"
-        ? "#161618"
-        : "#f7f7f8"
-      : THEMES[appearance.theme].metaColor
+  const metaColor = appearanceMetaColor(appearance, prefersDark)
   const meta = document.querySelector('meta[name="theme-color"]')
   if (meta) meta.setAttribute("content", metaColor)
 }
