@@ -492,7 +492,7 @@ describe("V2SidebarContext", () => {
     ).toEqual([
       "Personalization3",
       "Account6",
-      "Connections5",
+      "Connections6",
       "Notifications1",
       "Privacy & Data3",
       "Plans & Usage1",

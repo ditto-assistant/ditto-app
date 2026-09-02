@@ -29,6 +29,7 @@ import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
 import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGraphsTabContent"
 import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardShortcutsTabContent"
 import NotificationsTabContent from "@/components/modals/Settings/NotificationsTabContent"
+import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
@@ -224,6 +225,8 @@ function useSettingsContent(onTabChange: (tab: SettingsSurfaceTab) => void) {
             <MCPServersTabContent />
           </V2SettingsPage>
         )
+      case "secrets":
+        return <SecretsTabContent />
       case "developer":
         return <AdminTabContent />
       case "companies":
@@ -478,6 +481,9 @@ export function SettingsSurfaceContent(props: {
                 </Match>
                 <Match when={activeTab() === "mcp"}>
                   {content.tabContent("mcp")}
+                </Match>
+                <Match when={activeTab() === "secrets"}>
+                  {content.tabContent("secrets")}
                 </Match>
                 <Match when={activeTab() === "developer"}>
                   {content.tabContent("developer")}
