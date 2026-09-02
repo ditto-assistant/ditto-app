@@ -6,11 +6,11 @@ import {
   createRecipe,
   deleteRecipe,
   getRecipeByKey,
+  type PendingRecipeAction,
   PendingRecipeActionsResponseSchema,
   PERSONAL_MAIN_RECIPE_KG_ID,
   type Recipe,
   RecipeListResponseSchema,
-  type RecipeProposedAction,
   type RecipeRun,
   RecipeRunSchema,
   RecipeRunsResponseSchema,
@@ -129,7 +129,7 @@ export function usePendingRecipeActions() {
   // Guarded HERE, not at the call site: a bare `() => q.data.actions` accessor
   // suspends wherever a consumer reads it, and this feeds an always-mounted
   // badge — precisely the shape that blanked the app in #1845.
-  const actions = (): RecipeProposedAction[] =>
+  const actions = (): PendingRecipeAction[] =>
     q.isPending ? [] : (q.data?.actions ?? [])
   const count = createMemo(() => actions().length)
   return { query: q, actions, count }
