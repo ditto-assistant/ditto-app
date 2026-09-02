@@ -65,12 +65,15 @@ interface ConnectorDittoRun {
 }
 
 // A private Ditto stream outlives the mounted connector surface. Keeping the
-// active run by session means switching chats and coming back reattaches to
-// the same optimistic card instead of forgetting the request and allowing a
-// duplicate submit that the backend rejects as "already streaming".
+// active run by user and session means switching chats and coming back
+// reattaches to the same optimistic card instead of forgetting the request and
+// allowing a duplicate submit that the backend rejects as "already streaming".
 const [connectorDittoRuns, setConnectorDittoRuns] = createSignal(
   new Map<string, ConnectorDittoRun>()
 )
+
+const connectorDittoRunKey = (uid: string, sessionID: string): string =>
+  `${uid}\0${sessionID}`
 
 const newConnectorDittoRun = (promptText: string): ConnectorDittoRun => {
   const [streamText, setStreamText] = createSignal("")
@@ -89,15 +92,17 @@ const newConnectorDittoRun = (promptText: string): ConnectorDittoRun => {
 }
 
 const setConnectorDittoRun = (
+  uid: string,
   sessionID: string,
   run: ConnectorDittoRun | null
 ): void => {
+  const key = connectorDittoRunKey(uid, sessionID)
   setConnectorDittoRuns((current) => {
-    if (run === null && !current.has(sessionID)) return current
-    if (run !== null && current.get(sessionID) === run) return current
+    if (run === null && !current.has(key)) return current
+    if (run !== null && current.get(key) === run) return current
     const next = new Map(current)
-    if (run === null) next.delete(sessionID)
-    else next.set(sessionID, run)
+    if (run === null) next.delete(key)
+    else next.set(key, run)
     return next
   })
 }
@@ -177,8 +182,11 @@ export function useConnectorDittoChat(
 
   // ------------------------------------------------------- streaming send
   const activeRun = (): ConnectorDittoRun | null => {
+    const uid = user()?.uid
     const id = sessionID()
-    return id ? (connectorDittoRuns().get(id) ?? null) : null
+    return uid && id
+      ? (connectorDittoRuns().get(connectorDittoRunKey(uid, id)) ?? null)
+      : null
   }
 
   const exchanges = () => {
@@ -208,10 +216,12 @@ export function useConnectorDittoChat(
   const send = (text: string): void => {
     const trimmed = text.trim()
     if (!trimmed || activeRun() !== null) return
+    const uid = user()?.uid
     const id = sessionID()
-    if (!id) return
+    if (!uid || !id) return
     const run = newConnectorDittoRun(trimmed)
-    setConnectorDittoRun(id, run)
+    const key = connectorDittoRunKey(uid, id)
+    setConnectorDittoRun(uid, id, run)
 
     void prompt({
       input: [{ type: "text", content: trimmed }],
@@ -228,13 +238,13 @@ export function useConnectorDittoChat(
         await queryClient.invalidateQueries({
           queryKey: privatePairsQueryKey(id),
         })
-        if (connectorDittoRuns().get(id) === run) {
-          setConnectorDittoRun(id, null)
+        if (connectorDittoRuns().get(key) === run) {
+          setConnectorDittoRun(uid, id, null)
         }
       })
       .catch((error: unknown) => {
-        if (connectorDittoRuns().get(id) === run) {
-          setConnectorDittoRun(id, null)
+        if (connectorDittoRuns().get(key) === run) {
+          setConnectorDittoRun(uid, id, null)
         }
         toast.error(connectorDittoErrorMessage(error))
         opts?.onSendError?.(trimmed, id)

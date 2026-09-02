@@ -88,4 +88,48 @@ describe("useConnectorDittoChat", () => {
     expect(second.result.pendingExchange()).toBeNull()
     expect(second.result.isSending()).toBe(false)
   })
+
+  it("keeps concurrent replies isolated between connector sessions", async () => {
+    const resolvers = new Map<string, (value: string) => void>()
+    mocks.prompt.mockImplementation(
+      (options: { sessionId: string }) =>
+        new Promise<string>((resolve) => {
+          resolvers.set(options.sessionId, resolve)
+        })
+    )
+    const [sessionA] = createSignal<string | null>(
+      "external:telegram:session-a"
+    )
+    const [sessionB] = createSignal<string | null>(
+      "external:telegram:session-b"
+    )
+    const chatA = renderHook(() => useConnectorDittoChat(sessionA), { wrapper })
+    const chatB = renderHook(() => useConnectorDittoChat(sessionB), { wrapper })
+
+    chatA.result.send("question for A")
+    chatB.result.send("question for B")
+
+    expect(mocks.prompt).toHaveBeenCalledTimes(2)
+    expect(chatA.result.pendingExchange()?.prompt).toBe("question for A")
+    expect(chatB.result.pendingExchange()?.prompt).toBe("question for B")
+
+    const optionsA = mocks.prompt.mock.calls[0]?.[0]
+    const optionsB = mocks.prompt.mock.calls[1]?.[0]
+    optionsA.textCallback("answer A")
+    optionsB.textCallback("answer B")
+
+    expect(chatA.result.pendingExchange()?.response).toBe("answer A")
+    expect(chatB.result.pendingExchange()?.response).toBe("answer B")
+
+    resolvers.get("external:telegram:session-a")?.("answer A")
+    await flush()
+    await flush()
+    expect(chatA.result.pendingExchange()).toBeNull()
+    expect(chatB.result.pendingExchange()?.response).toBe("answer B")
+
+    resolvers.get("external:telegram:session-b")?.("answer B")
+    await flush()
+    await flush()
+    expect(chatB.result.pendingExchange()).toBeNull()
+  })
 })
