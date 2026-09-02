@@ -158,6 +158,7 @@ export type SettingsSurfaceTab =
   | "voice"
   | "storage"
   | "mcp"
+  | "secrets"
   | "developer"
   | "companies"
   | "import"
@@ -188,6 +189,7 @@ export const normalizeSettingsSurfaceTab = (
     case "voice":
     case "storage":
     case "mcp":
+    case "secrets":
     case "developer":
     case "companies":
     case "import":
