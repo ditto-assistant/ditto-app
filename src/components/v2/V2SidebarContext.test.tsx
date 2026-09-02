@@ -429,24 +429,26 @@ describe("V2SidebarContext", () => {
     expect(screen.getByRole("button", { name: "Apps" })).toBeVisible()
   })
 
-  it("never changes drawer state when the active Settings route changes", async () => {
-    const [settingsTab, setSettingsTab] = createSignal("apps")
+  it("reopens the active drawer when the Settings route changes", async () => {
+    const [settingsTab, setSettingsTab] = createSignal("general")
     mocks.settingsTabAccessor = settingsTab
     render(() => <V2SettingsSidebarContext />)
 
-    const connections = screen.getByRole("button", { name: "Connections" })
-    const organizations = screen.getByRole("button", {
-      name: "Organizations",
-    })
+    const account = screen
+      .getAllByRole("button", { name: "Account" })
+      .find((button) => button.hasAttribute("aria-controls"))!
 
-    await fireEvent.click(connections)
-    expect(connections).toHaveAttribute("aria-expanded", "false")
-    expect(organizations).toHaveAttribute("aria-expanded", "false")
+    await fireEvent.click(account)
+    expect(account).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("button", { name: "Interface" })).toBeNull()
 
-    setSettingsTab("memory")
+    setSettingsTab("preferences")
     await Promise.resolve()
 
-    expect(connections).toHaveAttribute("aria-expanded", "false")
-    expect(organizations).toHaveAttribute("aria-expanded", "false")
+    expect(account).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: "Interface" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
   })
 })

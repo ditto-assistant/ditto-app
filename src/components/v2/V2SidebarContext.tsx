@@ -1,4 +1,13 @@
-import { createMemo, For, Match, onMount, Show, Switch } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  For,
+  Match,
+  on,
+  onMount,
+  Show,
+  Switch,
+} from "solid-js"
 import { AgentTasksSidebarRail } from "@/components/agent-tasks/AgentTasksSidebarRail"
 import { createStore } from "solid-js/store"
 import { V2FriendsSidebarDirectory } from "@/components/v2/V2FriendsSurface"
@@ -126,14 +135,27 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
   const isActiveTab = (tab: SettingsSurfaceTab): boolean =>
     props.showActiveState !== false && settingsSurfaceTab() === tab
 
-  onMount(() => {
+  const scrollActiveTabIntoView = (): void => {
     queueMicrotask(() => {
       const activeLink = settingsListRef?.querySelector<HTMLElement>(
         ".v2-sidebar-settings-link[aria-current='page']"
       )
       activeLink?.scrollIntoView?.({ block: "nearest" })
     })
-  })
+  }
+
+  onMount(scrollActiveTabIntoView)
+
+  createEffect(
+    on(
+      settingsSurfaceTab,
+      () => {
+        setExpandedSections(activeSection(), true)
+        scrollActiveTabIntoView()
+      },
+      { defer: true }
+    )
+  )
 
   return (
     <section class="v2-sidebar-section" aria-label="Settings sections">
