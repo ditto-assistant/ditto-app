@@ -1,4 +1,10 @@
-import { cleanup, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Connection } from "@/api/connectors"
@@ -74,13 +80,17 @@ const makeApp = (connection: Connection): ChatApp => ({
   comingSoon: false,
 })
 
-const renderDialog = (app: () => ChatApp | null, onRefresh = vi.fn()) =>
+const renderDialog = (
+  app: () => ChatApp | null,
+  onRefresh = vi.fn(),
+  onConnect = vi.fn()
+) =>
   render(() => (
     <ChatAppDialog
       app={app()}
       onRefresh={onRefresh}
       onOpenChange={vi.fn()}
-      onConnect={vi.fn()}
+      onConnect={onConnect}
       onDisconnect={vi.fn()}
     />
   ))
@@ -149,5 +159,44 @@ describe("ChatAppDialog connection diagnostics", () => {
     expect(chatAppStatus(pending)).toBe("pending")
     expect(screen.getByRole("dialog")).toHaveAttribute("data-status", "pending")
     expect(screen.getByText("Connecting")).toBeVisible()
+  })
+})
+
+describe("ChatAppDialog connection flow", () => {
+  it.each([
+    ["whatsapp", "WhatsApp"],
+    ["googlemessages", "Google Messages"],
+  ])("starts %s pairing with one Connect press", async (id, name) => {
+    const app: ChatApp = {
+      id,
+      name,
+      logoKey: id,
+      description: "",
+      connector: {
+        id,
+        name,
+        authKind: "qr",
+        logoKey: id,
+        description: "",
+        enabled: true,
+        comingSoon: false,
+        officialApi: false,
+        setupSummary: "",
+        setupUrl: "",
+      },
+      bot: null,
+      botInstalls: 0,
+      connected: false,
+      needsAttention: false,
+      comingSoon: false,
+    }
+    const onConnect = vi.fn().mockResolvedValue({ kind: "error" })
+    const [openApp] = createSignal<ChatApp | null>(app)
+    renderDialog(openApp, vi.fn(), onConnect)
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+
+    await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(1))
+    expect(onConnect).toHaveBeenCalledWith(id, { start: "1" })
   })
 })

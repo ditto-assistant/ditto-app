@@ -35,7 +35,7 @@ export const SettingsAppStatusPill: Component<{
       case "attention":
         return "border-destructive/30 bg-destructive/10 text-destructive"
       case "connected":
-        return "border-border bg-foreground/8 text-foreground"
+        return "border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]"
       default:
         return "border-border bg-muted text-muted-foreground"
     }
