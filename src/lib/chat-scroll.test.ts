@@ -353,9 +353,7 @@ describe("chat-scroll leave-and-return", () => {
 
     rememberChatSurfaceDeparture()
 
-    expect(
-      takeChatSurfaceReturn("user-a:main:sim-images-gallery")
-    ).toBeNull()
+    expect(takeChatSurfaceReturn("user-a:main:sim-images-gallery")).toBeNull()
   })
 
   it("never hands a position to another account with the same feed IDs", () => {
@@ -364,9 +362,7 @@ describe("chat-scroll leave-and-return", () => {
 
     rememberChatSurfaceDeparture()
 
-    expect(
-      takeChatSurfaceReturn("user-b:main:sim-history-long")
-    ).toBeNull()
+    expect(takeChatSurfaceReturn("user-b:main:sim-history-long")).toBeNull()
   })
 
   it("remembers nothing for a reader who was pinned to the bottom", () => {
