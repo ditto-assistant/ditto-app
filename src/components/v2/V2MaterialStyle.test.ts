@@ -137,6 +137,12 @@ describe("V2 material style contract", () => {
     expect(desktopComposer).toMatch(
       /\.composer-form-body:is\([\s\S]*?data-v2-composer-layout="model"[\s\S]*?\) \{[\s\S]*?border-top-color: transparent;[\s\S]*?border-radius: 0 0 28px 28px;/
     )
+    expect(desktopComposer).toMatch(
+      /\.composer-form-body,[\s\S]*?box-shadow: none !important;/
+    )
+    expect(desktopComposer).toMatch(
+      /\.composer-form-body:focus-within[\s\S]*?\.composer-form-body:focus-within[\s\S]*?\.v2-composer-context-deck \{[\s\S]*?border-color: color-mix\(in srgb, var\(--v2-ink\) 42%, var\(--v2-line\)\);/
+    )
   })
 
   it("renders icon controls without grey padding across V2 surfaces", () => {
