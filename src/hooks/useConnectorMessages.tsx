@@ -228,10 +228,44 @@ export function useConnectorMessages(
       return { previous, optimisticID: optimistic.id, key }
     },
     onError: (error, variables, context) => {
-      // Roll the optimistic bubble back and surface the connector-level
-      // message (422 body) — "Slack rejected this message", rate limits, etc.
-      if (context?.previous !== undefined) {
-        queryClient.setQueryData(context.key, context.previous)
+      // A canonical socket payload can beat an ambiguous HTTP failure. In that
+      // case the platform row proves the send committed: keep it, and do not
+      // invite a duplicate retry with an error toast/restored draft.
+      const current = context
+        ? queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(
+            context.key
+          )
+        : undefined
+      const confirmed = current?.pages.some((page) =>
+        page.messages.some(
+          (message) =>
+            message.id !== context?.optimisticID &&
+            message.clientActionId === variables.actionId
+        )
+      )
+      if (confirmed) return
+
+      // Roll back only this optimistic row. Restoring the whole pre-send
+      // snapshot would discard unrelated socket messages received while the
+      // request was pending. A focused recovery read also resolves the case
+      // where the HTTP response was lost after the server committed.
+      if (context) {
+        queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
+          context.key,
+          (old) =>
+            old
+              ? {
+                  ...old,
+                  pages: old.pages.map((page) => ({
+                    ...page,
+                    messages: page.messages.filter(
+                      (message) => message.id !== context.optimisticID
+                    ),
+                  })),
+                }
+              : old
+        )
+        void queryClient.invalidateQueries({ queryKey: context.key })
       }
       toast.error(connectorSendErrorMessage(error))
       opts?.onSendError?.(

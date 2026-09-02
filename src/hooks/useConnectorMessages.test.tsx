@@ -141,6 +141,73 @@ describe("useConnectorMessages send", () => {
     )
   })
 
+  it("keeps a socket-confirmed send when the HTTP response fails", async () => {
+    let resolveSend: (value: unknown) => void = () => {}
+    mocks.sendConnectorMessage.mockImplementation(
+      () => new Promise((resolve) => (resolveSend = resolve))
+    )
+    const onSendError = vi.fn()
+    const key = ["connector-messages", "u1", "thread-A"] as const
+    queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(key, {
+      pages: [emptyPage],
+      pageParams: [""],
+    })
+
+    const [sessionID] = createSignal<string | null>("thread-A")
+    const { result } = renderHook(
+      () => useConnectorMessages(sessionID, { onSendError }),
+      { wrapper }
+    )
+
+    result.send("delivered despite response loss")
+    await waitFor(() =>
+      expect(mocks.sendConnectorMessage).toHaveBeenCalledTimes(1)
+    )
+    const actionId = mocks.sendConnectorMessage.mock.calls[0]?.[2] as string
+    const canonical = {
+      id: "row-confirmed",
+      messageId: "provider-confirmed",
+      clientActionId: actionId,
+      senderId: "u1",
+      senderName: "Me",
+      text: "delivered despite response loss",
+      sentAt: "2026-09-02T12:00:00Z",
+      isFromSelf: true,
+      attachments: [],
+    }
+    const unrelated = {
+      ...canonical,
+      id: "row-unrelated",
+      messageId: "provider-unrelated",
+      clientActionId: "",
+      senderId: "peer",
+      senderName: "Alice",
+      text: "concurrent incoming message",
+      isFromSelf: false,
+    }
+    queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(key, (old) =>
+      old
+        ? {
+            ...old,
+            pages: old.pages.map((page, index) =>
+              index === 0 ? { ...page, messages: [canonical, unrelated] } : page
+            ),
+          }
+        : old
+    )
+
+    resolveSend({ err: new Error("network response lost") })
+    await flush()
+
+    expect(
+      queryClient
+        .getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
+        ?.pages.flatMap((page) => page.messages)
+        .map((message) => message.id)
+    ).toEqual(["row-confirmed", "row-unrelated"])
+    expect(onSendError).not.toHaveBeenCalled()
+  })
+
   it("reuses an explicit action id for an ambiguous-send retry", async () => {
     mocks.sendConnectorMessage.mockResolvedValue({
       err: new Error("network response lost"),

@@ -68,12 +68,13 @@ export function flattenConnectorPages(
   return out
 }
 
-const connectorMessageIdentity = (message: ConnectorMessage): string =>
-  message.clientActionId
-    ? `action:${message.clientActionId}`
-    : message.id
-      ? `row:${message.id}`
-      : `provider:${message.messageId}`
+const sameConnectorMessage = (
+  left: ConnectorMessage,
+  right: ConnectorMessage
+): boolean =>
+  (!!left.clientActionId && left.clientActionId === right.clientActionId) ||
+  (!!left.id && left.id === right.id) ||
+  (!!left.messageId && left.messageId === right.messageId)
 
 const newestConnectorMessageFirst = (
   left: ConnectorMessage,
@@ -101,11 +102,10 @@ export function mergeConnectorMessagePages(
   }))
 
   for (const message of incoming) {
-    const identity = connectorMessageIdentity(message)
     let replaced = false
     for (const page of pages) {
-      const index = page.messages.findIndex(
-        (current) => connectorMessageIdentity(current) === identity
+      const index = page.messages.findIndex((current) =>
+        sameConnectorMessage(current, message)
       )
       if (index < 0) continue
       page.messages[index] = message

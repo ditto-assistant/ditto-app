@@ -130,6 +130,27 @@ describe("mergeConnectorMessagePages", () => {
     expect(merged.pages[0].messages).toEqual([canonical])
   })
 
+  it("reconciles a canonical row when the server later adds its action id", () => {
+    const current = pages([
+      message({
+        id: "row-1",
+        messageId: "provider-1",
+        clientActionId: "",
+        text: "stored before send attribution",
+      }),
+    ])
+    const attributed = message({
+      id: "row-1",
+      messageId: "provider-1",
+      clientActionId: "action-1",
+      text: "committed",
+    })
+
+    const merged = mergeConnectorMessagePages(current, [attributed])
+
+    expect(merged.pages[0].messages).toEqual([attributed])
+  })
+
   it("leaves older rows to pagination when unloaded history remains", () => {
     const current = pages(
       [message({ id: "loaded", sentAt: "2026-08-29T12:00:00Z" })],
