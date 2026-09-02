@@ -209,6 +209,20 @@ describe("V2WorkspaceStrip", () => {
     expect(screen.queryByRole("button", { name: /^Memory:/ })).toBeNull()
   })
 
+  it("keeps the pending header selector within the compact header row", () => {
+    mocks.isPending.mockReturnValue(true)
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    const { container } = render(() => (
+      <V2WorkspaceStrip compact presentation="header-drawer" />
+    ))
+
+    expect(
+      container.querySelector(".v2-header-workspace-skeleton")
+    ).toBeTruthy()
+    expect(container.querySelector(".v2-workspace-skeleton")).toBeNull()
+  })
+
   it("keeps the shared memory dropdown available in the compact rail", () => {
     const { container } = render(() => <V2WorkspaceStrip compact />)
 
