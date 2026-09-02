@@ -269,7 +269,11 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface settingsSurface={<div>Storage settings</div>} />
       </V2ShellNavigationContext.Provider>
@@ -450,7 +454,11 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
       </V2ShellNavigationContext.Provider>
@@ -508,7 +516,11 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
       </V2ShellNavigationContext.Provider>
@@ -539,7 +551,11 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
       </V2ShellNavigationContext.Provider>
@@ -573,7 +589,11 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface
           settingsSurface={<div>Account settings</div>}
@@ -602,7 +622,11 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
       </V2ShellNavigationContext.Provider>
@@ -654,7 +678,11 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
       </V2ShellNavigationContext.Provider>
