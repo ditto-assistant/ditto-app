@@ -534,7 +534,7 @@ export const AppCatalog: Component<{ nativeApps?: NativeCatalogApp[] }> = (
         />
       </div>
 
-      <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+      <div class="text-xs text-muted-foreground">
         <p aria-live="polite" aria-atomic="true">
           <Show
             when={!catalog.isPending}
@@ -544,9 +544,6 @@ export const AppCatalog: Component<{ nativeApps?: NativeCatalogApp[] }> = (
               <Var>{visibleCount()}</Var> apps
             </T>
           </Show>
-        </p>
-        <p class="text-right">
-          <T>Expanded catalog provided by Composio</T>
         </p>
       </div>
 
