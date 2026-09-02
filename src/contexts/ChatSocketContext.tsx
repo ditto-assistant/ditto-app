@@ -24,7 +24,11 @@
  * mounting this provider in SimulatorEntry is inert.
  */
 
-import { useQueryClient } from "@tanstack/solid-query"
+import {
+  type InfiniteData,
+  type QueryKey,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import {
   type Accessor,
   createContext,
@@ -44,6 +48,7 @@ import {
   publishChatSocketConnected,
   userTopic,
 } from "@/api/chatSocket"
+import type { ConnectorMessagesPage } from "@/api/connectors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
@@ -60,6 +65,7 @@ import {
   chatQueueKey,
   type ChatQueueState,
   connectorEventInvalidations,
+  connectorMessageEventUpdates,
   createQueryInvalidationQueue,
   MAIN_SESSION_ID,
   planQueueMessage,
@@ -67,6 +73,7 @@ import {
   planStreamEvent,
   type QueueSnapshotPatch,
 } from "@/lib/chatSocketBridge"
+import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 
 interface ChatSocketContextValue {
@@ -257,11 +264,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         return
       }
 
-      // Connector message bodies remain REST-backed. A committed provider
-      // projection change arrives on user:<uid>; invalidate only the affected
-      // connector threads. A replay gap broad-invalidates the prefix so REST
-      // rehydrates every active connector query before normal event handling
-      // continues for the agent-chat caches.
+      // Normal connector events carry committed canonical rows; merge them
+      // directly into already-hydrated message caches so live traffic needs no
+      // REST GET. Initial history, an old-server event, an oversized payload,
+      // or a replay gap still rehydrates through REST.
       // The server re-acknowledges every already-subscribed topic whenever the
       // active thread expands the desired set. Rehydrate once per socket open,
       // not again on every thread switch; reconnect status resets this guard.
@@ -274,7 +280,39 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // route their sessions refresh through the 1.5s queued-turn debounce:
       // delaying an initial socket rehydrate can land during unrelated composer
       // interaction and remount the shell well after connection setup.
-      connectorInvalidations.enqueue(connectorEventInvalidations(event, uid))
+      const pushedConnectorMessages = connectorMessageEventUpdates(event, uid)
+      const pendingMessageKeys: QueryKey[] = []
+      const messagesBySession = new Map<
+        string,
+        (typeof pushedConnectorMessages)[number]["message"][]
+      >()
+      for (const { sessionID, message } of pushedConnectorMessages) {
+        const messages = messagesBySession.get(sessionID) ?? []
+        messages.push(message)
+        messagesBySession.set(sessionID, messages)
+      }
+      for (const [sessionID, messages] of messagesBySession) {
+        const key = ["connector-messages", uid, sessionID] as const
+        const cached =
+          queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
+        if (cached) {
+          queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
+            key,
+            (current) =>
+              current ? mergeConnectorMessagePages(current, messages) : current
+          )
+        }
+        // A response already in flight could overwrite this write (or could
+        // have started before an empty cache existed). Refresh once after it
+        // settles so that race cannot drop a pushed row.
+        if (queryClient.getQueryState(key)?.fetchStatus === "fetching") {
+          pendingMessageKeys.push(key)
+        }
+      }
+      connectorInvalidations.enqueue([
+        ...connectorEventInvalidations(event, uid),
+        ...pendingMessageKeys,
+      ])
       if (
         event.type === "connector.messages.updated" ||
         event.type === "connector.threads.updated"

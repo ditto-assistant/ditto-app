@@ -194,6 +194,7 @@ export function useConnectorMessages(
       const optimistic: ConnectorMessage = {
         id: `optimistic-${input.actionId}`,
         messageId: "",
+        clientActionId: input.actionId,
         senderId: "",
         senderName: "",
         text: input.text,
@@ -259,10 +260,6 @@ export function useConnectorMessages(
       )
       // A successful send can create/reorder sidebar conversations.
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
-    },
-    onSettled: (_message, _error, _text, context) => {
-      if (!context) return
-      void queryClient.invalidateQueries({ queryKey: context.key })
     },
   }))
 

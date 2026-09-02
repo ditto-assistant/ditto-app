@@ -261,6 +261,7 @@ export type ConnectorAttachment = z.infer<typeof ConnectorAttachmentSchema>
 export const ConnectorMessageSchema = z.object({
   id: z.string(),
   messageId: z.string().optional().default(""),
+  clientActionId: z.string().optional().default(""),
   senderId: z.string().optional().default(""),
   senderName: z.string().optional().default(""),
   text: z.string().optional().default(""),

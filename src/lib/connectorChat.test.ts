@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import type { Connection, ConnectorMessage } from "@/api/connectors"
+import type { InfiniteData } from "@tanstack/solid-query"
+import type {
+  Connection,
+  ConnectorMessage,
+  ConnectorMessagesPage,
+} from "@/api/connectors"
 import type { Memory } from "@/types/memory"
 import {
   buildConnectorChatItems,
@@ -23,6 +28,7 @@ import {
   effectiveComposerMode,
   flattenConnectorPages,
   isConnectorBatchPair,
+  mergeConnectorMessagePages,
   stripDittoPrefix,
 } from "./connectorChat"
 
@@ -32,6 +38,7 @@ const message = (
 ): ConnectorMessage => ({
   id: `m-${++seq}`,
   messageId: "",
+  clientActionId: "",
   senderId: "U1",
   senderName: "Alice",
   text: "hello",
@@ -71,6 +78,68 @@ describe("flattenConnectorPages", () => {
   it("handles undefined and empty", () => {
     expect(flattenConnectorPages(undefined)).toEqual([])
     expect(flattenConnectorPages([])).toEqual([])
+  })
+})
+
+describe("mergeConnectorMessagePages", () => {
+  const pages = (
+    items: ConnectorMessage[],
+    hasMore = false
+  ): InfiniteData<ConnectorMessagesPage> => ({
+    pages: [{ messages: items, hasMore, nextCursor: hasMore ? "older" : "" }],
+    pageParams: [undefined],
+  })
+
+  it("inserts a pushed canonical row into the hydrated newest-first page", () => {
+    const current = pages([
+      message({ id: "two", sentAt: "2026-08-29T12:02:00Z" }),
+      message({ id: "one", sentAt: "2026-08-29T12:01:00Z" }),
+    ])
+    const pushed = message({ id: "three", sentAt: "2026-08-29T12:03:00Z" })
+
+    const merged = mergeConnectorMessagePages(current, [pushed])
+
+    expect(merged.pages[0].messages.map((item) => item.id)).toEqual([
+      "three",
+      "two",
+      "one",
+    ])
+    expect(current.pages[0].messages.map((item) => item.id)).toEqual([
+      "two",
+      "one",
+    ])
+  })
+
+  it("reconciles an optimistic send by client action id", () => {
+    const current = pages([
+      message({
+        id: "optimistic:action-1",
+        clientActionId: "action-1",
+        text: "pending",
+      }),
+    ])
+    const canonical = message({
+      id: "row-1",
+      messageId: "provider-1",
+      clientActionId: "action-1",
+      text: "committed",
+    })
+
+    const merged = mergeConnectorMessagePages(current, [canonical])
+
+    expect(merged.pages[0].messages).toEqual([canonical])
+  })
+
+  it("leaves older rows to pagination when unloaded history remains", () => {
+    const current = pages(
+      [message({ id: "loaded", sentAt: "2026-08-29T12:00:00Z" })],
+      true
+    )
+    const older = message({ id: "older", sentAt: "2026-08-29T11:00:00Z" })
+
+    const merged = mergeConnectorMessagePages(current, [older])
+
+    expect(merged.pages[0].messages.map((item) => item.id)).toEqual(["loaded"])
   })
 })
 

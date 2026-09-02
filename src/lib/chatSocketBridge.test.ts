@@ -17,6 +17,7 @@ import {
   chatQueueKey,
   type ComposerScope,
   connectorEventInvalidations,
+  connectorMessageEventUpdates,
   countQueuedMessages,
   countRunningMessages,
   createQueryInvalidationQueue,
@@ -509,6 +510,74 @@ describe("chatEventInvalidations", () => {
 })
 
 describe("connectorEventInvalidations", () => {
+  const pushedMessage = {
+    id: "row-1",
+    messageId: "provider-1",
+    clientActionId: "action-1",
+    senderId: "sender-1",
+    senderName: "Alice",
+    text: "hello over websocket",
+    sentAt: "2026-09-02T12:00:00Z",
+    isFromSelf: false,
+    attachments: [],
+  }
+
+  it("reads canonical message bodies without scheduling a REST refresh", () => {
+    const pushed = event({
+      type: "connector.messages.updated",
+      topic: userTopic(SELF),
+      data: {
+        sessionIDs: ["external:telegram:a"],
+        messages: [
+          { sessionID: "external:telegram:a", message: pushedMessage },
+        ],
+      },
+    })
+
+    expect(connectorMessageEventUpdates(pushed, SELF)).toEqual([
+      { sessionID: "external:telegram:a", message: pushedMessage },
+    ])
+    expect(connectorEventInvalidations(pushed, SELF)).toEqual([])
+  })
+
+  it("falls back to the named REST page for incomplete payloads", () => {
+    const malformed = event({
+      type: "connector.messages.updated",
+      topic: userTopic(SELF),
+      data: {
+        sessionIDs: ["external:telegram:a"],
+        messages: [
+          { sessionID: "external:telegram:a", message: pushedMessage },
+          { sessionID: "external:telegram:a", message: { id: "broken" } },
+        ],
+      },
+    })
+
+    expect(connectorMessageEventUpdates(malformed, SELF)).toHaveLength(1)
+    expect(connectorEventInvalidations(malformed, SELF)).toEqual([
+      ["connector-messages", SELF, "external:telegram:a"],
+    ])
+  })
+
+  it("honors an explicit oversized-payload recovery hint", () => {
+    expect(
+      connectorEventInvalidations(
+        event({
+          type: "connector.messages.updated",
+          topic: userTopic(SELF),
+          data: {
+            sessionIDs: ["external:telegram:a"],
+            messages: [
+              { sessionID: "external:telegram:a", message: pushedMessage },
+            ],
+            requiresRefresh: true,
+          },
+        }),
+        SELF
+      )
+    ).toEqual([["connector-messages", SELF, "external:telegram:a"]])
+  })
+
   it("targets only connector sessions named by an update", () => {
     expect(
       connectorEventInvalidations(
