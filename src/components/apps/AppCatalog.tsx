@@ -937,9 +937,14 @@ const AccountManagerDialog: Component<{
               <ConnectionAccountRow
                 appName={props.app.name}
                 connection={connection}
-                fallbackLabel={t(msg("Account {{number}}"), {
-                  number: index() + 1,
-                })}
+                fallbackLabel={
+                  index() === 0
+                    ? t(msg("{{app}} account"), { app: props.app.name })
+                    : t(msg("{{app}} account {{number}}"), {
+                        app: props.app.name,
+                        number: index() + 1,
+                      })
+                }
                 updating={props.updatingId === connection.id}
                 disconnecting={props.disconnectingId === connection.id}
                 onSave={(alias) => props.onUpdateAlias(connection, alias)}

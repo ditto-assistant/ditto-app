@@ -10,6 +10,7 @@ export const AgentToolSchema = z.object({
   connectionId: z.string().optional().default(""),
   connectionName: z.string().optional().default(""),
   personalConnection: z.boolean().optional().default(false),
+  access: z.enum(["read_only", "write", "destructive"]).optional(),
   available: z.boolean(),
   blockedReason: z.string().optional().default(""),
 })

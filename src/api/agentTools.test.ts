@@ -10,11 +10,13 @@ describe("AgentToolSchema", () => {
         group: "composio",
         connectionId: "notion",
         connectionName: "Notion",
+        access: "destructive",
         available: true,
       })
     ).toMatchObject({
       group: "composio",
       connectionName: "Notion",
+      access: "destructive",
       available: true,
     })
   })

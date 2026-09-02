@@ -747,8 +747,25 @@ function ConnectedAppRows(props: {
                             </Show>
                           </span>
                           <span class="min-w-0 flex-1">
-                            <span class="block truncate text-xs text-foreground">
-                              {tool.label}
+                            <span class="flex min-w-0 items-center gap-1.5">
+                              <span class="truncate text-xs text-foreground">
+                                {tool.label}
+                              </span>
+                              <Show when={tool.access === "read_only"}>
+                                <span class="shrink-0 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                  <T>Read-only</T>
+                                </span>
+                              </Show>
+                              <Show when={tool.access === "write"}>
+                                <span class="shrink-0 rounded-full bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-400">
+                                  <T>Write</T>
+                                </span>
+                              </Show>
+                              <Show when={tool.access === "destructive"}>
+                                <span class="shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
+                                  <T>Destructive</T>
+                                </span>
+                              </Show>
                             </span>
                             <Show when={tool.description}>
                               <span class="block truncate text-[11px] text-muted-foreground">
