@@ -1,4 +1,5 @@
-import { createMemo, createResource } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
+import { createEffect, createMemo, createResource } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   Connection,
@@ -37,6 +38,7 @@ const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
  */
 export function useChatApps() {
   const t = useT()
+  const queryClient = useQueryClient()
   const { showConfirmationDialog } = useConfirmationDialog()
   const slackEnabled = useFeature(FLAG_SLACK)
   const discordEnabled = useFeature(FLAG_DISCORD)
@@ -76,6 +78,26 @@ export function useChatApps() {
     const outcome = connectionsResource.latest
     return outcome && "ok" in outcome ? outcome.ok : previous
   }, [])
+
+  // Sessions own the Chats → Connections folders. Refresh them whenever the
+  // set or sync state of live connectors changes, including the initial Apps
+  // load for an already-paired account whose persisted sessions cache predates
+  // the import. A signature guard keeps diagnostics polling from repeatedly
+  // invalidating an unchanged sidebar.
+  let lastSessionsRefreshSignature = ""
+  createEffect(() => {
+    const signature = connections()
+      .filter((connection) => connection.status !== "disconnected")
+      .map(
+        (connection) =>
+          `${connection.id}:${connection.status}:${connection.messageCount}:${connection.lastSyncedAt ?? ""}`
+      )
+      .sort()
+      .join("|")
+    if (!signature || signature === lastSessionsRefreshSignature) return
+    lastSessionsRefreshSignature = signature
+    void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+  })
 
   // Map provider id to its LIVE connection, so a row knows whether to offer
   // "Connect" or the connected state.
@@ -236,6 +258,7 @@ export function useChatApps() {
         name: conn.displayName || conn.name || provider,
       })
     )
+    void queryClient.invalidateQueries({ queryKey: ["sessions"] })
     void refetchConnections()
     return { kind: "done" }
   }

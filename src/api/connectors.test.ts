@@ -1,11 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ChallengeSchema,
-  ConnectionCapabilitiesSchema,
   ConnectionSchema,
   ConnectorAuthKindSchema,
-  ConnectorMessageSchema,
-  ConnectorMessagesPageSchema,
   ConnectorSchema,
   fetchConnectorAttachment,
 } from "./connectors"
