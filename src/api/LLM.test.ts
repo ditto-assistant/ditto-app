@@ -398,15 +398,18 @@ describe("prompt", () => {
     expect(body).not.toHaveProperty("a2uiAction")
   })
 
-  it("serializes the typed Search-card surface context", async () => {
+  it("serializes the typed temporary-chat surface context", async () => {
     await promptFn({
       input: [makeInput()],
-      surfaceContext: { kind: "search_card", version: 1 },
+      surfaceContext: { kind: "temporary_chat", version: 1 },
     })
 
     const [, init] = mockFetchEventSource.mock.calls[0]
     const body = JSON.parse(init.body)
-    expect(body.surfaceContext).toEqual({ kind: "search_card", version: 1 })
+    expect(body.surfaceContext).toEqual({
+      kind: "temporary_chat",
+      version: 1,
+    })
   })
 
   it("omits surface context from ordinary messages", async () => {

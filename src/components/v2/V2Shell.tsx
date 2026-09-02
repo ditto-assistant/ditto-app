@@ -13,6 +13,8 @@ import {
   Suspense,
   Switch,
 } from "solid-js"
+import { Portal } from "solid-js/web"
+import QuickSearch from "@/components/QuickSearch"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
@@ -25,10 +27,14 @@ import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
 import V2SidebarContext, {
   V2SettingsSidebarContext,
 } from "@/components/v2/V2SidebarContext"
-import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationContext"
+import {
+  useV2ShellNavigation,
+  V2ShellNavigationContext,
+} from "@/components/v2/V2ShellNavigationContext"
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useAuth } from "@/hooks/useAuth"
 import {
   mainSurface,
   setSettingsSurfaceTab,
@@ -38,10 +44,21 @@ import {
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
+import {
+  keyboardShortcut,
+  registerableKeyboardShortcut,
+  shortcutAriaKeyShortcuts,
+} from "@/lib/keyboardShortcuts"
+import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { useThreads } from "@/hooks/useThreads"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
+import {
+  rightPaneTab,
+  rightSidebarOpen,
+  setRightSidebarOpen,
+} from "@/hooks/useArtifactViewer"
+import { msg, T, useT } from "@/i18n"
 import {
   activateModalFocusTrap,
   restoreFocusAfterModalClose,
@@ -56,6 +73,8 @@ const V2MobileSettingsSurface = lazy(async () => {
   return { default: settings.SettingsSurfaceContent }
 })
 
+const V2FilesRightPane = lazy(() => import("@/components/v2/V2FilesRightPane"))
+
 interface V2ShellProps {
   chatFeed: JSX.Element
   loadOlderMessagesControl?: LoadOlderMessagesControl | null
@@ -63,12 +82,23 @@ interface V2ShellProps {
 
 export default function V2Shell(props: V2ShellProps) {
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const t = useT()
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
   const [sidebarClosing, setSidebarClosing] = createSignal(false)
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
+  const { user } = useAuth()
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()
+  // The Spotlight-style palette V1 had: ⌘K anywhere, type a few letters, jump
+  // to a chat, a setting, a memory or a capability. V2 briefly folded it into
+  // the (now retired) Search surface, which put it "inside a chat" — this
+  // brings back the floating palette, which is what ⌘K users mean.
+  const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
+  const openQuickSearch = (entry: "keyboard_shortcut" | "sidebar"): void => {
+    track("search", { action: "view", entry })
+    setQuickSearchOpen(true)
+  }
   let sidebarCloseTimer: ReturnType<typeof setTimeout> | undefined
   const pendingChatSearchFocusTimers = new Set<number>()
   let chatSearchFocusToken = 0
@@ -111,6 +141,19 @@ export default function V2Shell(props: V2ShellProps) {
   }
   const sidebarMounted = (): boolean =>
     !isDesktop() && (sidebarOpen() || sidebarClosing())
+  const desktopFilePaneOpen = (): boolean =>
+    isDesktop() &&
+    mainSurface() !== "files" &&
+    rightPaneTab() === "files" &&
+    rightSidebarOpen()
+  let previewOwnerUserID = user()?.uid ?? null
+
+  createEffect(() => {
+    const nextUserID = user()?.uid ?? null
+    if (nextUserID === previewOwnerUserID) return
+    previewOwnerUserID = nextUserID
+    setRightSidebarOpen(false)
+  })
 
   const chatSearchInput = (): HTMLInputElement | undefined =>
     Array.from(
@@ -201,6 +244,23 @@ export default function V2Shell(props: V2ShellProps) {
     sidebarReturnFocus = null
   })
 
+  createEffect(() => {
+    if (
+      isDesktop() ||
+      !rightSidebarOpen() ||
+      rightPaneTab() !== "files" ||
+      mainSurface() === "files"
+    ) {
+      return
+    }
+
+    // A desktop preview cannot simply disappear when the viewport crosses the
+    // shell breakpoint. Keep the requested artifact intact and hand ownership
+    // to the narrow layout's full Files surface.
+    setRightSidebarOpen(false)
+    shellSurfaces.openFiles()
+  })
+
   // The global shortcuts that used to live in TopBar, which V2 deleted
   // when it retired the legacy shell (#2178). #2210 made every shortcut
   // user-editable from Settings and enumerates every shortcut there — so
@@ -210,11 +270,16 @@ export default function V2Shell(props: V2ShellProps) {
   //
   // Registered here because V2Shell is what replaced TopBar: it is mounted for
   // the whole authenticated session, so these stay live on every surface.
+  // Quick search stays available while typing so keyboard-first users can
+  // switch agents from the composer. Pressing it again closes the palette.
   createHotkey(
     () => registerableKeyboardShortcut("quick-search"),
     () => {
-      track("search", { action: "view", entry: "keyboard_shortcut" })
-      shellSurfaces.openSearch({ focus: true })
+      if (quickSearchOpen()) {
+        setQuickSearchOpen(false)
+        return
+      }
+      openQuickSearch("keyboard_shortcut")
     },
     { ignoreInputs: false }
   )
@@ -262,10 +327,23 @@ export default function V2Shell(props: V2ShellProps) {
   onCleanup(() => {
     clearSidebarCloseTimer()
     cancelPendingChatSearchFocus()
+    setRightSidebarOpen(false)
   })
 
   return (
-    <V2ShellNavigationContext.Provider value={{ openSidebar, sidebarOpen }}>
+    <V2ShellNavigationContext.Provider
+      value={{
+        openSidebar,
+        sidebarOpen,
+        openQuickSearch: () => openQuickSearch("sidebar"),
+      }}
+    >
+      <Portal mount={document.getElementById("modal-root") ?? document.body}>
+        <QuickSearch
+          isOpen={quickSearchOpen()}
+          onClose={() => setQuickSearchOpen(false)}
+        />
+      </Portal>
       <div
         class="v2-product-shell"
         classList={{
@@ -302,6 +380,11 @@ export default function V2Shell(props: V2ShellProps) {
 
         <div
           class="v2-shell-stage"
+          style={{
+            "grid-template-columns": desktopFilePaneOpen()
+              ? "minmax(0, 1fr) clamp(360px, 42vw, 680px)"
+              : undefined,
+          }}
           aria-hidden={sidebarMounted() ? "true" : undefined}
           inert={sidebarMounted() ? true : undefined}
         >
@@ -325,6 +408,21 @@ export default function V2Shell(props: V2ShellProps) {
               {props.chatFeed}
             </Suspense>
           </main>
+          <Show when={desktopFilePaneOpen()}>
+            <Suspense
+              fallback={
+                <aside
+                  class="relative z-20 col-start-2 row-start-1 row-end-3 flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-l border-border bg-background text-sm text-muted-foreground"
+                  aria-label={t(msg("File preview"))}
+                  role="complementary"
+                >
+                  <T>Opening file…</T>
+                </aside>
+              }
+            >
+              <V2FilesRightPane />
+            </Suspense>
+          </Show>
         </div>
 
         <Show when={sidebarOpen()}>
@@ -416,7 +514,7 @@ function V2ShellHeader(props: {
         friends: "Social",
         memories: "Memories",
         "new-chat": "Chats",
-        search: "Search",
+        temporary: "Temporary chat",
         settings: "Settings",
       }[surface]
     }
@@ -674,6 +772,8 @@ function V2MobileSidebar(props: { onClose: () => void; open: boolean }) {
 type V2MobileUtilitySection = "menu" | "settings" | "settings-directory"
 
 function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
+  const shellNavigation = useV2ShellNavigation()
+  const { isMac } = getPlatformInfo()
   // #2226 promoted this drawer to be the desktop sidebar too, which dragged the
   // mobile-only "settings directory in the menu" behavior onto wide screens:
   // the left pane listed Account/Billing/Connections while the active
@@ -746,6 +846,24 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
           </button>
         </Show>
         <span>{title()}</span>
+        <Show when={section() === "menu"}>
+          <button
+            type="button"
+            class="v2-sidebar-settings-toggle v2-sidebar-quick-search"
+            onClick={() => {
+              shellNavigation.openQuickSearch()
+              props.onClose?.()
+            }}
+            aria-label="Search everything"
+            aria-keyshortcuts={shortcutAriaKeyShortcuts(
+              keyboardShortcut("quick-search"),
+              isMac
+            )}
+            title="Search everything (⌘K)"
+          >
+            <V2Icon name="search" />
+          </button>
+        </Show>
         <Show when={section() === "menu" && isDesktop()}>
           <button
             ref={(element) => {
@@ -846,7 +964,7 @@ function V2UnifiedSidebarNavigation(props: { onNavigate?: () => void }) {
   const destinations = () =>
     isDesktop()
       ? V2_PRIMARY_DESTINATIONS.filter(
-          (destination) => destination.id !== "search"
+          (destination) => destination.id !== "temporary"
         )
       : V2_PRIMARY_DESTINATIONS
 

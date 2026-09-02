@@ -9,9 +9,9 @@ import {
   requestFriends,
   requestMemories,
   requestNewChat,
-  requestSearch,
   requestSettings,
   requestSubjectView,
+  requestTemporaryChats,
   returnFromAgentTasks,
   returnFromFiles,
   returnFromSettings,
@@ -100,12 +100,12 @@ describe("useHomeScreen V2 primary navigation", () => {
     resetHomeScreen()
   })
 
-  it("opens Friends and Search as first-class surfaces", () => {
+  it("opens Friends and Temporary Chats as first-class surfaces", () => {
     requestFriends()
     expect(mainSurface()).toBe("friends")
 
-    requestSearch()
-    expect(mainSurface()).toBe("search")
+    requestTemporaryChats()
+    expect(mainSurface()).toBe("temporary")
   })
 
   it("returns from Settings to a V2 destination", () => {

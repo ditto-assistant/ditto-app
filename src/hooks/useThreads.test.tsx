@@ -3,8 +3,18 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, type Setter } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
+  publishChatSocketCapabilities,
+  publishChatSocketConnected,
+} from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
-import { ThreadProvider, useThreads } from "./useThreads"
+import {
+  CONNECTOR_SESSIONS_RECOVERY_POLL_MS,
+  connectorSessionsRecoveryInterval,
+  ThreadProvider,
+  useThreads,
+} from "./useThreads"
 
 const authMocks = vi.hoisted(() => ({
   user: () => ({ uid: "user-1" }),
@@ -84,6 +94,8 @@ function renderThreadProvider() {
 }
 
 beforeEach(() => {
+  publishChatSocketCapabilities([])
+  publishChatSocketConnected(false)
   queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -105,6 +117,38 @@ afterEach(() => {
 })
 
 describe("ThreadProvider", () => {
+  it("polls sessions unless a connected socket negotiated connector events", async () => {
+    expect(connectorSessionsRecoveryInterval(false, false)).toBe(
+      CONNECTOR_SESSIONS_RECOVERY_POLL_MS
+    )
+    expect(connectorSessionsRecoveryInterval(true, false)).toBe(
+      CONNECTOR_SESSIONS_RECOVERY_POLL_MS
+    )
+    expect(connectorSessionsRecoveryInterval(true, true)).toBe(false)
+
+    renderThreadProvider()
+    const refetchInterval = () =>
+      (
+        queryClient.getQueryCache().find({
+          queryKey: ["sessions", "", "user-1"],
+        })?.options as { refetchInterval?: number | false } | undefined
+      )?.refetchInterval
+
+    await waitFor(() =>
+      expect(refetchInterval()).toBe(CONNECTOR_SESSIONS_RECOVERY_POLL_MS)
+    )
+    publishChatSocketConnected(true)
+    await waitFor(() =>
+      expect(refetchInterval()).toBe(CONNECTOR_SESSIONS_RECOVERY_POLL_MS)
+    )
+    publishChatSocketCapabilities([CONNECTOR_MESSAGE_EVENTS_CAPABILITY])
+    await waitFor(() => expect(refetchInterval()).toBe(false))
+    publishChatSocketConnected(false)
+    await waitFor(() =>
+      expect(refetchInterval()).toBe(CONNECTOR_SESSIONS_RECOVERY_POLL_MS)
+    )
+  })
+
   it("clears selected and edited thread state when account-scoped state resets", async () => {
     const threads = renderThreadProvider()
 

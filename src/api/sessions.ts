@@ -50,15 +50,24 @@ export const SessionSchema = z.object({
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
 })
 export type Session = z.infer<typeof SessionSchema>
-export type SearchCardState = z.infer<typeof SearchCardMetadataSchema>["state"]
+/**
+ * Names the surface that composed a chat turn, so the backend can shape the
+ * turn for it. Mirrors `conversationSurfaceContext` in the backend
+ * (pkg/api/v2/chatv2-surface-context.go).
+ *
+ * `temporary_chat`: the turn belongs to a Temporary Chat. The backend reads
+ * memories for it exactly as for any other turn but writes NOTHING — no memory
+ * pair, no thread, no sync job — and skips the main thread's short-term
+ * window, since the client carries this chat's own transcript in the input.
+ */
 export type ConversationSurfaceContext = {
-  kind: "search_card"
+  kind: "temporary_chat"
   version: 1
 }
 
-export const SEARCH_CARD_SURFACE_CONTEXT: ConversationSurfaceContext =
+export const TEMPORARY_CHAT_SURFACE_CONTEXT: ConversationSurfaceContext =
   Object.freeze({
-    kind: "search_card",
+    kind: "temporary_chat",
     version: 1,
   })
 
@@ -99,46 +108,3 @@ export type UpdateSessionParams = {
 
 export const isSearchCardSession = (session: Session): boolean =>
   session.metadata?.searchCard?.version === 1
-
-export const isActiveSearchCardSession = (session: Session): boolean =>
-  isSearchCardSession(session) &&
-  session.metadata?.searchCard?.state === "active"
-
-export const withSearchCardMetadata = (
-  session: Session,
-  state: SearchCardState = "active"
-): Session => ({
-  ...session,
-  metadata: {
-    ...(session.metadata ?? {}),
-    searchCard: { version: 1, state },
-  },
-})
-
-export const searchCardSessionMetadata = (
-  session: Session,
-  state: SearchCardState = "active"
-): Record<string, unknown> =>
-  withSearchCardMetadata(session, state).metadata ?? {}
-
-export const reusableSearchCardSession = (
-  sessions: readonly Session[],
-  selectedCardID: string,
-  activeThreadID: string | null
-): Session | undefined => {
-  const activeSearchCards = sessions.filter(isActiveSearchCardSession)
-  const selected = activeSearchCards.find(
-    (session) => session.id === selectedCardID || session.id === activeThreadID
-  )
-  if (selected) return selected
-
-  // A fresh tab/device has no sessionStorage selection. Reuse the newest
-  // backend-owned active Search card instead of creating a second empty card.
-  // Users get a new card after the current one is completed or dismissed.
-  return activeSearchCards.reduce<Session | undefined>((newest, candidate) => {
-    if (!newest) return candidate
-    return Date.parse(candidate.updatedAt) > Date.parse(newest.updatedAt)
-      ? candidate
-      : newest
-  }, undefined)
-}

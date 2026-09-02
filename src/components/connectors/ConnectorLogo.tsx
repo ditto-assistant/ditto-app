@@ -2,6 +2,7 @@ import { MessageCircle } from "lucide-solid"
 import { Component, type JSX, Show, splitProps } from "solid-js"
 import discordSvg from "./brand-icons/discord.svg?raw"
 import githubSvg from "./brand-icons/github.svg?raw"
+import googleMessagesSvg from "./brand-icons/googlemessages.svg?raw"
 import messengerSvg from "./brand-icons/messenger.svg?raw"
 import signalSvg from "./brand-icons/signal.svg?raw"
 import slackSvg from "./brand-icons/slack.svg?raw"
@@ -19,6 +20,7 @@ const BRAND_SVGS: Record<string, string> = {
   // Monochrome by design: the Octocat path uses currentColor so it reads on
   // both themes, unlike the full-color chat marks below.
   github: githubSvg,
+  googlemessages: googleMessagesSvg,
   whatsapp: whatsappSvg,
   slack: slackSvg,
   discord: discordSvg,

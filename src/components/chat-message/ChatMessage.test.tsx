@@ -13,6 +13,7 @@ interface AvatarMockProps {
 interface MessageActionsMockProps {
   canEdit?: boolean
   canDelete?: boolean
+  canCopyUnformatted?: boolean
   onEdit?: () => void
   onDelete?: () => void
 }
@@ -57,12 +58,17 @@ vi.mock("@/lib/haptics", () => ({
 }))
 
 vi.mock("../MarkdownRenderer", () => ({
-  default: (props: { children?: unknown }) => <>{props.children}</>,
+  default: (props: { children?: JSX.Element }) => (
+    <div class="markdown-content">{props.children}</div>
+  ),
 }))
 
 vi.mock("./MessageActions", () => ({
   default: (props: MessageActionsMockProps) => (
-    <div data-testid="message-actions">
+    <div
+      data-testid="message-actions"
+      data-can-copy-unformatted={String(props.canCopyUnformatted === true)}
+    >
       {props.canEdit && (
         <button data-testid="edit-button" onClick={() => props.onEdit?.()}>
           Edit
@@ -149,6 +155,45 @@ describe("ChatMessage", () => {
       />
     ))
     expect(container.querySelector(".connector-transcript")).toBeNull()
+  })
+
+  it("reports copyable rendered Markdown to the message actions", async () => {
+    render(() => (
+      <ChatMessage
+        content="# Launch plan"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "markdown-copy-1" }}
+      />
+    ))
+
+    await vi.waitFor(() => {
+      expect(screen.getByTestId("message-actions")).toHaveAttribute(
+        "data-can-copy-unformatted",
+        "true"
+      )
+    })
+  })
+
+  it("does not report non-Markdown assistant content as copyable Markdown", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={[
+          {
+            type: "image",
+            content: "https://example.com/generated-image.png",
+          },
+        ]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "image-only-1" }}
+      />
+    ))
+
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-can-copy-unformatted",
+      "false"
+    )
   })
 
   it("uses the provided profile avatar for user messages", () => {

@@ -22,7 +22,7 @@ import {
  *   /files/memories      Memories folder and graph files
  *   /files/graph         memory graph
  *   /files/insights      memory insights
- *   /search              universal search
+ *   /temporary           temporary chats (legacy /search redirects here)
  *   /settings[/:tab]     settings
  *   /memories[/:tab]     memories
  *   /agents              agent-tasks
@@ -93,9 +93,11 @@ export function parsePathToView(pathname: string): ParsedView {
         settingsTab: null,
         memoriesTab: null,
       }
+    // /search is the retired Search pane; old links land on what replaced it.
     case "search":
+    case "temporary":
       return {
-        surface: "search",
+        surface: "temporary",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -166,8 +168,8 @@ export function buildViewPath(args: {
       return "/files"
     case "friends":
       return "/friends"
-    case "search":
-      return "/search"
+    case "temporary":
+      return "/temporary"
     case "settings":
       return `/settings/${args.settingsTab}`
     case "memories":

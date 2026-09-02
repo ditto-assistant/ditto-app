@@ -4,7 +4,6 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   setV2CardSurfaceScope,
   v2CardSurfaceView,
-  v2SearchCardRequest,
 } from "@/components/v2/v2CardSurfaceState"
 
 const mocks = vi.hoisted(() => ({
@@ -18,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   requestMainAgent: vi.fn(),
   requestMemories: vi.fn(),
   requestNewChat: vi.fn(),
-  requestSearch: vi.fn(),
+  requestTemporaryChats: vi.fn(),
   requestSettings: vi.fn(),
   setMemoriesTab: vi.fn(),
   setMainSurface: vi.fn(),
@@ -50,7 +49,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestMainAgent: mocks.requestMainAgent,
   requestMemories: mocks.requestMemories,
   requestNewChat: mocks.requestNewChat,
-  requestSearch: mocks.requestSearch,
+  requestTemporaryChats: mocks.requestTemporaryChats,
   requestSettings: mocks.requestSettings,
   setMemoriesTab: mocks.setMemoriesTab,
   setMainSurface: mocks.setMainSurface,
@@ -144,33 +143,12 @@ describe("useSurfaceCoordinator", () => {
     })
   })
 
-  // Search used to divert into a floating Search card in the Cards deck
-  // whenever gen_ui was on, so the button labelled Search produced a chat
-  // window instead of a search screen. The Search surface renders Ditto's
-  // answer as a Gen UI panel itself now, so navigation goes straight there.
-  it("routes Search navigation to the Search surface, never the card deck", () => {
+  it("routes the Temporary destination to the Temporary Chats surface", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      const before = v2SearchCardRequest()
+      surfaces.openPrimary("temporary")
 
-      surfaces.openPrimary("search")
-
-      expect(mocks.requestSearch).toHaveBeenCalledOnce()
-      expect(v2SearchCardRequest()).toBe(before)
-      expect(v2CardSurfaceView()).not.toBe("cards")
-      dispose()
-    })
-  })
-
-  it("keeps the legacy Search surface when Gen UI is unavailable", () => {
-    mocks.genUIEnabled = false
-    createRoot((dispose) => {
-      const surfaces = useSurfaceCoordinator()
-
-      surfaces.openPrimary("search")
-
-      expect(mocks.requestSearch).toHaveBeenCalledOnce()
-      expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+      expect(mocks.requestTemporaryChats).toHaveBeenCalledOnce()
       dispose()
     })
   })

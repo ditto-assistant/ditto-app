@@ -4,6 +4,7 @@ import {
   Loader2,
   MessageSquareDashed,
   Plus,
+  RefreshCw,
   Trash2,
   X,
 } from "lucide-solid"
@@ -19,6 +20,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import QRCode from "qrcode"
 import type {
   Challenge,
   Connection,
@@ -29,6 +31,7 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { isLikelyE164, PhoneInput } from "@/components/ui/phone-input"
+import { Textarea } from "@/components/ui/textarea"
 import { T } from "@/i18n"
 import { connectorOAuthRedirectUri } from "@/lib/connectorOAuth"
 import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
@@ -74,7 +77,7 @@ export interface ChatApp {
 export type ConnectStep =
   | { kind: "challenge"; challenge: Challenge }
   | { kind: "done" }
-  | { kind: "error" }
+  | { kind: "error"; error?: Error }
 
 /**
  * One app's settings: history sync on top, the in-app /ditto bot underneath.
@@ -92,13 +95,48 @@ export function chatAppStatus(app: ChatApp): SettingsAppStatus {
   return "available"
 }
 
+type QRConnector = Pick<Connector, "id" | "name">
+
+export function connectorQRAlt(connector: QRConnector): string {
+  if (connector.id === "whatsapp") return "WhatsApp linked-device QR code"
+  if (connector.id === "googlemessages") {
+    return "Google Messages device-pairing QR code"
+  }
+  return `${connector.name} device-pairing QR code`
+}
+
+export function connectorQRInstructions(connector: QRConnector): string {
+  if (connector.id === "whatsapp") {
+    return "In WhatsApp, open Linked devices, choose Link a device, and scan this code."
+  }
+  if (connector.id === "googlemessages") {
+    return "On your Android phone, open Google Messages, tap your profile picture, choose Device pairing, then QR code scanner and scan this code."
+  }
+  return `Open ${connector.name} on your primary phone and scan this code from its device-pairing screen.`
+}
+
+export function connectorQRIntro(connector: QRConnector): string {
+  if (connector.id === "googlemessages") {
+    return "Ditto will link as a Google Messages web device. Your Android phone must remain online. QR pairing may not be available for every account or region."
+  }
+  return "Ditto will create a linked device. Your primary phone stays in control and must remain active."
+}
+
+export function devicePairingNeedsRestart(error?: Error): boolean {
+  if (!error) return false
+  return /(?:session|qr code) expired|different backend instance/i.test(
+    error.message
+  )
+}
+
 export const ChatAppDialog: Component<{
   app: ChatApp | null
   onRefresh: () => void
   onOpenChange: (open: boolean) => void
   onConnect: (
     provider: string,
-    creds: ConnectorCredentials
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
   ) => Promise<ConnectStep>
   onDisconnect: (conn: Connection) => void
 }> = (props) => {
@@ -202,7 +240,8 @@ const ConnectPanel: Component<{
   onToggleForm: () => void
   onConnect: (
     provider: string,
-    creds: ConnectorCredentials
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
   ) => Promise<ConnectStep>
   onDisconnect: (conn: Connection) => void
 }> = (props) => (
@@ -380,31 +419,154 @@ const ConnectForm: Component<{
   onCancel: () => void
   onConnect: (
     provider: string,
-    creds: ConnectorCredentials
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
   ) => Promise<ConnectStep>
 }> = (props) => {
   const [submitting, setSubmitting] = createSignal(false)
+  const [polling, setPolling] = createSignal(false)
+  const [deviceFailed, setDeviceFailed] = createSignal(false)
+  const [deviceNeedsRestart, setDeviceNeedsRestart] = createSignal(false)
+  const [qrFailed, setQrFailed] = createSignal(false)
   const [phone, setPhone] = createSignal("") // E.164 from PhoneInput
+  const [cookies, setCookies] = createSignal("")
+  const [qrDataUrl, setQrDataUrl] = createSignal("")
 
   // Active interactive challenge (code / 2FA password) plus its answer.
   const [challenge, setChallenge] = createSignal<Challenge | null>(null)
   const [answer, setAnswer] = createSignal("")
 
+  let pollTimer: number | undefined
+  let pollAbort: AbortController | undefined
+  let pollGeneration = 0
+  let qrGeneration = 0
+
+  const deviceChallenge = (): Challenge | null => {
+    const current = challenge()
+    return current && (current.kind === "qr" || current.kind === "emoji")
+      ? current
+      : null
+  }
+
+  const manualChallenge = (): Challenge | null => {
+    const current = challenge()
+    return current && current.kind !== "qr" && current.kind !== "emoji"
+      ? current
+      : null
+  }
+
+  const cookiesAreValid = (): boolean => {
+    const value = cookies().trim()
+    if (!value) return false
+    try {
+      const parsed: unknown = JSON.parse(value)
+      return typeof parsed === "object" && parsed !== null
+    } catch {
+      return false
+    }
+  }
+
+  const stopDevicePolling = () => {
+    pollGeneration += 1
+    if (pollTimer !== undefined) window.clearTimeout(pollTimer)
+    pollAbort?.abort()
+    pollAbort = undefined
+    pollTimer = undefined
+    setPolling(false)
+  }
+
+  function acceptStep(step: ConnectStep) {
+    if (step.kind === "challenge") {
+      // An "oauth" challenge is a redirect, not an input: the parent stashes
+      // the encrypted state and navigates, so this form just stays disabled.
+      if (step.challenge.kind === "oauth") return
+      setChallenge(step.challenge)
+      setAnswer("")
+      setDeviceFailed(false)
+      setDeviceNeedsRestart(false)
+      if (step.challenge.kind === "qr" || step.challenge.kind === "emoji") {
+        scheduleDevicePoll(step.challenge)
+      }
+      return
+    }
+    if (step.kind === "done") stopDevicePolling()
+  }
+
+  function scheduleDevicePoll(current: Challenge) {
+    stopDevicePolling()
+    const generation = pollGeneration
+    pollTimer = window.setTimeout(() => {
+      void (async () => {
+        if (generation !== pollGeneration) return
+        setPolling(true)
+        const controller = new AbortController()
+        pollAbort = controller
+        const step = await props.onConnect(
+          props.connector.id,
+          {
+            [current.field]: "1",
+            _state: current.state,
+          },
+          controller.signal
+        )
+        if (generation !== pollGeneration) return
+        pollAbort = undefined
+        setPolling(false)
+        if (step.kind === "error") {
+          setDeviceFailed(true)
+          setDeviceNeedsRestart(devicePairingNeedsRestart(step.error))
+          return
+        }
+        acceptStep(step)
+      })()
+    }, 1800)
+  }
+
+  createEffect(() => {
+    const current = deviceChallenge()
+    const payload = current?.kind === "qr" ? current.prompt : ""
+    const generation = ++qrGeneration
+    setQrDataUrl("")
+    setQrFailed(false)
+    if (!payload) return
+    void QRCode.toDataURL(payload, {
+      errorCorrectionLevel: "M",
+      margin: 2,
+      width: 240,
+    })
+      .then((url) => {
+        if (generation === qrGeneration) setQrDataUrl(url)
+      })
+      .catch(() => {
+        if (generation === qrGeneration) setQrFailed(true)
+      })
+  })
+
+  onCleanup(() => {
+    stopDevicePolling()
+    qrGeneration += 1
+  })
+
   const canSubmit = (): boolean => {
-    if (challenge()) return answer().trim() !== ""
+    if (manualChallenge()) return answer().trim() !== ""
     switch (props.connector.authKind) {
       case "phone":
         return isLikelyE164(phone())
       case "oauth":
         // No fields: the provider's authorize page collects everything.
         return true
+      case "qr":
+        // The first round asks the backend to open a linked-device session.
+        return true
+      case "cookies":
+        return cookiesAreValid()
       default:
         return false
     }
   }
 
   const buildCreds = (): ConnectorCredentials | null => {
-    const ch = challenge()
+    const ch = manualChallenge()
     if (ch) return { [ch.field]: answer().trim(), _state: ch.state }
     switch (props.connector.authKind) {
       case "phone":
@@ -413,6 +575,10 @@ const ConnectForm: Component<{
         // The backend builds the authorize URL around this exact redirect URI;
         // the same URI must be registered in the provider's app config.
         return { redirectUri: connectorOAuthRedirectUri(props.connector.id) }
+      case "qr":
+        return { start: "1" }
+      case "cookies":
+        return { cookies: cookies().trim() }
       default:
         return null
     }
@@ -422,20 +588,16 @@ const ConnectForm: Component<{
     e.preventDefault()
     const creds = buildCreds()
     if (!creds || !canSubmit()) return
+    stopDevicePolling()
     setSubmitting(true)
     let redirecting = false
     try {
       const step = await props.onConnect(props.connector.id, creds)
-      if (step.kind === "challenge") {
-        // An "oauth" challenge is a redirect, not an input: the parent stashes
-        // the encrypted state and navigates, so this form just stays disabled.
-        if (step.challenge.kind === "oauth") {
-          redirecting = true
-          return
-        }
-        setChallenge(step.challenge)
-        setAnswer("")
+      if (step.kind === "challenge" && step.challenge.kind === "oauth") {
+        redirecting = true
+        return
       }
+      acceptStep(step)
       // "done": the parent closes the dialog. "error": toast shown, stay put.
     } finally {
       // Keep the button disabled while the browser navigates to the authorize
@@ -444,11 +606,28 @@ const ConnectForm: Component<{
     }
   }
 
+  const restartDevicePairing = async () => {
+    stopDevicePolling()
+    setDeviceFailed(false)
+    setDeviceNeedsRestart(false)
+    setChallenge(null)
+    setSubmitting(true)
+    try {
+      acceptStep(
+        await props.onConnect(props.connector.id, {
+          start: "1",
+        })
+      )
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   return (
     <form class="space-y-3" onSubmit={submit}>
       <Switch>
         {/* An interactive challenge overrides the initial fields. */}
-        <Match when={challenge()}>
+        <Match when={manualChallenge()}>
           {(ch) => (
             <Field label={ch().prompt}>
               <Input
@@ -461,6 +640,90 @@ const ConnectForm: Component<{
                 disabled={submitting()}
               />
             </Field>
+          )}
+        </Match>
+
+        <Match when={deviceChallenge()}>
+          {(current) => (
+            <div class="space-y-3 text-center">
+              <Show
+                when={current().kind === "qr"}
+                fallback={
+                  <div
+                    class="mx-auto flex h-28 w-28 items-center justify-center rounded-2xl border bg-background text-6xl"
+                    role="img"
+                    aria-label={`Pairing emoji ${current().prompt}`}
+                  >
+                    {current().prompt}
+                  </div>
+                }
+              >
+                <Show
+                  when={qrDataUrl()}
+                  fallback={
+                    <div class="mx-auto flex h-60 w-60 items-center justify-center rounded-xl border bg-white">
+                      <Show
+                        when={qrFailed()}
+                        fallback={
+                          <Loader2
+                            class="h-6 w-6 animate-spin text-black"
+                            aria-label="Generating QR code"
+                          />
+                        }
+                      >
+                        <p
+                          class="max-w-44 text-sm text-destructive"
+                          role="alert"
+                        >
+                          <T>
+                            Couldn't generate the QR code. Cancel and try again.
+                          </T>
+                        </p>
+                      </Show>
+                    </div>
+                  }
+                >
+                  {(url) => (
+                    <img
+                      src={url()}
+                      alt={connectorQRAlt(props.connector)}
+                      class="mx-auto h-60 w-60 rounded-xl border bg-white p-2"
+                    />
+                  )}
+                </Show>
+              </Show>
+              <p class="text-xs text-muted-foreground">
+                <Show
+                  when={current().kind === "qr"}
+                  fallback={
+                    <T>
+                      Confirm that this emoji matches the one shown in Google
+                      Messages on your Android phone.
+                    </T>
+                  }
+                >
+                  {connectorQRInstructions(props.connector)}
+                </Show>
+              </p>
+              <p
+                class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground"
+                role="status"
+                aria-live="polite"
+              >
+                <Show when={polling()}>
+                  <Loader2
+                    class="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                </Show>
+                <Show
+                  when={deviceFailed()}
+                  fallback={<T>Waiting for your phone...</T>}
+                >
+                  <T>Pairing check failed. Try again.</T>
+                </Show>
+              </p>
+            </div>
           )}
         </Match>
 
@@ -481,33 +744,105 @@ const ConnectForm: Component<{
             <T>You'll authorize read-only access, then land back here.</T>
           </p>
         </Match>
+
+        <Match when={!challenge() && props.connector.authKind === "qr"}>
+          <p class="text-xs text-muted-foreground">
+            {connectorQRIntro(props.connector)}
+          </p>
+        </Match>
+
+        <Match when={!challenge() && props.connector.authKind === "cookies"}>
+          <Field label="Google Messages web cookie JSON">
+            <Textarea
+              value={cookies()}
+              onInput={(event) => setCookies(event.currentTarget.value)}
+              rows={5}
+              placeholder='{"OSID":"…","__Secure-1PSID":"…"}'
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck={false}
+              disabled={submitting()}
+            />
+          </Field>
+          <p class="text-xs text-muted-foreground">
+            <T>
+              Paste a JSON object exported from your Google Messages web
+              session. Ditto encrypts it before storage. Never send it to anyone
+              else.
+            </T>
+          </p>
+        </Match>
       </Switch>
+
+      <Show when={props.connector.risk === "high"}>
+        <p
+          class="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-xs text-muted-foreground"
+          role="note"
+        >
+          <AlertTriangle
+            class="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive"
+            aria-hidden="true"
+          />
+          {props.connector.setupSummary}
+        </p>
+      </Show>
 
       <div class="flex items-center justify-end gap-2">
         <Button
           type="button"
           size="sm"
           variant="ghost"
-          onClick={props.onCancel}
-          disabled={submitting()}
+          onClick={() => {
+            stopDevicePolling()
+            props.onCancel()
+          }}
+          disabled={submitting() && !deviceChallenge()}
         >
           <X class="h-3.5 w-3.5" aria-hidden="true" />
           <T>Cancel</T>
         </Button>
-        <Button type="submit" size="sm" disabled={!canSubmit() || submitting()}>
-          <Show
-            when={submitting()}
-            fallback={
-              <>
-                <Plus class="h-3.5 w-3.5" aria-hidden="true" />
-                <T>Connect</T>
-              </>
-            }
+        <Show
+          when={!deviceChallenge()}
+          fallback={
+            <Show when={deviceFailed()}>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  const current = deviceChallenge()
+                  if (deviceNeedsRestart()) {
+                    void restartDevicePairing()
+                  } else if (current) {
+                    setDeviceFailed(false)
+                    scheduleDevicePoll(current)
+                  }
+                }}
+              >
+                <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+                <T>Try again</T>
+              </Button>
+            </Show>
+          }
+        >
+          <Button
+            type="submit"
+            size="sm"
+            disabled={!canSubmit() || submitting()}
           >
-            <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            <T>Connecting...</T>
-          </Show>
-        </Button>
+            <Show
+              when={submitting()}
+              fallback={
+                <>
+                  <Plus class="h-3.5 w-3.5" aria-hidden="true" />
+                  <T>Connect</T>
+                </>
+              }
+            >
+              <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              <T>Connecting...</T>
+            </Show>
+          </Button>
+        </Show>
       </div>
     </form>
   )

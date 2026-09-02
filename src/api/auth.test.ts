@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { User } from "firebase/auth"
 
 // ============================================================================
 // Mock Setup
@@ -97,6 +98,21 @@ describe("getToken", () => {
 
       expect(getIdToken).toHaveBeenCalledTimes(1)
       expect(result.ok?.token).toBe("fresh-token")
+    })
+
+    it("uses a supplied immutable principal without reading ambient auth", async () => {
+      const principal = createMockUser({
+        uid: "captured-user",
+        getIdToken: vi.fn().mockResolvedValue("captured-token"),
+      })
+
+      const result = await getToken(principal as unknown as User)
+
+      expect(mockWaitForAuthReady).not.toHaveBeenCalled()
+      expect(result.ok).toMatchObject({
+        token: "captured-token",
+        userID: "captured-user",
+      })
     })
 
     it("should return the correct userID from user.uid", async () => {

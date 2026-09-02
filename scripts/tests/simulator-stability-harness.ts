@@ -1083,7 +1083,7 @@ async function runRepoMentionFocusStability(page: Page) {
   }
   if (snapshot.mainContentRemovals > 0 || snapshot.composerRemovals > 0) {
     throw new Error(
-      `repo mention picker remounted UI: mainContentRemovals=${snapshot.mainContentRemovals}, composerRemovals=${snapshot.composerRemovals}, events=${JSON.stringify(snapshot.composerRemovalEvents)}`
+      `repo mention picker remounted UI: mainContentRemovals=${snapshot.mainContentRemovals}, composerRemovals=${snapshot.composerRemovals}, pendingQueries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}, mainEvents=${JSON.stringify(snapshot.mainContentRemovalEvents)}, composerEvents=${JSON.stringify(snapshot.composerRemovalEvents)}`
     )
   }
   if (snapshot.composerBlurEvents !== 1) {
@@ -1204,7 +1204,7 @@ async function runNewChatSettingsReturnFocusStability(
  * assertions so the fix cannot trade the leak for a focus- or scroll-destroying
  * remount.
  */
-async function runV2MobileSearchChatDraftIsolation(page: Page) {
+async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
   const threadId = "sim-long"
   await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
   const textarea = page.getByTestId("chat-composer-textarea")
@@ -1223,13 +1223,13 @@ async function runV2MobileSearchChatDraftIsolation(page: Page) {
     window.__dittoStabilityProbe!.resetMainContentRemovalCount()
   })
 
-  await page.locator(".v2-tab-bar button.is-detached-search").click()
-  await page.locator("[data-main-surface='search']").waitFor({
+  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
   })
   if ((await textarea.inputValue()) !== "") {
-    throw new Error("Search inherited the private chat draft")
+    throw new Error("Temporary Chats inherited the private chat draft")
   }
 
   await textarea.fill("ux-leak-test")
@@ -1259,15 +1259,15 @@ async function runV2MobileSearchChatDraftIsolation(page: Page) {
     )
   }
 
-  await page.locator(".v2-tab-bar button.is-detached-search").click()
-  await page.locator("[data-main-surface='search']").waitFor({
+  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
   })
   const restoredSearchQuery = await textarea.inputValue()
   if (restoredSearchQuery !== "ux-leak-test") {
     throw new Error(
-      `Search restored ${JSON.stringify(restoredSearchQuery)} instead of its own query`
+      `Temporary Chats restored ${JSON.stringify(restoredSearchQuery)} instead of its own draft`
     )
   }
 
@@ -1390,8 +1390,8 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
     timeout: 30_000,
   })
   await page.waitForTimeout(700)
-  await page.locator(".v2-tab-bar button.is-detached-search").click()
-  await page.locator("[data-main-surface='search']").waitFor({
+  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
   })
@@ -2012,10 +2012,10 @@ async function main() {
       run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
     },
     {
-      id: "v2-mobile-search-chat-drafts-are-isolated",
+      id: "v2-mobile-temporary-chat-drafts-are-isolated",
       page: mobilePage,
       shell: "v2",
-      run: () => runV2MobileSearchChatDraftIsolation(mobilePage),
+      run: () => runV2MobileTemporaryChatDraftIsolation(mobilePage),
     },
     {
       id: "v2-mobile-settings-layout-320",

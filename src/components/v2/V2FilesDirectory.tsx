@@ -31,6 +31,11 @@ import {
   useCreateAgentArtifact,
 } from "@/hooks/useAgentArtifacts"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
+import {
+  rightSidebarOpen,
+  setRightPaneTab,
+  setRightSidebarOpen,
+} from "@/hooks/useArtifactViewer"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -39,6 +44,7 @@ import {
   clearV2FilePreviewRequest,
   v2FilePreviewRequest,
 } from "@/lib/v2FilePreview"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import {
   readV2RecentFiles,
   recordV2RecentFile,
@@ -347,12 +353,22 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const showList = (): void => {
-    setPreviewTarget(null)
-    setSelectedArtifact(null)
-    setView("list")
+    const closePreview = () => {
+      setRightSidebarOpen(false)
+      setPreviewTarget(null)
+      setSelectedArtifact(null)
+      setView("list")
+    }
+
+    if (rightSidebarOpen()) {
+      withScrollPreservationSync(closePreview)
+    } else {
+      closePreview()
+    }
   }
 
   const showCreate = (): void => {
+    setRightSidebarOpen(false)
     setView("create")
     surfaces.openFiles({ workspaceId: null })
   }
@@ -374,6 +390,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const openArtifact = (artifact: AgentArtifact): void => {
+    setRightSidebarOpen(false)
     noteOpenedArtifact(artifact)
     setSelectedArtifact(artifact)
     setPreviewTarget({
@@ -402,9 +419,13 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       artifact: null,
     })
     setView("editor")
-    surfaces.openFiles({
-      workspaceId: agentId && agentId !== "main" ? agentId : null,
-    })
+    if (rightSidebarOpen()) {
+      setRightPaneTab("files")
+    } else {
+      surfaces.openFiles({
+        workspaceId: agentId && agentId !== "main" ? agentId : null,
+      })
+    }
   }
 
   createEffect(() => {

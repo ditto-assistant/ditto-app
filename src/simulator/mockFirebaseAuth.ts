@@ -69,7 +69,13 @@ export const GoogleAuthProvider = class {
   static credentialFromResult() {
     return null
   }
+  static credential() {
+    return {}
+  }
   addScope() {
+    return this
+  }
+  setCustomParameters() {
     return this
   }
 }

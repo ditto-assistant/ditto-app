@@ -499,7 +499,7 @@
   transform: translate(-50%, 0) scale(1);
 }
 
-.v2-tab-button.is-detached-search {
+.v2-tab-button.is-detached-temporary {
   width: var(--v2-mobile-dock-search);
   height: var(--v2-mobile-dock-search);
   min-height: var(--v2-mobile-dock-search);
@@ -510,11 +510,11 @@
   background: var(--v2-surface);
 }
 
-.v2-portal-scope .v2-tab-button.is-detached-search {
+.v2-portal-scope .v2-tab-button.is-detached-temporary {
   color: var(--v2-ink);
 }
 
-.v2-tab-button.is-detached-search > span {
+.v2-tab-button.is-detached-temporary > span {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -523,11 +523,11 @@
   white-space: nowrap;
 }
 
-.v2-tab-button.is-detached-search::after {
+.v2-tab-button.is-detached-temporary::after {
   display: none;
 }
 
-.v2-tab-button.is-detached-search.is-selected {
+.v2-tab-button.is-detached-temporary.is-selected {
   background: var(--v2-ink);
   color: var(--v2-surface);
 }
@@ -4393,365 +4393,6 @@ button.v2-search-result {
   background: var(--v2-control-hover);
 }
 
-/* Search empty state. Replaces the scope picker, which made the user choose a
-   bucket before searching and hid matches in whichever ones they did not pick.
-   This uses the same vertical space to teach the two modes instead. */
-/* Sized to fit the scroll area rather than force it. The composer now shares
-   this surface, so a fixed-generous block pushed the heading and both mode
-   cards out of view behind it on short viewports — only the icon was left.
-   Vertical padding scales down and the block centers in whatever space is
-   left. */
-.v2-search-empty {
-  display: flex;
-  max-width: 34rem;
-  min-height: 0;
-  flex-direction: column;
-  align-items: center;
-  padding: clamp(0.75rem, 3vh, 2.25rem) 1rem;
-  margin: auto;
-  gap: 8px;
-  text-align: center;
-}
-
-.v2-search-empty-mark {
-  display: inline-flex;
-  width: clamp(40px, 7vh, 56px);
-  height: clamp(40px, 7vh, 56px);
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--v2-line);
-  border-radius: 18px;
-  margin-bottom: 2px;
-  color: var(--v2-muted);
-}
-
-.v2-search-empty-mark svg {
-  width: 26px;
-  height: 26px;
-}
-
-.v2-search-empty > h2 {
-  margin: 0;
-  font-size: clamp(1.25rem, 2.6vw, 1.6rem);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.v2-search-empty-lede {
-  max-width: 30rem;
-  margin: 0;
-  color: var(--v2-muted);
-  font-size: 14px;
-  line-height: 1.55;
-}
-
-.v2-search-empty-modes {
-  display: grid;
-  width: 100%;
-  padding: 0;
-  margin: 8px 0 0;
-  gap: 10px;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  list-style: none;
-  text-align: left;
-}
-
-.v2-search-empty-modes > li {
-  display: flex;
-  flex-direction: column;
-  padding: 12px 14px;
-  border: 1px solid var(--v2-line);
-  border-radius: 14px;
-  background: var(--v2-panel-surface);
-  gap: 4px;
-}
-
-.v2-search-empty-modes strong {
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.v2-search-empty-modes small {
-  color: var(--v2-muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.v2-search-empty-modes kbd {
-  padding: 1px 6px;
-  border: 1px solid var(--v2-control-border);
-  border-radius: 6px;
-  background: var(--v2-surface);
-  font-family: inherit;
-  font-size: 11px;
-}
-
-.v2-search-enter-hint {
-  margin: 0;
-  color: var(--v2-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-
-/* Navigation-first Search directory. V1's command palette felt fast because
-   every keystroke produced grouped destinations with a selected top hit. Keep
-   that density here while the composer remains the single input for V2. */
-.v2-search-quick {
-  display: grid;
-  width: min(100%, 48rem);
-  margin-inline: auto;
-  padding-bottom: 24px;
-  gap: 10px;
-}
-
-.v2-search-quick-heading {
-  display: flex;
-  min-height: 38px;
-  align-items: end;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.v2-search-quick-heading > span:first-child {
-  display: grid;
-  gap: 2px;
-}
-
-.v2-search-quick-heading strong {
-  color: var(--v2-ink);
-  font-size: 14px;
-  font-weight: 740;
-}
-
-.v2-search-quick-heading small,
-.v2-search-quick-status {
-  color: var(--v2-muted);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-.v2-search-keyboard-hint {
-  display: inline-flex;
-  align-items: center;
-  padding-bottom: 1px;
-  color: var(--v2-muted);
-  font-size: 10px;
-  gap: 5px;
-  white-space: nowrap;
-}
-
-.v2-search-keyboard-hint kbd {
-  min-width: 21px;
-  padding: 2px 5px;
-  border: 1px solid var(--v2-control-border);
-  border-radius: 6px;
-  background: var(--v2-raised);
-  color: var(--v2-ink);
-  font-family: inherit;
-  font-size: 10px;
-  font-weight: 700;
-  text-align: center;
-}
-
-.v2-search-quick-directory {
-  overflow: hidden;
-  border: 1px solid var(--v2-line);
-  border-radius: 16px;
-  background: var(--v2-panel-surface);
-}
-
-.v2-search-quick-group + .v2-search-quick-group {
-  border-top: 1px solid var(--v2-line);
-}
-
-.v2-search-quick-group-heading {
-  display: flex;
-  min-height: 38px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 14px;
-  background: color-mix(in oklch, var(--v2-raised) 42%, transparent);
-  color: var(--v2-muted);
-}
-
-.v2-search-quick-group-heading > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.v2-search-quick-group-heading .v2-icon {
-  width: 16px;
-  height: 16px;
-}
-
-.v2-search-quick-group-heading strong,
-.v2-search-quick-group-heading small {
-  font-size: 10px;
-  font-weight: 760;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.v2-search-quick-group > ul {
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.v2-search-quick-group li + li,
-.v2-search-quick-ask {
-  border-top: 1px solid var(--v2-line);
-}
-
-.v2-search-quick-row,
-.v2-search-quick-ask {
-  display: grid;
-  width: 100%;
-  min-height: 58px;
-  align-items: center;
-  border-right: 0;
-  border-bottom: 0;
-  border-left: 0;
-  padding: 8px 12px;
-  background: transparent;
-  color: var(--v2-ink);
-  cursor: pointer;
-  font: inherit;
-  gap: 11px;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
-  text-align: left;
-  transition:
-    background-color var(--v2-motion-state) var(--v2-ease-out-quart),
-    box-shadow var(--v2-motion-state) var(--v2-ease-out-quart);
-}
-
-.v2-search-quick-row:hover,
-.v2-search-quick-row.is-selected,
-.v2-search-quick-ask:hover,
-.v2-search-quick-ask.is-selected {
-  background: var(--v2-selection);
-}
-
-.v2-search-quick-row.is-selected,
-.v2-search-quick-ask.is-selected {
-  box-shadow: inset 0 0 0 1px
-    color-mix(in oklch, var(--v2-ink) 24%, transparent);
-}
-
-.v2-search-quick-row:focus-visible,
-.v2-search-quick-ask:focus-visible {
-  position: relative;
-  z-index: 1;
-  outline: 0;
-  box-shadow: var(--v2-focus-ring);
-}
-
-.v2-search-quick-row-icon,
-.v2-search-quick-ask-icon {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border-radius: 10px;
-  background: var(--v2-raised);
-  color: var(--v2-ink);
-}
-
-.v2-search-quick-row-icon .v2-icon,
-.v2-search-quick-ask-icon .v2-icon {
-  width: 18px;
-  height: 18px;
-}
-
-.v2-search-quick-row-copy {
-  display: grid;
-  overflow: hidden;
-  min-width: 0;
-  gap: 2px;
-}
-
-.v2-search-quick-row-copy > strong,
-.v2-search-quick-row-copy > small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.v2-search-quick-row-copy > strong {
-  font-size: 13px;
-  font-weight: 690;
-}
-
-.v2-search-quick-row-copy > small {
-  color: var(--v2-muted);
-  font-size: 11px;
-}
-
-.v2-search-quick-row-action {
-  color: var(--v2-muted);
-  font-size: 10px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.v2-search-quick-ask {
-  min-height: 64px;
-  background: color-mix(in oklch, var(--v2-raised) 28%, transparent);
-}
-
-.v2-search-quick-ask-icon {
-  border-radius: 50%;
-}
-
-.v2-search-quick-status {
-  margin: 0;
-  padding: 2px 4px 0;
-}
-
-@media (max-width: 767px), (pointer: coarse) {
-  .v2-search-keyboard-hint,
-  .v2-search-quick-row-action,
-  .v2-search-quick-ask-key {
-    display: none;
-  }
-
-  .v2-search-quick {
-    width: 100%;
-    padding-bottom: 16px;
-  }
-
-  .v2-search-quick-heading {
-    min-height: 34px;
-  }
-
-  .v2-search-quick-directory {
-    border-radius: 14px;
-  }
-
-  .v2-search-quick-row,
-  .v2-search-quick-ask {
-    min-height: 60px;
-    padding: 9px 11px;
-    grid-template-columns: 36px minmax(0, 1fr);
-  }
-
-  .v2-search-quick-ask {
-    min-height: 66px;
-  }
-}
-
-.v2-search-answer-error {
-  margin: 0 0 10px;
-  color: var(--v2-danger, oklch(63% 0.2 25));
-  font-size: 13px;
-  font-weight: 600;
-}
-
-/* The submitted query, echoed as a sent bubble so the answer is tied to what
-   was asked — the search field stays editable while the turn runs. */
 /* Inline Gen UI in the transcript: the card itself lives in the bubble. */
 .v2-gen-ui-inline {
   margin: 6px 0;
@@ -5267,379 +4908,6 @@ button.v2-search-result {
 .v2-card-indicator-toggle > svg {
   width: 18px;
   height: 18px;
-}
-
-.v2-search-queued {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  margin-bottom: 10px;
-  gap: 10px;
-}
-
-/* "This message answered a card" chip on a sent bubble; tapping it walks
-   back to (and revives) the card it answered. */
-.v2-gen-ui-provenance {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  min-width: 0;
-  margin-top: 6px;
-  padding: 3px 10px;
-  border: 1px solid var(--v2-control-border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--v2-muted);
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  gap: 5px;
-}
-
-.v2-gen-ui-provenance:hover {
-  background: var(--v2-control-hover);
-  color: var(--v2-ink);
-}
-
-.v2-gen-ui-provenance:focus-visible {
-  outline: 2px solid currentcolor;
-  outline-offset: 2px;
-}
-
-/* One-line pill: the card title gives way (ellipsis) so the pill never wraps
-   into a multi-line blob on narrow screens; the action label stays whole. */
-.v2-gen-ui-provenance-title {
-  overflow: hidden;
-  min-width: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.v2-gen-ui-provenance-action {
-  flex: 0 0 auto;
-  font-weight: 400;
-  white-space: nowrap;
-}
-
-.v2-search-new {
-  display: inline-flex;
-  min-height: 36px;
-  align-items: center;
-  padding: 6px 14px;
-  border: 1px solid var(--v2-control-border);
-  border-radius: 999px;
-  background: var(--v2-panel-surface);
-  color: var(--v2-ink);
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  gap: 7px;
-}
-
-.v2-search-new .v2-icon {
-  width: 14px;
-  height: 14px;
-}
-
-/* The way out at the END of an answer, where a phone reader already is.
-   Full-width and 44px tall so the primary exit is also the easiest target. */
-.v2-search-new.is-footer {
-  width: 100%;
-  min-height: 44px;
-  justify-content: center;
-  margin-top: 12px;
-}
-
-.v2-search-new:hover {
-  background: var(--v2-control-hover);
-  color: var(--v2-ink);
-}
-
-.v2-search-new:focus-visible {
-  outline: 2px solid currentcolor;
-  outline-offset: 2px;
-}
-
-.v2-search-queued-bubble {
-  max-width: min(80%, 30rem);
-  padding: 8px 14px;
-  border-radius: 16px;
-  background: var(--v2-message-sent, var(--v2-panel-surface));
-  color: var(--v2-ink);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.v2-search-stop {
-  margin-left: auto;
-  padding: 5px 12px;
-  border: 1px solid var(--v2-control-border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--v2-ink);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.v2-search-stop:hover {
-  background: var(--v2-control-hover);
-}
-
-.v2-search-stop:focus-visible {
-  outline: 2px solid currentcolor;
-  outline-offset: 2px;
-}
-
-.v2-search-thinking {
-  display: flex;
-  align-items: flex-start;
-  padding: 12px 14px;
-  border: 1px solid var(--v2-line);
-  border-radius: 14px;
-  margin-bottom: 10px;
-  background: var(--v2-panel-surface);
-  gap: 12px;
-}
-
-/* A scanning sweep, deliberately not a three-dot indicator: those were
-   removed from chat in #2266, and reintroducing the same motion vocabulary
-   here would read as the typing indicator coming back. */
-.v2-search-thinking-scan {
-  position: relative;
-  overflow: hidden;
-  width: 22px;
-  height: 22px;
-  flex: 0 0 auto;
-  border: 2px solid color-mix(in srgb, currentcolor 22%, transparent);
-  border-radius: 7px;
-}
-
-.v2-search-thinking-scan::after {
-  position: absolute;
-  animation: v2-search-thinking-sweep 1.4s ease-in-out infinite;
-  background: currentcolor;
-  content: "";
-  inset: 0 auto 0 0;
-  opacity: 0.55;
-  width: 45%;
-}
-
-@keyframes v2-search-thinking-sweep {
-  0% {
-    opacity: 0.25;
-    transform: translateX(-110%);
-  }
-
-  50% {
-    opacity: 0.7;
-  }
-
-  100% {
-    opacity: 0.25;
-    transform: translateX(260%);
-  }
-}
-
-.v2-search-thinking-copy {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.v2-search-thinking-copy > strong {
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.v2-search-thinking-copy > small {
-  overflow: hidden;
-  color: var(--v2-muted);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* While refining a query the match list legitimately shrinks — but on a
-   scrolled phone that shrink CLAMPED the scroll position to the top on the
-   very next keystroke, which read as "it scrolls to top every time I type".
-   A stable minimum height keeps the page under the user's thumb; the blank
-   tail below a short list is transient and far cheaper than the yank. */
-@media (max-width: 768px) {
-  .v2-search-quick-directory {
-    min-height: 62vh;
-  }
-}
-
-/* Recent searches on the empty state — the only recents a phone can see
-   without opening the drawer. One visual register quieter than the tips
-   above: muted label, small chips, no controls. */
-.v2-search-recent {
-  display: flex;
-  margin-top: 22px;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.v2-search-recent-label {
-  color: var(--v2-muted);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.v2-search-recent-chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  margin: 0;
-  padding: 0;
-  gap: 8px;
-  list-style: none;
-}
-
-/* Without min-width:0 a flex item refuses to shrink below its content, so a
-   long query blew the chip out of the container edge-to-edge instead of
-   ellipsizing inside it. */
-.v2-search-recent-chips > li {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.v2-search-recent-chip {
-  overflow: hidden;
-  max-width: 100%;
-  /* 44px min touch target without looking like a pill of that height: the
-     padding keeps the visual chip compact while the hit area stays honest. */
-  min-height: 36px;
-  padding: 7px 14px;
-  border: 1px solid var(--v2-line);
-  border-radius: 999px;
-  background: var(--v2-panel-surface);
-  color: var(--v2-ink);
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.v2-search-recent-chip:hover {
-  background: var(--v2-control-hover);
-}
-
-.v2-search-recent-chip:focus-visible {
-  outline: 2px solid currentcolor;
-  outline-offset: 2px;
-}
-
-/* The live step list. Each row appears as the turn makes the call, so the
-   panel reads as progress rather than one unchanging spinner. */
-.v2-search-steps {
-  display: flex;
-  margin: 8px 0 0;
-  flex-direction: column;
-  padding-left: 0;
-  gap: 4px;
-  list-style: none;
-}
-
-.v2-search-step {
-  display: flex;
-  align-items: center;
-  color: var(--v2-muted);
-  font-size: 12px;
-  gap: 8px;
-  line-height: 1.3;
-}
-
-.v2-search-step-mark {
-  position: relative;
-  width: 12px;
-  height: 12px;
-  flex: 0 0 auto;
-  border: 1.5px solid currentcolor;
-  border-radius: 50%;
-  opacity: 0.5;
-}
-
-/* The call still running is the one worth looking at. */
-.v2-search-step[data-status="running"] {
-  color: var(--v2-ink);
-}
-
-.v2-search-step[data-status="running"] .v2-search-step-mark {
-  animation: v2-search-step-pulse 1.2s ease-in-out infinite;
-  opacity: 1;
-}
-
-/* Finished calls collapse to a filled dot — present as context, not competing
-   with the live row for attention. */
-.v2-search-step[data-status="done"] .v2-search-step-mark::after {
-  position: absolute;
-  border-radius: 50%;
-  background: currentcolor;
-  content: "";
-  inset: 2px;
-}
-
-@keyframes v2-search-step-pulse {
-  0%,
-  100% {
-    opacity: 0.45;
-  }
-
-  50% {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .v2-search-step[data-status="running"] .v2-search-step-mark {
-    animation: none;
-  }
-}
-
-/* Narrow screens: the query line and Stop stop competing for one row. Stop
-   moves under the copy at full width so it stays a comfortable touch target
-   instead of being squeezed against the panel edge. */
-@media (max-width: 560px) {
-  .v2-search-thinking {
-    flex-wrap: wrap;
-  }
-
-  .v2-search-thinking-copy {
-    flex-basis: calc(100% - 34px);
-  }
-
-  .v2-search-thinking .v2-search-stop {
-    width: 100%;
-    min-height: 44px;
-    margin-top: 10px;
-    flex: 1 0 100%;
-  }
-}
-
-/* The provisional card stays legible while Ditto works; it dims rather than
-   disappearing so the instant hits remain readable and the panel does not
-   change height when the answer arrives. */
-.v2-search-panel.is-thinking .generative-card-runtime {
-  opacity: 0.72;
-  transition: opacity 160ms ease;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .v2-search-thinking-scan::after {
-    animation: none;
-    opacity: 0.5;
-    transform: translateX(60%);
-  }
 }
 
 .v2-desktop-attention-toggle {
@@ -14386,7 +13654,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     color: var(--v2-canvas);
   }
 
-  .v2-tab-button.is-detached-search {
+  .v2-tab-button.is-detached-temporary {
     width: var(--v2-mobile-dock-search);
     height: var(--v2-mobile-dock-search);
     min-height: var(--v2-mobile-dock-search);
@@ -14743,7 +14011,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
 
   html:not(.dark)
     .v2-product-shell
-    :is(.v2-dock-cluster, .v2-tab-button.is-detached-search) {
+    :is(.v2-dock-cluster, .v2-tab-button.is-detached-temporary) {
     border: 0;
     border-radius: 999px;
     background: var(--v2-raised);
@@ -14813,13 +14081,13 @@ html:has(.v2-product-shell) .solid-grab-badge {
 
   html:not(.dark)
     .v2-product-shell
-    .v2-tab-button.is-detached-search
-    .v2-navigation-icon[data-v2-navigation-icon="search"] {
+    .v2-tab-button.is-detached-temporary
+    .v2-navigation-icon[data-v2-navigation-icon="temporary"] {
     width: 20px;
     height: 20px;
   }
 
-  html:not(.dark) .v2-product-shell .v2-tab-button.is-detached-search {
+  html:not(.dark) .v2-product-shell .v2-tab-button.is-detached-temporary {
     width: var(--v2-mobile-dock-search);
     height: var(--v2-mobile-dock-search);
     min-height: var(--v2-mobile-dock-search);
@@ -14838,7 +14106,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
 
   html:not(.dark)
     .v2-product-shell
-    .v2-tab-button.is-detached-search
+    .v2-tab-button.is-detached-temporary
     .v2-navigation-icon {
     width: 20px;
     height: 20px;
@@ -14888,34 +14156,6 @@ html:has(.v2-product-shell) .solid-grab-badge {
 .v2-search-controls {
   display: grid;
   gap: 12px;
-}
-
-.v2-search-surface-header {
-  display: grid;
-  gap: 4px;
-  margin-bottom: 18px;
-}
-
-.v2-search-surface-header > span {
-  display: grid;
-  gap: 3px;
-}
-
-.v2-search-surface-header h1,
-.v2-search-surface-header p {
-  margin: 0;
-}
-
-.v2-search-surface-header h1 {
-  color: var(--v2-ink);
-  font-size: clamp(25px, 4vw, 34px);
-  font-weight: 760;
-  letter-spacing: -0.035em;
-}
-
-.v2-search-surface-header > p {
-  color: var(--v2-muted);
-  font-size: 13px;
 }
 
 .v2-directory-section {
@@ -15044,126 +14284,6 @@ html:has(.v2-product-shell) .solid-grab-badge {
   margin: 0;
 }
 
-.v2-search-results:has(.v2-search-idle) {
-  border-color: transparent;
-}
-
-.v2-search-idle {
-  display: grid;
-  width: min(100%, 640px);
-  margin-inline: auto;
-  align-content: start;
-  gap: 16px;
-  padding: 18px 4px 24px;
-}
-
-.v2-search-idle-intro {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: 44px minmax(0, 1fr);
-  align-items: start;
-  gap: 12px;
-}
-
-.v2-search-idle-intro > .v2-icon {
-  width: 44px;
-  height: 44px;
-  border: 1px solid var(--v2-line);
-  border-radius: 50%;
-  padding: 11px;
-  background: var(--v2-raised);
-  color: var(--v2-ink);
-}
-
-.v2-search-idle-copy {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-}
-
-.v2-search-idle-copy h2,
-.v2-search-idle-copy p {
-  margin: 0;
-}
-
-.v2-search-idle-copy h2 {
-  color: var(--v2-ink);
-  font-size: 20px;
-  font-weight: 740;
-  line-height: 1.2;
-  letter-spacing: -0.025em;
-}
-
-.v2-search-idle-copy p {
-  max-width: 52ch;
-  color: var(--v2-muted);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.v2-search-idle-scopes {
-  display: grid;
-  min-width: 0;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.v2-search-idle-scopes li {
-  min-width: 0;
-}
-
-.v2-search-idle-scope {
-  display: grid;
-  width: 100%;
-  min-height: 64px;
-  grid-template-columns: 22px minmax(0, 1fr) 18px;
-  align-items: center;
-  gap: 12px;
-  border: 1px solid var(--v2-line);
-  border-radius: var(--v2-radius-control);
-  padding: 9px 12px;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
-  text-align: left;
-  cursor: pointer;
-}
-
-.v2-search-idle-scope:focus-visible {
-  outline: 2px solid var(--v2-ink);
-  outline-offset: 2px;
-}
-
-.v2-search-idle-scope > .v2-icon:first-child {
-  width: 22px;
-  height: 22px;
-}
-
-.v2-search-idle-scope > .v2-icon:last-child {
-  width: 16px;
-  height: 16px;
-  color: var(--v2-muted);
-}
-
-.v2-search-idle-scope-copy {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
-
-.v2-search-idle-scope-copy strong {
-  font-size: 15px;
-  font-weight: 720;
-  line-height: 1.25;
-}
-
-.v2-search-idle-scope-copy small {
-  color: var(--v2-muted);
-  font-size: 12px;
-  line-height: 1.35;
-}
-
 @media (hover: hover) {
   .v2-search-idle-scope:hover {
     background: var(--v2-raised);
@@ -15235,6 +14355,193 @@ html:has(.v2-product-shell) .solid-grab-badge {
   font-weight: 740;
   line-height: 1.1;
   letter-spacing: -0.03em;
+}
+
+.v2-profile-heading-row {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.v2-account-switcher-trigger {
+  display: inline-flex;
+  min-width: 0;
+  min-height: var(--v2-target-min);
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 9px 7px 11px;
+  background: var(--v2-raised);
+  color: var(--v2-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 680;
+}
+
+.v2-account-switcher-trigger > span {
+  overflow: hidden;
+  max-width: min(36vw, 260px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-account-switcher-trigger .v2-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  transition: transform var(--v2-motion-fast) var(--v2-ease-out-quart);
+}
+
+.v2-account-switcher-trigger .v2-icon.is-open {
+  transform: rotate(180deg);
+}
+
+.v2-account-switcher-trigger:hover,
+.v2-account-switcher-trigger:focus-visible {
+  background: color-mix(in srgb, var(--v2-raised) 88%, var(--v2-ink));
+  color: var(--v2-ink);
+}
+
+.v2-account-switcher-trigger:focus-visible,
+.v2-account-switcher-row:focus-visible,
+.v2-account-switcher-add:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-account-switcher {
+  display: grid;
+  overflow: hidden;
+  margin-top: 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: 15px;
+  background: var(--v2-raised);
+}
+
+.v2-account-switcher-list {
+  display: grid;
+}
+
+.v2-account-switcher-row {
+  display: grid;
+  width: 100%;
+  min-height: 62px;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-bottom: 1px solid var(--v2-line);
+  padding: 8px 10px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.v2-account-switcher-row:hover:not(:disabled),
+.v2-account-switcher-row:focus-visible {
+  background: color-mix(in srgb, var(--v2-raised) 84%, var(--v2-ink));
+}
+
+.v2-account-switcher-row.is-active {
+  background: color-mix(in srgb, var(--v2-raised) 92%, var(--v2-ink));
+}
+
+.v2-account-switcher-row:disabled {
+  cursor: default;
+}
+
+.v2-account-switcher-avatar {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font-size: 13px;
+  font-weight: 780;
+}
+
+.v2-account-switcher-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.v2-account-switcher-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.v2-account-switcher-copy strong,
+.v2-account-switcher-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-account-switcher-copy strong {
+  font-size: 13px;
+  font-weight: 720;
+}
+
+.v2-account-switcher-copy small,
+.v2-account-switcher-state {
+  color: var(--v2-muted);
+  font-size: 11px;
+}
+
+.v2-account-switcher-state {
+  font-weight: 690;
+}
+
+.v2-account-switcher-add {
+  display: flex;
+  width: 100%;
+  min-height: var(--v2-target-min);
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  padding: 8px 12px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.v2-account-switcher-add:hover:not(:disabled),
+.v2-account-switcher-add:focus-visible {
+  background: color-mix(in srgb, var(--v2-raised) 84%, var(--v2-ink));
+}
+
+.v2-account-switcher-add .v2-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.v2-account-switcher-row:disabled,
+.v2-account-switcher-add:disabled {
+  opacity: 0.7;
+}
+
+.v2-account-switcher-error {
+  margin: 0;
+  border-top: 1px solid var(--v2-line);
+  padding: 8px 12px;
+  color: var(--destructive);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .v2-profile-card .v2-profile-handle {
@@ -15373,51 +14680,6 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     padding: 12px 0 18px;
   }
 
-  .v2-search-idle-intro {
-    grid-template-columns: 40px minmax(0, 1fr);
-    gap: 10px;
-  }
-
-  .v2-search-idle-intro > .v2-icon {
-    width: 40px;
-    height: 40px;
-    padding: 10px;
-  }
-
-  .v2-search-idle-copy h2 {
-    font-size: 18px;
-  }
-
-  .v2-search-idle-copy p {
-    font-size: 12px;
-    line-height: 1.4;
-  }
-
-  .v2-search-idle-scopes {
-    gap: 6px;
-  }
-
-  .v2-search-idle-scope {
-    min-height: 60px;
-    grid-template-columns: 20px minmax(0, 1fr) 16px;
-    gap: 10px;
-    padding: 8px 10px;
-  }
-
-  .v2-search-idle-scope > .v2-icon:first-child {
-    width: 20px;
-    height: 20px;
-  }
-
-  .v2-search-idle-scope-copy strong {
-    font-size: 14px;
-  }
-
-  .v2-search-idle-scope-copy small {
-    font-size: 11px;
-    line-height: 1.3;
-  }
-
   .v2-request-row {
     grid-template-columns: 42px minmax(0, 1fr);
   }
@@ -15437,49 +14699,6 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     gap: 8px;
     padding: 8px 0;
   }
-
-  .v2-search-idle-intro {
-    grid-template-columns: 36px minmax(0, 1fr);
-    gap: 8px;
-  }
-
-  .v2-search-idle-intro > .v2-icon {
-    width: 36px;
-    height: 36px;
-    padding: 9px;
-  }
-
-  .v2-search-idle-copy {
-    gap: 1px;
-  }
-
-  .v2-search-idle-copy h2 {
-    font-size: 17px;
-  }
-
-  .v2-search-idle-copy p {
-    font-size: 11px;
-    line-height: 1.25;
-  }
-
-  .v2-search-idle-scopes {
-    gap: 4px;
-  }
-
-  .v2-search-idle-scope {
-    min-height: 44px;
-    gap: 8px;
-    padding: 5px 8px;
-  }
-
-  .v2-search-idle-scope-copy {
-    gap: 1px;
-  }
-
-  .v2-search-idle-scope-copy small {
-    font-size: 10px;
-    line-height: 1.2;
-  }
 }
 
 @media (min-width: 1024px) {
@@ -15487,12 +14706,6 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     overflow: visible;
-  }
-
-  .v2-search-results:has(.v2-search-idle) {
-    display: grid;
-    min-height: 100%;
-    align-items: center;
   }
 
   .v2-account-surface,
@@ -15602,7 +14815,7 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
 :is(.v2-product-shell, .v2-portal-scope)
   :is(
     .v2-dock-cluster .v2-tab-button.is-selected,
-    .v2-tab-button.is-detached-search.is-selected
+    .v2-tab-button.is-detached-temporary.is-selected
   ) {
   background: var(--v2-control-selected) !important;
   color: var(--v2-control-selected-ink) !important;
@@ -15742,7 +14955,7 @@ html.dark
 :is(.v2-product-shell, .v2-portal-scope)
   :is(
     .v2-dock-cluster,
-    .v2-tab-button.is-detached-search,
+    .v2-tab-button.is-detached-temporary,
     .v2-search-field,
     .v2-segmented,
     .v2-sidebar-segmented,
@@ -15964,7 +15177,9 @@ html.dark
   }
 
   .v2-product-shell .v2-mobile-command-region .v2-dock-cluster,
-  .v2-product-shell .v2-mobile-command-region .v2-tab-button.is-detached-search,
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-tab-button.is-detached-temporary,
   .v2-product-shell .v2-mobile-command-region .v2-composer-plus-slot button {
     border: 0 !important;
     background: var(--v2-raised) !important;
@@ -16005,7 +15220,7 @@ html.dark
     .v2-mobile-command-region
     :is(
       .composer-message-box-row,
-      .v2-tab-button.is-detached-search,
+      .v2-tab-button.is-detached-temporary,
       .v2-composer-plus-slot button
     ) {
     border: 0 !important;
@@ -16114,7 +15329,7 @@ html.dark
       .v2-segmented,
       .v2-sidebar-segmented,
       .v2-dock-cluster,
-      .v2-tab-button.is-detached-search
+      .v2-tab-button.is-detached-temporary
     ) {
     background-image: none !important;
     box-shadow: none !important;
@@ -16129,7 +15344,7 @@ html.dark
       .v2-segmented,
       .v2-sidebar-segmented,
       .v2-dock-cluster,
-      .v2-tab-button.is-detached-search
+      .v2-tab-button.is-detached-temporary
     ) {
     border-color: var(--v2-line) !important;
     background: transparent !important;
@@ -16433,7 +15648,7 @@ html.dark
     .v2-sidebar-segmented > button,
     .v2-profile-tabs > button,
     .v2-dock-cluster .v2-tab-button,
-    .v2-tab-button.is-detached-search,
+    .v2-tab-button.is-detached-temporary,
     .v2-file-filter-agent-list > .v2-file-filter-agent-option,
     .v2-file-filter-source-list > button,
     .v2-file-filter-sort-list > button,
@@ -16617,7 +15832,7 @@ html.dark
   :is(
     .v2-profile-menu-trigger,
     .v2-icon-action,
-    .v2-tab-button.is-detached-search,
+    .v2-tab-button.is-detached-temporary,
     .v2-sidebar-close,
     .v2-sidebar-action,
     .v2-create-control.is-compact,
@@ -16643,7 +15858,7 @@ html.dark
   :is(
     .v2-profile-menu-trigger,
     .v2-icon-action,
-    .v2-tab-button.is-detached-search,
+    .v2-tab-button.is-detached-temporary,
     .v2-sidebar-close,
     .v2-sidebar-action,
     .v2-create-control.is-compact,
@@ -16671,7 +15886,7 @@ html.dark
   :is(
     .v2-profile-menu-trigger,
     .v2-icon-action,
-    .v2-tab-button.is-detached-search,
+    .v2-tab-button.is-detached-temporary,
     .v2-sidebar-close,
     .v2-sidebar-action,
     .v2-create-control.is-compact,
@@ -16758,7 +15973,7 @@ html.dark
   :is(
     .v2-dock-cluster,
     .v2-sidebar-navigation,
-    .v2-tab-button.is-detached-search
+    .v2-tab-button.is-detached-temporary
   )
   svg.v2-navigation-icon {
   width: 26px !important;
@@ -16868,7 +16083,7 @@ html:is(.dark, :not(.dark))
   .v2-mobile-command-region
   :is(
     .v2-dock-cluster,
-    .v2-tab-button.is-detached-search,
+    .v2-tab-button.is-detached-temporary,
     .v2-composer-plus-slot button
   ) {
   border-color: transparent !important;
@@ -16988,7 +16203,7 @@ html:is(.dark, :not(.dark))
   html:is(.dark, :not(.dark))
     .v2-product-shell.v2-product-shell
     .v2-mobile-command-region
-    .v2-tab-button.is-detached-search {
+    .v2-tab-button.is-detached-temporary {
     border: 1px solid var(--v2-line) !important;
     background: var(--v2-raised) !important;
     box-shadow: none !important;
@@ -17215,16 +16430,20 @@ html:is(.dark, :not(.dark))
   .v2-shell-header {
     width: min(calc(100% - 24px), var(--v2-command-rail-max));
     min-height: 64px;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    column-gap: 0;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-rows: 52px 0;
     margin: 12px auto 0;
     border: 1px solid var(--v2-line);
     border-radius: 28px;
-    padding: 5px 0;
+    padding: 5px 12px;
     background: var(--v2-surface);
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.08);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+
+  .v2-shell-header[data-history-layout="history"] {
+    grid-template-rows: 52px 60px;
   }
 
   .v2-shell-header .v2-header-title.is-desktop {
@@ -17234,21 +16453,20 @@ html:is(.dark, :not(.dark))
     width: auto;
     height: auto;
     align-self: center;
-    justify-self: stretch;
+    justify-self: start;
     overflow: hidden;
-    padding-inline: 0;
+    padding-inline: 8px;
     clip: auto;
     color: var(--v2-ink);
     font-size: var(--v2-font-control);
     font-weight: 650;
-    text-align: center;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .v2-shell-header > .v2-card-indicator-anchor {
     grid-column: 3;
-    justify-self: center;
+    justify-self: end;
   }
 
   /* Memory and history share the header card's lower edge. The drawer overlaps
@@ -17300,7 +16518,7 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
    belongs to the act of composing on desktop, so it sits immediately before
    Send inside this card instead of consuming a fourth sidebar destination.
    Mobile keeps its existing dock and split composer controls. */
-.v2-product-shell .v2-composer-search-slot {
+.v2-product-shell .v2-composer-temporary-slot {
   display: none !important;
 }
 
@@ -17379,7 +16597,7 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     box-shadow: none !important;
   }
 
-  .v2-product-shell .v2-composer-search-slot {
+  .v2-product-shell .v2-composer-temporary-slot {
     position: relative;
     z-index: 2;
     grid-column: 3;
@@ -17391,7 +16609,7 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     grid-column: 4;
   }
 
-  .v2-product-shell .v2-composer-search-slot button {
+  .v2-product-shell .v2-composer-temporary-slot button {
     display: grid;
     width: var(--v2-composer-control);
     height: var(--v2-composer-control);
@@ -17407,23 +16625,28 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
       color var(--v2-motion-state) var(--v2-ease-out-quart);
   }
 
-  .v2-product-shell .v2-composer-search-slot button:is(:hover, :focus-visible) {
+  .v2-product-shell
+    .v2-composer-temporary-slot
+    button:is(:hover, :focus-visible) {
     background: var(--v2-control-hover);
     color: var(--v2-ink);
   }
 
   /* On the Search surface the button is the current place, not a next step:
      brighten the glyph so it reads as toggled on. */
-  .v2-product-shell .v2-composer-search-slot button[data-active="true"] {
-    color: var(--v2-ink);
+  /* Toggled on while the Temporary Chats surface is open: a filled pill, not
+     just a darker glyph, so it reads as "you are here; press to leave". */
+  .v2-product-shell .v2-composer-temporary-slot button[data-active="true"] {
+    background: var(--v2-ink) !important;
+    color: var(--v2-surface, var(--v2-bg)) !important;
   }
 
-  .v2-product-shell .v2-composer-search-slot button:focus-visible {
+  .v2-product-shell .v2-composer-temporary-slot button:focus-visible {
     outline: 0;
     box-shadow: var(--v2-focus-ring);
   }
 
-  .v2-product-shell .v2-composer-search-slot button > .v2-icon {
+  .v2-product-shell .v2-composer-temporary-slot button > .v2-icon {
     width: 26px;
     height: 26px;
   }
@@ -17431,13 +16654,337 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
 /* End desktop composer card. */
 
 /* ---------------------------------------------------------------------------
-   Search history (V2 Search left-hand pane)
+   Temporary Chats (the surface that replaced V2 Search)
    --------------------------------------------------------------------------- */
 
-/* A footer action, not a header one: the V2 rail hides
-   `.v2-sidebar-section-header` outright, so a Clear button living up there
-   would be unreachable in the only place this list actually renders. */
-.v2-search-history-clear {
+.v2-temporary-surface {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* The chat feed's scroll wrapper, sized to the surface. */
+.v2-temporary-feed {
+  position: relative;
+  min-height: 0;
+  height: 100%;
+  flex: 1;
+}
+
+.v2-temporary-scroll {
+  display: flex;
+  flex-direction: column;
+  /* The composer floats over the bottom of this box (it is ChatFeed chrome,
+     not part of the surface), so the last turn needs room to clear it. */
+  padding: 12px 16px calc(var(--v2-composer-control, 48px) + 72px);
+  gap: 18px;
+  scrollbar-width: none;
+}
+
+.v2-temporary-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.v2-temporary-header {
+  display: grid;
+  align-items: start;
+  gap: 12px 14px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.v2-temporary-badge {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--v2-raised);
+  color: var(--v2-accent, var(--v2-ink));
+  place-items: center;
+}
+
+.v2-temporary-badge .v2-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.v2-temporary-heading {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.v2-temporary-heading h1 {
+  overflow: hidden;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 640;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-temporary-meta {
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.v2-temporary-meta strong {
+  color: var(--v2-ink);
+  font-weight: 620;
+}
+
+.v2-temporary-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.v2-temporary-action {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--v2-hairline, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.v2-temporary-action .v2-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.v2-temporary-action:hover,
+.v2-temporary-action:focus-visible {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-temporary-action.is-primary {
+  background: var(--v2-ink);
+  color: var(--v2-surface, var(--v2-bg));
+}
+
+.v2-temporary-action.is-primary:hover,
+.v2-temporary-action.is-primary:focus-visible {
+  background: var(--v2-ink);
+  opacity: 0.88;
+}
+
+.v2-temporary-empty {
+  display: flex;
+  max-width: 34rem;
+  flex-direction: column;
+  align-self: center;
+  margin: auto 0;
+  padding: 8px 0 24px;
+  gap: 14px;
+  text-align: left;
+}
+
+.v2-temporary-empty > h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 660;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+.v2-temporary-empty-lede {
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.v2-temporary-facts {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+  list-style: none;
+}
+
+.v2-temporary-facts > li {
+  display: grid;
+  padding: 12px 14px;
+  border: 1px solid var(--v2-hairline, transparent);
+  border-radius: 14px;
+  background: var(--v2-raised);
+  gap: 3px;
+}
+
+.v2-temporary-facts strong {
+  font-size: 14px;
+  font-weight: 620;
+}
+
+.v2-temporary-facts small {
+  color: var(--v2-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.v2-temporary-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.v2-temporary-starter {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--v2-hairline, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 560;
+  text-align: left;
+}
+
+.v2-temporary-starter:hover,
+.v2-temporary-starter:focus-visible {
+  background: var(--v2-raised);
+}
+
+.v2-temporary-messages {
+  display: flex;
+  width: 100%;
+  max-width: var(--v2-thread-max-width, 52rem);
+  flex-direction: column;
+  align-self: center;
+  padding-bottom: 24px;
+  gap: 4px;
+}
+
+.v2-temporary-error {
+  margin: 0 0 10px;
+  color: var(--v2-danger, oklch(63% 0.2 25));
+  font-size: 13px;
+}
+
+/* Left rail */
+.v2-temporary-new {
+  display: flex;
+  width: 100%;
+  min-height: 40px;
+  align-items: center;
+  margin-top: 4px;
+  padding: 0 10px;
+  border: 1px dashed var(--v2-hairline, currentColor);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  gap: 8px;
+  text-align: left;
+}
+
+.v2-temporary-new .v2-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--v2-muted);
+}
+
+.v2-temporary-new:hover,
+.v2-temporary-new:focus-visible {
+  background: var(--v2-raised);
+}
+
+.v2-temporary-list {
+  display: grid;
+  margin: 0;
+  padding: 6px 0 0;
+  gap: 2px;
+  list-style: none;
+}
+
+.v2-temporary-row {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  border-radius: 10px;
+}
+
+.v2-temporary-row:hover,
+.v2-temporary-row:focus-within,
+.v2-temporary-row.is-active {
+  background: var(--v2-raised);
+}
+
+.v2-temporary-open {
+  display: grid;
+  min-width: 0;
+  align-items: baseline;
+  padding: 9px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  text-align: left;
+}
+
+.v2-temporary-title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 560;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-temporary-left {
+  flex: none;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.v2-temporary-remove {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  margin-right: 6px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  opacity: 0;
+  place-items: center;
+}
+
+.v2-temporary-row:hover .v2-temporary-remove,
+.v2-temporary-remove:focus-visible {
+  opacity: 1;
+}
+
+.v2-temporary-remove:hover,
+.v2-temporary-remove:focus-visible {
+  background: var(--v2-selection);
+  color: var(--v2-ink);
+}
+
+.v2-temporary-clear {
   display: block;
   width: 100%;
   min-height: 36px;
@@ -17453,104 +17000,46 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   text-align: left;
 }
 
-.v2-search-history-clear:hover,
-.v2-search-history-clear:focus-visible {
+.v2-temporary-clear:hover,
+.v2-temporary-clear:focus-visible {
   background: var(--v2-raised);
-  color: var(--v2-ink);
+  color: var(--v2-danger, var(--v2-ink));
 }
 
-.v2-search-history-clear:disabled {
-  cursor: progress;
-  opacity: 0.55;
-}
-
-.v2-search-history-list {
-  display: grid;
-  margin: 0;
-  padding: 6px 0 0;
-  gap: 2px;
-  list-style: none;
-}
-
-.v2-search-history-row {
-  display: grid;
-  min-width: 0;
-  align-items: center;
-  gap: 2px;
-  grid-template-columns: minmax(0, 1fr) auto;
-  border-radius: 10px;
-}
-
-.v2-search-history-row:hover,
-.v2-search-history-row:focus-within {
-  background: var(--v2-raised);
-}
-
-.v2-search-history-open {
-  display: grid;
-  min-width: 0;
-  align-items: baseline;
-  padding: 9px 10px;
-  border: 0;
-  background: transparent;
-  color: var(--v2-ink);
-  cursor: pointer;
-  gap: 10px;
-  grid-template-columns: minmax(0, 1fr) auto;
-  text-align: left;
-}
-
-.v2-search-history-query {
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 560;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.v2-search-history-age {
-  flex: none;
-  color: var(--v2-muted);
-  font-size: var(--v2-font-meta);
-  font-variant-numeric: tabular-nums;
-}
-
-.v2-search-history-remove {
-  display: grid;
-  /* 44px on touch; the row is only 40px tall on desktop, where the pointer is
-     precise and the hit area does not need to grow the list. */
-  width: 34px;
-  height: 34px;
-  flex: none;
-  margin-right: 6px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--v2-muted);
-  cursor: pointer;
-  opacity: 0;
-  place-items: center;
-}
-
-.v2-search-history-row:hover .v2-search-history-remove,
-.v2-search-history-remove:focus-visible {
-  opacity: 1;
-}
-
-.v2-search-history-remove:hover,
-.v2-search-history-remove:focus-visible {
-  background: var(--v2-selection);
-  color: var(--v2-ink);
-}
-
-/* Touch has no hover to reveal the control, so it is always visible and full
-   size there. */
 @media (pointer: coarse) {
-  .v2-search-history-remove {
+  .v2-temporary-remove {
     width: 44px;
     height: 44px;
     opacity: 1;
   }
+}
+
+@media (max-width: 767px) {
+  .v2-temporary-header {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .v2-temporary-actions {
+    grid-column: 1 / -1;
+  }
+
+  .v2-temporary-heading h1 {
+    white-space: normal;
+  }
+}
+
+/* Quick search (⌘K) lives in the sidebar header beside the settings toggle
+   or the drawer's close button; the header grows a fourth column for it. */
+.v2-mobile-utility-header:has(.v2-sidebar-quick-search) {
+  grid-template-columns: 44px minmax(0, 1fr) 44px 44px;
+}
+
+.v2-sidebar-quick-search {
+  grid-column: 3;
+}
+
+.v2-sidebar-quick-search ~ :is(.v2-sidebar-settings-toggle, .v2-sidebar-close) {
+  grid-column: 4;
 }
 
 /* Mobile chat density pass. */

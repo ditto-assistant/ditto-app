@@ -47,6 +47,7 @@ export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
   body?: unknown
   headers?: Record<string, string>
+  signal?: AbortSignal
 }
 
 type SimulatorArtifact = {
@@ -404,6 +405,8 @@ const simulatorFeatureFlagSeedKeys = [
   "chat_connectors_send",
   "slack",
   "discord",
+  "whatsapp",
+  "google_messages",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -1642,116 +1645,12 @@ let simulatorCrossAppGrants: SimulatorCrossAppGrant[] = []
 // Seeded so the Search surface's left rail has something to show without first
 // running a turn: the simulator has no model behind it, so an empty history
 // would make the pane indistinguishable from the flag being off.
-type SimulatorSearchHistoryEntry = {
-  id: string
-  query: string
-  uiId: string
-  kgId: string
-  createdAt: string
-  card: unknown
-}
-
-function simulatorSearchCard(uiId: string, title: string, body: string) {
-  return {
-    kind: "gen_ui",
-    version: "1",
-    uiId,
-    placement: "inline",
-    presentation: "status",
-    state: "complete",
-    eyebrow: "SEARCH",
-    title,
-    summary: "",
-    sections: [{ type: "text", title: "Answer", body, items: [] }],
-    actions: [],
-  }
-}
-
-let simulatorSearchHistory: SimulatorSearchHistoryEntry[] = [
-  {
-    // A row the part-order bug wrote: the follow-up CONTEXT stored as the
-    // query. The hook filters these on read; if one ever renders as a chip
-    // again, the hygiene QA fails on it.
-    id: "sh-poisoned",
-    query:
-      "Earlier in this search session: User searched: Japanese food near me You answered: Where should I search tonight? I found an old reference to downtown Florence.",
-    uiId: "call_sh_poisoned",
-    kgId: "",
-    createdAt: "2026-08-30T09:00:00.000Z",
-    card: simulatorSearchCard(
-      "call_sh_poisoned",
-      "About a poisoned entry",
-      "Never rendered — the hook filters this row out."
-    ),
-  },
-  {
-    id: "sh-launch-plan",
-    query: "launch plan",
-    uiId: "call_sh_launch_plan",
-    kgId: "",
-    createdAt: "2026-08-29T16:05:00.000Z",
-    card: simulatorSearchCard(
-      "call_sh_launch_plan",
-      "About \u201Claunch plan\u201D",
-      "The direction was agreed in #launch-room on Tuesday, the working doc lives in plans/launch-partner-checklist.md, and the Beta Testers group still has two open questions waiting on an answer."
-    ),
-  },
-  {
-    id: "sh-standup",
-    query: "what did I decide about the standup format",
-    uiId: "call_sh_standup",
-    kgId: "",
-    createdAt: "2026-08-29T15:12:00.000Z",
-    card: simulatorSearchCard(
-      "call_sh_standup",
-      "Standup format",
-      "You moved standup to async on Tuesdays and Thursdays, keeping Monday live for planning."
-    ),
-  },
-  {
-    id: "sh-invoices",
-    query: "where are the Q2 invoices",
-    uiId: "call_sh_invoices",
-    kgId: "",
-    createdAt: "2026-08-29T11:40:00.000Z",
-    card: simulatorSearchCard(
-      "call_sh_invoices",
-      "Q2 invoices",
-      "They are in Files under finance/2026-q2, alongside the reconciliation notes."
-    ),
-  },
-  {
-    id: "sh-onboarding",
-    query: "who owns partner onboarding",
-    uiId: "call_sh_onboarding",
-    kgId: "",
-    createdAt: "2026-08-28T18:20:00.000Z",
-    card: simulatorSearchCard(
-      "call_sh_onboarding",
-      "Partner onboarding owner",
-      "Priya picked it up after the Meridian Labs kickoff; Marcus covers the technical walkthrough."
-    ),
-  },
-  {
-    id: "sh-pricing",
-    query: "pricing feedback from beta testers",
-    uiId: "call_sh_pricing",
-    kgId: "",
-    createdAt: "2026-08-28T09:05:00.000Z",
-    card: simulatorSearchCard(
-      "call_sh_pricing",
-      "Pricing feedback",
-      "Three testers asked for a flat team plan; two said per-seat was fine if usage rolled over."
-    ),
-  },
-]
-
 // --- Chat connectors (Settings → Apps) ---
 // The catalog mirrors the shapes the backend advertises: a live OAuth provider
-// (Slack), a live phone/challenge provider (Telegram), and a scaffolded one
-// (WhatsApp) so the "coming soon" branch renders without a backend. Discord is
-// live but starts unconnected, which is what makes the mixed connected/not
-// connected list worth looking at in the simulator.
+// (Slack), a live phone/challenge provider (Telegram), and WhatsApp and Google
+// Messages QR pairing. Discord is live but starts
+// unconnected, which is what makes the mixed connected/not-connected list
+// worth looking at in the simulator.
 const simulatorConnectorCatalog = [
   {
     id: "slack",
@@ -1796,11 +1695,27 @@ const simulatorConnectorCatalog = [
     logoKey: "whatsapp",
     description: "Link a device to bring WhatsApp conversations into Ditto.",
     enabled: true,
-    comingSoon: true,
+    comingSoon: false,
+    officialApi: false,
+    risk: "high",
+    setupSummary:
+      "Uses WhatsApp's unofficial linked-device protocol and may be disconnected or restricted by WhatsApp.",
+    setupUrl: "https://faq.whatsapp.com/",
+  },
+  {
+    id: "googlemessages",
+    name: "Google Messages",
+    authKind: "qr",
+    logoKey: "googlemessages",
+    description:
+      "Sync SMS and RCS conversations through your paired Android phone.",
+    enabled: true,
+    comingSoon: false,
     officialApi: false,
     risk: "medium",
-    setupSummary: "Scan a QR code from WhatsApp → Linked devices.",
-    setupUrl: "https://faq.whatsapp.com/",
+    setupSummary:
+      "Link Ditto as a Google Messages web device by scanning a QR code from Device pairing on Android. Availability depends on your account and region.",
+    setupUrl: "https://github.com/mautrix/gmessages",
   },
 ]
 
@@ -3017,40 +2932,6 @@ const handleSimulatorRequest = (
     )
     return { handled: true, status: 200, body: { ok: true } }
   }
-  // V2 Search history. Scoped by ?graph= exactly as the backend is, so the
-  // simulator exercises the same per-graph partitioning the real API enforces
-  // rather than returning one global list.
-  if (method === "GET" && path.startsWith("/api/v5/search-history")) {
-    const graph = new URL(path, "http://sim").searchParams.get("graph") ?? ""
-    const kgId = graph === "main" ? "" : graph
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        items: simulatorSearchHistory.filter((entry) => entry.kgId === kgId),
-      },
-    }
-  }
-  if (method === "DELETE" && /^\/api\/v5\/search-history\/[^/?]+/.test(path)) {
-    const id = path.split("?")[0].split("/").pop() ?? ""
-    simulatorSearchHistory = simulatorSearchHistory.filter(
-      (entry) => entry.id !== id
-    )
-    return { handled: true, status: 200, body: { ok: true } }
-  }
-  if (method === "DELETE" && path.startsWith("/api/v5/search-history")) {
-    const graph = new URL(path, "http://sim").searchParams.get("graph") ?? ""
-    const kgId = graph === "main" ? "" : graph
-    const before = simulatorSearchHistory.length
-    simulatorSearchHistory = simulatorSearchHistory.filter(
-      (entry) => entry.kgId !== kgId
-    )
-    return {
-      handled: true,
-      status: 200,
-      body: { deleted: before - simulatorSearchHistory.length },
-    }
-  }
   if (method === "GET" && path === "/api/v5/features") {
     return {
       handled: true,
@@ -3136,6 +3017,39 @@ const handleSimulatorRequest = (
             kind: "code",
             prompt: "Enter the login code Telegram just sent you",
             state: "simulator-challenge-state",
+          },
+        },
+      }
+    }
+    if (catalogEntry?.authKind === "qr" && !creds._state) {
+      const googleMessages = provider === "googlemessages"
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          challenge: {
+            field: "poll",
+            kind: "qr",
+            prompt: googleMessages
+              ? "DITTO-SIMULATOR-GOOGLE-MESSAGES-PAIRING"
+              : "DITTO-SIMULATOR-WHATSAPP-PAIRING",
+            state: googleMessages
+              ? "simulator-google-messages-pairing-state"
+              : "simulator-whatsapp-pairing-state",
+          },
+        },
+      }
+    }
+    if (catalogEntry?.authKind === "cookies" && !creds._state) {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          challenge: {
+            field: "poll",
+            kind: "emoji",
+            prompt: "🐢",
+            state: "simulator-google-messages-pairing-state",
           },
         },
       }
