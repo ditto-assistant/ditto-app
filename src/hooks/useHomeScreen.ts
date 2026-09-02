@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
 
 export type MainSurface =
   | "new-chat"
@@ -19,7 +20,22 @@ export interface RequestFilesOptions {
 
 export type FilesMemoryView = "closed" | "list" | "graph"
 
-const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
+const [mainSurface, setMainSurfaceSignal] =
+  createSignal<MainSurface>("new-chat")
+
+/**
+ * Every surface change funnels through here, which makes it the one place that
+ * still has a live transcript to measure when the chat surface is left. V2
+ * unmounts the transcript on the way out (there is no right-hand pane), so a
+ * mid-history reader's position has to be captured *before* this signal write
+ * — a detached scroll container reads scrollTop 0. See chat-scroll.ts.
+ */
+const setMainSurface = (next: MainSurface): MainSurface => {
+  if (next !== "chat" && mainSurface() === "chat") {
+    rememberChatSurfaceDeparture()
+  }
+  return setMainSurfaceSignal(next)
+}
 const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
 const [filesReturnSurface, setFilesReturnSurface] =
