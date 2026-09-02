@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AppCatalog from "./AppCatalog"
@@ -429,6 +430,30 @@ describe("AppCatalog", () => {
     expect(
       screen.queryByRole("button", { name: /Connect NotebookLM/i })
     ).not.toBeInTheDocument()
+  })
+
+  it("pins native integrations into the catalog without a separate vendor section", () => {
+    render(() => (
+      <AppCatalog
+        nativeApps={[
+          {
+            slug: "whatsapp",
+            name: "WhatsApp",
+            description:
+              "Connect your personal WhatsApp chats to Ditto memory.",
+            categories: ["communication"],
+            logoKey: "whatsapp",
+            connected: false,
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+
+    const rows = screen.getAllByRole("article")
+    expect(within(rows[0]).getByText("WhatsApp")).toBeInTheDocument()
+    expect(screen.queryByText("Built by Ditto")).not.toBeInTheDocument()
+    expect(screen.getByText("1433 apps")).toBeInTheDocument()
   })
 
   it("loads the next server page on demand", () => {

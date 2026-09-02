@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ExternalLink,
+  Github,
   Grid2X2,
   List,
   Loader2,
@@ -39,6 +40,11 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import AppIcon from "./AppIcon"
+import ConnectorLogo from "../connectors/ConnectorLogo"
+import {
+  compareCatalogSearchResults,
+  presentComposioApp,
+} from "./catalogPresentation"
 import { Button } from "../ui/button"
 import {
   DropdownMenu,
@@ -58,6 +64,16 @@ import {
 
 type CatalogView = "list" | "cards"
 type StatusFilter = "" | ComposioAppConnectionStatus
+
+export type NativeCatalogApp = {
+  slug: string
+  name: string
+  description: string
+  categories: string[]
+  logoKey?: string
+  connected: boolean
+  onManage: () => void
+}
 
 const VIEW_STORAGE_KEY = "apps:catalog-view"
 const COMPOSIO_CONNECTION_COMPLETE_KEY = "apps:composio-connection-complete"
@@ -175,7 +191,9 @@ const AppStatus: Component<{ status: ComposioAppConnectionStatus }> = (
   )
 }
 
-export const AppCatalog: Component = () => {
+export const AppCatalog: Component<{ nativeApps?: NativeCatalogApp[] }> = (
+  props
+) => {
   const t = useT()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [searchInput, setSearchInput] = createSignal("")
@@ -257,22 +275,57 @@ export const AppCatalog: Component = () => {
   })
 
   const pages = createMemo(() => catalog.data?.pages ?? [])
-  const apps = createMemo(() =>
-    pages()
+  const apps = createMemo(() => {
+    const presented = pages()
       .flatMap((page) => page.apps)
       // The backend omits these. Keep this guard so a stale client cache can
       // never surface a Ditto-internal setup queue to customers.
       .filter((app) => app.connectionStatus !== "setup_required")
-  )
+      .map(presentComposioApp)
+
+    return query()
+      ? presented.toSorted((left, right) =>
+          compareCatalogSearchResults(query(), left, right)
+        )
+      : presented
+  })
+  const nativeApps = createMemo(() => {
+    const normalizedQuery = query().toLocaleLowerCase()
+    return (props.nativeApps ?? []).filter((app) => {
+      if (
+        normalizedQuery &&
+        !`${app.name} ${app.description}`
+          .toLocaleLowerCase()
+          .includes(normalizedQuery)
+      ) {
+        return false
+      }
+      if (status()) {
+        const nativeStatus = app.connected ? "connected" : "available"
+        if (status() !== nativeStatus) return false
+      }
+      if (category() && !app.categories.includes(category())) return false
+      return true
+    })
+  })
   const total = createMemo(() => pages()[0]?.total ?? 0)
   const categories = createMemo(() => pages()[0]?.categories ?? [])
   const managedApp = createMemo(() =>
     apps().find((app) => app.slug === managedAppSlug())
   )
-  const categoryOptions = createMemo<CatalogFilterOption[]>(() => [
-    { value: "", label: t(msg("All categories")) },
-    ...categories().map((value) => ({ value, label: value })),
-  ])
+  const categoryOptions = createMemo<CatalogFilterOption[]>(() => {
+    const values = new Set(categories())
+    for (const app of props.nativeApps ?? []) {
+      for (const value of app.categories) values.add(value)
+    }
+    return [
+      { value: "", label: t(msg("All categories")) },
+      ...Array.from(values)
+        .sort((left, right) => left.localeCompare(right))
+        .map((value) => ({ value, label: value })),
+    ]
+  })
+  const visibleCount = createMemo(() => total() + nativeApps().length)
 
   const setView = (next: CatalogView) => {
     setViewSignal(next)
@@ -488,12 +541,12 @@ export const AppCatalog: Component = () => {
             fallback={<T>Loading app catalog…</T>}
           >
             <T>
-              <Var>{total()}</Var> apps
+              <Var>{visibleCount()}</Var> apps
             </T>
           </Show>
         </p>
         <p class="text-right">
-          <T>Connection provided by Composio</T>
+          <T>Expanded catalog provided by Composio</T>
         </p>
       </div>
 
@@ -523,7 +576,7 @@ export const AppCatalog: Component = () => {
           }
         >
           <Show
-            when={apps().length > 0}
+            when={nativeApps().length > 0 || apps().length > 0}
             fallback={
               <div class="rounded-lg border border-border py-10 text-center">
                 <p class="text-sm font-medium text-foreground">
@@ -542,6 +595,9 @@ export const AppCatalog: Component = () => {
                   : "grid gap-2 sm:grid-cols-2"
               )}
             >
+              <For each={nativeApps()}>
+                {(app) => <NativeCatalogAppRow app={app} view={view()} />}
+              </For>
               <For each={apps()}>
                 {(app) => (
                   <CatalogApp
@@ -620,6 +676,82 @@ export const AppCatalog: Component = () => {
         )}
       </Show>
     </section>
+  )
+}
+
+const NativeCatalogAppRow: Component<{
+  app: NativeCatalogApp
+  view: CatalogView
+}> = (props) => {
+  const status = (): ComposioAppConnectionStatus =>
+    props.app.connected ? "connected" : "available"
+
+  return (
+    <article
+      class={cn(
+        "group min-w-0 bg-background transition-colors hover:bg-muted/30",
+        props.view === "list"
+          ? "flex flex-col gap-3 p-3 sm:flex-row sm:items-center"
+          : "flex min-h-52 flex-col rounded-lg border border-border p-4"
+      )}
+    >
+      <div
+        class={cn(
+          "flex min-w-0 gap-3",
+          props.view === "list" && "flex-1 items-center"
+        )}
+      >
+        <div
+          class={cn(
+            "flex shrink-0 items-center justify-center rounded-lg bg-muted text-foreground",
+            props.view === "list" ? "h-10 w-10" : "h-11 w-11"
+          )}
+        >
+          <Show
+            when={props.app.slug !== "github"}
+            fallback={<Github class="h-5 w-5" aria-hidden="true" />}
+          >
+            <ConnectorLogo
+              logoKey={props.app.logoKey}
+              provider={props.app.slug}
+              size={22}
+              aria-label={`${props.app.name} logo`}
+            />
+          </Show>
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <h3 class="truncate text-sm font-semibold text-foreground">
+              {props.app.name}
+            </h3>
+            <AppStatus status={status()} />
+          </div>
+          <p
+            class={cn(
+              "mt-0.5 text-xs leading-5 text-muted-foreground",
+              props.view === "list" ? "line-clamp-1" : "line-clamp-3"
+            )}
+          >
+            {props.app.description}
+          </p>
+        </div>
+      </div>
+      <div
+        class={cn(
+          "flex items-center justify-end",
+          props.view === "cards" && "mt-auto pt-4"
+        )}
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          class="min-h-11 min-w-24 text-foreground"
+          onClick={props.app.onManage}
+        >
+          <T>Manage</T>
+        </Button>
+      </div>
+    </article>
   )
 }
 

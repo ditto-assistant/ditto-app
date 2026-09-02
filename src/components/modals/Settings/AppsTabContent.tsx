@@ -21,6 +21,7 @@ import {
   Component,
   createEffect,
   createMemo,
+  createResource,
   createSignal,
   For,
   type ParentComponent,
@@ -32,7 +33,8 @@ import {
   GOOGLE_APPS,
 } from "@/components/apps/GoogleIcons"
 import AppIcon from "@/components/apps/AppIcon"
-import AppCatalog from "@/components/apps/AppCatalog"
+import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
+import { listConnections } from "@/api/connectors"
 import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { Badge } from "@/components/ui/badge"
@@ -335,98 +337,74 @@ const DiscoverApps: Component = () => {
   )
 }
 
-const BuiltByDittoApps: Component = () => {
+const UnifiedAppsCatalog: Component = () => {
   const github = useGitHubStatus()
   const slack = useSlackStatus()
   const discord = useDiscordStatus()
-  const services = [
+  const [connectionsResource] = createResource(async () => {
+    const result = await listConnections()
+    if (result.err) return []
+    return result.ok
+  })
+  const connectedProviders = createMemo(
+    () =>
+      new Set(
+        (connectionsResource() ?? [])
+          .filter((connection) => connection.status !== "disconnected")
+          .map((connection) => connection.provider)
+      )
+  )
+  const services = createMemo<NativeCatalogApp[]>(() => [
     {
-      id: "slack",
+      slug: "whatsapp",
+      name: "WhatsApp",
+      description: "Connect your personal WhatsApp chats to Ditto memory.",
+      categories: ["communication", "team chat"],
+      logoKey: "whatsapp",
+      connected: connectedProviders().has("whatsapp"),
+      onManage: () => setSettingsSurfaceTab("connections"),
+    },
+    {
+      slug: "slack",
       name: "Slack",
       description: "Chat with Ditto in Slack and sync workspace history.",
-      icon: Slack,
-      connected: () => slack.data?.connected ?? false,
-      manage: () => setSettingsSurfaceTab("connections"),
+      categories: ["communication", "team chat"],
+      logoKey: "slack",
+      connected: slack.data?.connected ?? false,
+      onManage: () => setSettingsSurfaceTab("connections"),
     },
     {
-      id: "discord",
+      slug: "discord",
       name: "Discord",
       description: "Add Ditto to a Discord server and sync conversations.",
-      icon: MessageSquare,
-      connected: () => discord.data?.connected ?? false,
-      manage: () => setSettingsSurfaceTab("connections"),
+      categories: ["communication", "team chat"],
+      logoKey: "discord",
+      connected: discord.data?.connected ?? false,
+      onManage: () => setSettingsSurfaceTab("connections"),
     },
     {
-      id: "telegram",
+      slug: "telegram",
       name: "Telegram",
       description: "Connect Telegram chats to Ditto memory.",
-      icon: AtSign,
-      connected: () => false,
-      manage: () => setSettingsSurfaceTab("connections"),
+      categories: ["communication", "team chat"],
+      logoKey: "telegram",
+      connected: connectedProviders().has("telegram"),
+      onManage: () => setSettingsSurfaceTab("connections"),
     },
     {
-      id: "github",
+      slug: "github",
       name: "GitHub",
       description: "Let Ditto Code work in your repositories.",
-      icon: Github,
-      connected: () => github.data?.connected ?? false,
-      manage: () =>
+      categories: ["developer tools"],
+      connected: github.data?.connected ?? false,
+      onManage: () =>
         document
           .getElementById("github-integration")
           ?.scrollIntoView({ behavior: "smooth", block: "start" }),
     },
-  ]
+  ])
 
-  return (
-    <section class="space-y-3" aria-labelledby="built-by-ditto-heading">
-      <div>
-        <h2 id="built-by-ditto-heading" class="text-sm font-semibold">
-          <T>Built by Ditto</T>
-        </h2>
-        <p class="text-xs text-muted-foreground">
-          <T>Native integrations stay connected and managed by Ditto.</T>
-        </p>
-      </div>
-      <div class="overflow-hidden rounded-lg border border-border divide-y divide-border">
-        <For each={services}>
-          {(service) => {
-            const Icon = service.icon
-            return (
-              <div class="flex min-w-0 items-center gap-3 bg-background p-3">
-                <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
-                  <Icon class="h-5 w-5" aria-hidden="true" />
-                </div>
-                <div class="min-w-0 flex-1">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-sm font-medium">{service.name}</span>
-                    <Badge variant="secondary" class="text-[10px]">
-                      <T>Built by Ditto</T>
-                    </Badge>
-                    <Show when={service.connected()}>
-                      <span class="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                        <T>Connected</T>
-                      </span>
-                    </Show>
-                  </div>
-                  <p class="truncate text-xs text-muted-foreground">
-                    {service.description}
-                  </p>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="min-h-11 min-w-20"
-                  onClick={service.manage}
-                >
-                  <T>Manage</T>
-                </Button>
-              </div>
-            )
-          }}
-        </For>
-      </div>
-    </section>
-  )
+  return <AppCatalog nativeApps={services()} />
 }
 
 const AppsTabContent: Component = () => {
@@ -500,9 +478,7 @@ const AppsTabContent: Component = () => {
 
   return (
     <div class="settings-apps-content space-y-6 p-4">
-      <AppCatalog />
-
-      <BuiltByDittoApps />
+      <UnifiedAppsCatalog />
 
       {/* Code Mode is the best way to use a large connected catalog. */}
       <CodeModeSection />
