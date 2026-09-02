@@ -6,7 +6,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { showV2Cards, showV2Chat } from "./v2CardSurfaceState"
+import { showV2Chat } from "./v2CardSurfaceState"
 import V2MobileNavigation from "./V2MobileNavigation"
 import V2ProfileMenu from "./V2ProfileMenu"
 import V2Shell from "./V2Shell"

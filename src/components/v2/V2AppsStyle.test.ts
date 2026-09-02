@@ -162,12 +162,12 @@ describe("Switch contrast", () => {
   })
 })
 
-describe("Composer search button", () => {
-  it("reads as toggled on inside Search", () => {
-    expect(sendMessage).toContain("data-active={isSearchContext()}")
-    expect(sendMessage).toContain("aria-pressed={isSearchContext()}")
+describe("Composer temporary-chat button", () => {
+  it("reads as toggled on inside Temporary Chats", () => {
+    expect(sendMessage).toContain("data-active={isTemporaryContext()}")
+    expect(sendMessage).toContain("aria-pressed={isTemporaryContext()}")
     expect(styles).toMatch(
-      /\.v2-composer-search-slot button\[data-active="true"\] \{\s*color: var\(--v2-ink\);/
+      /\.v2-composer-temporary-slot button\[data-active="true"\] \{\s*color: var\(--v2-ink\);/
     )
   })
 })
