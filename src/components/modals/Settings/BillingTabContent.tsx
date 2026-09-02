@@ -43,6 +43,10 @@ import {
 } from "@/lib/billingEnvironment"
 import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
 import {
+  planTierDisplayName,
+  planTierPresentationText,
+} from "@/lib/planTierNames"
+import {
   canShowTestFlightBillingFields,
   formatTestFlightSubscriptionStatus,
   hasActiveTestFlightSubscription,
@@ -315,7 +319,10 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                               <div class="flex items-start justify-between gap-3">
                                 <div>
                                   <div class="text-sm font-semibold">
-                                    {tier.name}
+                                    {planTierDisplayName(
+                                      tier.planTier,
+                                      tier.name
+                                    )}
                                   </div>
                                   <div class="mt-1 text-2xl font-semibold tracking-tight">
                                     {formatMonthlyPrice(tier)}
@@ -329,7 +336,10 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                                 </Show>
                               </div>
                               <p class="mt-3 line-clamp-2 text-sm text-muted-foreground">
-                                {tier.description}
+                                {planTierPresentationText(
+                                  tier.planTier,
+                                  tier.description
+                                )}
                               </p>
                               <Show when={isSelected()}>
                                 <span class="mt-auto flex items-center gap-1 pt-4 text-xs font-medium text-primary">
