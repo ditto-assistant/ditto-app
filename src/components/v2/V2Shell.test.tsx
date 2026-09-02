@@ -5,11 +5,17 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { showV2Cards, showV2Chat } from "./v2CardSurfaceState"
 import V2MobileNavigation from "./V2MobileNavigation"
 import V2ProfileMenu from "./V2ProfileMenu"
 import V2Shell from "./V2Shell"
+import {
+  rightSidebarOpen,
+  setRightPaneTab,
+  setRightSidebarOpen,
+} from "@/hooks/useArtifactViewer"
 
 const mocks = vi.hoisted(() => ({
   createHotkey: vi.fn(),
@@ -23,7 +29,20 @@ const mocks = vi.hoisted(() => ({
   openSettings: vi.fn(),
   openSearch: vi.fn(),
   openShortcutsModal: vi.fn(),
+  previewTarget: null as {
+    artifactId: string
+    agentId: string
+    artifact: null
+  } | null,
+  closeFilePreview: vi.fn(),
+  openFiles: vi.fn(),
 }))
+
+const [isDesktopSignal, setIsDesktopSignal] = createSignal(true)
+const setIsDesktop = (value: boolean): void => {
+  mocks.isDesktop = value
+  setIsDesktopSignal(value)
+}
 
 // V2Shell registers global shortcuts. @tanstack/solid-hotkeys pulls in
 // solid-store, whose dist ships raw .jsx that vitest externalises and Node
@@ -57,6 +76,25 @@ vi.mock("@/components/connectors/ConnectorLogo", () => ({
 
 vi.mock("@/components/v2/V2CreateSheet", () => ({
   default: () => <button type="button">Create</button>,
+}))
+
+vi.mock("@/components/v2/V2FilesDirectory", () => ({
+  useV2FilesDirectory: () => ({
+    previewTarget: () => mocks.previewTarget,
+    showList: mocks.closeFilePreview,
+    noteOpenedArtifact: vi.fn(),
+  }),
+}))
+
+vi.mock("@/components/v2/V2FilePreview", () => ({
+  default: (props: { target: { artifactId: string }; onBack: () => void }) => (
+    <article aria-label="Rendered file preview">
+      <span>{props.target.artifactId}</span>
+      <button type="button" onClick={props.onBack}>
+        Back to files
+      </button>
+    </article>
+  ),
 }))
 
 vi.mock("@/components/v2/V2SettingsButton", () => ({
@@ -149,7 +187,11 @@ vi.mock("@/components/v2/V2ThreadList", () => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ displayName: "Alan", email: "alan@example.com" }),
+    user: () => ({
+      uid: "user-1",
+      displayName: "Alan",
+      email: "alan@example.com",
+    }),
   }),
 }))
 
@@ -169,7 +211,10 @@ vi.mock("@/hooks/useUser", () => ({
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
-  useMediaQuery: () => () => mocks.isDesktop,
+  useMediaQuery: () => () => {
+    isDesktopSignal()
+    return mocks.isDesktop
+  },
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
@@ -196,6 +241,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openMainAgent: mocks.openMainAgent,
     openNewChat: mocks.openNewChat,
+    openFiles: mocks.openFiles,
     openPrimary: mocks.openPrimary,
     openSettings: mocks.openSettings,
     openSearch: mocks.openSearch,
@@ -258,10 +304,13 @@ describe("V2Shell desktop sidebar", () => {
   }
 
   beforeEach(() => {
-    mocks.isDesktop = true
+    setIsDesktop(true)
     mocks.mainSurface = "new-chat"
     mocks.activeThreadID = null
     mocks.sessions = []
+    mocks.previewTarget = null
+    setRightPaneTab("files")
+    setRightSidebarOpen(false)
     showV2Chat()
     vi.clearAllMocks()
   })
@@ -327,6 +376,91 @@ describe("V2Shell desktop sidebar", () => {
 
     input.remove()
     unmount()
+  })
+
+  it("opens a desktop file preview beside chat without replacing shell owners", async () => {
+    mocks.mainSurface = "chat"
+    mocks.previewTarget = {
+      artifactId: "artifact-from-chat",
+      agentId: "agent-1",
+      artifact: null,
+    }
+
+    render(() => (
+      <V2Shell
+        chatFeed={
+          <section aria-label="Chat canvas">
+            <textarea aria-label="Message Ditto" />
+          </section>
+        }
+      />
+    ))
+
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    const main = screen.getByRole("main")
+    const chat = screen.getByRole("region", { name: "Chat canvas" })
+    const composer = screen.getByRole("textbox", { name: "Message Ditto" })
+    setRightSidebarOpen(true)
+    await screen.findByText("artifact-from-chat")
+    const preview = screen.getByRole("complementary", {
+      name: "File preview",
+    })
+
+    expect(sidebar).toBeInTheDocument()
+    expect(screen.getByRole("main")).toBe(main)
+    expect(main).toContainElement(chat)
+    expect(main).toContainElement(composer)
+    expect(preview).toHaveTextContent("artifact-from-chat")
+    expect(main.closest(".v2-shell-stage")).toHaveStyle({
+      gridTemplateColumns: "minmax(0, 1fr) clamp(360px, 42vw, 680px)",
+    })
+
+    await fireEvent.click(screen.getByRole("button", { name: "Back to files" }))
+    expect(mocks.closeFilePreview).toHaveBeenCalledOnce()
+  })
+
+  it("moves an open file preview to the full Files surface when the viewport narrows", async () => {
+    mocks.mainSurface = "chat"
+    mocks.previewTarget = {
+      artifactId: "artifact-from-chat",
+      agentId: "agent-1",
+      artifact: null,
+    }
+
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    setRightSidebarOpen(true)
+    await screen.findByRole("complementary", { name: "File preview" })
+
+    setIsDesktop(false)
+
+    await waitFor(() => {
+      expect(mocks.openFiles).toHaveBeenCalledOnce()
+    })
+    expect(
+      screen.queryByRole("complementary", { name: "File preview" })
+    ).toBeNull()
+    expect(mocks.closeFilePreview).not.toHaveBeenCalled()
+  })
+
+  it("closes the global desktop preview when its shell session ends", async () => {
+    mocks.mainSurface = "chat"
+    mocks.previewTarget = {
+      artifactId: "artifact-from-chat",
+      agentId: "agent-1",
+      artifact: null,
+    }
+
+    const { unmount } = render(() => (
+      <V2Shell chatFeed={<div>Chat canvas</div>} />
+    ))
+    setRightSidebarOpen(true)
+    await screen.findByRole("complementary", { name: "File preview" })
+
+    unmount()
+
+    expect(rightSidebarOpen()).toBe(false)
   })
 
   it("reveals Load older messages from the desktop header card", async () => {
@@ -403,7 +537,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("uses the full header card as the Memory drawer on mobile", async () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "chat"
 
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
@@ -549,7 +683,7 @@ describe("V2Shell desktop sidebar", () => {
   )
 
   it("leaves mobile create actions with their owning surface", () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "friends"
 
     render(() => <V2Shell chatFeed={<div>Friends canvas</div>} />)
@@ -562,7 +696,7 @@ describe("V2Shell desktop sidebar", () => {
   it("keeps Create reachable in the mobile utility drawer", async () => {
     // Desktop sidebars now use contextual actions, while the utility drawer
     // remains the mobile entry point for creation that has no owning surface.
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "new-chat"
 
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
@@ -579,7 +713,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("uses the board navigation names and icons on the shared mobile dock", () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "new-chat"
 
     render(() => (
@@ -611,7 +745,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("selects Search instead of Chats while a Search card is open", () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "chat"
     mocks.activeThreadID = "search-4"
     mocks.sessions = [
@@ -634,7 +768,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("keeps the shared mobile dock beside Files contextual controls", () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "files"
 
     render(() => (
@@ -662,7 +796,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("uses the mobile profile and card controls without a Live-mode action", () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "new-chat"
 
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
@@ -724,7 +858,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("opens a utility drawer without duplicating the current chat surface", async () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "new-chat"
 
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
@@ -813,7 +947,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("opens scoped settings inside the utility drawer", async () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "new-chat"
 
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
@@ -838,7 +972,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("lets the exposed foreground edge follow a left swipe to close", async () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "new-chat"
 
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
@@ -869,7 +1003,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("settles the foreground sheet open after a short edge drag", async () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "new-chat"
 
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
@@ -896,7 +1030,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("uses the same unified sidebar outside Chats", async () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "friends"
 
     render(() => (
@@ -920,7 +1054,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("shows contextual Settings sections instead of chats in the mobile drawer", async () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "settings"
 
     render(() => (
@@ -951,7 +1085,7 @@ describe("V2Shell desktop sidebar", () => {
   // list. #2226 unified the two sidebars and dragged the mobile behavior onto
   // desktop, listing Account/Billing/Connections while Chats was active.
   it("keeps the desktop left pane on the destination, not Settings", () => {
-    mocks.isDesktop = true
+    setIsDesktop(true)
 
     for (const surface of ["new-chat", "chat"] as const) {
       mocks.mainSurface = surface
@@ -972,7 +1106,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("still shows the Settings directory in the desktop pane on Settings", () => {
-    mocks.isDesktop = true
+    setIsDesktop(true)
     mocks.mainSurface = "settings"
 
     render(() => <V2Shell chatFeed={<div>Settings canvas</div>} />)
@@ -986,7 +1120,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("keeps the shared mobile header on every surface", () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     const surfaces = [
       ["new-chat", "Chats"],
       ["chat", "Chats"],

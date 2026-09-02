@@ -1,9 +1,12 @@
 import { createSignal } from "solid-js"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   requestV2FilePreview,
   resolveV2PreviewTarget,
 } from "@/lib/v2FilePreview"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 const [requestedArtifact, setRequestedArtifact] = createSignal<{
   id: string | null
@@ -12,12 +15,20 @@ const [requestedArtifact, setRequestedArtifact] = createSignal<{
 const [requestedArtifactWorkspaceMode, setRequestedArtifactWorkspaceMode] =
   createSignal<"artifacts" | "bookmarks" | null>(null, { equals: false })
 
+const [rightSidebarOpen, setRightSidebarOpen] = createSignal(false)
+const [rightSidebarFullscreen, setRightSidebarFullscreen] = createSignal(false)
 const [requestedEditWithDitto, setRequestedEditWithDitto] = createSignal(false)
+
+export type RightPaneTab = "files" | "agent-tasks"
+const [rightPaneTab, setRightPaneTab] = createSignal<RightPaneTab>("files")
 
 export const selectedArtifactViewerId = () => requestedArtifact().id
 export const selectedArtifactViewerAgentId = () => requestedArtifact().agentId
 export const selectedArtifactWorkspaceMode = requestedArtifactWorkspaceMode
+export { rightSidebarOpen, setRightSidebarOpen }
+export { rightSidebarFullscreen, setRightSidebarFullscreen }
 export { requestedEditWithDitto, setRequestedEditWithDitto }
+export { rightPaneTab, setRightPaneTab }
 
 export function requestArtifactViewer(
   artifactId?: string | null,
@@ -46,23 +57,22 @@ export function requestArtifactWorkspaceMode(
  * markdown `ditto://artifact` links, agent-task outputs, subject files and the
  * Folders surface itself.
  *
- * V2 is now the only shell, so this always lands on the V2 previewer. The old
- * split behaviour was actively broken here: at >=1280px it flipped
- * `rightSidebarOpen`, which nothing renders since `DesktopLayout` was removed
- * (the click silently did nothing), and below that it stacked the legacy
- * `ArtifactsModal` on top of the V2 shell — two different previewers depending
- * on window width. `ArtifactsModal` stays registered for the artifact/bookmark
- * *browser* paths that still ask for it by modal id.
+ * V2 is now the only shell and the preview component is shared across both
+ * presentations: desktop opens beside the current chat, while narrow layouts
+ * use the full Folders surface. `ArtifactsModal` stays registered for the
+ * artifact/bookmark *browser* paths that still ask for it by modal id.
  */
 export function useArtifactViewer() {
   const surfaces = useSurfaceCoordinator()
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
 
   const viewArtifact = (
     artifactId?: string | null,
     agentId?: string | null
   ) => {
     const target = resolveV2PreviewTarget(artifactId, agentId)
-    if (typeof document !== "undefined") {
+    const opensFullSurface = target.kind === "browser" || !isDesktop()
+    if (opensFullSurface && typeof document !== "undefined") {
       const activeElement = document.activeElement
       if (activeElement instanceof HTMLElement) {
         activeElement.blur()
@@ -76,12 +86,26 @@ export function useArtifactViewer() {
     )
 
     if (target.kind === "browser") {
+      setRightSidebarOpen(false)
+      setRightSidebarFullscreen(false)
+      setRightPaneTab("files")
       requestArtifactWorkspaceMode("artifacts")
       surfaces.openFiles({ workspaceId: null })
       return
     }
 
-    requestV2FilePreview(target.artifactId, target.agentId)
+    const openPreview = () => {
+      setRightSidebarOpen(isDesktop())
+      setRightSidebarFullscreen(false)
+      setRightPaneTab("files")
+      requestV2FilePreview(target.artifactId, target.agentId)
+    }
+
+    if (isDesktop()) {
+      withScrollPreservationSync(openPreview)
+    } else {
+      openPreview()
+    }
   }
 
   return { viewArtifact }
