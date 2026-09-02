@@ -1,10 +1,19 @@
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ConnectionCapabilitiesSchema,
   ConnectionSchema,
   ConnectorMessageSchema,
   ConnectorMessagesPageSchema,
+  fetchConnectorAttachment,
 } from "./connectors"
+
+const fetchWithDittoHeadersMock = vi.hoisted(() => vi.fn())
+
+vi.mock("@/lib/fetch", () => ({
+  fetchWithDittoHeaders: fetchWithDittoHeadersMock,
+}))
+
+beforeEach(() => fetchWithDittoHeadersMock.mockReset())
 
 describe("connector-thread wire schemas (backend#2270)", () => {
   it("parses nextCursor and defaults it when absent", () => {
@@ -83,5 +92,45 @@ describe("connector-thread wire schemas (backend#2270)", () => {
     })
     expect(legacy.lastCheckedAt).toBeUndefined()
     expect(legacy.isCatchingUp).toBe(false)
+  })
+})
+
+describe("connector attachments", () => {
+  it("fetches Ditto media paths with auth and returns a blob", async () => {
+    const blob = new Blob(["photo"], { type: "image/jpeg" })
+    fetchWithDittoHeadersMock.mockResolvedValue(
+      new Response(blob, {
+        status: 200,
+        headers: { "Content-Type": "image/jpeg" },
+      })
+    )
+    const result = await fetchConnectorAttachment(
+      "/api/v5/users/u/connector-threads/t/messages/1/attachments/0"
+    )
+    expect(result.err).toBeUndefined()
+    expect(result.ok?.type).toBe("image/jpeg")
+    expect(fetchWithDittoHeadersMock).toHaveBeenCalledTimes(1)
+    expect(fetchWithDittoHeadersMock.mock.calls[0][0]("u")).toBe(
+      "/api/v5/users/u/connector-threads/t/messages/1/attachments/0"
+    )
+  })
+
+  it("never forwards Ditto auth to an external attachment URL", async () => {
+    const result = await fetchConnectorAttachment(
+      "https://provider.example/photo.jpg"
+    )
+    expect(result.err?.message).toBe("Invalid attachment URL")
+    expect(fetchWithDittoHeadersMock).not.toHaveBeenCalled()
+  })
+
+  it("surfaces the backend's calm attachment error", async () => {
+    fetchWithDittoHeadersMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: "attachment not found" }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      })
+    )
+    const result = await fetchConnectorAttachment("/api/media/missing")
+    expect(result.err?.message).toBe("attachment not found")
   })
 })

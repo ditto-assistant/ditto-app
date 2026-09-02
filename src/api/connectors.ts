@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
@@ -317,6 +318,42 @@ export function listConnectorMessages(
       `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/messages?${params}`,
     ConnectorMessagesPageSchema
   )
+}
+
+/**
+ * Loads a connector attachment through Ditto's authenticated media route.
+ * Only relative API paths are accepted: this prevents accidentally forwarding
+ * the Firebase bearer token to a provider/CDN URL.
+ */
+export async function fetchConnectorAttachment(
+  url: string,
+  signal?: AbortSignal
+): Promise<Result<Blob>> {
+  if (!url.startsWith("/api/")) {
+    return { err: new Error("Invalid attachment URL") }
+  }
+  try {
+    const response = await fetchWithDittoHeaders(() => url, { signal })
+    if (!response.ok) {
+      let message = "Could not load attachment"
+      try {
+        const body = (await response.json()) as {
+          error?: string
+          message?: string
+        }
+        message = body.error || body.message || message
+      } catch {
+        // A proxy may return a non-JSON body. Keep the calm product-level copy.
+      }
+      return { err: new Error(message) }
+    }
+    return { ok: await response.blob() }
+  } catch (error) {
+    return {
+      err:
+        error instanceof Error ? error : new Error("Could not load attachment"),
+    }
+  }
 }
 
 /**
