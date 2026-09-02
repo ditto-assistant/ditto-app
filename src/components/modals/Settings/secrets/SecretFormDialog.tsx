@@ -35,6 +35,38 @@ interface SecretFormDialogProps {
   onClose: () => void
 }
 
+interface SecretAccessPolicy {
+  accessMode: string
+  allowedHosts: readonly string[]
+  allowedSurfaces: readonly string[]
+}
+
+const MODE_STRICTNESS: Record<string, number> = {
+  always: 0,
+  session: 1,
+  ask: 2,
+}
+
+const widensAllowlist = (
+  before: readonly string[],
+  next: readonly string[]
+): boolean => {
+  // An empty stored allowlist already means unrestricted. Adding entries to it
+  // narrows access, even though those entries are technically "new" strings.
+  if (before.length === 0) return false
+  // Moving from a restricted list to empty removes the restriction entirely.
+  return next.length === 0 || next.some((value) => !before.includes(value))
+}
+
+export const widensSecretAccess = (
+  before: SecretAccessPolicy,
+  next: SecretAccessPolicy
+): boolean =>
+  widensAllowlist(before.allowedHosts, next.allowedHosts) ||
+  widensAllowlist(before.allowedSurfaces, next.allowedSurfaces) ||
+  (MODE_STRICTNESS[next.accessMode] ?? 2) <
+    (MODE_STRICTNESS[before.accessMode] ?? 2)
+
 /**
  * Create a secret, or edit an existing one's policy.
  *
@@ -104,12 +136,6 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     return vocabulary.data?.accessModes ?? ["ask", "session", "always"]
   }
 
-  const MODE_STRICTNESS: Record<string, number> = {
-    always: 0,
-    session: 1,
-    ask: 2,
-  }
-
   /**
    * Whether this edit widens access, which is what the passphrase gates.
    * Mirrors the server's rule: a host set that is not a subset of the old one,
@@ -118,19 +144,11 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const widensAccess = () => {
     const before = props.secret
     if (!before) return false
-    const nextHosts = parseList(hosts())
-    const nextSurfaces = surfaces()
-    // An emptied allowlist means "anywhere", which is the widest possible.
-    if (before.allowedHosts.length > 0 && nextHosts.length === 0) return true
-    if (before.allowedSurfaces.length > 0 && nextSurfaces.length === 0)
-      return true
-    if (nextHosts.some((h) => !before.allowedHosts.includes(h))) return true
-    if (nextSurfaces.some((s) => !before.allowedSurfaces.includes(s)))
-      return true
-    return (
-      (MODE_STRICTNESS[accessMode()] ?? 2) <
-      (MODE_STRICTNESS[before.accessMode] ?? 2)
-    )
+    return widensSecretAccess(before, {
+      accessMode: accessMode(),
+      allowedHosts: parseList(hosts()),
+      allowedSurfaces: surfaces(),
+    })
   }
 
   const pending = () => putSecret.isPending || patchSecret.isPending
