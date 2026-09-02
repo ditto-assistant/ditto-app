@@ -9,6 +9,8 @@ export const FLAG_GRAPH_SHARING = "graph_sharing"
 export const FLAG_COMPANY_GROUP_CHAT = "company_group_chat"
 export const FLAG_SLACK = "slack"
 export const FLAG_DISCORD = "discord"
+export const FLAG_WHATSAPP = "whatsapp"
+export const FLAG_GOOGLE_MESSAGES = "google_messages"
 export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
 // Gates the chat apps in Settings → Apps and every connector route. Ships off;
 // verified @omniaura.ai staff get it via the backend's staff bypass.

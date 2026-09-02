@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useChatApps } from "./useChatApps"
 
 const mocks = vi.hoisted(() => ({
+  connectProvider: vi.fn(),
+  invalidateQueries: vi.fn(),
   listConnectors: vi.fn(),
   listConnections: vi.fn(),
 }))
@@ -12,9 +14,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/api/connectors", () => ({
   listConnectors: mocks.listConnectors,
   listConnections: mocks.listConnections,
-  connectProvider: vi.fn(),
+  connectProvider: mocks.connectProvider,
   disconnectConnection: vi.fn(),
   syncConnection: vi.fn(),
+}))
+
+vi.mock("@tanstack/solid-query", () => ({
+  useQueryClient: () => ({ invalidateQueries: mocks.invalidateQueries }),
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -183,5 +189,64 @@ describe("useChatApps diagnostics refresh", () => {
     await waitFor(() => expect(screen.getByText("messages: 13")).toBeTruthy())
     expect(screen.getByText("status: active")).toBeTruthy()
     expect(screen.getByText("error: none")).toBeTruthy()
+  })
+})
+
+describe("useChatApps connector thread refresh", () => {
+  const connection = {
+    id: "googlemessages-connection",
+    provider: "googlemessages",
+    name: "Google Messages",
+    displayName: "Pixel",
+    status: "active" as const,
+    graphId: "",
+    agentId: "",
+    messageCount: 108,
+    lastSyncedAt: "2026-09-01T22:00:00.000Z",
+    lastError: "",
+    logoKey: "googlemessages",
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.invalidateQueries.mockResolvedValue(undefined)
+    mocks.listConnectors.mockResolvedValue({ ok: [] })
+    mocks.listConnections.mockResolvedValue({ ok: [] })
+  })
+
+  it("invalidates chat sessions when a connector finishes connecting", async () => {
+    mocks.connectProvider.mockResolvedValue({ ok: { connection } })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+
+    const Probe = () => {
+      chatApps = useChatApps()
+      return <p>{chatApps.loading() ? "loading" : "ready"}</p>
+    }
+
+    render(() => <Probe />)
+    await waitFor(() => expect(screen.getByText("ready")).toBeTruthy())
+
+    await chatApps?.handleConnect("googlemessages", {})
+
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["sessions"],
+    })
+  })
+
+  it("refreshes sessions for an already-paired connection on Apps load", async () => {
+    mocks.listConnections.mockResolvedValue({ ok: [connection] })
+
+    const Probe = () => {
+      const chatApps = useChatApps()
+      return <p>{chatApps.loading() ? "loading" : "ready"}</p>
+    }
+
+    render(() => <Probe />)
+    await waitFor(() => expect(screen.getByText("ready")).toBeTruthy())
+    await waitFor(() =>
+      expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["sessions"],
+      })
+    )
   })
 })

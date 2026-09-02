@@ -1,4 +1,5 @@
-import { createMemo, createResource } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
+import { createEffect, createMemo, createResource } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   Connection,
@@ -37,6 +38,7 @@ const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
  */
 export function useChatApps() {
   const t = useT()
+  const queryClient = useQueryClient()
   const { showConfirmationDialog } = useConfirmationDialog()
   const slackEnabled = useFeature(FLAG_SLACK)
   const discordEnabled = useFeature(FLAG_DISCORD)
@@ -76,6 +78,26 @@ export function useChatApps() {
     const outcome = connectionsResource.latest
     return outcome && "ok" in outcome ? outcome.ok : previous
   }, [])
+
+  // Sessions own the Chats → Connections folders. Refresh them whenever the
+  // set or sync state of live connectors changes, including the initial Apps
+  // load for an already-paired account whose persisted sessions cache predates
+  // the import. A signature guard keeps diagnostics polling from repeatedly
+  // invalidating an unchanged sidebar.
+  let lastSessionsRefreshSignature = ""
+  createEffect(() => {
+    const signature = connections()
+      .filter((connection) => connection.status !== "disconnected")
+      .map(
+        (connection) =>
+          `${connection.id}:${connection.status}:${connection.messageCount}:${connection.lastSyncedAt ?? ""}`
+      )
+      .sort()
+      .join("|")
+    if (!signature || signature === lastSessionsRefreshSignature) return
+    lastSessionsRefreshSignature = signature
+    void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+  })
 
   // Map provider id to its LIVE connection, so a row knows whether to offer
   // "Connect" or the connected state.
@@ -186,10 +208,15 @@ export function useChatApps() {
   // (toast already shown) so the form can let the user retry the same step.
   const handleConnect = async (
     provider: string,
-    creds: ConnectorCredentials
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
   ): Promise<ConnectStep> => {
     track("connectors", { action: "connect_started", provider })
-    const result = await connectProvider(provider, creds)
+    const result = await connectProvider(provider, creds, signal)
+    // A device-pairing poll may be cancelled when the user closes the form.
+    // Ignore its result entirely: no toast, refetch, or success side effect is
+    // allowed to resurrect a flow the user explicitly abandoned.
+    if (signal?.aborted) return { kind: "error" }
     if (result.err) {
       toast.error(
         t(msg("Couldn't connect {{provider}}: {{error}}"), {
@@ -197,7 +224,7 @@ export function useChatApps() {
           error: result.err.message,
         })
       )
-      return { kind: "error" }
+      return { kind: "error", error: result.err }
     }
     const challenge = result.ok.challenge
     if (challenge) {
@@ -231,6 +258,7 @@ export function useChatApps() {
         name: conn.displayName || conn.name || provider,
       })
     )
+    void queryClient.invalidateQueries({ queryKey: ["sessions"] })
     void refetchConnections()
     return { kind: "done" }
   }

@@ -419,9 +419,9 @@ const AppsTabContent: Component = () => {
         onOpenChange={(open) => {
           if (!open) setOpenAppId(null)
         }}
-        onConnect={async (provider, creds) => {
-          const step = await chat.handleConnect(provider, creds)
-          if (step.kind === "done") setOpenAppId(null)
+        onConnect={async (provider, creds, signal) => {
+          const step = await chat.handleConnect(provider, creds, signal)
+          if (step.kind === "done" && !signal?.aborted) setOpenAppId(null)
           return step
         }}
         onDisconnect={chat.handleDisconnect}
