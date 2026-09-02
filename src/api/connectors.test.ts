@@ -97,9 +97,8 @@ describe("connector-thread wire schemas (backend#2270)", () => {
 
 describe("connector attachments", () => {
   it("fetches Ditto media paths with auth and returns a blob", async () => {
-    const blob = new Blob(["photo"], { type: "image/jpeg" })
     fetchWithDittoHeadersMock.mockResolvedValue(
-      new Response(blob, {
+      new Response("photo", {
         status: 200,
         headers: { "Content-Type": "image/jpeg" },
       })
