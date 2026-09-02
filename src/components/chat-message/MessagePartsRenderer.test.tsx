@@ -152,6 +152,88 @@ const openActivity = () => {
 }
 
 describe("MessagePartsRenderer activity grouping", () => {
+  it("renders tool search results as a dedicated tool list", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-tool-search",
+          name: "search_tools",
+          args: JSON.stringify({ query: "calendar" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-tool-search",
+          output: [
+            "2 tool(s). Call them from run_code, e.g. `const r = mcp.google_calendar.find_event(...)`.",
+            "",
+            "mcp.google_calendar.find_event({ query: string }): object",
+            "  // Find a calendar event by title or attendee.",
+            "mcp.google_calendar.create_event({ title: string, start: string }): object",
+            "  // Create an event on the connected calendar.",
+          ].join("\n"),
+        },
+      },
+    ]
+
+    render(() => <MessagePartsRenderer parts={parts} keyPrefix="tool-search" />)
+
+    openActivity()
+
+    expect(screen.getByTestId("tool-search-results")).toHaveTextContent(
+      "2 tools found"
+    )
+    expect(screen.getByText("“calendar”")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "mcp.google_calendar.find_event({ query: string }): object"
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Create an event on the connected calendar.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+  })
+
+  it("renders an empty tool search state", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-empty-tool-search",
+          name: "search_tools",
+          args: JSON.stringify({ query: "teleport" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-empty-tool-search",
+          output:
+            'No tools matched. Try broader keywords, or call search_tools("") for an overview.',
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="empty-tool-search" />
+    ))
+
+    openActivity()
+
+    expect(screen.getByTestId("tool-search-results")).toHaveTextContent(
+      "0 tools found"
+    )
+    expect(screen.getByText("No matching tools")).toBeInTheDocument()
+    expect(screen.getByText("“teleport”")).toBeInTheDocument()
+  })
+
   it("defers rendering oversized tool results until requested", async () => {
     const output = "x".repeat(MAX_INLINE_TOOL_RESULT_CHARS + 1)
     render(() => (

@@ -106,6 +106,11 @@ import {
   ComposioActionApprovalCard,
   parseComposioActionProposal,
 } from "./ComposioActionApprovalCard"
+import {
+  parseToolSearchQuery,
+  parseToolSearchResults,
+  ToolSearchResultsCard,
+} from "./ToolSearchResultsCard"
 import { parseCapabilityWalkthrough, WalkthroughCard } from "./WalkthroughCard"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
@@ -1300,6 +1305,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               </div>
             </Collapsible>
           )
+        }
+
+        if (originToolName === "search_tools") {
+          const toolSearchResult = parseToolSearchResults(parsedOutput)
+          if (toolSearchResult) {
+            const toolArgs = part.toolCallResponse?.id
+              ? toolCallArgsById().get(part.toolCallResponse.id)
+              : undefined
+            return (
+              <ToolSearchResultsCard
+                result={toolSearchResult}
+                query={parseToolSearchQuery(toolArgs)}
+              />
+            )
+          }
         }
 
         if (
