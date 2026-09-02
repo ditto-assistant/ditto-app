@@ -343,6 +343,12 @@ export function applyAppearance(
     }
   }
 
+  // Tell the UA which scheme we render in so form controls, scrollbars and —
+  // on Android PWAs — the system bars follow the app theme rather than the OS
+  // preference. Without this, an explicit "dark" theme on a light-mode phone
+  // (or vice versa) leaves the status bar on the OS scheme.
+  root.style.colorScheme = base
+
   // PWA/mobile status-bar color
   const metaColor = appearanceMetaColor(appearance, prefersDark)
   const meta = document.querySelector('meta[name="theme-color"]')

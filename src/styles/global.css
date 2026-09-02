@@ -217,13 +217,28 @@ body.platform-android.platform-pwa .app {
   height: calc(var(--vh, 1vh) * 100);
 }
 
-/* Native apps render edge-to-edge under the OS status/cutout area. Keep that
- * strip owned by app chrome so scrollable content cannot bleed above TopBar. */
-body.platform-native .app {
+/* The UA scheme must follow the app theme (not the OS preference): Android
+ * PWAs derive system-bar styling and default control colors from it. Mirrors
+ * the inline style set by applyAppearance / the index.html bootstrap. */
+html.light {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+/* Native apps (and Android PWAs on edge-to-edge Chrome) render under the OS
+ * status/cutout area. Keep that strip owned by app chrome so scrollable content
+ * cannot bleed above TopBar and the status bar always sits on the theme
+ * background. */
+body.platform-native .app,
+body.platform-android.platform-pwa .app {
   background: var(--background);
 }
 
-body.platform-native .app::before {
+body.platform-native .app::before,
+body.platform-android.platform-pwa .app::before {
   content: "";
   position: fixed;
   top: 0;

@@ -96,3 +96,17 @@ describe("pre-hydration bootstrap", () => {
     }
   })
 })
+
+describe("color-scheme sync", () => {
+  it("sets color-scheme to the resolved base for named themes", () => {
+    expect(applyTheme("dark").style.colorScheme).toBe("dark")
+    expect(applyTheme("midnight", false).style.colorScheme).toBe("dark")
+    expect(applyTheme("light", true).style.colorScheme).toBe("light")
+    expect(applyTheme("sepia", true).style.colorScheme).toBe("light")
+  })
+
+  it("follows prefers-color-scheme for the system theme", () => {
+    expect(applyTheme("system", true).style.colorScheme).toBe("dark")
+    expect(applyTheme("system", false).style.colorScheme).toBe("light")
+  })
+})
