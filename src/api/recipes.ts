@@ -473,9 +473,18 @@ export function getRecipeRun(
   )
 }
 
+// An inbox row is a parked action plus the recipe it belongs to. The run id
+// alone routes to the wrong detail view — the workflows surface reads it as an
+// automation run unless ?r= accompanies it — so without recipeId a row can only
+// gesture at which workflow is blocked instead of opening it.
+export const PendingRecipeActionSchema = RecipeProposedActionSchema.extend({
+  recipeId: z.string().default(""),
+})
+export type PendingRecipeAction = z.infer<typeof PendingRecipeActionSchema>
+
 export const PendingRecipeActionsResponseSchema = z.object({
   actions: z
-    .array(RecipeProposedActionSchema)
+    .array(PendingRecipeActionSchema)
     .nullish()
     .transform((v) => v ?? []),
 })
