@@ -47,10 +47,20 @@ import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
 // One editable step: an AI goal or a bit of code. This is the whole vocabulary
 // of a workflow — no "recipe", no "automation", no modes to choose between.
 interface WFStep {
+  // Editor-local key for <For>; NOT the persisted step id.
   id: number
   type: "agentic" | "script"
   goal: string
   script: string
+  // Carried straight through from the loaded workflow so a save preserves what
+  // this editor does not expose. Without backendId a save replaces the step,
+  // which mints a new id and breaks any run suspended on it; without
+  // autoApproveTools a save silently disarms the pre-authorization that keeps a
+  // scheduled workflow from parking on its first gated tool call.
+  backendId?: string
+  name?: string
+  autoApproveTools?: string[]
+  allowedTools?: string[]
 }
 
 type RunMode = "manual" | "once" | "cron"
@@ -95,7 +105,15 @@ export const WorkflowEditor: Component<{
   // edited). Steps derived from a linear step flow; branches live in the
   // advanced editor.
   seedName?: string
-  seedSteps?: { type: "agentic" | "script"; goal?: string; script?: string }[]
+  seedSteps?: {
+    type: "agentic" | "script"
+    goal?: string
+    script?: string
+    backendId?: string
+    name?: string
+    autoApproveTools?: string[]
+    allowedTools?: string[]
+  }[]
   seedSchedule?: {
     runMode: RunMode
     cronExpr?: string
@@ -123,6 +141,10 @@ export const WorkflowEditor: Component<{
         type: s.type,
         goal: s.goal ?? "",
         script: s.script ?? "",
+        backendId: s.backendId,
+        name: s.name,
+        autoApproveTools: s.autoApproveTools,
+        allowedTools: s.allowedTools,
       }))
     return [blankStep()]
   }
@@ -296,12 +318,17 @@ export const WorkflowEditor: Component<{
     name: f.name.trim(),
     status: "active",
     steps: f.steps.map((s, i) => ({
-      name: `Step ${i + 1}`,
+      // Preserve identity and the settings this editor does not expose, so a
+      // simple edit cannot recreate the step or strip its pre-authorized tools.
+      id: s.backendId,
+      name: s.name ?? `Step ${i + 1}`,
       kind: s.type,
       goal: s.type === "agentic" ? s.goal.trim() : undefined,
       script: s.type === "script" ? s.script : undefined,
       outputKey: `step${i + 1}`,
       onError: "stop" as const,
+      autoApproveTools: s.autoApproveTools,
+      allowedTools: s.allowedTools,
     })),
     edges: [],
     inputSchema: [],

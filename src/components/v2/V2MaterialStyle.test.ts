@@ -74,7 +74,7 @@ describe("V2 material style contract", () => {
 
   it("centers the memory dropdown between the mobile header controls", () => {
     expect(styles).toMatch(
-      /\.v2-shell-header \{[\s\S]*?grid-template-columns: 44px minmax\(0, 1fr\) auto;/
+      /\.v2-shell-header \{[\s\S]*?grid-template-columns: 68px minmax\(0, 1fr\) 68px;/
     )
     expect(styles).toMatch(
       /\.v2-shell-header > \.v2-workspace-context \{[\s\S]*?grid-column: 2;[\s\S]*?width: 100%;/
@@ -85,17 +85,42 @@ describe("V2 material style contract", () => {
     expect(styles).toMatch(
       /\.v2-shell-header > \.v2-card-indicator-anchor \{[\s\S]*?grid-column: 3;/
     )
+    expect(styles).toMatch(
+      /@media \(max-width: 359px\) \{[\s\S]*?\.v2-shell-header \.v2-workspace-trigger \{[\s\S]*?gap: 3px;[\s\S]*?padding-inline: 0;[\s\S]*?\.v2-shell-header \.v2-workspace-trigger-icon \{[\s\S]*?width: 24px;/
+    )
+  })
+
+  it("anchors desktop header controls to the pill edges", () => {
+    expect(styles).toMatch(
+      /@media \(min-width: 1024px\) \{[\s\S]*?\.v2-shell-header \{[\s\S]*?grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\);[\s\S]*?padding: 5px 12px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-shell-header \.v2-header-title\.is-desktop \{[\s\S]*?justify-self: start;[\s\S]*?padding-inline: 8px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-shell-header > \.v2-card-indicator-anchor \{[\s\S]*?grid-column: 3;[\s\S]*?justify-self: end;/
+    )
   })
 
   it("grows Load older messages from the matching header shelf", () => {
     expect(styles).toMatch(
-      /\.v2-shell-header\[data-history-layout="history"\] \{[\s\S]*?grid-template-rows: minmax\(var\(--v2-target-min\), 1fr\) 52px;/
+      /\.v2-shell-header \{[\s\S]*?grid-template-rows: minmax\(var\(--v2-target-min\), 1fr\) 0px;[\s\S]*?row-gap: 0;/
+    )
+    expect(styles).toMatch(
+      /\.v2-shell-header\[data-history-layout="history"\] \{[\s\S]*?grid-template-rows: minmax\(var\(--v2-target-min\), 1fr\) 60px;/
     )
     expect(styles).toMatch(
       /\.v2-header-history-deck \{[\s\S]*?grid-column: 1 \/ -1;[\s\S]*?grid-row: 2;/
     )
     expect(styles).toMatch(
+      /\.v2-shell-header\[data-history-layout="history"\] \.v2-header-history-deck \{[\s\S]*?height: 60px;/
+    )
+    expect(styles).toMatch(/\.v2-header-history-panel \{[\s\S]*?padding: 8px;/)
+    expect(styles).toMatch(
       /\.v2-header-history-panel\[data-active="true"\] \{[\s\S]*?visibility: visible;[\s\S]*?transform: translate3d\(0, 0, 0\) scale\(1\);/
+    )
+    expect(styles).toMatch(
+      /@media \(min-width: 1024px\) \{[\s\S]*?\.v2-shell-header \{[\s\S]*?grid-template-rows: 52px 0;[\s\S]*?\.v2-shell-header\[data-history-layout="history"\] \{[\s\S]*?grid-template-rows: 52px 60px;/
     )
   })
 
@@ -114,7 +139,7 @@ describe("V2 material style contract", () => {
     )
   })
 
-  it("matches the desktop composer pill to the header and seats Search beside Send", () => {
+  it("matches the desktop composer pill to the header and seats Temporary beside Send", () => {
     const start = styles.indexOf("/* Desktop composer card")
     const end = styles.indexOf("/* End desktop composer card. */", start)
     const desktopComposer = styles.slice(start, end)
@@ -129,13 +154,19 @@ describe("V2 material style contract", () => {
       /grid-template-columns:[\s\S]*?var\(--v2-composer-control\) minmax\(0, 1fr\)[\s\S]*?var\(--v2-composer-control\);/
     )
     expect(desktopComposer).toMatch(
-      /\.v2-composer-search-slot \{[\s\S]*?grid-column: 3;[\s\S]*?display: block !important;/
+      /\.v2-composer-temporary-slot \{[\s\S]*?grid-column: 3;[\s\S]*?display: block !important;/
     )
     expect(desktopComposer).toMatch(
       /\.v2-composer-send-slot \{\s*grid-column: 4;/
     )
     expect(desktopComposer).toMatch(
       /\.composer-form-body:is\([\s\S]*?data-v2-composer-layout="model"[\s\S]*?\) \{[\s\S]*?border-top-color: transparent;[\s\S]*?border-radius: 0 0 28px 28px;/
+    )
+    expect(desktopComposer).toMatch(
+      /\.composer-form-body,[\s\S]*?box-shadow: none !important;/
+    )
+    expect(desktopComposer).toMatch(
+      /\.composer-form-body:focus-within[\s\S]*?\.composer-form-body:focus-within[\s\S]*?\.v2-composer-context-deck \{[\s\S]*?border-color: color-mix\(in srgb, var\(--v2-ink\) 42%, var\(--v2-line\)\);/
     )
   })
 
@@ -189,7 +220,7 @@ describe("V2 material style contract", () => {
       /\.v2-mobile-command-region[\s\S]*?\.v2-dock-cluster \{[\s\S]*?padding: 2px 4px !important;[\s\S]*?background: var\(--v2-raised\) !important;/
     )
     expect(exception).toMatch(
-      /\.v2-mobile-command-region[\s\S]*?\.v2-tab-button\.is-detached-search \{[\s\S]*?background: var\(--v2-raised\) !important;/
+      /\.v2-mobile-command-region[\s\S]*?\.v2-tab-button\.is-detached-temporary \{[\s\S]*?background: var\(--v2-raised\) !important;/
     )
     expect(exception).not.toContain(".v2-sidebar-navigation")
   })

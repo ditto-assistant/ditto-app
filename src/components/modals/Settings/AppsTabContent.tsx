@@ -31,11 +31,11 @@ import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import {
   V2SettingsGroup,
   V2SettingsIntro,
   V2SettingsPage,
+  V2SettingsRow,
 } from "@/components/v2/V2SettingsPrimitives"
 import AppDataSharing from "@/components/modals/Settings/AppDataSharing"
 import CrossAppInterop from "@/components/modals/Settings/CrossAppInterop"
@@ -91,51 +91,71 @@ const MyInvites: Component = () => {
     invites.isPending ? [] : (invites.data?.invites ?? [])
   )
   return (
-    <Show when={list().length > 0}>
-      <Card>
-        <CardContent class="pt-6">
-          <section class="space-y-3">
-            <div>
-              <h3 class="text-sm font-semibold">
-                <T>App invitations</T>
-              </h3>
-              <p class="text-xs text-muted-foreground">
-                <T>
-                  Apps that invited you to try them. Accepting gives the app its
-                  own isolated memory for you. It must ask separately before
-                  touching your main memory.
-                </T>
-              </p>
-            </div>
+    <Show
+      when={!invites.isError}
+      fallback={
+        <section class="space-y-2" role="alert">
+          <h3 class="text-sm font-semibold">
+            <T>App invitations unavailable</T>
+          </h3>
+          <p class="text-xs text-muted-foreground">
+            <T>Ditto couldn't check your pending app invitations.</T>
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            class="min-h-11"
+            onClick={() => void invites.refetch()}
+          >
+            <T>Try again</T>
+          </Button>
+        </section>
+      }
+    >
+      <Show when={list().length > 0}>
+        <section class="space-y-3" aria-labelledby="app-invitations-heading">
+          <div>
+            <h3 id="app-invitations-heading" class="text-sm font-semibold">
+              <T>App invitations</T>
+            </h3>
+            <p class="text-xs text-muted-foreground">
+              <T>
+                Apps that invited you to try them. Accepting gives the app its
+                own isolated memory for you. It must ask separately before
+                touching your main memory.
+              </T>
+            </p>
+          </div>
+          <div class="-mx-4 border-y border-border">
             <For each={list()}>
               {(inv) => (
-                <div class="flex items-center gap-3 rounded-lg border border-border p-3">
-                  <AppIcon url={inv.iconUrl} alt={inv.appName} />
-                  <div class="min-w-0 flex-1">
-                    <div class="truncate text-sm font-medium">
-                      {inv.appName || inv.appId}
-                    </div>
+                <V2SettingsRow
+                  icon={<AppIcon url={inv.iconUrl} alt={inv.appName} />}
+                  iconStyle="bare"
+                  title={inv.appName || inv.appId}
+                  description={
                     <Show when={inv.adminEmail}>
-                      <div class="truncate text-xs text-muted-foreground">
-                        <T>
-                          Invited by <Var>{inv.adminEmail}</Var>
-                        </T>
-                      </div>
+                      <T>
+                        Invited by <Var>{inv.adminEmail}</Var>
+                      </T>
                     </Show>
-                  </div>
-                  <Button
-                    size="sm"
-                    disabled={accept.isPending}
-                    onClick={() => accept.mutate(inv.token)}
-                  >
-                    <T>Accept</T>
-                  </Button>
-                </div>
+                  }
+                  action={
+                    <Button
+                      size="sm"
+                      disabled={accept.isPending}
+                      onClick={() => accept.mutate(inv.token)}
+                    >
+                      <T>Accept</T>
+                    </Button>
+                  }
+                />
               )}
             </For>
-          </section>
-        </CardContent>
-      </Card>
+          </div>
+        </section>
+      </Show>
     </Show>
   )
 }
@@ -155,30 +175,50 @@ const DiscoverApps: Component = () => {
         </p>
       </div>
       <Show
-        when={list().length > 0}
+        when={!apps.isError}
         fallback={
-          <p class="text-sm text-muted-foreground">
-            <T>No apps published yet.</T>
-          </p>
+          <div class="space-y-2" role="alert">
+            <p class="text-sm text-muted-foreground">
+              <T>Ditto couldn't load the app catalog.</T>
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              class="min-h-11"
+              onClick={() => void apps.refetch()}
+            >
+              <T>Try again</T>
+            </Button>
+          </div>
         }
       >
-        <div class="grid min-w-0 gap-2 sm:grid-cols-2">
-          <For each={list()}>
-            {(app) => (
-              <div class="flex min-w-0 max-w-full items-start gap-3 rounded-lg border border-border p-3">
-                <AppIcon url={app.iconUrl} alt={app.name} />
-                <div class="min-w-0 flex-1">
-                  <div class="truncate text-sm font-medium">{app.name}</div>
-                  <Show when={app.tagline}>
-                    <div class="truncate text-xs text-muted-foreground">
-                      {app.tagline}
-                    </div>
-                  </Show>
+        <Show
+          when={list().length > 0}
+          fallback={
+            <p class="text-sm text-muted-foreground">
+              <T>No apps published yet.</T>
+            </p>
+          }
+        >
+          <div class="grid min-w-0 gap-2 sm:grid-cols-2">
+            <For each={list()}>
+              {(app) => (
+                <div class="flex min-w-0 max-w-full items-start gap-3 rounded-lg border border-border p-3">
+                  <AppIcon url={app.iconUrl} alt={app.name} />
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate text-sm font-medium">{app.name}</div>
+                    <Show when={app.tagline}>
+                      <div class="truncate text-xs text-muted-foreground">
+                        {app.tagline}
+                      </div>
+                    </Show>
+                  </div>
                 </div>
-              </div>
-            )}
-          </For>
-        </div>
+              )}
+            </For>
+          </div>
+        </Show>
       </Show>
     </section>
   )
@@ -218,10 +258,13 @@ const AppsTabContent: Component = () => {
       ? false
       : !!githubStatus.data?.reauthorizationRequired
   const githubAppStatus = (): SettingsAppStatus => {
+    if (githubStatus.isError) return "attention"
     if (githubNeedsAuth()) return "attention"
     return githubConnected() ? "connected" : "available"
   }
   const githubSummary = (): string => {
+    if (githubStatus.isError)
+      return t(msg("Ditto couldn't check this connection. Open to retry."))
     if (githubNeedsAuth())
       return t(msg("Reconnect to keep Ditto Code working."))
     const login = githubStatus.isSuccess
@@ -240,6 +283,8 @@ const AppsTabContent: Component = () => {
     return GOOGLE_APPS.filter((app) => s[app.settingsKey] === true).length
   })
   const googleSummary = (): string => {
+    if (googleStatus.isError)
+      return t(msg("Ditto couldn't check this connection. Open to retry."))
     const accounts = googleAccounts().length
     if (accounts === 0)
       return t(msg("Gmail, Calendar, Docs, Sheets, and Drive tools."))
@@ -344,7 +389,13 @@ const AppsTabContent: Component = () => {
           icon={<AppRowIcon icon={<GoogleWorkspaceGlyph />} />}
           name={t(msg("Google Workspace"))}
           summary={googleSummary()}
-          status={googleAccounts().length > 0 ? "connected" : "available"}
+          status={
+            googleStatus.isError
+              ? "attention"
+              : googleAccounts().length > 0
+                ? "connected"
+                : "available"
+          }
           onOpen={() => setOpenAppId(GOOGLE_APP_ID)}
         />
       </V2SettingsGroup>
@@ -412,7 +463,13 @@ const AppsTabContent: Component = () => {
         description={
           <T>Gmail, Calendar, Docs, Sheets, and Drive, as Ditto tools.</T>
         }
-        status={googleAccounts().length > 0 ? "connected" : "available"}
+        status={
+          googleStatus.isError
+            ? "attention"
+            : googleAccounts().length > 0
+              ? "connected"
+              : "available"
+        }
       >
         <GoogleWorkspacePanel />
       </SettingsAppDialog>
@@ -628,13 +685,13 @@ export const GitHubPanel: Component = () => {
               }
             >
               <div
-                class="space-y-3 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3"
+                class="space-y-3 rounded-lg border border-border bg-muted/40 p-3"
                 role="alert"
               >
                 <div class="flex items-start gap-3">
-                  <Github class="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
+                  <Github class="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
                   <div class="min-w-0 space-y-1">
-                    <p class="text-sm font-medium text-amber-400">
+                    <p class="text-sm font-medium text-foreground">
                       <T>GitHub connection expired</T>
                     </p>
                     <p class="text-xs text-muted-foreground">
@@ -673,7 +730,7 @@ export const GitHubPanel: Component = () => {
               status.isPending ? undefined : status.data?.connection
             return (
               <div class="space-y-4">
-                <div class="flex items-center justify-between gap-3 rounded-lg border border-green-500/20 bg-green-500/5 p-3">
+                <div class="flex items-center justify-between gap-3 rounded-lg border border-border bg-foreground/5 p-3">
                   <div class="flex min-w-0 items-center gap-3">
                     <Show
                       when={conn()?.avatarUrl}
@@ -711,7 +768,7 @@ export const GitHubPanel: Component = () => {
                     size="sm"
                     onClick={handleDisconnect}
                     disabled={isDisconnecting()}
-                    class="min-h-[44px] min-w-[44px] shrink-0 text-red-400 hover:bg-red-400/10 hover:text-red-300"
+                    class="min-h-[44px] min-w-[44px] shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
                     aria-label={t(msg("Disconnect GitHub"))}
                   >
                     <Show
@@ -774,8 +831,8 @@ export const GitHubPanel: Component = () => {
 
                 {/* Install prompt — shown when connected but app not installed */}
                 <Show when={!conn()!.installationId}>
-                  <div class="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 space-y-2">
-                    <div class="flex items-center gap-2 text-sm font-medium text-amber-400">
+                  <div class="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
+                    <div class="flex items-center gap-2 text-sm font-medium text-foreground">
                       <Download class="h-4 w-4" />
                       <T>Install Ditto Code on GitHub</T>
                     </div>
@@ -892,7 +949,10 @@ export const GitHubPanel: Component = () => {
                             onChange={(e) =>
                               setLangFilter(e.currentTarget.value || null)
                             }
-                            class="rounded-md border border-border bg-transparent px-2 py-0.5 text-[10px] text-muted-foreground"
+                            class="min-h-11 rounded-md border border-border bg-transparent px-3 text-xs text-muted-foreground"
+                            aria-label={t(
+                              msg("Filter GitHub repositories by language")
+                            )}
                           >
                             <option value="">{t(msg("All languages"))}</option>
                             <For each={languages()}>
@@ -938,7 +998,7 @@ export const GitHubPanel: Component = () => {
                                     {repo.name}
                                   </span>
                                   <Show when={repo.private}>
-                                    <Lock class="h-3 w-3 text-amber-400/70 flex-shrink-0" />
+                                    <Lock class="h-3 w-3 flex-shrink-0 text-muted-foreground" />
                                   </Show>
                                   <Show when={repo.language}>
                                     <span class="rounded bg-muted px-1.5 py-0.5 text-[9px] text-muted-foreground flex-shrink-0">
@@ -1118,7 +1178,7 @@ const SlackInstallRow: Component<{
   }
 
   return (
-    <div class="space-y-3 rounded-lg border border-green-500/20 bg-green-500/5 p-3">
+    <div class="space-y-3 rounded-lg border border-border bg-foreground/5 p-3">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-3 min-w-0">
           <Slack class="h-8 w-8 text-muted-foreground flex-shrink-0" />
@@ -1147,7 +1207,7 @@ const SlackInstallRow: Component<{
           variant="ghost"
           size="sm"
           onClick={props.onDisconnect}
-          class="text-red-400 hover:text-red-300 hover:bg-red-400/10 min-w-[44px] min-h-[44px]"
+          class="min-h-[44px] min-w-[44px] text-destructive hover:bg-destructive/10 hover:text-destructive"
           aria-label={t(msg("Disconnect {{name}}"), {
             name: props.install.teamName || props.install.teamId,
           })}
@@ -1213,7 +1273,7 @@ const SlackInstallRow: Component<{
             <Show
               when={defaultKgId()}
               fallback={
-                <div class="flex items-start gap-1.5 text-xs text-amber-500">
+                <div class="flex items-start gap-1.5 text-xs text-muted-foreground">
                   <AlertTriangle class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
                   <span>
                     <T>
@@ -1587,7 +1647,7 @@ const CopyField: Component<{ label: string; value: string; hint?: string }> = (
           aria-label={t(msg("Copy {{label}}"), { label: props.label })}
         >
           <Show when={copied()} fallback={<Copy class="h-3.5 w-3.5" />}>
-            <Check class="h-3.5 w-3.5 text-green-500" />
+            <Check class="h-3.5 w-3.5 text-foreground" />
           </Show>
         </Button>
       </div>

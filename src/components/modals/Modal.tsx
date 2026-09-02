@@ -8,6 +8,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
+import { planTierDisplayName } from "@/lib/planTierNames"
 import { cn } from "@/lib/utils"
 
 export interface ModalTab {
@@ -569,7 +570,7 @@ export default function Modal({
                   setFullscreenTouched(true)
                   setIsFullscreen((prev) => !prev)
                 }}
-                class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors"
+                class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors max-sm:min-h-11 max-sm:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                 aria-label={
                   isFullscreen()
                     ? t(msg("Exit fullscreen"))
@@ -583,7 +584,7 @@ export default function Modal({
             </Show>
             <button
               onClick={closeModal}
-              class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors"
+              class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors max-sm:min-h-11 max-sm:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
               aria-label={t(msg("Close"))}
             >
               <X size={18} />
@@ -630,8 +631,7 @@ export default function Modal({
                     const locked = isTabLocked(tab.minimumTier)
                     // Determine upgrade tier name
                     const tier = tab.minimumTier || 0
-                    const tierName =
-                      tier >= 3 ? "Hero" : tier >= 2 ? "Strong" : "Spark"
+                    const tierName = planTierDisplayName(tier)
                     return (
                       <TabsTrigger
                         value={tab.id}
@@ -669,8 +669,7 @@ export default function Modal({
                 const locked = isTabLocked(tab.minimumTier)
                 // Determine upgrade tier name for overlay button
                 const tier = tab.minimumTier || 0
-                const tierName =
-                  tier >= 3 ? "Hero" : tier >= 2 ? "Strong" : "Spark"
+                const tierName = planTierDisplayName(tier)
                 return (
                   <TabsContent
                     value={tab.id}

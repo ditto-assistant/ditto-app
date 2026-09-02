@@ -285,8 +285,8 @@ export default function HomeScreen() {
                       >
                         <SendMessage
                           onCameraOpen={handleCameraOpen}
-                          onSearchOpen={() =>
-                            shellSurfaces.openSearch({ focus: true })
+                          onTemporaryChatOpen={() =>
+                            shellSurfaces.openTemporaryChats({ focus: true })
                           }
                           scrollToBottomControl={scrollToBottomControl()}
                           onImageCapture={(handler) => {

@@ -6,15 +6,19 @@ import {
   type JSX,
   lazy,
   Match,
+  on,
   onCleanup,
   onMount,
   Show,
   Suspense,
   Switch,
 } from "solid-js"
+import { Portal } from "solid-js/web"
+import QuickSearch from "@/components/QuickSearch"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
@@ -23,18 +27,38 @@ import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
 import V2SidebarContext, {
   V2SettingsSidebarContext,
 } from "@/components/v2/V2SidebarContext"
-import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationContext"
+import {
+  useV2ShellNavigation,
+  V2ShellNavigationContext,
+} from "@/components/v2/V2ShellNavigationContext"
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { mainSurface, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { useAuth } from "@/hooks/useAuth"
+import {
+  mainSurface,
+  setSettingsSurfaceTab,
+  settingsSurfaceTab,
+  type SettingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
+import {
+  keyboardShortcut,
+  registerableKeyboardShortcut,
+  shortcutAriaKeyShortcuts,
+} from "@/lib/keyboardShortcuts"
+import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { useThreads } from "@/hooks/useThreads"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
+import {
+  rightPaneTab,
+  rightSidebarOpen,
+  setRightSidebarOpen,
+} from "@/hooks/useArtifactViewer"
+import { msg, T, useT } from "@/i18n"
 import {
   activateModalFocusTrap,
   restoreFocusAfterModalClose,
@@ -49,6 +73,8 @@ const V2MobileSettingsSurface = lazy(async () => {
   return { default: settings.SettingsSurfaceContent }
 })
 
+const V2FilesRightPane = lazy(() => import("@/components/v2/V2FilesRightPane"))
+
 interface V2ShellProps {
   chatFeed: JSX.Element
   loadOlderMessagesControl?: LoadOlderMessagesControl | null
@@ -56,12 +82,23 @@ interface V2ShellProps {
 
 export default function V2Shell(props: V2ShellProps) {
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const t = useT()
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
   const [sidebarClosing, setSidebarClosing] = createSignal(false)
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
+  const { user } = useAuth()
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()
+  // The Spotlight-style palette V1 had: ⌘K anywhere, type a few letters, jump
+  // to a chat, a setting, a memory or a capability. V2 briefly folded it into
+  // the (now retired) Search surface, which put it "inside a chat" — this
+  // brings back the floating palette, which is what ⌘K users mean.
+  const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
+  const openQuickSearch = (entry: "keyboard_shortcut" | "sidebar"): void => {
+    track("search", { action: "view", entry })
+    setQuickSearchOpen(true)
+  }
   let sidebarCloseTimer: ReturnType<typeof setTimeout> | undefined
   const pendingChatSearchFocusTimers = new Set<number>()
   let chatSearchFocusToken = 0
@@ -104,6 +141,19 @@ export default function V2Shell(props: V2ShellProps) {
   }
   const sidebarMounted = (): boolean =>
     !isDesktop() && (sidebarOpen() || sidebarClosing())
+  const desktopFilePaneOpen = (): boolean =>
+    isDesktop() &&
+    mainSurface() !== "files" &&
+    rightPaneTab() === "files" &&
+    rightSidebarOpen()
+  let previewOwnerUserID = user()?.uid ?? null
+
+  createEffect(() => {
+    const nextUserID = user()?.uid ?? null
+    if (nextUserID === previewOwnerUserID) return
+    previewOwnerUserID = nextUserID
+    setRightSidebarOpen(false)
+  })
 
   const chatSearchInput = (): HTMLInputElement | undefined =>
     Array.from(
@@ -194,6 +244,23 @@ export default function V2Shell(props: V2ShellProps) {
     sidebarReturnFocus = null
   })
 
+  createEffect(() => {
+    if (
+      isDesktop() ||
+      !rightSidebarOpen() ||
+      rightPaneTab() !== "files" ||
+      mainSurface() === "files"
+    ) {
+      return
+    }
+
+    // A desktop preview cannot simply disappear when the viewport crosses the
+    // shell breakpoint. Keep the requested artifact intact and hand ownership
+    // to the narrow layout's full Files surface.
+    setRightSidebarOpen(false)
+    shellSurfaces.openFiles()
+  })
+
   // The global shortcuts that used to live in TopBar, which V2 deleted
   // when it retired the legacy shell (#2178). #2210 made every shortcut
   // user-editable from Settings and enumerates every shortcut there — so
@@ -203,11 +270,16 @@ export default function V2Shell(props: V2ShellProps) {
   //
   // Registered here because V2Shell is what replaced TopBar: it is mounted for
   // the whole authenticated session, so these stay live on every surface.
+  // Quick search stays available while typing so keyboard-first users can
+  // switch agents from the composer. Pressing it again closes the palette.
   createHotkey(
     () => registerableKeyboardShortcut("quick-search"),
     () => {
-      track("search", { action: "view", entry: "keyboard_shortcut" })
-      shellSurfaces.openSearch({ focus: true })
+      if (quickSearchOpen()) {
+        setQuickSearchOpen(false)
+        return
+      }
+      openQuickSearch("keyboard_shortcut")
     },
     { ignoreInputs: false }
   )
@@ -255,10 +327,23 @@ export default function V2Shell(props: V2ShellProps) {
   onCleanup(() => {
     clearSidebarCloseTimer()
     cancelPendingChatSearchFocus()
+    setRightSidebarOpen(false)
   })
 
   return (
-    <V2ShellNavigationContext.Provider value={{ openSidebar, sidebarOpen }}>
+    <V2ShellNavigationContext.Provider
+      value={{
+        openSidebar,
+        sidebarOpen,
+        openQuickSearch: () => openQuickSearch("sidebar"),
+      }}
+    >
+      <Portal mount={document.getElementById("modal-root") ?? document.body}>
+        <QuickSearch
+          isOpen={quickSearchOpen()}
+          onClose={() => setQuickSearchOpen(false)}
+        />
+      </Portal>
       <div
         class="v2-product-shell"
         classList={{
@@ -295,6 +380,11 @@ export default function V2Shell(props: V2ShellProps) {
 
         <div
           class="v2-shell-stage"
+          style={{
+            "grid-template-columns": desktopFilePaneOpen()
+              ? "minmax(0, 1fr) clamp(360px, 42vw, 680px)"
+              : undefined,
+          }}
           aria-hidden={sidebarMounted() ? "true" : undefined}
           inert={sidebarMounted() ? true : undefined}
         >
@@ -318,6 +408,21 @@ export default function V2Shell(props: V2ShellProps) {
               {props.chatFeed}
             </Suspense>
           </main>
+          <Show when={desktopFilePaneOpen()}>
+            <Suspense
+              fallback={
+                <aside
+                  class="relative z-20 col-start-2 row-start-1 row-end-3 flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-l border-border bg-background text-sm text-muted-foreground"
+                  aria-label={t(msg("File preview"))}
+                  role="complementary"
+                >
+                  <T>Opening file…</T>
+                </aside>
+              }
+            >
+              <V2FilesRightPane />
+            </Suspense>
+          </Show>
         </div>
 
         <Show when={sidebarOpen()}>
@@ -359,6 +464,7 @@ function V2ActivityIslandBoundary() {
 
 function V2HeaderWorkspaceBoundary(props: {
   drawerOpen: boolean
+  iconOnly?: boolean
   onDrawerOpenChange: (open: boolean) => void
 }) {
   return (
@@ -367,6 +473,7 @@ function V2HeaderWorkspaceBoundary(props: {
     >
       <V2WorkspaceStrip
         compact
+        iconOnly={props.iconOnly}
         presentation="header-drawer"
         drawerOpen={props.drawerOpen}
         onDrawerOpenChange={props.onDrawerOpenChange}
@@ -383,6 +490,21 @@ function V2ShellHeader(props: {
   const { activeThreadId, sessions } = useThreads()
   const surfaces = useSurfaceCoordinator()
   const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
+  const isThread = () => mainSurface() === "chat"
+  const activeSession = createMemo(() => {
+    if (!isThread()) return null
+    const id = activeThreadId()
+    if (!id) return null
+    return sessions().find((entry) => entry.id === id) ?? null
+  })
+  const mobileConnectorSession = createMemo(() => {
+    const session = activeSession()
+    return !props.isDesktop &&
+      session?.type === "external" &&
+      session.metadata?.provider
+      ? session
+      : null
+  })
   const headerTitle = createMemo(() => {
     const surface = mainSurface()
     if (surface !== "chat") {
@@ -392,14 +514,14 @@ function V2ShellHeader(props: {
         friends: "Social",
         memories: "Memories",
         "new-chat": "Chats",
-        search: "Search",
+        temporary: "Temporary chat",
         settings: "Settings",
       }[surface]
     }
 
     const id = activeThreadId()
     if (!id) return "Chats"
-    const session = sessions().find((entry) => entry.id === id)
+    const session = activeSession()
     if (!session) return "Chat"
     // A connector thread can share its name with another in the same folder,
     // so the header takes the sidebar's disambiguated label — otherwise the row
@@ -416,7 +538,12 @@ function V2ShellHeader(props: {
     }
     return session.title || "Chat"
   })
-  const isThread = () => mainSurface() === "chat"
+  const connectorProviderLabel = (): string => {
+    const session = mobileConnectorSession()
+    return (
+      session?.metadata?.connector || session?.metadata?.provider || "Connected"
+    )
+  }
 
   const backToChats = (): void => {
     surfaces.openNewChat()
@@ -426,7 +553,10 @@ function V2ShellHeader(props: {
       ? props.loadOlderMessagesControl
       : null
   const showWorkspaceInHeader = () =>
-    !props.isDesktop || mainSurface() === "chat" || mainSurface() === "new-chat"
+    !props.isDesktop ||
+    mainSurface() === "chat" ||
+    mainSurface() === "new-chat" ||
+    mainSurface() === "files"
   const visibleHistoryControl = () =>
     memoryDrawerOpen() ? null : historyControl()
   const headerDrawerLayout = () =>
@@ -442,6 +572,9 @@ function V2ShellHeader(props: {
     <header
       class="v2-shell-header"
       data-device={props.isDesktop ? "desktop" : "mobile"}
+      data-mobile-thread-layout={
+        mobileConnectorSession() ? "connector" : "standard"
+      }
       data-history-layout={visibleHistoryControl() ? "history" : "idle"}
       data-header-drawer-layout={headerDrawerLayout()}
     >
@@ -468,11 +601,36 @@ function V2ShellHeader(props: {
           </button>
         </Show>
 
-        <h1 class="v2-header-title">{headerTitle()}</h1>
+        <Show
+          when={mobileConnectorSession()}
+          fallback={<h1 class="v2-header-title">{headerTitle()}</h1>}
+        >
+          {(session) => (
+            <div class="v2-header-connector-identity">
+              <ConnectorLogo
+                logoKey={session().metadata?.logoKey}
+                provider={session().metadata?.provider}
+                size={18}
+                avatar
+                avatarSize={32}
+                aria-label={connectorProviderLabel()}
+              />
+              <div class="v2-header-connector-copy">
+                <h1 class="v2-header-title is-mobile-connector">
+                  {headerTitle()}
+                </h1>
+                <span class="v2-header-connector-provider">
+                  {connectorProviderLabel()}
+                </span>
+              </div>
+            </div>
+          )}
+        </Show>
       </Show>
       <Show when={showWorkspaceInHeader()}>
         <V2HeaderWorkspaceBoundary
           drawerOpen={memoryDrawerOpen()}
+          iconOnly={!!mobileConnectorSession()}
           onDrawerOpenChange={setMemoryDrawerOpen}
         />
       </Show>
@@ -614,6 +772,8 @@ function V2MobileSidebar(props: { onClose: () => void; open: boolean }) {
 type V2MobileUtilitySection = "menu" | "settings" | "settings-directory"
 
 function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
+  const shellNavigation = useV2ShellNavigation()
+  const { isMac } = getPlatformInfo()
   // #2226 promoted this drawer to be the desktop sidebar too, which dragged the
   // mobile-only "settings directory in the menu" behavior onto wide screens:
   // the left pane listed Account/Billing/Connections while the active
@@ -623,8 +783,8 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
   // narrow-only, where the drawer is the sole route into settings.
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const [section, setSection] = createSignal<V2MobileUtilitySection>("menu")
-  const [selectedSettingsTab, setSelectedSettingsTab] =
-    createSignal<SettingsSurfaceTab>("general")
+  let settingsBackButtonRef: HTMLButtonElement | undefined
+  let settingsToggleRef: HTMLButtonElement | undefined
   const isDesktopFiles = (): boolean => isDesktop() && mainSurface() === "files"
   const rootTitle = (): string => (isDesktopFiles() ? "Files" : "Menu")
   const title = (): string =>
@@ -632,11 +792,28 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
       ? rootTitle()
       : section() === "settings-directory"
         ? "Settings"
-        : settingsNavTitleForTab(selectedSettingsTab())
+        : settingsNavTitleForTab(settingsSurfaceTab())
   const openSettingsTab = (tab: SettingsSurfaceTab): void => {
-    setSelectedSettingsTab(tab)
+    setSettingsSurfaceTab(tab)
     setSection("settings")
   }
+
+  createEffect(
+    on(
+      section,
+      (nextSection, previousSection) => {
+        if (!previousSection) return
+        queueMicrotask(() => {
+          if (nextSection === "menu") {
+            settingsToggleRef?.focus({ preventScroll: true })
+            return
+          }
+          settingsBackButtonRef?.focus({ preventScroll: true })
+        })
+      },
+      { defer: true }
+    )
+  )
 
   return (
     <div
@@ -653,6 +830,9 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
       >
         <Show when={section() !== "menu"}>
           <button
+            ref={(element) => {
+              settingsBackButtonRef = element
+            }}
             type="button"
             class="v2-mobile-utility-back"
             onClick={() => setSection("menu")}
@@ -666,8 +846,29 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
           </button>
         </Show>
         <span>{title()}</span>
+        <Show when={section() === "menu"}>
+          <button
+            type="button"
+            class="v2-sidebar-settings-toggle v2-sidebar-quick-search"
+            onClick={() => {
+              shellNavigation.openQuickSearch()
+              props.onClose?.()
+            }}
+            aria-label="Search everything"
+            aria-keyshortcuts={shortcutAriaKeyShortcuts(
+              keyboardShortcut("quick-search"),
+              isMac
+            )}
+            title="Search everything (⌘K)"
+          >
+            <V2Icon name="search" />
+          </button>
+        </Show>
         <Show when={section() === "menu" && isDesktop()}>
           <button
+            ref={(element) => {
+              settingsToggleRef = element
+            }}
             type="button"
             class="v2-sidebar-settings-toggle"
             onClick={() => setSection("settings-directory")}
@@ -745,8 +946,8 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
             >
               <div class="v2-mobile-settings-inline">
                 <V2MobileSettingsSurface
-                  activeTab={selectedSettingsTab}
-                  onTabChange={setSelectedSettingsTab}
+                  activeTab={settingsSurfaceTab}
+                  onTabChange={setSettingsSurfaceTab}
                   showDesktopSidebar={false}
                 />
               </div>
@@ -763,7 +964,7 @@ function V2UnifiedSidebarNavigation(props: { onNavigate?: () => void }) {
   const destinations = () =>
     isDesktop()
       ? V2_PRIMARY_DESTINATIONS.filter(
-          (destination) => destination.id !== "search"
+          (destination) => destination.id !== "temporary"
         )
       : V2_PRIMARY_DESTINATIONS
 

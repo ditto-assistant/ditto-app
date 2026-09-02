@@ -1,18 +1,12 @@
 import { For, Show } from "solid-js"
-import { isActiveSearchCardSession } from "@/api/sessions"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
-import {
-  v2CardSurfaceView,
-  v2SelectedCardID,
-} from "@/components/v2/v2CardSurfaceState"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { useThreads } from "@/hooks/useThreads"
 import {
   shouldShowV2Dock,
   V2_DOCK_DESTINATIONS,
   V2_PRIMARY_DESTINATIONS,
-  V2_SEARCH_DESTINATION,
+  V2_TEMPORARY_DESTINATION,
   v2DestinationForSurface,
   type V2PrimaryDestination,
 } from "@/lib/v2Shell"
@@ -32,7 +26,7 @@ export default function V2MobileNavigation() {
           </For>
         </div>
         <V2DestinationButton
-          destination={V2_SEARCH_DESTINATION.id}
+          destination={V2_TEMPORARY_DESTINATION.id}
           compact
           detached
         />
@@ -48,24 +42,8 @@ export function V2DestinationButton(props: {
   onNavigate?: () => void
 }) {
   const surfaces = useSurfaceCoordinator()
-  const { activeThreadId, sessions } = useThreads()
-  const searchCardActive = () => {
-    if (v2CardSurfaceView() !== "cards") return false
-    const activeID = activeThreadId()
-    if (activeID && v2SelectedCardID() === activeID) return true
-    return (
-      !!activeID &&
-      sessions().some(
-        (session) =>
-          session.id === activeID && isActiveSearchCardSession(session)
-      )
-    )
-  }
   const selected = () =>
-    props.destination === "search"
-      ? searchCardActive()
-      : !searchCardActive() &&
-        v2DestinationForSurface(mainSurface()) === props.destination
+    v2DestinationForSurface(mainSurface()) === props.destination
   const definition = () =>
     V2_PRIMARY_DESTINATIONS.find((item) => item.id === props.destination)!
 
@@ -80,7 +58,7 @@ export function V2DestinationButton(props: {
       class={props.compact ? "v2-tab-button" : "v2-sidebar-nav-button"}
       classList={{
         "is-selected": selected(),
-        "is-detached-search": !!props.detached,
+        "is-detached-temporary": !!props.detached,
       }}
       aria-current={selected() ? "page" : undefined}
       aria-label={
@@ -113,8 +91,8 @@ function destinationIcon(destination: V2PrimaryDestination): V2IconName {
       return "doc"
     case "friends":
       return "people"
-    case "search":
-      return "search"
+    case "temporary":
+      return "clock"
   }
 }
 
@@ -126,7 +104,7 @@ function destinationDescription(destination: V2PrimaryDestination): string {
       return "People and shared context"
     case "files":
       return "Files, memories, and graphs"
-    case "search":
-      return "Ask Ditto and shape an adaptive result"
+    case "temporary":
+      return "Chats that are never saved to memory"
   }
 }

@@ -48,8 +48,7 @@ import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import {
   type ConversationSurfaceContext,
-  isSearchCardSession,
-  SEARCH_CARD_SURFACE_CONTEXT,
+  TEMPORARY_CHAT_SURFACE_CONTEXT,
 } from "@/api/sessions"
 import {
   CHAT_COMMAND_CAPABILITY,
@@ -79,10 +78,7 @@ import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialo
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
 import { V2Icon } from "@/components/v2/V2Brand"
-import {
-  v2CardSurfaceView,
-  v2SelectedCardID,
-} from "@/components/v2/v2CardSurfaceState"
+import {} from "@/components/v2/v2CardSurfaceState"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -97,6 +93,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -196,13 +193,10 @@ import {
 } from "@/lib/genUIProvenance"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
-  requestV2SearchAsk,
-  requestV2SearchClear,
-  requestV2SearchNavigation,
-  v2SearchActiveDescendant,
-  v2SearchClearRequest,
-  v2SearchRestoreRequest,
-} from "@/components/v2/v2SearchComposer"
+  requestV2TemporaryChatSend,
+  requestV2TemporaryChatStop,
+  v2TemporaryChatStreaming,
+} from "@/components/v2/v2TemporaryChatComposer"
 import {
   type A2UIClientAction,
   A2UIClientActionSchema,
@@ -746,7 +740,7 @@ function waitForEnqueueAck(
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
-  onSearchOpen: () => void
+  onTemporaryChatOpen: () => void
   scrollToBottomControl?: ScrollToBottomControl | null
 }
 
@@ -847,47 +841,54 @@ export default function SendMessage(props: SendMessageProps) {
         <T>Automatic recall</T>
       </DropdownMenuCheckboxItem>
       <DropdownMenuSeparator />
-      <DropdownMenuLabel>
-        <T>Chats in other Dittos</T>
-      </DropdownMenuLabel>
-      <DropdownMenuItem
-        class="min-h-11"
-        onSelect={() =>
-          setChatAppRecallPreference({ mode: "all", providers: [] })
-        }
-      >
-        <T>Use all connected chats</T>
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        class="min-h-11"
-        onSelect={() =>
-          setChatAppRecallPreference({ mode: "none", providers: [] })
-        }
-      >
-        <T>Don't use chats elsewhere</T>
-      </DropdownMenuItem>
-      <Show
-        when={chatApps().length > 0}
-        fallback={
-          <DropdownMenuItem class="min-h-11" disabled>
-            <T>No chats connected</T>
-          </DropdownMenuItem>
-        }
-      >
-        <DropdownMenuSeparator />
-        <For each={chatApps()}>
-          {(app) => (
-            <DropdownMenuCheckboxItem
-              class="min-h-11"
-              checked={chatAppProviderIsSelected(chatAppRecall(), app.provider)}
-              onChange={(enabled) => toggleChatAppRecall(app.provider, enabled)}
-            >
-              <ConnectorLogo logoKey={app.logoKey} size={16} />
-              <span>{app.label}</span>
-            </DropdownMenuCheckboxItem>
-          )}
-        </For>
-      </Show>
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>
+          <T>Chats in other Dittos</T>
+        </DropdownMenuLabel>
+        <DropdownMenuItem
+          class="min-h-11"
+          onSelect={() =>
+            setChatAppRecallPreference({ mode: "all", providers: [] })
+          }
+        >
+          <T>Use all connected chats</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          class="min-h-11"
+          onSelect={() =>
+            setChatAppRecallPreference({ mode: "none", providers: [] })
+          }
+        >
+          <T>Don't use chats elsewhere</T>
+        </DropdownMenuItem>
+        <Show
+          when={chatApps().length > 0}
+          fallback={
+            <DropdownMenuItem class="min-h-11" disabled>
+              <T>No chats connected</T>
+            </DropdownMenuItem>
+          }
+        >
+          <DropdownMenuSeparator />
+          <For each={chatApps()}>
+            {(app) => (
+              <DropdownMenuCheckboxItem
+                class="min-h-11"
+                checked={chatAppProviderIsSelected(
+                  chatAppRecall(),
+                  app.provider
+                )}
+                onChange={(enabled) =>
+                  toggleChatAppRecall(app.provider, enabled)
+                }
+              >
+                <ConnectorLogo logoKey={app.logoKey} size={16} />
+                <span>{app.label}</span>
+              </DropdownMenuCheckboxItem>
+            )}
+          </For>
+        </Show>
+      </DropdownMenuGroup>
     </>
   )
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
@@ -963,23 +964,26 @@ export default function SendMessage(props: SendMessageProps) {
 
   onCleanup(() => commandRollbackDataByTurnID.clear())
 
-  // Search borrows the composer's DOM, not the chat draft behind it. Routing
-  // reads and writes at this boundary keeps a private query out of the
-  // per-agent draft store while preserving the ordinary chat draft verbatim.
+  // Temporary Chats borrow the composer's DOM, not the chat draft behind it.
+  // Routing reads and writes at this boundary keeps a temporary draft out of
+  // the per-agent draft store while preserving the ordinary chat draft
+  // verbatim.
   const composerSurfaces = useSurfaceCoordinator()
-  const searchComposerActive = (): boolean => mainSurface() === "search"
+  const temporaryComposerActive = (): boolean => mainSurface() === "temporary"
   const composerText = (): string =>
-    searchComposerActive() ? composerSurfaces.searchQuery() : message()
+    temporaryComposerActive()
+      ? composerSurfaces.temporaryChatDraft()
+      : message()
   const setComposerText = (value: string): void => {
-    if (searchComposerActive()) {
-      composerSurfaces.setSearchQuery(value)
+    if (temporaryComposerActive()) {
+      composerSurfaces.setTemporaryChatDraft(value)
       return
     }
     setMessage(value)
   }
   const appendToComposerText = (text: string): void => {
-    if (searchComposerActive()) {
-      composerSurfaces.setSearchQuery(composerText() + text)
+    if (temporaryComposerActive()) {
+      composerSurfaces.setTemporaryChatDraft(composerText() + text)
       return
     }
     appendToMessage(text)
@@ -1227,31 +1231,10 @@ export default function SendMessage(props: SendMessageProps) {
     clearRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
-  const { activeThreadId, sessions, setActiveThreadId } = useThreads()
-  const surfaceContextForThread = (
-    threadID: string | null
-  ): ConversationSurfaceContext | undefined => {
-    if (!threadID) return
-    const session = sessions().find((candidate) => candidate.id === threadID)
-    const isSelectedOptimisticSearchCard =
-      v2CardSurfaceView() === "cards" && v2SelectedCardID() === threadID
-    if (
-      isSelectedOptimisticSearchCard ||
-      (session && isSearchCardSession(session))
-    ) {
-      return SEARCH_CARD_SURFACE_CONTEXT
-    }
-  }
-  // True wherever the composer is part of Search: the Search surface itself,
-  // the search-card deck, or a thread that started life as a search card. The
-  // composer's Search button reads as toggled on in all three, so it stops
-  // looking like an action you still have to take once you're already there.
-  const isSearchContext = createMemo(
-    () =>
-      mainSurface() === "search" ||
-      v2CardSurfaceView() === "cards" ||
-      !!surfaceContextForThread(activeThreadId())
-  )
+  const { activeThreadId, setActiveThreadId } = useThreads()
+  // True on the Temporary Chats surface, where the composer's Temporary button
+  // reads as toggled on: it is no longer an action you still have to take.
+  const isTemporaryContext = createMemo(() => temporaryComposerActive())
   const { viewArtifact } = useArtifactViewer()
   const {
     message,
@@ -1682,6 +1665,9 @@ export default function SendMessage(props: SendMessageProps) {
   // can be busy without making the current composer look like it is typing.
   const isVisibleAgentStreaming = createMemo(
     () =>
+      // A temporary chat streams outside the conversation store; the surface
+      // reports it here so Stop shows in the composer as it does for a thread.
+      (temporaryComposerActive() && v2TemporaryChatStreaming()) ||
       isActiveAgentStreamingForQueueing() ||
       (isWaitingForResponse() &&
         !isAnyThreadWaiting() &&
@@ -2063,35 +2049,8 @@ export default function SendMessage(props: SendMessageProps) {
     if (shouldQueueSubmit() && composerHasText()) return "queue"
     return composerHasText() ? "ready" : "idle"
   }
-  // On Search the composer IS the search box: the surface no longer carries a
-  // second field above the results, so this input drives the instant filter and
-  // Enter hands the query to Ditto.
-  // "New search" resets only Search's own state. The chat draft underneath
-  // remains available when the person returns to Chats.
-  createEffect(
-    on(
-      v2SearchClearRequest,
-      (count) => {
-        if (count === 0) return
-        composerSurfaces.setSearchQuery("")
-      },
-      { defer: true }
-    )
-  )
-  // Reopening a saved Search answer restores Search's query without replacing
-  // the in-progress message waiting on the Chats surface.
-  createEffect(
-    on(
-      v2SearchRestoreRequest,
-      (request) => {
-        if (request.seq === 0) return
-        composerSurfaces.setSearchQuery(request.query)
-      },
-      { defer: true }
-    )
-  )
   const defaultComposerPlaceholder = (): string =>
-    searchComposerActive() ? "Search Ditto" : "Message Ditto"
+    temporaryComposerActive() ? "Temporary message" : "Message Ditto"
   // Keep the local "running" override until the authoritative row disappears.
   // That protects native run-now from stale REST/socket snapshots that replay
   // the row as queued even after prompt.status has already moved the composer
@@ -2690,6 +2649,10 @@ export default function SendMessage(props: SendMessageProps) {
   )
 
   const handleStopGeneration = () => {
+    if (temporaryComposerActive()) {
+      requestV2TemporaryChatStop()
+      return
+    }
     if (isArtifactAssistantStreamActive()) return
     if (
       usesBackendQueueScheduler() &&
@@ -2989,9 +2952,7 @@ export default function SendMessage(props: SendMessageProps) {
       userID,
       targetThreadID
     )
-    const surfaceContext = pinnedThreadID
-      ? SEARCH_CARD_SURFACE_CONTEXT
-      : surfaceContextForThread(targetThreadID)
+    const surfaceContext: ConversationSurfaceContext | undefined = undefined
     if (!targetTopic) {
       toast.info(t(msg("Loading your workspace — try again in a moment.")))
       return {
@@ -3164,9 +3125,9 @@ export default function SendMessage(props: SendMessageProps) {
     const surfaceContext: ConversationSurfaceContext | undefined =
       rawSurface &&
       typeof rawSurface === "object" &&
-      (rawSurface as { kind?: unknown }).kind === "search_card" &&
+      (rawSurface as { kind?: unknown }).kind === "temporary_chat" &&
       (rawSurface as { version?: unknown }).version === 1
-        ? SEARCH_CARD_SURFACE_CONTEXT
+        ? TEMPORARY_CHAT_SURFACE_CONTEXT
         : undefined
     return {
       skipMemories: metadata.skipMemories === true ? true : undefined,
@@ -3748,47 +3709,27 @@ export default function SendMessage(props: SendMessageProps) {
     options: { targetThreadID?: string } = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
-    // On Search, submitting asks Ditto about the query rather than starting a
-    // chat turn. The composer is the search box on that surface, so sending its
-    // text to a conversation would be the wrong destination entirely — and the
-    // text stays put so the query can be refined and re-sent.
-    if (searchComposerActive()) {
-      const searchText = currentComposerMessage().trim()
-      if (!searchText) {
-        return { status: "blocked", reason: "Nothing to search for." }
+    // On Temporary Chats, submitting sends into the local temporary chat
+    // rather than starting a saved turn. The surface owns the turn (see
+    // useTemporaryChatTurn); handing the text over keeps this composer's
+    // state machine — and the conversation store — out of it entirely.
+    if (temporaryComposerActive()) {
+      const text = currentComposerMessage().trim()
+      if (!text) {
+        return { status: "blocked", reason: "There is no message to send." }
       }
-      // Hand the text over rather than letting the surface re-read it: the
-      // clear below would otherwise race that read and ask an empty question.
-      requestV2SearchAsk(searchText)
-      // The text deliberately STAYS so the query can be refined and re-sent.
-      // Emptying it here looks tidier but breaks the panel: `query()` mirrors
-      // this box, and the surface both hides the panel below two characters and
-      // calls `dittoAnswer.clear()` whenever the query changes — so clearing on
-      // submit wipes the answer that was just asked for. "New search" is what
-      // resets the box, via the bridge below.
-      //
-      // Drop the caret on a touch device so the on-screen keyboard closes.
-      // The composer hides itself while the turn runs, but a hidden input can
-      // keep focus — on iOS especially — leaving the keyboard up over the
-      // activity panel, so the search looked like it had done nothing. Desktop
-      // keeps focus: there is no keyboard in the way and the query is right
-      // there to refine.
-      if (isMobile || isTablet) textAreaRef?.blur()
+      requestV2TemporaryChatSend(text)
+      setComposerText("")
+      if (!isMobile) scheduleTextareaFocusBurst()
       return { status: "started" }
     }
     const submittedMessageText = currentComposerMessage()
     const submittedGenUIAction = pendingGenUIAction
     const submittedGenUIMeta = pendingGenUIMeta
-    const submittedThreadID = activeThreadId()
-    // Search-card turns are pinned at click/submit time. Normal composer turns
-    // retain the existing navigation guards, while a card action carries its
-    // explicit owner even if the person switches surfaces during consent or an
-    // upload.
-    const pinnedSearchThreadID =
-      options.targetThreadID ??
-      (surfaceContextForThread(submittedThreadID)
-        ? submittedThreadID
-        : undefined)
+    // A card action carries its explicit owner thread even if the person
+    // switches surfaces during consent or an upload. Normal composer turns
+    // retain the existing navigation guards.
+    const pinnedTargetThreadID = options.targetThreadID
     const messageEdit = editingMessage()
     let messageEditDeleted = false
     // While the active agent is streaming OR has queued backlog, Send becomes
@@ -3811,7 +3752,7 @@ export default function SendMessage(props: SendMessageProps) {
       return queueFollowupMessage(
         submittedMessageText,
         submittedGenUIAction,
-        pinnedSearchThreadID ?? undefined
+        pinnedTargetThreadID ?? undefined
       )
     }
     if (submitInFlight) {
@@ -3928,15 +3869,13 @@ export default function SendMessage(props: SendMessageProps) {
       // cannot change what is sent; V2 renders that same text optimistically.
       const messageText = submittedMessageText
       const displayMessageText = messageText
-      const pendingThreadId = pinnedSearchThreadID ?? beforeSubmit()
+      const pendingThreadId = pinnedTargetThreadID ?? beforeSubmit()
       const targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
       const targetAgentID = targetThreadId ?? MAIN_SESSION_ID
-      const surfaceContext = pinnedSearchThreadID
-        ? SEARCH_CARD_SURFACE_CONTEXT
-        : surfaceContextForThread(targetThreadId)
+      const surfaceContext: ConversationSurfaceContext | undefined = undefined
       const shouldActivateTargetThread =
-        !pinnedSearchThreadID && targetThreadId !== activeThreadId()
+        !pinnedTargetThreadID && targetThreadId !== activeThreadId()
       const commandDrivenSubmit = usesBackendQueueScheduler()
 
       if (!commandDrivenSubmit) {
@@ -4781,45 +4720,6 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
-    if (searchComposerActive() && !e.isComposing) {
-      if (
-        e.key === "ArrowDown" &&
-        !e.shiftKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey
-      ) {
-        e.preventDefault()
-        requestV2SearchNavigation("next")
-        return
-      }
-      if (
-        e.key === "ArrowUp" &&
-        !e.shiftKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey
-      ) {
-        e.preventDefault()
-        requestV2SearchNavigation("previous")
-        return
-      }
-      if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
-        e.preventDefault()
-        if (e.ctrlKey || e.metaKey) {
-          void handleSubmit(e)
-        } else {
-          requestV2SearchNavigation("activate")
-        }
-        return
-      }
-      if (e.key === "Escape" && composerText().trim()) {
-        e.preventDefault()
-        requestV2SearchClear()
-        return
-      }
-    }
-
     if (e.key === "Escape" && editingMessage()) {
       e.preventDefault()
       cancelMessageEdit()
@@ -4881,9 +4781,9 @@ export default function SendMessage(props: SendMessageProps) {
     const val = e.currentTarget.value
     setComposerText(val)
 
-    // Search syntax is plain text. In particular, typing "@" here must not
-    // open the chat-only repository mention palette or mutate chat draft state.
-    if (searchComposerActive()) {
+    // A temporary chat sends plain text. Typing "@" here must not open the
+    // chat-only repository mention palette or mutate chat draft state.
+    if (temporaryComposerActive()) {
       setMentionActive(false)
       return
     }
@@ -5284,28 +5184,24 @@ export default function SendMessage(props: SendMessageProps) {
   )
 
   /**
-   * Put the caret in the box when something asks Search to open focused —
-   * ⌘K, or the Search button.
+   * Put the caret in the box when something asks Temporary Chats to open
+   * focused — the composer's Temporary button, "New temporary chat", or a
+   * starter chip.
    *
-   * `searchFocusRequest` was raised by `openSearch({ focus: true })` and then
-   * consumed by nobody: the focus wiring belonged to the Search surface's own
-   * input, which this composer replaced. So ⌘K switched surface and left the
-   * caret wherever it had been, and you had to click before typing.
-   *
-   * Retried briefly rather than focused once, because opening Search remounts
+   * Retried briefly rather than focused once, because opening the surface remounts
    * the chrome around this input: a single focus() on the current frame can
    * land on a node that is about to be replaced. Bails as soon as the box has
    * focus, so this never re-summons a mobile keyboard that is already up.
    */
   createEffect(
     on(
-      composerSurfaces.searchFocusRequest,
+      composerSurfaces.temporaryChatFocusRequest,
       (count) => {
         if (count === 0) return
         for (const delay of [0, 60, 160, 320]) {
           const timeoutId = window.setTimeout(() => {
             pendingFocusTimeouts.delete(timeoutId)
-            if (!searchComposerActive()) return
+            if (!temporaryComposerActive()) return
             const textarea = textAreaRef
             if (!canFocusTextareaNode(textarea)) return
             if (document.activeElement === textarea) return
@@ -5660,7 +5556,7 @@ export default function SendMessage(props: SendMessageProps) {
                 <Show when={canUseThreadQueue() && activeQueuedCount() > 0}>
                   <div
                     data-testid="chat-queue-panel"
-                    class="mb-2 rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
+                    class="col-span-full mb-2 w-full rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
                   >
                     <div class="mb-2 flex items-center justify-between gap-2">
                       <div class="flex min-w-0 items-center gap-2">
@@ -6005,31 +5901,12 @@ export default function SendMessage(props: SendMessageProps) {
                   // The placeholder is state-dependent, so it cannot be the
                   // accessible name either — and a placeholder is not a label:
                   // it disappears the moment there is text to read it against.
-                  aria-label={
-                    searchComposerActive()
-                      ? t(msg("Search Ditto"))
-                      : t(msg("Message Ditto"))
-                  }
+                  aria-label={t(msg("Message Ditto"))}
                   autofocus={shouldUseMobileAutofocus()}
-                  aria-controls={
-                    searchComposerActive() && v2SearchActiveDescendant()
-                      ? "v2-search-quick-results"
-                      : undefined
-                  }
-                  aria-activedescendant={
-                    searchComposerActive()
-                      ? v2SearchActiveDescendant()
-                      : undefined
-                  }
-                  aria-keyshortcuts={
-                    searchComposerActive()
-                      ? "ArrowUp ArrowDown Enter Meta+Enter Control+Enter Escape"
-                      : shortcutAriaKeyShortcuts(
-                          keyboardShortcut("focus-chat-input"),
-                          isMac
-                        )
-                  }
-                  enterkeyhint={searchComposerActive() ? "search" : undefined}
+                  aria-keyshortcuts={shortcutAriaKeyShortcuts(
+                    keyboardShortcut("focus-chat-input"),
+                    isMac
+                  )}
                   onKeyDown={handleKeyDown}
                   value={composerText()}
                   aria-describedby={
@@ -6860,28 +6737,39 @@ export default function SendMessage(props: SendMessageProps) {
                         </Show>
                       </Show>
 
-                      <div class="v2-composer-search-slot">
+                      <div class="v2-composer-temporary-slot">
                         <Tooltip>
                           <TooltipTrigger
                             type="button"
-                            data-testid="composer-search"
-                            classList={{ "is-active": isSearchContext() }}
-                            aria-label={t(msg("Search"))}
-                            aria-pressed={isSearchContext()}
-                            data-active={isSearchContext()}
+                            data-testid="composer-temporary-chat"
+                            classList={{ "is-active": isTemporaryContext() }}
+                            aria-label={t(msg("Temporary chat"))}
+                            aria-pressed={isTemporaryContext()}
+                            data-active={isTemporaryContext()}
                             onClick={() => {
-                              track("search", {
+                              // A toggle: on the surface already, pressing it
+                              // again returns to Chats instead of re-opening
+                              // what is already open.
+                              if (temporaryComposerActive()) {
+                                track("temporary_chat", {
+                                  action: "close",
+                                  entry: "composer",
+                                })
+                                composerSurfaces.openNewChat()
+                                return
+                              }
+                              track("temporary_chat", {
                                 action: "view",
                                 entry: "composer",
                               })
-                              props.onSearchOpen()
+                              props.onTemporaryChatOpen()
                             }}
                             onPointerDown={vibrateLight}
                           >
-                            <V2Icon name="search" />
+                            <V2Icon name="clock" />
                           </TooltipTrigger>
                           <TooltipContent>
-                            <T>Search</T>
+                            <T>Temporary chat. Not saved to memory.</T>
                           </TooltipContent>
                         </Tooltip>
                       </div>
@@ -6924,13 +6812,11 @@ export default function SendMessage(props: SendMessageProps) {
                                     ? "Uploading files..."
                                     : composerWriteBlockedReason()
                                       ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
-                                      : searchComposerActive()
-                                        ? "Ask Ditto"
-                                        : shouldQueueSubmit()
-                                          ? "Queue message"
-                                          : editingMessage()
-                                            ? "Save message edit"
-                                            : "Send message"
+                                      : shouldQueueSubmit()
+                                        ? "Queue message"
+                                        : editingMessage()
+                                          ? "Save message edit"
+                                          : "Send message"
                             }
                             class={
                               isVisibleAgentStreaming() && !composerHasText()
@@ -6967,9 +6853,6 @@ export default function SendMessage(props: SendMessageProps) {
                               </Match>
                               <Match when={isUploading()}>
                                 <T>Uploading files...</T>
-                              </Match>
-                              <Match when={searchComposerActive()}>
-                                <T>Ask Ditto</T>
                               </Match>
                               <Match
                                 when={

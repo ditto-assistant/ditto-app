@@ -1,7 +1,6 @@
 import {
   createEffect,
   createMemo,
-  createSignal,
   For,
   Match,
   on,
@@ -10,20 +9,16 @@ import {
   Switch,
 } from "solid-js"
 import { AgentTasksSidebarRail } from "@/components/agent-tasks/AgentTasksSidebarRail"
+import { createStore } from "solid-js/store"
 import { V2FriendsSidebarDirectory } from "@/components/v2/V2FriendsSurface"
 import { V2FilesSidebarDirectory } from "@/components/v2/V2FilesSurface"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2ThreadList from "@/components/v2/V2ThreadList"
-import V2SearchHistorySidebar from "@/components/v2/V2SearchHistorySidebar"
-import {
-  FLAG_APPS,
-  FLAG_COMPANIES,
-  FLAG_DEDICATED_GRAPHS,
-} from "@/api/features"
+import V2TemporaryChatsSidebar from "@/components/v2/V2TemporaryChatsSidebar"
 import {
   SETTINGS_SECTION_ORDER,
-  settingsNavItems,
   type SettingsSection,
+  visibleSettingsNavItems,
 } from "@/components/modals/Settings/settingsNav"
 import { useFeatures } from "@/hooks/useFeatures"
 import {
@@ -62,11 +57,8 @@ export default function V2SidebarContext(props: V2SidebarContextProps) {
             </section>
           </Show>
         </Match>
-        <Match when={activeDestination() === "search"}>
-          {/* The Search pane's left rail was empty. Prior searches are the one
-              thing that belongs here: a search is cheap to run and easy to
-              lose, and the card is stored, so reopening one is free. */}
-          <V2SearchHistorySidebar onNavigate={props.onNavigate} />
+        <Match when={activeDestination() === "temporary"}>
+          <V2TemporaryChatsSidebar onNavigate={props.onNavigate} />
         </Match>
         <Match when={activeDestination() === "files"}>
           <Show when={props.desktop}>
@@ -88,39 +80,37 @@ interface V2SettingsSidebarContextProps extends V2SidebarContextProps {
   showActiveState?: boolean
 }
 
+const settingsSectionDomId = (section: SettingsSection): string =>
+  `v2-settings-section-${section
+    .toLowerCase()
+    .replaceAll("&", "and")
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/(^-|-$)/g, "")}`
+
 export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
   const features = useFeatures()
   const surfaces = useSurfaceCoordinator()
   let settingsListRef: HTMLDivElement | undefined
-  const visibleItems = createMemo(() =>
-    settingsNavItems().filter((item) => {
-      const flag =
-        item.id === "companies"
-          ? FLAG_COMPANIES
-          : item.id === "groups"
-            ? FLAG_DEDICATED_GRAPHS
-            : item.id === "apps" || item.id === "developer"
-              ? FLAG_APPS
-              : undefined
-      if (!flag) return true
-      if (features.isLoading || features.isPending) return false
-      return features.data?.features?.[flag] === true
-    })
-  )
+  const visibleItems = createMemo(() => visibleSettingsNavItems(features))
   const activeSection = createMemo<SettingsSection>(() => {
     const active = visibleItems().find(
       (item) => item.id === settingsSurfaceTab()
     )
     return active?.section ?? "Account"
   })
-  const [expandedSection, setExpandedSection] =
-    createSignal<SettingsSection>(activeSection())
+  const [expandedSections, setExpandedSections] = createStore<
+    Record<SettingsSection, boolean>
+  >({
+    Personalization: activeSection() === "Personalization",
+    Account: activeSection() === "Account",
+    Connections: activeSection() === "Connections",
+    Notifications: activeSection() === "Notifications",
+    "Privacy & Data": activeSection() === "Privacy & Data",
+    "Plans & Usage": activeSection() === "Plans & Usage",
+    Advanced: activeSection() === "Advanced",
+  })
 
-  createEffect(on(activeSection, (section) => setExpandedSection(section)))
-
-  const selectSettingsTab = (
-    tab: ReturnType<typeof settingsNavItems>[number]["id"]
-  ): void => {
+  const selectSettingsTab = (tab: SettingsSurfaceTab): void => {
     if (props.onSelectTab) props.onSelectTab(tab)
     else surfaces.openSettings(tab)
     props.onNavigate?.()
@@ -128,21 +118,34 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
   const isActiveTab = (tab: SettingsSurfaceTab): boolean =>
     props.showActiveState !== false && settingsSurfaceTab() === tab
 
-  onMount(() => {
+  const scrollActiveTabIntoView = (): void => {
     queueMicrotask(() => {
       const activeLink = settingsListRef?.querySelector<HTMLElement>(
         ".v2-sidebar-settings-link[aria-current='page']"
       )
       activeLink?.scrollIntoView?.({ block: "nearest" })
     })
-  })
+  }
+
+  onMount(scrollActiveTabIntoView)
+
+  createEffect(
+    on(
+      settingsSurfaceTab,
+      () => {
+        setExpandedSections(activeSection(), true)
+        scrollActiveTabIntoView()
+      },
+      { defer: true }
+    )
+  )
 
   return (
     <section class="v2-sidebar-section" aria-label="Settings sections">
       <header class="v2-sidebar-section-header">
         <span>
           <strong>Settings</strong>
-          <small>Account, organizations, and connections</small>
+          <small>Personalize Ditto and manage your account</small>
         </span>
       </header>
 
@@ -156,10 +159,8 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
           {(section) => {
             const items = () =>
               visibleItems().filter((item) => item.section === section)
-            const expanded = () => expandedSection() === section
-            const sectionId = `v2-settings-section-${section
-              .toLowerCase()
-              .replaceAll(" ", "-")}`
+            const expanded = () => expandedSections[section]
+            const sectionId = settingsSectionDomId(section)
             return (
               <Show when={items().length > 0}>
                 <div class="v2-sidebar-settings-group">
@@ -169,7 +170,9 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
                     aria-label={section}
                     aria-expanded={expanded()}
                     aria-controls={sectionId}
-                    onClick={() => setExpandedSection(section)}
+                    onClick={() =>
+                      setExpandedSections(section, (isOpen) => !isOpen)
+                    }
                   >
                     <span>{section}</span>
                     <small aria-hidden="true">{items().length}</small>

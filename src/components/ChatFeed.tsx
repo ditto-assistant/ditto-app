@@ -46,7 +46,6 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import ErrorState from "@/components/ui/ErrorState"
-import { v2SearchCardFlowActive } from "@/components/v2/v2SearchComposer"
 import { LazyShow } from "@/lib/LazyShow"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
@@ -99,7 +98,7 @@ import {
   installScrollResetGuard,
   type ScrollResetGuard,
 } from "@/lib/scroll-reset-guard"
-import { useReducedMotion } from "@/hooks/useMediaQuery"
+import { useMediaQuery, useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -123,7 +122,8 @@ import { V2Glyph } from "@/components/v2/V2Brand"
 import V2HomeSurface, {
   V2ThreadEmptyState,
 } from "@/components/v2/V2HomeSurface"
-import V2SearchSurface from "@/components/v2/V2SearchSurface"
+import V2TemporaryChatSurface from "@/components/v2/V2TemporaryChatSurface"
+import { v2TemporaryChatScrollControl } from "@/components/v2/v2TemporaryChatComposer"
 import V2ConnectorChatSurface, {
   V2ConnectorChatSkeleton,
 } from "@/components/v2/V2ConnectorChatSurface"
@@ -147,13 +147,12 @@ import {
   refreshNotificationInbox,
   useNotificationInbox,
 } from "@/hooks/useNotificationInbox"
+import { useConnectorAttention } from "@/hooks/useConnectorAttention"
 import {
-  consumeV2SearchCardRequest,
   setV2CardReceiptScope,
   setV2CardSurfaceScope,
   showV2Chat,
   v2CardSurfaceView,
-  v2SearchCardRequest,
 } from "@/components/v2/v2CardSurfaceState"
 import {
   canOwnAttentionDeckSlot,
@@ -170,7 +169,11 @@ import {
   shouldActivateV2Onboarding,
   v2OnboardingStateRevision,
 } from "@/components/v2/v2OnboardingState"
-import { shouldShowV2Composer, shouldShowV2Dock } from "@/lib/v2Shell"
+import {
+  shouldShowV2Composer,
+  shouldShowV2Dock,
+  V2_DESKTOP_MEDIA_QUERY,
+} from "@/lib/v2Shell"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -213,6 +216,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const hasNotificationsSurface = () => genUIEnabled() || notificationsEnabled()
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
   const filesDirectory = useV2FilesDirectory()
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
 
   // --- Native connector chat (external threads with a connector origin) ---
   // A connector-backed thread renders the dedicated 1:1 view when the v5
@@ -255,16 +259,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
 
   const showComposer = () =>
-    shouldShowV2Composer(mainSurface(), filesDirectory.view()) &&
+    shouldShowV2Composer(mainSurface(), filesDirectory.view(), isDesktop()) &&
     // The native connector chat surface brings its own platform composer;
     // the Ditto composer would send to the Ditto agent, not the platform.
     !connectorChatSession() &&
     // Full-screen Notifications owns the pane without a composer.
-    v2CardSurfaceView() !== "cards" &&
-    // Once a Search turn is running or answered, the cards are the
-    // conversation: follow-ups happen inside them, and the composer below
-    // was a second input the agent was not listening to.
-    !(mainSurface() === "search" && v2SearchCardFlowActive())
+    v2CardSurfaceView() !== "cards"
+  const keepComposerMounted = () =>
+    showComposer() || (mainSurface() === "new-chat" && !isDesktop())
   const attentionCardCache = new Map<
     string,
     { fingerprint: string; card: V2AttentionCard }
@@ -405,6 +407,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // the app-wide boundary and remount `#main-content`, losing scroll and focus
   // on every surface at once.
   useNotificationInbox()
+  // Broken chat-app connections surface in the same inbox. Client-derived
+  // rather than durable because no backend producer emits connector errors —
+  // see useConnectorAttention. Mounted here for the same reason as the inbox:
+  // it must run whether or not Settings is open, and it never reads .data
+  // during render.
+  useConnectorAttention()
   // Live server-side notifications ride the existing chat WebSocket user
   // topic — the same pipeline agent-job realtime already publishes on. The
   // generic "notification" envelope and "agent.job" events both map in.
@@ -485,14 +493,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     setMainSurface("chat")
   })
 
-  // Search stopped being a Cards-surface session (it is its own inline
-  // surface), so a queued request from an older tab simply opens Search.
-  createEffect(() => {
-    const request = v2SearchCardRequest()
-    if (!consumeV2SearchCardRequest(request)) return
-    returnToRegularConversation()
-    setMainSurface("search")
-  })
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   // Moderation is an explicit company capability, not a synonym for canWrite.
@@ -1031,14 +1031,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const showFiles = createMemo(() => mainSurface() === "files")
   const showFriends = createMemo(() => mainSurface() === "friends")
-  const showSearch = createMemo(() => mainSurface() === "search")
+  const showTemporary = createMemo(() => mainSurface() === "temporary")
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
   const activeScrollToBottomControl = createMemo<ScrollToBottomControl | null>(
     () => {
-      // Search cards no longer render a conversation in the drawer, so there is
-      // no second scroll container to choose between.
+      // Temporary Chats own their own scroller; while that surface is up its
+      // control is the one the composer shelf should show.
+      if (mainSurface() === "temporary") return v2TemporaryChatScrollControl()
       const control = mainScrollToBottomControl()
       if (!control) return null
 
@@ -1210,9 +1211,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             </Suspense>
           </Match>
 
-          <Match when={showSearch()}>
+          <Match when={showTemporary()}>
             <Suspense fallback={<V2SurfaceSkeleton />}>
-              <V2SearchSurface />
+              <V2TemporaryChatSurface />
             </Suspense>
           </Match>
 
@@ -1435,8 +1436,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           class="v2-mobile-command-region"
           aria-label={t(msg("Ditto commands"))}
         >
-          <Show when={showComposer()}>
-            <div class="v2-primary-compose-shell">
+          <Show when={keepComposerMounted()}>
+            <div
+              class="v2-primary-compose-shell"
+              classList={{ hidden: !showComposer() }}
+              aria-hidden={showComposer() ? undefined : "true"}
+            >
               <Suspense
                 fallback={
                   <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />

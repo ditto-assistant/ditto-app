@@ -42,4 +42,10 @@ describe("V2 mobile sidebar reveal style contract", () => {
     expect(revealStyles).toContain("max(84vw, 320px)")
     expect(revealStyles).toContain("100vw")
   })
+
+  it("uses the full viewport when the Settings navigation drawer opens", () => {
+    expect(revealStyles).toMatch(
+      /\.v2-sidebar-overlay \{[\s\S]*?position: absolute;[\s\S]*?inset: 0;/
+    )
+  })
 })

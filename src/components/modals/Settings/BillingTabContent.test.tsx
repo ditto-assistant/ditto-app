@@ -1,9 +1,29 @@
 /// <reference lib="dom" />
-import { render, screen } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import BillingTabContent from "./BillingTabContent"
 
 const mocks = vi.hoisted(() => ({
+  additionalTiers: [] as Array<{
+    description: string
+    mostPopular: boolean
+    name: string
+    planTier: number
+    prices: Array<{
+      amount: number
+      currency: string
+      interval: string
+      lookupKey: string
+    }>
+  }>,
+  createCheckout: vi.fn(),
+  createPortal: vi.fn(),
   isNative: false,
   isNativeIOS: false,
   userData: {
@@ -25,6 +45,12 @@ const mocks = vi.hoisted(() => ({
     testPlanTier?: number
     testSubscriptionStatus?: string
   },
+}))
+
+vi.mock("@/api/subscriptions", () => ({
+  createBillingPortalSession: mocks.createPortal,
+  createSubscriptionCheckoutSession: mocks.createCheckout,
+  getSubscriptionTiers: vi.fn(),
 }))
 
 vi.mock("@/lib/platform", () => ({
@@ -66,7 +92,7 @@ vi.mock("@tanstack/solid-query", () => ({
         {
           description: "Monthly Ditto access",
           mostPopular: true,
-          name: "Pro",
+          name: "Spark",
           planTier: 1,
           prices: [
             {
@@ -77,6 +103,7 @@ vi.mock("@tanstack/solid-query", () => ({
             },
           ],
         },
+        ...mocks.additionalTiers,
       ],
     },
     isLoading: false,
@@ -90,6 +117,7 @@ describe("BillingTabContent", () => {
     vi.unstubAllEnvs()
     mocks.isNative = false
     mocks.isNativeIOS = false
+    mocks.additionalTiers = []
     mocks.userData = {
       balance: 0,
       billingProvider: "none",
@@ -108,6 +136,75 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Credit top-up")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
+  })
+
+  it("uses one flat V2 group with pressed plan rows", () => {
+    render(() => <BillingTabContent />)
+
+    const billing = screen.getByRole("region", { name: "Ditto billing" })
+    const statusRow = within(billing).getByText("Status").closest("div")
+    const selectedPlan = within(billing).getByRole("button", { name: /Flex/ })
+
+    expect(billing).toHaveClass("v2-settings-group")
+    expect(billing.querySelector('[data-slot="card"]')).toBeNull()
+    expect(statusRow?.closest(".v2-settings-row")).not.toBeNull()
+    expect(selectedPlan).toHaveAttribute("aria-pressed", "true")
+    expect(selectedPlan).toHaveAttribute(
+      "aria-labelledby",
+      "billing-plan-1-label billing-plan-1-price"
+    )
+    expect(selectedPlan).toHaveAttribute(
+      "aria-describedby",
+      "billing-plan-1-description"
+    )
+    expect(selectedPlan).toHaveAccessibleName(/Flex.*\$/)
+    expect(selectedPlan.closest("li")).toHaveClass("v2-settings-row")
+    expect(selectedPlan.closest("li")).toHaveAttribute("data-tone", "positive")
+  })
+
+  it("keeps plan selection and checkout identifiers unchanged", async () => {
+    mocks.additionalTiers = [
+      {
+        description: "More monthly Ditto access",
+        mostPopular: false,
+        name: "Plus",
+        planTier: 2,
+        prices: [
+          {
+            amount: 2000,
+            currency: "usd",
+            interval: "month",
+            lookupKey: "plus_monthly",
+          },
+        ],
+      },
+    ]
+    mocks.createCheckout.mockRejectedValueOnce(new Error("Navigation blocked"))
+
+    render(() => <BillingTabContent />)
+
+    const flex = screen.getByRole("button", { name: /Flex/ })
+    const plus = screen.getByRole("button", { name: /Plus/ })
+    expect(flex).toHaveAttribute("aria-pressed", "true")
+    expect(plus).toHaveAttribute("aria-pressed", "false")
+
+    fireEvent.click(plus)
+
+    expect(flex).toHaveAttribute("aria-pressed", "false")
+    expect(plus).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Set up Ditto billing for \$20\/mo/,
+      })
+    )
+
+    await waitFor(() => {
+      expect(mocks.createCheckout).toHaveBeenCalledWith({
+        email: "test@example.com",
+        lookupKey: "plus_monthly",
+        planTier: 2,
+      })
+    })
   })
 
   it("renders RevenueCat billing for native iOS", () => {
@@ -168,7 +265,7 @@ describe("BillingTabContent", () => {
         "You chose to manage billing through Apple. Open Ditto on iOS or Apple Subscriptions to make changes to this plan."
       )
     ).toBeInTheDocument()
-    expect(screen.queryByText("Pro")).toBeNull()
+    expect(screen.queryByText("Flex")).toBeNull()
     expect(screen.queryByText("Manage subscription")).toBeNull()
     expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
   })
@@ -193,11 +290,11 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Balance")).toBeInTheDocument()
     expect(screen.getByText("$0.00")).toBeInTheDocument()
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Strong Ditto - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Plus - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
     expect(screen.getByText("$10.00")).toBeInTheDocument()
     expect(screen.getByText("Managed through Apple")).toBeInTheDocument()
-    expect(screen.queryByText("Pro")).toBeNull()
+    expect(screen.queryByText("Flex")).toBeNull()
     expect(screen.queryByText("Manage subscription")).toBeNull()
     expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
   })
@@ -219,7 +316,7 @@ describe("BillingTabContent", () => {
     render(() => <BillingTabContent />)
 
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Hero Ditto - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Pro - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
     expect(screen.getByText("$20.00")).toBeInTheDocument()
   })
@@ -242,7 +339,7 @@ describe("BillingTabContent", () => {
 
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("TestFlight")).toBeInTheDocument()
-    expect(screen.queryByText("Strong Ditto - TestFlight")).toBeNull()
+    expect(screen.queryByText("Plus - TestFlight")).toBeNull()
   })
 
   it("shows top-up-only test balance without TestFlight subscription state on web", () => {
@@ -265,7 +362,7 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
     expect(screen.getByText("$10.00")).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
-    expect(screen.getByText("Pro")).toBeInTheDocument()
+    expect(screen.getByText("Flex")).toBeInTheDocument()
   })
 
   it("hides TestFlight subscription fields in production on web", () => {
@@ -289,7 +386,7 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.getByText("Balance")).toBeInTheDocument()
     expect(screen.getByText("$0.00")).toBeInTheDocument()
-    expect(screen.getByText("Pro")).toBeInTheDocument()
+    expect(screen.getByText("Flex")).toBeInTheDocument()
     expect(screen.getByText(/Set up Ditto billing/)).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
     expect(screen.queryByText("Status - TestFlight")).toBeNull()

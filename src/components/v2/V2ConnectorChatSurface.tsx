@@ -20,12 +20,18 @@ import {
   createMemo,
   createSignal,
   For,
+  Match,
   on,
   onCleanup,
   onMount,
   Show,
+  Switch,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
+import {
+  type ConnectorAttachment,
+  fetchConnectorAttachment,
+} from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
@@ -51,7 +57,6 @@ import {
 import {
   buildConnectorThreadItems,
   connectionForProvider,
-  connectorAttachmentIsInlineImage,
   connectorAttachmentLabel,
   type ConnectorComposerMode,
   connectorComposerPlaceholder,
@@ -153,6 +158,188 @@ const AttachmentIcon: Component<{ type: string }> = (props) => {
   return <Dynamic component={Icon()} size={14} aria-hidden="true" />
 }
 
+type AttachmentLoadState = "idle" | "loading" | "ready" | "error"
+
+/**
+ * Provider media with a direct public URL can render normally. Telegram media
+ * uses a relative Ditto URL, so it is fetched with Firebase auth and converted
+ * to a short-lived local blob URL. Images/video/audio load near the viewport;
+ * files wait for a click so opening a long thread never downloads every file.
+ */
+const ConnectorAttachmentView: Component<{
+  attachment: ConnectorAttachment
+}> = (props) => {
+  const t = useT()
+  const [state, setState] = createSignal<AttachmentLoadState>("idle")
+  const [localURL, setLocalURL] = createSignal("")
+  const [error, setError] = createSignal("")
+  let root: HTMLDivElement | undefined
+  let objectURL = ""
+  let controller: AbortController | undefined
+
+  const isAuthenticated = () => props.attachment.url.startsWith("/api/")
+
+  const load = async (): Promise<string> => {
+    if (localURL()) return localURL()
+    if (!props.attachment.url) {
+      setState("error")
+      setError(t(msg("Attachment unavailable")))
+      return ""
+    }
+    if (!isAuthenticated()) {
+      setLocalURL(props.attachment.url)
+      setState("ready")
+      return props.attachment.url
+    }
+    if (state() === "loading") return ""
+    controller?.abort()
+    controller = new AbortController()
+    setState("loading")
+    setError("")
+    const result = await fetchConnectorAttachment(
+      props.attachment.url,
+      controller.signal
+    )
+    if (result.err) {
+      if (result.err.name !== "AbortError") {
+        setError(result.err.message)
+        setState("error")
+      }
+      return ""
+    }
+    objectURL = URL.createObjectURL(result.ok)
+    setLocalURL(objectURL)
+    setState("ready")
+    return objectURL
+  }
+
+  const download = async () => {
+    const href = await load()
+    if (!href) return
+    const anchor = document.createElement("a")
+    anchor.href = href
+    anchor.download = props.attachment.name || "attachment"
+    anchor.rel = "noopener"
+    anchor.click()
+  }
+
+  onMount(() => {
+    if (props.attachment.type === "file") return
+    if (!isAuthenticated()) {
+      void load()
+      return
+    }
+    if (typeof IntersectionObserver === "undefined") {
+      void load()
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect()
+          void load()
+        }
+      },
+      { rootMargin: "240px" }
+    )
+    if (root) observer.observe(root)
+    onCleanup(() => observer.disconnect())
+  })
+
+  onCleanup(() => {
+    controller?.abort()
+    if (objectURL) URL.revokeObjectURL(objectURL)
+  })
+
+  const label = () => connectorAttachmentLabel(props.attachment)
+  return (
+    <div
+      ref={(element) => {
+        root = element
+      }}
+      class="v2-connector-attachment"
+      classList={{ "is-file": props.attachment.type === "file" }}
+    >
+      <Switch>
+        <Match when={state() === "ready" && props.attachment.type === "image"}>
+          <a
+            class="v2-connector-attachment-image-link"
+            href={localURL()}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t(msg("Open image attachment"))}
+          >
+            <img
+              class="v2-connector-attachment-image"
+              src={localURL()}
+              alt={props.attachment.name || t(msg("Image attachment"))}
+              loading="lazy"
+            />
+          </a>
+        </Match>
+        <Match when={state() === "ready" && props.attachment.type === "video"}>
+          <video
+            class="v2-connector-attachment-video"
+            src={localURL()}
+            controls
+            preload="metadata"
+            aria-label={props.attachment.name || t(msg("Video attachment"))}
+          />
+        </Match>
+        <Match when={state() === "ready" && props.attachment.type === "audio"}>
+          <audio
+            class="v2-connector-attachment-audio"
+            src={localURL()}
+            controls
+            preload="metadata"
+            aria-label={props.attachment.name || t(msg("Audio attachment"))}
+          />
+        </Match>
+        <Match when={props.attachment.type === "file"}>
+          <button
+            type="button"
+            class="v2-connector-attachment-chip"
+            disabled={state() === "loading"}
+            onClick={() => void download()}
+            title={error() || t(msg("Download attachment"))}
+          >
+            <Show
+              when={state() !== "loading"}
+              fallback={
+                <Loader2 size={14} class="animate-spin" aria-hidden="true" />
+              }
+            >
+              <AttachmentIcon type={props.attachment.type} />
+            </Show>
+            <span>{state() === "error" ? t(msg("Try again")) : label()}</span>
+          </button>
+        </Match>
+        <Match when={state() === "error"}>
+          <button
+            type="button"
+            class="v2-connector-attachment-state is-error"
+            onClick={() => void load()}
+            title={error()}
+          >
+            <AttachmentIcon type={props.attachment.type} />
+            <span>{t(msg("Attachment unavailable · Try again"))}</span>
+          </button>
+        </Match>
+        <Match when={true}>
+          <span
+            class="v2-connector-attachment-state"
+            role="status"
+            aria-label={t(msg("Loading attachment"))}
+          >
+            <Loader2 size={14} class="animate-spin" aria-hidden="true" />
+            <span>{t(msg("Loading attachment…"))}</span>
+          </span>
+        </Match>
+      </Switch>
+    </div>
+  )
+}
+
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
   props
@@ -210,24 +397,7 @@ const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
           </div>
         </Show>
         <For each={item().message.attachments}>
-          {(attachment) => (
-            <Show
-              when={connectorAttachmentIsInlineImage(attachment)}
-              fallback={
-                <span class="v2-connector-attachment-chip">
-                  <AttachmentIcon type={attachment.type} />
-                  <span>{connectorAttachmentLabel(attachment)}</span>
-                </span>
-              }
-            >
-              <img
-                class="v2-connector-attachment-image"
-                src={attachment.url}
-                alt={attachment.name || t(msg("Image attachment"))}
-                loading="lazy"
-              />
-            </Show>
-          )}
+          {(attachment) => <ConnectorAttachmentView attachment={attachment} />}
         </For>
         <Show when={item().endOfRun}>
           <time

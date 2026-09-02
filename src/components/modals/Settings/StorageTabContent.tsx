@@ -961,7 +961,7 @@ const StorageTabContent: Component = () => {
                       href={HIPPIUS_TOKEN_DOCS_URL}
                       target="_blank"
                       rel="noopener noreferrer"
-                      class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                      class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                       aria-label={t(msg("Open Hippius S3 token documentation"))}
                     >
                       <ExternalLink class="h-4 w-4" />

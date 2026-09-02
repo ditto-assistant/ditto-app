@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import V2AccountSurface from "./V2AccountSurface"
 import { V2ShellNavigationContext } from "./V2ShellNavigationContext"
 
@@ -12,6 +12,45 @@ const mocks = vi.hoisted(() => ({
   openFiles: vi.fn(),
   openArtifact: vi.fn(),
   selectSourceFilter: vi.fn(),
+  profileData: {
+    balance: 2_500_000_000,
+    firstName: "Rowan",
+    lastName: "Ellis",
+    handle: "rowan",
+    profileDescription: "Building useful tools.",
+    profileLinks: [{ title: "Website", url: "https://example.com" }],
+  } as {
+    balance: number
+    firstName: string
+    handle: string
+    lastName: string
+    planTier?: number
+    profileDescription: string
+    profileLinks: Array<{ title: string; url: string }>
+    subscriptionStatus?: string
+  },
+  isDesktop: true,
+  addAccount: vi.fn(),
+  switchAccount: vi.fn(),
+  accountSessions: [
+    {
+      id: "default",
+      uid: "user-1",
+      email: "person@example.com",
+      displayName: "Person",
+      photoURL: null,
+      lastActiveAt: 2,
+    },
+    {
+      id: "work",
+      uid: "user-2",
+      email: "work@example.com",
+      displayName: "Work account",
+      photoURL: null,
+      lastActiveAt: 1,
+    },
+  ],
+  activeAccountID: "default",
   storageStatus: {
     configured: true,
     enabled: true,
@@ -44,6 +83,10 @@ vi.mock("@/hooks/useAuth", () => ({
       displayName: "Person",
       photoURL: null,
     }),
+    accountSessions: () => mocks.accountSessions,
+    activeAccountID: () => mocks.activeAccountID,
+    addAccount: mocks.addAccount,
+    switchAccount: mocks.switchAccount,
     signOut: vi.fn(),
   }),
 }))
@@ -54,13 +97,8 @@ vi.mock("@/hooks/useThreads", () => ({
 
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
-    data: {
-      balance: 2_500_000_000,
-      firstName: "Rowan",
-      lastName: "Ellis",
-      handle: "rowan",
-      profileDescription: "Building useful tools.",
-      profileLinks: [{ title: "Website", url: "https://example.com" }],
+    get data() {
+      return mocks.profileData
     },
     isLoading: false,
     isPending: false,
@@ -141,6 +179,11 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   }),
 }))
 
+vi.mock("@/lib/brand-icons", () => ({
+  SiGoogleColor: () => <span aria-hidden="true">Google</span>,
+  SiSlackColor: () => <span aria-hidden="true">Slack</span>,
+}))
+
 vi.mock("@/components/v2/V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({
     openArtifact: mocks.openArtifact,
@@ -149,21 +192,57 @@ vi.mock("@/components/v2/V2FilesDirectory", () => ({
 }))
 
 describe("V2AccountSurface", () => {
+  beforeEach(() => {
+    mocks.isDesktop = true
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: mocks.isDesktop,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }))
+    )
+  })
+
   afterEach(() => {
+    window.history.replaceState({}, "", "/")
     mocks.settingsTab = "storage"
+    mocks.profileData = {
+      balance: 2_500_000_000,
+      firstName: "Rowan",
+      lastName: "Ellis",
+      handle: "rowan",
+      profileDescription: "Building useful tools.",
+      profileLinks: [{ title: "Website", url: "https://example.com" }],
+    }
     mocks.storageStatus = {
       configured: true,
       enabled: true,
       bucket: "private-files",
       credentialState: "ready",
     }
+    vi.unstubAllGlobals()
+    mocks.activeAccountID = "default"
+    mocks.addAccount.mockReset()
+    mocks.addAccount.mockResolvedValue(undefined)
+    mocks.switchAccount.mockReset()
+    mocks.switchAccount.mockResolvedValue(undefined)
     vi.clearAllMocks()
   })
 
-  it("gives nested Settings screens a visible route back to Account", async () => {
+  it("gives desktop Settings details a visible route back to Account", async () => {
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface settingsSurface={<div>Storage settings</div>} />
       </V2ShellNavigationContext.Provider>
@@ -185,12 +264,44 @@ describe("V2AccountSurface", () => {
     expect(mocks.requestSettings).toHaveBeenCalledOnce()
   })
 
+  it("returns mobile Settings details to the Settings directory", async () => {
+    mocks.isDesktop = false
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <V2AccountSurface settingsSurface={<div>Storage settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    const back = screen.getByRole("button", { name: "Back to Settings" })
+    expect(back).toHaveTextContent("Settings")
+    expect(
+      screen.getByRole("button", { name: "Open settings navigation" })
+    ).toBeInTheDocument()
+
+    await fireEvent.click(back)
+
+    expect(mocks.openSidebar).toHaveBeenCalledOnce()
+    expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
+  })
+
   it("renders truthful usage summaries without inventing missing totals", () => {
     mocks.settingsTab = "usage"
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
       </V2ShellNavigationContext.Provider>
@@ -218,7 +329,11 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
       </V2ShellNavigationContext.Provider>
@@ -238,7 +353,11 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
       </V2ShellNavigationContext.Provider>
@@ -253,7 +372,11 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
       </V2ShellNavigationContext.Provider>
@@ -272,7 +395,11 @@ describe("V2AccountSurface", () => {
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
       </V2ShellNavigationContext.Provider>
@@ -294,12 +421,242 @@ describe("V2AccountSurface", () => {
     expect(screen.queryByText(/view public profile/i)).not.toBeInTheDocument()
   })
 
+  it.each([
+    { planTier: 1, planName: "Flex" },
+    { planTier: 2, planName: "Plus" },
+    { planTier: 3, planName: "Pro" },
+  ])("names active plan tier $planTier $planName", ({ planTier, planName }) => {
+    mocks.settingsTab = "general"
+    mocks.profileData = {
+      ...mocks.profileData,
+      planTier,
+      subscriptionStatus: "active",
+    }
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    expect(screen.getByText(`${planName} · Active`)).toBeInTheDocument()
+    expect(screen.queryByText(`Plan tier ${planTier} · Active`)).toBeNull()
+  })
+
+  it("switches between saved Ditto accounts from the visible Account page", async () => {
+    mocks.settingsTab = "general"
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    const trigger = screen.getByRole("button", { name: /switch account/i })
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu")
+    expect(trigger).toHaveTextContent("person@example.com")
+
+    await fireEvent.click(trigger)
+    await Promise.resolve()
+
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getAllByText("person@example.com")).toHaveLength(2)
+    const accountMenu = screen.getByRole("menu", {
+      name: "Signed in accounts",
+    })
+    let workAccount = screen.getByRole("menuitem", {
+      name: /switch to work account/i,
+    })
+    const addAccount = screen.getByRole("menuitem", {
+      name: "Add another account",
+    })
+    expect(workAccount).toHaveFocus()
+
+    await fireEvent.keyDown(accountMenu, { key: "ArrowDown" })
+    expect(addAccount).toHaveFocus()
+    await fireEvent.keyDown(accountMenu, { key: "ArrowUp" })
+    expect(workAccount).toHaveFocus()
+
+    await fireEvent.keyDown(accountMenu, { key: "Escape" })
+    await Promise.resolve()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).toHaveFocus()
+
+    await fireEvent.click(trigger)
+    workAccount = screen.getByRole("menuitem", {
+      name: /switch to work account/i,
+    })
+    expect(workAccount).toHaveTextContent("work@example.com")
+
+    await fireEvent.click(workAccount)
+    await Promise.resolve()
+
+    expect(mocks.switchAccount).toHaveBeenCalledWith("work")
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).toHaveFocus()
+  })
+
+  it("keeps the account chooser open and reports switch failures", async () => {
+    mocks.settingsTab = "general"
+    mocks.switchAccount.mockRejectedValueOnce(new Error("offline"))
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    const trigger = screen.getByRole("button", { name: /switch account/i })
+    await fireEvent.click(trigger)
+    await fireEvent.click(
+      screen.getByRole("menuitem", { name: /switch to work account/i })
+    )
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t switch accounts. Please try again."
+    )
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    consoleError.mockRestore()
+  })
+
+  it("keeps all account actions disabled while a switch is pending", async () => {
+    mocks.settingsTab = "general"
+    let finishSwitch: (() => void) | undefined
+    mocks.switchAccount.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSwitch = resolve
+        })
+    )
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    const trigger = screen.getByRole("button", { name: /switch account/i })
+    await fireEvent.click(trigger)
+    const workAccount = screen.getByRole("menuitem", {
+      name: /switch to work account/i,
+    })
+    const addAccount = screen.getByRole("menuitem", {
+      name: "Add another account",
+    })
+    await fireEvent.click(workAccount)
+
+    expect(workAccount).toBeDisabled()
+    expect(workAccount).toHaveAttribute("aria-busy", "true")
+    expect(workAccount).toHaveTextContent("Switching…")
+    expect(addAccount).toBeDisabled()
+
+    finishSwitch?.()
+    await waitFor(() =>
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+    )
+  })
+
+  it("adds another account and preserves the complete return path", async () => {
+    mocks.settingsTab = "general"
+    const navigateToAccountLogin = vi.fn()
+    window.history.replaceState({}, "", "/settings/general?graph=team#profile")
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <V2AccountSurface
+          settingsSurface={<div>Account settings</div>}
+          navigateToAccountLogin={navigateToAccountLogin}
+        />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /switch account/i })
+    )
+    await fireEvent.click(
+      screen.getByRole("menuitem", { name: "Add another account" })
+    )
+
+    await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
+    expect(navigateToAccountLogin).toHaveBeenCalledWith(
+      "/login?redirect=%2Fsettings%2Fgeneral%3Fgraph%3Dteam%23profile"
+    )
+  })
+
+  it("keeps the chooser open and reports add-account failures", async () => {
+    mocks.settingsTab = "general"
+    mocks.addAccount.mockRejectedValueOnce(new Error("offline"))
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    const trigger = screen.getByRole("button", { name: /switch account/i })
+    await fireEvent.click(trigger)
+    const addAccount = screen.getByRole("menuitem", {
+      name: "Add another account",
+    })
+    await fireEvent.click(addAccount)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t start sign-in. Please try again."
+    )
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(addAccount).not.toBeDisabled()
+    consoleError.mockRestore()
+  })
+
   it("keeps connection and shared-object actions on their real routes", async () => {
     mocks.settingsTab = "general"
 
     render(() => (
       <V2ShellNavigationContext.Provider
-        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
       </V2ShellNavigationContext.Provider>
@@ -314,5 +671,39 @@ describe("V2AccountSurface", () => {
     expect(mocks.openArtifact).toHaveBeenCalledWith(
       expect.objectContaining({ id: "shared-1" })
     )
+  })
+
+  it("labels Account quick links by their real Settings destinations", async () => {
+    mocks.settingsTab = "general"
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    expect(
+      screen.queryByRole("button", { name: "Interface" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Proactive Suggestions" })
+    ).not.toBeInTheDocument()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Personalization" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Workflows" }))
+
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenNthCalledWith(
+      1,
+      "preferences"
+    )
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenNthCalledWith(2, "workflows")
   })
 })

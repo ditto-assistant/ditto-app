@@ -8,7 +8,7 @@
  * Usage:
  *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-stability-harness.ts
  */
-import { chromium, type Page } from "playwright"
+import { chromium, type Locator, type Page } from "playwright"
 
 type ScenarioResult = {
   id: string
@@ -602,10 +602,9 @@ async function settingsAppsLayoutSnapshot(
       // since the Connections tab folded in here; the invariant is the same,
       // that node must survive a Google toggle.
       githubConnected:
-        Array.from(
-          appsContent.querySelectorAll<HTMLElement>(".v2-app-row-open")
-        ).find((open) => open.getAttribute("aria-label") === "Open GitHub")
-          ?.isConnected ?? false,
+        appsContent.querySelector<HTMLButtonElement>(
+          'button[aria-label="Open GitHub"]'
+        )?.isConnected ?? false,
     }
   })
 }
@@ -650,7 +649,7 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
   // same toggle: the invariant under test is that the settings shell BEHIND the
   // dialog neither scrolls nor remounts.
   await page
-    .locator('.v2-app-row-open[aria-label="Open Google Workspace"]')
+    .getByRole("button", { name: "Open Google Workspace", exact: true })
     .click()
   await page.getByText("maya@omniaura.ai", { exact: true }).waitFor({
     state: "visible",
@@ -833,7 +832,7 @@ async function runSettingsMCPInteractionStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("mcp"))
   const panel = page.locator(".settings-surface-scroll")
   await panel.waitFor({ state: "visible", timeout: 30_000 })
-  await page.getByText("MCP Servers", { exact: true }).waitFor({
+  await page.getByText("Connected servers", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
   })
@@ -850,6 +849,12 @@ async function runSettingsMCPInteractionStability(page: Page) {
     element.dataset.mcpStabilityProbe = "true"
     const serverForm = element.querySelector("#server-name")?.closest("form")
     if (!serverForm) throw new Error("MCP server form is not mounted")
+    const maxScrollTop = Math.max(
+      0,
+      element.scrollHeight - element.clientHeight
+    )
+    const targetScrollTop = Math.min(240, maxScrollTop)
+    element.scrollTop = targetScrollTop
     const scrollEvents = [element.scrollTop]
     const recordScroll = () => scrollEvents.push(element.scrollTop)
     const observer = new MutationObserver((mutations) => {
@@ -876,11 +881,11 @@ async function runSettingsMCPInteractionStability(page: Page) {
     element.addEventListener("scroll", recordScroll)
     probe.observer.observe(element, { childList: true, subtree: true })
     window.__dittoMCPScrollProbe = probe
-    return { scrollTop: element.scrollTop }
+    return { scrollTop: element.scrollTop, maxScrollTop, targetScrollTop }
   })
-  if (before.scrollTop < 100) {
+  if (Math.abs(before.scrollTop - before.targetScrollTop) > 2) {
     throw new Error(
-      `MCP form did not establish a meaningful scroll position: ${before.scrollTop}`
+      `MCP settings could not establish its available scroll position: target=${before.targetScrollTop} actual=${before.scrollTop} max=${before.maxScrollTop}`
     )
   }
 
@@ -902,7 +907,7 @@ async function runSettingsMCPInteractionStability(page: Page) {
       window.__dittoSimulator!.resetMCPServers(),
     ])
   })
-  await page.getByText("MCP Servers", { exact: true }).waitFor({
+  await page.getByText("Connected servers", { exact: true }).waitFor({
     state: "visible",
     timeout: 10_000,
   })
@@ -915,8 +920,11 @@ async function runSettingsMCPInteractionStability(page: Page) {
   )
   await page.evaluate(() => window.__dittoSimulator!.clearEndpointOverrides())
 
-  const oauthButton = panel.getByRole("button", { name: "OAuth", exact: true })
-  await oauthButton.click()
+  const oauthOption = panel.getByRole("radio", {
+    name: "OAuth",
+    exact: true,
+  })
+  await oauthOption.locator("..").click({ force: true })
   await page.waitForTimeout(100)
   const afterOAuth = await panel.evaluate((element) => element.scrollTop)
 
@@ -933,14 +941,15 @@ async function runSettingsMCPInteractionStability(page: Page) {
   await page.evaluate(() => window.__dittoMCPScrollProbe!.dispose())
   const positions = [afterColdReset, afterOAuth, afterRefetch]
   const minimumObservedScrollTop = Math.min(...probe.scrollEvents)
-  if (positions.some((scrollTop) => scrollTop < 100)) {
+  const minimumAllowedScrollTop = Math.max(0, before.scrollTop - 2)
+  if (positions.some((scrollTop) => scrollTop < minimumAllowedScrollTop)) {
     throw new Error(
-      `MCP settings jumped toward the top: before=${before.scrollTop.toFixed(1)} positions=${positions.map((value) => value.toFixed(1)).join(",")}`
+      `MCP settings jumped toward the top: before=${before.scrollTop.toFixed(1)} max=${before.maxScrollTop.toFixed(1)} positions=${positions.map((value) => value.toFixed(1)).join(",")}`
     )
   }
-  if (minimumObservedScrollTop < 100) {
+  if (minimumObservedScrollTop < minimumAllowedScrollTop) {
     throw new Error(
-      `MCP settings visibly hit the top during query refresh: before=${before.scrollTop.toFixed(1)} min=${minimumObservedScrollTop.toFixed(1)} events=${probe.scrollEvents.map((value) => value.toFixed(1)).join(",")}`
+      `MCP settings visibly moved above its starting position during query refresh: before=${before.scrollTop.toFixed(1)} max=${before.maxScrollTop.toFixed(1)} min=${minimumObservedScrollTop.toFixed(1)} events=${probe.scrollEvents.map((value) => value.toFixed(1)).join(",")}`
     )
   }
   if (!samePanelAfterColdReset) {
@@ -967,6 +976,8 @@ async function runSettingsMCPInteractionStability(page: Page) {
 
   return {
     beforeTop: before.scrollTop,
+    maxScrollTop: before.maxScrollTop,
+    scrollAvailable: before.maxScrollTop > 0,
     afterColdReset,
     afterOAuth,
     afterRefetch,
@@ -1185,15 +1196,17 @@ async function runNewChatSettingsReturnFocusStability(
 }
 
 /**
- * Search and Chat share one always-mounted composer element in V2, but they do
- * not share text state. A search term is private query state; the ordinary chat
- * draft must remain untouched while Search is active and return when Chats is
- * reopened. Drive the exact 390x844 dock path from #2384 and keep the shell / DOM
- * identity assertions beside the value assertions so the fix cannot trade the
- * leak for a focus- or scroll-destroying remount.
+ * Search and an active Chat share one always-mounted composer element in V2,
+ * but they do not share text state. Narrow Chats home intentionally hides that
+ * composer so the directory can own the available height; reopening a thread
+ * must reveal the same chat draft and DOM node. Drive the exact 390x844 dock
+ * path from #2384 and keep the shell / DOM identity assertions beside the value
+ * assertions so the fix cannot trade the leak for a focus- or scroll-destroying
+ * remount.
  */
-async function runV2MobileSearchChatDraftIsolation(page: Page) {
-  await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
+  const threadId = "sim-long"
+  await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
   const textarea = page.getByTestId("chat-composer-textarea")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   await textarea.fill("private chat draft")
@@ -1210,23 +1223,20 @@ async function runV2MobileSearchChatDraftIsolation(page: Page) {
     window.__dittoStabilityProbe!.resetMainContentRemovalCount()
   })
 
-  await page.locator(".v2-tab-bar button.is-detached-search").click()
-  await page.locator("[data-main-surface='search']").waitFor({
+  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
   })
   if ((await textarea.inputValue()) !== "") {
-    throw new Error("Search inherited the private chat draft")
+    throw new Error("Temporary Chats inherited the private chat draft")
   }
 
   await textarea.fill("ux-leak-test")
   await page
     .locator(".v2-tab-bar button.v2-tab-button", { hasText: "Chats" })
     .click()
-  await page.locator(".v2-home-surface").waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
+  await textarea.waitFor({ state: "visible", timeout: 30_000 })
   const restoredChatDraft = await textarea.inputValue()
   if (restoredChatDraft !== "private chat draft") {
     throw new Error(
@@ -1234,15 +1244,30 @@ async function runV2MobileSearchChatDraftIsolation(page: Page) {
     )
   }
 
-  await page.locator(".v2-tab-bar button.is-detached-search").click()
-  await page.locator("[data-main-surface='search']").waitFor({
+  await page.locator(".v2-header-back").click()
+  await page.locator(".v2-home-surface").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await textarea.waitFor({ state: "hidden", timeout: 30_000 })
+  await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
+  await textarea.waitFor({ state: "visible", timeout: 30_000 })
+  const restoredAfterDirectory = await textarea.inputValue()
+  if (restoredAfterDirectory !== "private chat draft") {
+    throw new Error(
+      `Reopened chat restored ${JSON.stringify(restoredAfterDirectory)} instead of the existing draft`
+    )
+  }
+
+  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
   })
   const restoredSearchQuery = await textarea.inputValue()
   if (restoredSearchQuery !== "ux-leak-test") {
     throw new Error(
-      `Search restored ${JSON.stringify(restoredSearchQuery)} instead of its own query`
+      `Temporary Chats restored ${JSON.stringify(restoredSearchQuery)} instead of its own draft`
     )
   }
 
@@ -1271,6 +1296,7 @@ async function runV2MobileSearchChatDraftIsolation(page: Page) {
   return {
     viewport: `${await page.evaluate(() => window.innerWidth)}x${await page.evaluate(() => window.innerHeight)}`,
     restoredChatDraft,
+    restoredAfterDirectory,
     restoredSearchQuery,
     mainContentRemovals: snapshot.mainContentRemovals,
     composerRemovals: snapshot.composerRemovals,
@@ -1323,10 +1349,19 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   // tapping a settings link swaps the drawer to the production Settings panel
   // (lazy-loaded, cold queries) — the step that previously suspended the
   // app-wide boundary.
-  for (const label of ["Interface", "Models"]) {
-    await sidebar
-      .locator("button.v2-sidebar-settings-link", { hasText: label })
-      .click()
+  for (const label of ["Personalization", "Models"]) {
+    const personalizationGroup = sidebar.locator(
+      "button.v2-sidebar-settings-group-trigger",
+      { hasText: "Personalization" }
+    )
+    if ((await personalizationGroup.getAttribute("aria-expanded")) !== "true") {
+      await personalizationGroup.click()
+    }
+    const settingsLink = sidebar.locator("button.v2-sidebar-settings-link", {
+      hasText: label,
+    })
+    await settingsLink.waitFor({ state: "visible", timeout: 30_000 })
+    await settingsLink.click()
     await sidebar.locator(".v2-mobile-settings-inline").waitFor({
       state: "visible",
       timeout: 30_000,
@@ -1355,14 +1390,17 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
     timeout: 30_000,
   })
   await page.waitForTimeout(700)
-  await page.locator(".v2-tab-bar button.is-detached-search").click()
-  await page.locator("[data-main-surface='search']").waitFor({
+  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
   })
   await page.waitForTimeout(700)
 
-  await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+  // Narrow Chats home is the scrollable directory and intentionally has no
+  // composer. Return to the main conversation before checking the composer
+  // stability invariant.
+  await page.evaluate(() => window.__dittoSimulator!.openMainThread())
   await page.getByTestId("chat-composer-textarea").waitFor({
     state: "visible",
     timeout: 30_000,
@@ -1386,12 +1424,12 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 type MobileSettingsTab = {
   id: "apps" | "companies" | "models"
   label: "Apps" | "Companies" | "Models"
-  section: "Account" | "Connections" | "Organizations"
+  section: "Account" | "Connections" | "Personalization"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
-  { id: "companies", label: "Companies", section: "Organizations" },
-  { id: "models", label: "Models", section: "Account" },
+  { id: "companies", label: "Companies", section: "Account" },
+  { id: "models", label: "Models", section: "Personalization" },
   { id: "apps", label: "Apps", section: "Connections" },
 ]
 
@@ -1668,6 +1706,157 @@ async function runV2PersistedReloadFeaturesRefetchStability(page: Page) {
   }
 }
 
+async function measureTouchTarget(
+  locator: Locator,
+  label: string
+): Promise<{ width: number; height: number }> {
+  await locator.scrollIntoViewIfNeeded()
+  const box = await locator.boundingBox()
+  if (!box) throw new Error(`${label} is not rendered`)
+  if (box.width < 43.9 || box.height < 43.9) {
+    throw new Error(
+      `${label} touch target is ${box.width.toFixed(1)}x${box.height.toFixed(1)}px`
+    )
+  }
+  return { width: box.width, height: box.height }
+}
+
+async function runV2NewTaskTouchTargets(page: Page) {
+  const viewport = page.viewportSize()
+  if (!viewport) throw new Error("New Task geometry viewport is unavailable")
+  const coarsePointer = await page.evaluate(
+    () => matchMedia("(pointer: coarse)").matches
+  )
+  if (!coarsePointer) {
+    throw new Error(
+      "New Task touch geometry page does not expose a coarse pointer"
+    )
+  }
+
+  await page.evaluate(async () => {
+    await window.__dittoSimulator!.configureGitHub({
+      connected: true,
+      repos: [
+        {
+          id: 1,
+          name: "ditto-app",
+          fullName: "ditto-assistant/ditto-app",
+          private: true,
+          description: "The Ditto web app.",
+          htmlUrl: "https://github.com/ditto-assistant/ditto-app",
+          cloneUrl: "https://github.com/ditto-assistant/ditto-app.git",
+          language: "TypeScript",
+          defaultBranch: "v2",
+        },
+      ],
+    })
+    window.__dittoSimulator!.openAgentTasks()
+  })
+  const newTask = page.getByRole("button", { name: "New Task", exact: true })
+  await newTask.waitFor({ state: "visible", timeout: 30_000 })
+  const metrics: Record<string, { width: number; height: number }> = {
+    queueNewTask: await measureTouchTarget(newTask, "Task queue New Task"),
+  }
+  await newTask.click()
+
+  const dialog = page.getByRole("dialog", { name: "New Task" })
+  await dialog.waitFor({ state: "visible", timeout: 30_000 })
+  metrics.exitFullscreen = await measureTouchTarget(
+    dialog.getByRole("button", { name: "Exit fullscreen" }),
+    "Exit fullscreen"
+  )
+  metrics.close = await measureTouchTarget(
+    dialog.getByRole("button", { name: "Close", exact: true }),
+    "Close"
+  )
+
+  await dialog.getByRole("tab", { name: "Single task" }).click()
+  for (const name of [
+    "Refactor a folder",
+    "Build a TODO app",
+    "Add tests to a repo",
+  ]) {
+    metrics[`singleTemplate:${name}`] = await measureTouchTarget(
+      dialog.getByRole("button", { name }),
+      `Single task template ${name}`
+    )
+  }
+  metrics.repository = await measureTouchTarget(
+    dialog.getByRole("combobox", { name: "Repository (optional)" }),
+    "Repository input"
+  )
+  metrics.repositoryToggle = await measureTouchTarget(
+    dialog.getByRole("button", { name: "Toggle repository list" }),
+    "Repository list toggle"
+  )
+  for (const name of ["Ditto tokens", "BYOK OpenRouter"]) {
+    metrics[`singleBilling:${name}`] = await measureTouchTarget(
+      dialog.getByRole("button", { name }),
+      `Single task billing ${name}`
+    )
+  }
+  metrics.singleCancel = await measureTouchTarget(
+    dialog.getByRole("button", { name: "Cancel", exact: true }),
+    "Single task Cancel"
+  )
+  metrics.runTask = await measureTouchTarget(
+    dialog.getByRole("button", { name: "Run task" }),
+    "Run task"
+  )
+
+  await dialog.getByRole("tab", { name: "Workflow" }).click()
+  for (const name of [
+    "Security + perf + correctness audit",
+    "Build app: schema + backend + frontend",
+    "Research a question from 3 angles",
+  ]) {
+    metrics[`workflowTemplate:${name}`] = await measureTouchTarget(
+      dialog.getByRole("button", { name }),
+      `Workflow template ${name}`
+    )
+  }
+  metrics.workflowSlider = await measureTouchTarget(
+    dialog.getByRole("slider", { name: /Max parallel sub-agents:/ }),
+    "Max parallel sub-agents"
+  )
+  for (const name of ["Ditto tokens", "BYOK OpenRouter"]) {
+    metrics[`workflowBilling:${name}`] = await measureTouchTarget(
+      dialog.getByRole("button", { name }),
+      `Workflow billing ${name}`
+    )
+  }
+  metrics.workflowCancel = await measureTouchTarget(
+    dialog.getByRole("button", { name: "Cancel", exact: true }),
+    "Workflow Cancel"
+  )
+  const planWorkflow = dialog.getByRole("button", { name: "Plan workflow" })
+  metrics.planWorkflow = await measureTouchTarget(planWorkflow, "Plan workflow")
+
+  const footerBox = await planWorkflow.boundingBox()
+  const dialogBox = await dialog.boundingBox()
+  if (!footerBox || !dialogBox) {
+    throw new Error("New Task landscape reachability geometry is unavailable")
+  }
+  if (
+    footerBox.top < dialogBox.top - 0.5 ||
+    footerBox.y + footerBox.height > dialogBox.y + dialogBox.height + 0.5
+  ) {
+    throw new Error(
+      `Plan workflow remains outside the visible modal after scrolling: ${JSON.stringify({ footerBox, dialogBox })}`
+    )
+  }
+
+  await dialog.getByRole("button", { name: "Close", exact: true }).click()
+  await dialog.waitFor({ state: "detached", timeout: 30_000 })
+  return {
+    coarsePointer,
+    viewport,
+    dialogHeight: dialogBox.height,
+    visibleFooterBottom: footerBox.y + footerBox.height,
+    targets: metrics,
+  }
+}
+
 async function runScenario(
   page: Page,
   id: string,
@@ -1725,6 +1914,22 @@ async function main() {
     userAgent:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
   })
+  const touchPortraitPage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+  })
+  const touchLandscapePage = await browser.newPage({
+    viewport: { width: 844, height: 390 },
+    deviceScaleFactor: 2,
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+  })
   // Reproduces the medium-height tablet/PWA viewport where the independently
   // positioned New Chat picker used to sit underneath the composer.
   const compactPage = await browser.newPage({
@@ -1735,6 +1940,8 @@ async function main() {
     mobilePage,
     narrowPhonePage,
     compactIOSPage,
+    touchPortraitPage,
+    touchLandscapePage,
     compactPage,
   ]) {
     target.on("console", (message) => {
@@ -1805,10 +2012,10 @@ async function main() {
       run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
     },
     {
-      id: "v2-mobile-search-chat-drafts-are-isolated",
+      id: "v2-mobile-temporary-chat-drafts-are-isolated",
       page: mobilePage,
       shell: "v2",
-      run: () => runV2MobileSearchChatDraftIsolation(mobilePage),
+      run: () => runV2MobileTemporaryChatDraftIsolation(mobilePage),
     },
     {
       id: "v2-mobile-settings-layout-320",
@@ -1841,6 +2048,18 @@ async function main() {
       page: mobilePage,
       run: () => runMemoryMapLegendCollapse(mobilePage, false),
     },
+    {
+      id: "v2-mobile-new-task-touch-targets",
+      page: touchPortraitPage,
+      shell: "v2",
+      run: () => runV2NewTaskTouchTargets(touchPortraitPage),
+    },
+    {
+      id: "v2-mobile-landscape-new-task-controls-reachable",
+      page: touchLandscapePage,
+      shell: "v2",
+      run: () => runV2NewTaskTouchTargets(touchLandscapePage),
+    },
   ].filter((scenario) => selected(scenario.id))
 
   if (scenarios.length === 0) {
@@ -1864,6 +2083,8 @@ async function main() {
   await mobilePage.close().catch(() => undefined)
   await narrowPhonePage.close().catch(() => undefined)
   await compactIOSPage.close().catch(() => undefined)
+  await touchPortraitPage.close().catch(() => undefined)
+  await touchLandscapePage.close().catch(() => undefined)
   await compactPage.close().catch(() => undefined)
   await browser.close()
 

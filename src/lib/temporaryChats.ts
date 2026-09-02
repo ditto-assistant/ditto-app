@@ -1,0 +1,441 @@
+import { createSignal } from "solid-js"
+import { createStore, produce, reconcile } from "solid-js/store"
+import type { ContentV2 } from "@/types/memory"
+
+/**
+ * Temporary Chats: conversations that live only in this browser.
+ *
+ * Nothing here touches the backend. A temporary chat's turns are sent with
+ * `TEMPORARY_CHAT_SURFACE_CONTEXT` and no session, which the backend treats as
+ * "read memories, write nothing" — so this store is the ONLY copy of the
+ * transcript, and it is deliberately short-lived: every chat expires
+ * `TEMPORARY_CHAT_TTL_MS` after it was started and is swept from storage.
+ *
+ * Scoped by user id so two accounts on one device never see each other's
+ * chats, and kept in localStorage (not sessionStorage) so a chat survives a
+ * reload and a closed tab for the rest of its day.
+ */
+
+/** How long a temporary chat lives, from the moment it is created. */
+export const TEMPORARY_CHAT_TTL_MS = 24 * 60 * 60 * 1000
+
+/** Sweep cadence for expired chats while the app is open. */
+const SWEEP_INTERVAL_MS = 60 * 1000
+
+/** Throttle for writing streamed tokens back to storage. */
+const PERSIST_THROTTLE_MS = 250
+
+/** Enough chats to be useful; the TTL keeps the list short anyway. */
+const MAX_CHATS = 50
+
+const STORAGE_PREFIX = "ditto:v2-temporary-chats:"
+const ACTIVE_STORAGE_PREFIX = "ditto:v2-temporary-chats:active:"
+
+export type TemporaryChatMessageStatus = "streaming" | "done" | "error"
+
+export interface TemporaryChatMessage {
+  id: string
+  /** ms since epoch. */
+  timestamp: number
+  input: ContentV2[]
+  output: ContentV2[]
+  status: TemporaryChatMessageStatus
+  error?: string
+}
+
+export interface TemporaryChat {
+  id: string
+  title: string
+  /** ms since epoch. */
+  createdAt: number
+  /** ms since epoch; the chat is deleted once `Date.now()` passes this. */
+  expiresAt: number
+  messages: TemporaryChatMessage[]
+}
+
+interface TemporaryChatStore {
+  chats: TemporaryChat[]
+}
+
+const [store, setStore] = createStore<TemporaryChatStore>({ chats: [] })
+const [activeChatID, setActiveChatIDSignal] = createSignal<string | null>(null)
+/** The user whose chats are loaded; "" until hydrated. */
+const [scope, setScope] = createSignal("")
+
+let persistTimer: ReturnType<typeof setTimeout> | undefined
+let sweepTimer: ReturnType<typeof setInterval> | undefined
+
+export const temporaryChats = (): readonly TemporaryChat[] => store.chats
+export const activeTemporaryChatID = activeChatID
+export const temporaryChatsScope = scope
+
+export function activeTemporaryChat(): TemporaryChat | undefined {
+  const id = activeChatID()
+  if (!id) return undefined
+  return store.chats.find((chat) => chat.id === id)
+}
+
+export function findTemporaryChat(id: string): TemporaryChat | undefined {
+  return store.chats.find((chat) => chat.id === id)
+}
+
+export function isTemporaryChatExpired(
+  chat: Pick<TemporaryChat, "expiresAt">,
+  now = Date.now()
+): boolean {
+  return chat.expiresAt <= now
+}
+
+/**
+ * "23h", "45m", "moments" — the time this chat has left. Coarse on purpose:
+ * the number is a reassurance ("this goes away"), not a deadline to watch.
+ */
+export function formatTemporaryChatTimeLeft(
+  expiresAt: number,
+  now = Date.now()
+): string {
+  const left = expiresAt - now
+  if (left <= 60 * 1000) return "moments"
+  const minutes = Math.round(left / (60 * 1000))
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.round(minutes / 60)
+  return `${hours}h`
+}
+
+function storageKey(uid: string): string {
+  return `${STORAGE_PREFIX}${encodeURIComponent(uid)}`
+}
+
+function activeStorageKey(uid: string): string {
+  return `${ACTIVE_STORAGE_PREFIX}${encodeURIComponent(uid)}`
+}
+
+function isContentArray(value: unknown): value is ContentV2[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (part) =>
+        part &&
+        typeof part === "object" &&
+        typeof (part as { type?: unknown }).type === "string"
+    )
+  )
+}
+
+function parseMessage(raw: unknown): TemporaryChatMessage | null {
+  if (!raw || typeof raw !== "object") return null
+  const value = raw as Record<string, unknown>
+  if (typeof value.id !== "string" || typeof value.timestamp !== "number") {
+    return null
+  }
+  if (!isContentArray(value.input) || !isContentArray(value.output)) {
+    return null
+  }
+  // A turn that was streaming when the tab closed never finished. Show what
+  // arrived, flagged as cut off, rather than a spinner that will never stop.
+  const status: TemporaryChatMessageStatus =
+    value.status === "done" || value.status === "error" ? value.status : "error"
+  return {
+    id: value.id,
+    timestamp: value.timestamp,
+    input: value.input,
+    output: value.output,
+    status,
+    error:
+      typeof value.error === "string"
+        ? value.error
+        : status === "error" && value.status === "streaming"
+          ? "This reply was cut off."
+          : undefined,
+  }
+}
+
+function parseChat(raw: unknown): TemporaryChat | null {
+  if (!raw || typeof raw !== "object") return null
+  const value = raw as Record<string, unknown>
+  if (
+    typeof value.id !== "string" ||
+    typeof value.createdAt !== "number" ||
+    typeof value.expiresAt !== "number" ||
+    !Array.isArray(value.messages)
+  ) {
+    return null
+  }
+  return {
+    id: value.id,
+    title: typeof value.title === "string" ? value.title : "",
+    createdAt: value.createdAt,
+    expiresAt: value.expiresAt,
+    messages: value.messages
+      .map(parseMessage)
+      .filter((message): message is TemporaryChatMessage => message !== null),
+  }
+}
+
+function readStoredChats(uid: string): TemporaryChat[] {
+  if (typeof localStorage === "undefined") return []
+  try {
+    const raw = localStorage.getItem(storageKey(uid))
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .map(parseChat)
+      .filter((chat): chat is TemporaryChat => chat !== null)
+  } catch {
+    return []
+  }
+}
+
+function writeStoredChats(uid: string, chats: readonly TemporaryChat[]): void {
+  if (typeof localStorage === "undefined") return
+  try {
+    if (chats.length === 0) {
+      localStorage.removeItem(storageKey(uid))
+      return
+    }
+    localStorage.setItem(storageKey(uid), JSON.stringify(chats))
+  } catch {
+    // Quota or private mode: the chat still works for this page's lifetime.
+  }
+}
+
+function readStoredActiveID(uid: string): string | null {
+  if (typeof localStorage === "undefined") return null
+  try {
+    return localStorage.getItem(activeStorageKey(uid))
+  } catch {
+    return null
+  }
+}
+
+function writeStoredActiveID(uid: string, id: string | null): void {
+  if (typeof localStorage === "undefined") return
+  try {
+    if (id) localStorage.setItem(activeStorageKey(uid), id)
+    else localStorage.removeItem(activeStorageKey(uid))
+  } catch {
+    // Same as above: best effort.
+  }
+}
+
+/**
+ * Write soon, but not on every token. A throttle rather than a debounce: a
+ * stream delivers tokens faster than any debounce window, so a trailing
+ * debounce never settled and a reply mid-stream was never on disk — closing
+ * the tab lost the whole turn. With a leading-edge timer the write is at most
+ * PERSIST_THROTTLE_MS behind the screen.
+ */
+function persistSoon(): void {
+  const uid = scope()
+  if (!uid || persistTimer) return
+  persistTimer = setTimeout(() => {
+    persistTimer = undefined
+    writeStoredChats(uid, store.chats)
+  }, PERSIST_THROTTLE_MS)
+}
+
+function persistNow(): void {
+  const uid = scope()
+  if (!uid) return
+  clearTimeout(persistTimer)
+  persistTimer = undefined
+  writeStoredChats(uid, store.chats)
+}
+
+/** Drop every chat past its expiry. Returns true when something was removed. */
+export function sweepExpiredTemporaryChats(now = Date.now()): boolean {
+  const before = store.chats.length
+  const kept = store.chats.filter((chat) => !isTemporaryChatExpired(chat, now))
+  if (kept.length === before) return false
+  setStore("chats", reconcile(kept, { key: "id" }))
+  const active = activeChatID()
+  if (active && !kept.some((chat) => chat.id === active)) {
+    setActiveTemporaryChatID(null)
+  }
+  persistNow()
+  return true
+}
+
+/**
+ * Load the given user's chats. Called once per signed-in user; switching
+ * users (or signing out, with "") replaces the loaded set entirely.
+ */
+export function hydrateTemporaryChats(uid: string): void {
+  if (scope() === uid) return
+  clearTimeout(persistTimer)
+  persistTimer = undefined
+  setScope(uid)
+  if (!uid) {
+    setStore("chats", reconcile([], { key: "id" }))
+    setActiveChatIDSignal(null)
+    if (sweepTimer) {
+      clearInterval(sweepTimer)
+      sweepTimer = undefined
+    }
+    return
+  }
+  const now = Date.now()
+  const chats = readStoredChats(uid)
+    .filter((chat) => !isTemporaryChatExpired(chat, now))
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, MAX_CHATS)
+  setStore("chats", reconcile(chats, { key: "id" }))
+  const storedActive = readStoredActiveID(uid)
+  setActiveChatIDSignal(
+    storedActive && chats.some((chat) => chat.id === storedActive)
+      ? storedActive
+      : null
+  )
+  writeStoredChats(uid, chats)
+  if (!sweepTimer && typeof setInterval === "function") {
+    sweepTimer = setInterval(() => {
+      sweepExpiredTemporaryChats()
+    }, SWEEP_INTERVAL_MS)
+  }
+}
+
+export function setActiveTemporaryChatID(id: string | null): void {
+  setActiveChatIDSignal(id)
+  const uid = scope()
+  if (uid) writeStoredActiveID(uid, id)
+}
+
+function newID(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID()
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+}
+
+/** Titles come from the first message; keep them one line long. */
+export function temporaryChatTitleFor(text: string): string {
+  const line = text.replace(/\s+/g, " ").trim()
+  if (!line) return "Temporary chat"
+  return line.length > 60 ? `${line.slice(0, 57).trimEnd()}…` : line
+}
+
+/** Start a chat and make it active. Its clock starts now. */
+export function createTemporaryChat(now = Date.now()): TemporaryChat {
+  const chat: TemporaryChat = {
+    id: newID(),
+    title: "",
+    createdAt: now,
+    expiresAt: now + TEMPORARY_CHAT_TTL_MS,
+    messages: [],
+  }
+  setStore(
+    produce((state) => {
+      state.chats.unshift(chat)
+      if (state.chats.length > MAX_CHATS) state.chats.length = MAX_CHATS
+    })
+  )
+  setActiveTemporaryChatID(chat.id)
+  persistNow()
+  return chat
+}
+
+export function removeTemporaryChat(id: string): void {
+  setStore(
+    "chats",
+    reconcile(
+      store.chats.filter((chat) => chat.id !== id),
+      { key: "id" }
+    )
+  )
+  if (activeChatID() === id) setActiveTemporaryChatID(null)
+  persistNow()
+}
+
+export function clearTemporaryChats(): void {
+  setStore("chats", reconcile([], { key: "id" }))
+  setActiveTemporaryChatID(null)
+  persistNow()
+}
+
+/**
+ * Append a user turn with an empty, streaming assistant half. Returns the
+ * message id the stream callbacks use to address it.
+ */
+export function beginTemporaryChatTurn(
+  chatID: string,
+  input: ContentV2[],
+  now = Date.now()
+): string {
+  const id = newID()
+  setStore(
+    "chats",
+    (chat) => chat.id === chatID,
+    produce((chat) => {
+      if (!chat.title) {
+        const text = input.find((part) => part.type === "text")?.content ?? ""
+        chat.title = temporaryChatTitleFor(text)
+      }
+      chat.messages.push({
+        id,
+        timestamp: now,
+        input,
+        output: [],
+        status: "streaming",
+      })
+    })
+  )
+  persistSoon()
+  return id
+}
+
+/**
+ * Mutate one message's output in place. The callback gets the live array, so
+ * the streaming helpers can splice into it exactly as the conversation store
+ * does for a saved chat.
+ */
+export function updateTemporaryChatOutput(
+  chatID: string,
+  messageID: string,
+  update: (output: ContentV2[]) => void
+): void {
+  setStore(
+    "chats",
+    (chat) => chat.id === chatID,
+    "messages",
+    (message) => message.id === messageID,
+    produce((message) => {
+      update(message.output)
+    })
+  )
+  persistSoon()
+}
+
+export function finishTemporaryChatTurn(
+  chatID: string,
+  messageID: string,
+  result: { status: "done" } | { status: "error"; error: string }
+): void {
+  setStore(
+    "chats",
+    (chat) => chat.id === chatID,
+    "messages",
+    (message) => message.id === messageID,
+    produce((message) => {
+      message.status = result.status
+      message.error = result.status === "error" ? result.error : undefined
+      for (const part of message.output) {
+        if (part.isStreaming) part.isStreaming = false
+      }
+    })
+  )
+  persistNow()
+}
+
+/** Test hook: forget everything without touching storage. */
+export function resetTemporaryChatsForTests(): void {
+  clearTimeout(persistTimer)
+  persistTimer = undefined
+  if (sweepTimer) {
+    clearInterval(sweepTimer)
+    sweepTimer = undefined
+  }
+  setScope("")
+  setStore("chats", reconcile([], { key: "id" }))
+  setActiveChatIDSignal(null)
+}
