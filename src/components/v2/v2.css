@@ -15237,6 +15237,193 @@ html:has(.v2-product-shell) .solid-grab-badge {
   letter-spacing: -0.03em;
 }
 
+.v2-profile-heading-row {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.v2-account-switcher-trigger {
+  display: inline-flex;
+  min-width: 0;
+  min-height: var(--v2-target-min);
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 9px 7px 11px;
+  background: var(--v2-raised);
+  color: var(--v2-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 680;
+}
+
+.v2-account-switcher-trigger > span {
+  overflow: hidden;
+  max-width: min(36vw, 260px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-account-switcher-trigger .v2-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  transition: transform var(--v2-motion-fast) var(--v2-ease-out-quart);
+}
+
+.v2-account-switcher-trigger .v2-icon.is-open {
+  transform: rotate(180deg);
+}
+
+.v2-account-switcher-trigger:hover,
+.v2-account-switcher-trigger:focus-visible {
+  background: color-mix(in srgb, var(--v2-raised) 88%, var(--v2-ink));
+  color: var(--v2-ink);
+}
+
+.v2-account-switcher-trigger:focus-visible,
+.v2-account-switcher-row:focus-visible,
+.v2-account-switcher-add:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-account-switcher {
+  display: grid;
+  overflow: hidden;
+  margin-top: 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: 15px;
+  background: var(--v2-raised);
+}
+
+.v2-account-switcher-list {
+  display: grid;
+}
+
+.v2-account-switcher-row {
+  display: grid;
+  width: 100%;
+  min-height: 62px;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-bottom: 1px solid var(--v2-line);
+  padding: 8px 10px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.v2-account-switcher-row:hover:not(:disabled),
+.v2-account-switcher-row:focus-visible {
+  background: color-mix(in srgb, var(--v2-raised) 84%, var(--v2-ink));
+}
+
+.v2-account-switcher-row.is-active {
+  background: color-mix(in srgb, var(--v2-raised) 92%, var(--v2-ink));
+}
+
+.v2-account-switcher-row:disabled {
+  cursor: default;
+}
+
+.v2-account-switcher-avatar {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font-size: 13px;
+  font-weight: 780;
+}
+
+.v2-account-switcher-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.v2-account-switcher-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.v2-account-switcher-copy strong,
+.v2-account-switcher-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-account-switcher-copy strong {
+  font-size: 13px;
+  font-weight: 720;
+}
+
+.v2-account-switcher-copy small,
+.v2-account-switcher-state {
+  color: var(--v2-muted);
+  font-size: 11px;
+}
+
+.v2-account-switcher-state {
+  font-weight: 690;
+}
+
+.v2-account-switcher-add {
+  display: flex;
+  width: 100%;
+  min-height: var(--v2-target-min);
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  padding: 8px 12px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.v2-account-switcher-add:hover:not(:disabled),
+.v2-account-switcher-add:focus-visible {
+  background: color-mix(in srgb, var(--v2-raised) 84%, var(--v2-ink));
+}
+
+.v2-account-switcher-add .v2-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.v2-account-switcher-row:disabled,
+.v2-account-switcher-add:disabled {
+  opacity: 0.7;
+}
+
+.v2-account-switcher-error {
+  margin: 0;
+  border-top: 1px solid var(--v2-line);
+  padding: 8px 12px;
+  color: var(--destructive);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .v2-profile-card .v2-profile-handle {
   font-size: 13px;
 }

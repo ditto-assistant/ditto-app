@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import V2AccountSurface from "./V2AccountSurface"
 import { V2ShellNavigationContext } from "./V2ShellNavigationContext"
@@ -30,6 +30,27 @@ const mocks = vi.hoisted(() => ({
     subscriptionStatus?: string
   },
   isDesktop: true,
+  addAccount: vi.fn(),
+  switchAccount: vi.fn(),
+  accountSessions: [
+    {
+      id: "default",
+      uid: "user-1",
+      email: "person@example.com",
+      displayName: "Person",
+      photoURL: null,
+      lastActiveAt: 2,
+    },
+    {
+      id: "work",
+      uid: "user-2",
+      email: "work@example.com",
+      displayName: "Work account",
+      photoURL: null,
+      lastActiveAt: 1,
+    },
+  ],
+  activeAccountID: "default",
   storageStatus: {
     configured: true,
     enabled: true,
@@ -62,6 +83,10 @@ vi.mock("@/hooks/useAuth", () => ({
       displayName: "Person",
       photoURL: null,
     }),
+    accountSessions: () => mocks.accountSessions,
+    activeAccountID: () => mocks.activeAccountID,
+    addAccount: mocks.addAccount,
+    switchAccount: mocks.switchAccount,
     signOut: vi.fn(),
   }),
 }))
@@ -185,6 +210,7 @@ describe("V2AccountSurface", () => {
   })
 
   afterEach(() => {
+    window.history.replaceState({}, "", "/")
     mocks.settingsTab = "storage"
     mocks.profileData = {
       balance: 2_500_000_000,
@@ -201,6 +227,11 @@ describe("V2AccountSurface", () => {
       credentialState: "ready",
     }
     vi.unstubAllGlobals()
+    mocks.activeAccountID = "default"
+    mocks.addAccount.mockReset()
+    mocks.addAccount.mockResolvedValue(undefined)
+    mocks.switchAccount.mockReset()
+    mocks.switchAccount.mockResolvedValue(undefined)
     vi.clearAllMocks()
   })
 
@@ -384,6 +415,184 @@ describe("V2AccountSurface", () => {
 
     expect(screen.getByText(`${planName} · Active`)).toBeInTheDocument()
     expect(screen.queryByText(`Plan tier ${planTier} · Active`)).toBeNull()
+  })
+
+  it("switches between saved Ditto accounts from the visible Account page", async () => {
+    mocks.settingsTab = "general"
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    const trigger = screen.getByRole("button", { name: /switch account/i })
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu")
+    expect(trigger).toHaveTextContent("person@example.com")
+
+    await fireEvent.click(trigger)
+    await Promise.resolve()
+
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getAllByText("person@example.com")).toHaveLength(2)
+    const accountMenu = screen.getByRole("menu", {
+      name: "Signed in accounts",
+    })
+    let workAccount = screen.getByRole("menuitem", {
+      name: /switch to work account/i,
+    })
+    const addAccount = screen.getByRole("menuitem", {
+      name: "Add another account",
+    })
+    expect(workAccount).toHaveFocus()
+
+    await fireEvent.keyDown(accountMenu, { key: "ArrowDown" })
+    expect(addAccount).toHaveFocus()
+    await fireEvent.keyDown(accountMenu, { key: "ArrowUp" })
+    expect(workAccount).toHaveFocus()
+
+    await fireEvent.keyDown(accountMenu, { key: "Escape" })
+    await Promise.resolve()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).toHaveFocus()
+
+    await fireEvent.click(trigger)
+    workAccount = screen.getByRole("menuitem", {
+      name: /switch to work account/i,
+    })
+    expect(workAccount).toHaveTextContent("work@example.com")
+
+    await fireEvent.click(workAccount)
+    await Promise.resolve()
+
+    expect(mocks.switchAccount).toHaveBeenCalledWith("work")
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).toHaveFocus()
+  })
+
+  it("keeps the account chooser open and reports switch failures", async () => {
+    mocks.settingsTab = "general"
+    mocks.switchAccount.mockRejectedValueOnce(new Error("offline"))
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    const trigger = screen.getByRole("button", { name: /switch account/i })
+    await fireEvent.click(trigger)
+    await fireEvent.click(
+      screen.getByRole("menuitem", { name: /switch to work account/i })
+    )
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t switch accounts. Please try again."
+    )
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    consoleError.mockRestore()
+  })
+
+  it("keeps all account actions disabled while a switch is pending", async () => {
+    mocks.settingsTab = "general"
+    let finishSwitch: (() => void) | undefined
+    mocks.switchAccount.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSwitch = resolve
+        })
+    )
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    const trigger = screen.getByRole("button", { name: /switch account/i })
+    await fireEvent.click(trigger)
+    const workAccount = screen.getByRole("menuitem", {
+      name: /switch to work account/i,
+    })
+    const addAccount = screen.getByRole("menuitem", {
+      name: "Add another account",
+    })
+    await fireEvent.click(workAccount)
+
+    expect(workAccount).toBeDisabled()
+    expect(workAccount).toHaveAttribute("aria-busy", "true")
+    expect(workAccount).toHaveTextContent("Switching…")
+    expect(addAccount).toBeDisabled()
+
+    finishSwitch?.()
+    await waitFor(() =>
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+    )
+  })
+
+  it("adds another account and preserves the complete return path", async () => {
+    mocks.settingsTab = "general"
+    const navigateToAccountLogin = vi.fn()
+    window.history.replaceState({}, "", "/settings/general?graph=team#profile")
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+      >
+        <V2AccountSurface
+          settingsSurface={<div>Account settings</div>}
+          navigateToAccountLogin={navigateToAccountLogin}
+        />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /switch account/i })
+    )
+    await fireEvent.click(
+      screen.getByRole("menuitem", { name: "Add another account" })
+    )
+
+    await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
+    expect(navigateToAccountLogin).toHaveBeenCalledWith(
+      "/login?redirect=%2Fsettings%2Fgeneral%3Fgraph%3Dteam%23profile"
+    )
+  })
+
+  it("keeps the chooser open and reports add-account failures", async () => {
+    mocks.settingsTab = "general"
+    mocks.addAccount.mockRejectedValueOnce(new Error("offline"))
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    const trigger = screen.getByRole("button", { name: /switch account/i })
+    await fireEvent.click(trigger)
+    const addAccount = screen.getByRole("menuitem", {
+      name: "Add another account",
+    })
+    await fireEvent.click(addAccount)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t start sign-in. Please try again."
+    )
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(addAccount).not.toBeDisabled()
+    consoleError.mockRestore()
   })
 
   it("keeps connection and shared-object actions on their real routes", async () => {
