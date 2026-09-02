@@ -26,11 +26,6 @@ export const FLAG_MULTI_HARNESS = "multi_harness"
 // these events raise stay toasts, and the existing file-share path is
 // untouched — it predates this flag and is deliberately not gated by it).
 export const FLAG_NOTIFICATIONS = "notifications"
-// Gates the Settings -> Secrets tab (the per-user encrypted vault). Backroom
-// owns rollout; the frontend fails closed while flags are unresolved, so the
-// tab stays hidden rather than flashing in and calling vault routes an
-// environment may not have deployed yet.
-export const FLAG_SECRETS = "secrets"
 // Gates the generated in-chat UI tool and the V2 Cards attention surface.
 // Backroom owns rollout; the frontend fails closed while flags are unresolved.
 export const FLAG_GEN_UI = "gen_ui"

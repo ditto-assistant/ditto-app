@@ -27,14 +27,6 @@ import {
 } from "@/components/v2/V2AppIcons"
 import { V2Glyph } from "@/components/v2/V2Brand"
 import { JSX } from "solid-js"
-import {
-  FLAG_APPS,
-  FLAG_CHAT_CONNECTORS,
-  FLAG_COMPANIES,
-  FLAG_DEDICATED_GRAPHS,
-  FLAG_NOTIFICATIONS,
-  FLAG_SECRETS,
-} from "@/api/features"
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
@@ -76,39 +68,6 @@ export interface SettingsNavItem {
    * cover synonyms and common alternative names.
    */
   aliases?: string[]
-}
-
-/**
- * Feature flags that can each independently earn a tab (ANY-of). An empty list
- * means the tab is always visible.
- *
- * Lives here, next to the nav items, because it is consumed by BOTH the
- * Settings panel and the V2 settings sidebar. Those kept separate copies of
- * this mapping and had already drifted: the sidebar's copy omitted
- * `notifications`, so that tab appeared in the V2 sidebar for accounts whose
- * flag was off while the panel correctly hid it. One source removes the whole
- * class of bug rather than adding a third place to forget.
- */
-export const settingsNavFlagsFor = (id: string): string[] => {
-  switch (id) {
-    case "companies":
-      return [FLAG_COMPANIES]
-    case "groups":
-      return [FLAG_DEDICATED_GRAPHS]
-    // Apps absorbed the old Connections tab, so anyone with EITHER flag must
-    // still reach it: gating on `apps` alone would strand a chat-connectors
-    // user with no way to their Slack and Telegram connections.
-    case "apps":
-      return [FLAG_APPS, FLAG_CHAT_CONNECTORS]
-    case "developer":
-      return [FLAG_APPS]
-    case "notifications":
-      return [FLAG_NOTIFICATIONS]
-    case "secrets":
-      return [FLAG_SECRETS]
-    default:
-      return []
-  }
 }
 
 export const settingsNavItems = (): SettingsNavItem[] => [

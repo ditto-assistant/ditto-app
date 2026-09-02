@@ -63,7 +63,14 @@ import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/useFeatures"
-import { settingsNavFlagsFor, settingsNavItems } from "./settingsNav"
+import {
+  FLAG_APPS,
+  FLAG_CHAT_CONNECTORS,
+  FLAG_COMPANIES,
+  FLAG_DEDICATED_GRAPHS,
+  FLAG_NOTIFICATIONS,
+} from "@/api/features"
+import { settingsNavItems } from "./settingsNav"
 
 const SETTINGS_SURFACE_PANEL_ID = "settings-surface-panel"
 const settingsTabId = (tabId: string) => `settings-tab-${tabId}`
@@ -274,13 +281,29 @@ export function SettingsSurfaceContent(props: {
   // user (the backend also 403s the create actions). Staff bypass is built into
   // useFeature (the backend grants all flags to verified @omniaura.ai).
   const features = useFeatures()
+  // Flags that can each independently earn a tab. Apps absorbed the old
+  // Connections tab, so anyone with EITHER flag must still reach it: gating it
+  // on `apps` alone would strand a chat-connectors user with no way to their
+  // Slack and Telegram connections.
+  const flagsFor = (id: string): string[] =>
+    id === "companies"
+      ? [FLAG_COMPANIES]
+      : id === "groups"
+        ? [FLAG_DEDICATED_GRAPHS]
+        : id === "apps"
+          ? [FLAG_APPS, FLAG_CHAT_CONNECTORS]
+          : id === "developer"
+            ? [FLAG_APPS]
+            : id === "notifications"
+              ? [FLAG_NOTIFICATIONS]
+              : []
   const featureOn = (flag: string): boolean =>
     features.isLoading || features.isPending
       ? false
       : features.data?.features?.[flag] === true
   const visibleNavItems = createMemo(() =>
     settingsNavItems().filter((item) => {
-      const flags = settingsNavFlagsFor(item.id)
+      const flags = flagsFor(item.id)
       return flags.length === 0 || flags.some(featureOn)
     })
   )
