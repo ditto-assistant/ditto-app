@@ -461,7 +461,7 @@ describe("AppCatalog", () => {
   it("shows no-auth toolkits as ready without an action", () => {
     render(() => <AppCatalog />)
 
-    expect(screen.getByText("Ready · no setup")).toBeInTheDocument()
+    expect(screen.queryByText("Ready · no setup")).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: /Enable Calculator/i })
     ).not.toBeInTheDocument()

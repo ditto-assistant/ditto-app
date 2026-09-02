@@ -885,7 +885,7 @@ const CatalogApp: Component<{
     if (props.connecting || props.app.connectionStatus === "connecting")
       return "Connecting…"
     if (props.app.connections.length > 0) return "Manage"
-    return props.app.noAuth ? "Enable" : "Connect"
+    return "Connect"
   }
 
   return (
@@ -945,22 +945,7 @@ const CatalogApp: Component<{
             <Var>{props.app.toolCount}</Var> tools
           </T>
         </span>
-        <Show
-          when={!props.app.noAuth || connected()}
-          fallback={
-            <span
-              class={cn(
-                "inline-flex min-w-24 items-center justify-center gap-1.5 bg-muted px-3 text-xs font-medium text-muted-foreground",
-                props.view === "list"
-                  ? "min-h-11 rounded-md"
-                  : "h-8 rounded-full"
-              )}
-            >
-              <CheckCircle2 class="h-4 w-4" aria-hidden="true" />
-              <T>Ready · no setup</T>
-            </span>
-          }
-        >
+        <Show when={!props.app.noAuth || connected()}>
           <Button
             variant={
               props.view === "cards"
