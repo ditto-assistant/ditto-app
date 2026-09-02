@@ -140,6 +140,11 @@ const WorkflowsSurface: Component = () => {
     )
   const openRun = (id: string | null) =>
     setParams({ run: id ?? undefined }, { replace: true })
+  // Open a recipe run from OUTSIDE the recipe's own detail view (the approvals
+  // inbox). Both params are required: ?run= alone is read as an automation run,
+  // so the recipe id is what makes an inbox row addressable at all.
+  const openRecipeRun = (recipeId: string, runId: string) =>
+    setParams({ r: recipeId, a: undefined, run: runId }, { replace: true })
 
   // Creation AND editing both happen on one page: the WorkflowEditor (name +
   // inline steps + optional schedule + an in-place graph editor for branches).
@@ -581,10 +586,43 @@ const WorkflowsSurface: Component = () => {
                               <p class="mt-0.5 text-xs text-muted-foreground">
                                 <T>
                                   These runs are paused and will not continue
-                                  until you approve or reject them. Open the
-                                  workflow marked below to review.
+                                  until you approve or reject them.
                                 </T>
                               </p>
+                              <ul class="mt-1.5 flex flex-wrap gap-1.5">
+                                <For
+                                  each={approvalsInbox.actions().slice(0, 6)}
+                                >
+                                  {(a) => (
+                                    <li>
+                                      <button
+                                        type="button"
+                                        class="rounded border border-amber-500/40 bg-background/60 px-1.5 py-0.5 font-mono text-[11px] text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                                        disabled={!a.recipeId}
+                                        onClick={() =>
+                                          openRecipeRun(
+                                            a.recipeId,
+                                            a.recipeRunId
+                                          )
+                                        }
+                                      >
+                                        {a.toolName}
+                                      </button>
+                                    </li>
+                                  )}
+                                </For>
+                                <Show when={approvalsInbox.count() > 6}>
+                                  <li class="self-center text-[11px] text-muted-foreground">
+                                    <T>
+                                      +
+                                      <Var>
+                                        {String(approvalsInbox.count() - 6)}
+                                      </Var>{" "}
+                                      more
+                                    </T>
+                                  </li>
+                                </Show>
+                              </ul>
                             </div>
                           </div>
                         </Show>
