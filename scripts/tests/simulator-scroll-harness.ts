@@ -543,6 +543,7 @@ async function main() {
 
     const scenarios: Array<{
       id: string
+      prepare?: () => Promise<void>
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
@@ -748,6 +749,98 @@ async function main() {
           }
 
           return { ...metrics, shellGap }
+        },
+      },
+      {
+        id: "v2-mobile-queued-panel-spans-composer",
+        prepare: async () => {
+          if (viewport.id !== "mobile") return
+
+          await page.addInitScript(() => {
+            localStorage.setItem(
+              "ditto-simulator-endpoint-overrides",
+              JSON.stringify([
+                {
+                  matcher: "/api/v5/agents/sim-history-long/chat/messages",
+                  override: {
+                    status: 200,
+                    method: "GET",
+                    body: {
+                      items: [
+                        {
+                          type: "message",
+                          id: "sim-queued-message",
+                          messageID: "sim-queued-message",
+                          clientMessageID: "sim-queued-message",
+                          agentID: "sim-history-long",
+                          role: "user",
+                          status: "queued",
+                          content: "Queued mobile follow-up",
+                          createdAt: "2026-08-31T10:00:00.000Z",
+                          updatedAt: "2026-08-31T10:00:00.000Z",
+                        },
+                      ],
+                    },
+                  },
+                },
+              ])
+            )
+          })
+        },
+        run: async () => {
+          if (viewport.id !== "mobile") {
+            return { skipped: "390x844 mobile queue geometry" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only queue geometry" }
+          }
+
+          const panel = page.getByTestId("chat-queue-panel")
+          await panel.waitFor({ state: "visible", timeout: 15_000 })
+          const metrics = await panel.evaluate((element) => {
+            const composer = element.closest(".composer-form-body")
+            if (!composer) throw new Error("queue panel composer is missing")
+
+            const panelRect = element.getBoundingClientRect()
+            const composerRect = composer.getBoundingClientRect()
+            return {
+              viewportWidth: window.innerWidth,
+              panelLeft: panelRect.left,
+              panelRight: panelRect.right,
+              panelWidth: panelRect.width,
+              composerLeft: composerRect.left,
+              composerRight: composerRect.right,
+              composerWidth: composerRect.width,
+            }
+          })
+          const tolerance = 1
+          const widthDelta = Math.abs(
+            metrics.panelWidth - metrics.composerWidth
+          )
+          const leftDelta = Math.abs(metrics.panelLeft - metrics.composerLeft)
+          const rightDelta = Math.abs(
+            metrics.panelRight - metrics.composerRight
+          )
+
+          if (
+            widthDelta > tolerance ||
+            leftDelta > tolerance ||
+            rightDelta > tolerance
+          ) {
+            throw new Error(
+              `queued panel does not span the composer: ${JSON.stringify(metrics)}`
+            )
+          }
+          if (
+            metrics.panelLeft < -tolerance ||
+            metrics.panelRight > metrics.viewportWidth + tolerance
+          ) {
+            throw new Error(
+              `queued panel overflows the viewport: ${JSON.stringify(metrics)}`
+            )
+          }
+
+          return metrics
         },
       },
       {
@@ -3840,6 +3933,7 @@ async function main() {
     for (const scenario of selectedScenarios) {
       page = await createScenarioPage()
       try {
+        await scenario.prepare?.()
         results.push(
           await runScenario(page, viewport.id, scenario.id, scenario.run)
         )
