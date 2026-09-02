@@ -16861,3 +16861,17 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     white-space: normal;
   }
 }
+
+/* Quick search (⌘K) lives in the sidebar header beside the settings toggle
+   or the drawer's close button; the header grows a fourth column for it. */
+.v2-mobile-utility-header:has(.v2-sidebar-quick-search) {
+  grid-template-columns: 44px minmax(0, 1fr) 44px 44px;
+}
+
+.v2-sidebar-quick-search {
+  grid-column: 3;
+}
+
+.v2-sidebar-quick-search ~ :is(.v2-sidebar-settings-toggle, .v2-sidebar-close) {
+  grid-column: 4;
+}

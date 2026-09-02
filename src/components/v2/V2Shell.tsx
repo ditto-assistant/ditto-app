@@ -12,6 +12,8 @@ import {
   Suspense,
   Switch,
 } from "solid-js"
+import { Portal } from "solid-js/web"
+import QuickSearch from "@/components/QuickSearch"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
@@ -24,7 +26,10 @@ import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
 import V2SidebarContext, {
   V2SettingsSidebarContext,
 } from "@/components/v2/V2SidebarContext"
-import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationContext"
+import {
+  useV2ShellNavigation,
+  V2ShellNavigationContext,
+} from "@/components/v2/V2ShellNavigationContext"
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -32,7 +37,12 @@ import { mainSurface, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
+import {
+  keyboardShortcut,
+  registerableKeyboardShortcut,
+  shortcutAriaKeyShortcuts,
+} from "@/lib/keyboardShortcuts"
+import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { useThreads } from "@/hooks/useThreads"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
@@ -63,6 +73,15 @@ export default function V2Shell(props: V2ShellProps) {
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()
+  // The Spotlight-style palette V1 had: ⌘K anywhere, type a few letters, jump
+  // to a chat, a setting, a memory or a capability. V2 briefly folded it into
+  // the (now retired) Search surface, which put it "inside a chat" — this
+  // brings back the floating palette, which is what ⌘K users mean.
+  const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
+  const openQuickSearch = (entry: "keyboard_shortcut" | "sidebar"): void => {
+    track("search", { action: "view", entry })
+    setQuickSearchOpen(true)
+  }
   let sidebarCloseTimer: ReturnType<typeof setTimeout> | undefined
   const pendingChatSearchFocusTimers = new Set<number>()
   let chatSearchFocusToken = 0
@@ -204,10 +223,19 @@ export default function V2Shell(props: V2ShellProps) {
   //
   // Registered here because V2Shell is what replaced TopBar: it is mounted for
   // the whole authenticated session, so these stay live on every surface.
-  // "quick-search" (⌘K) is deliberately not bound here: the surface it used to
-  // open was repurposed into Temporary Chats, and ⌘K opening a temporary chat
-  // is not what anyone pressing it means. The Spotlight-style palette it
-  // belongs to is being brought back separately.
+  // Quick search stays available while typing so keyboard-first users can
+  // switch agents from the composer. Pressing it again closes the palette.
+  createHotkey(
+    () => registerableKeyboardShortcut("quick-search"),
+    () => {
+      if (quickSearchOpen()) {
+        setQuickSearchOpen(false)
+        return
+      }
+      openQuickSearch("keyboard_shortcut")
+    },
+    { ignoreInputs: false }
+  )
   createHotkey(
     () => registerableKeyboardShortcut("search-chats"),
     () => {
@@ -255,7 +283,19 @@ export default function V2Shell(props: V2ShellProps) {
   })
 
   return (
-    <V2ShellNavigationContext.Provider value={{ openSidebar, sidebarOpen }}>
+    <V2ShellNavigationContext.Provider
+      value={{
+        openSidebar,
+        sidebarOpen,
+        openQuickSearch: () => openQuickSearch("sidebar"),
+      }}
+    >
+      <Portal mount={document.getElementById("modal-root") ?? document.body}>
+        <QuickSearch
+          isOpen={quickSearchOpen()}
+          onClose={() => setQuickSearchOpen(false)}
+        />
+      </Portal>
       <div
         class="v2-product-shell"
         classList={{
@@ -661,6 +701,8 @@ function V2MobileSidebar(props: { onClose: () => void; open: boolean }) {
 type V2MobileUtilitySection = "menu" | "settings" | "settings-directory"
 
 function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
+  const shellNavigation = useV2ShellNavigation()
+  const { isMac } = getPlatformInfo()
   // #2226 promoted this drawer to be the desktop sidebar too, which dragged the
   // mobile-only "settings directory in the menu" behavior onto wide screens:
   // the left pane listed Account/Billing/Connections while the active
@@ -713,6 +755,24 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
           </button>
         </Show>
         <span>{title()}</span>
+        <Show when={section() === "menu"}>
+          <button
+            type="button"
+            class="v2-sidebar-settings-toggle v2-sidebar-quick-search"
+            onClick={() => {
+              shellNavigation.openQuickSearch()
+              props.onClose?.()
+            }}
+            aria-label="Search everything"
+            aria-keyshortcuts={shortcutAriaKeyShortcuts(
+              keyboardShortcut("quick-search"),
+              isMac
+            )}
+            title="Search everything (⌘K)"
+          >
+            <V2Icon name="search" />
+          </button>
+        </Show>
         <Show when={section() === "menu" && isDesktop()}>
           <button
             type="button"

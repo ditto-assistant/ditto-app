@@ -33,6 +33,14 @@ vi.mock("@tanstack/solid-hotkeys", () => ({
   createHotkey: mocks.createHotkey,
 }))
 
+vi.mock("@/components/QuickSearch", () => ({
+  default: (props: { isOpen: boolean }) => (
+    <div hidden={!props.isOpen} data-testid="quick-search-palette">
+      Quick search palette
+    </div>
+  ),
+}))
+
 vi.mock("@/components/v2/V2ActivityIsland", () => ({
   default: () => (
     <button
@@ -302,6 +310,32 @@ describe("V2Shell desktop sidebar", () => {
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Expand sidebar" })).toBeNull()
     expectDesktopPrimaryNavigation()
+  })
+
+  // The Spotlight-style palette V1 had: ⌘K toggles it from anywhere, and the
+  // sidebar carries a visible way in for people who never learn the key.
+  it("toggles the quick search palette with ⌘K and from the sidebar", () => {
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    const palette = () => screen.getByTestId("quick-search-palette")
+    expect(palette()).not.toBeVisible()
+
+    const quickSearchHotkey = mocks.createHotkey.mock.calls.find(
+      ([binding]) => {
+        const shortcut = (
+          binding as () => { key: string; mod?: boolean; shift?: boolean }
+        )()
+        return shortcut.key === "K" && shortcut.mod && !shortcut.shift
+      }
+    )
+    expect(quickSearchHotkey).toBeDefined()
+    const toggle = quickSearchHotkey?.[1] as () => void
+    toggle()
+    expect(palette()).toBeVisible()
+    toggle()
+    expect(palette()).not.toBeVisible()
+
+    fireEvent.click(screen.getByRole("button", { name: "Search everything" }))
+    expect(palette()).toBeVisible()
   })
 
   it("opens and focuses chat search with its dedicated shortcut", () => {
