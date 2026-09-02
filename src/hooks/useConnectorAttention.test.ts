@@ -51,9 +51,7 @@ describe("connectionsNeedingAttention", () => {
     expect(got.map((c) => c.provider)).toEqual(["telegram", "discord"])
   })
 
-  it("an empty list is not an error state", () => {
-    // A failed poll resolves to [] rather than rejecting, so this is the shape
-    // a network failure takes — it must never look like a broken connector.
+  it("an empty successful list has no broken connectors", () => {
     expect(connectionsNeedingAttention([])).toHaveLength(0)
   })
 })

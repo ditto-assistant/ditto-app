@@ -108,10 +108,10 @@ export function useConnectorAttention() {
     queryKey: ["connector-attention", authUser()?.uid ?? ""],
     queryFn: async () => {
       const result = await listConnections()
-      // Never reject: a failed poll must not surface as a broken connector,
-      // and must not retry-storm behind the bell. Absence of data is not
-      // evidence of an error state.
-      return result.err ? [] : result.ok
+      // Never reject: a failed poll must not retry-storm behind the bell. Keep
+      // failure distinct from a successful empty list, though — a network
+      // error is not evidence that every previously broken connector recovered.
+      return result.err ? null : result.ok
     },
     enabled: enabled() && !!authUser()?.uid,
     staleTime: 60_000,
@@ -124,8 +124,14 @@ export function useConnectorAttention() {
   let raised = new Set<string>()
 
   createEffect(() => {
-    if (!enabled() || !query.isSuccess) return
-    const attention = connectionsNeedingAttention(query.data ?? [])
+    if (!enabled()) {
+      for (const provider of raised)
+        removeV2Notification(notificationID(provider))
+      raised = new Set()
+      return
+    }
+    if (!query.isSuccess || query.data === null) return
+    const attention = connectionsNeedingAttention(query.data)
     const { clear } = reconcileAttention(
       raised,
       attention.map((c) => c.provider)
@@ -182,6 +188,8 @@ export function useConnectorAttention() {
     for (const provider of raised)
       removeV2Notification(notificationID(provider))
     raised = new Set()
+    removeV2Notification(GITHUB_ID)
+    githubRaised = false
   })
 
   return query
