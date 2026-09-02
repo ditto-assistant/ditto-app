@@ -47,6 +47,8 @@ function workspaceIcon(
  */
 interface V2WorkspaceStripProps {
   compact?: boolean
+  /** Keep the full accessible name while rendering only the memory glyph. */
+  iconOnly?: boolean
   presentation?: "dropdown" | "header-drawer"
   drawerOpen?: boolean
   onDrawerOpenChange?: (open: boolean) => void
@@ -89,7 +91,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
     const currentItem = contextRef?.querySelector<HTMLButtonElement>(
       '.v2-header-memory-drawer [role="menuitemradio"][aria-checked="true"]'
     )
-    currentItem?.focus()
+    currentItem?.focus({ preventScroll: true })
 
     const closeFromOutside = (event: PointerEvent): void => {
       if (!(event.target instanceof Node) || contextRef?.contains(event.target))
@@ -100,7 +102,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
       if (event.key !== "Escape") return
       event.preventDefault()
       props.onDrawerOpenChange?.(false)
-      triggerRef?.focus()
+      triggerRef?.focus({ preventScroll: true })
     }
 
     document.addEventListener("pointerdown", closeFromOutside)
@@ -130,6 +132,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
         class="v2-workspace-context"
         classList={{
           "is-compact": !!props.compact,
+          "is-icon-only": !!props.iconOnly,
           "is-header-drawer": isHeaderDrawer(),
         }}
         // Deliberately unnamed. A named <section> is a landmark, and this strip
@@ -228,8 +231,10 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
                 {(icon) => <V2Icon name={icon} />}
               </Show>
             </span>
-            <span class="v2-workspace-trigger-label">{activeLabel()}</span>
-            <V2Icon name="down" class="v2-workspace-trigger-caret" />
+            <Show when={!props.iconOnly}>
+              <span class="v2-workspace-trigger-label">{activeLabel()}</span>
+              <V2Icon name="down" class="v2-workspace-trigger-caret" />
+            </Show>
           </button>
 
           <div

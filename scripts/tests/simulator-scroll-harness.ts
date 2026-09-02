@@ -2052,6 +2052,219 @@ async function main() {
         },
       },
       {
+        id: "v2-mobile-connector-header-keeps-context-and-controls",
+        run: async () => {
+          if (viewport.id !== "mobile") {
+            return { skipped: "mobile connector header composition" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector header composition" }
+          }
+
+          const mainContent = await page
+            .locator("#main-content")
+            .elementHandle()
+          if (!mainContent) throw new Error("#main-content is missing")
+
+          const connectors = [
+            {
+              id: "external:telegram-sim-1",
+              title: "Aurora Launch Crew",
+              provider: "Telegram",
+            },
+            {
+              id: "external:slack-sim-frontend",
+              title: "#launch-week",
+              provider: "Slack",
+            },
+            {
+              id: "external:discord-sim-general",
+              title: "#community",
+              provider: "Discord",
+            },
+          ]
+          const results: Record<string, unknown> = {}
+
+          for (const connector of connectors) {
+            await page.evaluate(
+              (threadID) => window.__dittoSimulator!.openThread(threadID),
+              connector.id
+            )
+            await page
+              .locator('[data-testid="v2-connector-chat"]')
+              .waitFor({ state: "visible", timeout: 45_000 })
+            await page
+              .locator(
+                '.v2-shell-header[data-mobile-thread-layout="connector"]'
+              )
+              .waitFor({ state: "visible", timeout: 45_000 })
+
+            const metrics = await page.evaluate(
+              async ({ title, main }) => {
+                const header = document.querySelector<HTMLElement>(
+                  '.v2-shell-header[data-mobile-thread-layout="connector"]'
+                )
+                const back = header?.querySelector<HTMLElement>(
+                  '.v2-header-back[aria-label="Back to chats"]'
+                )
+                const memory = header?.querySelector<HTMLElement>(
+                  ".v2-workspace-trigger"
+                )
+                const notifications = header?.querySelector<HTMLElement>(
+                  ".v2-card-indicator-toggle"
+                )
+                const identity = header?.querySelector<HTMLElement>(
+                  ".v2-header-connector-identity"
+                )
+                const heading = identity?.querySelector<HTMLElement>("h1")
+                const providerLabel = identity?.querySelector<HTMLElement>(
+                  ".v2-header-connector-provider"
+                )
+                const innerHeader = document.querySelector<HTMLElement>(
+                  ".v2-connector-chat-header"
+                )
+                const scroll = document.querySelector<HTMLElement>(
+                  ".v2-connector-chat-scroll"
+                )
+                const composer = document.querySelector<HTMLTextAreaElement>(
+                  ".v2-connector-composer-field"
+                )
+                if (
+                  !header ||
+                  !back ||
+                  !memory ||
+                  !notifications ||
+                  !identity ||
+                  !heading ||
+                  !providerLabel ||
+                  !innerHeader ||
+                  !scroll ||
+                  !composer
+                ) {
+                  throw new Error("mobile connector header is incomplete")
+                }
+
+                const controls = [back, memory, notifications]
+                const controlRects = controls.map((control) => {
+                  const box = control.getBoundingClientRect()
+                  return {
+                    left: box.left,
+                    right: box.right,
+                    top: box.top,
+                    bottom: box.bottom,
+                    width: box.width,
+                    height: box.height,
+                  }
+                })
+                const visibleMatchingTitles = Array.from(
+                  document.querySelectorAll<HTMLElement>("h1, h2")
+                ).filter((element) => {
+                  const style = getComputedStyle(element)
+                  const box = element.getBoundingClientRect()
+                  return (
+                    element.textContent?.trim() === title &&
+                    style.display !== "none" &&
+                    style.visibility !== "hidden" &&
+                    box.width > 0 &&
+                    box.height > 0
+                  )
+                }).length
+
+                composer.focus({ preventScroll: true })
+                // Exercise the drawer while the reader is deliberately in the
+                // middle of history. A pinned cold-open can keep changing its
+                // raw scrollTop as late layout grows the transcript, even
+                // though the visible bottom anchor is correctly preserved.
+                // Mid-history disables that expected pin-to-bottom behavior,
+                // so any subsequent movement belongs to the header control.
+                const maxScroll = scroll.scrollHeight - scroll.clientHeight
+                scroll.scrollTop = maxScroll * 0.5
+                scroll.dispatchEvent(new Event("scroll"))
+                await new Promise<void>((resolve) =>
+                  requestAnimationFrame(() =>
+                    requestAnimationFrame(() => resolve())
+                  )
+                )
+                return {
+                  sameMain: document.querySelector("#main-content") === main,
+                  title: heading.textContent?.trim(),
+                  provider: providerLabel.textContent?.trim(),
+                  visibleMatchingTitles,
+                  innerHeaderDisplay: getComputedStyle(innerHeader).display,
+                  controlsInsideViewport: controlRects.every(
+                    (box) =>
+                      box.left >= 0 &&
+                      box.top >= 0 &&
+                      box.right <= window.innerWidth &&
+                      box.bottom <= window.innerHeight
+                  ),
+                  controlsMeetTouchTarget: controlRects.every(
+                    (box) => box.width >= 44 && box.height >= 44
+                  ),
+                  composerFocused: document.activeElement === composer,
+                  scrollTop: scroll.scrollTop,
+                }
+              },
+              { ...connector, main: mainContent }
+            )
+
+            if (!metrics.sameMain) {
+              throw new Error(`${connector.provider} remounted #main-content`)
+            }
+            if (
+              metrics.title !== connector.title ||
+              metrics.provider !== connector.provider
+            ) {
+              throw new Error(
+                `${connector.provider} identity is incomplete: ${JSON.stringify(metrics)}`
+              )
+            }
+            if (
+              metrics.visibleMatchingTitles !== 1 ||
+              metrics.innerHeaderDisplay !== "none"
+            ) {
+              throw new Error(
+                `${connector.provider} rendered duplicate mobile headers: ${JSON.stringify(metrics)}`
+              )
+            }
+            if (
+              !metrics.controlsInsideViewport ||
+              !metrics.controlsMeetTouchTarget ||
+              !metrics.composerFocused
+            ) {
+              throw new Error(
+                `${connector.provider} clipped a control or composer: ${JSON.stringify(metrics)}`
+              )
+            }
+
+            const scrollBeforeMemory = Number(metrics.scrollTop)
+            await page.locator(".v2-shell-header .v2-workspace-trigger").click()
+            await page
+              .locator(
+                '.v2-shell-header .v2-header-memory-drawer[data-active="true"]'
+              )
+              .waitFor({ state: "visible", timeout: 15_000 })
+            const scrollDuringMemory = await page
+              .locator(".v2-connector-chat-scroll")
+              .evaluate((element) => element.scrollTop)
+            if (Math.abs(scrollDuringMemory - scrollBeforeMemory) > 2) {
+              throw new Error(
+                `${connector.provider} Memory drawer moved connector history`
+              )
+            }
+            await page.keyboard.press("Escape")
+            results[connector.provider] = metrics
+          }
+
+          await page.locator(".v2-header-back").click()
+          await page
+            .getByRole("region", { name: "Chats", exact: true })
+            .waitFor({ state: "visible", timeout: 45_000 })
+
+          return results
+        },
+      },
+      {
         id: "v2-desktop-attached-header-and-composer-drawers",
         run: async () => {
           if (viewport.id !== "desktop") {
