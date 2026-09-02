@@ -14,6 +14,12 @@ type ToolGroup = {
 }
 
 type ToolCategory = { id: string; label: string; tools: AgentTool[] }
+type ConnectedAppGroup = {
+  id: string
+  label: string
+  tools: AgentTool[]
+  allTools?: AgentTool[]
+}
 
 const DITTO_CATEGORIES = [
   { id: "browser", label: "Browser" },
@@ -52,8 +58,7 @@ const groupLabel = (tool: AgentTool) => {
   if (tool.group === "settings") return "App settings"
   if (tool.group === "google") return "Google Workspace"
   if (tool.group === "github") return "GitHub"
-  if (tool.group === "composio" || tool.group === "app")
-    return tool.connectionName || "Connected apps"
+  if (tool.group === "composio" || tool.group === "app") return "Connected apps"
   if (tool.group === "mcp") return tool.connectionName || "MCP connections"
   return tool.connectionName || tool.group || "Other tools"
 }
@@ -72,6 +77,7 @@ export function AgentToolPicker(props: {
   const [expandedCategory, setExpandedCategory] = createSignal<string | null>(
     null
   )
+  const [expandedApp, setExpandedApp] = createSignal<string | null>(null)
   const [query, setQuery] = createSignal("")
   const selectedSet = createMemo(() => new Set(props.selected))
   const available = createMemo(
@@ -101,7 +107,10 @@ export function AgentToolPicker(props: {
     const grouped = new Map<string, ToolGroup>()
     for (const tool of listedTools()) {
       const label = groupLabel(tool)
-      const id = `${tool.group}:${tool.connectionId || label}`
+      const connectedApp = tool.group === "composio" || tool.group === "app"
+      const id = connectedApp
+        ? "composio:connected-apps"
+        : `${tool.group}:${tool.connectionId || label}`
       const group = grouped.get(id) ?? {
         id,
         label,
@@ -124,6 +133,24 @@ export function AgentToolPicker(props: {
     })).filter((category) => category.tools.length > 0)
   }
 
+  const connectedAppsFor = (group: ToolGroup): ConnectedAppGroup[] => {
+    if (group.source !== "composio" && group.source !== "app") return []
+    const apps = new Map<string, ConnectedAppGroup>()
+    for (const tool of group.tools) {
+      const id = tool.connectionId || tool.connectionName || "connected-app"
+      const app = apps.get(id) ?? {
+        id,
+        label: tool.connectionName || "Connected app",
+        tools: [],
+      }
+      app.tools.push(tool)
+      apps.set(id, app)
+    }
+    return [...apps.values()].sort((left, right) =>
+      left.label.localeCompare(right.label)
+    )
+  }
+
   const setMode = (mode: AgentToolMode) => {
     if (mode === "custom" && props.mode === "all") {
       props.onSelectedChange(available().map((tool) => tool.name))
@@ -131,6 +158,7 @@ export function AgentToolPicker(props: {
     if (mode === "all") {
       setExpandedGroup(null)
       setExpandedCategory(null)
+      setExpandedApp(null)
       setQuery("")
     }
     props.onModeChange(mode)
@@ -172,11 +200,16 @@ export function AgentToolPicker(props: {
   const openGroup = (id: string) => {
     setExpandedGroup((current) => (current === id ? null : id))
     setExpandedCategory(null)
+    setExpandedApp(null)
     setQuery("")
   }
 
   const openCategory = (id: string) => {
     setExpandedCategory((current) => (current === id ? null : id))
+  }
+
+  const openApp = (id: string) => {
+    setExpandedApp((current) => (current === id ? null : id))
   }
 
   const filteredTools = (group: ToolGroup) => {
@@ -188,6 +221,26 @@ export function AgentToolPicker(props: {
         tool.name.toLowerCase().includes(q) ||
         tool.description.toLowerCase().includes(q)
     )
+  }
+
+  const filteredConnectedApps = (group: ToolGroup) => {
+    const q = query().trim().toLowerCase()
+    if (!q) return connectedAppsFor(group)
+    return connectedAppsFor(group)
+      .map((app) => {
+        if (app.label.toLowerCase().includes(q)) return app
+        return {
+          ...app,
+          allTools: app.tools,
+          tools: app.tools.filter(
+            (tool) =>
+              tool.label.toLowerCase().includes(q) ||
+              tool.name.toLowerCase().includes(q) ||
+              tool.description.toLowerCase().includes(q)
+          ),
+        }
+      })
+      .filter((app) => app.tools.length > 0)
   }
 
   return (
@@ -415,8 +468,16 @@ export function AgentToolPicker(props: {
                                     onInput={(event) =>
                                       setQuery(event.currentTarget.value)
                                     }
-                                    placeholder={t(msg("Find a tool…"))}
-                                    aria-label={t(msg("Find a tool"))}
+                                    placeholder={t(
+                                      group.source === "composio"
+                                        ? msg("Find an app or action…")
+                                        : msg("Find a tool…")
+                                    )}
+                                    aria-label={t(
+                                      group.source === "composio"
+                                        ? msg("Find an app or action")
+                                        : msg("Find a tool")
+                                    )}
                                     class="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
                                   />
                                 </div>
@@ -425,11 +486,25 @@ export function AgentToolPicker(props: {
                               <Show
                                 when={group.source === "ditto" && !query()}
                                 fallback={
-                                  <ToolChips
-                                    tools={filteredTools(group)}
-                                    selected={selectedSet()}
-                                    onToggle={toggle}
-                                  />
+                                  <Show
+                                    when={group.source === "composio"}
+                                    fallback={
+                                      <ToolChips
+                                        tools={filteredTools(group)}
+                                        selected={selectedSet()}
+                                        onToggle={toggle}
+                                      />
+                                    }
+                                  >
+                                    <ConnectedAppRows
+                                      apps={filteredConnectedApps(group)}
+                                      selected={selectedSet()}
+                                      expanded={expandedApp()}
+                                      onExpand={openApp}
+                                      onToggle={toggle}
+                                      onSetEnabled={setGroupEnabled}
+                                    />
+                                  </Show>
                                 }
                               >
                                 <div class="overflow-hidden rounded-md border border-border bg-background">
@@ -579,6 +654,115 @@ function ToolChips(props: {
               </Show>
               <span class="truncate">{tool.label}</span>
             </button>
+          )
+        }}
+      </For>
+    </div>
+  )
+}
+
+function ConnectedAppRows(props: {
+  apps: ConnectedAppGroup[]
+  selected: Set<string>
+  expanded: string | null
+  onExpand: (id: string) => void
+  onToggle: (name: string) => void
+  onSetEnabled: (tools: AgentTool[], enabled: boolean) => void
+}) {
+  return (
+    <div class="overflow-hidden rounded-md border border-border bg-background">
+      <For
+        each={props.apps}
+        fallback={
+          <p class="px-3 py-3 text-xs text-muted-foreground">
+            <T>No matching apps or actions</T>
+          </p>
+        }
+      >
+        {(app) => {
+          const allTools = () => app.allTools ?? app.tools
+          const selectedCount = () =>
+            allTools().filter((tool) => props.selected.has(tool.name)).length
+          const selectable = () => allTools().filter((tool) => tool.available)
+          const enabled = () => selectedCount() > 0
+
+          return (
+            <div class="border-b border-border last:border-b-0">
+              <div class="flex min-h-12 items-center gap-2 px-2.5">
+                <button
+                  type="button"
+                  aria-expanded={props.expanded === app.id}
+                  onClick={() => props.onExpand(app.id)}
+                  class="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
+                >
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate text-xs font-medium text-foreground">
+                      {app.label}
+                    </span>
+                    <span class="block text-[11px] text-muted-foreground">
+                      <Show when={selectedCount() > 0} fallback={<T>Off</T>}>
+                        <Var>{selectedCount()}</Var> <T>of</T>{" "}
+                        <Var>{allTools().length}</Var> <T>actions enabled</T>
+                      </Show>
+                    </span>
+                  </span>
+                  <ChevronDown
+                    class={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${
+                      props.expanded === app.id ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+                <Switch
+                  checked={enabled()}
+                  disabled={selectable().length === 0}
+                  onChange={(next) => props.onSetEnabled(allTools(), next)}
+                  aria-label={`${app.label} actions`}
+                />
+              </div>
+
+              <Show when={props.expanded === app.id}>
+                <div class="border-t border-border bg-muted/20">
+                  <For each={app.tools}>
+                    {(tool) => {
+                      const selected = () => props.selected.has(tool.name)
+                      const interactive = () => tool.available || selected()
+                      return (
+                        <button
+                          type="button"
+                          aria-pressed={selected()}
+                          aria-label={`${selected() ? "Disable" : "Enable"} ${tool.label}`}
+                          disabled={!interactive()}
+                          onClick={() => props.onToggle(tool.name)}
+                          class="flex min-h-10 w-full items-center gap-2 border-b border-border/70 px-3 py-2 text-left last:border-b-0 hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <span
+                            class={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                              selected()
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-input bg-background"
+                            }`}
+                          >
+                            <Show when={selected()}>
+                              <Check class="h-3 w-3" />
+                            </Show>
+                          </span>
+                          <span class="min-w-0 flex-1">
+                            <span class="block truncate text-xs text-foreground">
+                              {tool.label}
+                            </span>
+                            <Show when={tool.description}>
+                              <span class="block truncate text-[11px] text-muted-foreground">
+                                {tool.description}
+                              </span>
+                            </Show>
+                          </span>
+                        </button>
+                      )
+                    }}
+                  </For>
+                </div>
+              </Show>
+            </div>
           )
         }}
       </For>
