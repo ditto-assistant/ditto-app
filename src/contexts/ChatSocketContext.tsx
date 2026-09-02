@@ -24,7 +24,7 @@
  * mounting this provider in SimulatorEntry is inert.
  */
 
-import { type QueryKey, useQueryClient } from "@tanstack/solid-query"
+import { useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
   createContext,
@@ -270,16 +270,11 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       if (ownUserSubscriptionReady && connectorUserTopicHydrated) return
       if (ownUserSubscriptionReady) connectorUserTopicHydrated = true
 
-      const connectorQueryKeys = connectorEventInvalidations(event, uid)
-      const connectorMessageQueryKeys: QueryKey[] = []
-      for (const queryKey of connectorQueryKeys) {
-        if (Array.isArray(queryKey) && queryKey[0] === "sessions") {
-          scheduleSessionsInvalidation()
-        } else {
-          connectorMessageQueryKeys.push(queryKey)
-        }
-      }
-      connectorInvalidations.enqueue(connectorMessageQueryKeys)
+      // Connector events have their own serialized invalidation queue. Do not
+      // route their sessions refresh through the 1.5s queued-turn debounce:
+      // delaying an initial socket rehydrate can land during unrelated composer
+      // interaction and remount the shell well after connection setup.
+      connectorInvalidations.enqueue(connectorEventInvalidations(event, uid))
       if (
         event.type === "connector.messages.updated" ||
         event.type === "connector.threads.updated"
