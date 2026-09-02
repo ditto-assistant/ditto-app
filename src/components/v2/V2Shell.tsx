@@ -449,7 +449,10 @@ function V2ShellHeader(props: {
       ? props.loadOlderMessagesControl
       : null
   const showWorkspaceInHeader = () =>
-    !props.isDesktop || mainSurface() === "chat" || mainSurface() === "new-chat"
+    !props.isDesktop ||
+    mainSurface() === "chat" ||
+    mainSurface() === "new-chat" ||
+    mainSurface() === "files"
   const visibleHistoryControl = () =>
     memoryDrawerOpen() ? null : historyControl()
   const headerDrawerLayout = () =>

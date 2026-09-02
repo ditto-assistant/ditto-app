@@ -35,6 +35,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { formatDollarBalance } from "@/lib/billingFormat"
+import { planTierDisplayName } from "@/lib/planTierNames"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 
 interface V2AccountSurfaceProps {
@@ -259,9 +260,9 @@ function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
   })
   const plan = createMemo(() => {
     if (profile.isPending || profile.isLoading) return "Loading plan…"
-    return profile.data?.subscriptionStatus === "active" ||
-      (profile.data?.planTier ?? 0) > 0
-      ? `Plan tier ${profile.data?.planTier || 1} · Active`
+    const planTier = profile.data?.planTier ?? 0
+    return profile.data?.subscriptionStatus === "active" || planTier > 0
+      ? `${planTierDisplayName(planTier || 1)} · Active`
       : "Free plan"
   })
   const storageDetail = createMemo(() => {

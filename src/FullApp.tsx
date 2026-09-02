@@ -38,7 +38,11 @@ import {
 import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { useAuth } from "@/hooks/useAuth"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
-import { useV2Access, v2DoorEmail } from "@/hooks/useV2Waitlist"
+import {
+  shouldBypassV2Access,
+  useV2Access,
+  v2DoorEmail,
+} from "@/hooks/useV2Waitlist"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
@@ -256,6 +260,7 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
 const V2AccessGate: Component<{ children: JSX.Element }> = (props) => {
   const access = useV2Access()
   const { user, isLoading: isAuthLoading } = useAuth()
+  const localDevBypass = shouldBypassV2Access()
 
   const signedIn = () => !isAuthLoading() && !!user()
 
@@ -278,7 +283,9 @@ const V2AccessGate: Component<{ children: JSX.Element }> = (props) => {
         </Match>
         {/* Not signed in, but this browser already cleared the door: let the
           route through so AuthenticatedRoute can send them to /login. */}
-        <Match when={!signedIn() && !!v2DoorEmail()}>{props.children}</Match>
+        <Match when={!signedIn() && (localDevBypass || !!v2DoorEmail())}>
+          {props.children}
+        </Match>
       </Switch>
     </Suspense>
   )

@@ -48,6 +48,10 @@ import {
 } from "@/lib/billingEnvironment"
 import { showNativeSubscriptionManagement } from "@/lib/nativeSubscriptionManagement"
 import {
+  planTierDisplayName,
+  planTierPresentationText,
+} from "@/lib/planTierNames"
+import {
   getRevenueCatEntitlementId,
   hasRevenueCatCancelledRenewal,
   isRevenueCatOwnershipConflict,
@@ -1142,7 +1146,11 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                             >
                               {(plan) => (
                                 <>
-                                  {plan().title} - {plan().periodText}
+                                  {planTierDisplayName(
+                                    plan().tierNumber,
+                                    plan().title
+                                  )}{" "}
+                                  - {plan().periodText}
                                 </>
                               )}
                             </Show>
@@ -1184,7 +1192,11 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                             >
                               {(plan) => (
                                 <>
-                                  {plan().title} - {plan().periodText}
+                                  {planTierDisplayName(
+                                    plan().tierNumber,
+                                    plan().title
+                                  )}{" "}
+                                  - {plan().periodText}
                                 </>
                               )}
                             </Show>
@@ -1202,9 +1214,15 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                             </div>
                             <div class="mt-0.5 text-muted-foreground">
                               <T>
-                                You'll switch to <Var>{plan().title}</Var> -{" "}
-                                <Var>{plan().periodText}</Var> when your current
-                                Apple subscription period ends.
+                                You'll switch to{" "}
+                                <Var>
+                                  {planTierDisplayName(
+                                    plan().tierNumber,
+                                    plan().title
+                                  )}
+                                </Var>{" "}
+                                - <Var>{plan().periodText}</Var> when your
+                                current Apple subscription period ends.
                               </T>
                             </div>
                           </div>
@@ -1321,7 +1339,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                               </T>
                                             </div>
                                             <div class="mt-1 text-sm font-semibold">
-                                              {plan.title}
+                                              {planTierDisplayName(
+                                                plan.tierNumber,
+                                                plan.title
+                                              )}
                                             </div>
                                             <div class="mt-2 text-2xl font-semibold tracking-tight">
                                               {formatPlanPriceText(
@@ -1389,7 +1410,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                           </div>
                                         </div>
                                         <p class="mt-3 line-clamp-2 text-sm text-muted-foreground">
-                                          {plan.description}
+                                          {planTierPresentationText(
+                                            plan.tierNumber,
+                                            plan.description
+                                          )}
                                         </p>
                                         <Show
                                           when={

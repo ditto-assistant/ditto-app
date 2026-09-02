@@ -1,6 +1,9 @@
 import type { GitHubRepo, GitHubStatus } from "@/api/github"
 
-let connected = false
+let connected = true
+// Seeded needing re-auth so the "app needs attention" notification path has a
+// GitHub case to render — the source the first version of that feature missed.
+let reauthorizationRequired = true
 let repos: GitHubRepo[] = []
 let repoDelayMs = 0
 
@@ -17,7 +20,7 @@ export function configureSimulatorGitHub(options: {
 export function getSimulatorGitHubStatus(): GitHubStatus {
   return {
     connected,
-    reauthorizationRequired: false,
+    reauthorizationRequired,
     connection: connected
       ? {
           id: "sim-github-connection",

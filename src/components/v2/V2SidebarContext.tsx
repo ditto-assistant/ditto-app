@@ -1,7 +1,6 @@
 import {
   createEffect,
   createMemo,
-  createSignal,
   For,
   Match,
   on,
@@ -10,6 +9,7 @@ import {
   Switch,
 } from "solid-js"
 import { AgentTasksSidebarRail } from "@/components/agent-tasks/AgentTasksSidebarRail"
+import { createStore } from "solid-js/store"
 import { V2FriendsSidebarDirectory } from "@/components/v2/V2FriendsSurface"
 import { V2FilesSidebarDirectory } from "@/components/v2/V2FilesSurface"
 import { V2Icon } from "@/components/v2/V2Brand"
@@ -104,10 +104,17 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
     )
     return active?.section ?? "Account"
   })
-  const [expandedSection, setExpandedSection] =
-    createSignal<SettingsSection>(activeSection())
-
-  createEffect(on(activeSection, (section) => setExpandedSection(section)))
+  const [expandedSections, setExpandedSections] = createStore<
+    Record<SettingsSection, boolean>
+  >({
+    Account: activeSection() === "Account",
+    Organizations: activeSection() === "Organizations",
+    Billing: activeSection() === "Billing",
+    Tasks: activeSection() === "Tasks",
+    Connections: activeSection() === "Connections",
+    "Software Update": activeSection() === "Software Update",
+    "Danger Zone": activeSection() === "Danger Zone",
+  })
 
   const selectSettingsTab = (
     tab: ReturnType<typeof settingsNavItems>[number]["id"]
@@ -119,14 +126,27 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
   const isActiveTab = (tab: SettingsSurfaceTab): boolean =>
     props.showActiveState !== false && settingsSurfaceTab() === tab
 
-  onMount(() => {
+  const scrollActiveTabIntoView = (): void => {
     queueMicrotask(() => {
       const activeLink = settingsListRef?.querySelector<HTMLElement>(
         ".v2-sidebar-settings-link[aria-current='page']"
       )
       activeLink?.scrollIntoView?.({ block: "nearest" })
     })
-  })
+  }
+
+  onMount(scrollActiveTabIntoView)
+
+  createEffect(
+    on(
+      settingsSurfaceTab,
+      () => {
+        setExpandedSections(activeSection(), true)
+        scrollActiveTabIntoView()
+      },
+      { defer: true }
+    )
+  )
 
   return (
     <section class="v2-sidebar-section" aria-label="Settings sections">
@@ -147,7 +167,7 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
           {(section) => {
             const items = () =>
               visibleItems().filter((item) => item.section === section)
-            const expanded = () => expandedSection() === section
+            const expanded = () => expandedSections[section]
             const sectionId = `v2-settings-section-${section
               .toLowerCase()
               .replaceAll(" ", "-")}`
@@ -160,7 +180,9 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
                     aria-label={section}
                     aria-expanded={expanded()}
                     aria-controls={sectionId}
-                    onClick={() => setExpandedSection(section)}
+                    onClick={() =>
+                      setExpandedSections(section, (isOpen) => !isOpen)
+                    }
                   >
                     <span>{section}</span>
                     <small aria-hidden="true">{items().length}</small>

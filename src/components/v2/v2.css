@@ -215,7 +215,7 @@
   position: relative;
   z-index: 30;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: 68px minmax(0, 1fr) 68px;
   align-items: center;
   gap: 8px;
   min-height: calc(64px + env(safe-area-inset-top));
@@ -271,6 +271,17 @@
 .v2-shell-header .v2-workspace-trigger-caret {
   width: 14px;
   height: 14px;
+}
+
+@media (max-width: 359px) {
+  .v2-shell-header .v2-workspace-trigger {
+    gap: 3px;
+    padding-inline: 0;
+  }
+
+  .v2-shell-header .v2-workspace-trigger-icon {
+    width: 24px;
+  }
 }
 
 .v2-header-workspace-skeleton {
@@ -6987,9 +6998,8 @@ button.v2-search-result {
 }
 
 .v2-memory-file-share svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.75;
+  width: 24px;
+  height: 24px;
 }
 
 .v2-memory-file-share:is(:hover, :focus-visible) {
@@ -9225,33 +9235,49 @@ button.v2-search-result {
   grid-template-columns: minmax(0, 1fr) auto 16px;
   align-items: center;
   gap: 8px;
+  margin: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--v2-radius-control);
   padding: 7px 9px;
   background: transparent;
   color: var(--v2-muted);
   cursor: pointer;
   text-align: left;
-  font-size: var(--v2-font-meta);
-  font-weight: 760;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 680;
 }
 
-.v2-sidebar-settings-group-trigger:hover,
-.v2-sidebar-settings-group-trigger:focus-visible {
-  background: var(--v2-raised);
+.v2-sidebar-settings-group-trigger:is(:hover, :focus-visible),
+.v2-sidebar-settings-group-trigger[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--v2-raised) 48%, transparent);
   color: var(--v2-ink);
 }
 
+.v2-sidebar-settings-group-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .v2-sidebar-settings-group-trigger small {
+  display: grid;
+  min-width: 22px;
+  height: 20px;
+  place-items: center;
+  border-radius: var(--v2-radius-pill);
+  padding-inline: 6px;
+  background: var(--v2-raised);
+  color: var(--v2-muted);
   font-size: 10px;
-  letter-spacing: 0;
+  font-weight: 680;
+  line-height: 1;
 }
 
 .v2-sidebar-settings-group-trigger .v2-icon {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
+  color: var(--v2-muted);
 }
 
 .v2-sidebar-settings-group-items {
@@ -17105,6 +17131,7 @@ html:is(.dark, :not(.dark))
    lets the control retract after anchor-preserving pagination. */
 .v2-shell-header {
   grid-template-rows: minmax(var(--v2-target-min), 1fr) 0px;
+  row-gap: 0;
   overflow: hidden;
   border-bottom: 1px solid color-mix(in srgb, var(--v2-ink) 9%, transparent);
   border-radius: 0 0 20px 20px;
@@ -17127,7 +17154,7 @@ html:is(.dark, :not(.dark))
 }
 
 .v2-shell-header[data-history-layout="history"] {
-  grid-template-rows: minmax(var(--v2-target-min), 1fr) 52px;
+  grid-template-rows: minmax(var(--v2-target-min), 1fr) 60px;
 }
 
 .v2-shell-header
@@ -17153,7 +17180,7 @@ html:is(.dark, :not(.dark))
 }
 
 .v2-shell-header[data-history-layout="history"] .v2-header-history-deck {
-  height: 52px;
+  height: 60px;
 }
 
 .v2-header-history-panel {
@@ -17163,7 +17190,7 @@ html:is(.dark, :not(.dark))
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  padding: 0 8px 8px;
+  padding: 8px;
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
@@ -17286,12 +17313,13 @@ html:is(.dark, :not(.dark))
 @media (min-width: 1024px) {
   .v2-shell-header {
     width: min(calc(100% - 24px), var(--v2-command-rail-max));
-    min-height: 56px;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    min-height: 64px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 0;
     margin: 12px auto 0;
     border: 1px solid var(--v2-line);
     border-radius: 28px;
-    padding: 5px 12px;
+    padding: 5px 0;
     background: var(--v2-surface);
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.08);
     -webkit-backdrop-filter: none;
@@ -17305,19 +17333,21 @@ html:is(.dark, :not(.dark))
     width: auto;
     height: auto;
     align-self: center;
+    justify-self: stretch;
     overflow: hidden;
-    padding-inline: 8px;
+    padding-inline: 0;
     clip: auto;
     color: var(--v2-ink);
     font-size: var(--v2-font-control);
     font-weight: 650;
+    text-align: center;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .v2-shell-header > .v2-card-indicator-anchor {
     grid-column: 3;
-    justify-self: end;
+    justify-self: center;
   }
 
   /* Memory and history share the header card's lower edge. The drawer overlaps
@@ -17386,7 +17416,7 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     border-radius: 28px;
     padding: 5px 7px !important;
     background: var(--v2-surface) !important;
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.08) !important;
+    box-shadow: none !important;
   }
 
   .v2-product-shell
@@ -17404,6 +17434,35 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
+  }
+
+  /* The context shelf and message row are one physical card. Keep their
+     perimeter on the same rule when focus moves into either half; otherwise
+     the lower row brightens by itself and reads as a glowing second panel. */
+  .v2-product-shell .composer-form-body:focus-within,
+  .v2-product-shell .composer-form-body:focus-within .v2-composer-context-deck {
+    border-color: color-mix(in srgb, var(--v2-ink) 42%, var(--v2-line));
+  }
+
+  html:not(.dark) .v2-product-shell .composer-form-body:focus-within,
+  html:not(.dark)
+    .v2-product-shell
+    .composer-form-body:focus-within
+    .v2-composer-context-deck {
+    border-color: color-mix(
+      in oklch,
+      var(--v2-message-sent) 62%,
+      var(--v2-line)
+    );
+  }
+
+  .v2-product-shell
+    .composer-form-body:focus-within:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
+    ) {
+    border-top-color: transparent;
   }
 
   .v2-product-shell .composer-form-body::before {
@@ -17592,3 +17651,39 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     opacity: 1;
   }
 }
+
+/* Mobile chat density pass. */
+@media (max-width: 1023px) {
+  /* Keyboard shortcuts stay available to attached keyboards through
+     aria-keyshortcuts, but the visual keycap is desktop chrome. */
+  .v2-product-shell .v2-chat-search-shortcut {
+    display: none;
+  }
+
+  .v2-product-shell .v2-thread-directory {
+    gap: 0;
+  }
+
+  .v2-product-shell .v2-chat-search {
+    margin-block: 4px 7px;
+  }
+
+  .v2-product-shell .v2-thread-row,
+  .v2-product-shell .v2-external-agents-header {
+    min-height: 52px;
+  }
+
+  .v2-product-shell .v2-thread-row {
+    padding-block: 4px;
+  }
+
+  .v2-product-shell .v2-external-agents {
+    margin-block: 2px 4px;
+  }
+
+  .v2-product-shell .v2-mobile-command-region {
+    row-gap: 6px;
+    padding: 6px 14px calc(8px + env(safe-area-inset-bottom));
+  }
+}
+/* End mobile chat density pass. */

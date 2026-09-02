@@ -543,6 +543,7 @@ async function main() {
 
     const scenarios: Array<{
       id: string
+      prepare?: () => Promise<void>
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
@@ -748,6 +749,98 @@ async function main() {
           }
 
           return { ...metrics, shellGap }
+        },
+      },
+      {
+        id: "v2-mobile-queued-panel-spans-composer",
+        prepare: async () => {
+          if (viewport.id !== "mobile") return
+
+          await page.addInitScript(() => {
+            localStorage.setItem(
+              "ditto-simulator-endpoint-overrides",
+              JSON.stringify([
+                {
+                  matcher: "/api/v5/agents/sim-history-long/chat/messages",
+                  override: {
+                    status: 200,
+                    method: "GET",
+                    body: {
+                      items: [
+                        {
+                          type: "message",
+                          id: "sim-queued-message",
+                          messageID: "sim-queued-message",
+                          clientMessageID: "sim-queued-message",
+                          agentID: "sim-history-long",
+                          role: "user",
+                          status: "queued",
+                          content: "Queued mobile follow-up",
+                          createdAt: "2026-08-31T10:00:00.000Z",
+                          updatedAt: "2026-08-31T10:00:00.000Z",
+                        },
+                      ],
+                    },
+                  },
+                },
+              ])
+            )
+          })
+        },
+        run: async () => {
+          if (viewport.id !== "mobile") {
+            return { skipped: "390x844 mobile queue geometry" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only queue geometry" }
+          }
+
+          const panel = page.getByTestId("chat-queue-panel")
+          await panel.waitFor({ state: "visible", timeout: 15_000 })
+          const metrics = await panel.evaluate((element) => {
+            const composer = element.closest(".composer-form-body")
+            if (!composer) throw new Error("queue panel composer is missing")
+
+            const panelRect = element.getBoundingClientRect()
+            const composerRect = composer.getBoundingClientRect()
+            return {
+              viewportWidth: window.innerWidth,
+              panelLeft: panelRect.left,
+              panelRight: panelRect.right,
+              panelWidth: panelRect.width,
+              composerLeft: composerRect.left,
+              composerRight: composerRect.right,
+              composerWidth: composerRect.width,
+            }
+          })
+          const tolerance = 1
+          const widthDelta = Math.abs(
+            metrics.panelWidth - metrics.composerWidth
+          )
+          const leftDelta = Math.abs(metrics.panelLeft - metrics.composerLeft)
+          const rightDelta = Math.abs(
+            metrics.panelRight - metrics.composerRight
+          )
+
+          if (
+            widthDelta > tolerance ||
+            leftDelta > tolerance ||
+            rightDelta > tolerance
+          ) {
+            throw new Error(
+              `queued panel does not span the composer: ${JSON.stringify(metrics)}`
+            )
+          }
+          if (
+            metrics.panelLeft < -tolerance ||
+            metrics.panelRight > metrics.viewportWidth + tolerance
+          ) {
+            throw new Error(
+              `queued panel overflows the viewport: ${JSON.stringify(metrics)}`
+            )
+          }
+
+          return metrics
         },
       },
       {
@@ -1058,6 +1151,10 @@ async function main() {
               headerWidth: headerBox.width,
               formRadius: formStyle.borderRadius,
               headerRadius: headerStyle.borderRadius,
+              formBottomLeftRadius: formStyle.borderBottomLeftRadius,
+              formBottomRightRadius: formStyle.borderBottomRightRadius,
+              headerBottomLeftRadius: headerStyle.borderBottomLeftRadius,
+              headerBottomRightRadius: headerStyle.borderBottomRightRadius,
               formBackground: formStyle.backgroundColor,
               headerBackground: headerStyle.backgroundColor,
               searchHeight: searchBox.height,
@@ -1077,16 +1174,19 @@ async function main() {
             throw new Error("desktop header and composer widths do not match")
           }
           if (
-            metrics.formRadius !== metrics.headerRadius ||
-            metrics.formBackground !== metrics.headerBackground
+            metrics.formBackground !== metrics.headerBackground ||
+            metrics.formBottomLeftRadius !== metrics.headerBottomLeftRadius ||
+            metrics.formBottomRightRadius !== metrics.headerBottomRightRadius
           ) {
-            throw new Error("desktop composer does not match the header card")
+            throw new Error(
+              `desktop composer does not match the header card: ${JSON.stringify(metrics)}`
+            )
           }
           if (
             !metrics.searchBeforeSend ||
             metrics.searchHeight < 44 ||
             metrics.composerSearchCount !== 1 ||
-            metrics.sidebarSearchCount !== 0
+            metrics.sidebarSearchCount !== 1
           ) {
             throw new Error("desktop Search ownership or geometry is wrong")
           }
@@ -1164,6 +1264,15 @@ async function main() {
             const formStyle = getComputedStyle(form)
             const contextStyle = getComputedStyle(contextPanel)
             const jumpStyle = getComputedStyle(jump)
+            const colorAlpha = (color: string) => {
+              const legacyAlpha = color.match(
+                /^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/
+              )?.[1]
+              if (legacyAlpha !== undefined) return Number(legacyAlpha)
+
+              const modernAlpha = color.match(/\/\s*([\d.]+)\s*\)$/)?.[1]
+              return modernAlpha === undefined ? 1 : Number(modernAlpha)
+            }
 
             return {
               shelf: {
@@ -1182,6 +1291,7 @@ async function main() {
               formTopRadius: formStyle.borderTopLeftRadius,
               formBottomRadius: formStyle.borderBottomLeftRadius,
               formTopBorderColor: formStyle.borderTopColor,
+              formTopBorderAlpha: colorAlpha(formStyle.borderTopColor),
               shelfBackground: shelfStyle.backgroundColor,
               formBackground: formStyle.backgroundColor,
               jumpBottom: jumpBox.bottom,
@@ -1246,7 +1356,7 @@ async function main() {
             Math.abs(metrics.shelf.width - metrics.formWidth) > 1 ||
             metrics.shelfTopRadius !== metrics.formBottomRadius ||
             metrics.formTopRadius !== "0px" ||
-            metrics.formTopBorderColor !== "rgba(0, 0, 0, 0)" ||
+            metrics.formTopBorderAlpha > 0.01 ||
             metrics.shelfBackground !== metrics.formBackground
           ) {
             throw new Error(
@@ -1695,6 +1805,113 @@ async function main() {
         },
       },
       {
+        id: "v2-folders-header-memory-selector",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only Folders header contract" }
+          }
+
+          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          const header = await page.locator(".v2-shell-header").elementHandle()
+          const main = await page.locator("#main-content").elementHandle()
+          if (!header || !main) {
+            throw new Error("Folders shell identity nodes are missing")
+          }
+
+          const memoryTrigger = page.locator(
+            ".v2-shell-header .v2-workspace-trigger"
+          )
+          await memoryTrigger.waitFor({ state: "visible", timeout: 45_000 })
+          await memoryTrigger.click()
+          await page
+            .getByRole("menu", { name: "Choose memory" })
+            .waitFor({ state: "visible", timeout: 15_000 })
+          await page.keyboard.press("Escape")
+
+          const state = await page.evaluate(
+            ({ header, main, desktop }) => {
+              const currentHeader =
+                document.querySelector<HTMLElement>(".v2-shell-header")
+              const currentMain = document.querySelector("#main-content")
+              const result: {
+                sameHeader: boolean
+                sameMain: boolean
+                titleEdgeGap?: number
+                memoryOffset?: number
+                bellEdgeGap?: number
+                verticalDelta?: number
+              } = {
+                sameHeader: currentHeader === header,
+                sameMain: currentMain === main,
+              }
+
+              if (!desktop || !currentHeader) return result
+              const title = currentHeader.querySelector<HTMLElement>(
+                ".v2-header-title.is-desktop"
+              )
+              const memory = currentHeader.querySelector<HTMLElement>(
+                ".v2-workspace-trigger"
+              )
+              const bell = currentHeader.querySelector<HTMLElement>(
+                ".v2-card-indicator-toggle"
+              )
+              if (!title || !memory || !bell) {
+                throw new Error("desktop Folders header assets are incomplete")
+              }
+              const titleBox = title.getBoundingClientRect()
+              const memoryBox = memory.getBoundingClientRect()
+              const bellBox = bell.getBoundingClientRect()
+              const headerBox = currentHeader.getBoundingClientRect()
+              const titleRange = document.createRange()
+              titleRange.selectNodeContents(title)
+              const titleContentBox = titleRange.getBoundingClientRect()
+              const center = (box: DOMRect) => ({
+                x: box.left + box.width / 2,
+                y: box.top + box.height / 2,
+              })
+              const titleCenter = center(titleBox)
+              const memoryCenter = center(memoryBox)
+              const bellCenter = center(bellBox)
+              result.titleEdgeGap = titleContentBox.left - headerBox.left
+              result.memoryOffset =
+                memoryCenter.x - (headerBox.left + headerBox.width / 2)
+              result.bellEdgeGap = headerBox.right - bellBox.right
+              result.verticalDelta = Math.max(
+                Math.abs(titleCenter.y - memoryCenter.y),
+                Math.abs(bellCenter.y - memoryCenter.y)
+              )
+              return result
+            },
+            { header, main, desktop: viewport.id === "desktop" }
+          )
+
+          if (!state.sameHeader || !state.sameMain) {
+            throw new Error(
+              `Folders Memory selector remounted the shell: ${JSON.stringify(state)}`
+            )
+          }
+          if (
+            viewport.id === "desktop" &&
+            (state.titleEdgeGap === undefined ||
+              state.memoryOffset === undefined ||
+              state.bellEdgeGap === undefined ||
+              state.verticalDelta === undefined ||
+              state.titleEdgeGap < 12 ||
+              state.titleEdgeGap > 24 ||
+              Math.abs(state.memoryOffset) > 1 ||
+              state.bellEdgeGap < 8 ||
+              state.bellEdgeGap > 20 ||
+              state.verticalDelta > 1)
+          ) {
+            throw new Error(
+              `desktop header assets are not anchored to the pill edges: ${JSON.stringify(state)}`
+            )
+          }
+
+          return state
+        },
+      },
+      {
         id: "v2-files-knowledge-graph-fills-tray",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
@@ -1818,6 +2035,99 @@ async function main() {
             throw new Error("composer lost focus during stream finalization")
           }
           return identity
+        },
+      },
+      {
+        id: "v2-settings-drawers-toggle-independently",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop-only Settings drawer contract" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only Settings drawer contract" }
+          }
+
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openSettingsTab("general")
+          )
+          const expandSidebar = page.getByRole("button", {
+            name: "Expand sidebar",
+          })
+          if (
+            (await expandSidebar.count()) > 0 &&
+            (await expandSidebar.isVisible())
+          ) {
+            await expandSidebar.click()
+          }
+
+          const sidebar = await page
+            .locator(".v2-desktop-sidebar")
+            .elementHandle()
+          const main = await page.locator("#main-content").elementHandle()
+          if (!sidebar || !main) {
+            throw new Error("desktop shell identity nodes are missing")
+          }
+
+          const account = page.locator(
+            'button.v2-sidebar-settings-group-trigger[aria-label="Account"]'
+          )
+          await account.waitFor({ state: "visible", timeout: 45_000 })
+          const organizations = page.locator(
+            'button.v2-sidebar-settings-group-trigger[aria-label="Organizations"]'
+          )
+          const connections = page.locator(
+            'button.v2-sidebar-settings-group-trigger[aria-label="Connections"]'
+          )
+
+          await account.click()
+          const closedState = await page
+            .locator(".v2-sidebar-settings-group-trigger")
+            .evaluateAll((triggers) =>
+              triggers.map((trigger) => ({
+                label: trigger.getAttribute("aria-label"),
+                expanded: trigger.getAttribute("aria-expanded"),
+              }))
+            )
+          const closed = closedState.every(
+            (drawer) => drawer.expanded === "false"
+          )
+          if (!closed) {
+            throw new Error(
+              `Settings drawers cannot all be closed: ${JSON.stringify(closedState)}`
+            )
+          }
+
+          await organizations.click()
+          await connections.click()
+          if (
+            (await organizations.getAttribute("aria-expanded")) !== "true" ||
+            (await connections.getAttribute("aria-expanded")) !== "true"
+          ) {
+            throw new Error("Settings drawers do not stay independently open")
+          }
+
+          await page
+            .getByRole("button", { name: "Memory" })
+            .waitFor({ state: "visible" })
+          await page
+            .getByRole("button", { name: "Apps" })
+            .waitFor({ state: "visible" })
+
+          const state = await page.evaluate(
+            ({ sidebar, main }) => ({
+              sameSidebar:
+                document.querySelector(".v2-desktop-sidebar") === sidebar,
+              sameMain: document.querySelector("#main-content") === main,
+            }),
+            { sidebar, main }
+          )
+          if (!state.sameSidebar || !state.sameMain) {
+            throw new Error(
+              `Settings drawer toggles remounted the shell: ${JSON.stringify(state)}`
+            )
+          }
+
+          return { ...state, allClosed: closed, multiOpen: true }
         },
       },
       {
@@ -3623,6 +3933,7 @@ async function main() {
     for (const scenario of selectedScenarios) {
       page = await createScenarioPage()
       try {
+        await scenario.prepare?.()
         results.push(
           await runScenario(page, viewport.id, scenario.id, scenario.run)
         )

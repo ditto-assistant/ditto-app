@@ -998,6 +998,9 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuContent: (props: { children: JSX.Element }) => (
     <div data-testid="dropdown-content">{props.children}</div>
   ),
+  DropdownMenuGroup: (props: { children: JSX.Element }) => (
+    <div role="group">{props.children}</div>
+  ),
   DropdownMenuLabel: (props: { children: JSX.Element }) => (
     <div>{props.children}</div>
   ),
@@ -4610,6 +4613,16 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Refresh queue"))
       expect(mockSocketSubscribe).toHaveBeenCalled()
       expect(mockChatQueueRefetch).toHaveBeenCalled()
+    })
+
+    it("spans the composer grid for a single queued message", () => {
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      expect(screen.getByTestId("chat-queue-panel")).toHaveClass(
+        "col-span-full",
+        "w-full"
+      )
     })
 
     it("cancels a queued row over the socket", () => {

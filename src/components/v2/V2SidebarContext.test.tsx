@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import V2SidebarContext, { V2SettingsSidebarContext } from "./V2SidebarContext"
 
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
   settingsTab: "storage",
+  settingsTabAccessor: undefined as (() => string) | undefined,
   memoriesTab: "map",
   subjectsFilter: "all",
   setSubjectsFilter: vi.fn(),
@@ -59,7 +61,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.surface,
   memoriesTab: () => mocks.memoriesTab,
   setSubjectsFilter: mocks.setSubjectsFilter,
-  settingsSurfaceTab: () => mocks.settingsTab,
+  settingsSurfaceTab: () => mocks.settingsTabAccessor?.() ?? mocks.settingsTab,
   subjectsFilter: () => mocks.subjectsFilter,
 }))
 
@@ -260,6 +262,7 @@ describe("V2SidebarContext", () => {
   afterEach(() => {
     mocks.surface = "friends"
     mocks.settingsTab = "storage"
+    mocks.settingsTabAccessor = undefined
     mocks.memoriesTab = "map"
     mocks.subjectsFilter = "all"
     mocks.fileCategory = "docs"
@@ -394,5 +397,58 @@ describe("V2SidebarContext", () => {
     expect(mocks.requestSettings).not.toHaveBeenCalled()
     expect(mocks.onNavigate).not.toHaveBeenCalled()
     expect(mocks.surface).toBe("new-chat")
+  })
+
+  it("lets every Settings drawer open and close independently", async () => {
+    mocks.settingsTab = "apps"
+    render(() => <V2SettingsSidebarContext />)
+
+    const connections = screen.getByRole("button", { name: "Connections" })
+    const organizations = screen.getByRole("button", {
+      name: "Organizations",
+    })
+
+    expect(connections).toHaveAttribute("aria-expanded", "true")
+    expect(organizations).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByRole("button", { name: "Apps" })).toBeVisible()
+
+    await fireEvent.click(connections)
+    expect(connections).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("button", { name: "Apps" })).toBeNull()
+
+    await fireEvent.click(organizations)
+    await fireEvent.click(connections)
+    expect(organizations).toHaveAttribute("aria-expanded", "true")
+    expect(connections).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: "Memory" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Apps" })).toBeVisible()
+
+    await fireEvent.click(organizations)
+    expect(organizations).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("button", { name: "Memory" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Apps" })).toBeVisible()
+  })
+
+  it("reopens the active drawer when the Settings route changes", async () => {
+    const [settingsTab, setSettingsTab] = createSignal("general")
+    mocks.settingsTabAccessor = settingsTab
+    render(() => <V2SettingsSidebarContext />)
+
+    const account = screen
+      .getAllByRole("button", { name: "Account" })
+      .find((button) => button.hasAttribute("aria-controls"))!
+
+    await fireEvent.click(account)
+    expect(account).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("button", { name: "Interface" })).toBeNull()
+
+    setSettingsTab("preferences")
+    await Promise.resolve()
+
+    expect(account).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: "Interface" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
   })
 })

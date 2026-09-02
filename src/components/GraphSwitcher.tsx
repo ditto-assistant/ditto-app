@@ -37,6 +37,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
+import { planTierDisplayName } from "@/lib/planTierNames"
 import { cn } from "@/lib/utils"
 import {
   companyGraphDepth,
@@ -44,7 +45,7 @@ import {
   groupGraphSwitcherGraphs,
 } from "@/components/graphSwitcherGraphs"
 
-const HERO_TIER = 3
+const COMPANY_TIER = 3
 
 // A graph row in the picker, or one of the trailing create actions. The flat list
 // is what arrow keys navigate, so create actions are part of it.
@@ -135,18 +136,18 @@ export default function GraphSwitcher(props: {
       : (accessible.data?.knowledgeGraphs ?? [])
   })
 
-  // Company create normally requires Hero, with an explicit per-user whitelist
+  // Company creation requires the top paid tier, with an explicit per-user whitelist
   // for temporary free access. It remains limited to one real company.
-  const isHero = () =>
+  const hasCompanyTier = () =>
     !user.isLoading &&
     !user.isPending &&
-    effectivePlanTier(user.data) >= HERO_TIER
+    effectivePlanTier(user.data) >= COMPANY_TIER
   const hasCompany = () =>
     !companies.isLoading &&
     !companies.isPending &&
     (companies.data?.companies ?? []).some((c) => c.kind === "company")
   const canCreateCompany = () =>
-    (isHero() || hasCompanyCreationWhitelist()) && !hasCompany()
+    (hasCompanyTier() || hasCompanyCreationWhitelist()) && !hasCompany()
 
   const matches = (g: AccessibleKnowledgeGraph) => {
     const q = query().trim().toLowerCase()
@@ -268,7 +269,7 @@ export default function GraphSwitcher(props: {
   }
 
   const goNewCompany = (locked: boolean) => {
-    // Company creation has its own gated form (Hero + KG options) in Settings →
+    // Company creation has its own gated form (tier 3 + KG options) in Settings →
     // Companies; route there rather than duplicating it. Locked rows land on the
     // same place so the user sees the upgrade/limit messaging in context.
     track("graph_switcher", { action: "new_company", locked })
@@ -653,7 +654,12 @@ export default function GraphSwitcher(props: {
                                 {it.kind === "new-graph" ? (
                                   <T>A standalone Ditto you own</T>
                                 ) : locked ? (
-                                  <T>Upgrade to Hero to create a company</T>
+                                  <T>
+                                    Upgrade to{" "}
+                                    <Var>
+                                      {planTierDisplayName(COMPANY_TIER)}
+                                    </Var>
+                                  </T>
                                 ) : (
                                   <T>
                                     A collection of shared Dittos for your team
@@ -663,7 +669,8 @@ export default function GraphSwitcher(props: {
                             </span>
                             <Show when={locked}>
                               <span class="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-500">
-                                <Lock class="h-3 w-3" /> Hero
+                                <Lock class="h-3 w-3" />{" "}
+                                {planTierDisplayName(COMPANY_TIER)}
                               </span>
                             </Show>
                           </button>
