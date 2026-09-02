@@ -16,6 +16,7 @@ import {
   chatHistoryToQueueState,
   chatQueueKey,
   type ComposerScope,
+  connectorEventInvalidations,
   countQueuedMessages,
   countRunningMessages,
   eventTargetsScope,
@@ -502,6 +503,52 @@ describe("chatEventInvalidations", () => {
   it("does nothing when signed out", () => {
     expect(
       chatEventInvalidations(finalizedOnActiveThread, scope({ selfUid: "" }))
+    ).toEqual([])
+  })
+})
+
+describe("connectorEventInvalidations", () => {
+  it("targets only connector sessions named by an update", () => {
+    expect(
+      connectorEventInvalidations(
+        event({
+          type: "connector.messages.updated",
+          topic: userTopic(SELF),
+          data: {
+            sessionIDs: ["external:telegram:a", "external:telegram:b"],
+          },
+        }),
+        SELF
+      )
+    ).toEqual([
+      ["connector-messages", SELF, "external:telegram:a"],
+      ["connector-messages", SELF, "external:telegram:b"],
+      ["sessions"],
+    ])
+  })
+
+  it("broad-invalidates connector history after a replay gap", () => {
+    expect(
+      connectorEventInvalidations(
+        event({ type: "sync.required", topic: userTopic(SELF) }),
+        SELF
+      )
+    ).toEqual([["connector-messages", SELF], ["sessions"]])
+    expect(
+      connectorEventInvalidations(event({ type: "sync.required" }), SELF)
+    ).toEqual([["connector-messages", SELF], ["sessions"]])
+  })
+
+  it("ignores connector events for another user", () => {
+    expect(
+      connectorEventInvalidations(
+        event({
+          type: "connector.messages.updated",
+          topic: userTopic("other"),
+          data: { sessionIDs: ["external:telegram:a"] },
+        }),
+        SELF
+      )
     ).toEqual([])
   })
 })

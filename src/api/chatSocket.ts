@@ -10,7 +10,7 @@
  *   queue.messages.snapshot / message / stream.start / chat.content /
  *   chat.usage /
  *   reasoning.content / reasoning.complete / stream.done / stream.error /
- *   prompt.status / sync.required / error
+ *   prompt.status / connector.messages.updated / sync.required / error
  * - Topics: "user:<uid>" and "thread:<ownerUid>\x00<threadID>"
  * - Per-topic monotonic eventID; resume via sinceEventID; on sync.required
  *   the client drops resume state and callers rehydrate via REST.
@@ -94,6 +94,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.chat.done",
   "stream.error",
   "prompt.status",
+  "connector.messages.updated",
   "command.ack",
   "command.nack",
   "resume.miss",

@@ -58,6 +58,7 @@ import {
   chatEventInvalidations,
   chatQueueKey,
   type ChatQueueState,
+  connectorEventInvalidations,
   MAIN_SESSION_ID,
   planQueueMessage,
   planQueueSnapshot,
@@ -137,13 +138,20 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   // ["sessions", kgID, uid] key), NOT the broad ["sessions"] prefix.
   let sessionsInvalidateTimer: ReturnType<typeof setTimeout> | null = null
   const pendingSessionsKgIDs = new Set<string>()
-  function scheduleSessionsInvalidation(kgID: string) {
-    pendingSessionsKgIDs.add(kgID)
+  let invalidateAllSessions = false
+  function scheduleSessionsInvalidation(kgID?: string) {
+    if (kgID === undefined) invalidateAllSessions = true
+    else pendingSessionsKgIDs.add(kgID)
     if (sessionsInvalidateTimer !== null) return
     sessionsInvalidateTimer = setTimeout(() => {
       sessionsInvalidateTimer = null
       const kgIDs = [...pendingSessionsKgIDs]
       pendingSessionsKgIDs.clear()
+      if (invalidateAllSessions) {
+        invalidateAllSessions = false
+        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        return
+      }
       for (const kg of kgIDs) {
         queryClient.invalidateQueries({ queryKey: ["sessions", kg] })
       }
@@ -239,6 +247,22 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         handleNotificationEvent(event)
         return
       }
+
+      // Connector message bodies remain REST-backed. A committed provider
+      // projection change arrives on user:<uid>; invalidate only the affected
+      // connector threads. A replay gap broad-invalidates the prefix so REST
+      // rehydrates every active connector query before normal event handling
+      // continues for the agent-chat caches.
+      const connectorQueryKeys = connectorEventInvalidations(event, uid)
+      for (const queryKey of connectorQueryKeys) {
+        if (Array.isArray(queryKey) && queryKey[0] === "sessions") {
+          scheduleSessionsInvalidation()
+        } else {
+          queryClient.invalidateQueries({ queryKey })
+        }
+      }
+      if (event.type === "connector.messages.updated") return
+
       if (event.type === "resume.miss" && event.threadID) {
         conversation.clearRemoteStream(event.threadID, event.graphID, {
           streamID: event.streamID || undefined,

@@ -123,6 +123,51 @@ export interface ChatBridgeScope {
   hasActivePendingMessage: boolean
 }
 
+/**
+ * Map connector projection events onto their REST-backed query caches. The
+ * broker event is only an invalidation hint: message bodies still come from
+ * the paginated endpoint, and sync.required broad-invalidates the connector
+ * prefix after an unfillable replay gap.
+ */
+export function connectorEventInvalidations(
+  event: ChatSocketEvent,
+  selfUid: string
+): QueryKey[] {
+  if (!selfUid) return []
+  const ownTopic = userTopic(selfUid)
+  const isConnectorUpdate = event.type === "connector.messages.updated"
+  const isConnectorResync =
+    event.type === "sync.required" && (!event.topic || event.topic === ownTopic)
+  if (!isConnectorUpdate && !isConnectorResync) return []
+  if (isConnectorUpdate && event.topic !== ownTopic) return []
+
+  const sessions = new Set<string>()
+  if (
+    event.data &&
+    typeof event.data === "object" &&
+    !Array.isArray(event.data)
+  ) {
+    const raw = (event.data as Record<string, unknown>).sessionIDs
+    if (Array.isArray(raw)) {
+      for (const value of raw) {
+        if (typeof value !== "string") continue
+        const sessionID = value.trim()
+        if (sessionID) sessions.add(sessionID)
+      }
+    }
+  }
+
+  const messageKeys: QueryKey[] =
+    sessions.size > 0 && !isConnectorResync
+      ? [...sessions].map((sessionID) => [
+          "connector-messages",
+          selfUid,
+          sessionID,
+        ])
+      : [["connector-messages", selfUid]]
+  return [...messageKeys, ["sessions"]]
+}
+
 const TERMINAL_MESSAGE_STATUSES: ReadonlySet<string> = new Set([
   "completed",
   "failed",
