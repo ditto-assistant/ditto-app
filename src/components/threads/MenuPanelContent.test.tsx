@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { MenuPanelContent } from "./MenuPanelContent"
 
 const mocks = vi.hoisted(() => ({
+  browserOpen: false,
   mainSurface: "settings",
   onClose: vi.fn(),
   requestBrowser: vi.fn(),
@@ -120,6 +121,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
+  browserOpen: () => mocks.browserOpen,
   mainSurface: () => mocks.mainSurface,
   requestBrowser: mocks.requestBrowser,
   requestAgentTasks: vi.fn(),

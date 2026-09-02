@@ -9,6 +9,9 @@ const BrowserToolResultSchema = z.object({
   page: z.object({ title: z.string(), url: z.string() }),
 })
 
+export const isBrowserToolName = (name: string | undefined) =>
+  name?.startsWith("browser_") ?? false
+
 export function parseBrowserToolResult(value: unknown) {
   if (typeof value === "string") {
     try {

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
+  browserOpen,
+  closeBrowser,
   mainSurface,
   normalizeSettingsSurfaceTab,
   requestAgentTasks,
@@ -147,8 +149,17 @@ describe("useHomeScreen files navigation", () => {
 })
 
 describe("useHomeScreen browser navigation", () => {
-  it("opens the persistent browser surface", () => {
+  it("opens and closes the browser independently from the main surface", () => {
+    setMainSurface("chat")
     requestBrowser()
-    expect(mainSurface()).toBe("browser")
+    expect(browserOpen()).toBe(true)
+    expect(mainSurface()).toBe("chat")
+
+    setMainSurface("settings")
+    expect(browserOpen()).toBe(true)
+
+    closeBrowser()
+    expect(browserOpen()).toBe(false)
+    expect(mainSurface()).toBe("settings")
   })
 })

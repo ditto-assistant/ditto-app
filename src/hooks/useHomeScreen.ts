@@ -16,6 +16,7 @@ export interface RequestFilesOptions {
 }
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
+const [browserOpen, setBrowserOpen] = createSignal(false)
 const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
 const [filesReturnSurface, setFilesReturnSurface] =
@@ -27,7 +28,8 @@ const isHomeVisible = () => mainSurface() === "new-chat"
 
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
-const requestBrowser = () => setMainSurface("browser")
+const requestBrowser = () => setBrowserOpen(true)
+const closeBrowser = () => setBrowserOpen(false)
 const requestFiles = (options: RequestFilesOptions = {}) => {
   const currentSurface = mainSurface()
   if (currentSurface !== "files") {
@@ -261,6 +263,8 @@ export {
   requestAgentTasks,
   requestAutomations,
   requestBrowser,
+  browserOpen,
+  closeBrowser,
   requestFiles,
   requestHome,
   requestMainAgent,

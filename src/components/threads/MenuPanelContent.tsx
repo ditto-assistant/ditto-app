@@ -29,6 +29,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import {
+  browserOpen,
   mainSurface,
   requestBrowser,
   requestFiles,
@@ -168,7 +169,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       label: msg("Browser"),
       icon: Monitor,
       onClick: openBrowser,
-      selected: mainSurface() === "browser",
+      selected: browserOpen(),
     },
     {
       label: msg("Memories"),

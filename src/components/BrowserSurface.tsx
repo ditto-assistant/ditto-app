@@ -27,7 +27,7 @@ import {
   listBrowserTabs,
 } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
-import { requestMainAgent } from "@/hooks/useHomeScreen"
+import { closeBrowser } from "@/hooks/useHomeScreen"
 
 export default function BrowserSurface() {
   const [generation, setGeneration] = createSignal(1)
@@ -74,6 +74,17 @@ export default function BrowserSurface() {
       )
       setTabs(nextTabs)
       setKnownTabIDs(new Set(nextTabs.map((tab) => tab.id)))
+
+      // The first poll establishes the resumed session baseline. Browserbase's
+      // list order is not an activation order, so select its active page rather
+      // than treating every restored tab as a newly opened popup.
+      if (previousIDs.size === 0) {
+        const activeTab = nextTabs.find((tab) => tab.active) ?? nextTabs[0]
+        if (activeTab && activeTab.id !== selectedTabID()) {
+          await switchToTab(activeTab.id)
+        }
+        return
+      }
 
       // OAuth providers and other sites commonly open a separate window. Follow
       // the newest page automatically so the user can finish the flow in-place.
@@ -223,7 +234,7 @@ export default function BrowserSurface() {
           size="icon"
           class="h-8 w-8"
           aria-label="Close browser"
-          onClick={requestMainAgent}
+          onClick={closeBrowser}
         >
           <X size={16} />
         </Button>
@@ -233,11 +244,16 @@ export default function BrowserSurface() {
         <div
           class="flex min-h-10 items-center gap-1 overflow-x-auto border-b bg-muted/20 px-2 py-1"
           aria-label="Browser tabs"
+          role="tablist"
         >
           <For each={tabs()}>
             {(tab) => (
               <button
                 type="button"
+                id={`browser-tab-${tab.id}`}
+                role="tab"
+                aria-selected={tab.id === selectedTabID()}
+                aria-controls="remote-browser-panel"
                 class="flex max-w-64 shrink-0 items-center gap-2 rounded-md px-3 py-1.5 text-left text-xs transition-colors hover:bg-muted disabled:opacity-60"
                 classList={{
                   "bg-background text-foreground shadow-sm":
@@ -284,12 +300,21 @@ export default function BrowserSurface() {
 
       <Show when={!minimized() && viewSession()} keyed>
         {(value) => (
-          <iframe
-            class="min-h-0 flex-1 border-0 bg-black"
-            src={viewURL(value)}
-            title="Remote browser control"
-            allow="autoplay; clipboard-read; clipboard-write; fullscreen"
-          />
+          <div
+            id="remote-browser-panel"
+            class="min-h-0 flex-1"
+            role="tabpanel"
+            aria-labelledby={
+              selectedTabID() ? `browser-tab-${selectedTabID()}` : undefined
+            }
+          >
+            <iframe
+              class="h-full w-full border-0 bg-black"
+              src={viewURL(value)}
+              title="Remote browser control"
+              allow="autoplay; clipboard-read; clipboard-write; fullscreen"
+            />
+          </div>
         )}
       </Show>
 

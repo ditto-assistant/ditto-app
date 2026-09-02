@@ -69,6 +69,7 @@ import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
 import {
   BrowserSessionCard,
+  isBrowserToolName,
   parseBrowserToolResult,
 } from "./BrowserSessionCard"
 import {
@@ -1066,10 +1067,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const imageOriginToolName = part.toolCallResponse.id
           ? toolCallNames().get(part.toolCallResponse.id)
           : undefined
-        if (
-          imageOriginToolName === "browser_navigate" ||
-          imageOriginToolName === "browser_inspect"
-        ) {
+        if (isBrowserToolName(imageOriginToolName)) {
           const session = parseBrowserToolResult(part.toolCallResponse.output)
           if (session) return <BrowserSessionCard session={session} />
         }
@@ -1358,10 +1356,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
-        if (
-          originToolName === "browser_navigate" ||
-          originToolName === "browser_inspect"
-        ) {
+        if (isBrowserToolName(originToolName)) {
           const session = parseBrowserToolResult(parsedOutput)
           if (session) return <BrowserSessionCard session={session} />
         }

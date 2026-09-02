@@ -56,6 +56,7 @@ import {
 import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
+  browserOpen,
   mainSurface,
   requestedFilesWorkspaceId,
   returnFromSettings,
@@ -638,7 +639,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     () => isNewChatSurface() && !isLoading() && failedPrompts().length === 0
   )
   const showFiles = createMemo(() => mainSurface() === "files")
-  const showBrowser = createMemo(() => mainSurface() === "browser")
+  const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
