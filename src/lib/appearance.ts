@@ -272,6 +272,9 @@ export function appearanceMetaColor(
   if (appearance.theme === "system") {
     return base === "dark" ? "#161618" : "#f7f7f8"
   }
+  if (appearance.theme === "custom") {
+    return appearance.customPalette?.["--background"] ?? THEMES.custom.metaColor
+  }
   return THEMES[appearance.theme].metaColor
 }
 

@@ -47,6 +47,26 @@ describe("syncNativeSystemBars", () => {
     })
   })
 
+  it("uses light icons for a dark custom background", async () => {
+    await syncNativeSystemBars("light", "#102030")
+
+    expect(mocks.setStyle).toHaveBeenCalledWith({ style: "DARK" })
+    expect(mocks.setTheme).toHaveBeenCalledWith({
+      backgroundColor: "#102030",
+      darkIcons: false,
+    })
+  })
+
+  it("uses dark icons for a light custom background", async () => {
+    await syncNativeSystemBars("light", "#f0e6d2")
+
+    expect(mocks.setStyle).toHaveBeenCalledWith({ style: "LIGHT" })
+    expect(mocks.setTheme).toHaveBeenCalledWith({
+      backgroundColor: "#f0e6d2",
+      darkIcons: true,
+    })
+  })
+
   it("does nothing in the web app", async () => {
     mocks.isNativePlatform.mockReturnValue(false)
 
