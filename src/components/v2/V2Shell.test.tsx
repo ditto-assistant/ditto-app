@@ -45,6 +45,16 @@ vi.mock("@/components/v2/V2ActivityIsland", () => ({
   ),
 }))
 
+vi.mock("@/components/connectors/ConnectorLogo", () => ({
+  default: (props: { "aria-label"?: string }) => (
+    <span
+      role="img"
+      aria-label={props["aria-label"]}
+      data-testid="connector-logo"
+    />
+  ),
+}))
+
 vi.mock("@/components/v2/V2CreateSheet", () => ({
   default: () => <button type="button">Create</button>,
 }))
@@ -89,6 +99,7 @@ vi.mock("@/components/v2/V2SidebarContext", () => ({
 vi.mock("@/components/v2/V2WorkspaceStrip", () => ({
   default: (props: {
     compact?: boolean
+    iconOnly?: boolean
     presentation?: "dropdown" | "header-drawer"
     drawerOpen?: boolean
     onDrawerOpenChange?: (open: boolean) => void
@@ -103,10 +114,15 @@ vi.mock("@/components/v2/V2WorkspaceStrip", () => ({
       <button
         type="button"
         class="v2-workspace-trigger"
+        aria-label="Compact memory selector"
         aria-expanded={props.drawerOpen}
         onClick={() => props.onDrawerOpenChange?.(!props.drawerOpen)}
       >
-        {props.compact ? "Compact memory selector" : "Memory selector"}
+        {props.iconOnly
+          ? "Memory icon"
+          : props.compact
+            ? "Compact memory selector"
+            : "Memory selector"}
       </button>
       {props.presentation === "header-drawer" && props.drawerOpen ? (
         <div role="menu" aria-label="Choose memory">
@@ -633,6 +649,46 @@ describe("V2Shell desktop sidebar", () => {
     ).toHaveAttribute("data-testid", "card-indicator")
     expect(screen.queryByRole("button", { name: "Start live mode" })).toBeNull()
     expect(screen.queryByText("@ditto")).toBeNull()
+  })
+
+  it("combines connector identity with mobile shell controls", () => {
+    mocks.isDesktop = false
+    mocks.mainSurface = "chat"
+    mocks.activeThreadID = "external:slack-launch"
+    mocks.sessions = [
+      {
+        id: "external:slack-launch",
+        type: "external",
+        title: "#launch-week",
+        metadata: {
+          connector: "Slack",
+          provider: "slack",
+          logoKey: "slack",
+        },
+      },
+    ]
+
+    render(() => <V2Shell chatFeed={<div>Connector transcript</div>} />)
+
+    const header = screen.getByRole("banner")
+    expect(header).toHaveAttribute("data-mobile-thread-layout", "connector")
+    expect(
+      within(header).getByRole("button", { name: "Back to chats" })
+    ).toBeInTheDocument()
+    expect(
+      within(header).getByRole("heading", { name: "#launch-week" })
+    ).toHaveClass("is-mobile-connector")
+    expect(within(header).getByTestId("connector-logo")).toHaveAttribute(
+      "aria-label",
+      "Slack"
+    )
+    expect(within(header).getByText("Slack")).toBeInTheDocument()
+    expect(
+      within(header).getByRole("button", { name: "Compact memory selector" })
+    ).toHaveTextContent("Memory icon")
+    expect(
+      within(header).getByRole("button", { name: "No cards available" })
+    ).toBeInTheDocument()
   })
 
   it("opens a utility drawer without duplicating the current chat surface", async () => {

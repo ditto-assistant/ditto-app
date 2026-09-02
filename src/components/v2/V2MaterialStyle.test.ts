@@ -189,7 +189,7 @@ describe("V2 material style contract", () => {
       /\.v2-mobile-command-region[\s\S]*?\.v2-dock-cluster \{[\s\S]*?padding: 2px 4px !important;[\s\S]*?background: var\(--v2-raised\) !important;/
     )
     expect(exception).toMatch(
-      /\.v2-mobile-command-region[\s\S]*?\.v2-tab-button\.is-detached-search \{[\s\S]*?background: var\(--v2-raised\) !important;/
+      /\.v2-mobile-command-region[\s\S]*?\.v2-tab-button\.is-detached-temporary \{[\s\S]*?background: var\(--v2-raised\) !important;/
     )
     expect(exception).not.toContain(".v2-sidebar-navigation")
   })

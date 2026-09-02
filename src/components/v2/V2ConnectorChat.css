@@ -565,13 +565,19 @@
 }
 
 @media (max-width: 640px) {
-  .v2-connector-chat-header {
-    padding: 8px 12px;
-  }
   .v2-connector-chat-scroll {
     padding: 10px 12px 12px;
   }
   .v2-connector-composer {
     padding-inline: 12px;
+  }
+}
+
+/* The mobile shell already owns Back, connector identity, Memory, and
+   notifications in one safe-area-aware row. Keeping this second title bar
+   produced two competing headers and pushed the transcript down on phones. */
+@media (max-width: 1023px) {
+  .v2-connector-chat-header {
+    display: none;
   }
 }

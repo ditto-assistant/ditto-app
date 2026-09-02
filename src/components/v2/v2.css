@@ -231,6 +231,10 @@
   clip: rect(0 0 0 0);
 }
 
+.v2-header-connector-identity {
+  display: none;
+}
+
 .v2-shell-header > .v2-workspace-context {
   grid-column: 2;
   width: 100%;
@@ -484,7 +488,7 @@
   transform: translate(-50%, 0) scale(1);
 }
 
-.v2-tab-button.is-detached-search {
+.v2-tab-button.is-detached-temporary {
   width: var(--v2-mobile-dock-search);
   height: var(--v2-mobile-dock-search);
   min-height: var(--v2-mobile-dock-search);
@@ -495,11 +499,11 @@
   background: var(--v2-surface);
 }
 
-.v2-portal-scope .v2-tab-button.is-detached-search {
+.v2-portal-scope .v2-tab-button.is-detached-temporary {
   color: var(--v2-ink);
 }
 
-.v2-tab-button.is-detached-search > span {
+.v2-tab-button.is-detached-temporary > span {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -508,11 +512,11 @@
   white-space: nowrap;
 }
 
-.v2-tab-button.is-detached-search::after {
+.v2-tab-button.is-detached-temporary::after {
   display: none;
 }
 
-.v2-tab-button.is-detached-search.is-selected {
+.v2-tab-button.is-detached-temporary.is-selected {
   background: var(--v2-ink);
   color: var(--v2-surface);
 }
@@ -558,6 +562,75 @@
 .v2-shell-header > .v2-card-indicator-anchor {
   grid-column: 3;
   justify-self: end;
+}
+
+@media (max-width: 1023px) {
+  .v2-shell-header[data-mobile-thread-layout="connector"] {
+    grid-template-columns: 44px minmax(0, 1fr) 44px auto;
+    gap: 4px;
+    padding-inline: 12px;
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-header-connector-identity {
+    grid-column: 2;
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .v2-header-connector-copy {
+    min-width: 0;
+  }
+
+  .v2-header-title.is-mobile-connector {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    overflow: hidden;
+    clip: auto;
+    color: var(--v2-ink);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .v2-header-connector-provider {
+    display: block;
+    overflow: hidden;
+    color: var(--v2-muted);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-workspace-context {
+    grid-column: 3;
+    width: 44px;
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-workspace-trigger {
+    width: 44px;
+    padding: 0;
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-workspace-trigger-icon {
+    margin: auto;
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-card-indicator-anchor {
+    grid-column: 4;
+  }
 }
 
 .v2-card-indicator-toggle {
@@ -13648,7 +13721,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     color: var(--v2-canvas);
   }
 
-  .v2-tab-button.is-detached-search {
+  .v2-tab-button.is-detached-temporary {
     width: var(--v2-mobile-dock-search);
     height: var(--v2-mobile-dock-search);
     min-height: var(--v2-mobile-dock-search);
@@ -14005,7 +14078,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
 
   html:not(.dark)
     .v2-product-shell
-    :is(.v2-dock-cluster, .v2-tab-button.is-detached-search) {
+    :is(.v2-dock-cluster, .v2-tab-button.is-detached-temporary) {
     border: 0;
     border-radius: 999px;
     background: var(--v2-raised);
@@ -14075,13 +14148,13 @@ html:has(.v2-product-shell) .solid-grab-badge {
 
   html:not(.dark)
     .v2-product-shell
-    .v2-tab-button.is-detached-search
-    .v2-navigation-icon[data-v2-navigation-icon="search"] {
+    .v2-tab-button.is-detached-temporary
+    .v2-navigation-icon[data-v2-navigation-icon="temporary"] {
     width: 20px;
     height: 20px;
   }
 
-  html:not(.dark) .v2-product-shell .v2-tab-button.is-detached-search {
+  html:not(.dark) .v2-product-shell .v2-tab-button.is-detached-temporary {
     width: var(--v2-mobile-dock-search);
     height: var(--v2-mobile-dock-search);
     min-height: var(--v2-mobile-dock-search);
@@ -14100,7 +14173,7 @@ html:has(.v2-product-shell) .solid-grab-badge {
 
   html:not(.dark)
     .v2-product-shell
-    .v2-tab-button.is-detached-search
+    .v2-tab-button.is-detached-temporary
     .v2-navigation-icon {
     width: 20px;
     height: 20px;
@@ -14622,7 +14695,7 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
 :is(.v2-product-shell, .v2-portal-scope)
   :is(
     .v2-dock-cluster .v2-tab-button.is-selected,
-    .v2-tab-button.is-detached-search.is-selected
+    .v2-tab-button.is-detached-temporary.is-selected
   ) {
   background: var(--v2-control-selected) !important;
   color: var(--v2-control-selected-ink) !important;
@@ -14768,7 +14841,7 @@ html.dark
 :is(.v2-product-shell, .v2-portal-scope)
   :is(
     .v2-dock-cluster,
-    .v2-tab-button.is-detached-search,
+    .v2-tab-button.is-detached-temporary,
     .v2-search-field,
     .v2-segmented,
     .v2-sidebar-segmented,
@@ -14990,7 +15063,9 @@ html.dark
   }
 
   .v2-product-shell .v2-mobile-command-region .v2-dock-cluster,
-  .v2-product-shell .v2-mobile-command-region .v2-tab-button.is-detached-search,
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-tab-button.is-detached-temporary,
   .v2-product-shell .v2-mobile-command-region .v2-composer-plus-slot button {
     border: 0 !important;
     background: var(--v2-raised) !important;
@@ -15031,7 +15106,7 @@ html.dark
     .v2-mobile-command-region
     :is(
       .composer-message-box-row,
-      .v2-tab-button.is-detached-search,
+      .v2-tab-button.is-detached-temporary,
       .v2-composer-plus-slot button
     ) {
     border: 0 !important;
@@ -15140,7 +15215,7 @@ html.dark
       .v2-segmented,
       .v2-sidebar-segmented,
       .v2-dock-cluster,
-      .v2-tab-button.is-detached-search
+      .v2-tab-button.is-detached-temporary
     ) {
     background-image: none !important;
     box-shadow: none !important;
@@ -15155,7 +15230,7 @@ html.dark
       .v2-segmented,
       .v2-sidebar-segmented,
       .v2-dock-cluster,
-      .v2-tab-button.is-detached-search
+      .v2-tab-button.is-detached-temporary
     ) {
     border-color: var(--v2-line) !important;
     background: transparent !important;
@@ -15459,7 +15534,7 @@ html.dark
     .v2-sidebar-segmented > button,
     .v2-profile-tabs > button,
     .v2-dock-cluster .v2-tab-button,
-    .v2-tab-button.is-detached-search,
+    .v2-tab-button.is-detached-temporary,
     .v2-file-filter-agent-list > .v2-file-filter-agent-option,
     .v2-file-filter-source-list > button,
     .v2-file-filter-sort-list > button,
@@ -15643,7 +15718,7 @@ html.dark
   :is(
     .v2-profile-menu-trigger,
     .v2-icon-action,
-    .v2-tab-button.is-detached-search,
+    .v2-tab-button.is-detached-temporary,
     .v2-sidebar-close,
     .v2-sidebar-action,
     .v2-create-control.is-compact,
@@ -15669,7 +15744,7 @@ html.dark
   :is(
     .v2-profile-menu-trigger,
     .v2-icon-action,
-    .v2-tab-button.is-detached-search,
+    .v2-tab-button.is-detached-temporary,
     .v2-sidebar-close,
     .v2-sidebar-action,
     .v2-create-control.is-compact,
@@ -15697,7 +15772,7 @@ html.dark
   :is(
     .v2-profile-menu-trigger,
     .v2-icon-action,
-    .v2-tab-button.is-detached-search,
+    .v2-tab-button.is-detached-temporary,
     .v2-sidebar-close,
     .v2-sidebar-action,
     .v2-create-control.is-compact,
@@ -15784,7 +15859,7 @@ html.dark
   :is(
     .v2-dock-cluster,
     .v2-sidebar-navigation,
-    .v2-tab-button.is-detached-search
+    .v2-tab-button.is-detached-temporary
   )
   svg.v2-navigation-icon {
   width: 26px !important;
@@ -15894,7 +15969,7 @@ html:is(.dark, :not(.dark))
   .v2-mobile-command-region
   :is(
     .v2-dock-cluster,
-    .v2-tab-button.is-detached-search,
+    .v2-tab-button.is-detached-temporary,
     .v2-composer-plus-slot button
   ) {
   border-color: transparent !important;
@@ -16014,7 +16089,7 @@ html:is(.dark, :not(.dark))
   html:is(.dark, :not(.dark))
     .v2-product-shell.v2-product-shell
     .v2-mobile-command-region
-    .v2-tab-button.is-detached-search {
+    .v2-tab-button.is-detached-temporary {
     border: 1px solid var(--v2-line) !important;
     background: var(--v2-raised) !important;
     box-shadow: none !important;

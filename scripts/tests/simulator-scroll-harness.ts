@@ -1441,6 +1441,127 @@ async function main() {
         },
       },
       {
+        id: "v2-narrow-chat-directory-keeps-last-row-above-command-region",
+        run: async () => {
+          if (viewport.id !== "tablet") {
+            return { skipped: "one responsive pass covers narrow and mobile" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only narrow Chats ownership" }
+          }
+
+          const sizes = [
+            { label: "narrow", width: 900, height: 800 },
+            { label: "mobile", width: 390, height: 844 },
+          ] as const
+          const metricsBySize: Record<string, Record<string, unknown>> = {}
+
+          try {
+            for (const size of sizes) {
+              await page.setViewportSize({
+                width: size.width,
+                height: size.height,
+              })
+              await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+              await page
+                .getByRole("region", { name: "Chats home", exact: true })
+                .waitFor({ state: "visible", timeout: 45_000 })
+
+              const directory = page.locator(".v2-mobile-chat-directory")
+              const lastRow = directory.locator(".v2-thread-row").last()
+              await directory.waitFor({ state: "visible", timeout: 45_000 })
+              await lastRow.scrollIntoViewIfNeeded()
+              await lastRow.focus()
+
+              const metrics = await page.evaluate(() => {
+                const commandRegion = document.querySelector(
+                  ".v2-mobile-command-region"
+                )
+                const directoryElement = document.querySelector(
+                  ".v2-mobile-chat-directory"
+                )
+                const rows =
+                  directoryElement?.querySelectorAll<HTMLElement>(
+                    ".v2-thread-row"
+                  )
+                const lastRowElement = rows?.item(rows.length - 1) ?? null
+                if (!commandRegion || !directoryElement || !lastRowElement) {
+                  throw new Error("narrow Chats directory is incomplete")
+                }
+
+                const commandBox = commandRegion.getBoundingClientRect()
+                const directoryBox = directoryElement.getBoundingClientRect()
+                const rowBox = lastRowElement.getBoundingClientRect()
+                const composers = Array.from(
+                  document.querySelectorAll<HTMLElement>(
+                    '[data-testid="chat-composer-textarea"]'
+                  )
+                )
+                return {
+                  mountedComposerCount: composers.length,
+                  visibleComposerCount: composers.filter((composer) => {
+                    const box = composer.getBoundingClientRect()
+                    const style = getComputedStyle(composer)
+                    return (
+                      style.display !== "none" &&
+                      style.visibility !== "hidden" &&
+                      box.width > 0 &&
+                      box.height > 0
+                    )
+                  }).length,
+                  commandTop: commandBox.top,
+                  directoryBottom: directoryBox.bottom,
+                  directoryScrollable:
+                    directoryElement.scrollHeight >
+                    directoryElement.clientHeight,
+                  focused: document.activeElement === lastRowElement,
+                  rowTop: rowBox.top,
+                  rowBottom: rowBox.bottom,
+                  rowWithinDirectory:
+                    rowBox.top >= directoryBox.top - 1 &&
+                    rowBox.bottom <= directoryBox.bottom + 1,
+                }
+              })
+
+              if (
+                metrics.mountedComposerCount !== 1 ||
+                metrics.visibleComposerCount !== 0
+              ) {
+                throw new Error(
+                  `${size.label} Chats directory did not preserve exactly one hidden composer`
+                )
+              }
+              if (
+                metrics.directoryBottom > metrics.commandTop + 1 ||
+                metrics.rowBottom > metrics.commandTop + 1
+              ) {
+                throw new Error(
+                  `${size.label} Chats content overlaps the persistent command region`
+                )
+              }
+              if (
+                !metrics.directoryScrollable ||
+                !metrics.focused ||
+                !metrics.rowWithinDirectory
+              ) {
+                throw new Error(
+                  `${size.label} could not reach and focus the final Chats row`
+                )
+              }
+
+              metricsBySize[size.label] = metrics
+            }
+          } finally {
+            await page.setViewportSize({
+              width: viewport.width,
+              height: viewport.height,
+            })
+          }
+
+          return metricsBySize
+        },
+      },
+      {
         id: "v2-desktop-breakpoint-contract",
         run: async () => {
           if (viewport.id !== "tablet") {
@@ -2049,6 +2170,219 @@ async function main() {
             seam: metrics.seamOverlap,
             scrollDelta: Math.abs(during.scrollTop - before.scrollTop),
           }
+        },
+      },
+      {
+        id: "v2-mobile-connector-header-keeps-context-and-controls",
+        run: async () => {
+          if (viewport.id !== "mobile") {
+            return { skipped: "mobile connector header composition" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector header composition" }
+          }
+
+          const mainContent = await page
+            .locator("#main-content")
+            .elementHandle()
+          if (!mainContent) throw new Error("#main-content is missing")
+
+          const connectors = [
+            {
+              id: "external:telegram-sim-1",
+              title: "Aurora Launch Crew",
+              provider: "Telegram",
+            },
+            {
+              id: "external:slack-sim-frontend",
+              title: "#launch-week",
+              provider: "Slack",
+            },
+            {
+              id: "external:discord-sim-general",
+              title: "#community",
+              provider: "Discord",
+            },
+          ]
+          const results: Record<string, unknown> = {}
+
+          for (const connector of connectors) {
+            await page.evaluate(
+              (threadID) => window.__dittoSimulator!.openThread(threadID),
+              connector.id
+            )
+            await page
+              .locator('[data-testid="v2-connector-chat"]')
+              .waitFor({ state: "visible", timeout: 45_000 })
+            await page
+              .locator(
+                '.v2-shell-header[data-mobile-thread-layout="connector"]'
+              )
+              .waitFor({ state: "visible", timeout: 45_000 })
+
+            const metrics = await page.evaluate(
+              async ({ title, main }) => {
+                const header = document.querySelector<HTMLElement>(
+                  '.v2-shell-header[data-mobile-thread-layout="connector"]'
+                )
+                const back = header?.querySelector<HTMLElement>(
+                  '.v2-header-back[aria-label="Back to chats"]'
+                )
+                const memory = header?.querySelector<HTMLElement>(
+                  ".v2-workspace-trigger"
+                )
+                const notifications = header?.querySelector<HTMLElement>(
+                  ".v2-card-indicator-toggle"
+                )
+                const identity = header?.querySelector<HTMLElement>(
+                  ".v2-header-connector-identity"
+                )
+                const heading = identity?.querySelector<HTMLElement>("h1")
+                const providerLabel = identity?.querySelector<HTMLElement>(
+                  ".v2-header-connector-provider"
+                )
+                const innerHeader = document.querySelector<HTMLElement>(
+                  ".v2-connector-chat-header"
+                )
+                const scroll = document.querySelector<HTMLElement>(
+                  ".v2-connector-chat-scroll"
+                )
+                const composer = document.querySelector<HTMLTextAreaElement>(
+                  ".v2-connector-composer-field"
+                )
+                if (
+                  !header ||
+                  !back ||
+                  !memory ||
+                  !notifications ||
+                  !identity ||
+                  !heading ||
+                  !providerLabel ||
+                  !innerHeader ||
+                  !scroll ||
+                  !composer
+                ) {
+                  throw new Error("mobile connector header is incomplete")
+                }
+
+                const controls = [back, memory, notifications]
+                const controlRects = controls.map((control) => {
+                  const box = control.getBoundingClientRect()
+                  return {
+                    left: box.left,
+                    right: box.right,
+                    top: box.top,
+                    bottom: box.bottom,
+                    width: box.width,
+                    height: box.height,
+                  }
+                })
+                const visibleMatchingTitles = Array.from(
+                  document.querySelectorAll<HTMLElement>("h1, h2")
+                ).filter((element) => {
+                  const style = getComputedStyle(element)
+                  const box = element.getBoundingClientRect()
+                  return (
+                    element.textContent?.trim() === title &&
+                    style.display !== "none" &&
+                    style.visibility !== "hidden" &&
+                    box.width > 0 &&
+                    box.height > 0
+                  )
+                }).length
+
+                composer.focus({ preventScroll: true })
+                // Exercise the drawer while the reader is deliberately in the
+                // middle of history. A pinned cold-open can keep changing its
+                // raw scrollTop as late layout grows the transcript, even
+                // though the visible bottom anchor is correctly preserved.
+                // Mid-history disables that expected pin-to-bottom behavior,
+                // so any subsequent movement belongs to the header control.
+                const maxScroll = scroll.scrollHeight - scroll.clientHeight
+                scroll.scrollTop = maxScroll * 0.5
+                scroll.dispatchEvent(new Event("scroll"))
+                await new Promise<void>((resolve) =>
+                  requestAnimationFrame(() =>
+                    requestAnimationFrame(() => resolve())
+                  )
+                )
+                return {
+                  sameMain: document.querySelector("#main-content") === main,
+                  title: heading.textContent?.trim(),
+                  provider: providerLabel.textContent?.trim(),
+                  visibleMatchingTitles,
+                  innerHeaderDisplay: getComputedStyle(innerHeader).display,
+                  controlsInsideViewport: controlRects.every(
+                    (box) =>
+                      box.left >= 0 &&
+                      box.top >= 0 &&
+                      box.right <= window.innerWidth &&
+                      box.bottom <= window.innerHeight
+                  ),
+                  controlsMeetTouchTarget: controlRects.every(
+                    (box) => box.width >= 44 && box.height >= 44
+                  ),
+                  composerFocused: document.activeElement === composer,
+                  scrollTop: scroll.scrollTop,
+                }
+              },
+              { ...connector, main: mainContent }
+            )
+
+            if (!metrics.sameMain) {
+              throw new Error(`${connector.provider} remounted #main-content`)
+            }
+            if (
+              metrics.title !== connector.title ||
+              metrics.provider !== connector.provider
+            ) {
+              throw new Error(
+                `${connector.provider} identity is incomplete: ${JSON.stringify(metrics)}`
+              )
+            }
+            if (
+              metrics.visibleMatchingTitles !== 1 ||
+              metrics.innerHeaderDisplay !== "none"
+            ) {
+              throw new Error(
+                `${connector.provider} rendered duplicate mobile headers: ${JSON.stringify(metrics)}`
+              )
+            }
+            if (
+              !metrics.controlsInsideViewport ||
+              !metrics.controlsMeetTouchTarget ||
+              !metrics.composerFocused
+            ) {
+              throw new Error(
+                `${connector.provider} clipped a control or composer: ${JSON.stringify(metrics)}`
+              )
+            }
+
+            const scrollBeforeMemory = Number(metrics.scrollTop)
+            await page.locator(".v2-shell-header .v2-workspace-trigger").click()
+            await page
+              .locator(
+                '.v2-shell-header .v2-header-memory-drawer[data-active="true"]'
+              )
+              .waitFor({ state: "visible", timeout: 15_000 })
+            const scrollDuringMemory = await page
+              .locator(".v2-connector-chat-scroll")
+              .evaluate((element) => element.scrollTop)
+            if (Math.abs(scrollDuringMemory - scrollBeforeMemory) > 2) {
+              throw new Error(
+                `${connector.provider} Memory drawer moved connector history`
+              )
+            }
+            await page.keyboard.press("Escape")
+            results[connector.provider] = metrics
+          }
+
+          await page.locator(".v2-header-back").click()
+          await page
+            .getByRole("region", { name: "Chats", exact: true })
+            .waitFor({ state: "visible", timeout: 45_000 })
+
+          return results
         },
       },
       {

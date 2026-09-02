@@ -225,6 +225,21 @@ describe("V2WorkspaceStrip", () => {
     ).toHaveAttribute("data-v2-provided-icon", "memory-dropdown-brain")
   })
 
+  it("keeps the full memory name on an icon-only header trigger", () => {
+    const { container } = render(() => (
+      <V2WorkspaceStrip compact iconOnly presentation="header-drawer" />
+    ))
+
+    expect(
+      screen.getByRole("button", { name: /^Memory: Main memory/ })
+    ).toBeVisible()
+    expect(
+      container.querySelector(".v2-workspace-context.is-icon-only")
+    ).toBeTruthy()
+    expect(container.querySelector(".v2-workspace-trigger-label")).toBeNull()
+    expect(container.querySelector(".v2-workspace-trigger-caret")).toBeNull()
+  })
+
   it("opens the desktop memories inside the attached header drawer", async () => {
     const [drawerOpen, setDrawerOpen] = createSignal(false)
     render(() => (
@@ -240,9 +255,14 @@ describe("V2WorkspaceStrip", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false")
     expect(document.querySelector(".v2-workspace-menu")).toBeNull()
 
+    const currentItem = document.querySelector<HTMLButtonElement>(
+      '.v2-header-memory-drawer [role="menuitemradio"][aria-checked="true"]'
+    )!
+    const currentItemFocus = vi.spyOn(currentItem, "focus")
     await fireEvent.click(trigger)
 
     expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(currentItemFocus).toHaveBeenCalledWith({ preventScroll: true })
     const drawer = screen.getByRole("menu", { name: "Choose memory" })
     expect(drawer).toHaveAttribute("data-active", "true")
     expect(
@@ -270,9 +290,11 @@ describe("V2WorkspaceStrip", () => {
 
     const trigger = screen.getByRole("button", { name: /^Memory: Main memory/ })
     await fireEvent.click(trigger)
+    const triggerFocus = vi.spyOn(trigger, "focus")
     fireEvent.keyDown(document, { key: "Escape" })
 
     expect(trigger).toHaveAttribute("aria-expanded", "false")
     expect(trigger).toHaveFocus()
+    expect(triggerFocus).toHaveBeenCalledWith({ preventScroll: true })
   })
 })

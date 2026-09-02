@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => ({
   setSettingsSurfaceTab: vi.fn(),
 }))
 
-// V2SearchSurface now hosts the real QuickSearch palette, which reaches
+// The retired V2SearchSurface hosted the QuickSearch palette, which reaches
 // @tanstack/solid-store through its hotkey binding — unresolvable here.
 vi.mock("@/components/QuickSearch", () => ({
   default: () => <div data-testid="quick-search">Quick search palette</div>,

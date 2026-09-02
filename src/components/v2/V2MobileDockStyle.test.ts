@@ -34,7 +34,9 @@ describe("V2 mobile dock geometry", () => {
 
   it("never hardcodes the detached search diameter", () => {
     const searchRules = [
-      ...styles.matchAll(/\.v2-tab-button\.is-detached-search \{([\s\S]*?)\}/g),
+      ...styles.matchAll(
+        /\.v2-tab-button\.is-detached-temporary \{([\s\S]*?)\}/g
+      ),
     ].map((match) => match[1])
     expect(searchRules.length).toBeGreaterThanOrEqual(3)
     for (const rule of searchRules) {

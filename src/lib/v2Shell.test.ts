@@ -91,6 +91,12 @@ describe("V2 shell destination registry", () => {
     }
   })
 
+  it("gives the narrow Chats directory sole ownership of its lower viewport", () => {
+    expect(shouldShowV2Composer("new-chat", "list", false)).toBe(false)
+    expect(shouldShowV2Composer("new-chat", "list", true)).toBe(true)
+    expect(shouldShowV2Composer("chat", "list", false)).toBe(true)
+  })
+
   it("removes the composer from every browsing surface", () => {
     for (const surface of [
       "settings",

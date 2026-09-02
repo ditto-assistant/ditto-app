@@ -474,7 +474,7 @@ function CombinedListView(props: {
         <button
           type="button"
           onClick={openNewAgent}
-          class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
+          class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20 max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
         >
           <Plus class="h-4 w-4" />
           <T>New Task</T>
