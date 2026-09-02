@@ -355,8 +355,8 @@ function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
       case "files":
       case "memories":
         return "Files"
-      case "search":
-        return "Search"
+      case "temporary":
+        return "Temporary chat"
       case "agent-tasks":
         return "Tasks"
       default:

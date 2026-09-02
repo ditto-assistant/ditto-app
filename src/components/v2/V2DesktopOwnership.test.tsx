@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import V2FilesSurface from "./V2FilesSurface"
 import V2FriendsSurface from "./V2FriendsSurface"
 import V2HomeSurface from "./V2HomeSurface"
-import V2SearchSurface from "./V2SearchSurface"
 import V2Shell from "./V2Shell"
 
 const mocks = vi.hoisted(() => ({
@@ -15,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   requestFiles: vi.fn(),
   requestMainAgent: vi.fn(),
   requestNewChat: vi.fn(),
-  requestSearch: vi.fn(),
+  requestTemporaryChats: vi.fn(),
   requestSettings: vi.fn(),
   requestThreadView: vi.fn(),
   openMemories: vi.fn(),
@@ -139,17 +138,6 @@ vi.mock("@/hooks/useFriends", () => {
   }
 })
 
-// The recent-searches chips fetch history via solid-query; these tests render
-// the surface without providers, so the hook is stubbed the same way the
-// sidebar stubs its history rail.
-vi.mock("@/hooks/useSearchHistory", () => ({
-  useSearchHistory: () => ({
-    query: { isPending: false, isError: false },
-    entries: () => [],
-    genUIEnabled: () => false,
-  }),
-}))
-
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({
     data: { features: {} },
@@ -178,7 +166,7 @@ vi.mock("@/hooks/useHomeScreen", async () => {
     requestFiles: mocks.requestFiles,
     requestMainAgent: mocks.requestMainAgent,
     requestNewChat: mocks.requestNewChat,
-    requestSearch: mocks.requestSearch,
+    requestTemporaryChats: mocks.requestTemporaryChats,
     requestSettings: mocks.requestSettings,
     requestThreadView: mocks.requestThreadView,
     returnFromFiles: mocks.returnFromFiles,
@@ -222,7 +210,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openMainAgent: mocks.requestMainAgent,
     openMemories: mocks.openMemories,
     openNewChat: mocks.requestNewChat,
-    openSearch: mocks.requestSearch,
+    openTemporaryChats: mocks.requestTemporaryChats,
     openSettings: mocks.requestSettings,
     openThread: mocks.requestThreadView,
   }),
@@ -911,34 +899,6 @@ describe("V2 desktop content ownership", () => {
     ).toHaveAttribute("data-v2-folder-slot", "0")
     expect(rail).toHaveAttribute("data-v2-carousel-moving", "true")
     expect(rail.scrollLeft).toBe(0)
-  })
-
-  // Search is always "all" now, so the scope chips this used to assert on are
-  // gone. What matters for ownership is unchanged: one search field in the
-  // main pane, and no modal-style dismissal.
-  it("hands the main pane to one unified search surface", () => {
-    render(() => <V2SearchSurface />)
-
-    // The composer is the search box now; this surface adds no field.
-    expect(screen.queryByRole("searchbox")).toBeNull()
-    expect(
-      screen.getByRole("heading", { name: "What are you looking for?" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Cancel" })
-    ).not.toBeInTheDocument()
-  })
-
-  it("keeps Search as a primary mobile destination without a back affordance", () => {
-    mocks.isDesktop.mockReturnValue(false)
-
-    render(() => <V2SearchSurface />)
-
-    expect(screen.queryByRole("button", { name: "Back to chats" })).toBeNull()
-    // Search is a destination, not a modal: no back affordance and no cancel.
-    // Its input is the composer, which mobile renders as its own chrome.
-    expect(screen.queryByRole("searchbox")).toBeNull()
-    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
   })
 
   it("does not repeat the workspace selector on the desktop chat canvas", () => {

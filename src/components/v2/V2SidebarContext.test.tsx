@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   requestFiles: vi.fn(),
   requestMemories: vi.fn(),
   requestFriends: vi.fn(),
-  requestSearch: vi.fn(),
+  requestTemporaryChats: vi.fn(),
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
   settingsTab: "storage",
@@ -32,16 +32,14 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openFiles: mocks.requestFiles,
     openMemories: mocks.requestMemories,
     friendsView: () => "contacts",
-    searchQuery: () => "",
-    searchFilter: () => "all",
-    searchFocusRequest: () => 0,
-    setSearchQuery: vi.fn(),
-    setSearchFilter: vi.fn(),
+    temporaryChatDraft: () => "",
+    temporaryChatFocusRequest: () => 0,
+    setTemporaryChatDraft: vi.fn(),
     openFriends: (view?: string) => {
       if (view) mocks.showFriendsView(view)
       mocks.requestFriends()
     },
-    openSearch: mocks.requestSearch,
+    openTemporaryChats: mocks.requestTemporaryChats,
     openSettings: (tab?: string) => {
       if (tab) mocks.setSettingsSurfaceTab(tab)
       mocks.requestSettings()
@@ -248,8 +246,8 @@ vi.mock("./V2ThreadList", () => ({
   default: () => <div>Chats context</div>,
 }))
 
-vi.mock("./V2SearchHistorySidebar", () => ({
-  default: () => <div>Search history rail</div>,
+vi.mock("./V2TemporaryChatsSidebar", () => ({
+  default: () => <div>Temporary chats rail</div>,
 }))
 
 vi.mock("@/components/agent-tasks/AgentTasksSidebarRail", () => ({
@@ -268,7 +266,7 @@ describe("V2SidebarContext", () => {
     vi.clearAllMocks()
   })
 
-  it.each(["search", "memories"])(
+  it.each(["temporary", "memories"])(
     "does not duplicate the %s browser surface in a sidebar",
     (surface) => {
       mocks.surface = surface
@@ -283,18 +281,18 @@ describe("V2SidebarContext", () => {
     }
   )
 
-  // The Search rail is not empty any more: it lists prior searches. That is a
-  // history list, not a second copy of the result browser the test above
-  // guards against, so both properties hold at once.
-  it("puts the search history rail on Search only", () => {
-    mocks.surface = "search"
+  // The Temporary rail lists this device's temporary chats. That is a list of
+  // chats, not a second copy of the surface the test above guards against, so
+  // both properties hold at once.
+  it("puts the temporary chats rail on Temporary only", () => {
+    mocks.surface = "temporary"
     render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
-    expect(screen.getByText("Search history rail")).toBeInTheDocument()
+    expect(screen.getByText("Temporary chats rail")).toBeInTheDocument()
 
     cleanup()
     mocks.surface = "memories"
     render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
-    expect(screen.queryByText("Search history rail")).not.toBeInTheDocument()
+    expect(screen.queryByText("Temporary chats rail")).not.toBeInTheDocument()
   })
 
   it("puts the agent-tasks rail in the desktop sidebar only", () => {

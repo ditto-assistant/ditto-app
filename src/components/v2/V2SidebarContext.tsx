@@ -14,7 +14,7 @@ import { V2FriendsSidebarDirectory } from "@/components/v2/V2FriendsSurface"
 import { V2FilesSidebarDirectory } from "@/components/v2/V2FilesSurface"
 import { V2Icon } from "@/components/v2/V2Brand"
 import V2ThreadList from "@/components/v2/V2ThreadList"
-import V2SearchHistorySidebar from "@/components/v2/V2SearchHistorySidebar"
+import V2TemporaryChatsSidebar from "@/components/v2/V2TemporaryChatsSidebar"
 import {
   FLAG_APPS,
   FLAG_COMPANIES,
@@ -62,11 +62,8 @@ export default function V2SidebarContext(props: V2SidebarContextProps) {
             </section>
           </Show>
         </Match>
-        <Match when={activeDestination() === "search"}>
-          {/* The Search pane's left rail was empty. Prior searches are the one
-              thing that belongs here: a search is cheap to run and easy to
-              lose, and the card is stored, so reopening one is free. */}
-          <V2SearchHistorySidebar onNavigate={props.onNavigate} />
+        <Match when={activeDestination() === "temporary"}>
+          <V2TemporaryChatsSidebar onNavigate={props.onNavigate} />
         </Match>
         <Match when={activeDestination() === "files"}>
           <Show when={props.desktop}>

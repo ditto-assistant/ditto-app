@@ -203,14 +203,10 @@ export default function V2Shell(props: V2ShellProps) {
   //
   // Registered here because V2Shell is what replaced TopBar: it is mounted for
   // the whole authenticated session, so these stay live on every surface.
-  createHotkey(
-    () => registerableKeyboardShortcut("quick-search"),
-    () => {
-      track("search", { action: "view", entry: "keyboard_shortcut" })
-      shellSurfaces.openSearch({ focus: true })
-    },
-    { ignoreInputs: false }
-  )
+  // "quick-search" (⌘K) is deliberately not bound here: the surface it used to
+  // open was repurposed into Temporary Chats, and ⌘K opening a temporary chat
+  // is not what anyone pressing it means. The Spotlight-style palette it
+  // belongs to is being brought back separately.
   createHotkey(
     () => registerableKeyboardShortcut("search-chats"),
     () => {
@@ -392,7 +388,7 @@ function V2ShellHeader(props: {
         friends: "Social",
         memories: "Memories",
         "new-chat": "Chats",
-        search: "Search",
+        temporary: "Temporary chat",
         settings: "Settings",
       }[surface]
     }
@@ -763,7 +759,7 @@ function V2UnifiedSidebarNavigation(props: { onNavigate?: () => void }) {
   const destinations = () =>
     isDesktop()
       ? V2_PRIMARY_DESTINATIONS.filter(
-          (destination) => destination.id !== "search"
+          (destination) => destination.id !== "temporary"
         )
       : V2_PRIMARY_DESTINATIONS
 

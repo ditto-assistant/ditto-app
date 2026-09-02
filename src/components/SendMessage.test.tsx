@@ -1206,7 +1206,6 @@ vi.mock("lucide-solid", () => ({
 
 import { toast } from "sonner-solid"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
-import { requestGenUIResponse } from "@/lib/genUIEvents"
 import {
   DittoBackendError,
   ErrorPaymentRequired,
@@ -1218,10 +1217,7 @@ import SendMessage, {
   routeAttachmentFiles,
 } from "./SendMessage"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import {
-  requestV2SearchClear,
-  v2SearchAskRequest,
-} from "@/components/v2/v2SearchComposer"
+import { v2TemporaryChatSendRequest } from "@/components/v2/v2TemporaryChatComposer"
 
 // ============================================================================
 // Test Utilities
@@ -1280,18 +1276,18 @@ function createDeferred<T>() {
 function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
   const onCameraOpen = vi.fn()
   const onImageCapture = vi.fn()
-  const onSearchOpen = vi.fn()
+  const onTemporaryChatOpen = vi.fn()
 
   const result = render(() => (
     <SendMessage
       onCameraOpen={onCameraOpen}
       onImageCapture={onImageCapture}
-      onSearchOpen={onSearchOpen}
+      onTemporaryChatOpen={onTemporaryChatOpen}
       scrollToBottomControl={scrollToBottomControl}
     />
   ))
 
-  return { ...result, onCameraOpen, onImageCapture, onSearchOpen }
+  return { ...result, onCameraOpen, onImageCapture, onTemporaryChatOpen }
 }
 
 // ============================================================================
@@ -1500,22 +1496,22 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
-    it("places Search immediately before Send and opens the search surface", async () => {
-      const { onSearchOpen } = renderSendMessage()
+    it("places Temporary chat immediately before Send and opens the surface", async () => {
+      const { onTemporaryChatOpen } = renderSendMessage()
       const trailingActions = screen.getByTestId("composer-trailing-actions")
-      const search = within(trailingActions).getByRole("button", {
-        name: "Search",
+      const temporary = within(trailingActions).getByRole("button", {
+        name: "Temporary chat",
       })
       const send = within(trailingActions).getByRole("button", {
         name: "Send message",
       })
 
       expect(
-        search.closest(".v2-composer-search-slot")?.nextElementSibling
+        temporary.closest(".v2-composer-temporary-slot")?.nextElementSibling
       ).toBe(send.closest(".v2-composer-send-slot"))
 
-      await fireEvent.click(search)
-      expect(onSearchOpen).toHaveBeenCalledOnce()
+      await fireEvent.click(temporary)
+      expect(onTemporaryChatOpen).toHaveBeenCalledOnce()
     })
 
     // The sidebar strip already names the active workspace, so the composer
@@ -2946,82 +2942,6 @@ describe("SendMessage", () => {
   // Message Submission — Success Flow
   // --------------------------------------------------------------------------
   describe("handleSubmit — success", () => {
-    it("pins a typed Search-card turn to its stable session during consent", async () => {
-      const consent = createDeferred<boolean>()
-      mockEnsureAIDataConsent.mockReturnValueOnce(consent.promise)
-      mockActiveThreadId[1]("search-session-1")
-      mockSessions[1]([
-        {
-          id: "search-session-1",
-          type: "chat",
-          title: "Search",
-          status: "active",
-          pinned: false,
-          metadata: { searchCard: { version: 1, state: "active" } },
-          createdAt: "2026-08-21T00:00:00.000Z",
-          updatedAt: "2026-08-21T00:00:00.000Z",
-        },
-      ])
-      mockMessage[1]("Find the current launch plan")
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Send message"))
-      await waitFor(() =>
-        expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce()
-      )
-      mockActiveThreadId[1]("regular-thread-2")
-      consent.resolve(true)
-
-      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
-      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
-        expect.objectContaining({
-          sessionId: "search-session-1",
-          surfaceContext: { kind: "search_card", version: 1 },
-        })
-      )
-      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
-        [{ type: "text", content: "Find the current launch plan" }],
-        "search-session-1",
-        expect.any(String)
-      )
-    })
-
-    it("pins an A2UI response to the Search session that rendered the action", async () => {
-      mockActiveThreadId[1]("regular-thread-2")
-      renderSendMessage()
-      const a2uiAction = {
-        version: "v0.9" as const,
-        action: {
-          name: "respond" as const,
-          surfaceId: "ui_board",
-          sourceComponentId: "action-0",
-          timestamp: "2026-08-21T00:00:00.000Z",
-          context: {
-            actionId: "approve",
-            response: "Approve it.",
-          },
-        },
-      }
-
-      await requestGenUIResponse({
-        uiId: "ui_board",
-        actionId: "approve",
-        response: "Approve it.",
-        a2uiAction,
-        sessionId: "search-session-1",
-      })
-
-      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
-      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
-        expect.objectContaining({
-          sessionId: "search-session-1",
-          input: [{ type: "text", content: "Approve it." }],
-          a2uiAction,
-          surfaceContext: { kind: "search_card", version: 1 },
-        })
-      )
-    })
-
     it("deletes the original pair once before regenerating an edited message", async () => {
       mockMessage[1]("revised text")
       mockEditingMessage[1]({
@@ -4121,17 +4041,17 @@ describe("SendMessage", () => {
       ).toMatchObject({ a2uiAction })
     })
 
-    it("preserves Search-card surface context in queued turn metadata", () => {
+    it("preserves the temporary-chat surface context in queued turn metadata", () => {
       expect(
         queuedPromptMetadata(
           [{ type: "text", content: "Find the latest plan." }],
           "",
           false,
           undefined,
-          { kind: "search_card", version: 1 }
+          { kind: "temporary_chat", version: 1 }
         )
       ).toMatchObject({
-        surfaceContext: { kind: "search_card", version: 1 },
+        surfaceContext: { kind: "temporary_chat", version: 1 },
       })
     })
 
@@ -7480,23 +7400,24 @@ describe("SendMessage", () => {
 })
 
 // ============================================================================
-// Search composer: query state and the chat draft have independent lifecycles
+// Temporary Chats composer: the temporary draft and the chat draft have
+// independent lifecycles
 // ============================================================================
 
-describe("Search composer text lifecycle", () => {
-  const openSearchSurface = () => {
+describe("Temporary Chats composer text lifecycle", () => {
+  const openTemporarySurface = () => {
     const surfaces = useSurfaceCoordinator()
-    surfaces.openSearch()
+    surfaces.openTemporaryChats()
     return surfaces
   }
 
   afterEach(() => {
     const surfaces = useSurfaceCoordinator()
-    surfaces.setSearchQuery("")
+    surfaces.setTemporaryChatDraft("")
     surfaces.openNewChat()
   })
 
-  it("keeps an existing chat draft separate from the search query", () => {
+  it("keeps an existing chat draft separate from the temporary draft", () => {
     const surfaces = useSurfaceCoordinator()
     surfaces.openNewChat()
     mockMessage[1]("private chat draft")
@@ -7507,7 +7428,7 @@ describe("Search composer text lifecycle", () => {
 
     expect(textarea.value).toBe("private chat draft")
 
-    surfaces.openSearch()
+    surfaces.openTemporaryChats()
     expect(textarea.value).toBe("")
     fireEvent.input(textarea, { target: { value: "ux-leak-test" } })
 
@@ -7517,47 +7438,33 @@ describe("Search composer text lifecycle", () => {
     surfaces.openNewChat()
     expect(textarea.value).toBe("private chat draft")
 
-    surfaces.openSearch()
+    surfaces.openTemporaryChats()
     expect(textarea.value).toBe("ux-leak-test")
   })
 
-  it("hands an explicitly asked query over and keeps it for refining", () => {
-    openSearchSurface()
+  it("hands a submitted message to the surface and clears the box", () => {
+    openTemporarySurface()
     renderSendMessage()
     const textarea = screen.getByTestId(
       "message-textarea"
     ) as HTMLTextAreaElement
-    expect(textarea).toHaveAttribute("placeholder", "Search Ditto")
+    expect(textarea).toHaveAttribute("placeholder", "Message Ditto — not saved")
 
-    const before = v2SearchAskRequest().seq
+    const before = v2TemporaryChatSendRequest().seq
     fireEvent.input(textarea, { target: { value: "world news" } })
-    fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+    fireEvent.keyDown(textarea, { key: "Enter" })
 
     // The text travels WITH the request rather than the surface re-reading the
-    // shared query signal, so later edits cannot affect the ask in flight.
-    expect(v2SearchAskRequest().seq).toBe(before + 1)
-    expect(v2SearchAskRequest().text).toBe("world news")
-
-    // And it STAYS, so the query can be refined and re-sent. Emptying it on
-    // submit looks tidier but breaks the panel: `query()` mirrors this box, and
-    // the surface both hides the results below two characters and calls
-    // `dittoAnswer.clear()` whenever the query changes — so a submit-clear
-    // wipes the answer it just asked for. Caught in the simulator, where the
-    // queued bubble, the thinking row and the card all vanished.
-    expect(textarea.value).toBe("world news")
+    // shared draft, so the clear below cannot race the send.
+    expect(v2TemporaryChatSendRequest().seq).toBe(before + 1)
+    expect(v2TemporaryChatSendRequest().text).toBe("world news")
+    expect(textarea.value).toBe("")
+    // And the saved-chat machinery never saw it.
+    expect(mockPrompt).not.toHaveBeenCalled()
   })
 
-  // The regression behind the looping. "New search" lives on the Search surface
-  // and only cleared the surface's copy of the query; the composer kept its own
-  // text, so the next search was appended to it and "world news" then
-  // "food near me" asked Ditto "world newsfood near me". Ditto answered the
-  // mash-up with another clarifying card, which is what the loop was.
-  // ⌘K (and the Search button) call openSearch({ focus: true }), which raises
-  // searchFocusRequest. Nothing consumed it — the focus wiring belonged to the
-  // Search surface's own input, which this composer replaced — so Search opened
-  // with the caret nowhere and you had to click before typing.
-  it("focuses the box when Search is opened focused", async () => {
-    const surfaces = openSearchSurface()
+  it("focuses the box when Temporary Chats is opened focused", async () => {
+    const surfaces = openTemporarySurface()
     renderSendMessage()
     const textarea = screen.getByTestId(
       "message-textarea"
@@ -7570,29 +7477,10 @@ describe("Search composer text lifecycle", () => {
     textarea.blur()
     const focusSpy = vi.spyOn(textarea, "focus")
 
-    surfaces.openSearch({ focus: true })
+    surfaces.openTemporaryChats({ focus: true })
     await new Promise((resolve) => setTimeout(resolve, 250))
 
     expect(focusSpy).toHaveBeenCalled()
     focusSpy.mockRestore()
-  })
-
-  it("empties the box when the Search surface asks for a reset", () => {
-    openSearchSurface()
-    renderSendMessage()
-    const textarea = screen.getByTestId(
-      "message-textarea"
-    ) as HTMLTextAreaElement
-
-    fireEvent.input(textarea, { target: { value: "world news" } })
-    expect(textarea.value).toBe("world news")
-
-    requestV2SearchClear() // what "New search" fires
-    expect(textarea.value).toBe("")
-
-    // And the next search stands alone rather than being appended to the last.
-    fireEvent.input(textarea, { target: { value: "food near me" } })
-    expect(textarea.value).toBe("food near me")
-    expect(textarea.value).not.toContain("world news")
   })
 })

@@ -12,7 +12,7 @@ import {
   V2_DESKTOP_MEDIA_QUERY,
   V2_DOCK_DESTINATIONS,
   V2_PRIMARY_DESTINATIONS,
-  V2_SEARCH_DESTINATION,
+  V2_TEMPORARY_DESTINATION,
   v2DestinationForSurface,
 } from "./v2Shell"
 
@@ -26,7 +26,7 @@ describe("V2 shell destination registry", () => {
   it("keeps the approved mobile information architecture in order", () => {
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.id)
-    ).toEqual(["chats", "files", "friends", "search"])
+    ).toEqual(["chats", "files", "friends", "temporary"])
     expect(V2_DOCK_DESTINATIONS.map((destination) => destination.id)).toEqual([
       "chats",
       "files",
@@ -34,13 +34,13 @@ describe("V2 shell destination registry", () => {
     ])
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.label)
-    ).toEqual(["Chats", "Folders", "Social", "Search"])
+    ).toEqual(["Chats", "Folders", "Social", "Temporary"])
     expect(
       V2_PRIMARY_DESTINATIONS.some(
         (destination) => destination.label === "Storage"
       )
     ).toBe(false)
-    expect(V2_SEARCH_DESTINATION.id).toBe("search")
+    expect(V2_TEMPORARY_DESTINATION.id).toBe("temporary")
   })
 
   it("starts desktop mode at the Tailwind lg boundary", () => {
@@ -75,19 +75,18 @@ describe("V2 shell destination registry", () => {
   })
 
   it("keeps the canonical dock present throughout every main surface", () => {
-    expect(shouldShowV2Dock("search")).toBe(true)
+    expect(shouldShowV2Dock("temporary")).toBe(true)
     expect(shouldShowV2Dock("files")).toBe(true)
     expect(shouldShowV2Dock("chat")).toBe(true)
     expect(shouldShowV2Dock("settings")).toBe(true)
     expect(shouldShowV2Dock("agent-tasks")).toBe(true)
   })
 
-  // Search keeps the composer because its two inputs do different jobs: the
-  // search field filters instantly and asks Ditto about the query, while the
-  // composer starts an ordinary chat. Without it Search was a dead end — you
+  // Temporary Chats keep the composer because a temporary chat IS a chat: it
+  // borrows the same input, with its draft kept apart from the chat draft. You
   // could find something and then had to leave to say anything about it.
-  it("keeps the command composer on conversational surfaces and Search", () => {
-    for (const surface of ["new-chat", "chat", "search"] as const) {
+  it("keeps the command composer on conversational surfaces and Temporary Chats", () => {
+    for (const surface of ["new-chat", "chat", "temporary"] as const) {
       expect(shouldShowV2Composer(surface)).toBe(true)
     }
   })

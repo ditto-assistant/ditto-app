@@ -60,6 +60,7 @@ interface ChatMessageProps {
   // Action visibility control
   hideActions?: {
     delete?: boolean
+    feedback?: boolean
   }
   /**
    * True only for the single latest user/assistant pair in the active thread

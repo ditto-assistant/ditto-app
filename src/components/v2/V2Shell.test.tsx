@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   openNewChat: vi.fn(),
   openPrimary: vi.fn(),
   openSettings: vi.fn(),
-  openSearch: vi.fn(),
+  openTemporaryChats: vi.fn(),
   openShortcutsModal: vi.fn(),
 }))
 
@@ -162,7 +162,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestFiles: vi.fn(),
   requestFriends: vi.fn(),
   requestNewChat: vi.fn(),
-  requestSearch: vi.fn(),
+  requestTemporaryChats: vi.fn(),
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
 }))
@@ -181,7 +181,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openNewChat: mocks.openNewChat,
     openPrimary: mocks.openPrimary,
     openSettings: mocks.openSettings,
-    openSearch: mocks.openSearch,
+    openTemporaryChats: mocks.openTemporaryChats,
   }),
 }))
 
@@ -235,7 +235,7 @@ describe("V2Shell desktop sidebar", () => {
       expect(button).toHaveAttribute("title", destination)
     }
     expect(
-      within(navigation).queryByRole("button", { name: "Search" })
+      within(navigation).queryByRole("button", { name: "Temporary" })
     ).toBeNull()
     expect(within(navigation).getAllByRole("button")).toHaveLength(3)
   }
@@ -447,7 +447,7 @@ describe("V2Shell desktop sidebar", () => {
     expectDesktopPrimaryNavigation()
   })
 
-  it.each(["search", "memories", "agent-tasks"])(
+  it.each(["temporary", "memories", "agent-tasks"])(
     "uses the same full sidebar on %s without rail states",
     (surface) => {
       mocks.mainSurface = surface
@@ -494,7 +494,7 @@ describe("V2Shell desktop sidebar", () => {
     "new-chat",
     "friends",
     "files",
-    "search",
+    "temporary",
     "memories",
     "agent-tasks",
   ])(
@@ -573,7 +573,6 @@ describe("V2Shell desktop sidebar", () => {
       ["Chats", "chats", "chats-double-bubble"],
       ["Folders", "files", "files-folder-stack"],
       ["Social", "friends", "friends-sparkle"],
-      ["Search", "search", "search-sparkle"],
     ] as const
 
     for (const [label, destination, providedIcon] of expectedDestinations) {
@@ -584,29 +583,6 @@ describe("V2Shell desktop sidebar", () => {
       expect(icon).toHaveAttribute("data-v2-provided-icon", providedIcon)
       expect(icon).not.toHaveAttribute("data-hugeicon-icon")
     }
-  })
-
-  it("selects Search instead of Chats while a Search card is open", () => {
-    mocks.isDesktop = false
-    mocks.mainSurface = "chat"
-    mocks.activeThreadID = "search-4"
-    mocks.sessions = [
-      {
-        id: "search-4",
-        metadata: { searchCard: { version: 1, state: "active" } },
-      },
-    ]
-    showV2Cards()
-
-    render(() => <V2MobileNavigation />)
-
-    expect(screen.getByRole("button", { name: "Search" })).toHaveAttribute(
-      "aria-current",
-      "page"
-    )
-    expect(screen.getByRole("button", { name: "Chats" })).not.toHaveAttribute(
-      "aria-current"
-    )
   })
 
   it("keeps the shared mobile dock beside Files contextual controls", () => {
@@ -928,7 +904,7 @@ describe("V2Shell desktop sidebar", () => {
       ["chat", "Chats"],
       ["friends", "Social"],
       ["files", "Folders"],
-      ["search", "Search"],
+      ["temporary", "Temporary chat"],
       ["settings", "Settings"],
       ["agent-tasks", "Tasks"],
       ["memories", "Memories"],

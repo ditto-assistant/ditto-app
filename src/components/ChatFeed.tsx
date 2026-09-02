@@ -46,7 +46,6 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import ErrorState from "@/components/ui/ErrorState"
-import { v2SearchCardFlowActive } from "@/components/v2/v2SearchComposer"
 import { LazyShow } from "@/lib/LazyShow"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
@@ -123,7 +122,7 @@ import { V2Glyph } from "@/components/v2/V2Brand"
 import V2HomeSurface, {
   V2ThreadEmptyState,
 } from "@/components/v2/V2HomeSurface"
-import V2SearchSurface from "@/components/v2/V2SearchSurface"
+import V2TemporaryChatSurface from "@/components/v2/V2TemporaryChatSurface"
 import V2ConnectorChatSurface, {
   V2ConnectorChatSkeleton,
 } from "@/components/v2/V2ConnectorChatSurface"
@@ -148,12 +147,10 @@ import {
   useNotificationInbox,
 } from "@/hooks/useNotificationInbox"
 import {
-  consumeV2SearchCardRequest,
   setV2CardReceiptScope,
   setV2CardSurfaceScope,
   showV2Chat,
   v2CardSurfaceView,
-  v2SearchCardRequest,
 } from "@/components/v2/v2CardSurfaceState"
 import {
   canOwnAttentionDeckSlot,
@@ -260,11 +257,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     // the Ditto composer would send to the Ditto agent, not the platform.
     !connectorChatSession() &&
     // Full-screen Notifications owns the pane without a composer.
-    v2CardSurfaceView() !== "cards" &&
-    // Once a Search turn is running or answered, the cards are the
-    // conversation: follow-ups happen inside them, and the composer below
-    // was a second input the agent was not listening to.
-    !(mainSurface() === "search" && v2SearchCardFlowActive())
+    v2CardSurfaceView() !== "cards"
   const attentionCardCache = new Map<
     string,
     { fingerprint: string; card: V2AttentionCard }
@@ -485,14 +478,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     setMainSurface("chat")
   })
 
-  // Search stopped being a Cards-surface session (it is its own inline
-  // surface), so a queued request from an older tab simply opens Search.
-  createEffect(() => {
-    const request = v2SearchCardRequest()
-    if (!consumeV2SearchCardRequest(request)) return
-    returnToRegularConversation()
-    setMainSurface("search")
-  })
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   // Moderation is an explicit company capability, not a synonym for canWrite.
@@ -1031,7 +1016,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const showFiles = createMemo(() => mainSurface() === "files")
   const showFriends = createMemo(() => mainSurface() === "friends")
-  const showSearch = createMemo(() => mainSurface() === "search")
+  const showTemporary = createMemo(() => mainSurface() === "temporary")
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
@@ -1210,9 +1195,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             </Suspense>
           </Match>
 
-          <Match when={showSearch()}>
+          <Match when={showTemporary()}>
             <Suspense fallback={<V2SurfaceSkeleton />}>
-              <V2SearchSurface />
+              <V2TemporaryChatSurface />
             </Suspense>
           </Match>
 

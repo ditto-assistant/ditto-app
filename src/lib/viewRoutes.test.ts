@@ -25,7 +25,8 @@ describe("V2 primary destination routes", () => {
   it.each([
     ["/friends", "friends"],
     ["/files", "files"],
-    ["/search", "search"],
+    ["/temporary", "temporary"],
+    ["/search", "temporary"],
   ] as const)("parses %s as the %s surface", (path, surface) => {
     expect(parsePathToView(path)).toMatchObject({ surface })
   })
@@ -33,7 +34,7 @@ describe("V2 primary destination routes", () => {
   it.each([
     ["friends", "/friends"],
     ["files", "/files"],
-    ["search", "/search"],
+    ["temporary", "/temporary"],
   ] as const)("builds the %s surface path", (surface, path) => {
     expect(
       buildViewPath({

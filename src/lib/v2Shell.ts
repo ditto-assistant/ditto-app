@@ -11,7 +11,7 @@ export const V2_DESKTOP_MEDIA_QUERY = "(min-width: 1024px)"
 export interface V2DestinationDefinition {
   id: V2PrimaryDestination
   label: string
-  path: "/" | "/friends" | "/files" | "/search"
+  path: "/" | "/friends" | "/files" | "/temporary"
 }
 
 // Keep route ids stable while presenting the approved navigation language.
@@ -23,15 +23,15 @@ export const V2_DOCK_DESTINATIONS: readonly V2DestinationDefinition[] = [
   { id: "friends", label: "Social", path: "/friends" },
 ]
 
-export const V2_SEARCH_DESTINATION: V2DestinationDefinition = {
-  id: "search",
-  label: "Search",
-  path: "/search",
+export const V2_TEMPORARY_DESTINATION: V2DestinationDefinition = {
+  id: "temporary",
+  label: "Temporary",
+  path: "/temporary",
 }
 
 export const V2_PRIMARY_DESTINATIONS: readonly V2DestinationDefinition[] = [
   ...V2_DOCK_DESTINATIONS,
-  V2_SEARCH_DESTINATION,
+  V2_TEMPORARY_DESTINATION,
 ]
 
 export function v2DestinationForSurface(
@@ -46,8 +46,8 @@ export function v2DestinationForSurface(
     case "files":
     case "memories":
       return "files"
-    case "search":
-      return "search"
+    case "temporary":
+      return "temporary"
     case "settings":
       return v2DestinationForSurface(settingsReturnSurface()) ?? "chats"
     default:
@@ -60,12 +60,11 @@ export function shouldShowV2Dock(_surface: MainSurface): boolean {
 }
 
 /**
- * The composer belongs to chat, and to Search.
+ * The composer belongs to chat, and to Temporary Chats.
  *
- * Search keeps it because the two inputs do different jobs: the search field
- * filters instantly and asks Ditto about the query, while the composer starts
- * an ordinary chat. Hiding it made Search a dead end — you could find
- * something and then had to navigate away to say anything about it.
+ * A temporary chat IS a chat — it borrows the same composer, with its draft
+ * kept apart from the ordinary chat draft so switching surfaces never leaks
+ * one into the other.
  *
  * Every other surface keeps its full height for browsing and editing;
  * generated interactions render in Gen UI cards rather than borrowing the
@@ -78,7 +77,7 @@ export function shouldShowV2Composer(
   switch (surface) {
     case "new-chat":
     case "chat":
-    case "search":
+    case "temporary":
       return true
     case "files":
     case "settings":
