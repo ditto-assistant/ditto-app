@@ -6987,9 +6987,8 @@ button.v2-search-result {
 }
 
 .v2-memory-file-share svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.75;
+  width: 24px;
+  height: 24px;
 }
 
 .v2-memory-file-share:is(:hover, :focus-visible) {
