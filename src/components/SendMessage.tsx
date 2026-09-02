@@ -6750,7 +6750,7 @@ export default function SendMessage(props: SendMessageProps) {
                             <V2Icon name="clock" />
                           </TooltipTrigger>
                           <TooltipContent>
-                            <T>Temporary chat — not saved to memory</T>
+                            <T>Temporary chat. Not saved to memory.</T>
                           </TooltipContent>
                         </Tooltip>
                       </div>
