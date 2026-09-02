@@ -1,6 +1,5 @@
-import { type Component, For, onMount, Show } from "solid-js"
+import { type Component, For, Match, onMount, Show, Switch } from "solid-js"
 import { FLAG_NOTIFICATIONS } from "@/api/features"
-import DittoSwitch from "@/components/brand/DittoSwitch"
 import {
   dittoLiveActivityCapabilities,
   nativeNotificationPermission,
@@ -10,6 +9,7 @@ import {
   requestNativeNotificationPermission,
 } from "@/components/NativeNotificationsController"
 import { Button } from "@/components/ui/button"
+import { Switch as SettingsSwitch } from "@/components/ui/switch"
 import { Bell, CheckCircle2, Info, Settings2 } from "@/components/v2/V2AppIcons"
 import {
   V2SettingsEmpty,
@@ -185,9 +185,9 @@ const NotificationsTabContent: Component = () => {
             title="Liquid in-app alerts"
             description="Grow alerts below the physical Dynamic Island or Ditto's software island while the app is open."
             action={
-              <DittoSwitch
+              <SettingsSwitch
                 checked={liquidActivityIslandAlertsEnabled()}
-                label="Liquid in-app alerts"
+                aria-label="Liquid in-app alerts"
                 disabled={!nativeIOS}
                 onChange={setLiquidActivityIslandAlertsEnabled}
               />
@@ -196,26 +196,55 @@ const NotificationsTabContent: Component = () => {
         </V2SettingsGroup>
 
         <V2SettingsGroup title="What to notify me about">
-          <Show
-            when={!query.isPending}
-            fallback={<V2SettingsRow description="Loading your preferences…" />}
-          >
-            <For each={NOTIFICATION_KINDS}>
-              {(item) => (
-                <V2SettingsRow
-                  title={item.label}
-                  description={item.hint}
-                  action={
-                    <DittoSwitch
-                      checked={isEnabled(item.kind)}
-                      label={item.label}
-                      onChange={(next) => toggle(item.kind, next)}
-                      disabled={update.isPending}
-                    />
-                  }
-                />
-              )}
-            </For>
+          <Switch>
+            <Match when={query.isError}>
+              <V2SettingsRow
+                tone="warning"
+                role="alert"
+                title="Notification preferences unavailable"
+                description="Ditto could not verify your saved choices, so no default state is shown."
+                action={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="min-h-11"
+                    onClick={() => void query.refetch()}
+                  >
+                    Try again
+                  </Button>
+                }
+              />
+            </Match>
+            <Match when={query.isPending}>
+              <V2SettingsRow description="Loading your preferences…" />
+            </Match>
+            <Match when={true}>
+              <For each={NOTIFICATION_KINDS}>
+                {(item) => (
+                  <V2SettingsRow
+                    title={item.label}
+                    description={item.hint}
+                    action={
+                      <SettingsSwitch
+                        checked={isEnabled(item.kind)}
+                        aria-label={item.label}
+                        onChange={(next) => toggle(item.kind, next)}
+                        disabled={update.isPending}
+                      />
+                    }
+                  />
+                )}
+              </For>
+            </Match>
+          </Switch>
+          <Show when={update.isError}>
+            <V2SettingsRow
+              tone="warning"
+              role="alert"
+              title="Couldn't save that notification choice"
+              description="Your previous preference is still in effect. Try the switch again."
+            />
           </Show>
         </V2SettingsGroup>
       </Show>

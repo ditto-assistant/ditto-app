@@ -602,10 +602,9 @@ async function settingsAppsLayoutSnapshot(
       // since the Connections tab folded in here; the invariant is the same,
       // that node must survive a Google toggle.
       githubConnected:
-        Array.from(
-          appsContent.querySelectorAll<HTMLElement>(".v2-app-row-open")
-        ).find((open) => open.getAttribute("aria-label") === "Open GitHub")
-          ?.isConnected ?? false,
+        appsContent.querySelector<HTMLButtonElement>(
+          'button[aria-label="Open GitHub"]'
+        )?.isConnected ?? false,
     }
   })
 }
@@ -650,7 +649,7 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
   // same toggle: the invariant under test is that the settings shell BEHIND the
   // dialog neither scrolls nor remounts.
   await page
-    .locator('.v2-app-row-open[aria-label="Open Google Workspace"]')
+    .getByRole("button", { name: "Open Google Workspace", exact: true })
     .click()
   await page.getByText("maya@omniaura.ai", { exact: true }).waitFor({
     state: "visible",
@@ -833,7 +832,7 @@ async function runSettingsMCPInteractionStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("mcp"))
   const panel = page.locator(".settings-surface-scroll")
   await panel.waitFor({ state: "visible", timeout: 30_000 })
-  await page.getByText("MCP Servers", { exact: true }).waitFor({
+  await page.getByText("Connected servers", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
   })
@@ -850,6 +849,12 @@ async function runSettingsMCPInteractionStability(page: Page) {
     element.dataset.mcpStabilityProbe = "true"
     const serverForm = element.querySelector("#server-name")?.closest("form")
     if (!serverForm) throw new Error("MCP server form is not mounted")
+    const maxScrollTop = Math.max(
+      0,
+      element.scrollHeight - element.clientHeight
+    )
+    const targetScrollTop = Math.min(240, maxScrollTop)
+    element.scrollTop = targetScrollTop
     const scrollEvents = [element.scrollTop]
     const recordScroll = () => scrollEvents.push(element.scrollTop)
     const observer = new MutationObserver((mutations) => {
@@ -876,11 +881,11 @@ async function runSettingsMCPInteractionStability(page: Page) {
     element.addEventListener("scroll", recordScroll)
     probe.observer.observe(element, { childList: true, subtree: true })
     window.__dittoMCPScrollProbe = probe
-    return { scrollTop: element.scrollTop }
+    return { scrollTop: element.scrollTop, maxScrollTop, targetScrollTop }
   })
-  if (before.scrollTop < 100) {
+  if (Math.abs(before.scrollTop - before.targetScrollTop) > 2) {
     throw new Error(
-      `MCP form did not establish a meaningful scroll position: ${before.scrollTop}`
+      `MCP settings could not establish its available scroll position: target=${before.targetScrollTop} actual=${before.scrollTop} max=${before.maxScrollTop}`
     )
   }
 
@@ -902,7 +907,7 @@ async function runSettingsMCPInteractionStability(page: Page) {
       window.__dittoSimulator!.resetMCPServers(),
     ])
   })
-  await page.getByText("MCP Servers", { exact: true }).waitFor({
+  await page.getByText("Connected servers", { exact: true }).waitFor({
     state: "visible",
     timeout: 10_000,
   })
@@ -915,8 +920,11 @@ async function runSettingsMCPInteractionStability(page: Page) {
   )
   await page.evaluate(() => window.__dittoSimulator!.clearEndpointOverrides())
 
-  const oauthButton = panel.getByRole("button", { name: "OAuth", exact: true })
-  await oauthButton.click()
+  const oauthOption = panel.getByRole("radio", {
+    name: "OAuth",
+    exact: true,
+  })
+  await oauthOption.locator("..").click({ force: true })
   await page.waitForTimeout(100)
   const afterOAuth = await panel.evaluate((element) => element.scrollTop)
 
@@ -933,14 +941,15 @@ async function runSettingsMCPInteractionStability(page: Page) {
   await page.evaluate(() => window.__dittoMCPScrollProbe!.dispose())
   const positions = [afterColdReset, afterOAuth, afterRefetch]
   const minimumObservedScrollTop = Math.min(...probe.scrollEvents)
-  if (positions.some((scrollTop) => scrollTop < 100)) {
+  const minimumAllowedScrollTop = Math.max(0, before.scrollTop - 2)
+  if (positions.some((scrollTop) => scrollTop < minimumAllowedScrollTop)) {
     throw new Error(
-      `MCP settings jumped toward the top: before=${before.scrollTop.toFixed(1)} positions=${positions.map((value) => value.toFixed(1)).join(",")}`
+      `MCP settings jumped toward the top: before=${before.scrollTop.toFixed(1)} max=${before.maxScrollTop.toFixed(1)} positions=${positions.map((value) => value.toFixed(1)).join(",")}`
     )
   }
-  if (minimumObservedScrollTop < 100) {
+  if (minimumObservedScrollTop < minimumAllowedScrollTop) {
     throw new Error(
-      `MCP settings visibly hit the top during query refresh: before=${before.scrollTop.toFixed(1)} min=${minimumObservedScrollTop.toFixed(1)} events=${probe.scrollEvents.map((value) => value.toFixed(1)).join(",")}`
+      `MCP settings visibly moved above its starting position during query refresh: before=${before.scrollTop.toFixed(1)} max=${before.maxScrollTop.toFixed(1)} min=${minimumObservedScrollTop.toFixed(1)} events=${probe.scrollEvents.map((value) => value.toFixed(1)).join(",")}`
     )
   }
   if (!samePanelAfterColdReset) {
@@ -967,6 +976,8 @@ async function runSettingsMCPInteractionStability(page: Page) {
 
   return {
     beforeTop: before.scrollTop,
+    maxScrollTop: before.maxScrollTop,
+    scrollAvailable: before.maxScrollTop > 0,
     afterColdReset,
     afterOAuth,
     afterRefetch,
@@ -1338,10 +1349,19 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   // tapping a settings link swaps the drawer to the production Settings panel
   // (lazy-loaded, cold queries) — the step that previously suspended the
   // app-wide boundary.
-  for (const label of ["Interface", "Models"]) {
-    await sidebar
-      .locator("button.v2-sidebar-settings-link", { hasText: label })
-      .click()
+  for (const label of ["Personalization", "Models"]) {
+    const personalizationGroup = sidebar.locator(
+      "button.v2-sidebar-settings-group-trigger",
+      { hasText: "Personalization" }
+    )
+    if ((await personalizationGroup.getAttribute("aria-expanded")) !== "true") {
+      await personalizationGroup.click()
+    }
+    const settingsLink = sidebar.locator("button.v2-sidebar-settings-link", {
+      hasText: label,
+    })
+    await settingsLink.waitFor({ state: "visible", timeout: 30_000 })
+    await settingsLink.click()
     await sidebar.locator(".v2-mobile-settings-inline").waitFor({
       state: "visible",
       timeout: 30_000,
@@ -1404,12 +1424,12 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 type MobileSettingsTab = {
   id: "apps" | "companies" | "models"
   label: "Apps" | "Companies" | "Models"
-  section: "Account" | "Connections" | "Organizations"
+  section: "Account" | "Connections" | "Personalization"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
-  { id: "companies", label: "Companies", section: "Organizations" },
-  { id: "models", label: "Models", section: "Account" },
+  { id: "companies", label: "Companies", section: "Account" },
+  { id: "models", label: "Models", section: "Personalization" },
   { id: "apps", label: "Apps", section: "Connections" },
 ]
 

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import V2AccountSurface from "./V2AccountSurface"
 import { V2ShellNavigationContext } from "./V2ShellNavigationContext"
 
@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
     profileLinks: Array<{ title: string; url: string }>
     subscriptionStatus?: string
   },
+  isDesktop: true,
   storageStatus: {
     configured: true,
     enabled: true,
@@ -153,6 +154,11 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   }),
 }))
 
+vi.mock("@/lib/brand-icons", () => ({
+  SiGoogleColor: () => <span aria-hidden="true">Google</span>,
+  SiSlackColor: () => <span aria-hidden="true">Slack</span>,
+}))
+
 vi.mock("@/components/v2/V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({
     openArtifact: mocks.openArtifact,
@@ -161,6 +167,23 @@ vi.mock("@/components/v2/V2FilesDirectory", () => ({
 }))
 
 describe("V2AccountSurface", () => {
+  beforeEach(() => {
+    mocks.isDesktop = true
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: mocks.isDesktop,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }))
+    )
+  })
+
   afterEach(() => {
     mocks.settingsTab = "storage"
     mocks.profileData = {
@@ -177,10 +200,11 @@ describe("V2AccountSurface", () => {
       bucket: "private-files",
       credentialState: "ready",
     }
+    vi.unstubAllGlobals()
     vi.clearAllMocks()
   })
 
-  it("gives nested Settings screens a visible route back to Account", async () => {
+  it("gives desktop Settings details a visible route back to Account", async () => {
     render(() => (
       <V2ShellNavigationContext.Provider
         value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
@@ -203,6 +227,30 @@ describe("V2AccountSurface", () => {
 
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("general")
     expect(mocks.requestSettings).toHaveBeenCalledOnce()
+  })
+
+  it("returns mobile Settings details to the Settings directory", async () => {
+    mocks.isDesktop = false
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+      >
+        <V2AccountSurface settingsSurface={<div>Storage settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    const back = screen.getByRole("button", { name: "Back to Settings" })
+    expect(back).toHaveTextContent("Settings")
+    expect(
+      screen.getByRole("button", { name: "Open settings navigation" })
+    ).toBeInTheDocument()
+
+    await fireEvent.click(back)
+
+    expect(mocks.openSidebar).toHaveBeenCalledOnce()
+    expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
   })
 
   it("renders truthful usage summaries without inventing missing totals", () => {
@@ -358,5 +406,35 @@ describe("V2AccountSurface", () => {
     expect(mocks.openArtifact).toHaveBeenCalledWith(
       expect.objectContaining({ id: "shared-1" })
     )
+  })
+
+  it("labels Account quick links by their real Settings destinations", async () => {
+    mocks.settingsTab = "general"
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar, sidebarOpen: () => false }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    expect(
+      screen.queryByRole("button", { name: "Interface" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Proactive Suggestions" })
+    ).not.toBeInTheDocument()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Personalization" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Workflows" }))
+
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenNthCalledWith(
+      1,
+      "preferences"
+    )
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenNthCalledWith(2, "workflows")
   })
 })

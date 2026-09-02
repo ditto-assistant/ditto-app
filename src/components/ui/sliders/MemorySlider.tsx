@@ -11,6 +11,9 @@ interface MemorySliderProps {
   max?: number
   step?: number
   onInfoClick?: () => void
+  infoButtonRef?: (element: HTMLButtonElement) => void
+  infoControls?: string
+  infoExpanded?: boolean
   disabled?: boolean
 }
 
@@ -47,9 +50,14 @@ export const MemorySlider: Component<MemorySliderProps> = (props) => {
           <span class="font-semibold text-foreground">{props.label}</span>
           <Show when={props.onInfoClick}>
             <Button
+              ref={props.infoButtonRef}
               variant="ghost"
               size="sm"
-              class="p-0 h-6 w-6"
+              class="h-11 w-11 p-0"
+              aria-label={`Learn more about ${props.label}`}
+              aria-haspopup="dialog"
+              aria-controls={props.infoControls}
+              aria-expanded={props.infoExpanded}
               onClick={(e) => {
                 e.stopPropagation()
                 props.onInfoClick?.()

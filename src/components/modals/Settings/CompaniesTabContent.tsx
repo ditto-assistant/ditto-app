@@ -446,7 +446,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
     <div class="space-y-4 border-t border-border/60 pt-3">
       {/* Editable name */}
       <div>
-        <Label>
+        <Label for={`company-name-${companyId()}`}>
           <T>Name</T>
         </Label>
         <Show
@@ -458,7 +458,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 <Button
                   variant="ghost"
                   size="sm"
-                  class="h-7 px-2"
+                  class="h-11 w-11 p-0"
                   onClick={beginEditName}
                   aria-label={t(msg("Edit company name"))}
                 >
@@ -470,7 +470,8 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
         >
           <div class="flex items-center gap-2">
             <Input
-              class="h-8 max-w-[16rem]"
+              id={`company-name-${companyId()}`}
+              class="h-11 max-w-[16rem]"
               value={nameDraft()}
               autofocus
               onInput={(e) => setNameDraft(e.currentTarget.value)}
@@ -481,7 +482,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             />
             <Button
               size="sm"
-              class="h-8 px-2"
+              class="h-11 w-11 p-0"
               disabled={updateCompany.isPending}
               onClick={saveName}
               aria-label={t(msg("Save name"))}
@@ -491,7 +492,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             <Button
               variant="ghost"
               size="sm"
-              class="h-8 px-2"
+              class="h-11 w-11 p-0"
               onClick={() => setEditingName(false)}
               aria-label={t(msg("Cancel"))}
             >
@@ -506,7 +507,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
 
       {/* Editable handle */}
       <div>
-        <Label>
+        <Label for={`company-handle-${companyId()}`}>
           <T>Handle</T>
         </Label>
         <Show
@@ -520,7 +521,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 <Button
                   variant="ghost"
                   size="sm"
-                  class="h-7 px-2"
+                  class="h-11 w-11 p-0"
                   onClick={beginEditHandle}
                   aria-label={t(msg("Edit company handle"))}
                 >
@@ -533,7 +534,8 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
           <div class="flex items-center gap-2">
             <span class="text-sm text-muted-foreground">@</span>
             <Input
-              class="h-8 max-w-[16rem]"
+              id={`company-handle-${companyId()}`}
+              class="h-11 max-w-[16rem]"
               value={handleDraft()}
               autofocus
               onInput={(e) => setHandleDraft(e.currentTarget.value)}
@@ -545,7 +547,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             />
             <Button
               size="sm"
-              class="h-8 px-2"
+              class="h-11 w-11 p-0"
               disabled={updateSlug.isPending}
               onClick={saveHandle}
               aria-label={t(msg("Save handle"))}
@@ -555,7 +557,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             <Button
               variant="ghost"
               size="sm"
-              class="h-8 px-2"
+              class="h-11 w-11 p-0"
               disabled={updateSlug.isPending}
               onClick={() => setEditingHandle(false)}
               aria-label={t(msg("Cancel"))}
@@ -660,7 +662,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                       }
                     >
                       <select
-                        class="h-7 rounded-md border border-input bg-background px-1.5 text-xs"
+                        class="h-11 rounded-md border border-input bg-background px-2 text-xs"
                         value={m.role}
                         aria-label={t(msg("Role for {{name}}"), {
                           name: m.name || m.handle || m.userUid,
@@ -689,7 +691,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                     <Show when={isManager() && m.role !== "owner"}>
                       <button
                         type="button"
-                        class="text-muted-foreground hover:text-destructive"
+                        class="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                         aria-label={t(msg("Remove {{name}}"), {
                           name: m.email || m.userUid,
                         })}
@@ -731,9 +733,9 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             offer in-place promotion (keeps handle, graph, memories) instead of an
             invite form that would only 402. */}
         <Show when={isManager() && !isTeam()}>
-          <div class="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+          <div class="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
             <div class="flex items-start gap-2">
-              <Building2 class="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+              <Building2 class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
               <div class="flex-1 space-y-1">
                 <p class="text-sm font-medium">
                   <T>Invite teammates</T>
@@ -752,7 +754,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                     <button
                       type="button"
                       onClick={goToUsage}
-                      class="mt-1 flex items-center gap-1 text-xs text-amber-600 hover:underline dark:text-amber-500"
+                      class="mt-1 flex min-h-11 items-center gap-1 text-xs text-foreground hover:underline"
                     >
                       <Lock size={12} />{" "}
                       <T>
@@ -795,16 +797,22 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 onInput={(e) => setEmail(e.currentTarget.value)}
               />
             </div>
-            <select
-              class="h-9 rounded-md border border-input bg-background px-2 text-sm"
-              value={role()}
-              onChange={(e) => setRole(e.currentTarget.value)}
-              aria-label={t(msg("Member invite role"))}
-            >
-              <option value="member">{t(msg("Member"))}</option>
-              <option value="admin">{t(msg("Admin"))}</option>
-              <option value="viewer">{t(msg("Viewer"))}</option>
-            </select>
+            <div class="space-y-1">
+              <Label for={`invite-role-${companyId()}`}>
+                <T>Role</T>
+              </Label>
+              <select
+                id={`invite-role-${companyId()}`}
+                class="h-11 rounded-md border border-input bg-background px-2 text-sm"
+                value={role()}
+                onChange={(e) => setRole(e.currentTarget.value)}
+                aria-label={t(msg("Member invite role"))}
+              >
+                <option value="member">{t(msg("Member"))}</option>
+                <option value="admin">{t(msg("Admin"))}</option>
+                <option value="viewer">{t(msg("Viewer"))}</option>
+              </select>
+            </div>
             <Button size="sm" disabled={addMember.isPending} onClick={invite}>
               <T>Add</T>
             </Button>
@@ -817,7 +825,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
               </code>
               <button
                 type="button"
-                class="shrink-0 text-muted-foreground hover:text-foreground"
+                class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                 aria-label={t(msg("Copy invite link"))}
                 onClick={() => copy(lastInviteURL())}
               >
@@ -845,7 +853,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 </span>
                 <button
                   type="button"
-                  class="text-muted-foreground hover:text-destructive"
+                  class="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                   aria-label={t(msg("Revoke invite for {{email}}"), {
                     email: inv.email,
                   })}
@@ -1043,7 +1051,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                     <Show when={l.active}>
                       <button
                         type="button"
-                        class="text-muted-foreground hover:text-foreground"
+                        class="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                         aria-label={t(msg("Copy invite link"))}
                         onClick={() => copy(joinLinkFor(l))}
                       >
@@ -1051,7 +1059,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                       </button>
                       <button
                         type="button"
-                        class="text-muted-foreground hover:text-destructive"
+                        class="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                         aria-label={t(msg("Revoke invite link"))}
                         onClick={async () => {
                           try {
@@ -1085,7 +1093,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 </Label>
                 <select
                   id={`link-audience-${companyId()}`}
-                  class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                  class="h-11 rounded-md border border-input bg-background px-2 text-sm"
                   value={linkAudience()}
                   onChange={(e) =>
                     onAudienceChange(
@@ -1108,7 +1116,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 </Label>
                 <select
                   id={`link-role-${companyId()}`}
-                  class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                  class="h-11 rounded-md border border-input bg-background px-2 text-sm"
                   value={linkRole()}
                   onChange={(e) => setLinkRole(e.currentTarget.value)}
                   aria-label={t(msg("Invite link role"))}
@@ -1124,7 +1132,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 </Label>
                 <select
                   id={`link-expiry-${companyId()}`}
-                  class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                  class="h-11 rounded-md border border-input bg-background px-2 text-sm"
                   value={linkExpiry()}
                   onChange={(e) => setLinkExpiry(e.currentTarget.value)}
                 >
@@ -1210,7 +1218,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 </span>
                 <button
                   type="button"
-                  class="text-muted-foreground hover:text-destructive"
+                  class="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                   aria-label={t(msg("Remove {{name}}"), { name: d.domain })}
                   onClick={async () => {
                     try {
@@ -1335,7 +1343,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 </Label>
                 <select
                   id={`merge-target-${companyId()}`}
-                  class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  class="h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
                   value={mergeTargetID()}
                   onChange={(e) => {
                     setMergeTargetID(e.currentTarget.value)

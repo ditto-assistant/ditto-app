@@ -136,10 +136,33 @@ describe("MCPKeysTabContent", () => {
     expect(screen.queryByText(/No API keys yet/)).not.toBeInTheDocument()
   })
 
-  it("expands the API Keys card when its header is clicked", () => {
+  it("uses flat settings groups and a semantic API key disclosure", () => {
+    const { container } = renderTab()
+
+    expect(
+      screen.getByRole("region", { name: "Setup Instructions" })
+    ).toBeInTheDocument()
+    const disclosure = screen.getByRole("button", {
+      name: "Toggle API key management",
+    })
+    expect(disclosure).toHaveAttribute("aria-expanded", "false")
+    expect(disclosure).toHaveAttribute("aria-controls")
+    expect(container.querySelector('[data-slot="card"]')).toBeNull()
+
+    fireEvent.click(disclosure)
+
+    expect(disclosure).toHaveAttribute("aria-expanded", "true")
+    expect(
+      document.getElementById(disclosure.getAttribute("aria-controls")!)
+    ).toBeInTheDocument()
+  })
+
+  it("expands API key management from its disclosure control", () => {
     renderTab()
 
-    fireEvent.click(screen.getByText("Manage API Keys"))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle API key management" })
+    )
 
     expect(screen.getByText(/No API keys yet/)).toBeInTheDocument()
   })

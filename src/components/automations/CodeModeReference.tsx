@@ -145,10 +145,12 @@ export const CodeModeReference: Component<{
           <p class="text-xs leading-relaxed">
             <T>
               Code Mode powers script steps in workflows, and it&apos;s also how
-              the chat agent calls tools at scale. Turn it on for chat under
+              the chat agent calls tools at scale. Turn it on under
             </T>{" "}
             <Strong>
-              <T>Settings → Apps → &ldquo;Use Code Mode for tools&rdquo;</T>
+              <T>
+                Settings → Code Mode → &ldquo;Use Code Mode for tools&rdquo;
+              </T>
             </Strong>
             <T>
               ; Ditto also switches to it automatically once you connect more
