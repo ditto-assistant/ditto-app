@@ -33,6 +33,12 @@ const accessLabel = (access: ToolAccess) => {
   return "Write"
 }
 
+function AccessLabel(props: { access: ToolAccess }) {
+  if (props.access === "read_only") return <T>Read-only</T>
+  if (props.access === "destructive") return <T>Destructive</T>
+  return <T>Write</T>
+}
+
 const accessBadgeClass = (access: ToolAccess) => {
   if (access === "read_only") {
     return "border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]"
@@ -780,7 +786,7 @@ function ConnectedAppRows(props: {
                           <span
                             class={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${accessBadgeClass(accessGroup.access)}`}
                           >
-                            {accessLabel(accessGroup.access)}
+                            <AccessLabel access={accessGroup.access} />
                           </span>
                           <span class="text-[10px] text-muted-foreground">
                             {accessGroup.tools.length}
@@ -878,7 +884,7 @@ function AccessLevelControls(props: {
                   <span
                     class={`inline-flex rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${accessBadgeClass(accessGroup.access)}`}
                   >
-                    {accessLabel(accessGroup.access)}
+                    <AccessLabel access={accessGroup.access} />
                   </span>
                   <span class="ml-2 text-[10px] text-muted-foreground">
                     {selectedCount()} <T>of</T> {accessGroup.tools.length}{" "}
