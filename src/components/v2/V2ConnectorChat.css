@@ -189,6 +189,38 @@
   margin-top: 2px;
 }
 
+.v2-connector-attachment,
+.v2-connector-attachment-image-link {
+  display: block;
+  max-width: min(320px, 100%);
+}
+
+.v2-connector-attachment-image-link {
+  border-radius: 14px;
+  outline-offset: 3px;
+}
+
+.v2-connector-attachment-video {
+  display: block;
+  width: min(320px, 100%);
+  max-height: 300px;
+  margin-top: 2px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--muted);
+}
+
+.v2-connector-attachment-audio {
+  display: block;
+  width: min(320px, 100%);
+  max-width: 100%;
+  margin-top: 2px;
+}
+
+.connector-message.is-own .v2-connector-attachment {
+  margin-left: auto;
+}
+
 .connector-message.is-own .v2-connector-attachment-image {
   margin-left: auto;
 }
@@ -208,6 +240,8 @@
   color: var(--foreground);
   font-size: 12px;
   line-height: 1.3;
+  font: inherit;
+  cursor: pointer;
 }
 
 .connector-message.is-own .v2-connector-attachment-chip {
@@ -223,6 +257,36 @@
 .v2-connector-attachment-chip svg {
   flex: none;
   color: var(--muted-foreground);
+}
+
+.v2-connector-attachment-chip:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
+.v2-connector-attachment-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  max-width: min(260px, 100%);
+  margin-top: 2px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+}
+
+button.v2-connector-attachment-state {
+  cursor: pointer;
+}
+
+.v2-connector-attachment-state.is-error:hover {
+  color: var(--foreground);
+  border-color: color-mix(in srgb, var(--foreground) 24%, var(--border));
 }
 
 /* ----------------------------------------------------------------- Discord */
