@@ -16543,8 +16543,11 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
 
   /* On the Search surface the button is the current place, not a next step:
      brighten the glyph so it reads as toggled on. */
+  /* Toggled on while the Temporary Chats surface is open: a filled pill, not
+     just a darker glyph, so it reads as "you are here; press to leave". */
   .v2-product-shell .v2-composer-temporary-slot button[data-active="true"] {
-    color: var(--v2-ink);
+    background: var(--v2-ink) !important;
+    color: var(--v2-surface, var(--v2-bg)) !important;
   }
 
   .v2-product-shell .v2-composer-temporary-slot button:focus-visible {
@@ -16569,13 +16572,26 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   flex-direction: column;
 }
 
+/* The chat feed's scroll wrapper, sized to the surface. */
+.v2-temporary-feed {
+  position: relative;
+  min-height: 0;
+  height: 100%;
+  flex: 1;
+}
+
 .v2-temporary-scroll {
   display: flex;
   flex-direction: column;
   /* The composer floats over the bottom of this box (it is ChatFeed chrome,
      not part of the surface), so the last turn needs room to clear it. */
-  padding-bottom: calc(var(--v2-composer-control, 48px) + 72px);
+  padding: 12px 16px calc(var(--v2-composer-control, 48px) + 72px);
   gap: 18px;
+  scrollbar-width: none;
+}
+
+.v2-temporary-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .v2-temporary-header {

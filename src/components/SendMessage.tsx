@@ -6747,6 +6747,17 @@ export default function SendMessage(props: SendMessageProps) {
                             aria-pressed={isTemporaryContext()}
                             data-active={isTemporaryContext()}
                             onClick={() => {
+                              // A toggle: on the surface already, pressing it
+                              // again returns to Chats instead of re-opening
+                              // what is already open.
+                              if (temporaryComposerActive()) {
+                                track("temporary_chat", {
+                                  action: "close",
+                                  entry: "composer",
+                                })
+                                composerSurfaces.openNewChat()
+                                return
+                              }
                               track("temporary_chat", {
                                 action: "view",
                                 entry: "composer",

@@ -8,9 +8,11 @@ import {
   Show,
 } from "solid-js"
 import ChatMessage from "@/components/chat-message/ChatMessage"
+import CustomScrollToBottom from "@/components/CustomScrollToBottom"
 import { V2Icon } from "@/components/v2/V2Brand"
 import {
   requestV2TemporaryChatSend,
+  setV2TemporaryChatScrollControl,
   v2TemporaryChatSendRequest,
   v2TemporaryChatStopRequest,
 } from "@/components/v2/v2TemporaryChatComposer"
@@ -56,7 +58,10 @@ export default function V2TemporaryChatSurface() {
   )
   const [now, setNow] = createSignal(Date.now())
   const tick = setInterval(() => setNow(Date.now()), 60 * 1000)
-  onCleanup(() => clearInterval(tick))
+  onCleanup(() => {
+    clearInterval(tick)
+    setV2TemporaryChatScrollControl(null)
+  })
 
   createEffect(
     on(
@@ -80,13 +85,11 @@ export default function V2TemporaryChatSurface() {
     )
   )
 
-  // Keep the newest turn in view. The surface owns a plain scroll box (not
-  // the chat feed's anchored scroller), so this is enough: a NEW turn always
-  // jumps to the bottom — the person just sent it and wants to see the reply
-  // land — while streamed tokens only nudge the box when the reader is already
-  // near the bottom, so scrolling up to re-read is never fought.
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let scrollRef!: HTMLDivElement
+  // Follow the stream. The wrapper below owns geometry and the jump control,
+  // but pinning during streaming is the feed's job (ChatFeed does the same):
+  // a NEW turn always lands at the bottom — the person just sent it — while
+  // streamed tokens only nudge the box when the reader is already near the
+  // bottom, so scrolling up to re-read is never fought.
   let seenMessageCount = 0
   let seenChatID: string | undefined
   createEffect(() => {
@@ -105,12 +108,12 @@ export default function V2TemporaryChatSurface() {
     seenChatID = currentChatID
     seenMessageCount = count
     requestAnimationFrame(() => {
-      if (!scrollRef) return
-      const distance =
-        scrollRef.scrollHeight - scrollRef.scrollTop - scrollRef.clientHeight
-      if (isNewTurn || distance < 240) {
-        scrollRef.scrollTop = scrollRef.scrollHeight
-      }
+      const view = surfaceRef?.querySelector<HTMLElement>(
+        ".v2-temporary-scroll"
+      )
+      if (!view) return
+      const distance = view.scrollHeight - view.scrollTop - view.clientHeight
+      if (isNewTurn || distance < 240) view.scrollTop = view.scrollHeight
     })
   })
 
@@ -128,12 +131,30 @@ export default function V2TemporaryChatSurface() {
     surfaces.openTemporaryChats({ focus: true })
   }
 
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let surfaceRef!: HTMLElement
   return (
     <section
+      ref={surfaceRef}
       class="v2-depth-surface v2-temporary-surface"
       data-main-surface="temporary"
     >
-      <div class="v2-depth-scroll v2-temporary-scroll" ref={scrollRef}>
+      {/* The same scroll wrapper the chat feed uses: it owns the geometry
+          (pinning to the newest turn while streaming, never fighting a reader
+          who scrolled up) and publishes the "Jump to latest" control that the
+          composer shelf renders. Its scroll view carries the chat feed's
+          selector so the chat-scroll helpers act on THIS scroller. */}
+      <CustomScrollToBottom
+        class="v2-temporary-feed"
+        scrollViewClassName="messages-scroll-view v2-temporary-scroll"
+        resetKey={chat()?.id ?? "none"}
+        scrollRequestKey={messages().length}
+        isStreaming={turn.streamingMessageID() !== null}
+        externalScrollControl
+        onScrollControlChange={setV2TemporaryChatScrollControl}
+        role="log"
+        aria-label="Temporary chat messages"
+      >
         <header class="v2-temporary-header">
           <span class="v2-temporary-badge" aria-hidden="true">
             <V2Icon name="clock" />
@@ -241,7 +262,7 @@ export default function V2TemporaryChatSurface() {
             </section>
           }
         >
-          <div class="v2-temporary-messages" role="log" aria-live="polite">
+          <div class="v2-temporary-messages">
             <For each={messages()}>
               {(message) => {
                 const isStreaming = () =>
@@ -290,7 +311,7 @@ export default function V2TemporaryChatSurface() {
             </For>
           </div>
         </Show>
-      </div>
+      </CustomScrollToBottom>
     </section>
   )
 }

@@ -123,6 +123,7 @@ import V2HomeSurface, {
   V2ThreadEmptyState,
 } from "@/components/v2/V2HomeSurface"
 import V2TemporaryChatSurface from "@/components/v2/V2TemporaryChatSurface"
+import { v2TemporaryChatScrollControl } from "@/components/v2/v2TemporaryChatComposer"
 import V2ConnectorChatSurface, {
   V2ConnectorChatSkeleton,
 } from "@/components/v2/V2ConnectorChatSurface"
@@ -1036,8 +1037,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showMemories = createMemo(() => mainSurface() === "memories")
   const activeScrollToBottomControl = createMemo<ScrollToBottomControl | null>(
     () => {
-      // Search cards no longer render a conversation in the drawer, so there is
-      // no second scroll container to choose between.
+      // Temporary Chats own their own scroller; while that surface is up its
+      // control is the one the composer shelf should show.
+      if (mainSurface() === "temporary") return v2TemporaryChatScrollControl()
       const control = mainScrollToBottomControl()
       if (!control) return null
 
