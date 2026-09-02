@@ -280,7 +280,12 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         }
       }
       connectorInvalidations.enqueue(connectorMessageQueryKeys)
-      if (event.type === "connector.messages.updated") return
+      if (
+        event.type === "connector.messages.updated" ||
+        event.type === "connector.threads.updated"
+      ) {
+        return
+      }
 
       if (event.type === "resume.miss" && event.threadID) {
         conversation.clearRemoteStream(event.threadID, event.graphID, {

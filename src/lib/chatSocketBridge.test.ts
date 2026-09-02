@@ -524,8 +524,20 @@ describe("connectorEventInvalidations", () => {
     ).toEqual([
       ["connector-messages", SELF, "external:telegram:a"],
       ["connector-messages", SELF, "external:telegram:b"],
-      ["sessions"],
     ])
+  })
+
+  it("refreshes only sessions after connector thread shells are durable", () => {
+    expect(
+      connectorEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+          data: { sessionIDs: ["external:telegram:new-thread"] },
+        }),
+        SELF
+      )
+    ).toEqual([["sessions"]])
   })
 
   it("broad-invalidates connector history after a replay gap", () => {

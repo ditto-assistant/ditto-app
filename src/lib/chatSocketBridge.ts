@@ -189,7 +189,8 @@ export function connectorEventInvalidations(
 ): QueryKey[] {
   if (!selfUid) return []
   const ownTopic = userTopic(selfUid)
-  const isConnectorUpdate = event.type === "connector.messages.updated"
+  const isConnectorMessageUpdate = event.type === "connector.messages.updated"
+  const isConnectorThreadUpdate = event.type === "connector.threads.updated"
   // The initial connection has no replay cursor, so non-stream events that
   // land between the first REST response and broker subscription cannot be
   // replayed. The server registers the subscription before acknowledging it;
@@ -199,13 +200,19 @@ export function connectorEventInvalidations(
   const isConnectorResync =
     event.type === "sync.required" && (!event.topic || event.topic === ownTopic)
   if (
-    !isConnectorUpdate &&
+    !isConnectorMessageUpdate &&
+    !isConnectorThreadUpdate &&
     !isConnectorSubscriptionReady &&
     !isConnectorResync
   ) {
     return []
   }
-  if (isConnectorUpdate && event.topic !== ownTopic) return []
+  if (
+    (isConnectorMessageUpdate || isConnectorThreadUpdate) &&
+    event.topic !== ownTopic
+  ) {
+    return []
+  }
 
   const sessions = new Set<string>()
   if (
@@ -223,15 +230,24 @@ export function connectorEventInvalidations(
     }
   }
 
-  const messageKeys: QueryKey[] =
-    sessions.size > 0 && !isConnectorResync && !isConnectorSubscriptionReady
+  const shouldRefreshMessages =
+    isConnectorMessageUpdate ||
+    isConnectorResync ||
+    isConnectorSubscriptionReady
+  const messageKeys: QueryKey[] = !shouldRefreshMessages
+    ? []
+    : sessions.size > 0 && !isConnectorResync && !isConnectorSubscriptionReady
       ? [...sessions].map((sessionID) => [
           "connector-messages",
           selfUid,
           sessionID,
         ])
       : [["connector-messages", selfUid]]
-  return [...messageKeys, ["sessions"]]
+  const sessionKeys: QueryKey[] =
+    isConnectorThreadUpdate || isConnectorResync || isConnectorSubscriptionReady
+      ? [["sessions"]]
+      : []
+  return [...messageKeys, ...sessionKeys]
 }
 
 const TERMINAL_MESSAGE_STATUSES: ReadonlySet<string> = new Set([
