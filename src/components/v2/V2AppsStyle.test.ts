@@ -86,6 +86,12 @@ describe("Settings → Apps rows", () => {
     expect(shell).toContain("<T>Coming soon</T>")
   })
 
+  it("keeps connected status pills visibly green", () => {
+    expect(shell).toContain(
+      "border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]"
+    )
+  })
+
   it("keeps chat history automatic instead of exposing manual sync", () => {
     expect(appsTab).not.toContain('aria-label={t(msg("Sync {{name}}")')
     expect(appsTab).not.toContain("chat.handleSync")
@@ -139,6 +145,12 @@ describe("Apps tab consolidation", () => {
     // The bot half is the chat app's own panel, not a second connector card.
     expect(chatDialog).toContain("<SlackBotPanel />")
     expect(chatDialog).toContain("<DiscordBotPanel />")
+  })
+
+  it("shows the real connector form without an extra Connect gate", () => {
+    expect(chatDialog).not.toContain("formOpen")
+    expect(chatDialog).not.toContain("onToggleForm")
+    expect(chatDialog).toContain("<ConnectForm")
   })
 
   it("gives GitHub its own brand mark, framed like the chat apps", () => {

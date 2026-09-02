@@ -140,7 +140,6 @@ export const ChatAppDialog: Component<{
   ) => Promise<ConnectStep>
   onDisconnect: (conn: Connection) => void
 }> = (props) => {
-  const [formOpen, setFormOpen] = createSignal(false)
   const openConnectionID = createMemo(() => props.app?.connection?.id ?? null)
 
   createEffect(
@@ -155,17 +154,12 @@ export const ChatAppDialog: Component<{
     })
   )
 
-  const closeAndReset = (open: boolean) => {
-    if (!open) setFormOpen(false)
-    props.onOpenChange(open)
-  }
-
   return (
     <Show when={props.app}>
       {(app) => (
         <SettingsAppDialog
           open={!!props.app}
-          onOpenChange={closeAndReset}
+          onOpenChange={props.onOpenChange}
           icon={
             <ConnectorLogo
               avatar
@@ -189,8 +183,7 @@ export const ChatAppDialog: Component<{
           >
             <ConnectPanel
               app={app()}
-              formOpen={formOpen()}
-              onToggleForm={() => setFormOpen((open) => !open)}
+              onCancel={() => props.onOpenChange(false)}
               onConnect={props.onConnect}
               onDisconnect={props.onDisconnect}
             />
@@ -236,8 +229,7 @@ export const ChatAppDialog: Component<{
 /** The history half: connect once, then updates continue automatically. */
 const ConnectPanel: Component<{
   app: ChatApp
-  formOpen: boolean
-  onToggleForm: () => void
+  onCancel: () => void
   onConnect: (
     provider: string,
     creds: ConnectorCredentials,
@@ -308,21 +300,11 @@ const ConnectPanel: Component<{
 
     <Match when={props.app.connector}>
       {(connector) => (
-        <Show
-          when={props.formOpen}
-          fallback={
-            <Button size="sm" onClick={props.onToggleForm}>
-              <Plus class="h-3.5 w-3.5" aria-hidden="true" />
-              <T>Connect</T>
-            </Button>
-          }
-        >
-          <ConnectForm
-            connector={connector()}
-            onCancel={props.onToggleForm}
-            onConnect={props.onConnect}
-          />
-        </Show>
+        <ConnectForm
+          connector={connector()}
+          onCancel={props.onCancel}
+          onConnect={props.onConnect}
+        />
       )}
     </Match>
   </Switch>
