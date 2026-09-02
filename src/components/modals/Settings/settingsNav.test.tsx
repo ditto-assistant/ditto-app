@@ -1,6 +1,10 @@
 import { render } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { settingsNavItems, settingsNavTitleForTab } from "./settingsNav"
+import {
+  settingsNavFlagsFor,
+  settingsNavItems,
+  settingsNavTitleForTab,
+} from "./settingsNav"
 
 const mocks = vi.hoisted(() => ({
   isNative: false,
@@ -326,5 +330,32 @@ describe("settingsNavItems", () => {
 
     expect(ids).not.toContain("dev")
     expect(ids).toContain("developer")
+  })
+})
+
+describe("settingsNavFlagsFor", () => {
+  it("gates the secrets tab so it cannot ship ahead of the backend", () => {
+    // The vault UI calls /api/v5/secrets/*. Ungated, the tab would appear the
+    // moment a build reaches an environment, including one whose backend does
+    // not have those routes yet.
+    expect(settingsNavFlagsFor("secrets")).toEqual(["secrets"])
+  })
+
+  it("leaves ungated tabs ungated", () => {
+    expect(settingsNavFlagsFor("general")).toEqual([])
+    expect(settingsNavFlagsFor("memory")).toEqual([])
+  })
+
+  it("keeps apps reachable through either of its two flags", () => {
+    // Apps absorbed the old Connections tab; gating on `apps` alone would
+    // strand a chat-connectors user with no route to their connections.
+    expect(settingsNavFlagsFor("apps")).toEqual(["apps", "chat_connectors"])
+  })
+
+  it("is the single source both surfaces read", () => {
+    // The Settings panel and the V2 sidebar kept separate copies of this
+    // mapping and drifted: the sidebar's omitted `notifications`, so that tab
+    // showed in the V2 sidebar for accounts whose flag was off.
+    expect(settingsNavFlagsFor("notifications")).toEqual(["notifications"])
   })
 })

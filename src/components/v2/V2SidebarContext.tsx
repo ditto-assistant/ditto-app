@@ -16,12 +16,8 @@ import { V2Icon } from "@/components/v2/V2Brand"
 import V2ThreadList from "@/components/v2/V2ThreadList"
 import V2SearchHistorySidebar from "@/components/v2/V2SearchHistorySidebar"
 import {
-  FLAG_APPS,
-  FLAG_COMPANIES,
-  FLAG_DEDICATED_GRAPHS,
-} from "@/api/features"
-import {
   SETTINGS_SECTION_ORDER,
+  settingsNavFlagsFor,
   settingsNavItems,
   type SettingsSection,
 } from "@/components/modals/Settings/settingsNav"
@@ -94,17 +90,12 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
   let settingsListRef: HTMLDivElement | undefined
   const visibleItems = createMemo(() =>
     settingsNavItems().filter((item) => {
-      const flag =
-        item.id === "companies"
-          ? FLAG_COMPANIES
-          : item.id === "groups"
-            ? FLAG_DEDICATED_GRAPHS
-            : item.id === "apps" || item.id === "developer"
-              ? FLAG_APPS
-              : undefined
-      if (!flag) return true
+      const flags = settingsNavFlagsFor(item.id)
+      if (flags.length === 0) return true
+      // Fail closed while flags are unresolved, so a gated tab never flashes in
+      // before its flag is known.
       if (features.isLoading || features.isPending) return false
-      return features.data?.features?.[flag] === true
+      return flags.some((flag) => features.data?.features?.[flag] === true)
     })
   )
   const activeSection = createMemo<SettingsSection>(() => {

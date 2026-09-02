@@ -183,6 +183,7 @@ vi.mock("@/hooks/useFeatures", () => ({
         apps: true,
         graph_sharing: true,
         company_group_chat: true,
+        secrets: true,
       },
     },
   }),
