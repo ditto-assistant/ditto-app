@@ -542,9 +542,21 @@ describe("NewThreadModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /Notion/ }))
 
     expect(
+      screen.getByRole("switch", { name: "Notion Read-only actions" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Notion Write actions" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Notion Destructive actions" })
+    ).not.toBeChecked()
+    expect(
       screen.getByRole("button", { name: "Enable Delete Page" })
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Disable Create Page" }))
+
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Notion Write actions" })
+    )
     expect(
       screen.getByRole("button", { name: "Enable Create Page" })
     ).toBeInTheDocument()

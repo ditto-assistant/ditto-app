@@ -774,65 +774,89 @@ function ConnectedAppRows(props: {
               <Show when={props.expanded === app.id}>
                 <div class="border-t border-border bg-muted/20">
                   <For each={groupToolsByAccess(app.tools)}>
-                    {(accessGroup) => (
-                      <section
-                        aria-label={`${accessLabel(accessGroup.access)} actions`}
-                        class="border-b border-border last:border-b-0"
-                      >
-                        <div class="flex items-center gap-2 border-b border-border/70 bg-background/60 px-3 py-1.5">
-                          <span
-                            class={`h-2 w-2 shrink-0 rounded-full ${accessDotClass(accessGroup.access)}`}
-                          />
-                          <span
-                            class={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${accessBadgeClass(accessGroup.access)}`}
-                          >
-                            <AccessLabel access={accessGroup.access} />
-                          </span>
-                          <span class="text-[10px] text-muted-foreground">
-                            {accessGroup.tools.length}
-                          </span>
-                        </div>
-                        <For each={accessGroup.tools}>
-                          {(tool) => {
-                            const selected = () => props.selected.has(tool.name)
-                            const interactive = () =>
-                              tool.available || selected()
-                            return (
-                              <button
-                                type="button"
-                                aria-pressed={selected()}
-                                aria-label={`${selected() ? "Disable" : "Enable"} ${tool.label}`}
-                                disabled={!interactive()}
-                                onClick={() => props.onToggle(tool.name)}
-                                class="flex min-h-10 w-full items-center gap-2 border-b border-border/70 px-3 py-2 text-left last:border-b-0 hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
-                              >
-                                <span
-                                  class={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                                    selected()
-                                      ? "border-primary bg-primary text-primary-foreground"
-                                      : "border-input bg-background"
-                                  }`}
+                    {(accessGroup) => {
+                      const allAccessTools = () =>
+                        allTools().filter(
+                          (tool) => toolAccess(tool) === accessGroup.access
+                        )
+                      const selectable = () =>
+                        allAccessTools().filter((tool) => tool.available)
+                      const selectedCount = () =>
+                        allAccessTools().filter((tool) =>
+                          props.selected.has(tool.name)
+                        ).length
+                      const enabled = () => selectedCount() > 0
+
+                      return (
+                        <section
+                          aria-label={`${accessLabel(accessGroup.access)} actions`}
+                          class="border-b border-border last:border-b-0"
+                        >
+                          <div class="flex min-h-10 items-center gap-2 border-b border-border/70 bg-background/60 px-3 py-1.5">
+                            <span
+                              class={`h-2 w-2 shrink-0 rounded-full ${accessDotClass(accessGroup.access)}`}
+                            />
+                            <span
+                              class={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${accessBadgeClass(accessGroup.access)}`}
+                            >
+                              <AccessLabel access={accessGroup.access} />
+                            </span>
+                            <span class="min-w-0 flex-1 text-[10px] text-muted-foreground">
+                              {selectedCount()} <T>of</T>{" "}
+                              {allAccessTools().length} <T>enabled</T>
+                            </span>
+                            <Switch
+                              checked={enabled()}
+                              disabled={selectable().length === 0}
+                              onChange={(next) =>
+                                props.onSetEnabled(allAccessTools(), next)
+                              }
+                              aria-label={`${app.label} ${accessLabel(accessGroup.access)} actions`}
+                            />
+                          </div>
+                          <For each={accessGroup.tools}>
+                            {(tool) => {
+                              const selected = () =>
+                                props.selected.has(tool.name)
+                              const interactive = () =>
+                                tool.available || selected()
+                              return (
+                                <button
+                                  type="button"
+                                  aria-pressed={selected()}
+                                  aria-label={`${selected() ? "Disable" : "Enable"} ${tool.label}`}
+                                  disabled={!interactive()}
+                                  onClick={() => props.onToggle(tool.name)}
+                                  class="flex min-h-10 w-full items-center gap-2 border-b border-border/70 px-3 py-2 text-left last:border-b-0 hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
-                                  <Show when={selected()}>
-                                    <Check class="h-3 w-3" />
-                                  </Show>
-                                </span>
-                                <span class="min-w-0 flex-1">
-                                  <span class="block truncate text-xs text-foreground">
-                                    {tool.label}
+                                  <span
+                                    class={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                      selected()
+                                        ? "border-primary bg-primary text-primary-foreground"
+                                        : "border-input bg-background"
+                                    }`}
+                                  >
+                                    <Show when={selected()}>
+                                      <Check class="h-3 w-3" />
+                                    </Show>
                                   </span>
-                                  <Show when={tool.description}>
-                                    <span class="block truncate text-[11px] text-muted-foreground">
-                                      {tool.description}
+                                  <span class="min-w-0 flex-1">
+                                    <span class="block truncate text-xs text-foreground">
+                                      {tool.label}
                                     </span>
-                                  </Show>
-                                </span>
-                              </button>
-                            )
-                          }}
-                        </For>
-                      </section>
-                    )}
+                                    <Show when={tool.description}>
+                                      <span class="block truncate text-[11px] text-muted-foreground">
+                                        {tool.description}
+                                      </span>
+                                    </Show>
+                                  </span>
+                                </button>
+                              )
+                            }}
+                          </For>
+                        </section>
+                      )
+                    }}
                   </For>
                 </div>
               </Show>
