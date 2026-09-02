@@ -76,6 +76,7 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("keyboard")).toBe("keyboard")
     expect(normalizeSettingsSurfaceTab("groups")).toBe("groups")
     expect(normalizeSettingsSurfaceTab("graphs")).toBe("groups")
+    expect(normalizeSettingsSurfaceTab("secrets")).toBe("secrets")
     expect(normalizeSettingsSurfaceTab("unknown")).toBeNull()
   })
 

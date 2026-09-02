@@ -90,6 +90,10 @@ vi.mock("@/components/modals/Settings/ArchivedTabContent", () => ({
   default: () => <div>Archived settings content</div>,
 }))
 
+vi.mock("@/components/modals/Settings/SecretsTabContent", () => ({
+  default: () => <div>Secrets settings content</div>,
+}))
+
 vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
   default: () => (
     <div>
@@ -261,6 +265,18 @@ describe("SettingsSurfaceContent", () => {
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
 
     expect(screen.getByText("Archived settings content")).toBeInTheDocument()
+  })
+
+  // Same failure mode as the groups tab above: a settings tab needs BOTH the
+  // case in tabContent() and its own <Match> in the render Switch. Miss the
+  // <Match> and the whole vault UI is unreachable while the tab still appears
+  // in the nav, which looks like a broken feature rather than a wiring bug.
+  it("renders the Secrets tab content when the secrets tab is active", () => {
+    mocks.settingsTab = "secrets"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(screen.getByText("Secrets settings content")).toBeInTheDocument()
+    expect(screen.queryByText("Account settings content")).toBeNull()
   })
 
   it("renders the Keyboard tab content when the keyboard tab is active", () => {

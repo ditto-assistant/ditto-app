@@ -2468,6 +2468,57 @@
       "source": "settingsNav"
     },
     {
+      "id": "settings.secrets",
+      "title": "Secrets",
+      "summary": "Store API keys, tokens, and website logins that Ditto can use on your behalf, encrypted with a passphrase Ditto never stores.",
+      "category": "account",
+      "kind": "settings-tab",
+      "deepLink": "/settings/secrets",
+      "exampleQueries": [
+        "add an API key",
+        "where do I put my Stripe key",
+        "let Ditto log in to a site for me",
+        "change my secrets passphrase",
+        "who used my API key",
+        "stop Ditto from using my key"
+      ],
+      "howTo": [
+        "Open Settings → Secrets",
+        "Set a passphrase the first time, and save the recovery code it shows you once",
+        "Add a secret with its name and value, then choose where Ditto may use it",
+        "Restrict it to certain destinations so it can never be sent anywhere else",
+        "Check Recent activity to see every use, and every time Ditto refused one"
+      ],
+      "keywords": [
+        "secrets",
+        "vault",
+        "api key",
+        "api keys",
+        "token",
+        "tokens",
+        "credentials",
+        "password",
+        "passwords",
+        "passphrase",
+        "logins",
+        "env",
+        "environment variables",
+        "secret",
+        "credential",
+        "recovery code",
+        "encryption",
+        "login",
+        "environment variable"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
       "id": "settings.storage",
       "title": "Private Storage",
       "summary": "Connect your own Hippius S3 bucket so new Ditto uploads and generated files are stored in private storage you control.",

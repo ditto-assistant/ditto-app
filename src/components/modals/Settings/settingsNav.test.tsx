@@ -42,6 +42,23 @@ describe("settingsNavItems", () => {
     )
   })
 
+  it("registers the secrets tab under Connections", () => {
+    const item = settingsNavItems().find((entry) => entry.id === "secrets")
+    expect(item).toBeDefined()
+    expect(item?.label).toBe("Secrets")
+    expect(item?.section).toBe("Connections")
+  })
+
+  it("makes the secrets tab findable by what users actually call it", () => {
+    // Almost nobody searches for "secrets" — they look for "api key" or
+    // "password". Without the aliases the tab is effectively unreachable
+    // from Quick Search.
+    const item = settingsNavItems().find((entry) => entry.id === "secrets")
+    expect(item?.aliases).toEqual(
+      expect.arrayContaining(["api key", "credentials", "vault", "password"])
+    )
+  })
+
   it("keeps the apps, developer, and dev tabs", () => {
     const ids = settingsNavItems().map((item) => item.id)
     expect(ids).toContain("apps")
