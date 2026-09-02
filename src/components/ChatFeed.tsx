@@ -75,10 +75,12 @@ import {
 import {
   captureChatScrollState,
   type ChatScrollSnapshot,
+  clearGestureBuffer,
   collapseGestureBuffer,
   DEFAULT_CHAT_SCROLL_SELECTOR,
   expandGestureBuffer,
   getChatStreamReaderSnapshot,
+  measureRetainedGestureBuffer,
   rememberChatStreamReaderSnapshot,
   restoreReaderScrollAfterLayout,
   scrollChatFeedToBottom,
@@ -733,27 +735,129 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         return
       }
 
-      const sliverHeight = SCROLL_CONSTANTS.USER_MESSAGE_VISIBLE_SLIVER
       const containerRect = scrollContainer.getBoundingClientRect()
       const userMessageRect = userMessage.getBoundingClientRect()
 
-      const currentBottomFromTop = userMessageRect.bottom - containerRect.top
-      const desiredBottomFromTop = sliverHeight
-      const scrollNeeded = currentBottomFromTop - desiredBottomFromTop
+      const currentTopFromTop = userMessageRect.top - containerRect.top
+      const desiredTopFromTop = SCROLL_CONSTANTS.USER_MESSAGE_TOP_INSET
+      const scrollNeeded = currentTopFromTop - desiredTopFromTop
 
       if (scrollNeeded > 0) {
-        const maxScroll = Math.max(
-          0,
-          scrollContainer.scrollHeight - scrollContainer.clientHeight
+        settlePendingMessageSlideUp(
+          scrollContainer,
+          pendingId,
+          resolvedBehavior
         )
-        scrollContainer.scrollTo({
-          top: Math.min(scrollContainer.scrollTop + scrollNeeded, maxScroll),
-          behavior: resolvedBehavior,
-        })
       }
     }
 
     requestAnimationFrame(run)
+  }
+
+  // Own the viewport for the duration of the slide-up. Two things routinely
+  // interrupt the smooth scroll on a fast reply (short answers, a late usage
+  // delta re-finalizing the pair): finalize's anchor-preserving restore runs
+  // mid-animation and freezes the prompt wherever it was, and finalize swaps
+  // the optimistic pair for the durable one, so the element we started with is
+  // gone. So for ~1s: re-resolve the prompt row every frame (the pending pair
+  // while it exists, then the newest user row once finalize has replaced it),
+  // re-issue the scroll whenever it stalls short of the target, and land it
+  // without animation if time runs out. Real user scroll intent aborts
+  // immediately — never fight the reader.
+  function settlePendingMessageSlideUp(
+    scrollContainer: HTMLElement,
+    pendingId: string,
+    behavior: ScrollBehavior
+  ) {
+    const runId = pendingMessageScrollRun
+    const inset = SCROLL_CONSTANTS.USER_MESSAGE_TOP_INSET
+    const SETTLE_WINDOW_MS = 1000
+    const STALL_FRAMES = 4
+    const startedAt = performance.now()
+    let lastScrollTop = scrollContainer.scrollTop
+    let stalledFrames = 0
+    let aborted = false
+
+    const promptRow = () => {
+      const pending = scrollContainer.querySelector<HTMLElement>(
+        `[data-message-id="${pendingId}"] .chat-message-row.is-user`
+      )
+      if (pending) return pending
+      const rows = scrollContainer.querySelectorAll<HTMLElement>(
+        ".chat-message-row.is-user"
+      )
+      return rows[rows.length - 1] ?? null
+    }
+
+    const targetTop = () => {
+      const row = promptRow()
+      if (!row) return null
+      const delta =
+        row.getBoundingClientRect().top -
+        scrollContainer.getBoundingClientRect().top -
+        inset
+      const maxScroll = Math.max(
+        0,
+        scrollContainer.scrollHeight - scrollContainer.clientHeight
+      )
+      return {
+        delta,
+        top: Math.min(
+          Math.max(0, scrollContainer.scrollTop + delta),
+          maxScroll
+        ),
+      }
+    }
+
+    const issue = (mode: ScrollBehavior) => {
+      const target = targetTop()
+      if (!target) return
+      scrollContainer.scrollTo({ top: target.top, behavior: mode })
+    }
+
+    const abort = () => {
+      aborted = true
+    }
+    const abortEvents = ["wheel", "touchstart", "pointerdown"] as const
+    for (const name of abortEvents) {
+      scrollContainer.addEventListener(name, abort, { passive: true })
+    }
+    const cleanup = () => {
+      for (const name of abortEvents) {
+        scrollContainer.removeEventListener(name, abort)
+      }
+    }
+
+    issue(behavior)
+
+    const tick = () => {
+      if (aborted || runId !== pendingMessageScrollRun) {
+        cleanup()
+        return
+      }
+      const target = targetTop()
+      if (!target || Math.abs(target.delta) <= 2) {
+        cleanup()
+        return
+      }
+      if (performance.now() - startedAt > SETTLE_WINDOW_MS) {
+        issue("auto")
+        cleanup()
+        return
+      }
+      if (Math.abs(scrollContainer.scrollTop - lastScrollTop) < 0.5) {
+        stalledFrames += 1
+        if (stalledFrames >= STALL_FRAMES) {
+          stalledFrames = 0
+          issue(behavior)
+        }
+      } else {
+        stalledFrames = 0
+      }
+      lastScrollTop = scrollContainer.scrollTop
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
   }
 
   // ChatGPT-style slide-up scroll when new message starts streaming
@@ -1389,6 +1493,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                         {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
                         {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
                         <MessagesList
+                          resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
                           messages={chatDisplayMessages()}
                           failedPrompts={failedPrompts()}
                           streamingAssistant={streamingAssistant()}
@@ -1562,6 +1667,9 @@ interface MessagesListProps {
   retryAvailable: boolean
   onRetryFailed: (message: ChatSocketEvent) => Promise<void>
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
+  // Thread identity. A retained gesture buffer belongs to one thread's last
+  // exchange; it must not carry over as dead space under another thread.
+  resetKey: string
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
@@ -1743,6 +1851,19 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     })
   })
 
+  createEffect(
+    on(
+      () => props.resetKey,
+      () => {
+        if (!containerRef) return
+        clearCollapseTimer()
+        runCollapseCleanup()
+        clearGestureBuffer(containerRef)
+      },
+      { defer: true }
+    )
+  )
+
   // Gesture buffer: extra space below the feed during streaming so users can
   // scroll the latest exchange above the sticky composer. Collapse after stream
   // end; smooth animation when pinned to bottom, instant + anchor preserve when reading history.
@@ -1778,10 +1899,14 @@ const MessagesList: Component<MessagesListProps> = (props) => {
             // scrolling during the stream, the collapse must not snap to bottom
             // and hijack their upward scroll (#1709).
             const readerMovedDuringStream = userScrollDuringStream
+            // Keep whatever empty space is already on screen below the last
+            // exchange (ChatGPT-style): a short answer stays lifted at the top
+            // of the feed instead of being dragged down to the composer.
             collapseCleanup = collapseGestureBuffer(containerRef, {
               instant: prefersReducedMotion() === true,
               preserveSnapshot: streamReaderSnapshot,
               userScrolled: readerMovedDuringStream,
+              retainPx: measureRetainedGestureBuffer(containerRef),
             })
             streamReaderSnapshot = null
             userScrollDuringStream = false

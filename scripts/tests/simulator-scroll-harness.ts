@@ -378,6 +378,40 @@ async function openV2PrimaryTab(page: Page, label: "Chats" | "Folders") {
   await tab.click()
 }
 
+/** Top edge of the newest prompt row, relative to the top of the scroll view. */
+async function readPromptTop(page: Page): Promise<number> {
+  const top = await page.evaluate(() => {
+    const scrollView = document.querySelector(".messages-scroll-view")
+    const rows = scrollView?.querySelectorAll(".chat-message-row.is-user")
+    const row = rows?.[rows.length - 1]
+    if (!scrollView || !row) return null
+    return (
+      row.getBoundingClientRect().top - scrollView.getBoundingClientRect().top
+    )
+  })
+  if (top === null) throw new Error("prompt row not found")
+  return top
+}
+
+async function readGestureBufferPx(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const list = document.querySelector<HTMLElement>(".messages-list")
+    return (
+      parseFloat(list?.style.getPropertyValue("--gesture-buffer") ?? "0") || 0
+    )
+  })
+}
+
+const PROMPT_TOP_INSET_PX = 12
+
+function assertPromptLifted(label: string, promptTop: number) {
+  if (Math.abs(promptTop - PROMPT_TOP_INSET_PX) > 6) {
+    throw new Error(
+      `${label}: prompt row sits ${promptTop.toFixed(1)}px from the top of the feed, expected ~${PROMPT_TOP_INSET_PX}px`
+    )
+  }
+}
+
 async function clickLoadOlderMessages(page: Page) {
   const button = page.getByTestId("header-load-older-messages")
   await button.waitFor({ state: "visible", timeout: 15_000 })
@@ -2301,6 +2335,45 @@ async function main() {
             afterTop: after.scrollTop,
             anchor: before.anchor?.messageId,
           }
+        },
+      },
+      {
+        // The ChatGPT-style send: the just-sent prompt is lifted to the top of
+        // the feed so the whole viewport below it is free for the reply. This
+        // regressed silently on the V2 shell when its list padding overwrote
+        // the gesture buffer that supplies the room to scroll that far.
+        id: "send-lifts-prompt-to-top",
+        run: async () => {
+          await sendMessage(page, `lift ${viewport.id}`)
+          await page.waitForTimeout(1400)
+          const promptTop = await readPromptTop(page)
+          assertPromptLifted("after send", promptTop)
+          return { promptTop }
+        },
+      },
+      {
+        // A reply that finalizes within the first frames (and a late usage
+        // delta that re-finalizes the pair) used to cancel the slide-up
+        // mid-animation, and the stream-end collapse then dragged the short
+        // exchange down to the composer. It must stay parked at the top with
+        // the leftover buffer retained.
+        id: "short-reply-stays-lifted",
+        run: async () => {
+          await sendMessage(page, "usage footer race")
+          await page.waitForTimeout(1400)
+          const lifted = await readPromptTop(page)
+          assertPromptLifted("after fast finalize", lifted)
+          // Stream-end grace (1400ms) + collapse animation + settle.
+          await page.waitForTimeout(2600)
+          const settled = await readPromptTop(page)
+          assertPromptLifted("after buffer collapse", settled)
+          const retainedBuffer = await readGestureBufferPx(page)
+          if (retainedBuffer <= 0) {
+            throw new Error(
+              "gesture buffer collapsed to 0 under a short exchange; the leftover space should be retained"
+            )
+          }
+          return { lifted, settled, retainedBuffer }
         },
       },
       {
