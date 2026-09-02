@@ -54,6 +54,7 @@ export function useComposioApps(
         current.status ?? "",
         category,
         current.featured ?? false,
+        current.sort ?? "popular",
         limit,
       ],
       queryFn: async ({ pageParam = "" }) =>
@@ -63,6 +64,7 @@ export function useComposioApps(
             status: current.status,
             category,
             featured: current.featured,
+            sort: current.sort,
             cursor: String(pageParam || "") || undefined,
             limit,
           })

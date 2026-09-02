@@ -40,17 +40,11 @@ const searchRank = (app: SearchableCatalogApp, query: string): number => {
   return 4
 }
 
-const catalogCollator = new Intl.Collator(undefined, {
-  numeric: true,
-  sensitivity: "base",
-})
-
 export const compareCatalogSearchResults = (
   query: string,
   left: SearchableCatalogApp,
   right: SearchableCatalogApp
 ): number => {
   const rankDifference = searchRank(left, query) - searchRank(right, query)
-  if (rankDifference !== 0) return rankDifference
-  return catalogCollator.compare(left.name, right.name)
+  return rankDifference
 }

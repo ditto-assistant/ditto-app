@@ -155,13 +155,32 @@ describe("AppCatalog", () => {
     expect(localStorage.getItem("apps:catalog-view")).toBe("cards")
   })
 
-  it("keeps featured, search, status, and category server-driven", async () => {
+  it("keeps featured, search, sort, status, and category server-driven", async () => {
     render(() => <AppCatalog />)
 
     fireEvent.click(screen.getByRole("button", { name: "Featured" }))
     fireEvent.input(screen.getByRole("searchbox"), {
       target: { value: "calendar" },
     })
+    const sortTrigger = screen.getByRole("button", { name: "Sort apps" })
+    fireEvent.pointerDown(sortTrigger, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(sortTrigger, { button: 0, pointerType: "mouse" })
+    fireEvent.click(sortTrigger)
+    const recentOption = await screen.findByRole("menuitemradio", {
+      name: "Recently updated",
+    })
+    fireEvent.pointerDown(recentOption, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(recentOption, { button: 0, pointerType: "mouse" })
+    fireEvent.click(recentOption)
+    await waitFor(() =>
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    )
     const statusTrigger = screen.getByRole("button", {
       name: "Connection status",
     })
@@ -192,6 +211,7 @@ describe("AppCatalog", () => {
     const productivityOption = await screen.findByRole("menuitemradio", {
       name: "Productivity",
     })
+    expect(productivityOption.querySelector("svg")).not.toBeNull()
     fireEvent.pointerDown(productivityOption, {
       button: 0,
       pointerType: "mouse",
@@ -212,6 +232,7 @@ describe("AppCatalog", () => {
         status: "connected",
         category: "Productivity",
         featured: true,
+        sort: "recently_updated",
         limit: 50,
       })
     )

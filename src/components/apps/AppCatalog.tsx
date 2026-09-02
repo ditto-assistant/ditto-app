@@ -1,18 +1,40 @@
 import {
   AlertCircle,
+  ArrowDownAZ,
+  BrainCircuit,
+  BriefcaseBusiness,
+  CalendarDays,
+  ChartNoAxesColumnIncreasing,
   CheckCircle2,
   ChevronDown,
+  Clock3,
+  Code2,
+  Database,
   ExternalLink,
   Eye,
   EyeOff,
+  Files,
   Github,
   Grid2X2,
+  Headphones,
+  Landmark,
   List,
+  ListChecks,
   Loader2,
+  type LucideProps,
+  Megaphone,
+  MessageSquareText,
+  PanelsTopLeft,
   Pencil,
   Plus,
   Search,
+  Shapes,
+  ShieldCheck,
+  ShoppingCart,
+  Sparkles,
   Star,
+  Tags,
+  TrendingUp,
   Unplug,
   Users,
 } from "lucide-solid"
@@ -30,6 +52,7 @@ import { toast } from "sonner-solid"
 import type {
   ComposioApp,
   ComposioAppConnectionStatus,
+  ComposioCatalogSort,
   ComposioConnection,
 } from "@/api/composio"
 import {
@@ -66,6 +89,7 @@ import {
 
 type CatalogView = "list" | "cards"
 type StatusFilter = "" | ComposioAppConnectionStatus
+type CatalogIcon = Component<LucideProps>
 
 export type NativeCatalogApp = {
   slug: string
@@ -90,6 +114,16 @@ const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "available", label: "Available" },
 ]
 
+const SORT_OPTIONS: {
+  value: ComposioCatalogSort
+  label: string
+  icon: CatalogIcon
+}[] = [
+  { value: "popular", label: "Popular", icon: TrendingUp },
+  { value: "recently_updated", label: "Recently updated", icon: Clock3 },
+  { value: "alphabetical", label: "A–Z", icon: ArrowDownAZ },
+]
+
 const readView = (): CatalogView => {
   if (typeof window === "undefined") return "list"
   try {
@@ -109,6 +143,39 @@ const statusLabel = (status: ComposioAppConnectionStatus) => {
 type CatalogFilterOption = {
   value: string
   label: string
+  icon?: CatalogIcon
+}
+
+const categoryIcon = (category: string): CatalogIcon => {
+  const value = category.toLocaleLowerCase()
+  const includes = (...terms: string[]) =>
+    terms.some((term) => value.includes(term))
+
+  if (!value) return Shapes
+  if (includes("artificial intelligence", "ai ", "ai agents", "assistant"))
+    return BrainCircuit
+  if (includes("sales", "crm")) return BriefcaseBusiness
+  if (includes("marketing", "advertis")) return Megaphone
+  if (includes("communication", "email", "chat", "messaging"))
+    return MessageSquareText
+  if (includes("productivity", "project", "task", "workflow")) return ListChecks
+  if (includes("content", "file", "document", "notes")) return Files
+  if (includes("commerce", "payment", "e-commerce", "ecommerce"))
+    return ShoppingCart
+  if (includes("support", "customer service")) return Headphones
+  if (includes("developer", "code", "devops", "app builder")) return Code2
+  if (includes("data", "analytics", "dashboard"))
+    return ChartNoAxesColumnIncreasing
+  if (includes("database", "storage")) return Database
+  if (includes("human resources", "recruit", "hr ")) return Users
+  if (includes("finance", "accounting", "tax")) return Landmark
+  if (includes("security", "identity", "it operations")) return ShieldCheck
+  if (includes("website", "app building", "website builder"))
+    return PanelsTopLeft
+  if (includes("calendar", "scheduling", "booking")) return CalendarDays
+  if (includes("lifestyle", "fitness", "gaming", "entertainment"))
+    return Sparkles
+  return Tags
 }
 
 type ActiveConnectionPopup = {
@@ -126,9 +193,9 @@ const CatalogFilterMenu: Component<{
   onChange: (value: string) => void
   class?: string
 }> = (props) => {
-  const selectedLabel = () =>
-    props.options.find((option) => option.value === props.value)?.label ??
-    props.options[0]?.label
+  const selectedOption = () =>
+    props.options.find((option) => option.value === props.value) ??
+    props.options[0]
 
   return (
     <DropdownMenu>
@@ -139,7 +206,17 @@ const CatalogFilterMenu: Component<{
           props.class
         )}
       >
-        <span class="truncate">{selectedLabel()}</span>
+        <span class="flex min-w-0 items-center gap-2">
+          <Show when={selectedOption()?.icon} keyed>
+            {(Icon) => (
+              <Icon
+                class="h-4 w-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+            )}
+          </Show>
+          <span class="truncate">{selectedOption()?.label}</span>
+        </span>
         <ChevronDown
           class="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[expanded]:rotate-180"
           aria-hidden="true"
@@ -153,7 +230,17 @@ const CatalogFilterMenu: Component<{
           <For each={props.options}>
             {(option) => (
               <DropdownMenuRadioItem value={option.value} closeOnSelect>
-                <span class="truncate">{option.label}</span>
+                <span class="flex min-w-0 items-center gap-2">
+                  <Show when={option.icon} keyed>
+                    {(Icon) => (
+                      <Icon
+                        class="h-4 w-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </Show>
+                  <span class="truncate">{option.label}</span>
+                </span>
               </DropdownMenuRadioItem>
             )}
           </For>
@@ -202,6 +289,7 @@ export const AppCatalog: Component<{ nativeApps?: NativeCatalogApp[] }> = (
   const [query, setQuery] = createSignal("")
   const [status, setStatus] = createSignal<StatusFilter>("")
   const [category, setCategory] = createSignal("")
+  const [sort, setSort] = createSignal<ComposioCatalogSort>("popular")
   const [featured, setFeatured] = createSignal(false)
   const [view, setViewSignal] = createSignal<CatalogView>(readView())
   const [managedAppSlug, setManagedAppSlug] = createSignal<string>()
@@ -217,6 +305,7 @@ export const AppCatalog: Component<{ nativeApps?: NativeCatalogApp[] }> = (
     status: status() || undefined,
     category: category() || undefined,
     featured: featured() || undefined,
+    sort: sort(),
     limit: PAGE_SIZE,
   }))
   const connect = useConnectComposioApp()
@@ -321,10 +410,10 @@ export const AppCatalog: Component<{ nativeApps?: NativeCatalogApp[] }> = (
       for (const value of app.categories) values.add(value)
     }
     return [
-      { value: "", label: t(msg("All categories")) },
+      { value: "", label: t(msg("All categories")), icon: Shapes },
       ...Array.from(values)
         .sort((left, right) => left.localeCompare(right))
-        .map((value) => ({ value, label: value })),
+        .map((value) => ({ value, label: value, icon: categoryIcon(value) })),
     ]
   })
   const visibleCount = createMemo(() => total() + nativeApps().length)
@@ -495,7 +584,7 @@ export const AppCatalog: Component<{ nativeApps?: NativeCatalogApp[] }> = (
         </div>
       </header>
 
-      <div class="flex flex-col gap-2 sm:flex-row">
+      <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:flex-nowrap">
         <label class="relative min-w-0 flex-1">
           <span class="sr-only">
             <T>Search apps</T>
@@ -521,6 +610,13 @@ export const AppCatalog: Component<{ nativeApps?: NativeCatalogApp[] }> = (
           />
           <T>Featured</T>
         </Button>
+        <CatalogFilterMenu
+          label={t(msg("Sort apps"))}
+          value={sort()}
+          options={SORT_OPTIONS}
+          onChange={(value) => setSort(value as ComposioCatalogSort)}
+          class="sm:w-44"
+        />
         <CatalogFilterMenu
           label={t(msg("Connection status"))}
           value={status()}

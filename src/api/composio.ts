@@ -32,6 +32,14 @@ export type ComposioAppConnectionStatus = z.infer<
   typeof ComposioAppConnectionStatusSchema
 >
 
+export const ComposioCatalogSortSchema = z.enum([
+  "popular",
+  "recently_updated",
+  "alphabetical",
+])
+
+export type ComposioCatalogSort = z.infer<typeof ComposioCatalogSortSchema>
+
 export const ComposioConnectionSchema = z.object({
   id: z.string(),
   status: ComposioConnectedAccountStatusSchema,
@@ -138,6 +146,7 @@ export interface ComposioAppsParams {
   status?: ComposioAppConnectionStatus
   category?: string
   featured?: boolean
+  sort?: ComposioCatalogSort
   cursor?: string
   limit?: number
 }
@@ -167,6 +176,7 @@ export function listComposioApps(
   if (params.status) queryParams.set("status", params.status)
   if (category) queryParams.set("category", category)
   if (params.featured) queryParams.set("featured", "true")
+  if (params.sort) queryParams.set("sort", params.sort)
   if (params.cursor) queryParams.set("cursor", params.cursor)
   if (params.limit !== undefined) queryParams.set("limit", String(params.limit))
 

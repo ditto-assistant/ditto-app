@@ -137,13 +137,14 @@ describe("Composio API", () => {
       query: "  Google & docs  ",
       status: "needs_attention",
       category: "  project management ",
+      sort: "recently_updated",
       cursor: "next/page+1",
       limit: 75,
     })
 
     expect(result).toEqual({ ok: catalogResponse })
     expect(fetchDittoAPI).toHaveBeenCalledWith(
-      "/api/v2/users/user%2Fone/composio/apps?query=Google+%26+docs&status=needs_attention&category=project+management&cursor=next%2Fpage%2B1&limit=75",
+      "/api/v2/users/user%2Fone/composio/apps?query=Google+%26+docs&status=needs_attention&category=project+management&sort=recently_updated&cursor=next%2Fpage%2B1&limit=75",
       ComposioAppsResponseSchema
     )
   })
