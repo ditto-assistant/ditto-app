@@ -11889,6 +11889,65 @@ html.dark
   color: var(--v2-message-sent-ink) !important;
 }
 
+/* An assistant turn is flat prose on the rail, not a bubble — the same
+   convention as Claude, ChatGPT, and Gemini. Only the user's turn keeps the
+   sent-bubble material; Ditto's answer reads as the page itself, so long
+   replies, code blocks, and inline cards get the full reading measure with no
+   frame around them. The theme, density, and mobile blocks below all restyle
+   `.chat-message-card` with `!important`, so this is scoped one class deeper
+   (`.is-assistant`) to win every one of those without editing each block.
+   Onboarding cards already own their card shell and stay as they are. */
+.v2-product-shell .chat-message-row.is-assistant .chat-message-card {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--v2-ink) !important;
+  box-shadow: none !important;
+}
+
+.v2-product-shell .chat-message-row.is-assistant .chat-message-card > div {
+  padding: 2px 0 0 !important;
+}
+
+/* Flat paragraphs need a touch more leading than text boxed in a bubble.
+   The phone keeps it tighter: the whole point there is more transcript per
+   screen, and 14px at 1.5 still clears the reading floor. */
+.v2-product-shell .chat-message-row.is-assistant .chat-message-card .prose,
+.v2-product-shell
+  .chat-message-row.is-assistant
+  .chat-message-card
+  .chat-text-agent {
+  line-height: 1.6 !important;
+}
+
+@media (max-width: 1023px) {
+  .v2-product-shell .chat-message-row.is-assistant .chat-message-card .prose,
+  .v2-product-shell
+    .chat-message-row.is-assistant
+    .chat-message-card
+    .chat-text-agent {
+    line-height: 1.5 !important;
+  }
+}
+
+/* With no frame, the first and last paragraph margins would read as dead
+   space between the turn and its neighbours; the row spacing owns that. */
+.v2-product-shell
+  .chat-message-row.is-assistant
+  .chat-message-card
+  .prose
+  > :first-child {
+  margin-top: 0;
+}
+
+.v2-product-shell
+  .chat-message-row.is-assistant
+  .chat-message-card
+  .prose
+  > :last-child {
+  margin-bottom: 0;
+}
+
 /* Every rich object rendered in chat shares the onboarding card material.
    This is deliberately scoped to message content so third-party logos, media,
    and artwork retain their native color. */
