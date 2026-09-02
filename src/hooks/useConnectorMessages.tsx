@@ -2,10 +2,11 @@
  * Reactive per-session connector-thread messages (native 1:1 chat view).
  *
  * Backed by GET/POST /api/v5/users/{uid}/connector-threads/{session_id}/messages:
- * newest-first pages, `cursor=<nextCursor>` paging older, 15s polling while the
- * thread is open so messages synced from the platform appear live. Also owns
- * the send mutation (optimistic append, 422 toast) and the one-shot auto-sync
- * that keeps a freshly-opened thread from showing stale history.
+ * newest-first pages and `cursor=<nextCursor>` paging older. Live projection
+ * changes arrive through the app-session WebSocket; REST remains the source of
+ * truth for initial load, pagination, and reconnect recovery. Also owns the
+ * send mutation (optimistic append, 422 toast) and the one-shot auto-sync that
+ * keeps a freshly-opened thread from showing stale history.
  *
  * ChatFeed and V2ConnectorChatSurface both call useConnectorMessages for the
  * same session — the shared query key dedupes them into one cache entry, so
@@ -29,6 +30,11 @@ import {
   sendConnectorMessage,
   syncConnection,
 } from "@/api/connectors"
+import {
+  chatSocketCapabilities,
+  chatSocketConnected,
+  CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
+} from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
 import {
   connectionForProvider,
@@ -41,11 +47,19 @@ import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const CONNECTOR_MESSAGES_PAGE_SIZE = 50
-// The hosted Telegram worker consumes MTProto updates continuously. Poll the
-// local projection quickly while a thread is open so those pushed updates are
-// visible to the user within a couple of seconds; the query is disabled when
-// no connector thread is selected.
-export const CONNECTOR_MESSAGES_POLL_MS = 2_000
+// WebSocket invalidations are the realtime path. While the socket is degraded,
+// keep a slow REST recovery sweep so connector history still converges without
+// a manual refresh. Polling stops only when a healthy socket explicitly
+// negotiated connector-message events, preserving old-backend compatibility.
+export const CONNECTOR_MESSAGES_RECOVERY_POLL_MS = 60_000
+
+export const connectorMessagesRecoveryInterval = (
+  socketConnected: boolean,
+  connectorEventsSupported: boolean
+): number | false =>
+  socketConnected && connectorEventsSupported
+    ? false
+    : CONNECTOR_MESSAGES_RECOVERY_POLL_MS
 
 const messagesQueryKey = (uid: string | undefined, sessionID: string | null) =>
   ["connector-messages", uid, sessionID] as const
@@ -138,9 +152,13 @@ export function useConnectorMessages(
     getNextPageParam: (lastPage) =>
       lastPage.hasMore ? lastPage.nextCursor || undefined : undefined,
     enabled: !!user()?.uid && !!sessionID(),
-    // Poll while the thread is open so platform messages synced server-side
-    // appear without a manual refresh. Paused automatically when unmounted.
-    refetchInterval: CONNECTOR_MESSAGES_POLL_MS,
+    // Read the socket signal while building reactive Solid Query options.
+    // Reading it only inside TanStack's interval callback does not subscribe
+    // this options memo, so a later disconnect could leave polling disabled.
+    refetchInterval: connectorMessagesRecoveryInterval(
+      chatSocketConnected(),
+      chatSocketCapabilities().includes(CONNECTOR_MESSAGE_EVENTS_CAPABILITY)
+    ),
     staleTime: 5_000,
   }))
 

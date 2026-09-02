@@ -406,6 +406,32 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     // The platform message renders outside the card, never inside it.
     expect(card.textContent).not.toContain("who owns the status page?")
   })
+
+  it("shows the compact token and cost footer on private Ditto replies", () => {
+    mocks.exchanges = [
+      {
+        id: "e-usage",
+        prompt: "What are they talking about?",
+        response: "They are discussing emissions transparency.",
+        sentAt: new Date("2026-08-29T10:00:00Z"),
+        tokenUsage: {
+          model: "openai/gpt-5.6-luna-pro",
+          agentTurns: 5,
+          inputTokens: 377_863,
+          outputTokens: 7_966,
+          costCredits: 123,
+          billed: true,
+          costAvailable: true,
+        },
+      },
+    ]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    const card = screen.getByTestId("private-exchange")
+    expect(card.textContent).toContain("385.8K tokens")
+    expect(card.textContent).toContain("5 steps")
+    expect(card.querySelector(".chat-token-usage")).toBeTruthy()
+  })
 })
 
 describe("V2ConnectorChatSurface Slack and Discord send parity", () => {

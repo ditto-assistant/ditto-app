@@ -45,6 +45,7 @@ import {
 } from "@/components/v2/V2AppIcons"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import { V2Glyph } from "@/components/v2/V2Brand"
 import { useFeature } from "@/hooks/useFeatures"
 import { useConnectorDittoChat } from "@/hooks/useConnectorDittoChat"
@@ -465,14 +466,19 @@ const PrivateExchangeCard: Component<{ item: ConnectorPrivateItem }> = (
           </Show>
         </div>
       </div>
-      <time
-        class="v2-connector-time v2-connector-private-time"
-        // props.item.sentAt (not exchange().sentAt): the builder coerces the
-        // cache-rehydrated ISO-string case back into a Date.
-        datetime={props.item.sentAt.toISOString()}
-      >
-        {connectorTimeLabel(props.item.sentAt)}
-      </time>
+      <div class="v2-connector-private-meta">
+        <Show when={exchange().tokenUsage}>
+          {(usage) => <TokenUsageDisplay usage={usage()} />}
+        </Show>
+        <time
+          class="v2-connector-time v2-connector-private-time"
+          // props.item.sentAt (not exchange().sentAt): the builder coerces the
+          // cache-rehydrated ISO-string case back into a Date.
+          datetime={props.item.sentAt.toISOString()}
+        >
+          {connectorTimeLabel(props.item.sentAt)}
+        </time>
+      </div>
     </article>
   )
 }
