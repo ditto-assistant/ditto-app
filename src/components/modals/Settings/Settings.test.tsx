@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+import { createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { SettingsSurfaceContent } from "./Settings"
 
 const mocks = vi.hoisted(() => ({
@@ -21,6 +22,13 @@ const mocks = vi.hoisted(() => ({
   }),
   navigate: vi.fn(),
   isNative: false,
+  featureFlags: {
+    companies: true,
+    dedicated_graphs: true,
+    apps: true,
+    chat_connectors: true,
+    notifications: true,
+  } as Record<string, boolean>,
 }))
 
 vi.mock("@/lib/platform", () => ({
@@ -128,7 +136,17 @@ vi.mock("@/components/modals/Settings/PassportTabContent", () => ({
 }))
 
 vi.mock("@/components/modals/Settings/PreferencesTabContent", () => ({
-  default: () => <div>Preferences settings content</div>,
+  default: (props: { onTabChange?: (tab: "voice" | "models") => void }) => (
+    <div>
+      Preferences settings content
+      <button type="button" onClick={() => props.onTabChange?.("voice")}>
+        Open read-aloud voice
+      </button>
+      <button type="button" onClick={() => props.onTabChange?.("models")}>
+        Open AI models
+      </button>
+    </div>
+  ),
 }))
 
 vi.mock("@/components/modals/Settings/KeyboardShortcutsTabContent", () => ({
@@ -176,14 +194,8 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({
     isLoading: false,
     isPending: false,
-    data: {
-      features: {
-        companies: true,
-        dedicated_graphs: true,
-        apps: true,
-        graph_sharing: true,
-        company_group_chat: true,
-      },
+    get data() {
+      return { features: mocks.featureFlags }
     },
   }),
   useFeature: () => () => true,
@@ -229,6 +241,13 @@ describe("SettingsSurfaceContent", () => {
     sessionStorage.clear()
     mocks.settingsTab = "general"
     mocks.isNative = false
+    mocks.featureFlags = {
+      companies: true,
+      dedicated_graphs: true,
+      apps: true,
+      chat_connectors: true,
+      notifications: true,
+    }
   })
 
   it("uses the external settings menu instead of rendering mobile tab buttons", () => {
@@ -242,6 +261,20 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.queryByRole("button", { name: "Models" })).toBeNull()
   })
 
+  it("shows Apps for connector-only users and keeps unrelated tabs gated", () => {
+    mocks.featureFlags = { chat_connectors: true }
+
+    render(() => <SettingsSurfaceContent />)
+
+    expect(screen.getByRole("tab", { name: "Apps" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("tab", { name: "Notifications" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("tab", { name: "App development" })
+    ).not.toBeInTheDocument()
+  })
+
   it("can render an overlay-owned tab without changing the main settings state", () => {
     render(() => (
       <SettingsSurfaceContent
@@ -251,13 +284,40 @@ describe("SettingsSurfaceContent", () => {
     ))
 
     expect(screen.getByText("Memory settings content")).toBeInTheDocument()
-    expect(screen.getByRole("tabpanel")).toHaveAttribute(
+    expect(screen.queryByRole("tabpanel")).toBeNull()
+    expect(document.getElementById("settings-surface-panel")).toHaveAttribute(
       "data-settings-tab",
       "memory"
     )
     expect(screen.queryByText("Account settings content")).toBeNull()
     expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
     expect(mocks.settingsTab).toBe("general")
+  })
+
+  it("routes Preferences destinations through overlay-owned local tab state", async () => {
+    const [activeTab, setActiveTab] =
+      createSignal<SettingsSurfaceTab>("preferences")
+
+    render(() => (
+      <SettingsSurfaceContent
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        showDesktopSidebar={false}
+      />
+    ))
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open read-aloud voice" })
+    )
+    expect(screen.getByText("Voice settings content")).toBeInTheDocument()
+    expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
+
+    setActiveTab("preferences")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open AI models" })
+    )
+    expect(screen.getByText("Models settings content")).toBeInTheDocument()
+    expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
   })
 
   it("renders the Archived tab content when the archived tab is active", () => {
@@ -334,7 +394,7 @@ describe("SettingsSurfaceContent", () => {
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
 
     expect(screen.queryByText("Dev settings content")).toBeNull()
-    expect(screen.getByText("Account settings content")).toBeInTheDocument()
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("general")
   })
 
   it("exposes desktop settings navigation as a keyboardable tablist", () => {
@@ -344,7 +404,9 @@ describe("SettingsSurfaceContent", () => {
       name: "Settings sections",
     })
     const accountTab = screen.getByRole("tab", { name: "Account" })
-    const preferencesTab = screen.getByRole("tab", { name: "Interface" })
+    const preferencesTab = screen.getByRole("tab", {
+      name: "Personalization",
+    })
 
     expect(accountTab).toHaveAttribute("aria-selected", "true")
     expect(accountTab).toHaveAttribute(

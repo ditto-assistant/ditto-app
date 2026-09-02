@@ -63,14 +63,7 @@ import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/useFeatures"
-import {
-  FLAG_APPS,
-  FLAG_CHAT_CONNECTORS,
-  FLAG_COMPANIES,
-  FLAG_DEDICATED_GRAPHS,
-  FLAG_NOTIFICATIONS,
-} from "@/api/features"
-import { settingsNavItems } from "./settingsNav"
+import { visibleSettingsNavItems } from "./settingsNav"
 
 const SETTINGS_SURFACE_PANEL_ID = "settings-surface-panel"
 const settingsTabId = (tabId: string) => `settings-tab-${tabId}`
@@ -92,7 +85,7 @@ function ShowDesktopSettingsSidebar(props: {
   )
 }
 
-function useSettingsContent() {
+function useSettingsContent(onTabChange: (tab: SettingsSurfaceTab) => void) {
   const t = useT()
   const navigate = useNavigate()
   const { signOut, user } = useAuth()
@@ -155,23 +148,6 @@ function useSettingsContent() {
     })
   }
 
-  // Create the account tab content.
-  const generalTabContent = (
-    <div class="h-full">
-      <AccountTabContent
-        onLogout={handleLogout}
-        onAddAccount={handleAddAccount}
-      />
-    </div>
-  )
-
-  const mcpTabContent = (
-    <V2SettingsPage class="v2-settings-mcp-page">
-      <MCPKeysTabContent />
-      <MCPServersTabContent />
-    </V2SettingsPage>
-  )
-
   // Create the tab content for the danger zone
   const dangerTabContent = (
     <V2SettingsPage>
@@ -202,9 +178,16 @@ function useSettingsContent() {
   const tabContent = (tabId: string) => {
     switch (tabId) {
       case "general":
-        return generalTabContent
+        return (
+          <div class="h-full">
+            <AccountTabContent
+              onLogout={handleLogout}
+              onAddAccount={handleAddAccount}
+            />
+          </div>
+        )
       case "preferences":
-        return <PreferencesTabContent />
+        return <PreferencesTabContent onTabChange={onTabChange} />
       case "keyboard":
         return <KeyboardShortcutsTabContent />
       case "notifications":
@@ -236,7 +219,12 @@ function useSettingsContent() {
       case "storage":
         return <StorageTabContent />
       case "mcp":
-        return mcpTabContent
+        return (
+          <V2SettingsPage class="v2-settings-mcp-page">
+            <MCPKeysTabContent />
+            <MCPServersTabContent />
+          </V2SettingsPage>
+        )
       case "secrets":
         return <SecretsTabContent />
       case "developer":
@@ -254,17 +242,12 @@ function useSettingsContent() {
       case "danger":
         return dangerTabContent
       default:
-        return generalTabContent
+        return null
     }
-  }
-
-  const handleTabChange = (tabId: string) => {
-    track("settings", { action: "navigate", context: tabId })
   }
 
   return {
     tabContent,
-    handleTabChange,
   }
 }
 
@@ -274,39 +257,21 @@ export function SettingsSurfaceContent(props: {
   showDesktopSidebar?: boolean
 }) {
   const t = useT()
-  const content = useSettingsContent()
   const activeTab = (): SettingsSurfaceTab =>
     props.activeTab?.() ?? settingsSurfaceTab()
+  const selectTab = (tabId: SettingsSurfaceTab): void => {
+    if (props.onTabChange) props.onTabChange(tabId)
+    else setSettingsSurfaceTab(tabId)
+    track("settings", { action: "navigate", context: tabId })
+  }
+  const content = useSettingsContent(selectTab)
   // Feature-flag gating for the rollout: hide a tab whose flag is off for this
   // user (the backend also 403s the create actions). Staff bypass is built into
   // useFeature (the backend grants all flags to verified @omniaura.ai).
   const features = useFeatures()
-  // Flags that can each independently earn a tab. Apps absorbed the old
-  // Connections tab, so anyone with EITHER flag must still reach it: gating it
-  // on `apps` alone would strand a chat-connectors user with no way to their
-  // Slack and Telegram connections.
-  const flagsFor = (id: string): string[] =>
-    id === "companies"
-      ? [FLAG_COMPANIES]
-      : id === "groups"
-        ? [FLAG_DEDICATED_GRAPHS]
-        : id === "apps"
-          ? [FLAG_APPS, FLAG_CHAT_CONNECTORS]
-          : id === "developer"
-            ? [FLAG_APPS]
-            : id === "notifications"
-              ? [FLAG_NOTIFICATIONS]
-              : []
-  const featureOn = (flag: string): boolean =>
-    features.isLoading || features.isPending
-      ? false
-      : features.data?.features?.[flag] === true
-  const visibleNavItems = createMemo(() =>
-    settingsNavItems().filter((item) => {
-      const flags = flagsFor(item.id)
-      return flags.length === 0 || flags.some(featureOn)
-    })
-  )
+  const visibleNavItems = createMemo(() => visibleSettingsNavItems(features))
+  const activeTabIsVisible = (): boolean =>
+    visibleNavItems().some((item) => item.id === activeTab())
   let settingsScrollRef: HTMLDivElement | undefined
   let settingsScrollGuards:
     | ReturnType<typeof installSettingsScrollResetGuards>
@@ -349,13 +314,11 @@ export function SettingsSurfaceContent(props: {
     )
   )
 
-  const selectTab = (
-    tabId: ReturnType<typeof settingsNavItems>[number]["id"]
-  ) => {
-    if (props.onTabChange) props.onTabChange(tabId)
-    else setSettingsSurfaceTab(tabId)
-    content.handleTabChange(tabId)
-  }
+  createEffect(() => {
+    const tab = activeTab()
+    if (features.isLoading || features.isPending || activeTabIsVisible()) return
+    if (tab !== "general") selectTab("general")
+  })
 
   const focusSettingsTab = (tabId: string) => {
     queueMicrotask(() => document.getElementById(settingsTabId(tabId))?.focus())
@@ -437,95 +400,116 @@ export function SettingsSurfaceContent(props: {
           ref={(element) => {
             settingsScrollRef = element
           }}
-          role="tabpanel"
-          aria-labelledby={settingsTabId(activeTab())}
+          role={props.showDesktopSidebar === false ? undefined : "tabpanel"}
+          aria-labelledby={
+            props.showDesktopSidebar === false
+              ? undefined
+              : settingsTabId(activeTab())
+          }
           data-settings-tab={activeTab()}
           class="settings-surface-scroll native-bottom-reachability-scroll min-h-0 flex-1 overflow-auto"
         >
           <div class="v2-settings-route">
-            <Switch fallback={content.tabContent("general")}>
-              <Match when={activeTab() === "general"}>
-                {content.tabContent("general")}
-              </Match>
-              <Match when={activeTab() === "preferences"}>
-                {content.tabContent("preferences")}
-              </Match>
-              <Match when={activeTab() === "keyboard"}>
-                {content.tabContent("keyboard")}
-              </Match>
-              {/* Without this explicit Match the tab falls through to the
+            <Show
+              when={activeTabIsVisible()}
+              fallback={
+                <div class="v2-settings-state" role="status">
+                  <T>Loading settings…</T>
+                </div>
+              }
+            >
+              <Switch
+                fallback={
+                  <div class="v2-settings-state" role="status">
+                    <T>This settings page is not available.</T>
+                  </div>
+                }
+              >
+                <Match when={activeTab() === "general"}>
+                  {content.tabContent("general")}
+                </Match>
+                <Match when={activeTab() === "preferences"}>
+                  {content.tabContent("preferences")}
+                </Match>
+                <Match when={activeTab() === "keyboard"}>
+                  {content.tabContent("keyboard")}
+                </Match>
+                {/* Without this explicit Match the tab falls through to the
                   `fallback={content.tabContent("general")}` and silently
                   renders Account — the documented easy-to-miss step. */}
-              <Match when={activeTab() === "notifications"}>
-                {content.tabContent("notifications")}
-              </Match>
-              <Match when={activeTab() === "friends"}>
-                {content.tabContent("friends")}
-              </Match>
-              <Match when={activeTab() === "groups"}>
-                {content.tabContent("groups")}
-              </Match>
-              <Match when={activeTab() === "usage"}>
-                {content.tabContent("usage")}
-              </Match>
-              <Match when={activeTab() === "apps"}>
-                {content.tabContent("apps")}
-              </Match>
-              <Match when={activeTab() === "agents"}>
-                {content.tabContent("agents")}
-              </Match>
-              <Match when={activeTab() === "workflows"}>
-                {content.tabContent("workflows")}
-              </Match>
-              <Match when={activeTab() === "code-mode"}>
-                {content.tabContent("code-mode")}
-              </Match>
-              <Match when={activeTab() === "archived"}>
-                {content.tabContent("archived")}
-              </Match>
-              <Match when={activeTab() === "ditto-code"}>
-                {content.tabContent("ditto-code")}
-              </Match>
-              <Match when={activeTab() === "models"}>
-                {content.tabContent("models")}
-              </Match>
-              <Match when={activeTab() === "memory"}>
-                {content.tabContent("memory")}
-              </Match>
-              <Match when={activeTab() === "voice"}>
-                {content.tabContent("voice")}
-              </Match>
-              <Match when={activeTab() === "storage"}>
-                {content.tabContent("storage")}
-              </Match>
-              <Match when={activeTab() === "mcp"}>
-                {content.tabContent("mcp")}
-              </Match>
-              <Match when={activeTab() === "secrets"}>
-                {content.tabContent("secrets")}
-              </Match>
-              <Match when={activeTab() === "developer"}>
-                {content.tabContent("developer")}
-              </Match>
-              <Match when={activeTab() === "companies"}>
-                {content.tabContent("companies")}
-              </Match>
-              <Match when={activeTab() === "import"}>
-                {content.tabContent("import")}
-              </Match>
-              <Match when={activeTab() === "passport"}>
-                {content.tabContent("passport")}
-              </Match>
-              <Match when={activeTab() === "dev" && isDevSettingsTabVisible()}>
-                {content.tabContent("dev")}
-              </Match>
-              <Match when={activeTab() === "about"}>
-                {content.tabContent("about")}
-              </Match>
-              <Match when={activeTab() === "danger"}>
-                {content.tabContent("danger")}
-              </Match>
-            </Switch>
+                <Match when={activeTab() === "notifications"}>
+                  {content.tabContent("notifications")}
+                </Match>
+                <Match when={activeTab() === "friends"}>
+                  {content.tabContent("friends")}
+                </Match>
+                <Match when={activeTab() === "groups"}>
+                  {content.tabContent("groups")}
+                </Match>
+                <Match when={activeTab() === "usage"}>
+                  {content.tabContent("usage")}
+                </Match>
+                <Match when={activeTab() === "apps"}>
+                  {content.tabContent("apps")}
+                </Match>
+                <Match when={activeTab() === "agents"}>
+                  {content.tabContent("agents")}
+                </Match>
+                <Match when={activeTab() === "workflows"}>
+                  {content.tabContent("workflows")}
+                </Match>
+                <Match when={activeTab() === "code-mode"}>
+                  {content.tabContent("code-mode")}
+                </Match>
+                <Match when={activeTab() === "archived"}>
+                  {content.tabContent("archived")}
+                </Match>
+                <Match when={activeTab() === "ditto-code"}>
+                  {content.tabContent("ditto-code")}
+                </Match>
+                <Match when={activeTab() === "models"}>
+                  {content.tabContent("models")}
+                </Match>
+                <Match when={activeTab() === "memory"}>
+                  {content.tabContent("memory")}
+                </Match>
+                <Match when={activeTab() === "voice"}>
+                  {content.tabContent("voice")}
+                </Match>
+                <Match when={activeTab() === "storage"}>
+                  {content.tabContent("storage")}
+                </Match>
+                <Match when={activeTab() === "mcp"}>
+                  {content.tabContent("mcp")}
+                </Match>
+                <Match when={activeTab() === "secrets"}>
+                  {content.tabContent("secrets")}
+                </Match>
+                <Match when={activeTab() === "developer"}>
+                  {content.tabContent("developer")}
+                </Match>
+                <Match when={activeTab() === "companies"}>
+                  {content.tabContent("companies")}
+                </Match>
+                <Match when={activeTab() === "import"}>
+                  {content.tabContent("import")}
+                </Match>
+                <Match when={activeTab() === "passport"}>
+                  {content.tabContent("passport")}
+                </Match>
+                <Match
+                  when={activeTab() === "dev" && isDevSettingsTabVisible()}
+                >
+                  {content.tabContent("dev")}
+                </Match>
+                <Match when={activeTab() === "about"}>
+                  {content.tabContent("about")}
+                </Match>
+                <Match when={activeTab() === "danger"}>
+                  {content.tabContent("danger")}
+                </Match>
+              </Switch>
+            </Show>
           </div>
         </div>
       </div>

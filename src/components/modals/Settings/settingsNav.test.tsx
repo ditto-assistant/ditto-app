@@ -1,6 +1,12 @@
 import { render } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { settingsNavItems, settingsNavTitleForTab } from "./settingsNav"
+import {
+  SETTINGS_SECTION_ORDER,
+  settingsNavItems,
+  settingsNavTitleForTab,
+  type SettingsSection,
+  visibleSettingsNavItems,
+} from "./settingsNav"
 
 const mocks = vi.hoisted(() => ({
   isNative: false,
@@ -20,6 +26,7 @@ describe("settingsNavTitleForTab", () => {
   })
 
   it("uses the settings item label for section page titles", () => {
+    expect(settingsNavTitleForTab("preferences")).toBe("Personalization")
     expect(settingsNavTitleForTab("apps")).toBe("Apps")
     expect(settingsNavTitleForTab("agents")).toBe("Agents")
     expect(settingsNavTitleForTab("models")).toBe("Models")
@@ -27,11 +34,156 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
     expect(settingsNavTitleForTab("groups")).toBe("Dittos")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
+    expect(settingsNavTitleForTab("mcp")).toBe("MCP")
+    expect(settingsNavTitleForTab("developer")).toBe("Developer")
     expect(settingsNavTitleForTab("keyboard")).toBe("Keyboard Shortcuts")
   })
 })
 
+const featureState = (
+  features: Record<string, boolean>,
+  state: { isLoading?: boolean; isPending?: boolean } = {}
+) => ({
+  data: { features },
+  isLoading: state.isLoading ?? false,
+  isPending: state.isPending ?? false,
+})
+
+describe("visibleSettingsNavItems", () => {
+  it.each([
+    [{ apps: true, chat_connectors: false }, true],
+    [{ apps: false, chat_connectors: true }, true],
+    [{ apps: false, chat_connectors: false }, false],
+  ] as const)(
+    "shows Apps when either owning feature is enabled: %o",
+    (features, expected) => {
+      expect(
+        visibleSettingsNavItems(featureState(features)).some(
+          (item) => item.id === "apps"
+        )
+      ).toBe(expected)
+    }
+  )
+
+  it("shows Notifications only when its feature is enabled", () => {
+    expect(
+      visibleSettingsNavItems(featureState({ apps: true })).some(
+        (item) => item.id === "notifications"
+      )
+    ).toBe(false)
+    expect(
+      visibleSettingsNavItems(featureState({ notifications: true })).some(
+        (item) => item.id === "notifications"
+      )
+    ).toBe(true)
+  })
+
+  it("fails closed for gated destinations while flags are unresolved", () => {
+    const ids = visibleSettingsNavItems(
+      featureState(
+        {
+          apps: true,
+          chat_connectors: true,
+          companies: true,
+          dedicated_graphs: true,
+          notifications: true,
+        },
+        { isPending: true }
+      )
+    ).map((item) => item.id)
+
+    expect(ids).not.toContain("apps")
+    expect(ids).not.toContain("developer")
+    expect(ids).not.toContain("companies")
+    expect(ids).not.toContain("groups")
+    expect(ids).not.toContain("notifications")
+    expect(ids).toContain("preferences")
+  })
+
+  it("keeps the environment-gated Dev destination out of native apps", () => {
+    mocks.isNative = true
+
+    expect(
+      visibleSettingsNavItems(featureState({})).map((item) => item.id)
+    ).not.toContain("dev")
+  })
+})
+
 describe("settingsNavItems", () => {
+  it("uses the seven-section information architecture without dropping a tab", () => {
+    const expected: Record<SettingsSection, string[]> = {
+      Personalization: ["preferences", "models", "voice"],
+      Account: [
+        "general",
+        "friends",
+        "groups",
+        "agents",
+        "companies",
+        "archived",
+      ],
+      Connections: [
+        "apps",
+        "ditto-code",
+        "storage",
+        "mcp",
+        "secrets",
+        "developer",
+      ],
+      Notifications: ["notifications"],
+      "Privacy & Data": ["memory", "import", "passport"],
+      "Plans & Usage": ["usage"],
+      Advanced: [
+        "keyboard",
+        "workflows",
+        "code-mode",
+        "dev",
+        "about",
+        "danger",
+      ],
+    }
+    const items = settingsNavItems()
+    const actual = Object.fromEntries(
+      SETTINGS_SECTION_ORDER.map((section) => [
+        section,
+        items.filter((item) => item.section === section).map((item) => item.id),
+      ])
+    )
+
+    expect(SETTINGS_SECTION_ORDER).toEqual([
+      "Personalization",
+      "Account",
+      "Connections",
+      "Notifications",
+      "Privacy & Data",
+      "Plans & Usage",
+      "Advanced",
+    ])
+    expect(actual).toEqual(expected)
+    expect(items.map((item) => item.id)).toHaveLength(26)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 26)
+  })
+
+  it("uses implementation-shaped labels without changing destination context", () => {
+    const items = settingsNavItems()
+
+    expect(items.find((item) => item.id === "preferences")).toMatchObject({
+      label: "Personalization",
+      pageTitle: "Personalization",
+    })
+    expect(items.find((item) => item.id === "storage")).toMatchObject({
+      label: "Private storage",
+      pageTitle: "Private Storage",
+    })
+    expect(items.find((item) => item.id === "mcp")).toMatchObject({
+      label: "Agent tools",
+      pageTitle: "MCP",
+    })
+    expect(items.find((item) => item.id === "developer")).toMatchObject({
+      label: "App development",
+      pageTitle: "Developer",
+    })
+  })
+
   it("does not include the removed app-store tab", () => {
     // Cast to string: "app-store" is no longer a member of SettingsSurfaceTab,
     // so the comparison is intentional at runtime even though the type is gone.
@@ -68,10 +220,10 @@ describe("settingsNavItems", () => {
     expect(ids).toContain("dev")
   })
 
-  it("keeps keyboard shortcuts with account preferences", () => {
+  it("keeps keyboard shortcuts in Advanced", () => {
     expect(
       settingsNavItems().find((item) => item.id === "keyboard")?.section
-    ).toBe("Account")
+    ).toBe("Advanced")
   })
 
   it("uses the supplied Voice Settings glyph only for the Voice destination", () => {
@@ -127,7 +279,7 @@ describe("settingsNavItems", () => {
     expect(icon?.querySelectorAll("path")).toHaveLength(3)
   })
 
-  it("uses the supplied Interface glyph only for the Interface destination", () => {
+  it("uses the supplied Interface glyph only for Personalization", () => {
     const interfaceItem = settingsNavItems().find(
       (item) => item.id === "preferences"
     )
@@ -292,7 +444,7 @@ describe("settingsNavItems", () => {
     expect(developerIcon?.querySelectorAll("path")).toHaveLength(4)
 
     const devIcon = container.querySelector('[data-v2-icon="dev-settings"]')
-    expect(devItem?.section).toBe("Software Update")
+    expect(devItem?.section).toBe("Advanced")
     expect(devIcon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(devIcon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -309,7 +461,7 @@ describe("settingsNavItems", () => {
     const icon = container.querySelector(
       '[data-v2-icon="danger-zone-settings"]'
     )
-    expect(dangerItem?.section).toBe("Danger Zone")
+    expect(dangerItem?.section).toBe("Advanced")
     expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(icon).toHaveAttribute(
       "data-v2-provided-icon",

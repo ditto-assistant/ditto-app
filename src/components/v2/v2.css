@@ -26,8 +26,8 @@
   color: var(--v2-ink);
   font-family:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
-  line-height: normal;
-  letter-spacing: normal;
+  line-height: var(--line-height-base, 1.6);
+  letter-spacing: var(--letter-spacing-base, 0em);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -11589,7 +11589,7 @@ button.v2-search-result {
 .v2-settings-intro-copy h2 {
   margin: 0;
   color: var(--v2-ink);
-  font-size: 20px;
+  font-size: 1.25rem;
   font-weight: 650;
   line-height: 24px;
   letter-spacing: -0.025em;
@@ -11599,8 +11599,9 @@ button.v2-search-result {
   max-width: 62ch;
   margin: 6px 0 0;
   color: var(--v2-muted);
-  font-size: 13px;
-  line-height: 19px;
+  font-size: 0.8125rem;
+  line-height: var(--line-height-base, 1.6);
+  letter-spacing: var(--letter-spacing-base, 0em);
 }
 
 .v2-settings-intro-action {
@@ -11626,7 +11627,7 @@ button.v2-search-result {
 .v2-settings-group-heading h3 {
   margin: 0;
   color: var(--v2-ink);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 650;
   line-height: 20px;
   letter-spacing: -0.012em;
@@ -11636,8 +11637,9 @@ button.v2-search-result {
   max-width: 64ch;
   margin: 3px 0 0;
   color: var(--v2-muted);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 0.75rem;
+  line-height: var(--line-height-base, 1.6);
+  letter-spacing: var(--letter-spacing-base, 0em);
 }
 
 .v2-settings-group-action {
@@ -11648,10 +11650,9 @@ button.v2-search-result {
 }
 
 .v2-settings-group-body {
-  overflow: hidden;
-  border: 1px solid var(--v2-line);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--v2-raised) 24%, transparent);
+  border-block: 1px solid var(--v2-line);
+  border-radius: 0;
+  background: transparent;
   box-shadow: none;
 }
 
@@ -11697,8 +11698,9 @@ button.v2-search-result {
   padding: 9px 11px;
   background: color-mix(in srgb, var(--v2-raised) 36%, transparent);
   color: var(--v2-muted);
-  font-size: 12px;
-  line-height: 17px;
+  font-size: 0.75rem;
+  line-height: var(--line-height-base, 1.6);
+  letter-spacing: var(--letter-spacing-base, 0em);
 }
 
 .v2-settings-footnote {
@@ -11706,8 +11708,9 @@ button.v2-search-result {
   margin: 0;
   padding-inline: 2px;
   color: var(--v2-muted);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 0.75rem;
+  line-height: var(--line-height-base, 1.6);
+  letter-spacing: var(--letter-spacing-base, 0em);
 }
 
 .v2-settings-info-popover {
@@ -11789,6 +11792,18 @@ button.v2-search-result {
   border-top: 0;
 }
 
+.v2-settings-row[data-tone="positive"] {
+  background: color-mix(in oklch, var(--v2-positive) 9%, transparent);
+}
+
+.v2-settings-row[data-tone="warning"] {
+  background: color-mix(in oklch, oklch(72% 0.13 78) 10%, transparent);
+}
+
+.v2-settings-row[data-tone="danger"] {
+  background: color-mix(in oklch, var(--v2-danger) 10%, transparent);
+}
+
 .v2-settings-row-icon {
   display: inline-flex;
   width: 32px;
@@ -11806,6 +11821,13 @@ button.v2-search-result {
   height: 16px;
 }
 
+.v2-settings-row-icon-bare {
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+}
+
 .v2-settings-row-copy {
   display: flex;
   min-width: 0;
@@ -11816,7 +11838,7 @@ button.v2-search-result {
 
 .v2-settings-row-title {
   color: var(--v2-ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 620;
   line-height: 19px;
   letter-spacing: -0.008em;
@@ -11825,8 +11847,9 @@ button.v2-search-result {
 .v2-settings-row-description {
   max-width: 64ch;
   color: var(--v2-muted);
-  font-size: 12px;
-  line-height: 17px;
+  font-size: 0.75rem;
+  line-height: var(--line-height-base, 1.6);
+  letter-spacing: var(--letter-spacing-base, 0em);
 }
 
 .v2-settings-row-content {
@@ -11844,34 +11867,95 @@ button.v2-search-result {
   gap: 8px;
 }
 
-/* Settings → Apps. One row per app (chat apps, GitHub, Google Workspace),
-   opened by clicking anywhere in it. The open target is an empty button laid
-   over the row, so an inline action (Sync) sits above it on z-index and stays
-   a separate target instead of an invalid button-inside-a-button. */
-.v2-app-row {
+.v2-settings-row-trailing,
+.v2-settings-row-meta {
+  display: flex;
+  min-width: 0;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Whole-row Settings destinations use a real stretched button or link. Any
+   inline controls sit in a pointer-isolated sibling above it, so the DOM never
+   nests one interactive element inside another. */
+.v2-settings-action-row {
   position: relative;
   transition: background 120ms ease;
 }
 
-.v2-app-row:hover,
-.v2-app-row:focus-within {
+.v2-settings-action-row:hover,
+.v2-settings-action-row:focus-within {
   background: color-mix(in srgb, var(--v2-raised) 45%, transparent);
 }
 
-/* The row-wide open target. This is a real, empty button laid over the row
-   rather than a ::after on the name: generated content is reported by
-   elementFromPoint but does not receive the click here, so a stretched link
-   left everything except the name text dead. Sync sits above it on z-index. */
-.v2-app-row-open {
+.v2-settings-action-row[data-tone="positive"]:is(:hover, :focus-within) {
+  background: color-mix(in oklch, var(--v2-positive) 13%, transparent);
+}
+
+.v2-settings-action-row[data-tone="warning"]:is(:hover, :focus-within) {
+  background: color-mix(in oklch, oklch(72% 0.13 78) 14%, transparent);
+}
+
+.v2-settings-action-row[data-tone="danger"]:is(:hover, :focus-within) {
+  background: color-mix(in oklch, var(--v2-danger) 14%, transparent);
+}
+
+.v2-settings-row-open {
   position: absolute;
   z-index: 1;
   inset: 0;
+  width: 100%;
+  min-height: 100%;
   border-radius: inherit;
 }
 
-.v2-app-row-open:focus-visible {
+.v2-settings-row-open:focus-visible {
   outline: 2px solid var(--v2-ink);
   outline-offset: -3px;
+}
+
+.v2-settings-row-open:disabled {
+  cursor: not-allowed;
+}
+
+.v2-settings-action-row:has(.v2-settings-row-open:disabled) {
+  opacity: 0.58;
+}
+
+.v2-settings-action-row > .v2-settings-row-meta {
+  z-index: 2;
+  pointer-events: none;
+}
+
+.v2-settings-action-row > .v2-settings-row-meta > .v2-settings-row-action {
+  pointer-events: auto;
+}
+
+.v2-settings-action-row > .v2-settings-row-meta > .v2-settings-row-trailing {
+  pointer-events: none;
+}
+
+.v2-settings-disclosure-content {
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-settings-disclosure + .v2-settings-disclosure {
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-settings-disclosure-indicator {
+  width: 8px;
+  height: 8px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  color: var(--v2-muted);
+  transform: rotate(45deg) translate(-1px, -1px);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v2-settings-disclosure.is-open .v2-settings-disclosure-indicator {
+  transform: rotate(225deg) translate(-1px, -1px);
 }
 
 .v2-settings-empty {
@@ -11908,7 +11992,7 @@ button.v2-search-result {
 
 .v2-settings-empty-title {
   color: var(--v2-ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 650;
   line-height: 20px;
 }
@@ -11916,8 +12000,9 @@ button.v2-search-result {
 .v2-settings-empty-description {
   margin-top: 3px;
   color: var(--v2-muted);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 0.75rem;
+  line-height: var(--line-height-base, 1.6);
+  letter-spacing: var(--letter-spacing-base, 0em);
 }
 
 .v2-settings-empty-action {
@@ -11964,27 +12049,56 @@ button.v2-search-result {
     width: auto;
   }
 
-  /* An app row stays a row. The generic rules above stretch every
-     settings action to full width, which turns Sync into a primary-looking CTA,
-     inflates the row to ~200px, and pushes the status pill off the right edge.
-     Here the logo and name keep one line and the actions sit under them as a
-     compact cluster. */
-  .v2-app-row {
+  .v2-settings-row-compact-action > .v2-settings-row-action {
+    width: auto;
+    margin-left: auto;
+  }
+
+  .v2-settings-row-compact-action > .v2-settings-row-action > :is(button, a) {
+    width: auto;
+  }
+
+  /* A whole-row destination stays compact. The generic rule above stretches
+     every action to full width; keep isolated inline controls and status
+     metadata together under the label instead. */
+  .v2-settings-action-row {
     display: grid;
     align-items: center;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     column-gap: 12px;
     row-gap: 10px;
   }
 
-  .v2-app-row > .v2-settings-row-action {
-    width: auto;
-    flex-wrap: wrap;
+  .v2-settings-action-row[data-has-icon="true"] {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .v2-settings-action-row
+    > :is(.v2-settings-row-copy, .v2-settings-row-content),
+  .v2-settings-action-row > .v2-settings-row-meta {
+    grid-column: 1;
+  }
+
+  .v2-settings-action-row[data-has-icon="true"]
+    > :is(.v2-settings-row-copy, .v2-settings-row-content),
+  .v2-settings-action-row[data-has-icon="true"] > .v2-settings-row-meta {
     grid-column: 2;
+  }
+
+  .v2-settings-action-row > .v2-settings-row-meta {
+    width: 100%;
+    flex-wrap: wrap;
     justify-content: flex-start;
   }
 
-  .v2-app-row > .v2-settings-row-action > button {
+  .v2-settings-action-row > .v2-settings-row-meta > .v2-settings-row-action {
+    width: auto;
+  }
+
+  .v2-settings-action-row
+    > .v2-settings-row-meta
+    > .v2-settings-row-action
+    > :is(button, a, [data-slot="select-trigger"]) {
     width: auto;
   }
 
@@ -12045,6 +12159,32 @@ button.v2-search-result {
   -webkit-overflow-scrolling: touch;
   scrollbar-color: var(--v2-line) transparent;
   scrollbar-width: thin;
+}
+
+/* Settings owns the only vertical scroller. Workflows and Code Mode are also
+   top-level surfaces elsewhere, where their internal scroller is correct, but
+   nesting it here creates two competing scroll containers. */
+.v2-settings-panel-system
+  .settings-surface-scroll:is(
+    [data-settings-tab="workflows"],
+    [data-settings-tab="code-mode"]
+  )
+  .main-surface-shell,
+.v2-settings-panel-system
+  .settings-surface-scroll:is(
+    [data-settings-tab="workflows"],
+    [data-settings-tab="code-mode"]
+  )
+  .main-surface-body,
+.v2-settings-panel-system
+  .settings-surface-scroll:is(
+    [data-settings-tab="workflows"],
+    [data-settings-tab="code-mode"]
+  )
+  .native-bottom-reachability-scroll {
+  height: auto !important;
+  min-height: 0;
+  overflow: visible !important;
 }
 
 .v2-settings-panel-system .settings-surface-scroll::-webkit-scrollbar {
@@ -12116,7 +12256,7 @@ button.v2-search-result {
 .v2-settings-panel-system
   .settings-surface-scroll:not([data-settings-tab="models"])
   :where([data-slot="card-title"]) {
-  font-size: 15px !important;
+  font-size: 0.9375rem !important;
   line-height: 20px !important;
   letter-spacing: -0.012em;
 }
@@ -12124,8 +12264,9 @@ button.v2-search-result {
 .v2-settings-panel-system
   .settings-surface-scroll:not([data-settings-tab="models"])
   :where([data-slot="card-description"]) {
-  font-size: 12px !important;
-  line-height: 18px !important;
+  font-size: 0.75rem !important;
+  line-height: var(--line-height-base, 1.6) !important;
+  letter-spacing: var(--letter-spacing-base, 0em) !important;
 }
 
 .v2-settings-panel-system
@@ -12262,244 +12403,9 @@ button.v2-search-result {
   }
 }
 
-/* Interface uses a compact grouped-list rhythm: one boundary per setting
-   group, horizontal copy/control rows on wide screens, and calm rectangular
-   choices instead of floating pills. */
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-settings {
-  max-width: 1120px;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-preview-shell {
-  padding: 0 !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-
-.v2-interface-preview-details {
-  overflow: hidden;
-  border: 1px solid var(--v2-line);
-  border-radius: 12px;
-}
-
-.v2-interface-preview-details > summary {
-  display: flex;
-  min-height: 48px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 14px;
-  color: var(--v2-ink);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 700;
-  list-style: none;
-}
-
-.v2-interface-preview-details > summary::-webkit-details-marker {
-  display: none;
-}
-
-.v2-interface-preview-details > summary small {
-  color: var(--v2-muted);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.v2-interface-preview-details[open] > summary {
-  border-bottom: 1px solid var(--v2-line);
-}
-
-.v2-interface-preview-details > .v2-interface-preview-shell {
-  padding: 14px !important;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-settings-list {
-  gap: 18px !important;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-settings-group-title {
-  margin: 0 0 8px;
-  padding: 0 2px;
-  color: var(--v2-muted);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-settings-group-body {
-  overflow: hidden;
-  border: 1px solid var(--v2-line) !important;
-  border-radius: 14px !important;
-  background: color-mix(in srgb, var(--v2-raised) 22%, transparent) !important;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-settings-group-body
-  > [data-slot="card-content"] {
-  padding: 0 !important;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-settings-row {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
-  align-items: start;
-  column-gap: 12px;
-  row-gap: 10px;
-  padding: 14px !important;
-  border-color: var(--v2-line) !important;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-setting-icon {
-  grid-column: 1;
-  width: 32px;
-  height: 32px;
-  margin: 0;
-  border: 1px solid var(--v2-line);
-  border-radius: 9px;
-  background: transparent;
-  color: var(--v2-muted);
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-setting-copy,
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-setting-control {
-  grid-column: 2;
-  min-width: 0;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-setting-copy
-  p {
-  font-size: 12px;
-  line-height: 17px;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-segmented {
-  min-width: 0;
-  border: 1px solid var(--v2-line) !important;
-  border-radius: 10px !important;
-  padding: 3px !important;
-  background: color-mix(in srgb, var(--v2-raised) 42%, transparent) !important;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-segment {
-  min-width: 0;
-  min-height: 40px;
-  border: 0 !important;
-  border-radius: 7px !important;
-  padding: 7px 9px !important;
-  background: transparent !important;
-  color: var(--v2-muted) !important;
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-segment[aria-checked="true"] {
-  background: var(--v2-ink) !important;
-  color: var(--v2-surface) !important;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-theme-grid {
-  gap: 6px !important;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-theme-choice {
-  min-width: 0;
-  min-height: 68px;
-  gap: 5px !important;
-  border: 1px solid var(--v2-line) !important;
-  border-radius: 10px !important;
-  padding: 6px !important;
-  background: transparent !important;
-  color: var(--v2-ink) !important;
-  font-size: 11px;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-theme-grid
-  button.v2-interface-theme-choice[role="radio"][aria-checked="true"] {
-  border-color: var(--v2-ink) !important;
-  background: color-mix(in srgb, var(--v2-raised) 70%, transparent) !important;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-theme-swatch {
-  height: 30px;
-  border-radius: 7px !important;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-live-preview {
-  border: 1px solid var(--v2-line) !important;
-  border-radius: 14px !important;
-  padding: 16px !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-
 @media (min-width: 760px) {
   .v2-settings-panel-system {
     --v2-settings-panel-gutter: 20px;
-  }
-
-  .v2-settings-panel-system
-    .settings-surface-scroll[data-settings-tab="preferences"]
-    .v2-interface-settings-row {
-    grid-template-columns: 32px minmax(150px, 0.78fr) minmax(260px, 1.22fr);
-    align-items: center;
-  }
-
-  .v2-settings-panel-system
-    .settings-surface-scroll[data-settings-tab="preferences"]
-    .v2-interface-setting-copy {
-    grid-column: 2;
-  }
-
-  .v2-settings-panel-system
-    .settings-surface-scroll[data-settings-tab="preferences"]
-    .v2-interface-setting-control {
-    grid-column: 3;
-  }
-
-  .v2-settings-panel-system
-    .settings-surface-scroll[data-settings-tab="preferences"]
-    .v2-interface-theme-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
   }
 }
 
@@ -12597,6 +12503,7 @@ html.dark
 
   .v2-sidebar-overlay {
     position: absolute;
+    inset: 0;
     z-index: 1;
     width: var(--v2-mobile-sidebar-reveal-width);
     overflow: hidden;
@@ -15767,7 +15674,9 @@ html.dark
   .settings-surface-scroll:not([data-settings-tab="models"])
   :is(button[role="tab"], button[role="radio"], button[aria-pressed]):not(
     [role="switch"]
-  ) {
+  ):not(.v2-settings-row-open):not(.v2-interface-segment):not(
+    .v2-personalization-theme-card
+  ):not(.v2-personalization-advanced-theme) {
   min-height: var(--v2-target-min);
   border-color: var(--v2-line) !important;
   border-radius: 10px !important;
@@ -15785,19 +15694,15 @@ html.dark
     button[role="tab"][aria-selected="true"],
     button[role="radio"][aria-checked="true"],
     button[aria-pressed="true"]
-  ):not([role="switch"]) {
+  ):not([role="switch"]):not(.v2-settings-row-open):not(
+    .v2-interface-segment
+  ):not(.v2-personalization-theme-card):not(
+    .v2-personalization-advanced-theme
+  ) {
   border-color: transparent !important;
   background: var(--v2-ink) !important;
   color: var(--v2-surface) !important;
   box-shadow: none !important;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-theme-choice[aria-checked="true"] {
-  border-color: var(--v2-ink) !important;
-  background: color-mix(in srgb, var(--v2-raised) 70%, transparent) !important;
-  color: var(--v2-ink) !important;
 }
 
 html.dark
@@ -15807,21 +15712,17 @@ html.dark
     button[role="tab"][aria-selected="true"],
     button[role="radio"][aria-checked="true"],
     button[aria-pressed="true"]
-  ):not([role="switch"]) {
+  ):not([role="switch"]):not(.v2-settings-row-open):not(
+    .v2-interface-segment
+  ):not(.v2-personalization-theme-card):not(
+    .v2-personalization-advanced-theme
+  ) {
   border-color: color-mix(in srgb, var(--v2-ink) 14%, transparent) !important;
   background: color-mix(
     in srgb,
     var(--v2-raised) 82%,
     var(--v2-ink) 18%
   ) !important;
-  color: var(--v2-ink) !important;
-}
-
-.v2-settings-panel-system
-  .settings-surface-scroll[data-settings-tab="preferences"]
-  .v2-interface-theme-grid
-  button.v2-interface-theme-choice[role="radio"][aria-checked="true"]
-  > span:last-child {
   color: var(--v2-ink) !important;
 }
 
@@ -17687,3 +17588,935 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   }
 }
 /* End mobile chat density pass. */
+/* Personalization ---------------------------------------------------------
+   A focused, token-driven settings page. The preview and theme thumbnails
+   use the same quiet chrome hierarchy as the app without imitating hardware. */
+.v2-settings-panel-system
+  .settings-surface-scroll[data-settings-tab="preferences"]
+  .v2-personalization-settings {
+  width: min(100%, 960px);
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 20px var(--v2-settings-panel-gutter) 36px;
+}
+
+.v2-personalization-intro {
+  display: flex;
+  min-width: 0;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 18px;
+}
+
+.v2-personalization-intro h2 {
+  margin: 0;
+  color: var(--v2-ink);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 28px;
+}
+
+.v2-personalization-intro > div > p {
+  max-width: 58ch;
+  margin: 4px 0 0;
+  color: var(--v2-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.v2-personalization-save-status {
+  min-width: 150px;
+  min-height: 18px;
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: right;
+}
+
+.v2-personalization-preview {
+  margin-bottom: 22px;
+  overflow: hidden;
+  border: 1px solid var(--v2-line);
+  border-radius: 16px;
+  background: var(--v2-surface);
+}
+
+.v2-personalization-preview-copy {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-personalization-preview-copy h2 {
+  margin: 0;
+  color: var(--v2-ink);
+  font-size: 14px;
+  font-weight: 680;
+  line-height: 20px;
+}
+
+.v2-personalization-preview-copy p {
+  margin: 1px 0 0;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.v2-personalization-preview-copy > span {
+  flex: none;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.v2-personalization-preview-stage {
+  display: grid;
+  height: 190px;
+  grid-template-columns: 52px minmax(0, 1fr);
+  background: var(--v2-canvas);
+}
+
+.v2-personalization-preview-rail {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 9px;
+  border-right: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+}
+
+.v2-personalization-preview-rail > span:not(:first-child) {
+  width: 28px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--v2-raised);
+}
+
+.v2-personalization-preview-rail > span.is-active {
+  background: var(--v2-selection);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+}
+
+.v2-personalization-preview-mark {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 2px;
+  align-content: center;
+  justify-content: center;
+  gap: 3px;
+  grid-template-columns: repeat(2, 4px);
+}
+
+.v2-personalization-preview-mark i {
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--v2-ink);
+}
+
+.v2-personalization-preview-chat {
+  display: grid;
+  min-width: 0;
+  grid-template-rows: 38px minmax(0, 1fr) 42px;
+}
+
+.v2-personalization-preview-header {
+  display: grid;
+  align-items: center;
+  padding: 0 13px;
+  border-bottom: 1px solid var(--v2-line);
+  gap: 8px;
+  grid-template-columns: 18px minmax(0, 1fr) 22px;
+}
+
+.v2-personalization-preview-header > span {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  background: var(--v2-ink);
+}
+
+.v2-personalization-preview-header strong {
+  color: var(--v2-ink);
+  font-size: 11px;
+  font-weight: 680;
+}
+
+.v2-personalization-preview-header i {
+  width: 18px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--v2-raised);
+}
+
+.v2-personalization-preview-messages {
+  display: flex;
+  min-height: 0;
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  padding: 12px 14px;
+}
+
+.v2-personalization-preview-messages > span {
+  max-width: min(78%, 300px);
+  padding: 6px 9px;
+  border-radius: var(--radius);
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.v2-personalization-preview-messages .is-ditto {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-personalization-preview-messages .is-user {
+  align-self: flex-end;
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+}
+
+.v2-personalization-preview-composer {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 10px 8px;
+  padding: 0 5px 0 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--radius);
+  background: var(--v2-surface);
+  color: var(--v2-muted);
+  font-size: 10px;
+}
+
+.v2-personalization-preview-composer i {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  border-radius: calc(var(--radius) * 0.8);
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+  font-size: 13px;
+  font-style: normal;
+  place-items: center;
+}
+
+.v2-personalization-settings .v2-interface-settings-list {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.v2-personalization-settings .v2-interface-settings-group-title {
+  margin: 0 0 8px;
+  padding: 0 2px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.v2-personalization-settings .v2-interface-settings-group-body {
+  overflow: hidden;
+  border-block: 1px solid var(--v2-line);
+  border-inline: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.v2-personalization-settings .v2-interface-settings-row {
+  display: grid;
+  align-items: start;
+  border-bottom: 1px solid var(--v2-line);
+  padding: 15px;
+  column-gap: 12px;
+  grid-template-columns: 32px minmax(0, 1fr);
+  row-gap: 10px;
+}
+
+.v2-personalization-settings .v2-interface-settings-row:last-child {
+  border-bottom: 0;
+}
+
+.v2-personalization-settings .v2-interface-setting-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  grid-column: 1;
+  color: var(--v2-muted);
+  place-items: center;
+}
+
+.v2-personalization-settings .v2-interface-setting-copy,
+.v2-personalization-settings .v2-interface-setting-control {
+  min-width: 0;
+  grid-column: 2;
+}
+
+.v2-personalization-settings .v2-interface-setting-copy h3 {
+  margin: 0;
+  color: var(--v2-ink);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 19px;
+}
+
+.v2-personalization-settings .v2-interface-setting-copy p {
+  margin: 2px 0 0;
+  color: var(--v2-muted);
+}
+
+.v2-personalization-settings
+  .v2-interface-settings-row:has(.v2-personalization-primary-themes)
+  .v2-interface-setting-control {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+}
+
+.v2-personalization-primary-themes {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.v2-settings-panel-system
+  .settings-surface-scroll[data-settings-tab="preferences"]
+  .v2-personalization-theme-card {
+  display: flex;
+  min-width: 0;
+  min-height: 132px;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 7px;
+  padding: 7px;
+  border: 1px solid var(--v2-line);
+  border-radius: 11px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.v2-settings-panel-system
+  .settings-surface-scroll[data-settings-tab="preferences"]
+  .v2-personalization-theme-card:hover {
+  border-color: var(--v2-strong-line);
+}
+
+.v2-settings-panel-system
+  .settings-surface-scroll[data-settings-tab="preferences"]
+  .v2-personalization-theme-card[aria-checked="true"] {
+  border-color: var(--v2-ink);
+  background: var(--v2-selection);
+  color: var(--v2-ink);
+  box-shadow: inset 0 0 0 1px var(--v2-ink);
+}
+
+.v2-personalization-theme-card:focus-visible,
+.v2-personalization-advanced-theme:focus-visible,
+.v2-personalization-destination-actions button:focus-visible,
+.v2-personalization-jump-action:focus-visible,
+.v2-personalization-language:focus-visible,
+.v2-personalization-advanced > summary:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+
+.v2-personalization-theme-thumbnail {
+  display: block;
+  min-width: 0;
+  height: 84px;
+  overflow: hidden;
+  border: 1px solid var(--v2-line);
+  border-radius: 8px;
+}
+
+.v2-personalization-theme-system {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.v2-personalization-theme-mini {
+  --v2-theme-preview-ground: oklch(96% 0.004 265);
+  --v2-theme-preview-surface: oklch(99% 0.003 265);
+  --v2-theme-preview-raised: oklch(90% 0.004 265);
+  --v2-theme-preview-ink: oklch(18% 0.006 265);
+  --v2-theme-preview-line: oklch(84% 0.004 265);
+  display: grid;
+  width: 100%;
+  height: 100%;
+  grid-template-columns: 23% minmax(0, 1fr);
+  background: var(--v2-theme-preview-ground);
+}
+
+.v2-personalization-theme-mini[data-preview-tone="dark"],
+.v2-personalization-theme-mini[data-preview-tone="midnight"] {
+  --v2-theme-preview-ground: oklch(14% 0.006 265);
+  --v2-theme-preview-surface: oklch(19% 0.006 265);
+  --v2-theme-preview-raised: oklch(27% 0.006 265);
+  --v2-theme-preview-ink: oklch(93% 0.005 265);
+  --v2-theme-preview-line: oklch(34% 0.006 265);
+}
+
+.v2-personalization-theme-mini-rail {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 8px;
+  border-right: 1px solid var(--v2-theme-preview-line);
+  background: var(--v2-theme-preview-surface);
+}
+
+.v2-personalization-theme-mini-rail > span {
+  width: 56%;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--v2-theme-preview-raised);
+}
+
+.v2-personalization-theme-mini-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 6px 6px;
+}
+
+.v2-personalization-theme-mini-heading {
+  width: 42%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--v2-theme-preview-ink);
+}
+
+.v2-personalization-theme-mini-message {
+  width: 64%;
+  height: 11px;
+  border-radius: 4px;
+  background: var(--v2-theme-preview-raised);
+}
+
+.v2-personalization-theme-mini-message.is-user {
+  width: 52%;
+  align-self: flex-end;
+  background: var(--v2-theme-preview-ink);
+}
+
+.v2-personalization-theme-mini-composer {
+  width: 100%;
+  height: 10px;
+  margin-top: auto;
+  border: 1px solid var(--v2-theme-preview-line);
+  border-radius: 4px;
+  background: var(--v2-theme-preview-surface);
+}
+
+.v2-personalization-theme-card-label {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.v2-personalization-theme-selected {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  color: var(--v2-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.v2-personalization-advanced {
+  margin-top: 10px;
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-personalization-advanced > summary {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 3px;
+  color: var(--v2-ink);
+  cursor: pointer;
+  list-style: none;
+}
+
+.v2-personalization-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.v2-personalization-advanced > summary > span {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.v2-personalization-advanced > summary strong {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.v2-personalization-advanced > summary small {
+  color: var(--v2-muted);
+  font-size: 11px;
+}
+
+.v2-personalization-advanced > summary svg {
+  transition: transform 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v2-personalization-advanced[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+.v2-personalization-advanced-body {
+  padding: 2px 0 4px;
+}
+
+.v2-personalization-advanced-theme-grid {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.v2-settings-panel-system
+  .settings-surface-scroll[data-settings-tab="preferences"]
+  .v2-personalization-advanced-theme {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 48px;
+  align-items: center;
+  padding: 5px 30px 5px 6px;
+  border: 1px solid var(--v2-line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 620;
+  gap: 8px;
+  grid-template-columns: 34px minmax(0, 1fr);
+  text-align: left;
+}
+
+.v2-settings-panel-system
+  .settings-surface-scroll[data-settings-tab="preferences"]
+  .v2-personalization-advanced-theme[aria-checked="true"] {
+  border-color: var(--v2-ink);
+  background: var(--v2-selection);
+  color: var(--v2-ink);
+}
+
+.v2-personalization-advanced-theme-swatch {
+  --v2-theme-chip-ground: oklch(92% 0.025 78);
+  --v2-theme-chip-ink: oklch(34% 0.025 68);
+  display: grid;
+  width: 34px;
+  height: 28px;
+  border: 1px solid
+    color-mix(in srgb, var(--v2-theme-chip-ink) 24%, transparent);
+  border-radius: 6px;
+  background: var(--v2-theme-chip-ground);
+  place-items: center;
+}
+
+.v2-personalization-advanced-theme-swatch > span {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--v2-theme-chip-ink);
+}
+
+.v2-personalization-advanced-theme-swatch[data-preview-tone="high-contrast"] {
+  --v2-theme-chip-ground: oklch(99% 0 0);
+  --v2-theme-chip-ink: oklch(12% 0 0);
+}
+
+.v2-personalization-advanced-theme-swatch[data-preview-tone="midnight"] {
+  --v2-theme-chip-ground: oklch(13% 0.008 265);
+  --v2-theme-chip-ink: oklch(94% 0.005 265);
+}
+
+.v2-personalization-advanced-theme-swatch[data-preview-tone="custom"] {
+  --v2-theme-chip-ground: var(--v2-raised);
+  --v2-theme-chip-ink: var(--v2-ink);
+}
+
+.v2-personalization-advanced-check {
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  transform: translateY(-50%);
+}
+
+.v2-personalization-palette {
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-personalization-palette legend {
+  padding: 0;
+  color: var(--v2-ink);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.v2-personalization-palette-grid {
+  display: grid;
+  margin-top: 10px;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.v2-personalization-palette-grid label {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  color: var(--v2-muted);
+  font-size: 11px;
+}
+
+.v2-personalization-palette-grid input {
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  padding: 2px;
+  border: 1px solid var(--v2-line);
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.v2-personalization-settings .v2-interface-segmented {
+  display: grid;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--v2-line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--v2-raised) 42%, transparent);
+  gap: 3px;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+}
+
+.v2-settings-panel-system
+  .settings-surface-scroll[data-settings-tab="preferences"]
+  .v2-personalization-settings
+  .v2-interface-segment {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+  gap: 7px;
+}
+
+.v2-settings-panel-system
+  .settings-surface-scroll[data-settings-tab="preferences"]
+  .v2-personalization-settings
+  .v2-interface-segment[aria-checked="true"] {
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+}
+
+.v2-personalization-settings .v2-interface-segment:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+
+.v2-personalization-settings .v2-interface-segment:disabled {
+  cursor: wait;
+  opacity: 0.58;
+}
+
+.v2-personalization-language {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 34px 0 11px;
+  border: 1px solid var(--v2-line);
+  border-radius: 9px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font-size: 13px;
+}
+
+.v2-personalization-destination-actions {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.v2-personalization-destination-actions button,
+.v2-personalization-jump-action {
+  display: grid;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--v2-line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 620;
+  gap: 7px;
+  grid-template-columns: 16px minmax(0, 1fr) 16px;
+  text-align: left;
+}
+
+.v2-personalization-destination-actions button:hover,
+.v2-personalization-jump-action:hover {
+  background: var(--v2-selection);
+}
+
+.v2-personalization-jump-action {
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) 16px;
+}
+
+.v2-personalization-device-status {
+  display: flex;
+  min-height: 44px;
+  align-items: flex-end;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+}
+
+.v2-personalization-device-status-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--v2-ink);
+  font-size: 13px;
+}
+
+.v2-personalization-device-status-value > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.v2-personalization-device-status-value strong {
+  font-weight: 650;
+}
+
+.v2-personalization-device-status small {
+  color: var(--v2-muted);
+  font-size: 11px;
+}
+
+.v2-personalization-reset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 17px 2px 0;
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-personalization-reset h2 {
+  margin: 0;
+  color: var(--v2-ink);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.v2-personalization-reset p {
+  margin: 2px 0 0;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.v2-personalization-reset button {
+  min-height: 44px;
+  flex: none;
+}
+
+@media (min-width: 760px) {
+  .v2-personalization-settings .v2-interface-settings-row {
+    align-items: center;
+    grid-template-columns: 32px minmax(150px, 0.78fr) minmax(260px, 1.22fr);
+  }
+
+  .v2-personalization-settings .v2-interface-setting-copy {
+    grid-column: 2;
+  }
+
+  .v2-personalization-settings .v2-interface-setting-control {
+    grid-column: 3;
+  }
+
+  .v2-personalization-settings
+    .v2-interface-settings-row:has(.v2-personalization-primary-themes) {
+    grid-template-columns: 32px minmax(0, 1fr);
+  }
+
+  .v2-personalization-settings
+    .v2-interface-settings-row:has(.v2-personalization-primary-themes)
+    .v2-interface-setting-copy {
+    grid-column: 2;
+  }
+
+  .v2-personalization-settings
+    .v2-interface-settings-row:has(.v2-personalization-primary-themes)
+    .v2-interface-setting-control {
+    grid-column: 1 / -1;
+  }
+
+  .v2-personalization-advanced-theme-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 559px) {
+  .v2-settings-panel-system
+    .settings-surface-scroll[data-settings-tab="preferences"]
+    .v2-personalization-settings {
+    padding: 14px var(--v2-settings-panel-gutter) 28px;
+  }
+
+  .v2-personalization-intro {
+    display: block;
+    margin-bottom: 14px;
+  }
+
+  .v2-personalization-intro h2 {
+    font-size: 20px;
+    line-height: 25px;
+  }
+
+  .v2-personalization-save-status {
+    min-width: 0;
+    margin-top: 4px;
+    text-align: left;
+  }
+
+  .v2-personalization-preview {
+    margin-bottom: 18px;
+  }
+
+  .v2-personalization-preview-copy {
+    min-height: 54px;
+    padding: 9px 12px;
+  }
+
+  .v2-personalization-preview-stage {
+    height: 154px;
+    grid-template-columns: 43px minmax(0, 1fr);
+  }
+
+  .v2-personalization-preview-rail {
+    gap: 7px;
+    padding: 9px 7px;
+  }
+
+  .v2-personalization-preview-rail > span:not(:first-child) {
+    width: 24px;
+    height: 20px;
+  }
+
+  .v2-personalization-preview-chat {
+    grid-template-rows: 34px minmax(0, 1fr) 38px;
+  }
+
+  .v2-personalization-preview-messages {
+    padding: 8px 10px;
+  }
+
+  .v2-personalization-theme-card {
+    min-height: 112px;
+  }
+
+  .v2-personalization-theme-thumbnail {
+    height: 66px;
+  }
+
+  .v2-personalization-theme-card-label {
+    display: block;
+  }
+
+  .v2-personalization-theme-selected {
+    min-height: 14px;
+    margin-top: 1px;
+  }
+
+  .v2-personalization-advanced > summary > span {
+    display: block;
+  }
+
+  .v2-personalization-advanced > summary small {
+    display: block;
+    margin-top: 1px;
+  }
+
+  .v2-personalization-palette-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .v2-personalization-destination-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .v2-personalization-device-status {
+    align-items: flex-start;
+  }
+
+  .v2-personalization-reset {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .v2-personalization-reset button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-personalization-advanced > summary svg {
+    transition: none;
+  }
+}

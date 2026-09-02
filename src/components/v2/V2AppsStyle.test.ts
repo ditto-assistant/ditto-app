@@ -47,16 +47,14 @@ describe("Settings → Apps rows", () => {
     // returned by elementFromPoint but does not receive the click, so a
     // stretched link left every part of the row except the name text dead.
     expect(styles).toMatch(
-      /\.v2-app-row-open \{[\s\S]*?position: absolute;[\s\S]*?z-index: 1;[\s\S]*?inset: 0;/
+      /\.v2-settings-row-open \{[\s\S]*?position: absolute;[\s\S]*?z-index: 1;[\s\S]*?inset: 0;/
     )
-    expect(styles).not.toContain(".v2-app-row-open::after")
-    expect(shell).toContain('class="v2-settings-row v2-app-row"')
-    expect(shell).toContain('class="v2-app-row-open"')
-    expect(shell).toContain('aria-label={t(msg("Open {{name}}")')
+    expect(styles).not.toContain(".v2-settings-row-open::after")
+    expect(shell).toContain("<V2SettingsActionRow")
+    expect(shell).toContain('ariaLabel={t(msg("Open {{name}}")')
     // Only the inline action is lifted above the overlay. Lifting the whole
     // cluster would turn the status pill and chevron into dead spots.
-    expect(shell).toContain('class="v2-settings-row-action"')
-    expect(shell).not.toContain('class="v2-settings-row-action relative z-10"')
+    expect(shell).toContain("action={props.action}")
     expect(appsTab).toMatch(/variant="outline"\s*\n\s*class="relative z-10"/)
   })
 
@@ -64,19 +62,20 @@ describe("Settings → Apps rows", () => {
     // The generic mobile rules stretch every settings action to full width,
     // which made Sync a full-width CTA and pushed the status pill off-screen.
     expect(styles).toMatch(
-      /\.v2-app-row > \.v2-settings-row-action \{[\s\S]*?width: auto;/
+      /\.v2-settings-action-row > \.v2-settings-row-meta > \.v2-settings-row-action \{[\s\S]*?width: auto;/
     )
     expect(styles).toMatch(
-      /\.v2-app-row > \.v2-settings-row-action > button \{\s*width: auto;/
+      /\.v2-settings-action-row[\s\S]*?> \.v2-settings-row-meta[\s\S]*?> \.v2-settings-row-action[\s\S]*?> :is\(button, a, \[data-slot="select-trigger"\]\) \{\s*width: auto;/
     )
+    expect(styles).toContain('.v2-settings-action-row[data-has-icon="true"]')
   })
 
   it("keeps the row hoverable and focus-visible", () => {
     expect(styles).toMatch(
-      /\.v2-app-row:hover,\s*\.v2-app-row:focus-within \{[\s\S]*?background: color-mix\(/
+      /\.v2-settings-action-row:hover,\s*\.v2-settings-action-row:focus-within \{[\s\S]*?background: color-mix\(/
     )
     expect(styles).toMatch(
-      /\.v2-app-row-open:focus-visible \{\s*outline: 2px solid/
+      /\.v2-settings-row-open:focus-visible \{\s*outline: 2px solid/
     )
   })
 
@@ -111,6 +110,21 @@ describe("Apps tab consolidation", () => {
   it("keeps chat apps behind their own flag inside the shared tab", () => {
     expect(appsTab).toContain("useFeature(FLAG_CHAT_CONNECTORS)")
     expect(appsTab).toContain("<Show when={chatAppsEnabled()}>")
+  })
+
+  it("renders app invitations as flat settings rows without changing acceptance", () => {
+    const invitations = appsTab.slice(
+      appsTab.indexOf("const MyInvites"),
+      appsTab.indexOf("// ===== discover")
+    )
+
+    expect(invitations).toContain("<V2SettingsRow")
+    expect(invitations).not.toContain("<Card")
+    expect(invitations).not.toContain("<CardContent")
+    expect(invitations).toContain("invites.isPending ? []")
+    expect(invitations).toContain("invites.data?.invites ?? []")
+    expect(invitations).toContain("disabled={accept.isPending}")
+    expect(invitations).toContain("accept.mutate(inv.token)")
   })
 
   it("drops the separate Connections tab and redirects its deep links", () => {
