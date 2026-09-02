@@ -1,0 +1,91 @@
+import { renderHook } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal, type JSX } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const mocks = vi.hoisted(() => ({
+  prompt: vi.fn(),
+  fetchDittoAPIOrThrow: vi.fn(),
+  toastError: vi.fn(),
+}))
+
+vi.mock("@/api/LLM", () => ({ prompt: mocks.prompt }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: mocks.fetchDittoAPIOrThrow,
+}))
+vi.mock("sonner-solid", () => ({ toast: { error: mocks.toastError } }))
+
+import { useConnectorDittoChat } from "./useConnectorDittoChat"
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe("useConnectorDittoChat", () => {
+  let queryClient: QueryClient
+
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    mocks.prompt.mockReset()
+    mocks.fetchDittoAPIOrThrow.mockReset()
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({ items: [], nextCursor: "" })
+    mocks.toastError.mockReset()
+  })
+
+  const wrapper = (props: { children: JSX.Element }) => (
+    <QueryClientProvider client={queryClient}>
+      {props.children}
+    </QueryClientProvider>
+  )
+
+  it("keeps one in-flight reply attached to its session across remounts", async () => {
+    let resolvePrompt: (value: string) => void = () => {}
+    mocks.prompt.mockImplementation(
+      () => new Promise<string>((resolve) => (resolvePrompt = resolve))
+    )
+    const [sessionID] = createSignal<string | null>("external:telegram:large")
+
+    const first = renderHook(() => useConnectorDittoChat(sessionID), {
+      wrapper,
+    })
+    first.result.send("what are they talking about?")
+    const promptOptions = mocks.prompt.mock.calls[0]?.[0]
+    expect(promptOptions.source).toBe("connector_private")
+    expect(first.result.isSending()).toBe(true)
+    first.cleanup()
+
+    const second = renderHook(() => useConnectorDittoChat(sessionID), {
+      wrapper,
+    })
+    expect(second.result.pendingExchange()?.prompt).toBe(
+      "what are they talking about?"
+    )
+    second.result.send("duplicate")
+    expect(mocks.prompt).toHaveBeenCalledTimes(1)
+
+    promptOptions.textCallback("They are discussing ")
+    promptOptions.textCallback("emissions.")
+    promptOptions.onUsage({
+      model: "test/model",
+      agentTurns: 2,
+      inputTokens: 120,
+      outputTokens: 20,
+      costCredits: 1,
+      billed: true,
+      costAvailable: true,
+    })
+    expect(second.result.pendingExchange()?.response).toBe(
+      "They are discussing emissions."
+    )
+    expect(second.result.pendingExchange()?.tokenUsage?.inputTokens).toBe(120)
+
+    resolvePrompt("They are discussing emissions.")
+    await flush()
+    await flush()
+    expect(second.result.pendingExchange()).toBeNull()
+    expect(second.result.isSending()).toBe(false)
+  })
+})

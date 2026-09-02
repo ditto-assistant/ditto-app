@@ -17,10 +17,10 @@
  */
 
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createSignal } from "solid-js"
+import { type Accessor, createSignal, type Setter } from "solid-js"
 import { toast } from "sonner-solid"
 import { z } from "zod"
-import { prompt } from "@/api/LLM"
+import { prompt, type TokenUsage } from "@/api/LLM"
 import { MemorySchema } from "@/api/memories"
 import { useAuth } from "@/hooks/useAuth"
 import {
@@ -52,6 +52,63 @@ const PrivatePairsResponseSchema = z.object({
 
 const privatePairsQueryKey = (sessionID: string | null) =>
   ["connector-ditto-pairs", sessionID] as const
+
+interface ConnectorDittoRun {
+  prompt: string
+  sentAt: Date
+  streamText: Accessor<string>
+  setStreamText: Setter<string>
+  tokenUsage: Accessor<TokenUsage | undefined>
+  setTokenUsage: Setter<TokenUsage | undefined>
+  settledPairID: Accessor<string | null>
+  setSettledPairID: Setter<string | null>
+}
+
+// A private Ditto stream outlives the mounted connector surface. Keeping the
+// active run by session means switching chats and coming back reattaches to
+// the same optimistic card instead of forgetting the request and allowing a
+// duplicate submit that the backend rejects as "already streaming".
+const [connectorDittoRuns, setConnectorDittoRuns] = createSignal(
+  new Map<string, ConnectorDittoRun>()
+)
+
+const newConnectorDittoRun = (promptText: string): ConnectorDittoRun => {
+  const [streamText, setStreamText] = createSignal("")
+  const [tokenUsage, setTokenUsage] = createSignal<TokenUsage>()
+  const [settledPairID, setSettledPairID] = createSignal<string | null>(null)
+  return {
+    prompt: promptText,
+    sentAt: new Date(),
+    streamText,
+    setStreamText,
+    tokenUsage,
+    setTokenUsage,
+    settledPairID,
+    setSettledPairID,
+  }
+}
+
+const setConnectorDittoRun = (
+  sessionID: string,
+  run: ConnectorDittoRun | null
+): void => {
+  setConnectorDittoRuns((current) => {
+    if (run === null && !current.has(sessionID)) return current
+    if (run !== null && current.get(sessionID) === run) return current
+    const next = new Map(current)
+    if (run === null) next.delete(sessionID)
+    else next.set(sessionID, run)
+    return next
+  })
+}
+
+const connectorDittoErrorMessage = (error: unknown): string => {
+  const message = error instanceof Error ? error.message : ""
+  if (/already (?:answering|streaming)/i.test(message)) {
+    return "Ditto is already answering this chat. Its reply will appear when it finishes."
+  }
+  return message || "Ditto could not answer. Try again."
+}
 
 export interface UseConnectorDittoChatResult {
   /** Stored private exchanges, oldest→newest. [] while loading or on error. */
@@ -119,52 +176,51 @@ export function useConnectorDittoChat(
   })
 
   // ------------------------------------------------------- streaming send
-  const [pendingPrompt, setPendingPrompt] = createSignal<string | null>(null)
-  const [pendingSentAt, setPendingSentAt] = createSignal(new Date())
-  const [streamText, setStreamText] = createSignal("")
-  // The completed turn's durable pair id (from the SSE pair event): while the
-  // pending card is still up, the refetched copy of the SAME pair is filtered
-  // out so the exchange never renders twice during the handoff frame.
-  const [settledPairID, setSettledPairID] = createSignal<string | null>(null)
+  const activeRun = (): ConnectorDittoRun | null => {
+    const id = sessionID()
+    return id ? (connectorDittoRuns().get(id) ?? null) : null
+  }
 
   const exchanges = () => {
     // Guarded read: `.data` only after isPending — an unguarded read here
     // would suspend the surface's boundary on every cold open.
     const stored = pairsQuery.isPending ? [] : (pairsQuery.data ?? [])
-    const duplicate = settledPairID()
-    return duplicate && pendingPrompt() !== null
+    const run = activeRun()
+    const duplicate = run?.settledPairID()
+    return duplicate && run
       ? stored.filter((exchange) => exchange.id !== duplicate)
       : stored
   }
 
   const pendingExchange = (): ConnectorPrivateExchange | null => {
-    const promptText = pendingPrompt()
-    if (promptText === null) return null
+    const run = activeRun()
+    if (!run) return null
     return {
       id: "connector-ditto-pending",
-      prompt: promptText,
-      response: streamText(),
-      sentAt: pendingSentAt(),
+      prompt: run.prompt,
+      response: run.streamText(),
+      sentAt: run.sentAt,
       pending: true,
+      tokenUsage: run.tokenUsage(),
     }
   }
 
   const send = (text: string): void => {
     const trimmed = text.trim()
-    if (!trimmed || pendingPrompt() !== null) return
+    if (!trimmed || activeRun() !== null) return
     const id = sessionID()
     if (!id) return
-    setSettledPairID(null)
-    setStreamText("")
-    setPendingSentAt(new Date())
-    setPendingPrompt(trimmed)
+    const run = newConnectorDittoRun(trimmed)
+    setConnectorDittoRun(id, run)
 
     void prompt({
       input: [{ type: "text", content: trimmed }],
       sessionId: id,
-      textCallback: (chunk) => setStreamText((current) => current + chunk),
-      revealTextCallback: (full) => setStreamText(full),
-      onPairID: (pairID) => setSettledPairID(pairID),
+      source: "connector_private",
+      textCallback: (chunk) => run.setStreamText((current) => current + chunk),
+      revealTextCallback: (full) => run.setStreamText(full),
+      onPairID: (pairID) => run.setSettledPairID(pairID),
+      onUsage: (usage) => run.setTokenUsage(usage),
     })
       .then(async () => {
         // Refetch the durable pair BEFORE dropping the optimistic card so the
@@ -172,17 +228,15 @@ export function useConnectorDittoChat(
         await queryClient.invalidateQueries({
           queryKey: privatePairsQueryKey(id),
         })
-        setPendingPrompt(null)
-        setStreamText("")
+        if (connectorDittoRuns().get(id) === run) {
+          setConnectorDittoRun(id, null)
+        }
       })
       .catch((error: unknown) => {
-        setPendingPrompt(null)
-        setStreamText("")
-        const message =
-          error instanceof Error && error.message
-            ? error.message
-            : "Ditto could not answer. Try again."
-        toast.error(message)
+        if (connectorDittoRuns().get(id) === run) {
+          setConnectorDittoRun(id, null)
+        }
+        toast.error(connectorDittoErrorMessage(error))
         opts?.onSendError?.(trimmed, id)
       })
   }
@@ -191,6 +245,6 @@ export function useConnectorDittoChat(
     exchanges,
     pendingExchange,
     send,
-    isSending: () => pendingPrompt() !== null,
+    isSending: () => activeRun() !== null,
   }
 }

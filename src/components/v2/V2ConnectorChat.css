@@ -326,8 +326,20 @@
   animation: v2-connector-pulse 1.6s ease-in-out infinite;
 }
 
+.v2-connector-private-meta {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.v2-connector-private-meta .chat-token-usage {
+  min-width: 0;
+  margin-top: 0;
+}
+
 .v2-connector-private-time {
-  align-self: flex-end;
+  flex: none;
 }
 
 /* -------------------------------------------------------------- composer */
