@@ -30,6 +30,7 @@ import {
   sendConnectorMessage,
   syncConnection,
 } from "@/api/connectors"
+import { chatSocketConnected } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
 import {
   connectionForProvider,
@@ -42,6 +43,15 @@ import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const CONNECTOR_MESSAGES_PAGE_SIZE = 50
+// WebSocket invalidations are the realtime path. While the socket is degraded,
+// keep a slow REST recovery sweep so connector history still converges without
+// a manual refresh. A healthy socket disables polling entirely.
+export const CONNECTOR_MESSAGES_RECOVERY_POLL_MS = 60_000
+
+export const connectorMessagesRecoveryInterval = (
+  socketConnected: boolean
+): number | false =>
+  socketConnected ? false : CONNECTOR_MESSAGES_RECOVERY_POLL_MS
 
 const messagesQueryKey = (uid: string | undefined, sessionID: string | null) =>
   ["connector-messages", uid, sessionID] as const
@@ -134,6 +144,8 @@ export function useConnectorMessages(
     getNextPageParam: (lastPage) =>
       lastPage.hasMore ? lastPage.nextCursor || undefined : undefined,
     enabled: !!user()?.uid && !!sessionID(),
+    refetchInterval: () =>
+      connectorMessagesRecoveryInterval(chatSocketConnected()),
     staleTime: 5_000,
   }))
 

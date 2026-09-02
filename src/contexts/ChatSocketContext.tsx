@@ -24,7 +24,7 @@
  * mounting this provider in SimulatorEntry is inert.
  */
 
-import { useQueryClient } from "@tanstack/solid-query"
+import { type QueryKey, useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
   createContext,
@@ -59,6 +59,7 @@ import {
   chatQueueKey,
   type ChatQueueState,
   connectorEventInvalidations,
+  createQueryInvalidationQueue,
   MAIN_SESSION_ID,
   planQueueMessage,
   planQueueSnapshot,
@@ -104,6 +105,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const [status, setStatus] = createSignal<ChatSocketStatus>("idle")
   const [client, setClient] = createSignal<ChatSocketClient | null>(null)
   const [capabilities, setCapabilities] = createSignal<readonly string[]>([])
+  const connectorInvalidations = createQueryInvalidationQueue((queryKey) =>
+    queryClient.invalidateQueries({ queryKey })
+  )
 
   // Lifecycle state lives OUTSIDE signals so the create/teardown effect does
   // not track its own writes (reading client() there would re-trigger it).
@@ -254,13 +258,15 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // rehydrates every active connector query before normal event handling
       // continues for the agent-chat caches.
       const connectorQueryKeys = connectorEventInvalidations(event, uid)
+      const connectorMessageQueryKeys: QueryKey[] = []
       for (const queryKey of connectorQueryKeys) {
         if (Array.isArray(queryKey) && queryKey[0] === "sessions") {
           scheduleSessionsInvalidation()
         } else {
-          queryClient.invalidateQueries({ queryKey })
+          connectorMessageQueryKeys.push(queryKey)
         }
       }
+      connectorInvalidations.enqueue(connectorMessageQueryKeys)
       if (event.type === "connector.messages.updated") return
 
       if (event.type === "resume.miss" && event.threadID) {
@@ -478,6 +484,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
 
   onCleanup(() => {
     currentUid = ""
+    connectorInvalidations.dispose()
     if (sessionsInvalidateTimer !== null) {
       clearTimeout(sessionsInvalidateTimer)
       sessionsInvalidateTimer = null

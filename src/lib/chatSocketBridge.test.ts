@@ -19,6 +19,7 @@ import {
   connectorEventInvalidations,
   countQueuedMessages,
   countRunningMessages,
+  createQueryInvalidationQueue,
   eventTargetsScope,
   isPairFinalizedEvent,
   kgOwnerUid,
@@ -550,6 +551,37 @@ describe("connectorEventInvalidations", () => {
         SELF
       )
     ).toEqual([])
+  })
+})
+
+describe("createQueryInvalidationQueue", () => {
+  it("deduplicates bursts and runs one trailing wave after an active refetch", async () => {
+    const resolvers: Array<() => void> = []
+    const invalidate = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvers.push(resolve)
+        })
+    )
+    const queue = createQueryInvalidationQueue(invalidate)
+    const keyA = ["connector-messages", SELF, "session-a"] as const
+    const keyB = ["connector-messages", SELF, "session-b"] as const
+
+    queue.enqueue([keyA, keyA, keyB])
+    await Promise.resolve()
+    expect(invalidate.mock.calls).toEqual([[keyA], [keyB]])
+
+    queue.enqueue([keyA, keyA])
+    expect(invalidate).toHaveBeenCalledTimes(2)
+
+    resolvers.splice(0).forEach((resolve) => resolve())
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(invalidate).toHaveBeenCalledTimes(3)
+    expect(invalidate).toHaveBeenLastCalledWith(keyA)
+
+    resolvers.splice(0).forEach((resolve) => resolve())
+    queue.dispose()
   })
 })
 

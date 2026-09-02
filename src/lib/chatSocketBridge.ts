@@ -123,6 +123,60 @@ export interface ChatBridgeScope {
   hasActivePendingMessage: boolean
 }
 
+export interface QueryInvalidationQueue {
+  enqueue: (queryKeys: readonly QueryKey[]) => void
+  dispose: () => void
+}
+
+/**
+ * Deduplicate invalidation hints and serialize their refetch waves. TanStack
+ * cancels an active refetch when invalidateQueries is called again by default;
+ * without this queue, a busy connector can keep restarting the same REST read
+ * before any response lands. Events received during a wave become one trailing
+ * wave, so the final committed projection is still fetched.
+ */
+export function createQueryInvalidationQueue(
+  invalidate: (queryKey: QueryKey) => Promise<unknown>
+): QueryInvalidationQueue {
+  const pending = new Map<string, QueryKey>()
+  let disposed = false
+  let scheduled = false
+  let running = false
+
+  const flush = async (): Promise<void> => {
+    scheduled = false
+    if (disposed || running) return
+    running = true
+    try {
+      while (!disposed && pending.size > 0) {
+        const queryKeys = [...pending.values()]
+        pending.clear()
+        await Promise.allSettled(
+          queryKeys.map((queryKey) => invalidate(queryKey))
+        )
+      }
+    } finally {
+      running = false
+    }
+  }
+
+  return {
+    enqueue: (queryKeys) => {
+      if (disposed) return
+      for (const queryKey of queryKeys) {
+        pending.set(JSON.stringify(queryKey), queryKey)
+      }
+      if (running || scheduled) return
+      scheduled = true
+      queueMicrotask(() => void flush())
+    },
+    dispose: () => {
+      disposed = true
+      pending.clear()
+    },
+  }
+}
+
 /**
  * Map connector projection events onto their REST-backed query caches. The
  * broker event is only an invalidation hint: message bodies still come from

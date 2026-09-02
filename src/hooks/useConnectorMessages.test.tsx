@@ -37,7 +37,11 @@ vi.mock("sonner-solid", () => ({
   toast: { error: vi.fn() },
 }))
 
-import { useConnectorMessages } from "./useConnectorMessages"
+import {
+  CONNECTOR_MESSAGES_RECOVERY_POLL_MS,
+  connectorMessagesRecoveryInterval,
+  useConnectorMessages,
+} from "./useConnectorMessages"
 
 const emptyPage: ConnectorMessagesPage = {
   messages: [],
@@ -147,5 +151,14 @@ describe("useConnectorMessages send", () => {
       "retry me",
       "same-logical-send"
     )
+  })
+})
+
+describe("useConnectorMessages recovery", () => {
+  it("polls slowly only while the websocket is unavailable", () => {
+    expect(connectorMessagesRecoveryInterval(false)).toBe(
+      CONNECTOR_MESSAGES_RECOVERY_POLL_MS
+    )
+    expect(connectorMessagesRecoveryInterval(true)).toBe(false)
   })
 })
