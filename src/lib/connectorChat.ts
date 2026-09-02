@@ -9,6 +9,7 @@
  * every branch is unit-testable without mounting the surface.
  */
 
+import type { InfiniteData } from "@tanstack/solid-query"
 import type {
   Connection,
   ConnectionCapabilities,
@@ -44,9 +45,9 @@ export function connectorPlatformForProvider(
 
 /**
  * Flatten newest-first pages (each page itself newest-first) into one
- * oldest→newest list, deduped by row id. Dedupe matters because a 15s poll of
- * page one can overlap the boundary of an older page fetched earlier, and
- * because an optimistic send may briefly coexist with its reconciled row.
+ * oldest→newest list, deduped by row id. Dedupe matters because a page-one
+ * recovery fetch can overlap the boundary of an older page fetched earlier,
+ * and because an optimistic send may briefly coexist with its reconciled row.
  */
 export function flattenConnectorPages(
   pages: readonly ConnectorMessagesPage[] | undefined
@@ -65,6 +66,69 @@ export function flattenConnectorPages(
     }
   }
   return out
+}
+
+const sameConnectorMessage = (
+  left: ConnectorMessage,
+  right: ConnectorMessage
+): boolean =>
+  (!!left.clientActionId && left.clientActionId === right.clientActionId) ||
+  (!!left.id && left.id === right.id) ||
+  (!!left.messageId && left.messageId === right.messageId)
+
+const newestConnectorMessageFirst = (
+  left: ConnectorMessage,
+  right: ConnectorMessage
+): number => {
+  const sentAt = Date.parse(right.sentAt) - Date.parse(left.sentAt)
+  if (Number.isFinite(sentAt) && sentAt !== 0) return sentAt
+  return right.id.localeCompare(left.id)
+}
+
+/**
+ * Merge pushed canonical rows into already-hydrated infinite-query pages.
+ * Existing optimistic rows reconcile by their durable client action id. New
+ * rows enter the loaded page whose time range contains them; rows older than a
+ * still-paginated tail stay out until that history page is requested.
+ */
+export function mergeConnectorMessagePages(
+  data: InfiniteData<ConnectorMessagesPage>,
+  incoming: readonly ConnectorMessage[]
+): InfiniteData<ConnectorMessagesPage> {
+  if (incoming.length === 0 || data.pages.length === 0) return data
+  const pages = data.pages.map((page) => ({
+    ...page,
+    messages: [...page.messages],
+  }))
+
+  for (const message of incoming) {
+    let replaced = false
+    for (const page of pages) {
+      const index = page.messages.findIndex((current) =>
+        sameConnectorMessage(current, message)
+      )
+      if (index < 0) continue
+      page.messages[index] = message
+      page.messages.sort(newestConnectorMessageFirst)
+      replaced = true
+      break
+    }
+    if (replaced) continue
+
+    let destination = pages.find((page) => {
+      const oldest = page.messages.at(-1)
+      return !oldest || newestConnectorMessageFirst(message, oldest) <= 0
+    })
+    if (!destination) {
+      const tail = pages.at(-1)
+      if (!tail || tail.hasMore) continue
+      destination = tail
+    }
+    destination.messages.push(message)
+    destination.messages.sort(newestConnectorMessageFirst)
+  }
+
+  return { ...data, pages }
 }
 
 const sameDay = (a: Date, b: Date): boolean =>

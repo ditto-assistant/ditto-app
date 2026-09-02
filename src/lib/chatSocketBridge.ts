@@ -17,6 +17,7 @@
 
 import type { QueryKey } from "@tanstack/solid-query"
 import type { TokenUsage } from "@/api/LLM"
+import { type ConnectorMessage, ConnectorMessageSchema } from "@/api/connectors"
 import {
   type ChatQueueSummary,
   ChatQueueSummarySchema,
@@ -128,6 +129,55 @@ export interface QueryInvalidationQueue {
   dispose: () => void
 }
 
+export interface ConnectorMessageEventUpdate {
+  sessionID: string
+  message: ConnectorMessage
+}
+
+interface ConnectorMessageEventPayload {
+  complete: boolean
+  updates: ConnectorMessageEventUpdate[]
+}
+
+/** Canonical connector rows carried by an owner-scoped realtime event. */
+function parseConnectorMessageEventPayload(
+  event: ChatSocketEvent,
+  selfUid: string
+): ConnectorMessageEventPayload {
+  if (
+    !selfUid ||
+    event.type !== "connector.messages.updated" ||
+    event.topic !== userTopic(selfUid) ||
+    !event.data ||
+    typeof event.data !== "object" ||
+    Array.isArray(event.data)
+  ) {
+    return { complete: false, updates: [] }
+  }
+  const rawMessages = (event.data as Record<string, unknown>).messages
+  if (!Array.isArray(rawMessages) || rawMessages.length === 0) {
+    return { complete: false, updates: [] }
+  }
+  const updates: ConnectorMessageEventUpdate[] = []
+  for (const raw of rawMessages) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue
+    const record = raw as Record<string, unknown>
+    if (typeof record.sessionID !== "string" || !record.sessionID.trim())
+      continue
+    const parsed = ConnectorMessageSchema.safeParse(record.message)
+    if (!parsed.success) continue
+    updates.push({ sessionID: record.sessionID.trim(), message: parsed.data })
+  }
+  return { complete: updates.length === rawMessages.length, updates }
+}
+
+export function connectorMessageEventUpdates(
+  event: ChatSocketEvent,
+  selfUid: string
+): ConnectorMessageEventUpdate[] {
+  return parseConnectorMessageEventPayload(event, selfUid).updates
+}
+
 /**
  * Deduplicate invalidation hints and serialize their refetch waves. TanStack
  * cancels an active refetch when invalidateQueries is called again by default;
@@ -178,10 +228,10 @@ export function createQueryInvalidationQueue(
 }
 
 /**
- * Map connector projection events onto their REST-backed query caches. The
- * broker event is only an invalidation hint: message bodies still come from
- * the paginated endpoint, and sync.required broad-invalidates the connector
- * prefix after an unfillable replay gap.
+ * Map connector projection events onto REST recovery queries. A normal message
+ * event carries canonical rows and needs no invalidation; old-server events,
+ * explicit payload fallbacks, subscription races, and replay gaps rehydrate
+ * through the paginated endpoint.
  */
 export function connectorEventInvalidations(
   event: ChatSocketEvent,
@@ -231,7 +281,10 @@ export function connectorEventInvalidations(
   }
 
   const shouldRefreshMessages =
-    isConnectorMessageUpdate ||
+    (isConnectorMessageUpdate &&
+      (!parseConnectorMessageEventPayload(event, selfUid).complete ||
+        (event.data as Record<string, unknown> | undefined)?.requiresRefresh ===
+          true)) ||
     isConnectorResync ||
     isConnectorSubscriptionReady
   const messageKeys: QueryKey[] = !shouldRefreshMessages
