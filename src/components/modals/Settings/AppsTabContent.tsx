@@ -46,6 +46,13 @@ import { GitHubLinkedAccounts } from "@/components/modals/Settings/GitHubLinkedA
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDisconnectGoogleAccount,
@@ -337,7 +344,11 @@ const DiscoverApps: Component = () => {
   )
 }
 
-const UnifiedAppsCatalog: Component = () => {
+const UnifiedAppsCatalog: Component<{
+  hasLegacyGoogle: boolean
+  onManageGitHub: () => void
+  onManageGoogle: () => void
+}> = (props) => {
   const github = useGitHubStatus()
   const slack = useSlackStatus()
   const discord = useDiscordStatus()
@@ -397,11 +408,22 @@ const UnifiedAppsCatalog: Component = () => {
       description: "Let Ditto Code work in your repositories.",
       categories: ["developer tools"],
       connected: github.data?.connected ?? false,
-      onManage: () =>
-        document
-          .getElementById("github-integration")
-          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      onManage: props.onManageGitHub,
     },
+    ...(props.hasLegacyGoogle
+      ? [
+          {
+            slug: "google",
+            name: "Google Workspace",
+            description:
+              "Manage the Google account used by Ditto's legacy Workspace tools.",
+            categories: ["productivity", "file management & storage"],
+            logoKey: "google",
+            connected: true,
+            onManage: props.onManageGoogle,
+          },
+        ]
+      : []),
   ])
 
   return <AppCatalog nativeApps={services()} />
@@ -415,6 +437,9 @@ const AppsTabContent: Component = () => {
   const disconnectAccount = useDisconnectGoogleAccount()
   const { connect, isConnecting } = useGoogleOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const [managedNativeApp, setManagedNativeApp] = createSignal<
+    "github" | "google"
+  >()
 
   const status = createMemo(() => {
     if (googleStatus.isPending) return null
@@ -478,7 +503,11 @@ const AppsTabContent: Component = () => {
 
   return (
     <div class="settings-apps-content space-y-6 p-4">
-      <UnifiedAppsCatalog />
+      <UnifiedAppsCatalog
+        hasLegacyGoogle={(status()?.accounts?.length ?? 0) > 0}
+        onManageGitHub={() => setManagedNativeApp("github")}
+        onManageGoogle={() => setManagedNativeApp("google")}
+      />
 
       {/* Code Mode is the best way to use a large connected catalog. */}
       <CodeModeSection />
@@ -509,17 +538,23 @@ const AppsTabContent: Component = () => {
 
       {/* Existing first-party Google connections stay manageable, but new
           Google discovery and connections use the Composio catalog above. */}
-      <Show when={(status()?.accounts?.length ?? 0) > 0}>
-        <details open class="group rounded-lg border border-border">
-          <summary class="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-            <span>
-              <T>Existing Google connection</T>
-            </span>
-            <span class="text-xs font-normal text-muted-foreground">
-              <T>Legacy account management</T>
-            </span>
-          </summary>
-          <div class="space-y-4 border-t border-border p-3">
+      <Dialog
+        open={managedNativeApp() === "google"}
+        onOpenChange={(open) => !open && setManagedNativeApp()}
+      >
+        <DialogContent class="max-h-[85vh] max-w-3xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              <T>Google Workspace</T>
+            </DialogTitle>
+            <DialogDescription>
+              <T>
+                Manage the Google account used by Ditto&apos;s legacy Workspace
+                tools.
+              </T>
+            </DialogDescription>
+          </DialogHeader>
+          <div class="space-y-4">
             {/* Connected Accounts */}
             <Card>
               <CardHeader>
@@ -686,10 +721,28 @@ const AppsTabContent: Component = () => {
               </CardContent>
             </Card>
           </div>
-        </details>
-      </Show>
-      {/* GitHub */}
-      <GitHubSection />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={managedNativeApp() === "github"}
+        onOpenChange={(open) => !open && setManagedNativeApp()}
+      >
+        <DialogContent class="max-h-[85vh] max-w-3xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              <T>GitHub</T>
+            </DialogTitle>
+            <DialogDescription>
+              <T>
+                Connect your GitHub account to let Ditto Code clone and work on
+                your repositories.
+              </T>
+            </DialogDescription>
+          </DialogHeader>
+          <GitHubSection />
+        </DialogContent>
+      </Dialog>
       {/* Slack and Discord render under Settings → Connections, alongside the
           sync-only connectors, so every chat app lives in one place. */}
     </div>
@@ -836,21 +889,8 @@ const GitHubSection: Component = () => {
   })
 
   return (
-    <Card id="github-integration">
-      <CardHeader>
-        <CardTitle class="flex items-center gap-2 text-base">
-          <Github class="h-5 w-5" />
-          GitHub
-        </CardTitle>
-      </CardHeader>
-      <CardContent class="space-y-4">
-        <p class="text-sm text-muted-foreground">
-          <T>
-            Connect your GitHub account to let Ditto Code clone and work on your
-            repositories.
-          </T>
-        </p>
-
+    <Card class="border-0 bg-transparent shadow-none">
+      <CardContent class="space-y-4 p-0">
         <Show
           when={!status.isPending}
           fallback={

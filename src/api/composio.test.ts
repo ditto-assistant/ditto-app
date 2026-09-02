@@ -13,6 +13,9 @@ import {
 const fetchDittoAPI = vi.hoisted(() => vi.fn())
 
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPI }))
+vi.mock("@/lib/apiBase", () => ({
+  getAPIBaseURL: () => "https://staging-api-5.heyditto.ai",
+}))
 
 const catalogResponse = {
   apps: [
@@ -38,9 +41,16 @@ const catalogResponse = {
 
 describe("Composio response schemas", () => {
   it("validates the catalog and connection lifecycle responses", () => {
-    expect(ComposioAppsResponseSchema.parse(catalogResponse)).toEqual(
-      catalogResponse
-    )
+    expect(ComposioAppsResponseSchema.parse(catalogResponse)).toEqual({
+      ...catalogResponse,
+      apps: [
+        {
+          ...catalogResponse.apps[0],
+          iconUrl:
+            "https://staging-api-5.heyditto.ai/api/v2/composio/icons/google-calendar",
+        },
+      ],
+    })
     expect(
       ComposioConnectResponseSchema.parse({
         redirectUrl: "https://app.composio.dev/link/lt_123",
@@ -62,6 +72,22 @@ describe("Composio response schemas", () => {
         connectedAccountId: "ca_123",
       })
     ).toThrow("Composio redirect URL must use HTTPS")
+  })
+
+  it("keeps absolute cached icon URLs unchanged", () => {
+    const parsed = ComposioAppsResponseSchema.parse({
+      ...catalogResponse,
+      apps: [
+        {
+          ...catalogResponse.apps[0],
+          iconUrl: "https://cdn.heyditto.ai/composio/google-calendar.png",
+        },
+      ],
+    })
+
+    expect(parsed.apps[0].iconUrl).toBe(
+      "https://cdn.heyditto.ai/composio/google-calendar.png"
+    )
   })
 
   it("rejects unknown normalized and upstream connection statuses", () => {

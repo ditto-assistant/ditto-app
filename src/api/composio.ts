@@ -1,6 +1,10 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import type { Result } from "@/types/common"
+
+const resolveComposioAssetURL = (url: string): string =>
+  url.startsWith("/") ? `${getAPIBaseURL()}${url}` : url
 
 export const ComposioConnectedAccountStatusSchema = z.enum([
   "INITIALIZING",
@@ -45,7 +49,7 @@ export const ComposioAppSchema = z.object({
   triggerCount: z.number().int().nonnegative(),
   authSchemes: z.array(z.string()),
   noAuth: z.boolean(),
-  iconUrl: z.string(),
+  iconUrl: z.string().transform(resolveComposioAssetURL),
   source: z.literal("composio"),
   connections: z.array(ComposioConnectionSchema),
   connectionStatus: ComposioAppConnectionStatusSchema,
@@ -92,6 +96,35 @@ export type ComposioUpdateConnectionResponse = z.infer<
   typeof ComposioUpdateConnectionResponseSchema
 >
 
+export const ComposioActionProposalStatusSchema = z.enum([
+  "pending",
+  "executing",
+  "approved",
+  "denied",
+  "failed",
+  "expired",
+])
+
+export const ComposioActionProposalResponseSchema = z.object({
+  proposalId: z.string(),
+  status: ComposioActionProposalStatusSchema,
+  toolkitSlug: z.string(),
+  appName: z.string(),
+  toolSlug: z.string(),
+  actionName: z.string(),
+  account: z.string().optional(),
+  arguments: z.record(z.string(), z.unknown()),
+  result: z.unknown().optional(),
+  error: z.string().optional(),
+  expiresAt: z.string(),
+  executedAt: z.string().optional(),
+  createdAt: z.string(),
+})
+
+export type ComposioActionProposalResponse = z.infer<
+  typeof ComposioActionProposalResponseSchema
+>
+
 export interface ComposioAppsParams {
   query?: string
   status?: ComposioAppConnectionStatus
@@ -110,6 +143,9 @@ const userAppsBase = (userId: string) =>
 
 const appBase = (userId: string, slug: string) =>
   `${userAppsBase(userId)}/${encodeURIComponent(slug)}`
+
+const actionBase = (userId: string, proposalId: string) =>
+  `/api/v2/users/${encodeURIComponent(userId)}/composio/actions/${encodeURIComponent(proposalId)}`
 
 export function listComposioApps(
   userId: string,
@@ -168,5 +204,37 @@ export function updateComposioConnectionAlias(
     `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}`,
     ComposioUpdateConnectionResponseSchema,
     { method: "PATCH", body: { alias } }
+  )
+}
+
+export function getComposioActionProposal(
+  userId: string,
+  proposalId: string
+): Promise<Result<ComposioActionProposalResponse>> {
+  return fetchDittoAPI(
+    actionBase(userId, proposalId),
+    ComposioActionProposalResponseSchema
+  )
+}
+
+export function approveComposioActionProposal(
+  userId: string,
+  proposalId: string
+): Promise<Result<ComposioActionProposalResponse>> {
+  return fetchDittoAPI(
+    `${actionBase(userId, proposalId)}/approve`,
+    ComposioActionProposalResponseSchema,
+    { method: "POST", body: {} }
+  )
+}
+
+export function denyComposioActionProposal(
+  userId: string,
+  proposalId: string
+): Promise<Result<ComposioActionProposalResponse>> {
+  return fetchDittoAPI(
+    `${actionBase(userId, proposalId)}/deny`,
+    ComposioActionProposalResponseSchema,
+    { method: "POST", body: {} }
   )
 }
