@@ -619,6 +619,10 @@ async function settingsAppsLayoutSnapshot(
             .querySelector("[data-slot='card-title']")
             ?.textContent?.trim() === name
       )
+    const nativeAppNamed = (name: string) =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(".settings-apps-content article")
+      ).find((app) => app.querySelector("h3")?.textContent?.trim() === name)
 
     if (!chatFeed || !settingsScroll || !settingsSurface || !appsContent) {
       throw new Error("Settings Apps layout probe targets are not mounted")
@@ -633,7 +637,7 @@ async function settingsAppsLayoutSnapshot(
       appsHeight: appsContent.getBoundingClientRect().height,
       appsScrollHeight: appsContent.scrollHeight,
       codeModeConnected: cardNamed("Code Mode")?.isConnected ?? false,
-      githubConnected: cardNamed("GitHub")?.isConnected ?? false,
+      githubConnected: nativeAppNamed("GitHub")?.isConnected ?? false,
     }
   })
 }
@@ -674,7 +678,12 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
     state: "visible",
     timeout: 30_000,
   })
-  await page.getByText("maya@omniaura.ai", { exact: true }).waitFor({
+  const googleApp = page
+    .locator(".settings-apps-content article")
+    .filter({ hasText: "Google Workspace" })
+  await googleApp.getByRole("button", { name: "Manage" }).click()
+  const googleDialog = page.getByRole("dialog", { name: "Google Workspace" })
+  await googleDialog.getByText("maya@omniaura.ai", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
   })
@@ -701,9 +710,9 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
     throw new Error("Gmail toggle should start unchecked")
   }
 
-  // Put the real Settings scroller at the Google controls while keeping the
-  // outer ChatFeed shell at zero. A switch click may focus Kobalte's visually
-  // hidden input, but that focus must never scroll the non-scrolling shell.
+  // The legacy controls now live in the app's Manage dialog. A switch click may
+  // focus Kobalte's visually hidden input, but it must not scroll or remount
+  // the underlying Settings and ChatFeed shells.
   await page.evaluate(() => {
     const settingsScroll = document.querySelector(
       ".settings-surface-scroll"
