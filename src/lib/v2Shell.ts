@@ -60,7 +60,12 @@ export function shouldShowV2Dock(_surface: MainSurface): boolean {
 }
 
 /**
- * The composer belongs to chat, and to Search.
+ * The composer belongs to active chats, Search, and the desktop chat home.
+ *
+ * Narrow Chats home is the conversation directory, so that list owns the
+ * available space above the persistent dock. Once a thread is active, the
+ * composer returns. Desktop Chats home keeps the composer because the thread
+ * directory already lives in the sidebar.
  *
  * Search keeps it because the two inputs do different jobs: the search field
  * filters instantly and asks Ditto about the query, while the composer starts
@@ -73,10 +78,12 @@ export function shouldShowV2Dock(_surface: MainSurface): boolean {
  */
 export function shouldShowV2Composer(
   surface: MainSurface,
-  _filesView: "list" | "create" | "editor" = "list"
+  _filesView: "list" | "create" | "editor" = "list",
+  isDesktop = true
 ): boolean {
   switch (surface) {
     case "new-chat":
+      return isDesktop
     case "chat":
     case "search":
       return true
