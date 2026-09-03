@@ -397,10 +397,12 @@ export async function fetchConnectorAttachment(
 }
 
 // Files a single send may carry, mirroring the backend's own caps. The size
-// budget is the WHOLE request: the route's ceiling sits just under Cloud Run's
-// 32 MiB, and the form overhead has to fit under it too.
+// budget is the WHOLE request, so it sits under the route's 96 MiB ceiling with
+// room for the multipart overhead. That ceiling is Cloudflare's proxy upload
+// limit rather than anything Telegram imposes — checking it here turns a
+// far-off opaque 413 into a sentence before the upload starts.
 export const CONNECTOR_SEND_MAX_FILES = 10
-export const CONNECTOR_SEND_MAX_BYTES = 25 * 1024 * 1024
+export const CONNECTOR_SEND_MAX_BYTES = 90 * 1024 * 1024
 
 /**
  * Sends a message into a connector thread through the linked connection.
