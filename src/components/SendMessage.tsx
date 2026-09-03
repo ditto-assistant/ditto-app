@@ -1219,7 +1219,7 @@ export default function SendMessage(props: SendMessageProps) {
   >([])
   const [composerScrollTop, setComposerScrollTop] = createSignal(0)
   const githubRepos = useGitHubRepos({ enabled: mentionActive })
-  const githubStatus = useGitHubStatus()
+  const githubStatus = useGitHubStatus({ enabled: mentionActive })
   const googleStatus = useGoogleStatus({ enabled: mentionActive })
   const mcpServers = useMCPServersList(mentionActive)
   const composioApps = useComposioApps(() => ({
