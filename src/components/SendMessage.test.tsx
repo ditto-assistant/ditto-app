@@ -780,6 +780,10 @@ type MockRepoMentionPopoverProps = {
   visible: boolean
   selectedIndex: number
   onSelect: (item: MentionOption) => void
+  mode?: "popover" | "sheet"
+  query?: string
+  onQueryChange?: (query: string) => void
+  onClose?: () => void
 }
 const mockUseGitHubRepos = vi.hoisted(() =>
   vi.fn(
@@ -1099,6 +1103,7 @@ vi.mock("@/components/ui/tooltip", () => ({
 // Mock lucide-solid icons as simple spans
 vi.mock("lucide-solid", () => ({
   AlertTriangle: () => <span data-testid="icon-alert-triangle" />,
+  AtSign: () => <span data-testid="icon-at-sign" />,
   AudioLines: () => <span data-testid="icon-audio" />,
   Brain: () => <span data-testid="icon-brain" />,
   Bot: () => <span data-testid="icon-bot" />,
@@ -1490,6 +1495,49 @@ describe("SendMessage", () => {
       expect(googleOptions?.enabled!()).toBe(true)
       expect(mcpEnabled!()).toBe(true)
       expect((composioOptions!() as { enabled: boolean }).enabled).toBe(true)
+    })
+
+    it("opens a touch-first source sheet from the mobile composer", async () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockUseGitHubStatus.mockReturnValue({
+        data: { connected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Check " } })
+      textarea.setSelectionRange(6, 6)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Add connected source" })
+      )
+
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props).toMatchObject({
+        visible: true,
+        mode: "sheet",
+        query: "",
+      })
+      expect(mockUseGitHubRepos.mock.calls[0]?.[0]?.enabled?.()).toBe(true)
+
+      props?.onQueryChange?.("git")
+      const filteredProps = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(filteredProps?.query).toBe("git")
+      const github = filteredProps?.items.find(
+        (item) => item.key === "app:github"
+      )
+      filteredProps?.onSelect(github!)
+
+      await waitFor(() => expect(textarea.value).toBe("Check @GitHub "))
+      expect(textarea.selectionStart).toBe("Check @GitHub ".length)
     })
 
     it("isolates GitHub repo loading to the mention popover", () => {

@@ -112,4 +112,45 @@ describe("RepoMentionPopover", () => {
     expect(onSelect).toHaveBeenCalledWith(server)
     expect(document.activeElement).toBe(textarea)
   })
+
+  it("renders a searchable touch-first mobile sheet", async () => {
+    const onSelect = vi.fn()
+    const onQueryChange = vi.fn()
+    const onClose = vi.fn()
+    render(() => (
+      <RepoMentionPopover
+        items={[app, repo]}
+        isLoading={false}
+        visible={true}
+        selectedIndex={0}
+        onSelect={onSelect}
+        mode="sheet"
+        query="git"
+        onQueryChange={onQueryChange}
+        onClose={onClose}
+      />
+    ))
+
+    expect(
+      screen.getByRole("dialog", { name: "Add a connected source" })
+    ).toBeInTheDocument()
+    const search = screen.getByRole("searchbox", {
+      name: "Search connected sources",
+    })
+    expect(search).toHaveValue("git")
+    fireEvent.input(search, { target: { value: "github" } })
+    expect(onQueryChange).toHaveBeenCalledWith("github")
+
+    const option = screen.getByRole("option", {
+      name: /backend.*ditto-assistant/i,
+    })
+    expect(option).toHaveAttribute("tabindex", "0")
+    fireEvent.click(option)
+    expect(onSelect).toHaveBeenCalledWith(repo)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close connected sources" })
+    )
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
 })

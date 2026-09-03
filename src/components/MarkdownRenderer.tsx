@@ -14,6 +14,13 @@ import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { type DittoLinkKind, parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import gmailIcon from "@/components/apps/google-icons/gmail.svg?raw"
+import googleCalendarIcon from "@/components/apps/google-icons/google-calendar.svg?raw"
+import googleDocsIcon from "@/components/apps/google-icons/google-docs.svg?raw"
+import googleDriveIcon from "@/components/apps/google-icons/google-drive.svg?raw"
+import googleSheetsIcon from "@/components/apps/google-icons/google-sheets.svg?raw"
+import notionIcon from "@lobehub/icons-static-svg/icons/notion.svg?raw"
+import perplexityIcon from "@lobehub/icons-static-svg/icons/perplexity-color.svg?raw"
 import "./MarkdownRenderer.css"
 
 // Reusable elements for HTML escaping/unescaping (avoids allocation on each call)
@@ -342,13 +349,13 @@ export const renderDittoLinkButton = ({
   return `<button type="button" class="${className}" data-ditto-kind="${kind}" data-ditto-id="${escapedId}"${escapedAgent} ${dataAttribute}${escapedTitle}${extras} aria-label="${dittoLinkLabels[kind]}: ${accessibleText}">${dittoLinkIcons[kind]}${renderedText}</button>`
 }
 
-/** Convert @owner/repo mentions into styled GitHub link badges. */
-const repoMentionPattern = /(?:^|\s)@([\w.-]+\/[\w.-]+)/g
-const ghIcon = `<svg class="repo-mention-icon" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`
+/** Convert persisted and legacy repository mentions into styled GitHub links. */
+const repoMentionPattern = /(?:^|\s)@(?:repo:)?([\w.-]+\/[\w.-]+)/g
+const ghIcon = `<svg class="context-mention-icon repo-mention-icon" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`
 const decorateRepoMentions = (markdown: string) =>
   markdown.replace(repoMentionPattern, (match, repo: string) => {
     const prefix = match.startsWith("@") ? "" : match[0]
-    return `${prefix}<a href="https://github.com/${repo}" target="_blank" rel="noopener noreferrer" class="repo-mention" title="${repo}">${ghIcon}${repo}</a>`
+    return `${prefix}[${repo}](ditto-repo://${repo})`
   })
 
 /** Render connected app and MCP mentions as non-link source badges. */
@@ -361,6 +368,65 @@ const decorateIntegrationMentions = (markdown: string) =>
       return `${prefix}[${slug}](ditto-integration://${kind}/${slug})`
     }
   )
+
+const appLabels: Record<string, string> = {
+  composio: "Composio",
+  discord: "Discord",
+  gmail: "Gmail",
+  github: "GitHub",
+  googlecalendar: "Google Calendar",
+  "google-calendar": "Google Calendar",
+  googledocs: "Google Docs",
+  "google-docs": "Google Docs",
+  googledrive: "Google Drive",
+  "google-drive": "Google Drive",
+  googlesheets: "Google Sheets",
+  "google-sheets": "Google Sheets",
+  "google-workspace": "Google Workspace",
+  hubspot: "HubSpot",
+  jira: "Jira",
+  linkedin: "LinkedIn",
+  notion: "Notion",
+  outlook: "Outlook",
+  perplexityai: "Perplexity AI",
+  slack: "Slack",
+  supabase: "Supabase",
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+}
+
+const humanizeMentionSlug = (slug: string) =>
+  slug
+    .replace(/-[a-z0-9]{8}$/i, "")
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((part) => part[0]?.toUpperCase() + part.slice(1))
+    .join(" ")
+
+const appIconMarkup = (slug: string) => {
+  const appIcons: Record<string, string> = {
+    gmail: gmailIcon,
+    googlecalendar: googleCalendarIcon,
+    "google-calendar": googleCalendarIcon,
+    googledocs: googleDocsIcon,
+    "google-docs": googleDocsIcon,
+    googledrive: googleDriveIcon,
+    "google-drive": googleDriveIcon,
+    googlesheets: googleSheetsIcon,
+    "google-sheets": googleSheetsIcon,
+    notion: notionIcon,
+    perplexityai: perplexityIcon,
+  }
+  const icon = appIcons[slug]
+  if (icon) {
+    return `<span class="context-mention-icon app-mention-icon" aria-hidden="true">${icon}</span>`
+  }
+  if (slug === "github") return ghIcon
+
+  return `<span class="context-mention-icon app-mention-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></span>`
+}
+
+const serverIcon = `<svg class="context-mention-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>`
 
 // Configure marked with custom renderer using marked.use() (v5+ API)
 marked.use({
@@ -417,14 +483,26 @@ marked.use({
       title?: string | null
       text: string
     }) {
+      const repoMention = href.match(/^ditto-repo:\/\/([\w.-]+)\/([\w.-]+)$/)
+      if (repoMention) {
+        const repo = `${repoMention[1]}/${repoMention[2]}`
+        const escapedRepo = escapeHtml(repo)
+        return `<a href="https://github.com/${escapedRepo}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="GitHub repository: ${escapedRepo}" aria-label="GitHub repository: ${escapedRepo}">${ghIcon}${escapedRepo}</a>`
+      }
       const integrationMention = href.match(
         /^ditto-integration:\/\/(app|mcp)\/([\w.-]{1,80})$/
       )
       if (integrationMention) {
         const kind = integrationMention[1] as "app" | "mcp"
-        const slug = escapeHtml(integrationMention[2] ?? "")
+        const rawSlug = integrationMention[2] ?? ""
         const label = kind === "app" ? "App" : "MCP server"
-        return `<span class="integration-mention integration-mention-${kind}" title="${label}: ${slug}" aria-label="${label}: ${slug}">${slug}</span>`
+        const displayName = escapeHtml(
+          kind === "app"
+            ? (appLabels[rawSlug] ?? humanizeMentionSlug(rawSlug))
+            : humanizeMentionSlug(rawSlug)
+        )
+        const icon = kind === "app" ? appIconMarkup(rawSlug) : serverIcon
+        return `<span class="context-mention integration-mention integration-mention-${kind}" title="${label}: ${displayName}" aria-label="${label}: ${displayName}">${icon}${displayName}</span>`
       }
       const dittoLink = parseDittoLink(href)
       if (dittoLink) {

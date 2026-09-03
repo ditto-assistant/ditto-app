@@ -66,19 +66,51 @@ describe("MarkdownRenderer link text formatting", () => {
     ).toBeInTheDocument()
   })
 
-  it("renders app and MCP mentions as connected-source badges", () => {
+  it("renders app and MCP mentions with readable labels and icons", () => {
     render(() => (
       <MarkdownRenderer>
         {"Use @app:notion with @mcp:linear-tools-a1b2c3d4"}
       </MarkdownRenderer>
     ))
 
-    expect(screen.getByLabelText("App: notion")).toHaveClass(
+    expect(screen.getByLabelText("App: Notion")).toHaveClass(
       "integration-mention-app"
     )
+    expect(screen.getByLabelText("MCP server: Linear Tools")).toHaveClass(
+      "integration-mention-mcp"
+    )
     expect(
-      screen.getByLabelText("MCP server: linear-tools-a1b2c3d4")
-    ).toHaveClass("integration-mention-mcp")
+      screen.getByLabelText("App: Notion").querySelector("svg")
+    ).toBeInTheDocument()
+  })
+
+  it("renders persisted repo mentions as compact GitHub links", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"Review @repo:ditto-assistant/landing-astro"}
+      </MarkdownRenderer>
+    ))
+
+    const mention = screen.getByLabelText(
+      "GitHub repository: ditto-assistant/landing-astro"
+    )
+    expect(mention).toHaveTextContent("ditto-assistant/landing-astro")
+    expect(mention).toHaveAttribute(
+      "href",
+      "https://github.com/ditto-assistant/landing-astro"
+    )
+    expect(mention).not.toHaveTextContent("@repo:")
+  })
+
+  it("uses a bundled brand icon for common Google app mentions", () => {
+    render(() => (
+      <MarkdownRenderer>{"Check @app:googlecalendar"}</MarkdownRenderer>
+    ))
+
+    const mention = screen.getByLabelText("App: Google Calendar")
+    expect(mention).toHaveTextContent("Google Calendar")
+    expect(mention.querySelector("svg")).toBeInTheDocument()
+    expect(mention.querySelector("img")).not.toBeInTheDocument()
   })
 
   it("copies multi-paragraph quotes with paragraph breaks preserved", () => {
