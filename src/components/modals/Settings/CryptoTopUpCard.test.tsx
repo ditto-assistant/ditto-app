@@ -226,6 +226,12 @@ describe("CryptoTopUpCard", () => {
           blockNumber: 6_999_990,
           status: "credited",
           createdAt: "2026-09-02T00:00:00Z",
+          txHashes: [
+            "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+          ],
+          txScan: "complete",
+          taoUsd: 300,
+          taoUsdSource: "coingecko",
         },
       ],
     })
@@ -235,5 +241,12 @@ describe("CryptoTopUpCard", () => {
     expect(screen.getByText("Recent deposits")).toBeTruthy()
     expect(screen.getByText("1.5 TAO")).toBeTruthy()
     expect(screen.getByText("$450.00")).toBeTruthy()
+    // The inbound extrinsic is shown shortened, with the full hash as title
+    // and a copy button.
+    const hash = screen.getByTitle(
+      "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+    )
+    expect(hash.textContent).toBe("0x12345678…abcdef")
+    expect(screen.getByLabelText("Copy Transaction hash")).toBeTruthy()
   })
 })

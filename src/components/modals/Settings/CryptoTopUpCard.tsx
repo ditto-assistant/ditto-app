@@ -41,6 +41,10 @@ import { getErrorMessage } from "@/types/errors"
 
 const ASSETS: CryptoAsset[] = ["tao", "ditto"]
 
+/** `0x1234…abcd` for a 66-char extrinsic hash. */
+const shortHash = (hash: string): string =>
+  hash.length > 18 ? `${hash.slice(0, 10)}…${hash.slice(-6)}` : hash
+
 /** Credits per USD cent (1B credits = $1), to render cents via formatDollarBalance. */
 const CREDITS_PER_CENT = 10_000_000
 
@@ -74,42 +78,62 @@ const CopyButton: Component<{ value: string; label: string }> = (props) => {
   )
 }
 
-const DepositRow: Component<{ deposit: CryptoDeposit }> = (props) => (
-  <li class="flex items-center justify-between gap-3 rounded-md border bg-background/60 px-3 py-2 text-sm">
-    <div class="min-w-0">
-      <div class="font-medium">
-        {props.deposit.amount} {CRYPTO_ASSET_LABEL[props.deposit.asset]}
+const DepositRow: Component<{ deposit: CryptoDeposit }> = (props) => {
+  const t = useT()
+  return (
+    <li class="flex items-center justify-between gap-3 rounded-md border bg-background/60 px-3 py-2 text-sm">
+      <div class="min-w-0">
+        <div class="font-medium">
+          {props.deposit.amount} {CRYPTO_ASSET_LABEL[props.deposit.asset]}
+        </div>
+        <div class="text-xs text-muted-foreground">
+          {new Date(props.deposit.createdAt).toLocaleString()} · <T>block</T>{" "}
+          {props.deposit.blockNumber}
+        </div>
+        <Show when={(props.deposit.txHashes?.length ?? 0) > 0}>
+          <ul
+            class="mt-1 space-y-0.5"
+            aria-label={t(msg("Transaction hashes"))}
+          >
+            <For each={props.deposit.txHashes}>
+              {(hash) => (
+                <li class="flex items-center gap-1 font-mono text-[11px] text-muted-foreground">
+                  <span class="truncate" title={hash}>
+                    {shortHash(hash)}
+                  </span>
+                  <CopyButton value={hash} label={t(msg("Transaction hash"))} />
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
       </div>
-      <div class="text-xs text-muted-foreground">
-        {new Date(props.deposit.createdAt).toLocaleString()} · <T>block</T>{" "}
-        {props.deposit.blockNumber}
+      <div class="shrink-0 text-right">
+        <Switch
+          fallback={
+            <div class="text-xs text-muted-foreground">
+              <T>Recorded</T>
+            </div>
+          }
+        >
+          <Match when={props.deposit.status === "credited"}>
+            <div class="font-medium">
+              +{formatTokenBalance(props.deposit.credits)}
+            </div>
+            <div class="text-xs text-muted-foreground">
+              {formatDollarBalance(props.deposit.usdCents * CREDITS_PER_CENT)}
+            </div>
+          </Match>
+          <Match when={props.deposit.status === "dust"}>
+            <div class="text-xs text-muted-foreground">
+              <T>Below one cent, not credited</T>
+            </div>
+          </Match>
+        </Switch>
       </div>
-    </div>
-    <div class="shrink-0 text-right">
-      <Switch
-        fallback={
-          <div class="text-xs text-muted-foreground">
-            <T>Recorded</T>
-          </div>
-        }
-      >
-        <Match when={props.deposit.status === "credited"}>
-          <div class="font-medium">
-            +{formatTokenBalance(props.deposit.credits)}
-          </div>
-          <div class="text-xs text-muted-foreground">
-            {formatDollarBalance(props.deposit.usdCents * CREDITS_PER_CENT)}
-          </div>
-        </Match>
-        <Match when={props.deposit.status === "dust"}>
-          <div class="text-xs text-muted-foreground">
-            <T>Below one cent, not credited</T>
-          </div>
-        </Match>
-      </Switch>
-    </div>
-  </li>
-)
+    </li>
+  )
+}
 
 /**
  * Pay with crypto: a personal deposit address for $TAO / $DITTO. Web only —

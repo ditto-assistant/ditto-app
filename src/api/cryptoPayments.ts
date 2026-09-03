@@ -33,6 +33,13 @@ export const CryptoDepositSchema = z.object({
   blockNumber: z.number(),
   status: z.string(),
   createdAt: z.string(),
+  /** Inbound extrinsic hashes found for this deposit (may be empty). */
+  txHashes: z.array(z.string()).optional(),
+  /** complete | partial | error | "" — how complete the extrinsic search was. */
+  txScan: z.string().optional(),
+  taoUsd: z.number().optional(),
+  dittoTao: z.number().optional(),
+  taoUsdSource: z.string().optional(),
 })
 export type CryptoDeposit = z.infer<typeof CryptoDepositSchema>
 
