@@ -99,6 +99,7 @@
     "codemirror": "^6.0.2",
     "d3-delaunay": "^6.0.4",
     "docx-preview": "^0.3.7",
+    "dompurify": "^3.4.14",
     "fflate": "^0.8.3",
     "firebase": "12.13.0",
     "graphology": "^0.26.0",
