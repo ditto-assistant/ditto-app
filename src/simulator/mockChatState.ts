@@ -181,7 +181,11 @@ const workflowProposalParts: ContentV2[] = [
     content: "",
     toolCallResponse: {
       id: "sim-workflow-proposal-call",
-      output: JSON.stringify({ output: JSON.stringify(workflowProposal) }),
+      // MCP-compatible tool results wrap JSON output in typed content blocks.
+      // The approval card must survive that transport shape after rehydration.
+      output: JSON.stringify({
+        content: [{ type: "text", text: JSON.stringify(workflowProposal) }],
+      }),
     },
   },
 ]
