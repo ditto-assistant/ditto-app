@@ -140,19 +140,24 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "apps",
     category: "integrations",
     summary:
-      "Connect Google Workspace apps — Gmail, Calendar, Docs, and Sheets — so Ditto can act on your behalf.",
+      "Browse and connect the full app catalog — including Google Workspace, productivity, developer, CRM, and communication tools — so Ditto can act across the services you use.",
     exampleQueries: [
       "connect my Gmail",
       "let Ditto use my Google Calendar",
-      "enable Google Docs",
+      "connect Notion",
+      "show my connected apps",
     ],
     howTo: [
       "Open Settings → Apps",
-      "Find the Google app you want (Gmail, Calendar, Docs, or Sheets)",
-      "Toggle it on and approve access in the Google sign-in popup",
-      "Back in chat, just ask Ditto to use it — e.g. 'add lunch to my calendar tomorrow at noon'",
+      "Search or filter the catalog and select Connect",
+      "Approve access in Composio's hosted connection flow, then return to Ditto",
+      "Use Code Mode to let Ditto discover and combine tools from a large app catalog efficiently",
     ],
     keywords: [
+      "apps",
+      "composio",
+      "integrations",
+      "connectors",
       "google",
       "workspace",
       "gmail",
@@ -644,7 +649,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "why is ditto writing javascript",
     ],
     howTo: [
-      "Turn it on for chat under Settings → Apps → 'Use Code Mode for tools' (Ditto also switches automatically past ~40 connected tools)",
+      "Turn it on for chat under Settings → Apps → 'Use Code Mode for tools' (Ditto also switches automatically for large connected catalogs)",
       "Browse the full tool reference at Settings → Code Mode",
       "Workflow script steps always run in the same sandbox — deterministic and free per run",
     ],

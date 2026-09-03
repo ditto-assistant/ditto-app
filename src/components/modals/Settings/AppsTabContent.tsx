@@ -21,6 +21,7 @@ import {
   Component,
   createEffect,
   createMemo,
+  createResource,
   createSignal,
   For,
   type ParentComponent,
@@ -32,6 +33,8 @@ import {
   GOOGLE_APPS,
 } from "@/components/apps/GoogleIcons"
 import AppIcon from "@/components/apps/AppIcon"
+import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
+import { listConnections } from "@/api/connectors"
 import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { Badge } from "@/components/ui/badge"
@@ -43,6 +46,13 @@ import { GitHubLinkedAccounts } from "@/components/modals/Settings/GitHubLinkedA
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDisconnectGoogleAccount,
@@ -75,6 +85,7 @@ import { msg, Plural, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { knowledgeGraphLabel } from "@/api/accessibleKnowledgeGraphs"
 import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
 import { useAutomationTools } from "@/hooks/useAutomations"
@@ -297,10 +308,10 @@ const DiscoverApps: Component = () => {
     <section class="space-y-3">
       <div>
         <h3 class="text-sm font-semibold">
-          <T>Discover apps</T>
+          <T>First-party Ditto apps</T>
         </h3>
         <p class="text-xs text-muted-foreground">
-          <T>Approved apps anyone can connect.</T>
+          <T>Built by Ditto and approved apps that use isolated memory.</T>
         </p>
       </div>
       <Show
@@ -333,6 +344,91 @@ const DiscoverApps: Component = () => {
   )
 }
 
+const UnifiedAppsCatalog: Component<{
+  hasLegacyGoogle: boolean
+  onManageGitHub: () => void
+  onManageGoogle: () => void
+}> = (props) => {
+  const github = useGitHubStatus()
+  const slack = useSlackStatus()
+  const discord = useDiscordStatus()
+  const [connectionsResource] = createResource(async () => {
+    const result = await listConnections()
+    if (result.err) return []
+    return result.ok
+  })
+  const connectedProviders = createMemo(
+    () =>
+      new Set(
+        (connectionsResource() ?? [])
+          .filter((connection) => connection.status !== "disconnected")
+          .map((connection) => connection.provider)
+      )
+  )
+  const services = createMemo<NativeCatalogApp[]>(() => [
+    {
+      slug: "whatsapp",
+      name: "WhatsApp",
+      description: "Connect your personal WhatsApp chats to Ditto memory.",
+      categories: ["communication", "team chat"],
+      logoKey: "whatsapp",
+      connected: connectedProviders().has("whatsapp"),
+      onManage: () => setSettingsSurfaceTab("connections"),
+    },
+    {
+      slug: "slack",
+      name: "Slack",
+      description: "Chat with Ditto in Slack and sync workspace history.",
+      categories: ["communication", "team chat"],
+      logoKey: "slack",
+      connected: slack.data?.connected ?? false,
+      onManage: () => setSettingsSurfaceTab("connections"),
+    },
+    {
+      slug: "discord",
+      name: "Discord",
+      description: "Add Ditto to a Discord server and sync conversations.",
+      categories: ["communication", "team chat"],
+      logoKey: "discord",
+      connected: discord.data?.connected ?? false,
+      onManage: () => setSettingsSurfaceTab("connections"),
+    },
+    {
+      slug: "telegram",
+      name: "Telegram",
+      description: "Connect Telegram chats to Ditto memory.",
+      categories: ["communication", "team chat"],
+      logoKey: "telegram",
+      connected: connectedProviders().has("telegram"),
+      onManage: () => setSettingsSurfaceTab("connections"),
+    },
+    {
+      slug: "github",
+      name: "GitHub",
+      description: "Let Ditto Code work in your repositories.",
+      categories: ["developer tools"],
+      connected: github.data?.connected ?? false,
+      onManage: props.onManageGitHub,
+    },
+    ...(props.hasLegacyGoogle
+      ? [
+          {
+            slug: "google",
+            name: "Google Workspace",
+            description:
+              "Manage the Google account used by Ditto's legacy Workspace tools.",
+            categories: ["productivity", "file management & storage"],
+            logoKey: "google",
+            connected: true,
+            onManage: props.onManageGoogle,
+          },
+        ]
+      : []),
+  ])
+
+  return <AppCatalog nativeApps={services()} />
+}
+
 const AppsTabContent: Component = () => {
   const t = useT()
   const googleStatus = useGoogleStatus()
@@ -341,6 +437,9 @@ const AppsTabContent: Component = () => {
   const disconnectAccount = useDisconnectGoogleAccount()
   const { connect, isConnecting } = useGoogleOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const [managedNativeApp, setManagedNativeApp] = createSignal<
+    "github" | "google"
+  >()
 
   const status = createMemo(() => {
     if (googleStatus.isPending) return null
@@ -404,6 +503,15 @@ const AppsTabContent: Component = () => {
 
   return (
     <div class="settings-apps-content space-y-6 p-4">
+      <UnifiedAppsCatalog
+        hasLegacyGoogle={(status()?.accounts?.length ?? 0) > 0}
+        onManageGitHub={() => setManagedNativeApp("github")}
+        onManageGoogle={() => setManagedNativeApp("google")}
+      />
+
+      {/* Code Mode is the best way to use a large connected catalog. */}
+      <CodeModeSection />
+
       {/* App data sharing (Ditto memory access requests + grants) */}
       <Card>
         <CardContent class="pt-6">
@@ -428,170 +536,213 @@ const AppsTabContent: Component = () => {
         </CardContent>
       </Card>
 
-      {/* Connected Accounts */}
-      <Card>
-        <CardHeader>
-          <div class="flex items-center justify-between">
-            <CardTitle class="text-base">
-              <T>Google Accounts</T>
-            </CardTitle>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                track("apps", { action: "connect_google" })
-                connect()
-              }}
-              disabled={isConnecting()}
-            >
-              <Plus class="h-4 w-4 mr-1" />
-              {isConnecting() ? <T>Connecting...</T> : <T>Add Account</T>}
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <div
-            role="note"
-            aria-label={t(msg("Google verification notice"))}
-            class="mb-4 flex gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3"
-          >
-            <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-            <div class="space-y-1">
-              <p class="text-xs font-medium text-foreground">
-                <T>Google verification is in progress</T>
-              </p>
-              <p class="text-xs leading-relaxed text-muted-foreground">
-                <T>
-                  Google has not yet approved Ditto for expanded Workspace
-                  access. Full Drive access requires additional verification and
-                  a security audit. The broader Gmail access we're working
-                  toward does too. Until that review is complete, Google may
-                  show an “unverified app” warning when you connect. This review
-                  is common for apps requesting broad account permissions;
-                  please review the permissions Google shows before continuing.
-                </T>
-              </p>
-            </div>
-          </div>
-          <p class="text-xs text-muted-foreground mb-3">
-            <T>
-              Ditto uses the primary account for Google Workspace tools. Add
-              multiple accounts, then choose which one should power Gmail,
-              Calendar, Docs, Sheets, and Drive actions. You can also save a
-              nickname like Work or Personal to make account selection clearer.
-            </T>
-          </p>
-          <Show
-            when={!googleStatus.isPending}
-            fallback={
-              <div class="space-y-2">
-                <Skeleton class="h-8 w-full" />
-                <Skeleton class="h-8 w-full" />
-              </div>
-            }
-          >
-            <Show
-              when={status()?.accounts && status()!.accounts.length > 0}
-              fallback={
-                <Show
-                  when={!(googleStatus.isError && !googleStatus.data)}
-                  fallback={
-                    <div class="space-y-2" role="alert">
-                      <p class="text-sm text-destructive">
-                        <T>We couldn&apos;t check your Google connection.</T>
-                      </p>
-                      <Button
-                        onClick={() => void googleStatus.refetch()}
-                        variant="outline"
-                        size="sm"
-                      >
-                        <T>Try again</T>
-                      </Button>
-                    </div>
-                  }
+      {/* Existing first-party Google connections stay manageable, but new
+          Google discovery and connections use the Composio catalog above. */}
+      <Dialog
+        open={managedNativeApp() === "google"}
+        onOpenChange={(open) => !open && setManagedNativeApp()}
+      >
+        <DialogContent class="max-h-[85vh] max-w-3xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              <T>Google Workspace</T>
+            </DialogTitle>
+            <DialogDescription>
+              <T>
+                Manage the Google account used by Ditto&apos;s legacy Workspace
+                tools.
+              </T>
+            </DialogDescription>
+          </DialogHeader>
+          <div class="space-y-4">
+            {/* Connected Accounts */}
+            <Card>
+              <CardHeader>
+                <div class="flex items-center justify-between">
+                  <CardTitle class="text-base">
+                    <T>Google Accounts</T>
+                  </CardTitle>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      track("apps", { action: "connect_google" })
+                      connect()
+                    }}
+                    disabled={isConnecting()}
+                  >
+                    <Plus class="h-4 w-4 mr-1" />
+                    {isConnecting() ? <T>Connecting...</T> : <T>Add Account</T>}
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div
+                  role="note"
+                  aria-label={t(msg("Google verification notice"))}
+                  class="mb-4 flex gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3"
                 >
-                  <div class="text-center py-6">
-                    <Unlink class="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-40" />
-                    <p class="text-sm text-muted-foreground">
-                      <T>No Google accounts connected</T>
+                  <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <div class="space-y-1">
+                    <p class="text-xs font-medium text-foreground">
+                      <T>Google verification is in progress</T>
                     </p>
-                    <p class="text-xs text-muted-foreground mt-1">
+                    <p class="text-xs leading-relaxed text-muted-foreground">
                       <T>
-                        Connect your Google account to enable Workspace apps
+                        Google has not yet approved Ditto for expanded Workspace
+                        access. Full Drive access requires additional
+                        verification and a security audit. The broader Gmail
+                        access we're working toward does too. Until that review
+                        is complete, Google may show an “unverified app” warning
+                        when you connect. This review is common for apps
+                        requesting broad account permissions; please review the
+                        permissions Google shows before continuing.
                       </T>
                     </p>
                   </div>
+                </div>
+                <p class="text-xs text-muted-foreground mb-3">
+                  <T>
+                    Ditto uses the primary account for Google Workspace tools.
+                    Add multiple accounts, then choose which one should power
+                    Gmail, Calendar, Docs, Sheets, and Drive actions. You can
+                    also save a nickname like Work or Personal to make account
+                    selection clearer.
+                  </T>
+                </p>
+                <Show
+                  when={!googleStatus.isPending}
+                  fallback={
+                    <div class="space-y-2">
+                      <Skeleton class="h-8 w-full" />
+                      <Skeleton class="h-8 w-full" />
+                    </div>
+                  }
+                >
+                  <Show
+                    when={status()?.accounts && status()!.accounts.length > 0}
+                    fallback={
+                      <Show
+                        when={!(googleStatus.isError && !googleStatus.data)}
+                        fallback={
+                          <div class="space-y-2" role="alert">
+                            <p class="text-sm text-destructive">
+                              <T>
+                                We couldn&apos;t check your Google connection.
+                              </T>
+                            </p>
+                            <Button
+                              onClick={() => void googleStatus.refetch()}
+                              variant="outline"
+                              size="sm"
+                            >
+                              <T>Try again</T>
+                            </Button>
+                          </div>
+                        }
+                      >
+                        <div class="text-center py-6">
+                          <Unlink class="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-40" />
+                          <p class="text-sm text-muted-foreground">
+                            <T>No Google accounts connected</T>
+                          </p>
+                          <p class="text-xs text-muted-foreground mt-1">
+                            <T>
+                              Connect your Google account to enable Workspace
+                              apps
+                            </T>
+                          </p>
+                        </div>
+                      </Show>
+                    }
+                  >
+                    <div class="divide-y divide-border">
+                      <For each={status()!.accounts}>
+                        {(account) => (
+                          <ConnectedAccountRow
+                            account={account}
+                            onMakeActive={() => handleMakeActive(account)}
+                            onSaveNickname={(nickname) =>
+                              handleSaveNickname(account, nickname)
+                            }
+                            onDisconnect={() => handleDisconnect(account)}
+                            isUpdating={updateSettings.isPending}
+                            isSavingNickname={updateAccount.isPending}
+                            isDisconnecting={disconnectAccount.isPending}
+                          />
+                        )}
+                      </For>
+                    </div>
+                  </Show>
                 </Show>
-              }
-            >
-              <div class="divide-y divide-border">
-                <For each={status()!.accounts}>
-                  {(account) => (
-                    <ConnectedAccountRow
-                      account={account}
-                      onMakeActive={() => handleMakeActive(account)}
-                      onSaveNickname={(nickname) =>
-                        handleSaveNickname(account, nickname)
-                      }
-                      onDisconnect={() => handleDisconnect(account)}
-                      isUpdating={updateSettings.isPending}
-                      isSavingNickname={updateAccount.isPending}
-                      isDisconnecting={disconnectAccount.isPending}
-                    />
-                  )}
-                </For>
-              </div>
-            </Show>
-          </Show>
-        </CardContent>
-      </Card>
+              </CardContent>
+            </Card>
 
-      {/* Apps Grid */}
-      <Card>
-        <CardHeader>
-          <div class="flex items-center justify-between">
-            <CardTitle class="text-base">
-              <T>Services</T>
-            </CardTitle>
-            <Show when={activeCount() > 0}>
-              <Badge variant="secondary" class="text-xs">
-                <T>
-                  <Var>{activeCount()}</Var> active
-                </T>
-              </Badge>
-            </Show>
+            {/* Apps Grid */}
+            <Card>
+              <CardHeader>
+                <div class="flex items-center justify-between">
+                  <CardTitle class="text-base">
+                    <T>Services</T>
+                  </CardTitle>
+                  <Show when={activeCount() > 0}>
+                    <Badge variant="secondary" class="text-xs">
+                      <T>
+                        <Var>{activeCount()}</Var> active
+                      </T>
+                    </Badge>
+                  </Show>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <Show
+                  when={!googleStatus.isPending}
+                  fallback={
+                    <div class="space-y-3">
+                      <For each={[1, 2, 3, 4, 5]}>
+                        {() => <Skeleton class="h-16 w-full rounded-lg" />}
+                      </For>
+                    </div>
+                  }
+                >
+                  <div class="space-y-2">
+                    <For each={GOOGLE_APPS}>
+                      {(app) => (
+                        <AppCard
+                          app={app}
+                          enabled={isAppEnabled(app)}
+                          isConnected={status()?.isConnected ?? false}
+                          onToggle={(enabled) => handleToggle(app, enabled)}
+                        />
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </CardContent>
+            </Card>
           </div>
-        </CardHeader>
-        <CardContent>
-          <Show
-            when={!googleStatus.isPending}
-            fallback={
-              <div class="space-y-3">
-                <For each={[1, 2, 3, 4, 5]}>
-                  {() => <Skeleton class="h-16 w-full rounded-lg" />}
-                </For>
-              </div>
-            }
-          >
-            <div class="space-y-2">
-              <For each={GOOGLE_APPS}>
-                {(app) => (
-                  <AppCard
-                    app={app}
-                    enabled={isAppEnabled(app)}
-                    isConnected={status()?.isConnected ?? false}
-                    onToggle={(enabled) => handleToggle(app, enabled)}
-                  />
-                )}
-              </For>
-            </div>
-          </Show>
-        </CardContent>
-      </Card>
-      {/* Code Mode */}
-      <CodeModeSection />
-      {/* GitHub */}
-      <GitHubSection />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={managedNativeApp() === "github"}
+        onOpenChange={(open) => !open && setManagedNativeApp()}
+      >
+        <DialogContent class="max-h-[85vh] max-w-3xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              <T>GitHub</T>
+            </DialogTitle>
+            <DialogDescription>
+              <T>
+                Connect your GitHub account to let Ditto Code clone and work on
+                your repositories.
+              </T>
+            </DialogDescription>
+          </DialogHeader>
+          <GitHubSection />
+        </DialogContent>
+      </Dialog>
       {/* Slack and Discord render under Settings → Connections, alongside the
           sync-only connectors, so every chat app lives in one place. */}
     </div>
@@ -608,43 +759,51 @@ const CodeModeSection: Component = () => {
   const codeMode = useCodeModePreference()
   return (
     <Card>
-      <CardHeader>
-        <CardTitle class="text-base">
-          <T>Code Mode</T>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div class="rounded-lg border p-3">
-          <div class="flex items-center justify-between gap-3">
-            <div class="space-y-0.5">
-              <div class="text-sm font-medium">
-                <T>Use Code Mode for tools</T>
-              </div>
-              <p class="text-xs text-muted-foreground">
-                <T>
-                  Have the agent discover and call tools by writing code in a
-                  sandbox instead of receiving every tool's schema. Scales to
-                  many connected tools and apps. When off, Ditto turns this on
-                  automatically once you have more than{" "}
-                  <Var>{CODE_MODE_AUTO_THRESHOLD}</Var> connected tools.
-                </T>
-              </p>
+      <CardTitle class="sr-only">
+        <T>Code Mode</T>
+      </CardTitle>
+      <CardContent class="p-4">
+        <div class="flex items-center justify-between gap-4">
+          <div class="min-w-0 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-sm font-semibold">
+                <T>Code Mode</T>
+              </span>
+              <Badge
+                variant={codeMode.codeMode() ? "default" : "secondary"}
+                class="text-[10px]"
+              >
+                {codeMode.codeMode() ? (
+                  <T>On</T>
+                ) : (
+                  <T>Automatic for large catalogs</T>
+                )}
+              </Badge>
+            </div>
+            <p class="text-xs leading-relaxed text-muted-foreground">
+              <T>
+                Best for connected apps: Ditto discovers only the tools it needs
+                and can combine many calls in one sandboxed script. When off, it
+                switches on automatically past{" "}
+                <Var>{CODE_MODE_AUTO_THRESHOLD}</Var> tools.
+              </T>{" "}
               <a
                 href="/settings/code-mode"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="inline-block text-xs font-medium text-primary underline-offset-2 hover:underline"
+                class="font-medium text-primary underline-offset-2 hover:underline"
               >
-                <T>How Code Mode works &amp; full tool reference ↗</T>
+                <T>View reference</T>
               </a>
-            </div>
-            <Switch
-              checked={codeMode.codeMode()}
-              onChange={(v) => codeMode.setCodeMode(v)}
-              disabled={codeMode.isPending()}
-              aria-label={t(msg("Use Code Mode for tools"))}
-            />
+            </p>
           </div>
+          <Switch
+            checked={codeMode.codeMode()}
+            onChange={(v) => codeMode.setCodeMode(v)}
+            disabled={codeMode.isPending()}
+            aria-label={t(msg("Use Code Mode for tools"))}
+            class="min-h-11 min-w-11 justify-center"
+          />
         </div>
       </CardContent>
     </Card>
@@ -730,21 +889,8 @@ const GitHubSection: Component = () => {
   })
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle class="flex items-center gap-2 text-base">
-          <Github class="h-5 w-5" />
-          GitHub
-        </CardTitle>
-      </CardHeader>
-      <CardContent class="space-y-4">
-        <p class="text-sm text-muted-foreground">
-          <T>
-            Connect your GitHub account to let Ditto Code clone and work on your
-            repositories.
-          </T>
-        </p>
-
+    <Card class="border-0 bg-transparent shadow-none">
+      <CardContent class="space-y-4 p-0">
         <Show
           when={!status.isPending}
           fallback={

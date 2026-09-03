@@ -102,6 +102,15 @@ import {
   ArtifactDeleteApprovalCard,
   parseArtifactDeleteProposal,
 } from "./ArtifactDeleteApprovalCard"
+import {
+  ComposioActionApprovalCard,
+  parseComposioActionProposal,
+} from "./ComposioActionApprovalCard"
+import {
+  parseToolSearchQuery,
+  parseToolSearchResults,
+  ToolSearchResultsCard,
+} from "./ToolSearchResultsCard"
 import { parseCapabilityWalkthrough, WalkthroughCard } from "./WalkthroughCard"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
@@ -543,6 +552,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "automation_proposal",
   "browser_action_proposal",
   "capability_walkthrough",
+  "composio_action_proposal",
   "feedback_proposal",
   "job_approval_proposal",
   "recipe_proposal",
@@ -1300,6 +1310,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           )
         }
 
+        if (originToolName === "search_tools") {
+          const toolSearchResult = parseToolSearchResults(parsedOutput)
+          if (toolSearchResult) {
+            const toolArgs = part.toolCallResponse?.id
+              ? toolCallArgsById().get(part.toolCallResponse.id)
+              : undefined
+            return (
+              <ToolSearchResultsCard
+                result={toolSearchResult}
+                query={parseToolSearchQuery(toolArgs)}
+              />
+            )
+          }
+        }
+
         if (
           originToolName === "browser_navigate" ||
           originToolName === "browser_inspect"
@@ -1384,6 +1409,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseArtifactDeleteProposal(interactiveOutput)
           if (proposal) {
             return <ArtifactDeleteApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "composio_action_proposal") {
+          const proposal = parseComposioActionProposal(interactiveOutput)
+          if (proposal) {
+            return <ComposioActionApprovalCard proposal={proposal} />
           }
         }
 
