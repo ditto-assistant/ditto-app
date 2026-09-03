@@ -61,6 +61,12 @@ export interface PromptV2Content {
   safety?: ContentSafety
 }
 
+export interface PromptContextMention {
+  type: "app" | "mcp_server"
+  id: string
+  token: string
+}
+
 // Tool call information for streaming
 /**
  * Per-message token consumption + billed cost, from the terminal `chat.usage`
@@ -471,6 +477,10 @@ export async function prompt(opts: {
   // When true the backend skips automatic long-term memory retrieval for this
   // message. Explicit memory tools remain available to the model.
   skipMemories?: boolean
+  // Connected integrations explicitly selected from the composer's @ picker.
+  // The backend resolves these IDs against live, policy-filtered connections
+  // before adding per-turn routing context.
+  contextMentions?: PromptContextMention[]
   // When provided, the backend persists this instead of the raw input.
   inputSummary?: PromptV2Content[]
   // When provided, the backend persists this instead of the raw LLM output.
@@ -662,6 +672,9 @@ export async function prompt(opts: {
     }
     if (opts.skipMemories) {
       body.skipMemories = true
+    }
+    if (opts.contextMentions?.length) {
+      body.contextMentions = opts.contextMentions
     }
     if (opts.inputSummary) {
       body.inputSummary = opts.inputSummary
