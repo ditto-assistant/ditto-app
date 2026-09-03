@@ -1799,6 +1799,12 @@ let simulatorConnections: SimulatorConnection[] = [
   },
 ]
 
+const simulatorConnectorUnread = new Map<string, number>([
+  ["external:telegram-sim-1", 4],
+  ["external:slack-sim-frontend", 2],
+  ["external:discord-sim-general", 1],
+])
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -3097,6 +3103,44 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { synced, connection } }
   }
   // --- Connector-thread per-message rows (native 1:1 connector chat) ---
+  if (
+    method === "GET" &&
+    /\/api\/v5\/users\/[^/]+\/connector-thread-read-states(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        threads: [...simulatorConnectorUnread].map(
+          ([sessionId, unreadCount]) => ({
+            sessionId,
+            provider: sessionId.split(":")[1]?.split("-")[0] ?? "",
+            unreadCount,
+          })
+        ),
+      },
+    }
+  }
+  const connectorThreadReadMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/read$/
+  )
+  if (method === "POST" && connectorThreadReadMatch) {
+    const sessionId = decodeURIComponent(connectorThreadReadMatch[1])
+    simulatorConnectorUnread.set(sessionId, 0)
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        sessionId,
+        provider: sessionId.split(":")[1]?.split("-")[0] ?? "",
+        unreadCount: 0,
+        nativeSupported: ["telegram", "slack", "whatsapp"].includes(
+          sessionId.split(":")[1]?.split("-")[0] ?? ""
+        ),
+        providerSynced: true,
+      },
+    }
+  }
   const connectorThreadMessagesMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/messages(?:\?|$)/
   )
