@@ -88,5 +88,9 @@ export async function fetchWithDittoHeadersForUser(
     }
   }
 
-  return fetch(url, { ...options, headers })
+  return fetch(url, {
+    ...options,
+    credentials: options.credentials ?? "include",
+    headers,
+  })
 }

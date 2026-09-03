@@ -8,7 +8,7 @@ const firebaseMocks = vi.hoisted(() => {
   const unsubscribeAuth = vi.fn()
   return {
     auth: {
-      currentUser: null,
+      currentUser: null as { getIdToken: () => Promise<string> } | null,
       onAuthStateChanged: vi.fn((callback: (user: null) => void) => {
         Promise.resolve().then(() => callback(null))
         return unsubscribeAuth
@@ -34,6 +34,13 @@ const revenueCatMocks = vi.hoisted(() => ({
 const queryClientMocks = vi.hoisted(() => ({
   clearQueryCaches: vi.fn(),
 }))
+
+const firstPartySessionMocks = vi.hoisted(() => ({
+  clear: vi.fn(() => Promise.resolve()),
+  sync: vi.fn(() => Promise.resolve()),
+}))
+
+const signOutFailure = vi.fn()
 
 vi.mock("@capacitor/core", () => ({
   Capacitor: {
@@ -70,9 +77,18 @@ vi.mock("../lib/queryClient", () => ({
   clearQueryCaches: queryClientMocks.clearQueryCaches,
 }))
 
+vi.mock("../lib/firstPartySession", () => ({
+  clearFirstPartySession: firstPartySessionMocks.clear,
+  syncFirstPartySession: firstPartySessionMocks.sync,
+}))
+
 function SignOutButton() {
   const auth = useAuth()
-  return <button onClick={() => void auth.signOut()}>Sign out</button>
+  return (
+    <button onClick={() => void auth.signOut().catch(signOutFailure)}>
+      Sign out
+    </button>
+  )
 }
 
 function AuthActionButtons() {
@@ -96,6 +112,7 @@ function AuthActionButtons() {
 describe("AuthProvider signOut", () => {
   beforeEach(() => {
     capacitorMocks.isNativePlatform = false
+    firebaseMocks.auth.currentUser = null
     localStorage.clear()
     vi.clearAllMocks()
   })
@@ -126,6 +143,28 @@ describe("AuthProvider signOut", () => {
     await waitFor(() => {
       expect(queryClientMocks.clearQueryCaches).toHaveBeenCalledTimes(1)
     })
+    expect(firstPartySessionMocks.clear).toHaveBeenCalledTimes(1)
+  })
+
+  it("reports a shared-cookie logout failure to the caller", async () => {
+    firstPartySessionMocks.clear.mockRejectedValueOnce(
+      new Error("session endpoint unavailable")
+    )
+
+    render(() => (
+      <AuthProvider>
+        <SignOutButton />
+      </AuthProvider>
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }))
+
+    await waitFor(() => {
+      expect(signOutFailure).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "session endpoint unavailable" })
+      )
+    })
+    expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
   })
 
   it("resets the Capacitor native auth bridge before adding another account on native", async () => {
@@ -183,6 +222,39 @@ describe("AuthProvider signOut", () => {
       expect(screen.getByTestId("account-state-version")).toHaveTextContent("1")
     })
     expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
+  })
+
+  it("waits for the new account cookie before completing an account switch", async () => {
+    let finishSync!: () => void
+    const switchedUser = {
+      getIdToken: vi.fn().mockResolvedValue("account-2-token"),
+    }
+    firebaseMocks.setActiveAccountSession.mockImplementationOnce(() => {
+      firebaseMocks.auth.currentUser = switchedUser
+    })
+    firstPartySessionMocks.sync.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishSync = resolve
+      })
+    )
+
+    render(() => (
+      <AuthProvider>
+        <AuthActionButtons />
+      </AuthProvider>
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch account" }))
+
+    await waitFor(() => {
+      expect(firstPartySessionMocks.sync).toHaveBeenCalledWith(switchedUser)
+    })
+    expect(screen.getByTestId("account-state-version")).toHaveTextContent("0")
+
+    finishSync()
+    await waitFor(() => {
+      expect(screen.getByTestId("account-state-version")).toHaveTextContent("1")
+    })
   })
 
   it("clears account-scoped state before awaiting active account removal fallback", async () => {

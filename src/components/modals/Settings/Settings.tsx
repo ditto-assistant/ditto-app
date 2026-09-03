@@ -90,8 +90,19 @@ function useSettingsContent() {
   const { showConfirmationDialog } = useConfirmationDialog()
   const { gate, isSimulator } = useSimulatorGate()
 
-  const handleLogout = () => {
-    signOut()
+  const handleLogout = async () => {
+    try {
+      await signOut()
+    } catch (error) {
+      console.error("Unable to clear shared HeyDitto session:", error)
+      toast.error(
+        t(
+          msg(
+            "Signed out of this app, but Ditto could not finish signing you out everywhere. Check your connection and try again."
+          )
+        )
+      )
+    }
   }
 
   const handleAddAccount = () => {

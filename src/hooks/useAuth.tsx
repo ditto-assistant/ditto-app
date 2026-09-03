@@ -28,6 +28,10 @@ import {
   ACTIVE_ACCOUNT_STORAGE_KEY,
 } from "../lib/authStorageKeys"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "../lib/apiBase"
+import {
+  clearFirstPartySession,
+  syncFirstPartySession,
+} from "../lib/firstPartySession"
 import { prefetchQueries } from "../lib/prefetchQueries"
 import { clearQueryCaches } from "../lib/queryClient"
 import {
@@ -139,6 +143,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
           }
           // Prefetch modal queries after auth ready
           prefetchQueries(firebaseUser.uid)
+          if (!Capacitor.isNativePlatform()) {
+            void syncFirstPartySession(firebaseUser).catch((err) => {
+              console.warn("Unable to refresh shared HeyDitto session:", err)
+            })
+          }
         }
       },
       (err) => {
@@ -189,6 +198,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
     clearQueryCaches()
   }
 
+  const refreshSharedBrowserSession = async () => {
+    if (Capacitor.isNativePlatform()) return
+    const nextUser = getActiveAuth().currentUser
+    const sessionUpdate = nextUser
+      ? syncFirstPartySession(nextUser)
+      : clearFirstPartySession()
+    await sessionUpdate
+  }
+
   const resetNativeAuthSession = async (action: string) => {
     if (!Capacitor.isNativePlatform()) return
 
@@ -220,6 +238,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
     await logOutNativePurchases("before account switch")
     await resetNativeAuthSession("before account switch")
     setActiveAccountSession(accountID)
+    // Do not let callers open a sibling console until the shared cookie
+    // represents the newly active account.
+    await refreshSharedBrowserSession()
     resetAccountScopedState()
   }
 
@@ -233,6 +254,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       resetAccountScopedState()
     }
     await removeAccountSession(accountID)
+    await refreshSharedBrowserSession()
     if (!removingActiveAccount) {
       resetAccountScopedState()
     }
@@ -248,6 +270,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
 
     await removeAccountSession(accountID)
+
+    await refreshSharedBrowserSession()
     resetAccountScopedState()
     clearQueryCachesIfFullySignedOut()
   }
