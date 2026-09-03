@@ -46,6 +46,23 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+
+vi.mock("@/api/composio", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/composio")>()
+  return {
+    ...actual,
+    getComposioActionProposal: vi.fn(async () => ({
+      ok: undefined,
+      err: undefined,
+    })),
+    approveComposioActionProposal: vi.fn(),
+    denyComposioActionProposal: vi.fn(),
+  }
+})
+
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
   useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
@@ -152,6 +169,46 @@ const openActivity = () => {
 }
 
 describe("MessagePartsRenderer activity grouping", () => {
+  it("renders every Code Mode destructive proposal as its own approval card", () => {
+    const parts: ContentV2[] = Array.from({ length: 10 }, (_, index) => ({
+      type: "tool_result" as const,
+      content: "",
+      toolCallResponse: {
+        id: `code:delete-batch:${index + 1}`,
+        output: JSON.stringify({
+          kind: "composio_action_proposal",
+          proposalId: `proposal-${index + 1}`,
+          status: "awaiting_confirmation",
+          message: "Review request created.",
+          spec: {
+            proposalId: `proposal-${index + 1}`,
+            appName: "Google Drive",
+            toolkitSlug: "googledrive",
+            actionName: `Delete file ${index + 1}`,
+            toolSlug: "GOOGLEDRIVE_DELETE_FILE",
+            arguments: { fileId: `file-${index + 1}` },
+            expiresAt: "2026-09-03T12:00:00Z",
+          },
+        }),
+      },
+    }))
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="delete-batch" />
+    ))
+
+    expect(screen.getAllByText(/confirmation required/i)).toHaveLength(10)
+    expect(screen.getAllByRole("button", { name: /^approve$/i })).toHaveLength(
+      10
+    )
+    expect(screen.getAllByRole("button", { name: /^reject$/i })).toHaveLength(
+      10
+    )
+    expect(
+      document.querySelectorAll("[data-composio-action-proposal]")
+    ).toHaveLength(10)
+  })
+
   it("renders tool search results as a dedicated tool list", () => {
     const parts: ContentV2[] = [
       {

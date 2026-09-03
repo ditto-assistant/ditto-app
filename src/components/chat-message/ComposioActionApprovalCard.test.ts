@@ -38,4 +38,25 @@ describe("parseComposioActionProposal", () => {
       })
     ).toBeNull()
   })
+
+  test.each(["approved", "denied", "failed", "expired"])(
+    "accepts persisted %s history state",
+    (status) => {
+      expect(
+        parseComposioActionProposal({
+          kind: "composio_action_proposal",
+          status,
+          spec: {
+            proposalId: "proposal-1",
+            appName: "Google Drive",
+            toolkitSlug: "googledrive",
+            actionName: "Delete file",
+            toolSlug: "GOOGLEDRIVE_DELETE_FILE",
+            arguments: { fileId: "file-1" },
+            expiresAt: "2026-09-02T12:00:00Z",
+          },
+        })
+      ).not.toBeNull()
+    }
+  )
 })

@@ -18,7 +18,16 @@ import { msg, T, useT } from "@/i18n"
 
 export const ComposioActionProposalSchema = z.object({
   kind: z.literal("composio_action_proposal"),
-  status: z.literal("awaiting_confirmation"),
+  proposalId: z.string().optional(),
+  status: z.enum([
+    "awaiting_confirmation",
+    "pending",
+    "executing",
+    "approved",
+    "denied",
+    "failed",
+    "expired",
+  ]),
   message: z.string().default(""),
   spec: z.object({
     proposalId: z.string(),
@@ -77,7 +86,7 @@ export const ComposioActionApprovalCard: Component<{
   const state = createMemo<CardState>(() => {
     const local = override()
     if (local) return local
-    switch (serverState()?.status) {
+    switch (serverState()?.status ?? props.proposal.status) {
       case "executing":
         return "approving"
       case "approved":
@@ -127,7 +136,10 @@ export const ComposioActionApprovalCard: Component<{
   )
 
   return (
-    <div class="my-2 rounded-lg border border-destructive/30 bg-card p-4">
+    <div
+      class="my-2 rounded-lg border border-destructive/30 bg-card p-4"
+      data-composio-action-proposal={spec().proposalId}
+    >
       <div class="flex items-start gap-3">
         <ShieldAlert size={18} class="mt-0.5 shrink-0 text-destructive" />
         <div class="min-w-0 flex-1">
@@ -136,7 +148,7 @@ export const ComposioActionApprovalCard: Component<{
           </p>
           <h3 class="mt-0.5 font-medium">{spec().actionName}</h3>
           <p class="mt-1 text-sm text-muted-foreground">
-            <T>Ditto wants to run this action in</T> {spec().appName}
+            <T>Review this action before Ditto runs it in</T> {spec().appName}
             <Show when={spec().account}> · {spec().account}</Show>.
           </p>
 
@@ -174,7 +186,7 @@ export const ComposioActionApprovalCard: Component<{
                     when={state() === "approved"}
                     fallback={
                       state() === "denied" ? (
-                        <T>Denied — nothing was changed</T>
+                        <T>Rejected — nothing was changed</T>
                       ) : state() === "expired" ? (
                         <T>Expired — nothing was changed</T>
                       ) : (
@@ -207,7 +219,7 @@ export const ComposioActionApprovalCard: Component<{
                   when={state() === "denying"}
                   fallback={
                     <>
-                      <X size={14} /> <T>Deny</T>
+                      <X size={14} /> <T>Reject</T>
                     </>
                   }
                 >
