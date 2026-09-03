@@ -6,6 +6,7 @@ import {
 } from "@/api/userContent"
 import { track } from "@/lib/analytics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
+import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { useConfirmationDialog } from "./useConfirmationDialog"
@@ -38,6 +39,19 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
   ): Promise<void> => {
     if (!user()?.uid) return
     if (!docId) return
+    // A not-yet-finalized message still carries a client-only placeholder id
+    // (`pending-*`/`remote-*`). Deleting it would hit the v4 endpoint with an id
+    // that does not exist server-side, 404, and leave the row in a half-deleted
+    // state. Refuse and tell the user to wait for the message to finish saving.
+    if (isClientPlaceholderPairId(docId)) {
+      toast.error(
+        "This message is still saving — try deleting it again in a moment."
+      )
+      options.onError?.(
+        new Error("Cannot delete a message that is still saving")
+      )
+      return
+    }
     track("memory_detail", { action: "delete" })
     try {
       const toastId = toast.loading(t(msg("Deleting memory...")))
@@ -132,6 +146,14 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
     options: MemoryDeletionOptions = {}
   ): void => {
     if (!user()?.uid) return
+    // Don't even open the confirm dialog for a not-yet-finalized message; its
+    // placeholder id can't be deleted server-side (see deleteMemory guard).
+    if (isClientPlaceholderPairId(docId)) {
+      toast.error(
+        "This message is still saving — try deleting it again in a moment."
+      )
+      return
+    }
     const title = t(msg("Delete Memory?"))
     const content = t(
       msg(

@@ -21,7 +21,7 @@ const Switch: Component<{
       aria-label={props["aria-label"]}
       class={cn("relative inline-flex items-center", props.class)}
     >
-      <SwitchPrimitive.Input />
+      <SwitchPrimitive.Input aria-label={props["aria-label"]} />
       {/* The OFF state is the base class list, not a `data-[unchecked]:`
           variant: Kobalte only stamps `data-checked`, so every off-state
           variant here silently never matched. That is why the track rendered
