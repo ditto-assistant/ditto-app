@@ -521,6 +521,18 @@ describe("MessagePartsRenderer activity grouping", () => {
         JSON.stringify({ output: JSON.stringify(proposal) }),
     },
     {
+      name: "an MCP content block",
+      output: (proposal: Record<string, unknown>) =>
+        JSON.stringify({
+          content: [{ type: "text", text: JSON.stringify(proposal) }],
+        }),
+    },
+    {
+      name: "an MCP structured content field",
+      output: (proposal: Record<string, unknown>) =>
+        JSON.stringify({ structuredContent: proposal }),
+    },
+    {
       name: "an already-decoded object",
       output: (proposal: Record<string, unknown>) =>
         proposal as unknown as string,

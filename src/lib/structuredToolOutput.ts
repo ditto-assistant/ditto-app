@@ -4,6 +4,9 @@ const WRAPPER_KEYS = [
   "data",
   "toolCallResponse",
   "response",
+  "structuredContent",
+  "content",
+  "text",
 ] as const
 
 const MAX_PARSE_DEPTH = 4
@@ -45,6 +48,17 @@ export function findStructuredOutputRecord(
   depth = 0
 ): Record<string, unknown> | null {
   if (depth > MAX_PARSE_DEPTH) return null
+
+  // MCP CallToolResult content is an array of typed blocks. Follow those
+  // blocks without broadening parseStructuredRecord's record-only contract.
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const nested = findStructuredOutputRecord(item, accepts, depth + 1)
+      if (nested) return nested
+    }
+    return null
+  }
+
   const record = parseStructuredRecord(value)
   if (!record) return null
   if (accepts(record)) return record

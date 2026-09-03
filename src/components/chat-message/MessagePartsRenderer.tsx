@@ -93,6 +93,7 @@ import {
   hasAndroidExplicitContentSafety,
 } from "@/lib/androidModeration"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -516,31 +517,13 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "workflow_approval_proposal",
 ])
 
-const INTERACTIVE_TOOL_RESULT_WRAPPERS = [
-  "output",
-  "result",
-  "data",
-  "toolCallResponse",
-  "response",
-]
-
 const getInteractiveToolResultRecord = (
-  value: unknown,
-  depth = 0
+  value: unknown
 ): Record<string, unknown> | null => {
-  if (depth > 4) return null
-  const record = parseStructuredRecord(value)
-  if (!record) return null
-  const kind = record.kind
-  if (typeof kind === "string" && INTERACTIVE_TOOL_RESULT_KINDS.has(kind)) {
-    return record
-  }
-  for (const key of INTERACTIVE_TOOL_RESULT_WRAPPERS) {
-    if (!(key in record)) continue
-    const nested = getInteractiveToolResultRecord(record[key], depth + 1)
-    if (nested) return nested
-  }
-  return null
+  return findStructuredOutputRecord(value, (record) => {
+    const kind = record.kind
+    return typeof kind === "string" && INTERACTIVE_TOOL_RESULT_KINDS.has(kind)
+  })
 }
 
 const isGenerativeToolResult = (part: ContentV2) => {

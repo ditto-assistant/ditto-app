@@ -29,6 +29,12 @@ describe("findStructuredOutputRecord", () => {
     { output: { kind: "ui_action" } },
     { result: { data: { kind: "ui_action" } } },
     { toolCallResponse: { response: '{"kind":"ui_action"}' } },
+    {
+      content: [{ type: "text", text: '{"kind":"ui_action"}' }],
+    },
+    {
+      structuredContent: { kind: "ui_action" },
+    },
   ])("finds a domain record inside known transport wrappers", (value) => {
     expect(findStructuredOutputRecord(value, isAction)).toEqual({
       kind: "ui_action",
