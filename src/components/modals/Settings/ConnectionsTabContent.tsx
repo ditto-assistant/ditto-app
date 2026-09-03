@@ -53,6 +53,7 @@ import {
   savePendingConnectorOAuth,
 } from "@/lib/connectorOAuth"
 import {
+  DITTO_DESKTOP_DOWNLOAD_URL,
   GOOGLE_MESSAGES_SIGN_IN_URL,
   PAIRING_POLL_INTERVAL_MS,
   parseGoogleMessagesCookies,
@@ -656,7 +657,8 @@ const ConnectorCard: Component<{
 
 // Human labels for the auth flows a connector can offer, used by the
 // "Use … instead" fallback links. The "cookies" flow is Google Messages'
-// Google Account pairing today, so it is labelled as such.
+// Google Account pairing (done from Ditto Desktop; pasting cookies is the
+// demoted fallback here), so it is labelled as such.
 const AUTH_METHOD_LABELS: Record<ConnectorAuthKind, string> = {
   cookies: "Google Account sign-in",
   qr: "a QR code",
@@ -690,7 +692,7 @@ const pairingInstructions = (connector: Connector, kind: string): string => {
 // What the QR fallback is about to do, shown before the code is requested.
 const qrIntro = (connector: Connector): string => {
   if (connector.id === "googlemessages") {
-    return "Ditto will show a QR code to scan from Google Messages on your phone (profile picture, Device pairing, QR code scanner). Google has removed this option for some accounts and regions; if you don't see it, use Google Account sign-in instead."
+    return "Ditto will show a QR code to scan from Google Messages on your phone (profile picture, Device pairing, QR code scanner). If your phone only offers Google Account pairing, use Google Account sign-in from Ditto Desktop instead."
   }
   if (connector.id === "whatsapp") {
     return "Ditto will show a QR code to scan from WhatsApp on your phone (Settings, Linked devices, Link a device)."
@@ -704,9 +706,10 @@ const qrIntro = (connector: Connector): string => {
 // rounds (Telegram's login code, then 2FA password; a device-pairing wait
 // that polls until the phone confirms) until connected.
 //
-// A connector may offer more than one flow (Google Messages: Google Account
-// sign-in by default, QR as a fallback). The form opens on the preferred one
-// and offers the others as "Use … instead" links until a flow is underway.
+// A connector may offer more than one flow (Google Messages: QR by default,
+// Google Account sign-in via Ditto Desktop with cookie paste as a demoted
+// fallback). The form opens on the preferred one and offers the others as
+// "Use … instead" links until a flow is underway.
 export const ConnectForm: Component<{
   connector: Connector
   onCancel: () => void
@@ -728,6 +731,9 @@ export const ConnectForm: Component<{
   // Initial inputs.
   const [phone, setPhone] = createSignal("") // phone (Telegram), E.164 from PhoneInput
   const [cookieText, setCookieText] = createSignal("") // cookies (Google Messages)
+  // The paste box is a last resort behind a disclosure: the supported way to
+  // do Google Account pairing is Ditto Desktop, which captures the sign-in.
+  const [showCookiePaste, setShowCookiePaste] = createSignal(false)
   // Parsed client-side so the form can say exactly which Google cookie is
   // missing before anything is sent; the backend re-validates.
   const cookieCheck = createMemo(() =>
@@ -798,7 +804,7 @@ export const ConnectForm: Component<{
       case "phone":
         return isLikelyE164(phone())
       case "cookies":
-        return !!cookieCheck()?.ok
+        return showCookiePaste() && !!cookieCheck()?.ok
       case "oauth":
       case "qr":
         // No fields — the provider's authorize page / the pairing wait
@@ -948,65 +954,116 @@ export const ConnectForm: Component<{
           </p>
         </Match>
 
-        {/* Google Account pairing: the browser's Messages-for-web cookies start
-            the flow; the phone then shows an emoji to confirm. */}
+        {/* Google Account pairing: Ditto Desktop signs in to Google and starts
+            the flow; the phone then shows an emoji to confirm. Pasting the
+            Messages-for-web cookies by hand stays available behind a
+            disclosure for anyone who can't run the desktop app. */}
         <Match when={method() === "cookies"}>
+          <p class="text-xs text-muted-foreground">
+            Google Account pairing signs in to Google on this computer and
+            confirms an emoji on your phone. Ditto Desktop does the sign-in for
+            you; the web app can't read that session itself.
+          </p>
           <ol class="list-decimal space-y-1.5 pl-4 text-xs text-muted-foreground">
             <li>
-              On this computer,{" "}
               <a
-                href={GOOGLE_MESSAGES_SIGN_IN_URL}
+                href={DITTO_DESKTOP_DOWNLOAD_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 class="inline-flex items-center gap-0.5 font-medium text-foreground underline underline-offset-2"
               >
-                open Messages for web
+                Get Ditto Desktop
                 <ExternalLink class="h-3 w-3" aria-hidden="true" />
               </a>{" "}
-              and sign in with the same Google Account as your phone.
+              and sign in with your Ditto account.
             </li>
             <li>
-              Copy that page's cookies: open your browser's developer tools, go
-              to Network, right-click any messages.google.com request and choose{" "}
-              <strong>Copy as cURL</strong>. A cookie-manager extension's JSON
-              export works too.
+              In Ditto Desktop, open Settings, Ditto Account, then choose
+              Connect Google Messages and sign in with the same Google Account
+              as your phone.
             </li>
             <li>
-              Paste it below. Ditto uses the cookies once to pair, then keeps
-              only an encrypted session.
+              Tap the matching emoji in Google Messages on your phone. The
+              connection then shows up here.
             </li>
           </ol>
-          <Field label="Cookies from messages.google.com">
-            <Textarea
-              value={cookieText()}
-              onInput={(e) => setCookieText(e.currentTarget.value)}
-              rows={4}
-              placeholder={`curl 'https://messages.google.com/…' -H 'cookie: SID=…' — or {"SID": "…", …}`}
-              autocomplete="off"
-              spellcheck={false}
-              disabled={submitting()}
-              aria-invalid={!!cookieCheck()?.err}
-              aria-describedby="google-messages-cookie-status"
-            />
-          </Field>
-          <p
-            id="google-messages-cookie-status"
-            class={cn(
-              "text-xs",
-              cookieCheck()?.err
-                ? "text-destructive"
-                : "text-emerald-600 dark:text-emerald-400"
-            )}
-            role="status"
-            aria-live="polite"
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            class="h-auto p-0 text-xs"
+            aria-expanded={showCookiePaste()}
+            aria-controls="google-messages-cookie-paste"
+            onClick={() => setShowCookiePaste((open) => !open)}
+            disabled={submitting()}
           >
-            <Switch>
-              <Match when={cookieCheck()?.err}>{(err) => err()}</Match>
-              <Match when={cookieCheck()?.ok}>
-                Google sign-in cookies found. Connect to get your pairing emoji.
-              </Match>
-            </Switch>
-          </p>
+            {showCookiePaste()
+              ? "Hide the manual option"
+              : "Can't use Ditto Desktop? Paste cookies instead"}
+          </Button>
+          <Show when={showCookiePaste()}>
+            <div id="google-messages-cookie-paste" class="space-y-3">
+              <ol class="list-decimal space-y-1.5 pl-4 text-xs text-muted-foreground">
+                <li>
+                  In a private browser window,{" "}
+                  <a
+                    href={GOOGLE_MESSAGES_SIGN_IN_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-0.5 font-medium text-foreground underline underline-offset-2"
+                  >
+                    open Messages for web
+                    <ExternalLink class="h-3 w-3" aria-hidden="true" />
+                  </a>{" "}
+                  and sign in with the same Google Account as your phone.
+                  Cookies from a normal Chrome profile can be device-bound and
+                  stop working.
+                </li>
+                <li>
+                  Copy that page's cookies: open your browser's developer tools,
+                  go to Network, right-click any messages.google.com request and
+                  choose <strong>Copy as cURL</strong>. A cookie-manager
+                  extension's JSON export works too.
+                </li>
+                <li>
+                  Paste it below. Ditto uses the cookies once to pair, then
+                  keeps only an encrypted session.
+                </li>
+              </ol>
+              <Field label="Cookies from messages.google.com">
+                <Textarea
+                  value={cookieText()}
+                  onInput={(e) => setCookieText(e.currentTarget.value)}
+                  rows={4}
+                  placeholder={`curl 'https://messages.google.com/…' -H 'cookie: SID=…' — or {"SID": "…", …}`}
+                  autocomplete="off"
+                  spellcheck={false}
+                  disabled={submitting()}
+                  aria-invalid={!!cookieCheck()?.err}
+                  aria-describedby="google-messages-cookie-status"
+                />
+              </Field>
+              <p
+                id="google-messages-cookie-status"
+                class={cn(
+                  "text-xs",
+                  cookieCheck()?.err
+                    ? "text-destructive"
+                    : "text-emerald-600 dark:text-emerald-400"
+                )}
+                role="status"
+                aria-live="polite"
+              >
+                <Switch>
+                  <Match when={cookieCheck()?.err}>{(err) => err()}</Match>
+                  <Match when={cookieCheck()?.ok}>
+                    Google sign-in cookies found. Connect to get your pairing
+                    emoji.
+                  </Match>
+                </Switch>
+              </p>
+            </div>
+          </Show>
         </Match>
 
         <Match when={method() === "qr"}>

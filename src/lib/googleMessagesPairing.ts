@@ -2,18 +2,25 @@
  * Google Messages device pairing helpers.
  *
  * Google Messages' "Device pairing" screen offers two ways to link a
- * companion device. The default is Google Account pairing: sign in to the
- * same Google Account on the other device, then confirm a pairing emoji on
- * the phone. Behind the scenes that needs the Messages web cookies of a
- * browser signed in at messages.google.com, so the Connections form asks the
- * user to copy them out of that browser (devtools "Copy as cURL", a
- * cookie-manager export, or a raw Cookie header). This module normalizes any
- * of those formats client-side so the form can say exactly what is missing
- * before the request leaves the device; the backend re-validates.
- *
- * The older QR link remains as a fallback for accounts and regions where
- * Google still offers it.
+ * companion device. From the web app the QR link is the flow a browser can
+ * complete on its own, so it comes first. Google Account pairing (sign in to
+ * the same Google Account, then confirm a pairing emoji on the phone) needs
+ * the Messages-for-web session cookies, which only a native surface can
+ * capture: Ditto Desktop does that in an isolated sign-in window. The web app
+ * keeps a demoted fallback that accepts pasted cookies (devtools "Copy as
+ * cURL", a cookie-manager export, or a raw Cookie header); this module
+ * normalizes any of those formats client-side so the form can say exactly
+ * what is missing before the request leaves the device, and the backend
+ * re-validates. Cookies copied from a normal browser profile can be
+ * device-bound and stop working, which is why the paste box is a last resort.
  */
+
+/**
+ * Where to get Ditto Desktop, which captures the Google sign-in for Google
+ * Account pairing without any cookie copying.
+ */
+export const DITTO_DESKTOP_DOWNLOAD_URL =
+  "https://github.com/ditto-assistant/ditto-desktop/releases/latest"
 
 /** Where to sign in so the browser holds the cookies Google Account pairing needs. */
 export const GOOGLE_MESSAGES_SIGN_IN_URL =

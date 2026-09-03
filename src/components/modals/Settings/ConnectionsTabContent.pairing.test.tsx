@@ -7,8 +7,8 @@ import { ConnectForm, type ConnectStep } from "./ConnectionsTabContent"
 const googleMessages: Connector = {
   id: "googlemessages",
   name: "Google Messages",
-  authKind: "cookies",
-  authMethods: ["cookies", "qr"],
+  authKind: "qr",
+  authMethods: ["qr", "cookies"],
   logoKey: "googlemessages",
   description: "",
   enabled: true,
@@ -22,6 +22,17 @@ const COOKIES =
   "SID=a; HSID=b; SSID=c; APISID=d; SAPISID=e; OSID=f; _ga=tracking"
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+// Reaches the demoted cookie paste box: switch to Google Account sign-in, then
+// open the "can't use Ditto Desktop" disclosure.
+function openCookiePaste() {
+  fireEvent.click(
+    screen.getByRole("button", { name: /use google account sign-in instead/i })
+  )
+  fireEvent.click(
+    screen.getByRole("button", { name: /paste cookies instead/i })
+  )
+}
 
 type Step = ConnectStep | (() => ConnectStep)
 
@@ -54,19 +65,45 @@ describe("ConnectForm Google Messages pairing", () => {
     vi.useRealTimers()
   })
 
-  it("defaults to Google Account pairing and offers the QR link as a fallback", () => {
+  it("defaults to the QR flow and offers Google Account sign-in as the alternative", () => {
     renderForm([])
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.getByRole("button", { name: /show qr code/i })).toBeEnabled()
     expect(
-      screen.getByRole("link", { name: /open Messages for web/i })
-    ).toHaveAttribute("href", expect.stringContaining("messages.google.com"))
+      screen.getByRole("button", {
+        name: /use google account sign-in instead/i,
+      })
+    ).toBeInTheDocument()
+  })
+
+  it("points Google Account sign-in at Ditto Desktop and keeps the paste box behind a disclosure", () => {
+    renderForm([])
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /use google account sign-in instead/i,
+      })
+    )
+    expect(
+      screen.getByRole("link", { name: /get ditto desktop/i })
+    ).toHaveAttribute("href", expect.stringContaining("ditto-desktop"))
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.getByRole("button", { name: /^connect$/i })).toBeDisabled()
     expect(
       screen.getByRole("button", { name: /use a qr code instead/i })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /^connect$/i })).toBeDisabled()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /paste cookies instead/i })
+    )
+    expect(screen.getByRole("textbox")).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: /open Messages for web/i })
+    ).toHaveAttribute("href", expect.stringContaining("messages.google.com"))
   })
 
   it("names the missing cookie before anything is sent", () => {
     const { onConnect } = renderForm([])
+    openCookiePaste()
     const textarea = screen.getByRole("textbox")
     fireEvent.input(textarea, {
       target: { value: "SID=a; HSID=b; SSID=c; APISID=d; SAPISID=e" },
@@ -89,6 +126,7 @@ describe("ConnectForm Google Messages pairing", () => {
       { kind: "done" },
     ])
 
+    openCookiePaste()
     fireEvent.input(screen.getByRole("textbox"), { target: { value: COOKIES } })
     expect(screen.getByRole("status")).toHaveTextContent(/cookies found/i)
     fireEvent.click(screen.getByRole("button", { name: /^connect$/i }))
@@ -133,6 +171,7 @@ describe("ConnectForm Google Messages pairing", () => {
       },
       { kind: "error" },
     ])
+    openCookiePaste()
     fireEvent.input(screen.getByRole("textbox"), { target: { value: COOKIES } })
     fireEvent.click(screen.getByRole("button", { name: /^connect$/i }))
     await flush()
@@ -142,14 +181,14 @@ describe("ConnectForm Google Messages pairing", () => {
     expect(onConnect).toHaveBeenCalledTimes(2)
 
     fireEvent.click(screen.getByRole("button", { name: /start over/i }))
-    // Back on the cookie form, with the pasted cookies kept and the fallback offered.
+    // Back on the cookie form, with the pasted cookies kept and the QR flow offered.
     expect(screen.getByRole("textbox")).toHaveValue(COOKIES)
     expect(
       screen.getByRole("button", { name: /use a qr code instead/i })
     ).toBeInTheDocument()
   })
 
-  it("falls back to the QR flow and renders the rotating code", async () => {
+  it("shows the QR flow by default and renders the rotating code", async () => {
     const { calls } = renderForm([
       {
         kind: "challenge",
@@ -170,9 +209,6 @@ describe("ConnectForm Google Messages pairing", () => {
         },
       },
     ])
-    fireEvent.click(
-      screen.getByRole("button", { name: /use a qr code instead/i })
-    )
     expect(screen.queryByRole("textbox")).toBeNull()
     expect(
       screen.getByRole("button", {
