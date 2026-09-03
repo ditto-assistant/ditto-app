@@ -1601,18 +1601,40 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
       fireEvent.input(textarea, { target: { value: "Use @not" } })
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
       const app = props?.items.find((item) => item.kind === "app")
       expect(app).toBeDefined()
+      expect(app?.detail).toBe("Workspace docs")
       props?.onSelect(app!)
+
+      await waitFor(() => expect(textarea.value).toBe("Use @Notion "))
+      const prettyMention = document.querySelector("[data-composer-mention]")
+      expect(prettyMention).toHaveTextContent("Notion")
+      expect(prettyMention?.querySelector("img")).toBeInTheDocument()
+
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+      fireEvent.keyDown(textarea, { key: "Backspace" })
+      await waitFor(() => expect(textarea.value).toBe("Use "))
+      expect(
+        document.querySelector("[data-composer-mention]")
+      ).not.toBeInTheDocument()
+
+      fireEvent.input(textarea, { target: { value: "Use @not" } })
+      const refreshedProps = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      refreshedProps?.onSelect(
+        refreshedProps.items.find((item) => item.kind === "app")!
+      )
+      await waitFor(() => expect(textarea.value).toBe("Use @Notion "))
 
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
       expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
-        input: [{ type: "text", content: "Use @app:notion" }],
+        input: [{ type: "text", content: "Use @app:notion " }],
         contextMentions: [{ type: "app", id: "notion", token: "@app:notion" }],
       })
     })
