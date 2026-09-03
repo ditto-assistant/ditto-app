@@ -328,6 +328,50 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it("offers legacy Google cleanup after a Google app connects", () => {
+    const onComposioGoogleConnected = vi.fn()
+    const popup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    mocks.connect.mockImplementation(
+      (
+        _variables,
+        callbacks: {
+          onSuccess: (result: {
+            redirectUrl: string
+            connectedAccountId: string
+          }) => void
+        }
+      ) =>
+        callbacks.onSuccess({
+          redirectUrl: "https://connect.composio.dev/session",
+          connectedAccountId: "ca-new",
+        })
+    )
+
+    render(() => (
+      <AppCatalog onComposioGoogleConnected={onComposioGoogleConnected} />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect another account" })
+    )
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "apps:composio-connection-complete",
+      })
+    )
+
+    expect(onComposioGoogleConnected).toHaveBeenCalledOnce()
+    open.mockRestore()
+  })
+
   it("closes the hosted callback window and notifies the opener", () => {
     window.history.replaceState(
       {},

@@ -104,6 +104,13 @@ export type NativeCatalogApp = {
 const VIEW_STORAGE_KEY = "apps:catalog-view"
 const COMPOSIO_CONNECTION_COMPLETE_KEY = "apps:composio-connection-complete"
 const COMPOSIO_CALLBACK_PARAM = "composio_connection"
+const GOOGLE_WORKSPACE_TOOLKIT_SLUGS = new Set([
+  "gmail",
+  "googlecalendar",
+  "googledocs",
+  "googledrive",
+  "googlesheets",
+])
 const PAGE_SIZE = 50
 
 const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
@@ -290,9 +297,10 @@ const AppStatus: Component<{
   )
 }
 
-export const AppCatalog: Component<{ nativeApps?: NativeCatalogApp[] }> = (
-  props
-) => {
+export const AppCatalog: Component<{
+  nativeApps?: NativeCatalogApp[]
+  onComposioGoogleConnected?: () => void
+}> = (props) => {
   const t = useT()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [searchInput, setSearchInput] = createSignal("")
@@ -326,6 +334,7 @@ export const AppCatalog: Component<{ nativeApps?: NativeCatalogApp[] }> = (
   onMount(() => {
     const refreshCatalog = (event: StorageEvent) => {
       if (event.key === COMPOSIO_CONNECTION_COMPLETE_KEY) {
+        const completedSlug = activeConnectionPopup?.slug
         if (activeConnectionPopup) {
           activeConnectionPopup.completed = true
           window.clearInterval(activeConnectionPopup.pollTimer)
@@ -335,6 +344,12 @@ export const AppCatalog: Component<{ nativeApps?: NativeCatalogApp[] }> = (
           activeConnectionPopup = undefined
         }
         void catalog.refetch()
+        if (
+          completedSlug &&
+          GOOGLE_WORKSPACE_TOOLKIT_SLUGS.has(completedSlug)
+        ) {
+          props.onComposioGoogleConnected?.()
+        }
       }
     }
     window.addEventListener("storage", refreshCatalog)

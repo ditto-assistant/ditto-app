@@ -63,6 +63,7 @@ import {
   getPromptRequestContext,
   getStreamStatus,
   prompt,
+  type PromptContextMention,
   type PromptV2Content,
 } from "@/api/LLM"
 import { getSubscriptionTiers } from "@/api/subscriptions"
@@ -173,8 +174,18 @@ import {
   validateDocxFilename,
 } from "@/lib/docx"
 import { getModelIcon } from "@/lib/vendor-utils"
-import { RepoMentionPopover } from "@/components/RepoMentionPopover"
+import {
+  type MentionOption,
+  RepoMentionPopover,
+} from "@/components/RepoMentionPopover"
+import { useComposioApps } from "@/hooks/useComposioApps"
 import { useGitHubRepos } from "@/hooks/useGitHub"
+import { useMCPServersList } from "@/hooks/useMCPServers"
+import {
+  activeContextMentions,
+  appMentionToken,
+  mcpServerMentionToken,
+} from "@/lib/contextMentions"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
@@ -238,7 +249,8 @@ interface QueuePauseRequest {
 export const queuedPromptMetadata = (
   input: PromptV2Content[],
   kgID: string,
-  skipMemories = false
+  skipMemories = false,
+  contextMentions: PromptContextMention[] = []
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -247,6 +259,7 @@ export const queuedPromptMetadata = (
   kgID,
   requestContext: getPromptRequestContext(),
   ...(skipMemories ? { skipMemories: true } : {}),
+  ...(contextMentions.length > 0 ? { contextMentions } : {}),
 })
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
@@ -1186,45 +1199,116 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
 
-  // @ repo mention popover state
+  // Unified @ mention popover state. Every source query stays lazy until the
+  // user starts a mention, so the always-mounted composer never pays for app,
+  // MCP, or GitHub discovery during ordinary typing.
   const [mentionActive, setMentionActive] = createSignal(false)
   const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
   const githubRepos = useGitHubRepos({ enabled: mentionActive })
+  const mcpServers = useMCPServersList(mentionActive)
+  const composioApps = useComposioApps(() => ({
+    enabled: mentionActive(),
+    status: "connected",
+    limit: 100,
+  }))
   // `enabled: mentionActive` keeps this query in status:"pending" /
   // fetchStatus:"idle" until the user types "@" (isLoading FALSE, .data
   // undefined). This memo is eager and runs during the composer's setup on
   // every New Chat mount, so an isLoading-only guard let the idle-pending
   // `.data` read suspend the app-root <Suspense> and remount the shell. Guard
   // with isPending. (#1845)
-  const mentionRepos = createMemo(() =>
-    githubRepos.isPending || githubRepos.status !== "success"
-      ? []
-      : (githubRepos.data ?? [])
-  )
-
-  const mentionFiltered = createMemo(() => {
-    const allRepos = mentionRepos()
-    const q = mentionQuery().toLowerCase()
-    if (!q) return allRepos.slice(0, 8)
-    return allRepos
-      .filter(
-        (r) =>
-          r.name.toLowerCase().includes(q) ||
-          r.fullName.toLowerCase().includes(q)
-      )
-      .slice(0, 8)
+  const mentionItems = createMemo<MentionOption[]>(() => {
+    const apps =
+      composioApps.status !== "success"
+        ? []
+        : composioApps.data.pages
+            .flatMap((page) => page.apps)
+            .filter((app) => app.connectionStatus === "connected")
+            .map((app) => {
+              const token = appMentionToken(app.slug)
+              return {
+                key: `app:${app.slug}`,
+                kind: "app" as const,
+                label: app.name,
+                detail: `${app.toolCount} tools`,
+                token,
+                iconUrl: app.iconUrl,
+                contextMention: {
+                  type: "app" as const,
+                  id: app.slug,
+                  token,
+                },
+              }
+            })
+    const servers =
+      mcpServers.status !== "success"
+        ? []
+        : mcpServers.data.servers
+            .filter((server) => server.enabled)
+            .map((server) => {
+              const token = mcpServerMentionToken(server.name, server.id)
+              return {
+                key: `mcp:${server.id}`,
+                kind: "mcp_server" as const,
+                label: server.name,
+                detail: server.description?.trim() || "Connected MCP server",
+                token,
+                contextMention: {
+                  type: "mcp_server" as const,
+                  id: server.id,
+                  token,
+                },
+              }
+            })
+    const repos =
+      githubRepos.isPending || githubRepos.status !== "success"
+        ? []
+        : (githubRepos.data ?? []).map((repo) => ({
+            key: `repo:${repo.id}`,
+            kind: "repository" as const,
+            label: repo.name,
+            detail: repo.fullName.split("/")[0] ?? "GitHub",
+            token: `@${repo.fullName}`,
+            private: repo.private,
+            trailing: repo.language || undefined,
+          }))
+    return [...apps, ...servers, ...repos]
   })
 
-  const handleMentionSelect = (repo: { fullName: string; htmlUrl: string }) => {
+  const mentionFiltered = createMemo(() => {
+    const q = mentionQuery().trim().toLowerCase()
+    const matches = (item: MentionOption) =>
+      !q ||
+      item.label.toLowerCase().includes(q) ||
+      item.detail.toLowerCase().includes(q) ||
+      item.token.slice(1).toLowerCase().includes(q)
+    const maxPerGroup = q ? 6 : 4
+    const kinds: MentionOption["kind"][] = ["app", "mcp_server", "repository"]
+    return kinds.flatMap((kind) =>
+      mentionItems()
+        .filter((item) => item.kind === kind && matches(item))
+        .slice(0, maxPerGroup)
+    )
+  })
+
+  const contextMentionsForMessage = (value: string) =>
+    activeContextMentions(
+      value,
+      mentionItems().flatMap((item) =>
+        item.contextMention ? [item.contextMention] : []
+      )
+    )
+
+  const handleMentionSelect = (item: MentionOption) => {
     const msg = message()
     const start = mentionStartPos()
     const before = msg.slice(0, start)
     const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
-    const nextMessage = before + "@" + repo.fullName + after
-    const caretPosition = before.length + repo.fullName.length + 1
-    setMessage(nextMessage) // Remove the extra " "
+    const nextMessage = before + item.token + after
+    const caretPosition = before.length + item.token.length
+    setMessage(nextMessage)
     setMentionActive(false)
     setMentionQuery("")
     scheduleMentionTextareaFocus({ force: true, caretPosition })
@@ -2655,7 +2739,8 @@ export default function SendMessage(props: SendMessageProps) {
           metadata: queuedPromptMetadata(
             input,
             target.kgID,
-            !memoryRecallEnabled()
+            !memoryRecallEnabled(),
+            contextMentionsForMessage(messageText)
           ),
         },
       })
@@ -2718,6 +2803,25 @@ export default function SendMessage(props: SendMessageProps) {
     return promptInput.length > 0
       ? promptInput
       : [{ type: "text", content: row.content }]
+  }
+
+  const queuedPromptContextMentions = (
+    row: ChatSocketEvent
+  ): PromptContextMention[] => {
+    const metadata = queueEditMetadata(row, row.content)
+    const rawMentions = Array.isArray(metadata.contextMentions)
+      ? metadata.contextMentions
+      : []
+    const mentions = rawMentions.filter(
+      (mention): mention is PromptContextMention =>
+        !!mention &&
+        typeof mention === "object" &&
+        ((mention as { type?: unknown }).type === "app" ||
+          (mention as { type?: unknown }).type === "mcp_server") &&
+        typeof (mention as { id?: unknown }).id === "string" &&
+        typeof (mention as { token?: unknown }).token === "string"
+    )
+    return activeContextMentions(row.content, mentions)
   }
 
   const releaseQueueEditLease = async (lease: QueueEditLease) => {
@@ -3058,6 +3162,7 @@ export default function SendMessage(props: SendMessageProps) {
         sessionId: targetThreadId,
         kgID: target.kgID,
         clientMessageID,
+        contextMentions: queuedPromptContextMentions(claimedPromptRow),
         textCallback: (chunk) => {
           updateOptimisticResponse(chunk)
         },
@@ -3346,6 +3451,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       const messageText = submittedMessageText
+      const contextMentions = contextMentionsForMessage(messageText)
       const pendingThreadId = beforeSubmit()
       const targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
@@ -3556,7 +3662,8 @@ export default function SendMessage(props: SendMessageProps) {
               metadata: queuedPromptMetadata(
                 input,
                 target.kgID,
-                !memoryRecallEnabled()
+                !memoryRecallEnabled(),
+                contextMentions
               ),
             },
           })
@@ -3597,6 +3704,7 @@ export default function SendMessage(props: SendMessageProps) {
           kgID: target.kgID,
           clientMessageID: interactiveClientMessageID,
           skipMemories: memoryRecallEnabled() ? undefined : true,
+          contextMentions,
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },
@@ -4069,8 +4177,8 @@ export default function SendMessage(props: SendMessageProps) {
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault()
-        const repo = mentionFiltered()[mentionIndex()]
-        if (repo) handleMentionSelect(repo)
+        const item = mentionFiltered()[mentionIndex()]
+        if (item) handleMentionSelect(item)
         return
       }
       if (e.key === "Escape") {
@@ -5143,13 +5251,15 @@ export default function SendMessage(props: SendMessageProps) {
               </div>
               <div class="composer-message-box-row relative w-full mb-2">
                 <RepoMentionPopover
-                  query={mentionQuery()}
-                  repos={mentionRepos()}
-                  isLoading={githubRepos.isLoading}
+                  items={mentionFiltered()}
+                  isLoading={
+                    githubRepos.isPending ||
+                    mcpServers.isPending ||
+                    composioApps.isPending
+                  }
                   visible={mentionActive()}
                   selectedIndex={mentionIndex()}
                   onSelect={handleMentionSelect}
-                  onDismiss={() => setMentionActive(false)}
                 />
                 <Textarea
                   ref={textAreaRef}
@@ -5160,6 +5270,16 @@ export default function SendMessage(props: SendMessageProps) {
                   )}
                   onKeyDown={handleKeyDown}
                   value={message()}
+                  aria-autocomplete="list"
+                  aria-controls={
+                    mentionActive() ? "composer-mention-listbox" : undefined
+                  }
+                  aria-expanded={mentionActive()}
+                  aria-activedescendant={
+                    mentionActive() && mentionFiltered().length > 0
+                      ? `composer-mention-option-${mentionIndex()}`
+                      : undefined
+                  }
                   aria-describedby={
                     editingMessage()
                       ? "composer-workspace-status message-edit-status"
