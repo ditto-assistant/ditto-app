@@ -160,7 +160,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "apps",
     category: "integrations",
     summary:
-      "Every app Ditto connects to, in one list: chat apps (Telegram, Slack, Discord, WhatsApp, and Google Messages for SMS/RCS) whose history syncs into your memory, GitHub for Ditto Code, and Google Workspace — Gmail, Calendar, Docs, Sheets, and Drive — so Ditto can act on your behalf.",
+      "Browse and connect the full app catalog, alongside chat apps whose history syncs into your memory and GitHub for Ditto Code, so Ditto can act across the services you use.",
     exampleQueries: [
       "connect my Gmail",
       "connect my Telegram",
@@ -169,11 +169,14 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "let Ditto read my Slack",
       "let Ditto use my Google Calendar",
       "connect GitHub",
+      "connect Notion",
+      "show my connected apps",
       "how do I connect a chat app",
     ],
     howTo: [
       "Open Settings → Apps",
-      "Pick the app you want; its status says whether it is connected",
+      "Search or filter the catalog and pick the app you want; its status says whether it is connected",
+      "For catalog apps, approve access in Composio's hosted connection flow, then return to Ditto",
       "Open it to connect or change what Ditto can do there (chat apps sync history and can host a /ditto bot; Google exposes per-service tools; GitHub scopes to the repositories you install it on)",
       "Chat apps sync on demand, so press Sync on the row to pull new messages",
       "Back in chat, just ask Ditto to use it — e.g. 'add lunch to my calendar tomorrow at noon'",
@@ -196,6 +199,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "slack",
       "discord",
       "github",
+      "composio",
     ],
   },
   {

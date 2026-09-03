@@ -27,6 +27,7 @@ import {
 } from "solid-js"
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
 import AppIcon from "@/components/apps/AppIcon"
+import AppCatalog from "@/components/apps/AppCatalog"
 import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { Badge } from "@/components/ui/badge"
@@ -398,6 +399,19 @@ const AppsTabContent: Component = () => {
           }
           onOpen={() => setOpenAppId(GOOGLE_APP_ID)}
         />
+      </V2SettingsGroup>
+
+      <V2SettingsGroup
+        title={<T>More apps</T>}
+        description={
+          <T>
+            Browse and connect the full catalog of services Ditto can work
+            across.
+          </T>
+        }
+        bodyClass="p-4"
+      >
+        <AppCatalog nativeApps={[]} />
       </V2SettingsGroup>
 
       <V2SettingsGroup

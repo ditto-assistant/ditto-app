@@ -86,6 +86,65 @@ export function useDisconnectGoogleAccount() {
 }
 
 /**
+ * Disconnect every legacy Google Workspace account after the user has moved
+ * to the corresponding Composio apps. Each account still goes through the
+ * existing owner-scoped disconnect endpoint; partial failures are surfaced
+ * without hiding accounts that were successfully disconnected.
+ */
+export function useDisconnectAllGoogleAccounts() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+
+  return createMutation(() => ({
+    mutationFn: async (accountIds: string[]) => {
+      const uid = user()?.uid
+      if (!uid) throw new Error("Not authenticated")
+
+      const results = await Promise.allSettled(
+        accountIds.map((accountId) => disconnectGoogleAccount(uid, accountId))
+      )
+      return {
+        uid,
+        total: results.length,
+        disconnected: results.filter((result) => result.status === "fulfilled")
+          .length,
+      }
+    },
+    onSuccess: ({ uid, total, disconnected }) => {
+      void queryClient.invalidateQueries({
+        queryKey: ["google-status", uid],
+      })
+
+      if (disconnected === total) {
+        toast.success(t(msg("Old Google Workspace connections disconnected")))
+        return
+      }
+      if (disconnected === 0) {
+        toast.error(
+          t(msg("Couldn't disconnect your old Google Workspace connections"))
+        )
+        return
+      }
+      toast.warning(
+        t(
+          msg(
+            "Disconnected {{disconnected}} of {{total}} old Google Workspace connections. Try again for the remaining accounts."
+          ),
+          { disconnected, total }
+        )
+      )
+    },
+    onError: (error: Error) => {
+      toast.error(
+        error.message ||
+          t(msg("Couldn't disconnect your old Google Workspace connections"))
+      )
+    },
+  }))
+}
+
+/**
  * Mutation to update Google account metadata such as nickname.
  */
 export function useUpdateGoogleAccount() {

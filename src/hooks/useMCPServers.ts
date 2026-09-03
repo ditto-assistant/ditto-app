@@ -1,10 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import type { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   createMCPServer,
   CreateMCPServerRequest,
   deleteMCPServer,
   disconnectMCPServerOAuth,
+  type MCPServer,
   MCPServerListResponseSchema,
   MCPServerToolsResponseSchema,
   startMCPServerOAuth,
@@ -15,12 +17,17 @@ import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
-export function useMCPServersList() {
+export function useMCPServersList(enabled: boolean | Accessor<boolean> = true) {
   return useDittoQuery({
     queryKey: "mcpServers",
     url: "/api/v2/mcp/servers",
     schema: MCPServerListResponseSchema,
+    placeholderData:
+      (typeof enabled === "function" ? enabled() : enabled) === false
+        ? { servers: [] as MCPServer[] }
+        : undefined,
     staleTime: 60 * 1000,
+    enabled,
   })
 }
 

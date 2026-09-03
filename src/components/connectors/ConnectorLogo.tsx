@@ -1,5 +1,6 @@
 import { MessageCircle } from "lucide-solid"
 import { Component, type JSX, Show, splitProps } from "solid-js"
+import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
 import discordSvg from "./brand-icons/discord.svg?raw"
 import githubSvg from "./brand-icons/github.svg?raw"
 import googleMessagesSvg from "./brand-icons/googlemessages.svg?raw"
@@ -26,6 +27,7 @@ const BRAND_SVGS: Record<string, string> = {
   discord: discordSvg,
   signal: signalSvg,
   messenger: messengerSvg,
+  google: googleSvg,
 }
 
 function resolveBrandSvg(key: string | undefined): string | undefined {

@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Home,
   LoaderCircle,
+  Pencil,
   Plus,
 } from "@/components/v2/V2AppIcons"
 import { type Accessor, createMemo, createSignal, For, Show } from "solid-js"
@@ -194,6 +195,20 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     if (!props.persistent) props.onClose?.()
   }
 
+  const handleEditMainAgent = () => {
+    const session = sessions().find(
+      (candidate) => candidate.id === MAIN_SESSION_ID
+    )
+    if (!session) return
+    track("threads", {
+      action: "open_edit",
+      context: "main",
+      entry: "sidebar",
+    })
+    setEditingSession(session)
+    modal.createOpenHandler(ModalId.newThread)()
+  }
+
   const handleSwitch = (sessionId: string | null) => {
     track("threads", {
       action: "switch",
@@ -309,6 +324,10 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             streaming={mainIndicator.streaming()}
             queuedCount={mainIndicator.queuedCount()}
             onSwitch={() => handleSwitch(null)}
+            onEdit={handleEditMainAgent}
+            canEdit={sessions().some(
+              (candidate) => candidate.id === MAIN_SESSION_ID
+            )}
           />
 
           {/* Separator — only when there are chat agents to separate from
@@ -805,6 +824,8 @@ function MainAgentItem(props: {
   streaming?: boolean
   queuedCount?: number
   onSwitch: () => void
+  onEdit: () => void
+  canEdit: boolean
 }) {
   const t = useT()
   const streamSubtitle = () =>
@@ -869,6 +890,21 @@ function MainAgentItem(props: {
             {streamSubtitle() ?? <T>All conversations</T>}
           </div>
         </div>
+        <Show when={props.canEdit}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            class="h-8 w-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            aria-label={t(msg("Edit agent"))}
+            onClick={(event) => {
+              event.stopPropagation()
+              props.onEdit()
+            }}
+          >
+            <Pencil class="h-3.5 w-3.5" />
+          </Button>
+        </Show>
       </Show>
     </div>
   )

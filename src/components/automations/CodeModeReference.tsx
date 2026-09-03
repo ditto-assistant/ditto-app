@@ -415,13 +415,19 @@ function jsCallPath(name: string): string {
 const GROUP_ORDER: Record<string, number> = {
   "built-in": 0,
   google: 1,
-  mcp: 2,
-  settings: 3,
+  github: 2,
+  app: 3,
+  composio: 3,
+  mcp: 4,
+  settings: 5,
 }
 const GROUP_RANK = (g: string) => GROUP_ORDER[g] ?? 9
 const GROUP_LABELS: Record<string, string> = {
   "built-in": msg("Memory & web"),
   google: msg("Google Workspace"),
+  github: msg("GitHub"),
+  app: msg("Connected apps"),
+  composio: msg("Connected apps"),
   mcp: msg("Connected MCP servers"),
   settings: msg("App settings"),
 }

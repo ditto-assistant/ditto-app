@@ -29,6 +29,7 @@ import {
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
+import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { DEFAULT_PREFERENCES } from "@/constants"
@@ -816,15 +817,14 @@ type MockUseGitHubReposResult = {
   data: GitHubRepo[] | undefined
   isLoading: boolean
   isPending: boolean
+  status: "pending" | "success" | "error"
 }
 type MockRepoMentionPopoverProps = {
-  query: string
-  repos: GitHubRepo[]
+  items: MentionOption[]
   isLoading: boolean
   visible: boolean
   selectedIndex: number
-  onSelect: (repo: GitHubRepo) => void
-  onDismiss: () => void
+  onSelect: (item: MentionOption) => void
 }
 const mockUseGitHubRepos = vi.hoisted(() =>
   vi.fn(
@@ -832,8 +832,29 @@ const mockUseGitHubRepos = vi.hoisted(() =>
       data: [],
       isLoading: false,
       isPending: false,
+      status: "success",
     })
   )
+)
+const mockUseMCPServersList = vi.hoisted(() =>
+  vi.fn((_enabled?: () => boolean) => ({
+    data: { servers: [] },
+    isPending: false,
+    status: "success" as const,
+  }))
+)
+const mockUseComposioApps = vi.hoisted(() =>
+  vi.fn((_options?: () => unknown) => ({
+    data: {
+      pages: [] as Array<{
+        apps: Array<Record<string, unknown>>
+        total?: number
+        categories?: string[]
+      }>,
+    },
+    isPending: false,
+    status: "success" as const,
+  }))
 )
 const mockRepoMentionPopover = vi.hoisted(() =>
   vi.fn((_: MockRepoMentionPopoverProps) => null)
@@ -841,6 +862,14 @@ const mockRepoMentionPopover = vi.hoisted(() =>
 
 vi.mock("@/hooks/useGitHub", () => ({
   useGitHubRepos: mockUseGitHubRepos,
+}))
+
+vi.mock("@/hooks/useMCPServers", () => ({
+  useMCPServersList: mockUseMCPServersList,
+}))
+
+vi.mock("@/hooks/useComposioApps", () => ({
+  useComposioApps: mockUseComposioApps,
 }))
 
 vi.mock("@/components/RepoMentionPopover", () => ({
@@ -1399,6 +1428,17 @@ beforeEach(() => {
     data: [],
     isLoading: false,
     isPending: false,
+    status: "success",
+  })
+  mockUseMCPServersList.mockReturnValue({
+    data: { servers: [] },
+    isPending: false,
+    status: "success",
+  })
+  mockUseComposioApps.mockReturnValue({
+    data: { pages: [] },
+    isPending: false,
+    status: "success",
   })
   mockRepoMentionPopover.mockReturnValue(null)
   mockRollbackOptimisticMessage.mockReturnValue(null)
@@ -1605,18 +1645,24 @@ describe("SendMessage", () => {
       expect(screen.queryByRole("status")).not.toBeInTheDocument()
     })
 
-    it("keeps GitHub repo lookup lazy until an @ repo mention starts", () => {
+    it("keeps every connected-source lookup lazy until an @ mention starts", () => {
       renderSendMessage()
 
-      const options = mockUseGitHubRepos.mock.calls[0]?.[0]
-      expect(options?.enabled).toBeDefined()
-      expect(options!.enabled!()).toBe(false)
+      const githubOptions = mockUseGitHubRepos.mock.calls[0]?.[0]
+      const mcpEnabled = mockUseMCPServersList.mock.calls[0]?.[0]
+      const composioOptions = mockUseComposioApps.mock.calls[0]?.[0]
+      expect(githubOptions?.enabled).toBeDefined()
+      expect(githubOptions!.enabled!()).toBe(false)
+      expect(mcpEnabled!()).toBe(false)
+      expect((composioOptions!() as { enabled: boolean }).enabled).toBe(false)
 
       fireEvent.input(screen.getByTestId("message-textarea"), {
         target: { value: "please check @ditto" },
       })
 
-      expect(options!.enabled!()).toBe(true)
+      expect(githubOptions!.enabled!()).toBe(true)
+      expect(mcpEnabled!()).toBe(true)
+      expect((composioOptions!() as { enabled: boolean }).enabled).toBe(true)
     })
 
     it("isolates GitHub repo loading to the mention popover", () => {
@@ -1624,13 +1670,14 @@ describe("SendMessage", () => {
         data: undefined,
         isLoading: true,
         isPending: true,
+        status: "pending",
       })
 
       renderSendMessage()
 
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
       expect(props).toMatchObject({
-        repos: [],
+        items: [],
         isLoading: true,
       })
     })
@@ -1710,6 +1757,7 @@ describe("SendMessage", () => {
         data: [repo],
         isLoading: false,
         isPending: false,
+        status: "success",
       })
       renderSendMessage()
 
@@ -1724,13 +1772,83 @@ describe("SendMessage", () => {
 
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
       expect(props?.visible).toBe(true)
-      props?.onSelect(repo)
+      props?.onSelect(props.items[0]!)
 
       await waitFor(() => {
         expect(document.activeElement).toBe(textarea)
       })
       expect(mockSetMessage).toHaveBeenCalledWith("@ditto-assistant/backend")
       expect(textarea.selectionStart).toBe("@ditto-assistant/backend".length)
+    })
+
+    it("sends a selected app mention as trusted per-turn context", async () => {
+      mockUseComposioApps.mockReturnValue({
+        data: {
+          pages: [
+            {
+              apps: [
+                {
+                  slug: "notion",
+                  name: "Notion",
+                  description: "Workspace docs",
+                  categories: ["productivity"],
+                  toolCount: 18,
+                  triggerCount: 0,
+                  authSchemes: ["oauth2"],
+                  noAuth: false,
+                  iconUrl: "https://example.com/notion.png",
+                  source: "composio",
+                  connections: [],
+                  connectionStatus: "connected",
+                  maxConnections: 10,
+                },
+              ],
+              total: 1,
+              categories: ["productivity"],
+            },
+          ],
+        },
+        isPending: false,
+        status: "success",
+      })
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Use @not" } })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      const app = props?.items.find((item) => item.kind === "app")
+      expect(app).toBeDefined()
+      expect(app?.detail).toBe("Workspace docs")
+      props?.onSelect(app!)
+
+      await waitFor(() => expect(textarea.value).toBe("Use @Notion "))
+      const prettyMention = document.querySelector("[data-composer-mention]")
+      expect(prettyMention).toHaveTextContent("Notion")
+      expect(prettyMention?.querySelector("img")).toBeInTheDocument()
+
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+      fireEvent.keyDown(textarea, { key: "Backspace" })
+      await waitFor(() => expect(textarea.value).toBe("Use "))
+      expect(
+        document.querySelector("[data-composer-mention]")
+      ).not.toBeInTheDocument()
+
+      fireEvent.input(textarea, { target: { value: "Use @not" } })
+      const refreshedProps = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      refreshedProps?.onSelect(
+        refreshedProps.items.find((item) => item.kind === "app")!
+      )
+      await waitFor(() => expect(textarea.value).toBe("Use @Notion "))
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        input: [{ type: "text", content: "Use @app:notion " }],
+        contextMentions: [{ type: "app", id: "notion", token: "@app:notion" }],
+      })
     })
 
     it("does not autofocus installed iOS PWA composers on app launch", () => {

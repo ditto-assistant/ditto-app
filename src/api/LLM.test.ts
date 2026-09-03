@@ -368,6 +368,20 @@ describe("prompt", () => {
     expect(body.memorySourceProviders).toEqual(["telegram", "slack"])
   })
 
+  it("serializes connected integration mentions for backend resolution", async () => {
+    await promptFn({
+      input: [{ type: "text", content: "Use @app:notion" }],
+      contextMentions: [{ type: "app", id: "notion", token: "@app:notion" }],
+    })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body.contextMentions).toEqual([
+      { type: "app", id: "notion", token: "@app:notion" },
+    ])
+  })
+
   it("serializes the validated A2UI action without reshaping it", async () => {
     const a2uiAction = {
       version: "v0.9" as const,

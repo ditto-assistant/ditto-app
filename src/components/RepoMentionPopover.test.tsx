@@ -1,37 +1,76 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { GitHubRepo } from "@/api/github"
-import { RepoMentionPopover } from "@/components/RepoMentionPopover"
+import {
+  type MentionOption,
+  RepoMentionPopover,
+} from "@/components/RepoMentionPopover"
 
-const repo: GitHubRepo = {
-  id: 1,
-  name: "backend",
-  fullName: "ditto-assistant/backend",
+const app: MentionOption = {
+  key: "app:notion",
+  kind: "app",
+  label: "Notion",
+  detail: "18 tools",
+  token: "@app:notion",
+  contextMention: { type: "app", id: "notion", token: "@app:notion" },
+}
+
+const server: MentionOption = {
+  key: "mcp:linear",
+  kind: "mcp_server",
+  label: "Linear workspace",
+  detail: "Connected MCP server",
+  token: "@mcp:linear-a1b2c3d4",
+  contextMention: {
+    type: "mcp_server",
+    id: "server-1",
+    token: "@mcp:linear-a1b2c3d4",
+  },
+}
+
+const repo: MentionOption = {
+  key: "repo:1",
+  kind: "repository",
+  label: "backend",
+  detail: "ditto-assistant",
+  token: "@ditto-assistant/backend",
   private: true,
-  description: "",
-  htmlUrl: "https://github.com/ditto-assistant/backend",
-  cloneUrl: "https://github.com/ditto-assistant/backend.git",
-  language: "Go",
-  defaultBranch: "main",
+  trailing: "Go",
 }
 
 afterEach(() => cleanup())
 
 describe("RepoMentionPopover", () => {
-  it("keeps option rows out of the tab order", () => {
+  it("groups connected apps, MCP servers, and repositories", () => {
     render(() => (
       <RepoMentionPopover
-        query=""
-        repos={[repo]}
+        items={[app, server, repo]}
         isLoading={false}
         visible={true}
         selectedIndex={0}
         onSelect={vi.fn()}
-        onDismiss={vi.fn()}
       />
     ))
 
-    const option = screen.getByRole("button", {
+    expect(screen.getByText("Apps")).toBeInTheDocument()
+    expect(screen.getByText("MCP servers")).toBeInTheDocument()
+    expect(screen.getByText("Repositories")).toBeInTheDocument()
+    expect(
+      screen.getByRole("option", { name: /notion.*18 tools/i })
+    ).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("keeps option rows out of the tab order", () => {
+    render(() => (
+      <RepoMentionPopover
+        items={[repo]}
+        isLoading={false}
+        visible={true}
+        selectedIndex={0}
+        onSelect={vi.fn()}
+      />
+    ))
+
+    const option = screen.getByRole("option", {
       name: /backend.*ditto-assistant/i,
     })
     expect(option).toHaveAttribute("tabindex", "-1")
@@ -43,26 +82,22 @@ describe("RepoMentionPopover", () => {
       <>
         <textarea aria-label="Message Ditto" />
         <RepoMentionPopover
-          query=""
-          repos={[repo]}
+          items={[server]}
           isLoading={false}
           visible={true}
           selectedIndex={0}
           onSelect={onSelect}
-          onDismiss={vi.fn()}
         />
       </>
     ))
 
     const textarea = screen.getByLabelText("Message Ditto")
-    const option = screen.getByRole("button", {
-      name: /backend.*ditto-assistant/i,
-    })
+    const option = screen.getByRole("option", { name: /linear workspace/i })
     textarea.focus()
 
     expect(fireEvent.mouseDown(option)).toBe(false)
 
-    expect(onSelect).toHaveBeenCalledWith(repo)
+    expect(onSelect).toHaveBeenCalledWith(server)
     expect(document.activeElement).toBe(textarea)
   })
 })
