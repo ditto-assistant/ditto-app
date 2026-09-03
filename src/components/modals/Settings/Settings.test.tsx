@@ -185,10 +185,6 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => true,
 }))
 
-vi.mock("@/components/modals/Settings/AdminTabContent", () => ({
-  default: () => <div>Admin settings content</div>,
-}))
-
 vi.mock("@/components/modals/Settings/KnowledgeGraphsTabContent", () => ({
   default: () => <div>Groups settings content</div>,
 }))

@@ -5,12 +5,9 @@ import {
   acceptAppInvite,
   acceptGraphTransfer,
   acceptTryout,
-  AppInvitesResponseSchema,
-  AppsListResponseSchema,
   cancelGraphTransfer,
   CompanyGraphsListSchema,
   CompanySearchResultsSchema,
-  createApp,
   createDedicatedGraph,
   createGraphTransfer,
   declineGraphTransfer,
@@ -24,18 +21,14 @@ import {
   MyAppInvitesResponseSchema,
   promoteGraphToApp,
   provisionCompanyGraph,
-  type PublishRequestInput,
-  putTryoutLink,
   renameGraphSlug,
   revokeGraphKey,
   revokeGraphShare,
   setGraphKeyThreads,
   shareGraph,
   StoreAppsResponseSchema,
-  submitPublishRequest,
   updateApp,
   updateGraphKeyTools,
-  uploadAppIcon,
 } from "@/api/appStore"
 import { type MCPTool, MCPToolsResponseSchema } from "@/api/mcpTools"
 import { useAuth } from "@/hooks/useAuth"
@@ -60,42 +53,6 @@ export function useMyAppInvites() {
     schema: MyAppInvitesResponseSchema,
     staleTime: 30 * 1000,
   })
-}
-
-// The admin account's apps. One Ditto Admin account owns N apps; each app has
-// its own keys, publish request, invites, and icon.
-export function useApps(companyId: Accessor<string>) {
-  return useDittoQuery({
-    queryKey: () => ["adminApps", companyId()],
-    url: () => `/api/v5/admin/apps?company=${encodeURIComponent(companyId())}`,
-    schema: AppsListResponseSchema,
-    enabled: () => companyId().length > 0,
-    staleTime: 30 * 1000,
-  })
-}
-
-export function useCreateApp() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (input: { name: string; companyId: string }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await createApp(input.name, input.companyId)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["adminApps"] })
-      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
-      // Refresh entitlements usage so the "X of Y apps" badge + disabled state
-      // update right after a create (prefix-matches the userId-suffixed key).
-      queryClient.invalidateQueries({ queryKey: ["entitlements"] })
-      toast.success(t(msg("App created")))
-    },
-    onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to create app"))),
-  }))
 }
 
 // The caller's lightweight dedicated graphs (kind='graph'). Owner-scoped — needs
@@ -635,63 +592,6 @@ export function useDeleteApp() {
   }))
 }
 
-// The dev's current publish request for a specific app. 404 (never submitted)
-// falls back to a sentinel "none" status so the form can render its empty
-// state.
-//
-// NOTE: the read query for publish requests lives in AdminTabContent
-// (usePublishRequestStrict): it distinguishes a real fetch error from the
-// expected 404/none case instead of masking failures with a fallback. Do not
-// reintroduce a fallback-based variant here — a failed GET must not look like
-// "no publish request yet" to write controls.
-
-// The dev's outstanding TestFlight invites for a specific app.
-//
-// IMPORTANT: like usePublishRequest, this must stay mounted per app row so the
-// appId()-scoped queryKey isolates per-app caches. No `enabled` gate.
-export function useAppInvites(appId: Accessor<string>) {
-  return useDittoQuery({
-    queryKey: () => ["appInvites", appId()],
-    url: () => `/api/v5/admin/apps/${encodeURIComponent(appId())}/invites`,
-    schema: AppInvitesResponseSchema,
-    staleTime: 30 * 1000,
-  })
-}
-
-// NOTE: the tryout-link read query lives in AdminTabContent
-// (useTryoutLinkStrict): only a true 404/empty maps to the "no link yet"
-// sentinel; real fetch errors surface as isError so write controls stay
-// disabled. Do not reintroduce a fallback-based variant here.
-
-// Create / update the app's tryout link (enable/disable, set pre-requested
-// scopes, rotate the token). Replaces the retired per-user createAppInvite path.
-export function usePutTryoutLink() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (input: {
-      appId: string
-      enabled: boolean
-      requestedScopes: string[]
-      rotate?: boolean
-    }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const { appId, ...body } = input
-      const result = await putTryoutLink(appId, body)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: ["appTryoutLink", variables.appId],
-      })
-    },
-    onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to update tryout link"))),
-  }))
-}
-
 // Redeem a tryout link: provisions the app KG for the user and issues the
 // checked subset of pre-requested scopes (validated server-side).
 export function useAcceptTryout() {
@@ -710,58 +610,6 @@ export function useAcceptTryout() {
       queryClient.invalidateQueries({ queryKey: ["appGrants"] })
     },
     onError: (e: Error) => toast.error(e.message || t(msg("Accept failed"))),
-  }))
-}
-
-export function useSubmitPublishRequest() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (input: PublishRequestInput & { appId: string }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const { appId, ...body } = input
-      const result = await submitPublishRequest(appId, body)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: ["appPublishRequest", variables.appId],
-      })
-      toast.success(t(msg("Submitted for review")))
-    },
-    onError: (e: Error) => toast.error(e.message || t(msg("Submit failed"))),
-  }))
-}
-
-export function useUploadAppIcon() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (input: {
-      appId: string
-      contentType: string
-      dataBase64: string
-    }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await uploadAppIcon(
-        input.appId,
-        input.contentType,
-        input.dataBase64
-      )
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: ["appPublishRequest", variables.appId],
-      })
-      toast.success(t(msg("Icon uploaded")))
-    },
-    onError: (e: Error) =>
-      toast.error(e.message || t(msg("Icon upload failed"))),
   }))
 }
 

@@ -63,29 +63,6 @@ export const AppResponseSchema = z.object({
 })
 export type AppResponse = z.infer<typeof AppResponseSchema>
 
-export const AppsListResponseSchema = z.object({
-  apps: z.array(AppResponseSchema).default([]),
-})
-
-export function listApps(
-  companyId: string
-): Promise<Result<z.infer<typeof AppsListResponseSchema>>> {
-  return fetchDittoAPI(
-    `/api/v5/admin/apps?company=${encodeURIComponent(companyId)}`,
-    AppsListResponseSchema
-  )
-}
-
-export function createApp(
-  name: string,
-  companyId: string
-): Promise<Result<AppResponse>> {
-  return fetchDittoAPI("/api/v5/admin/apps", AppResponseSchema, {
-    method: "POST",
-    body: { name, companyId },
-  })
-}
-
 // ===== dedicated graphs (lightweight; NO developer org required) =====
 
 export const GraphsListResponseSchema = z.object({
@@ -100,9 +77,9 @@ export function listGraphs(): Promise<
   return fetchDittoAPI("/api/v5/graphs", GraphsListResponseSchema)
 }
 
-// Create a lightweight dedicated graph — does NOT enable a developer org or
-// create a "My apps" entry (unlike createApp). Pass parentAppID to create the
-// graph OWNED BY one of your apps (so an app can own many graphs).
+// Create a lightweight dedicated graph without creating a developer app.
+// Pass parentAppID to create the graph OWNED BY one of your apps (so an app can
+// own many graphs).
 export function createDedicatedGraph(
   name: string,
   opts?: {
@@ -518,157 +495,6 @@ export function declineGraphTransfer(
     `/api/v5/graph-transfers/${transferId}/decline`,
     OkResponseSchema,
     { method: "POST", body: {} }
-  )
-}
-
-// ===== publish request (dev-facing) =====
-
-// A developer's request to make their app publicly discoverable. Mirrors the
-// backend app_publish_requests row (sqlc camelCase keys); only the fields the UI
-// renders are declared, all tolerant so backend additions don't break parsing.
-export const PublishRequestSchema = z.object({
-  appId: z.string().optional().default(""),
-  name: z.string().optional().default(""),
-  tagline: z.string().optional().default(""),
-  description: z.string().optional().default(""),
-  iconUrl: z.string().optional().default(""),
-  status: z.string().optional().default("pending"),
-  reviewNotes: z.string().optional().default(""),
-  requestedAt: z.string().optional().default(""),
-  reviewedAt: z.string().nullable().optional(),
-})
-export type PublishRequest = z.infer<typeof PublishRequestSchema>
-
-const IconUploadSchema = z.object({ iconURL: z.string() })
-
-export interface PublishRequestInput {
-  name: string
-  tagline?: string
-  description?: string
-  iconURL?: string
-}
-
-export function getPublishRequest(
-  appId: string
-): Promise<Result<PublishRequest>> {
-  // 404 when the dev has never submitted — callers treat that as "no request".
-  return fetchDittoAPI(
-    `/api/v5/admin/apps/${encodeURIComponent(appId)}/publish-request`,
-    PublishRequestSchema
-  )
-}
-
-export function submitPublishRequest(
-  appId: string,
-  input: PublishRequestInput
-): Promise<Result<PublishRequest>> {
-  return fetchDittoAPI(
-    `/api/v5/admin/apps/${encodeURIComponent(appId)}/publish-request`,
-    PublishRequestSchema,
-    {
-      method: "POST",
-      body: input,
-    }
-  )
-}
-
-export function uploadAppIcon(
-  appId: string,
-  contentType: string,
-  dataBase64: string
-): Promise<Result<z.infer<typeof IconUploadSchema>>> {
-  return fetchDittoAPI(
-    `/api/v5/admin/apps/${encodeURIComponent(appId)}/icon`,
-    IconUploadSchema,
-    {
-      method: "POST",
-      body: { contentType, dataBase64 },
-    }
-  )
-}
-
-// ===== TestFlight invites (dev-facing) =====
-
-export const AppInviteSchema = z.object({
-  id: z.number().optional().default(0),
-  token: z.string().optional().default(""),
-  appId: z.string().optional().default(""),
-  invitedEmail: z.string().nullable().optional(),
-  // The invitee's resolved handle/name (when the invite targeted a user). The
-  // raw user id is intentionally NOT exposed by the API.
-  invitedUsername: z.string().optional().default(""),
-  invitedFirstName: z.string().optional().default(""),
-  invitedLastName: z.string().optional().default(""),
-  status: z.string().optional().default("pending"),
-  createdAt: z.string().optional().default(""),
-})
-export type AppInvite = z.infer<typeof AppInviteSchema>
-
-export const AppInvitesResponseSchema = z.object({
-  invites: z.array(AppInviteSchema).default([]),
-})
-
-export function listAppInvites(
-  appId: string
-): Promise<Result<z.infer<typeof AppInvitesResponseSchema>>> {
-  return fetchDittoAPI(
-    `/api/v5/admin/apps/${encodeURIComponent(appId)}/invites`,
-    AppInvitesResponseSchema
-  )
-}
-
-// ===== per-app tryout link (dev-facing) =====
-
-// The single, toggleable, rotatable tryout link for an app. The per-user
-// CreateAppInvite path (D6) is retired — this link is the only invite mechanism
-// for unapproved apps. `requestedScopes` are the consents the link pre-requests
-// at accept time (advisory; main-KG is never pre-checked); they freeze once
-// `scopesLocked` is true (set on the first redemption).
-export const TryoutLinkSchema = z.object({
-  appID: z.string().optional().default(""),
-  token: z.string().optional().default(""),
-  acceptURL: z.string().optional().default(""),
-  enabled: z.boolean().optional().default(false),
-  requestedScopes: z.array(z.string()).optional().default([]),
-  scopesLocked: z.boolean().optional().default(false),
-  createdAt: z.string().optional().default(""),
-  rotatedAt: z.string().nullable().optional(),
-})
-export type TryoutLink = z.infer<typeof TryoutLinkSchema>
-
-const TryoutLinkResponseSchema = z.object({
-  tryoutLink: TryoutLinkSchema,
-})
-
-// Fetch the app's single tryout link. 404 when one has never been created —
-// callers treat that as "no link yet" and render the create/enable affordance.
-export function getTryoutLink(
-  appId: string
-): Promise<Result<z.infer<typeof TryoutLinkResponseSchema>>> {
-  return fetchDittoAPI(
-    `/api/v5/admin/apps/${encodeURIComponent(appId)}/tryout-link`,
-    TryoutLinkResponseSchema
-  )
-}
-
-// Create or update the app's tryout link: enable/disable, set the pre-requested
-// scopes (only while unfrozen), and optionally rotate the token. The first PUT
-// mints the token. Scope edits after the first redemption are rejected (409).
-export function putTryoutLink(
-  appId: string,
-  input: {
-    enabled: boolean
-    requestedScopes: string[]
-    rotate?: boolean
-  }
-): Promise<Result<z.infer<typeof TryoutLinkResponseSchema>>> {
-  return fetchDittoAPI(
-    `/api/v5/admin/apps/${encodeURIComponent(appId)}/tryout-link`,
-    TryoutLinkResponseSchema,
-    {
-      method: "PUT",
-      body: input,
-    }
   )
 }
 

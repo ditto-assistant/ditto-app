@@ -2510,51 +2510,6 @@ const handleSimulatorRequest = (
       }
     }
   }
-  // Per-app dev routes. MOST-SPECIFIC FIRST: the nested keys / publish-request /
-  // invites / icon patterns must match before the bare apps list/create below,
-  // otherwise `/apps/{id}/keys` would be swallowed by the list handler.
-  if (/^\/api\/v5\/admin\/apps\/[^/]+\/keys/.test(path)) {
-    return { handled: true, status: 200, body: { keys: [] } }
-  }
-  if (
-    method === "GET" &&
-    /^\/api\/v5\/admin\/apps\/[^/]+\/publish-request$/.test(path)
-  ) {
-    return { handled: true, status: 404, body: { error: "not found" } }
-  }
-  if (/^\/api\/v5\/admin\/apps\/[^/]+\/invites$/.test(path)) {
-    return { handled: true, status: 200, body: { invites: [] } }
-  }
-  // Tryout link: 404 = "never created" so the dev tab renders its create state.
-  if (/^\/api\/v5\/admin\/apps\/[^/]+\/tryout-link$/.test(path)) {
-    return { handled: true, status: 404, body: { error: "not found" } }
-  }
-  if (method === "POST" && /^\/api\/v5\/admin\/apps\/[^/]+\/icon$/.test(path)) {
-    return { handled: true, status: 200, body: { iconURL: "" } }
-  }
-  // Bare apps list/create (least specific — checked last). The Developer tab's
-  // useApps hook always lists with `?company=<id>` (AppsListResponseSchema), so
-  // match the query-string variant too; the simulator account owns no apps for
-  // any company, which renders the "Create your first app" empty state.
-  if (path === "/api/v5/admin/apps" || path.startsWith("/api/v5/admin/apps?")) {
-    if (method === "GET") {
-      return { handled: true, status: 200, body: { apps: [] } }
-    }
-    if (method === "POST") {
-      const body = (options.body ?? {}) as { name?: string }
-      return {
-        handled: true,
-        status: 200,
-        body: {
-          appID: "sim-app-1",
-          name: body.name ?? "Sim App",
-          enabled: false,
-          createdAt: simulatorTimestamp,
-        },
-      }
-    }
-  }
-
   if (method === "GET" && path.startsWith("/api/v5/user-acknowledgements")) {
     return {
       handled: true,
