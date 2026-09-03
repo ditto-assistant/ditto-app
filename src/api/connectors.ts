@@ -396,23 +396,57 @@ export async function fetchConnectorAttachment(
   }
 }
 
+// Files a single send may carry, mirroring the backend's own caps. The size
+// budget is the WHOLE request: the route's ceiling sits just under Cloud Run's
+// 32 MiB, and the form overhead has to fit under it too.
+export const CONNECTOR_SEND_MAX_FILES = 10
+export const CONNECTOR_SEND_MAX_BYTES = 25 * 1024 * 1024
+
 /**
  * Sends a message into a connector thread through the linked connection.
  * `actionId` is a client-generated UUID the server dedups on: generate it once
  * per logical send and REUSE it when retrying that same message, so a retry
  * after an ambiguous failure can never double-post.
+ * `files` posts attachments (any type the platform accepts); the text then
+ * rides along as their caption, and a files-only send needs no text at all.
  * 422 carries a connector-level `{error}` meant for the user (rate limits,
  * revoked scopes, …); 403 means the send flag is off for this account.
  */
 export function sendConnectorMessage(
   sessionID: string,
   text: string,
-  actionId: string
+  actionId: string,
+  files: readonly File[] = []
 ): Promise<Result<ConnectorMessage>> {
   return fetchDittoAPI(
     (uid) =>
       `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/messages`,
     ConnectorMessageEnvelopeSchema,
-    { method: "POST", body: { text, actionId } }
+    {
+      method: "POST",
+      // Multipart only when there is something to upload: a plain message keeps
+      // the small JSON body (and its much tighter server-side size limit).
+      body:
+        files.length > 0
+          ? connectorSendForm(text, actionId, files)
+          : { text, actionId },
+    }
   ).then((r) => (r.err ? r : { ok: r.ok.message }))
+}
+
+/** The multipart body of a send with attachments; "file" repeats per upload. */
+function connectorSendForm(
+  text: string,
+  actionId: string,
+  files: readonly File[]
+): FormData {
+  const form = new FormData()
+  form.append("text", text)
+  form.append("actionId", actionId)
+  for (const file of files) {
+    // The third argument keeps the filename: without it a pasted image arrives
+    // as "blob" and the recipient sees an unnamed attachment.
+    form.append("file", file, file.name)
+  }
+  return form
 }

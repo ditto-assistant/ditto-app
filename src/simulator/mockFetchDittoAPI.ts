@@ -3155,9 +3155,24 @@ const handleSimulatorRequest = (
   }
   if (method === "POST" && connectorThreadMessagesMatch) {
     const sessionId = decodeURIComponent(connectorThreadMessagesMatch[1])
-    const body = (options.body ?? {}) as { text?: string; actionId?: string }
-    const text = (body.text ?? "").trim()
-    if (!text) {
+    // A send with attachments arrives as multipart, exactly as the real route
+    // takes it; a plain message is still the small JSON body.
+    const form =
+      typeof FormData !== "undefined" && options.body instanceof FormData
+        ? options.body
+        : undefined
+    const body = (form ? {} : (options.body ?? {})) as {
+      text?: string
+      actionId?: string
+    }
+    const uploads = form ? (form.getAll("file") as File[]) : []
+    const text = (
+      form ? String(form.get("text") ?? "") : (body.text ?? "")
+    ).trim()
+    const actionId = form
+      ? String(form.get("actionId") ?? "")
+      : (body.actionId ?? "")
+    if (!text && uploads.length === 0) {
       return { handled: true, status: 422, body: { error: "Message is empty" } }
     }
     // Mirror the backend's connector-level refusal: a provider whose
@@ -3193,7 +3208,22 @@ const handleSimulatorRequest = (
         message: appendSimulatorConnectorMessage(
           sessionId,
           text,
-          body.actionId
+          actionId,
+          uploads.length > 0
+            ? uploads.map((file) => ({
+                type: file.type.startsWith("image/")
+                  ? ("image" as const)
+                  : file.type.startsWith("video/")
+                    ? ("video" as const)
+                    : file.type.startsWith("audio/")
+                      ? ("audio" as const)
+                      : ("file" as const),
+                name: file.name,
+                // No media route offline: the client's own local preview is
+                // what renders this row.
+                url: "",
+              }))
+            : undefined
         ),
       },
     }
@@ -4980,13 +5010,23 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       return { ok: parseResult.data }
     }
 
+    // Same FormData handling as the real client: pass a multipart body
+    // through untouched so the browser sets its own boundary.
+    const isForm =
+      typeof FormData !== "undefined" && options.body instanceof FormData
     const response = await fetchWithDittoHeaders(url, {
       method: options.method ?? "GET",
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      headers: isForm
+        ? { ...options.headers }
+        : {
+            "Content-Type": "application/json",
+            ...options.headers,
+          },
+      body: isForm
+        ? (options.body as FormData)
+        : options.body
+          ? JSON.stringify(options.body)
+          : undefined,
     })
     if (response.status === 401) {
       return { err: new AuthRequiredError() }

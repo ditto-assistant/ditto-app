@@ -99,7 +99,8 @@ describe("useConnectorMessages send", () => {
     expect(mocks.sendConnectorMessage).toHaveBeenCalledWith(
       "thread-A",
       "hello from A",
-      expect.any(String)
+      expect.any(String),
+      []
     )
 
     // The optimistic bubble sits on thread-A's cache entry, not thread-B's.
@@ -138,6 +139,7 @@ describe("useConnectorMessages send", () => {
       "doomed",
       "thread-A",
       expect.any(String),
+      [],
       expect.objectContaining({
         message: "HTTP 422: Slack rejected this message",
       })
@@ -220,13 +222,14 @@ describe("useConnectorMessages send", () => {
       wrapper,
     })
 
-    result.send("retry me", "same-logical-send")
+    result.send("retry me", { retryActionId: "same-logical-send" })
     await flush()
 
     expect(mocks.sendConnectorMessage).toHaveBeenCalledWith(
       "thread-A",
       "retry me",
-      "same-logical-send"
+      "same-logical-send",
+      []
     )
   })
 })

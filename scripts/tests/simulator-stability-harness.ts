@@ -1650,6 +1650,95 @@ async function runV2PersistedReloadFeaturesRefetchStability(page: Page) {
   }
 }
 
+/**
+ * A file sent into a connector thread must land fully visible.
+ *
+ * The bubble's picture gets its height a frame or two AFTER the row renders,
+ * and that late growth used to push the just-sent message past the composer's
+ * pin threshold — the user hit send and was left looking at the top edge of
+ * their own image. Text sends never showed it, which is why this is pinned here
+ * with a real paste-and-send.
+ */
+async function runV2ConnectorMediaSendStaysPinned(page: Page) {
+  await dismissBlockingOverlays(page)
+  await page.getByText("Telegram", { exact: false }).first().click()
+  const thread = page.getByText("Aurora Launch Crew", { exact: false }).first()
+  await thread.waitFor({ state: "visible", timeout: 30_000 })
+  await thread.click()
+
+  const field = page.locator("[data-testid=v2-connector-composer] textarea")
+  await field.waitFor({ state: "visible", timeout: 30_000 })
+  await field.click()
+
+  // A real clipboard paste of a real PNG: the composer's paste path, the
+  // multipart send, and the local preview that renders the sent row.
+  await page.evaluate(() => {
+    const png = Uint8Array.from(
+      atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAXklEQVR42u3QMQEAAAgDoC251a3g" +
+          "LyRgcncAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+          "AAAAAAAAAAAAAAAA4G8DHOEAAWfDS8QAAAAASUVORK5CYII="
+      ),
+      (character) => character.charCodeAt(0)
+    )
+    const data = new DataTransfer()
+    data.items.add(new File([png], "image.png", { type: "image/png" }))
+    document
+      .querySelector("[data-testid=v2-connector-composer] textarea")!
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true })
+      )
+  })
+
+  const tray = page.getByTestId("composer-attachments")
+  await tray.waitFor({ state: "visible", timeout: 10_000 })
+  await field.type("sending a screenshot")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(2_500)
+
+  const state = await page.evaluate(() => {
+    const scroller = document.querySelector(
+      ".v2-connector-chat-scroll"
+    ) as HTMLElement | null
+    const images = [
+      ...document.querySelectorAll(".v2-connector-attachment-image"),
+    ] as HTMLImageElement[]
+    const sent = images.at(-1)
+    return {
+      fromBottom: scroller
+        ? Math.round(
+            scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+          )
+        : -1,
+      sentImageHeight: sent
+        ? Math.round(sent.getBoundingClientRect().height)
+        : 0,
+      sentImageIsLocalPreview: !!sent?.src.startsWith("blob:"),
+      trayCleared: !document.querySelector(
+        "[data-testid=composer-attachments]"
+      ),
+    }
+  })
+
+  if (state.sentImageHeight <= 0) {
+    throw new Error("the sent image did not render in the thread")
+  }
+  if (!state.sentImageIsLocalPreview) {
+    throw new Error(
+      "the sent image is not rendering the sender's own local preview"
+    )
+  }
+  if (!state.trayCleared) {
+    throw new Error("the composer kept the files after sending them")
+  }
+  if (state.fromBottom > 8) {
+    throw new Error(
+      `the just-sent image left the thread ${state.fromBottom}px above the bottom`
+    )
+  }
+  return state
+}
+
 async function measureTouchTarget(
   locator: Locator,
   label: string
@@ -1954,6 +2043,11 @@ async function main() {
       page: mobilePage,
       shell: "v2",
       run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
+    },
+    {
+      id: "v2-connector-media-send-stays-pinned",
+      shell: "v2",
+      run: () => runV2ConnectorMediaSendStaysPinned(page),
     },
     {
       id: "v2-mobile-temporary-chat-drafts-are-isolated",

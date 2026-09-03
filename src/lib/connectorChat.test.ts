@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { InfiniteData } from "@tanstack/solid-query"
 import type {
   Connection,
@@ -7,6 +7,7 @@ import type {
 } from "@/api/connectors"
 import type { Memory } from "@/types/memory"
 import {
+  addConnectorFiles,
   buildConnectorChatItems,
   buildConnectorThreadItems,
   connectionForProvider,
@@ -14,10 +15,13 @@ import {
   CONNECTOR_CONTINUATION_WINDOW_MS,
   connectorAttachmentIsInlineImage,
   connectorAttachmentLabel,
+  connectorAttachmentTypeForFile,
   connectorComposerPlaceholder,
   connectorComposerState,
   connectorDayLabel,
+  connectorMessageAttachments,
   connectorMessageHasText,
+  connectorPastedFileName,
   connectorPlatformForProvider,
   type ConnectorPlatformItem,
   type ConnectorPrivateExchange,
@@ -27,8 +31,11 @@ import {
   draftHasDittoPrefix,
   effectiveComposerMode,
   flattenConnectorPages,
+  forgetConnectorLocalAttachments,
   isConnectorBatchPair,
   mergeConnectorMessagePages,
+  rememberConnectorLocalAttachments,
+  resetConnectorLocalAttachments,
   stripDittoPrefix,
 } from "./connectorChat"
 
@@ -842,5 +849,115 @@ describe("buildConnectorThreadItems", () => {
     )
     expect(threadItems).toEqual(chatItems)
     expect((threadItems[1] as ConnectorPlatformItem).continuation).toBe(true)
+  })
+})
+
+describe("outbound attachments", () => {
+  const file = (name: string, type: string, size = 10) =>
+    new File([new Uint8Array(size)], name, { type })
+
+  it("classifies a staged file by what it is", () => {
+    expect(connectorAttachmentTypeForFile(file("a.png", "image/png"))).toBe(
+      "image"
+    )
+    expect(connectorAttachmentTypeForFile(file("a.mp4", "video/mp4"))).toBe(
+      "video"
+    )
+    expect(connectorAttachmentTypeForFile(file("a.mp3", "audio/mpeg"))).toBe(
+      "audio"
+    )
+    expect(
+      connectorAttachmentTypeForFile(file("a.pdf", "application/pdf"))
+    ).toBe("file")
+    // No declared type at all still stages, as a plain file.
+    expect(connectorAttachmentTypeForFile(file("dump", ""))).toBe("file")
+  })
+
+  it("names a pasted screenshot uniquely, and leaves real names alone", () => {
+    const at = new Date("2026-09-03T18:04:05.000Z")
+    expect(connectorPastedFileName(file("image.png", "image/png"), at)).toBe(
+      "pasted-20260903T180405.png"
+    )
+    expect(connectorPastedFileName(file("blob", "image/webp"), at)).toBe(
+      "pasted-20260903T180405.webp"
+    )
+    expect(
+      connectorPastedFileName(file("Q3 deck.pdf", "application/pdf"), at)
+    ).toBe("Q3 deck.pdf")
+  })
+
+  it("accepts files up to the send caps and explains what it dropped", () => {
+    const limits = { maxFiles: 2, maxBytes: 100 }
+
+    const first = addConnectorFiles(
+      [],
+      [file("a.png", "image/png", 10)],
+      limits
+    )
+    expect(first.files).toHaveLength(1)
+    expect(first.rejection).toBe("")
+
+    const overCount = addConnectorFiles(
+      first.files,
+      [file("b.png", "image/png", 10), file("c.png", "image/png", 10)],
+      limits
+    )
+    expect(overCount.files.map((f) => f.name)).toEqual(["a.png", "b.png"])
+    expect(overCount.rejection).toContain("up to 2 files")
+
+    const overSize = addConnectorFiles(
+      [],
+      [file("big.bin", "application/octet-stream", 200)],
+      limits
+    )
+    expect(overSize.files).toHaveLength(0)
+    expect(overSize.rejection).toContain("too large")
+  })
+
+  it("keeps the sender's own preview for a message the platform has not mirrored yet", () => {
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:local-preview")
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {})
+    try {
+      rememberConnectorLocalAttachments("action-1", [
+        file("shot.png", "image/png"),
+      ])
+      // The server row points at a media route that 404s until the next sync.
+      const serverRow = {
+        clientActionId: "action-1",
+        attachments: [
+          { type: "image" as const, name: "shot.png", url: "/api/v5/…/0" },
+        ],
+      }
+      expect(connectorMessageAttachments(serverRow)[0].url).toBe(
+        "blob:local-preview"
+      )
+
+      // Someone else's message, or a count the server disagrees with, uses the
+      // server's own account of the attachments.
+      expect(
+        connectorMessageAttachments({
+          clientActionId: "",
+          attachments: serverRow.attachments,
+        })[0].url
+      ).toBe("/api/v5/…/0")
+      expect(
+        connectorMessageAttachments({
+          clientActionId: "action-1",
+          attachments: [...serverRow.attachments, ...serverRow.attachments],
+        })
+      ).toHaveLength(2)
+
+      forgetConnectorLocalAttachments("action-1")
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:local-preview")
+      expect(connectorMessageAttachments(serverRow)[0].url).toBe("/api/v5/…/0")
+    } finally {
+      resetConnectorLocalAttachments()
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
   })
 })

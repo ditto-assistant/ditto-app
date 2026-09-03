@@ -18,7 +18,12 @@ import { fetchWithDittoHeaders, fetchWithDittoHeadersForUser } from "./fetch"
 export interface FetchDittoAPIOptions {
   /** HTTP method (default: "GET") */
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
-  /** Request body for non-GET requests */
+  /**
+   * Request body for non-GET requests. Anything but a FormData is sent as
+   * JSON; a FormData is passed through untouched so the browser can set the
+   * multipart boundary itself (a hand-set Content-Type makes the server unable
+   * to parse the parts).
+   */
   body?: unknown
   /** Additional headers */
   headers?: Record<string, string>
@@ -71,16 +76,24 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
           ? url
           : `${getAPIBaseURL()}${url}`
         : url
+    const isForm =
+      typeof FormData !== "undefined" && options.body instanceof FormData
     const requestOptions: RequestInit = {
       method: options.method ?? "GET",
       cache: options.cache,
       signal: options.signal,
       credentials: options.credentials,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      headers: isForm
+        ? { ...options.headers }
+        : {
+            "Content-Type": "application/json",
+            ...options.headers,
+          },
+      body: isForm
+        ? (options.body as FormData)
+        : options.body
+          ? JSON.stringify(options.body)
+          : undefined,
     }
     const response = options.user
       ? await fetchWithDittoHeadersForUser(

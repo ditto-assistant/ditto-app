@@ -38,7 +38,8 @@ const mocks = vi.hoisted(() => ({
         text: string,
         sessionID: string,
         actionId: string,
-        error: unknown
+        files: File[],
+        error?: unknown
       ) => unknown)
     | undefined,
 }))
@@ -67,7 +68,8 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
         text: string,
         sessionID: string,
         actionId: string,
-        error: unknown
+        files: File[],
+        error?: unknown
       ) => unknown
     }
   ) => {
@@ -293,7 +295,10 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     expect(composer().getAttribute("data-mode")).toBe("thread")
     type("shipping now")
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", undefined)
+    expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", {
+      files: [],
+      retryActionId: undefined,
+    })
     expect(mocks.dittoSend).not.toHaveBeenCalled()
   })
 
@@ -369,40 +374,31 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
 
     type("ship release")
     submitViaEnter()
-    mocks.threadOnSendError?.(
-      "ship release",
-      active.id,
-      "action-1",
-      new Error("send failed")
-    )
+    mocks.threadOnSendError?.("ship release", active.id, "action-1", [])
     expect(field().value).toBe("ship release")
 
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenLastCalledWith(
-      "ship release",
-      "action-1"
-    )
+    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", {
+      files: [],
+      retryActionId: "action-1",
+    })
 
-    mocks.threadOnSendError?.(
-      "ship release",
-      active.id,
-      "action-1",
-      new Error("send failed")
-    )
+    mocks.threadOnSendError?.("ship release", active.id, "action-1", [])
     type(" ship release")
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", undefined)
+    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", {
+      files: [],
+      retryActionId: undefined,
+    })
 
-    mocks.threadOnSendError?.(
-      "ship release",
-      active.id,
-      "action-1",
-      new Error("send failed")
-    )
+    mocks.threadOnSendError?.("ship release", active.id, "action-1", [])
     type("ship release!")
     type("ship release")
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", undefined)
+    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", {
+      files: [],
+      retryActionId: undefined,
+    })
   })
 
   it("clears the draft when the surface switches to another thread", () => {
@@ -486,7 +482,10 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
     expect(screen.queryByTestId("thread-send-disclosure")).toBeNull()
     type("shipping now")
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", undefined)
+    expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", {
+      files: [],
+      retryActionId: undefined,
+    })
   })
 
   it("routes Discord sends without transport status in the chat header", () => {
@@ -523,7 +522,119 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
     ).toBeNull()
     type("hello from Ditto")
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenCalledWith("hello from Ditto", undefined)
+    expect(mocks.threadSend).toHaveBeenCalledWith("hello from Ditto", {
+      files: [],
+      retryActionId: undefined,
+    })
+  })
+})
+
+/**
+ * Sending files into the platform thread: the paste that starts it, the
+ * attachment-only send that has no text to validate, and the guarantee that
+ * files never leak into a private Ditto exchange.
+ */
+describe("V2ConnectorChatSurface thread attachments", () => {
+  const png = (name = "image.png") =>
+    new File([new Uint8Array([1, 2, 3])], name, { type: "image/png" })
+
+  const pasteFiles = (files: File[]) => {
+    fireEvent.paste(field(), { clipboardData: { files } })
+  }
+
+  it("stages a pasted screenshot and sends it with the typed caption", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    pasteFiles([png()])
+    const tray = screen.getByTestId("composer-attachments")
+    expect(tray.textContent).toContain("pasted-")
+
+    type("look at this")
+    submitViaEnter()
+
+    expect(mocks.threadSend).toHaveBeenCalledTimes(1)
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    expect(text).toBe("look at this")
+    expect(options.files).toHaveLength(1)
+    expect((options.files[0] as File).type).toBe("image/png")
+    // The tray empties with the send; the files are in flight, not staged.
+    expect(screen.queryByTestId("composer-attachments")).toBeNull()
+  })
+
+  it("sends an attachment with no text at all", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    pasteFiles([png("diagram.png")])
+    const send = screen.getByRole("button", { name: "Send message" })
+    expect(send.hasAttribute("disabled")).toBe(false)
+
+    fireEvent.click(send)
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    expect(text).toBe("")
+    expect(options.files).toHaveLength(1)
+  })
+
+  it("keeps the send button disabled while the composer is wholly empty", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    expect(
+      screen
+        .getByRole("button", { name: "Send message" })
+        .hasAttribute("disabled")
+    ).toBe(true)
+  })
+
+  it("removes a staged file without sending it", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    pasteFiles([png("one.png"), png("two.png")])
+    expect(screen.getByTestId("composer-attachments").children).toHaveLength(2)
+
+    fireEvent.click(screen.getAllByRole("button", { name: /^Remove/ })[0])
+    expect(screen.getByTestId("composer-attachments").children).toHaveLength(1)
+
+    type("just this one")
+    submitViaEnter()
+    expect(mocks.threadSend.mock.calls[0][1].files).toHaveLength(1)
+  })
+
+  it("never attaches files to a private Ditto exchange", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+
+    pasteFiles([png()])
+    expect(screen.queryByTestId("composer-attachments")).toBeNull()
+    // The attach affordance is gone in Ditto mode, too.
+    expect(screen.queryByTestId("composer-attach")).toBeNull()
+
+    type("what did we decide?")
+    submitViaEnter()
+    expect(mocks.dittoSend).toHaveBeenCalledWith("what did we decide?")
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+  })
+
+  it("gives the files back when the platform send fails", () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+
+    pasteFiles([png("retry-me.png")])
+    submitViaEnter()
+    const sentFiles = mocks.threadSend.mock.calls[0][1].files as File[]
+
+    mocks.threadOnSendError?.("", active.id, "action-1", sentFiles)
+    expect(screen.getByTestId("composer-attachments").textContent).toContain(
+      "retry-me.png"
+    )
+  })
+
+  it("drops staged files when the surface switches to another thread", () => {
+    const [current, setCurrent] = createSignal(session())
+    render(() => <V2ConnectorChatSurface session={current()} />)
+
+    pasteFiles([png()])
+    expect(screen.getByTestId("composer-attachments")).toBeTruthy()
+
+    setCurrent(session())
+    expect(screen.queryByTestId("composer-attachments")).toBeNull()
   })
 
   it("turns the Discord permission failure into inline recovery", () => {
@@ -548,6 +659,7 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
       "hello",
       discordSession.id,
       "action-1",
+      [],
       new Error("discord: the Ditto bot can't manage webhooks in this channel")
     )
 

@@ -621,6 +621,113 @@ button.v2-connector-attachment-state {
   border-radius: 10px;
 }
 
+/* Files staged for the next send. Sits above the field so the composer grows
+   downward-anchored and the send button never moves under the user's thumb. */
+.v2-connector-attach-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.v2-connector-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 4px 4px 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  font-size: 12px;
+  color: var(--foreground);
+}
+
+.v2-connector-attach-thumb {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.v2-connector-attach-glyph {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.v2-connector-attach-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-connector-attach-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.v2-connector-attach-remove:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.v2-connector-attach-remove:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.v2-connector-composer-attach {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.v2-connector-composer-attach:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+.v2-connector-composer-attach:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.v2-connector-composer-attach:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Drop target feedback while dragging files over the composer. */
+.v2-connector-composer.is-dropping {
+  background: color-mix(in srgb, var(--primary) 8%, var(--background));
+  box-shadow: inset 0 0 0 2px
+    color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
 .v2-connector-composer-send {
   flex: 0 0 auto;
   width: 44px;

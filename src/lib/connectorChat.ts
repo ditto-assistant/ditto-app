@@ -511,6 +511,161 @@ export function connectorAttachmentLabel(
   return attachment.name || "Attachment"
 }
 
+// ---------------------------------------------------------------------------
+// Outbound attachments (composer)
+// ---------------------------------------------------------------------------
+
+/** The chip/preview class the composer and the sent bubble render a file as. */
+export function connectorAttachmentTypeForFile(
+  file: Pick<File, "type" | "name">
+): ConnectorAttachment["type"] {
+  const mime = file.type.toLowerCase()
+  if (mime.startsWith("image/")) return "image"
+  if (mime.startsWith("video/")) return "video"
+  if (mime.startsWith("audio/")) return "audio"
+  return "file"
+}
+
+/**
+ * A pasted image arrives from the clipboard with a generic name ("image.png")
+ * or none at all. Give it a unique, timestamped one so a thread of pasted
+ * screenshots does not read as the same file sent five times.
+ */
+export function connectorPastedFileName(
+  file: Pick<File, "name" | "type">,
+  now: Date = new Date()
+): string {
+  const named = file.name.trim()
+  if (named && named.toLowerCase() !== "image.png" && named !== "blob") {
+    return named
+  }
+  const extension = file.type.split("/")[1]?.split("+")[0] || "png"
+  const stamp = now
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d+Z$/, "")
+  return `pasted-${stamp}.${extension}`
+}
+
+export interface ConnectorFileSelection {
+  /** The files to keep — the existing ones plus everything that fit. */
+  files: File[]
+  /** Why some files were dropped, ready to show as a toast. "" when all fit. */
+  rejection: string
+}
+
+/**
+ * Adds picked/pasted/dropped files to the composer's list within the caps the
+ * send route enforces. Rejecting here (rather than at the request) is what
+ * turns a 413 into a sentence the user can act on before they hit send.
+ */
+export function addConnectorFiles(
+  current: readonly File[],
+  incoming: readonly File[],
+  limits: { maxFiles: number; maxBytes: number }
+): ConnectorFileSelection {
+  const files = [...current]
+  let bytes = files.reduce((total, file) => total + file.size, 0)
+  let overCount = false
+  let overSize = false
+
+  for (const file of incoming) {
+    if (files.length >= limits.maxFiles) {
+      overCount = true
+      continue
+    }
+    if (bytes + file.size > limits.maxBytes) {
+      overSize = true
+      continue
+    }
+    files.push(file)
+    bytes += file.size
+  }
+
+  let rejection = ""
+  if (overSize) {
+    rejection = `Files are too large to send together (max ${Math.round(
+      limits.maxBytes / (1024 * 1024)
+    )} MB per message)`
+  } else if (overCount) {
+    rejection = `You can attach up to ${limits.maxFiles} files per message`
+  }
+  return { files, rejection }
+}
+
+/**
+ * Local previews for a send in flight, keyed by its client action id.
+ *
+ * A just-sent file is not downloadable from the platform yet — the server row
+ * points at Ditto's media route, which only resolves once the next sync mirrors
+ * the message. Without this the user's own image would flip from their preview
+ * to "Attachment unavailable" seconds after sending. Keyed by action id (not
+ * row id) so the preview survives the optimistic row being replaced by the
+ * server's, and again by a socket-pushed canonical row.
+ */
+const localAttachmentPreviews = new Map<string, ConnectorAttachment[]>()
+
+/** How many sends keep their local previews before the oldest are released. */
+const MAX_LOCAL_PREVIEW_SENDS = 24
+
+/**
+ * Records object-URL previews for one send and returns them, evicting (and
+ * revoking) the oldest so a long session cannot accumulate blob URLs.
+ */
+export function rememberConnectorLocalAttachments(
+  actionId: string,
+  files: readonly File[]
+): ConnectorAttachment[] {
+  const attachments = files.map((file) => ({
+    type: connectorAttachmentTypeForFile(file),
+    name: file.name,
+    url:
+      typeof URL?.createObjectURL === "function"
+        ? URL.createObjectURL(file)
+        : "",
+  }))
+  localAttachmentPreviews.set(actionId, attachments)
+  while (localAttachmentPreviews.size > MAX_LOCAL_PREVIEW_SENDS) {
+    const oldest = localAttachmentPreviews.keys().next()
+    if (oldest.done) break
+    forgetConnectorLocalAttachments(oldest.value)
+  }
+  return attachments
+}
+
+/** Releases one send's previews (used by eviction and by failed sends). */
+export function forgetConnectorLocalAttachments(actionId: string): void {
+  const attachments = localAttachmentPreviews.get(actionId)
+  if (!attachments) return
+  for (const attachment of attachments) {
+    if (attachment.url.startsWith("blob:")) URL.revokeObjectURL(attachment.url)
+  }
+  localAttachmentPreviews.delete(actionId)
+}
+
+/**
+ * The attachments to render for a message: this client's own previews when it
+ * sent them in this session, otherwise whatever the server described. The
+ * counts must match — a mismatch means the server split or dropped something,
+ * and its account is the truthful one.
+ */
+export function connectorMessageAttachments(
+  message: Pick<ConnectorMessage, "clientActionId" | "attachments">
+): ConnectorAttachment[] {
+  const local = message.clientActionId
+    ? localAttachmentPreviews.get(message.clientActionId)
+    : undefined
+  if (local && local.length === message.attachments.length) return local
+  return message.attachments
+}
+
+/** Test seam: drops every remembered preview. */
+export function resetConnectorLocalAttachments(): void {
+  for (const actionId of [...localAttachmentPreviews.keys()]) {
+    forgetConnectorLocalAttachments(actionId)
+  }
+}
+
 /**
  * Whether the message has text worth a bubble. Attachment-only messages
  * (text "") render their attachments alone — never an empty bubble.

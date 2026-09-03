@@ -29,6 +29,8 @@ import {
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import {
+  CONNECTOR_SEND_MAX_BYTES,
+  CONNECTOR_SEND_MAX_FILES,
   type ConnectorAttachment,
   fetchConnectorAttachment,
 } from "@/api/connectors"
@@ -43,7 +45,9 @@ import {
   FileText,
   Image as ImageIcon,
   Loader2,
+  Paperclip,
   Play,
+  X,
 } from "@/components/v2/V2AppIcons"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
@@ -57,13 +61,17 @@ import {
   useConnectorMessages,
 } from "@/hooks/useConnectorMessages"
 import {
+  addConnectorFiles,
   buildConnectorThreadItems,
   connectionForProvider,
   connectorAttachmentLabel,
+  connectorAttachmentTypeForFile,
   type ConnectorComposerMode,
   connectorComposerPlaceholder,
   connectorComposerState,
+  connectorMessageAttachments,
   connectorMessageHasText,
+  connectorPastedFileName,
   connectorPlatformForProvider,
   type ConnectorPlatformItem,
   type ConnectorPrivateItem,
@@ -92,6 +100,9 @@ const PLATFORM_LABEL: Record<string, string> = {
 
 /** Reader counts as "at the bottom" (stay pinned) within this many px. */
 const PIN_THRESHOLD_PX = 48
+
+/** How long a send keeps the view glued to the bottom while media lays out. */
+const SEND_FOLLOW_MS = 2000
 
 /**
  * The composer mode the user explicitly chose, per session id, for this app
@@ -164,6 +175,41 @@ const AttachmentIcon: Component<{ type: string }> = (props) => {
     }
   }
   return <Dynamic component={Icon()} size={14} aria-hidden="true" />
+}
+
+/**
+ * Thumbnail for a file staged in the composer. Images get a real preview from
+ * a local object URL (revoked on unmount); everything else gets its type mark,
+ * so the user can tell four attached files apart before sending them.
+ */
+const ComposerFilePreview: Component<{ file: File }> = (props) => {
+  const type = () => connectorAttachmentTypeForFile(props.file)
+  const [preview, setPreview] = createSignal("")
+  createEffect(() => {
+    const file = props.file
+    if (connectorAttachmentTypeForFile(file) !== "image") {
+      setPreview("")
+      return
+    }
+    const url = URL.createObjectURL(file)
+    setPreview(url)
+    onCleanup(() => {
+      setPreview("")
+      URL.revokeObjectURL(url)
+    })
+  })
+  return (
+    <Show
+      when={preview()}
+      fallback={
+        <span class="v2-connector-attach-glyph" aria-hidden="true">
+          <AttachmentIcon type={type()} />
+        </span>
+      }
+    >
+      <img class="v2-connector-attach-thumb" src={preview()} alt="" />
+    </Show>
+  )
 }
 
 type AttachmentLoadState = "idle" | "loading" | "ready" | "error"
@@ -404,7 +450,7 @@ const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
             </span>
           </div>
         </Show>
-        <For each={item().message.attachments}>
+        <For each={connectorMessageAttachments(item().message)}>
           {(attachment) => <ConnectorAttachmentView attachment={attachment} />}
         </For>
         <Show when={item().endOfRun}>
@@ -512,6 +558,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // failed-send restores below and the live `@ditto` prefix detection both
   // feed off it.
   const [draft, setDraft] = createSignal("")
+  // Files staged for the next thread send: pasted, picked, or dropped.
+  const [files, setFiles] = createSignal<File[]>([])
   const [threadRetry, setThreadRetry] = createSignal<{
     actionId: string
     sessionID: string
@@ -520,6 +568,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const [discordPermissionError, setDiscordPermissionError] =
     createSignal(false)
   let fieldRef: HTMLTextAreaElement | undefined
+  let fileInputRef: HTMLInputElement | undefined
   const setFieldRef = (element: HTMLTextAreaElement): void => {
     fieldRef = element
   }
@@ -540,8 +589,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     text: string,
     forSessionID: string,
     actionId: string,
-    error: unknown
+    failedFiles: File[],
+    error?: unknown
   ) => {
+    if (forSessionID === props.session.id && failedFiles.length > 0) {
+      setFiles((current) => (current.length > 0 ? current : [...failedFiles]))
+    }
     const restored = restoreDraftAfterSendError(text, forSessionID)
     if (restored) {
       // Preserve the idempotency key alongside the restored text. If the
@@ -618,6 +671,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     scrollRef = element
   }
   const [pinned, setPinned] = createSignal(true)
+  const [dragging, setDragging] = createSignal(false)
+  /**
+   * Until this moment, follow the stream's growth to the bottom even if the
+   * reader no longer counts as pinned. A just-sent message with an image grows
+   * a frame or two AFTER it renders (the picture gets its height on load), and
+   * that growth pushes the bubble past the pin threshold — leaving the user
+   * looking at the top of the thing they just sent.
+   */
+  let followSendUntil = 0
 
   const isAtBottom = (el: HTMLElement): boolean =>
     el.scrollHeight - el.scrollTop - el.clientHeight <= PIN_THRESHOLD_PX
@@ -636,7 +698,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // message on every viewport.
     if (typeof ResizeObserver === "undefined" || !scrollRef) return
     const observer = new ResizeObserver(() => {
-      if (pinned()) scrollToBottom()
+      if (!pinned() && Date.now() > followSendUntil) return
+      setPinned(true)
+      scrollToBottom()
     })
     observer.observe(scrollRef)
     const stream = scrollRef.querySelector(".v2-connector-chat-stream")
@@ -694,6 +758,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         // new one (and a failed-send restore for the old thread is already
         // session-guarded above).
         setDraft("")
+        setFiles([])
         setThreadRetry(null)
         setDiscordPermissionError(false)
         if (fieldRef) fieldRef.style.height = ""
@@ -727,6 +792,45 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     fieldRef?.focus()
   }
 
+  /**
+   * Files only make sense for the platform thread — Ditto mode is a private
+   * text exchange — so staging is refused (with the reason) outside it.
+   */
+  const attachFiles = (incoming: readonly File[]): void => {
+    if (incoming.length === 0) return
+    if (mode() === "ditto" || !composer().enabled) {
+      toast.error(t(msg("Switch to the thread to send files")))
+      return
+    }
+    const named = incoming.map((file) => {
+      const name = connectorPastedFileName(file)
+      // A clipboard image has no meaningful filename; rename the File itself so
+      // what the recipient sees matches what the composer shows.
+      return name === file.name
+        ? file
+        : new File([file], name, { type: file.type })
+    })
+    const selection = addConnectorFiles(files(), named, {
+      maxFiles: CONNECTOR_SEND_MAX_FILES,
+      maxBytes: CONNECTOR_SEND_MAX_BYTES,
+    })
+    setFiles(selection.files)
+    if (selection.rejection) toast.error(selection.rejection)
+  }
+
+  const removeFile = (index: number): void => {
+    setFiles((current) => current.filter((_, position) => position !== index))
+    fieldRef?.focus()
+  }
+
+  const canSubmit = (): boolean => {
+    if (mode() === "ditto") {
+      return !dittoChat.isSending() && draft().trim().length > 0
+    }
+    if (!composer().enabled || thread.isSending()) return false
+    return draft().trim().length > 0 || files().length > 0
+  }
+
   const submit = (): void => {
     const raw = draft()
     if (mode() === "ditto") {
@@ -738,18 +842,24 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     } else {
       if (!composer().enabled || thread.isSending()) return
       const text = raw.trim()
-      if (!text) return
+      const attached = files()
+      // An attachment-only message is a real message; only a wholly empty
+      // composer is a no-op.
+      if (!text && attached.length === 0) return
       const retry = threadRetry()
       const retryActionId =
         retry?.sessionID === props.session.id && retry.text === text
           ? retry.actionId
           : undefined
       setThreadRetry(null)
-      thread.send(text, retryActionId)
+      setFiles([])
+      thread.send(text, { files: attached, retryActionId })
     }
     setDraft("")
     if (fieldRef) fieldRef.style.height = ""
     setPinned(true)
+    // Media settles late; hold the bottom while it does.
+    followSendUntil = Date.now() + SEND_FOLLOW_MS
     requestAnimationFrame(scrollToBottom)
   }
 
@@ -837,6 +947,26 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         data-platform={platform()}
         data-mode={mode()}
         data-testid="v2-connector-composer"
+        onDragOver={(event) => {
+          if (mode() === "ditto" || !composer().enabled) return
+          if (!event.dataTransfer?.types.includes("Files")) return
+          // Without this the browser navigates away to the dropped file.
+          event.preventDefault()
+          setDragging(true)
+        }}
+        onDragLeave={(event) => {
+          // Only the drag actually leaving the composer counts; moving between
+          // its children fires dragleave too.
+          if (event.currentTarget.contains(event.relatedTarget as Node)) return
+          setDragging(false)
+        }}
+        onDrop={(event) => {
+          if (!event.dataTransfer?.files.length) return
+          event.preventDefault()
+          setDragging(false)
+          attachFiles([...event.dataTransfer.files])
+        }}
+        classList={{ "is-dropping": dragging() }}
       >
         <div class="v2-connector-composer-meta">
           <div
@@ -959,7 +1089,61 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             </Show>
           </Show>
         </div>
+        <Show when={files().length > 0}>
+          <ul
+            class="v2-connector-attach-tray"
+            aria-label={t(msg("Files to send"))}
+            data-testid="composer-attachments"
+          >
+            <For each={files()}>
+              {(file, index) => (
+                <li class="v2-connector-attach-chip">
+                  <ComposerFilePreview file={file} />
+                  <span class="v2-connector-attach-name" title={file.name}>
+                    {file.name}
+                  </span>
+                  <button
+                    type="button"
+                    class="v2-connector-attach-remove"
+                    onClick={() => removeFile(index())}
+                    aria-label={t(msg("Remove {{name}}"), { name: file.name })}
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
         <div class="v2-connector-composer-row">
+          <input
+            ref={(element) => {
+              fileInputRef = element
+            }}
+            class="sr-only"
+            type="file"
+            multiple
+            tabindex="-1"
+            aria-hidden="true"
+            onChange={(event) => {
+              attachFiles([...(event.currentTarget.files ?? [])])
+              // Reset so picking the same file twice in a row still fires.
+              event.currentTarget.value = ""
+            }}
+          />
+          <Show when={mode() === "thread"}>
+            <button
+              type="button"
+              class="v2-connector-composer-attach"
+              disabled={!composer().enabled || thread.isSending()}
+              onClick={() => fileInputRef?.click()}
+              aria-label={t(msg("Attach files"))}
+              title={t(msg("Attach files"))}
+              data-testid="composer-attach"
+            >
+              <Paperclip size={18} aria-hidden="true" />
+            </button>
+          </Show>
           <div class="v2-connector-composer-fieldwrap">
             <Show when={mode() === "ditto"}>
               <span class="v2-connector-field-glyph" aria-hidden="true">
@@ -991,6 +1175,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 setDraft(next)
                 autoGrow(event.currentTarget)
               }}
+              onPaste={(event) => {
+                const pasted = [...(event.clipboardData?.files ?? [])]
+                if (pasted.length === 0) return
+                // A screenshot paste carries both an image file and (on some
+                // platforms) a junk text/html fallback. Take the files and stop
+                // the markup from landing in the draft.
+                event.preventDefault()
+                attachFiles(pasted)
+              }}
               onKeyDown={(event) => {
                 // isComposing: Enter during CJK IME composition confirms the
                 // candidate, it must not send — same guard as GenUICard's
@@ -1010,11 +1203,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             type="button"
             class="v2-connector-composer-send"
             onClick={submit}
-            disabled={
-              (mode() === "ditto"
-                ? dittoChat.isSending()
-                : thread.isSending()) || draft().trim().length === 0
-            }
+            disabled={!canSubmit()}
             aria-label={
               mode() === "ditto"
                 ? t(msg("Ask Ditto privately"))

@@ -42,6 +42,8 @@ import {
   connectorSurfaceDecision,
   type ConnectorSurfaceDecision,
   flattenConnectorPages,
+  forgetConnectorLocalAttachments,
+  rememberConnectorLocalAttachments,
 } from "@/lib/connectorChat"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -101,9 +103,13 @@ export interface UseConnectorMessagesResult {
   isError: Accessor<boolean>
   /** native | legacy | pending — drives the ChatFeed branch. */
   decision: Accessor<ConnectorSurfaceDecision>
-  /** Send with optimistic append; pass retryActionId only when retrying the
-   *  same logical message after an ambiguous failure. */
-  send: (text: string, retryActionId?: string) => void
+  /** Send with optimistic append. `files` attaches uploads (a files-only send
+   *  needs no text); pass retryActionId only when retrying the same logical
+   *  message after an ambiguous failure. */
+  send: (
+    text: string,
+    opts?: { files?: readonly File[]; retryActionId?: string }
+  ) => void
   isSending: Accessor<boolean>
 }
 
@@ -124,18 +130,21 @@ interface ConnectorSendVariables {
   actionId: string
   sessionID: string
   key: ReturnType<typeof messagesQueryKey>
+  /** Files to post with the message; the text becomes their caption. */
+  files: File[]
 }
 
 export function useConnectorMessages(
   sessionID: Accessor<string | null>,
   opts?: {
-    /** Called when a platform send fails, with the text and the thread it
-     *  targeted — so the composer can restore the draft (into that thread
-     *  only). */
+    /** Called when a platform send fails, with the text, the files, and the
+     *  thread it targeted — so the composer can restore the draft and its
+     *  attachments (into that thread only). */
     onSendError?: (
       text: string,
       sessionID: string,
       actionId: string,
+      files: File[],
       error: unknown
     ) => ConnectorSendErrorAction | undefined
   }
@@ -191,7 +200,8 @@ export function useConnectorMessages(
       const result = await sendConnectorMessage(
         input.sessionID,
         input.text,
-        input.actionId
+        input.actionId,
+        input.files
       )
       if (result.err) throw result.err
       return result.ok
@@ -210,7 +220,13 @@ export function useConnectorMessages(
         text: input.text,
         sentAt: new Date().toISOString(),
         isFromSelf: true,
-        attachments: [],
+        // Local object-URL previews, so the user's own image is visible the
+        // instant they send it — the platform copy is not downloadable until
+        // the next sync mirrors the message.
+        attachments:
+          input.files.length > 0
+            ? rememberConnectorLocalAttachments(input.actionId, input.files)
+            : [],
       }
       queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
         key,
@@ -277,10 +293,12 @@ export function useConnectorMessages(
         )
         void queryClient.invalidateQueries({ queryKey: context.key })
       }
+      forgetConnectorLocalAttachments(variables.actionId)
       const action = opts?.onSendError?.(
         variables.text,
         variables.sessionID,
         variables.actionId,
+        variables.files,
         error
       )
       toast.error(connectorSendErrorMessage(error), {
@@ -319,20 +337,26 @@ export function useConnectorMessages(
     isPending: () => query.isPending,
     isError: () => query.isError,
     decision,
-    send: (text: string, retryActionId?: string) => {
+    send: (
+      text: string,
+      sendOpts?: { files?: readonly File[]; retryActionId?: string }
+    ) => {
       const trimmed = text.trim()
-      if (!trimmed) return
+      const files = [...(sendOpts?.files ?? [])]
+      // Attachments are content: a files-only send is valid, an empty one is not.
+      if (!trimmed && files.length === 0) return
       const id = sessionID()
       if (!id) return
       sendMutation.mutate({
         text: trimmed,
         // The dedup id for this logical send; a retry of this message must
         // reuse it (see the mutation above), a NEW send mints a new one.
-        actionId: retryActionId || crypto.randomUUID(),
+        actionId: sendOpts?.retryActionId || crypto.randomUUID(),
         // Captured HERE: the send targets the thread the user was on when
         // they hit send, no matter what they switch to afterwards.
         sessionID: id,
         key: messagesQueryKey(user()?.uid, id),
+        files,
       })
     },
     isSending: () => sendMutation.isPending,

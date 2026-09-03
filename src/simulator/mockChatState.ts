@@ -992,6 +992,8 @@ export type SimulatorConnectorMessage = {
   sentAt: string
   isFromSelf: boolean
   attachments?: SimulatorConnectorAttachment[]
+  /** Set on sent rows so the client can match its own local previews. */
+  clientActionId?: string
 }
 
 // Self-contained inline image for the attachment fixtures — the simulator is
@@ -1404,7 +1406,8 @@ const simulatorConnectorSendsByActionId = new Map<
 export const appendSimulatorConnectorMessage = (
   sessionId: string,
   text: string,
-  actionId?: string
+  actionId?: string,
+  attachments?: SimulatorConnectorAttachment[]
 ): SimulatorConnectorMessage => {
   if (actionId) {
     const existing = simulatorConnectorSendsByActionId.get(actionId)
@@ -1416,8 +1419,13 @@ export const appendSimulatorConnectorMessage = (
     "You",
     text,
     new Date().toISOString(),
-    true
+    true,
+    attachments
   )
+  // The client keys its local previews by action id, exactly as it does
+  // against the real backend, so a just-sent file renders without a media
+  // route the simulator does not serve.
+  if (actionId) message.clientActionId = actionId
   if (actionId) simulatorConnectorSendsByActionId.set(actionId, message)
   const list = simulatorConnectorThreadMessages.get(sessionId) ?? []
   simulatorConnectorThreadMessages.set(sessionId, [...list, message])
