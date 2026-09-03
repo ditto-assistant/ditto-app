@@ -25,7 +25,7 @@ describe("InferenceIntegrations", () => {
     expect(
       screen.getByText(/ANTHROPIC_BASE_URL=https:\/\/api.test$/)
     ).toBeTruthy()
-    expect(screen.getByText(/backend#2374/)).toBeTruthy()
+    expect(screen.getByText(/ANTHROPIC_API_KEY=ditto_inf_/)).toBeTruthy()
     fireEvent.click(screen.getByRole("tab", { name: "Vercel AI SDK" }))
     expect(screen.getByText(/ditto.chat\("fable-work"\)/)).toBeTruthy()
   })

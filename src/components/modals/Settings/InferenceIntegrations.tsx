@@ -48,7 +48,7 @@ const INTEGRATIONS: IntegrationSnippet[] = [
   {
     id: "claude-code",
     label: "Claude Code",
-    note: "Claude Code speaks the Anthropic Messages API. The Anthropic-compatible route is tracked in backend#2374; until it ships, use an OpenAI-compatible harness.",
+    path: "Terminal → ANTHROPIC_BASE_URL points at the Ditto Messages route",
     lines: (_baseUrl, root) => [
       `export ANTHROPIC_BASE_URL=${root}`,
       `export ANTHROPIC_API_KEY=ditto_inf_…`,
