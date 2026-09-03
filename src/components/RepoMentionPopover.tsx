@@ -1,82 +1,139 @@
-import { createMemo, For, Show } from "solid-js"
-import { FolderGit2, Lock } from "lucide-solid"
-import type { GitHubRepo } from "@/api/github"
+import { For, Show } from "solid-js"
+import { FolderGit2, Lock, Server } from "lucide-solid"
+import type { PromptContextMention } from "@/api/LLM"
+import AppIcon from "@/components/apps/AppIcon"
+import { Skeleton } from "@/components/ui/skeleton"
 import { T } from "@/i18n"
 
+export type MentionOptionKind = "app" | "mcp_server" | "repository"
+
+export interface MentionOption {
+  key: string
+  kind: MentionOptionKind
+  label: string
+  detail: string
+  token: string
+  iconUrl?: string
+  private?: boolean
+  trailing?: string
+  contextMention?: PromptContextMention
+}
+
 interface RepoMentionPopoverProps {
-  query: string
-  repos: GitHubRepo[]
+  items: MentionOption[]
   isLoading: boolean
   visible: boolean
   selectedIndex: number
-  onSelect: (repo: GitHubRepo) => void
-  onDismiss: () => void
+  onSelect: (item: MentionOption) => void
 }
 
-export function RepoMentionPopover(props: RepoMentionPopoverProps) {
-  const filtered = createMemo(() => {
-    const q = props.query.toLowerCase()
-    if (!q) return props.repos.slice(0, 8)
-    return props.repos
-      .filter(
-        (r) =>
-          r.name.toLowerCase().includes(q) ||
-          r.fullName.toLowerCase().includes(q)
-      )
-      .slice(0, 8)
-  })
+const groupLabel = (kind: MentionOptionKind) => {
+  if (kind === "app") return <T>Apps</T>
+  if (kind === "mcp_server") return <T>MCP servers</T>
+  return <T>Repositories</T>
+}
 
+/**
+ * Unified composer @ picker. The legacy filename is retained so downstream
+ * imports and mocks do not churn while the surface expands beyond repos.
+ */
+export function RepoMentionPopover(props: RepoMentionPopoverProps) {
   return (
-    <Show when={props.visible && (props.isLoading || filtered().length > 0)}>
+    <Show when={props.visible}>
       <div
+        id="composer-mention-listbox"
+        role="listbox"
+        aria-label="Connected sources"
         data-repo-mention-popover
-        class="absolute bottom-full left-0 right-0 mb-1 z-50 max-h-[300px] overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-lg"
+        class="absolute bottom-full left-0 right-0 z-50 mb-1 max-h-[300px] overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-lg"
       >
-        <div class="px-2 py-1 text-[10px] text-muted-foreground">
-          <T>Repositories</T>
-        </div>
         <Show
-          when={!props.isLoading}
+          when={props.items.length > 0}
           fallback={
-            <div class="px-2.5 py-1.5 text-sm text-muted-foreground">
-              <T>Loading repositories...</T>
-            </div>
+            <Show
+              when={!props.isLoading}
+              fallback={
+                <div class="space-y-1 p-1.5" aria-label="Loading sources">
+                  <For each={[0, 1, 2]}>
+                    {() => <Skeleton class="h-8 w-full rounded-lg" />}
+                  </For>
+                </div>
+              }
+            >
+              <div class="px-2.5 py-2 text-sm text-muted-foreground">
+                <T>No matching connected sources</T>
+              </div>
+            </Show>
           }
         >
-          <For each={filtered()}>
-            {(repo, index) => (
-              <button
-                type="button"
-                tabindex={-1}
-                class={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-left transition-colors ${
-                  index() === props.selectedIndex
-                    ? "bg-primary/15 text-primary"
-                    : "text-foreground hover:bg-muted/50"
-                }`}
-                onMouseEnter={() => {
-                  // no-op: selection is managed by parent via keyboard
-                }}
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  props.onSelect(repo)
-                }}
-              >
-                <FolderGit2 class="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
-                <span class="truncate font-medium">{repo.name}</span>
-                <span class="text-[10px] text-muted-foreground truncate">
-                  {repo.fullName.split("/")[0]}
-                </span>
-                <Show when={repo.private}>
-                  <Lock class="h-3 w-3 text-amber-400/70 flex-shrink-0" />
+          <For each={props.items}>
+            {(item, index) => (
+              <>
+                <Show
+                  when={
+                    index() === 0 ||
+                    props.items[index() - 1]?.kind !== item.kind
+                  }
+                >
+                  <div class="px-2 pb-1 pt-1.5 text-[10px] font-medium text-muted-foreground">
+                    {groupLabel(item.kind)}
+                  </div>
                 </Show>
-                <Show when={repo.language}>
-                  <span class="text-[9px] text-muted-foreground/70 flex-shrink-0 ml-auto">
-                    {repo.language}
+                <button
+                  id={`composer-mention-option-${index()}`}
+                  type="button"
+                  role="option"
+                  aria-selected={index() === props.selectedIndex}
+                  tabindex={-1}
+                  class={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
+                    index() === props.selectedIndex
+                      ? "bg-primary/15 text-primary"
+                      : "text-foreground hover:bg-muted/50"
+                  }`}
+                  onMouseDown={(event) => {
+                    event.preventDefault()
+                    props.onSelect(item)
+                  }}
+                >
+                  <Show
+                    when={item.kind === "app"}
+                    fallback={
+                      item.kind === "mcp_server" ? (
+                        <Server class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      ) : (
+                        <FolderGit2 class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      )
+                    }
+                  >
+                    <AppIcon
+                      url={item.iconUrl}
+                      alt=""
+                      class="h-5 w-5 rounded-md"
+                    />
+                  </Show>
+                  <span class="min-w-0 flex-1 truncate font-medium">
+                    {item.label}
                   </span>
-                </Show>
-              </button>
+                  <span class="max-w-[45%] truncate text-[10px] text-muted-foreground">
+                    {item.detail}
+                  </span>
+                  <Show when={item.private}>
+                    <Lock class="h-3 w-3 shrink-0 text-amber-500/80" />
+                  </Show>
+                  <Show when={item.trailing}>
+                    <span class="ml-auto shrink-0 text-[9px] text-muted-foreground">
+                      {item.trailing}
+                    </span>
+                  </Show>
+                </button>
+              </>
             )}
           </For>
+          <Show when={props.isLoading}>
+            <div class="px-2.5 py-1.5 text-[10px] text-muted-foreground">
+              <T>Loading more connected sources…</T>
+            </div>
+          </Show>
         </Show>
       </div>
     </Show>

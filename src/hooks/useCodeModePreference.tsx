@@ -45,6 +45,9 @@ export function useCodeModePreference(): {
   const fullTools = (patch: CodeModePatch) => {
     const t = safeTools()
     return {
+      // Preserve provider-specific and future tool preferences the current app
+      // version does not know about yet.
+      ...t,
       imageGeneration: t?.imageGeneration ?? true,
       googleSearch: t?.googleSearch ?? true,
       readLinks: t?.readLinks ?? true,

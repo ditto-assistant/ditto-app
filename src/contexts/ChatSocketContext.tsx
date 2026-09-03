@@ -248,6 +248,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // Socket callbacks run outside any reactive scope; these reads are
       // point-in-time snapshots, not subscriptions.
 
+      if (
+        event.type === "connector.messages.updated" ||
+        event.type === "connector.threads.updated"
+      ) {
+        publishConnectorProjectionUpdated()
+        return
+      }
+
       // 0. Error frames → surface the failure. Enqueue/update rejections for a
       // specific clientMessageID are also observed by the composer's own ack
       // listener (which rejects its pending promise); this toast covers the

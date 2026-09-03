@@ -3745,6 +3745,112 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (method === "GET" && /^\/api\/v5\/users\/[^/]+\/connections$/.test(path)) {
+    return { handled: true, status: 200, body: { connections: [] } }
+  }
+
+  const composioCatalogMatch = path.match(
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps(?:\?([^#]*))?$/
+  )
+  if (method === "GET" && composioCatalogMatch) {
+    const params = new URLSearchParams(composioCatalogMatch[1] ?? "")
+    const query = (params.get("query") ?? "").toLowerCase()
+    const catalog = [
+      {
+        slug: "gmail",
+        name: "Gmail",
+        description: "Read, draft, and send email from Ditto.",
+        categories: ["Productivity", "Communication"],
+        toolCount: 42,
+        triggerCount: 3,
+        authSchemes: ["OAUTH2"],
+        noAuth: false,
+        iconUrl: "https://assets.heyditto.ai/apps/gmail.png",
+        source: "composio",
+        connections: [
+          {
+            id: "sim-gmail",
+            status: "ACTIVE",
+            alias: "peyton@example.com",
+            label: "Personal",
+            identity: { email: "peyton@example.com", name: "Peyton" },
+          },
+        ],
+        connectionStatus: "connected",
+        maxConnections: 10,
+      },
+      {
+        slug: "notion",
+        name: "Notion",
+        description: "Search, create, and update pages and databases.",
+        categories: ["Productivity"],
+        toolCount: 53,
+        triggerCount: 0,
+        authSchemes: ["OAUTH2"],
+        noAuth: false,
+        iconUrl: "https://assets.heyditto.ai/apps/notion.png",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
+    ]
+    const apps = catalog.filter(
+      (app) =>
+        (!query ||
+          app.name.toLowerCase().includes(query) ||
+          app.description.toLowerCase().includes(query)) &&
+        (!params.get("status") ||
+          app.connectionStatus === params.get("status")) &&
+        (!params.get("category") ||
+          app.categories.includes(params.get("category")!))
+    )
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        apps,
+        total: apps.length,
+        categories: ["Communication", "Productivity"],
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps\/[^/]+\/connect$/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        redirectUrl: "https://connect.composio.dev/simulator",
+        connectedAccountId: "sim-connected-account",
+      },
+    }
+  }
+
+  if (
+    method === "DELETE" &&
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps\/[^/]+\/connections\/[^/]+$/.test(
+      path
+    )
+  ) {
+    return { handled: true, status: 200, body: { success: true } }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/github\/status/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { connected: false, connection: null },
+    }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/github\/repos/.test(path)) {
+    return { handled: true, status: 200, body: { repos: [] } }
+  }
+
   if (/^\/api\/v4\/users\/[^/]+\/personality\/assessments/.test(path)) {
     return {
       handled: true,

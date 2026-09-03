@@ -65,11 +65,13 @@ import {
   getPromptRequestContext,
   getStreamStatus,
   prompt,
+  type PromptContextMention,
   type PromptV2Content,
 } from "@/api/LLM"
 import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
+import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
@@ -226,8 +228,23 @@ import {
 } from "@/lib/docx"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
-import { RepoMentionPopover } from "@/components/RepoMentionPopover"
+import {
+  type MentionOption,
+  RepoMentionPopover,
+} from "@/components/RepoMentionPopover"
+import { useComposioApps } from "@/hooks/useComposioApps"
 import { useGitHubRepos } from "@/hooks/useGitHub"
+import { useMCPServersList } from "@/hooks/useMCPServers"
+import {
+  activeComposerContextMentions,
+  activeContextMentions,
+  appMentionToken,
+  type ComposerContextMention,
+  composerMentionDisplayToken,
+  mcpServerMentionToken,
+  removeComposerMentionBeforeCaret,
+  serializeComposerMentions,
+} from "@/lib/contextMentions"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
@@ -296,7 +313,8 @@ export const queuedPromptMetadata = (
   skipMemories = false,
   a2uiAction?: A2UIClientAction,
   surfaceContext?: ConversationSurfaceContext,
-  memorySourceProviders: string[] = []
+  memorySourceProviders: string[] = [],
+  contextMentions: PromptContextMention[] = []
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -306,6 +324,7 @@ export const queuedPromptMetadata = (
   requestContext: getPromptRequestContext(),
   ...(skipMemories ? { skipMemories: true } : {}),
   ...(memorySourceProviders.length > 0 ? { memorySourceProviders } : {}),
+  ...(contextMentions.length > 0 ? { contextMentions } : {}),
   ...(a2uiAction ? { a2uiAction } : {}),
   ...(surfaceContext ? { surfaceContext } : {}),
 })
@@ -1494,45 +1513,150 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
 
-  // @ repo mention popover state
+  // Unified @ mention popover state. Discovery remains lazy until the user
+  // starts a mention so the always-mounted composer stays lightweight.
   const [mentionActive, setMentionActive] = createSignal(false)
   const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
+  const [composerMentions, setComposerMentions] = createSignal<
+    ComposerContextMention[]
+  >([])
+  const [composerScrollTop, setComposerScrollTop] = createSignal(0)
   const githubRepos = useGitHubRepos({ enabled: mentionActive })
+  const mcpServers = useMCPServersList(mentionActive)
+  const composioApps = useComposioApps(() => ({
+    enabled: mentionActive(),
+    status: "connected",
+    limit: 100,
+  }))
   // `enabled: mentionActive` keeps this query in status:"pending" /
   // fetchStatus:"idle" until the user types "@" (isLoading FALSE, .data
   // undefined). This memo is eager and runs during the composer's setup on
   // every New Chat mount, so an isLoading-only guard let the idle-pending
   // `.data` read suspend the app-root <Suspense> and remount the shell. Guard
   // with isPending. (#1845)
-  const mentionRepos = createMemo(() =>
-    githubRepos.isPending || githubRepos.status !== "success"
-      ? []
-      : (githubRepos.data ?? [])
-  )
-
-  const mentionFiltered = createMemo(() => {
-    const allRepos = mentionRepos()
-    const q = mentionQuery().toLowerCase()
-    if (!q) return allRepos.slice(0, 8)
-    return allRepos
-      .filter(
-        (r) =>
-          r.name.toLowerCase().includes(q) ||
-          r.fullName.toLowerCase().includes(q)
-      )
-      .slice(0, 8)
+  const mentionItems = createMemo<MentionOption[]>(() => {
+    const apps =
+      composioApps.status !== "success"
+        ? []
+        : composioApps.data.pages
+            .flatMap((page) => page.apps)
+            .filter((app) => app.connectionStatus === "connected")
+            .map((app) => {
+              const token = appMentionToken(app.slug)
+              return {
+                key: `app:${app.slug}`,
+                kind: "app" as const,
+                label: app.name,
+                detail: app.description.trim() || "Connected app",
+                token,
+                iconUrl: app.iconUrl,
+                contextMention: { type: "app" as const, id: app.slug, token },
+              }
+            })
+    const servers =
+      mcpServers.status !== "success"
+        ? []
+        : mcpServers.data.servers
+            .filter((server) => server.enabled)
+            .map((server) => {
+              const token = mcpServerMentionToken(server.name, server.id)
+              return {
+                key: `mcp:${server.id}`,
+                kind: "mcp_server" as const,
+                label: server.name,
+                detail: server.description?.trim() || "Connected MCP server",
+                token,
+                contextMention: {
+                  type: "mcp_server" as const,
+                  id: server.id,
+                  token,
+                },
+              }
+            })
+    const repos =
+      githubRepos.isPending || githubRepos.status !== "success"
+        ? []
+        : (githubRepos.data ?? []).map((repo) => ({
+            key: `repo:${repo.id}`,
+            kind: "repository" as const,
+            label: repo.name,
+            detail: repo.fullName.split("/")[0] ?? "GitHub",
+            token: `@${repo.fullName}`,
+            private: repo.private,
+            trailing: repo.language || undefined,
+          }))
+    return [...apps, ...servers, ...repos]
   })
 
-  const handleMentionSelect = (repo: { fullName: string; htmlUrl: string }) => {
+  const mentionFiltered = createMemo(() => {
+    const q = mentionQuery().trim().toLowerCase()
+    const matches = (item: MentionOption) =>
+      !q ||
+      item.label.toLowerCase().includes(q) ||
+      item.detail.toLowerCase().includes(q) ||
+      item.token.slice(1).toLowerCase().includes(q)
+    const maxPerGroup = q ? 6 : 4
+    const kinds: MentionOption["kind"][] = ["app", "mcp_server", "repository"]
+    return kinds.flatMap((kind) =>
+      mentionItems()
+        .filter((item) => item.kind === kind && matches(item))
+        .slice(0, maxPerGroup)
+    )
+  })
+
+  const contextMentionsForMessage = (value: string) => {
+    const selected = activeComposerContextMentions(
+      value,
+      composerMentions()
+    ).map(({ mention }) => mention)
+    const raw = activeContextMentions(
+      value,
+      mentionItems().flatMap((item) =>
+        item.contextMention ? [item.contextMention] : []
+      )
+    )
+    const seen = new Set<string>()
+    return [...selected, ...raw].filter((mention) => {
+      const key = `${mention.type}\0${mention.id}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  }
+
+  const transportMessage = (value: string) =>
+    serializeComposerMentions(value, composerMentions())
+
+  const handleMentionSelect = (item: MentionOption) => {
     const msg = message()
     const start = mentionStartPos()
     const before = msg.slice(0, start)
     const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
-    const nextMessage = before + "@" + repo.fullName + after
-    const caretPosition = before.length + repo.fullName.length + 1
-    setMessage(nextMessage) // Remove the extra " "
+    const insertedToken = item.contextMention
+      ? composerMentionDisplayToken(item.label)
+      : item.token
+    const trailingSpace = item.contextMention && !/^\s/.test(after) ? " " : ""
+    const nextMessage = before + insertedToken + trailingSpace + after
+    const caretPosition =
+      before.length + insertedToken.length + trailingSpace.length
+    const contextMention = item.contextMention
+    if (contextMention) {
+      setComposerMentions((current) => [
+        ...current.filter(
+          ({ mention }) =>
+            mention.type !== contextMention.type ||
+            mention.id !== contextMention.id
+        ),
+        {
+          mention: contextMention,
+          displayToken: insertedToken,
+          iconUrl: item.iconUrl,
+        },
+      ])
+    }
+    setMessage(nextMessage)
     setMentionActive(false)
     setMentionQuery("")
     scheduleMentionTextareaFocus({ force: true, caretPosition })
@@ -2918,6 +3042,8 @@ export default function SendMessage(props: SendMessageProps) {
     a2uiAction?: A2UIClientAction,
     pinnedThreadID?: string
   ): Promise<ComposeSubmitReceipt> => {
+    const serializedMessageText = transportMessage(messageText)
+    const contextMentions = contextMentionsForMessage(messageText)
     const userID = authUser()?.uid
     if (!userID) {
       toast.error(t(msg("Please log in to send a message")))
@@ -2985,7 +3111,7 @@ export default function SendMessage(props: SendMessageProps) {
       const defaultText = "Please see the attached files in this message"
       const input: PromptV2Content[] = []
       if (messageText.trim().length > 0) {
-        input.push({ type: "text", content: messageText })
+        input.push({ type: "text", content: serializedMessageText })
       } else if (hasAttachments) {
         input.push({ type: "text", content: defaultText })
       }
@@ -3006,7 +3132,8 @@ export default function SendMessage(props: SendMessageProps) {
         }))
       )
       const content =
-        input.find((item) => item.type === "text")?.content ?? messageText
+        input.find((item) => item.type === "text")?.content ??
+        serializedMessageText
       if (
         !activeGraphTargetMatches(target, activeGraph()) ||
         (!pinnedThreadID &&
@@ -3033,11 +3160,13 @@ export default function SendMessage(props: SendMessageProps) {
             !memoryRecallEnabled(),
             a2uiAction,
             surfaceContext,
-            memorySourceProviders()
+            memorySourceProviders(),
+            contextMentions
           ),
         },
       })
       setMessage("")
+      setComposerMentions([])
       blobUrlsRef.forEach((url) => {
         URL.revokeObjectURL(url)
       })
@@ -3122,6 +3251,17 @@ export default function SendMessage(props: SendMessageProps) {
           (provider): provider is string => typeof provider === "string"
         )
       : []
+    const contextMentions = Array.isArray(metadata.contextMentions)
+      ? metadata.contextMentions.filter(
+          (mention): mention is PromptContextMention =>
+            !!mention &&
+            typeof mention === "object" &&
+            ((mention as { type?: unknown }).type === "app" ||
+              (mention as { type?: unknown }).type === "mcp_server") &&
+            typeof (mention as { id?: unknown }).id === "string" &&
+            typeof (mention as { token?: unknown }).token === "string"
+        )
+      : []
     const surfaceContext: ConversationSurfaceContext | undefined =
       rawSurface &&
       typeof rawSurface === "object" &&
@@ -3132,6 +3272,7 @@ export default function SendMessage(props: SendMessageProps) {
     return {
       skipMemories: metadata.skipMemories === true ? true : undefined,
       memorySourceProviders,
+      contextMentions,
       a2uiAction: parsedAction.success ? parsedAction.data : undefined,
       surfaceContext,
     }
@@ -3478,6 +3619,7 @@ export default function SendMessage(props: SendMessageProps) {
         clientMessageID,
         skipMemories: queuedOptions.skipMemories,
         memorySourceProviders: queuedOptions.memorySourceProviders,
+        contextMentions: queuedOptions.contextMentions,
         a2uiAction: queuedOptions.a2uiAction,
         surfaceContext: queuedOptions.surfaceContext,
         textCallback: (chunk) => {
@@ -3868,6 +4010,8 @@ export default function SendMessage(props: SendMessageProps) {
       // main captures the submitted text up front so a later composer edit
       // cannot change what is sent; V2 renders that same text optimistically.
       const messageText = submittedMessageText
+      const serializedMessageText = transportMessage(messageText)
+      const contextMentions = contextMentionsForMessage(messageText)
       const displayMessageText = messageText
       const pendingThreadId = pinnedTargetThreadID ?? beforeSubmit()
       const targetThreadId =
@@ -3966,6 +4110,7 @@ export default function SendMessage(props: SendMessageProps) {
 
         // Clear local message state (backend will clear draft automatically after prompt send)
         setMessage("")
+        setComposerMentions([])
         // Clean up blob URLs before clearing images
         blobUrlsRef.forEach((url) => {
           URL.revokeObjectURL(url)
@@ -4039,7 +4184,7 @@ export default function SendMessage(props: SendMessageProps) {
         // Build input array per backend types.Content
         const input: PromptV2Content[] = []
         if (messageText.trim().length > 0) {
-          input.push({ type: "text", content: messageText })
+          input.push({ type: "text", content: serializedMessageText })
         } else if (hasAttachments) {
           // Add default text when user sends only attachments
           input.push({ type: "text", content: defaultText })
@@ -4074,7 +4219,8 @@ export default function SendMessage(props: SendMessageProps) {
             throw new Error("The target chat thread is not ready.")
           }
           const content =
-            input.find((part) => part.type === "text")?.content ?? messageText
+            input.find((part) => part.type === "text")?.content ??
+            serializedMessageText
           const result = await enqueueChatQueueMessage({
             client: chatSocket.client(),
             topic: targetTopic,
@@ -4091,7 +4237,8 @@ export default function SendMessage(props: SendMessageProps) {
                 !memoryRecallEnabled(),
                 submittedGenUIAction,
                 surfaceContext,
-                memorySourceProviders()
+                memorySourceProviders(),
+                contextMentions
               ),
             },
           })
@@ -4142,6 +4289,7 @@ export default function SendMessage(props: SendMessageProps) {
           clientMessageID: interactiveClientMessageID,
           skipMemories: memoryRecallEnabled() ? undefined : true,
           memorySourceProviders: memorySourceProviders(),
+          contextMentions,
           a2uiAction: submittedGenUIAction,
           surfaceContext,
           textCallback: (chunk) => {
@@ -4720,6 +4868,27 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
+    if (
+      e.key === "Backspace" &&
+      e.currentTarget instanceof HTMLTextAreaElement &&
+      e.currentTarget.selectionStart === e.currentTarget.selectionEnd
+    ) {
+      const removal = removeComposerMentionBeforeCaret(
+        e.currentTarget.value,
+        e.currentTarget.selectionStart,
+        composerMentions()
+      )
+      if (removal) {
+        e.preventDefault()
+        setMessage(removal.message)
+        scheduleMentionTextareaFocus({
+          force: true,
+          caretPosition: removal.caret,
+        })
+        return
+      }
+    }
+
     if (e.key === "Escape" && editingMessage()) {
       e.preventDefault()
       cancelMessageEdit()
@@ -4780,6 +4949,9 @@ export default function SendMessage(props: SendMessageProps) {
     }
     const val = e.currentTarget.value
     setComposerText(val)
+    setComposerMentions((current) =>
+      activeComposerContextMentions(val, current)
+    )
 
     // A temporary chat sends plain text. Typing "@" here must not open the
     // chat-only repository mention palette or mutate chat draft state.
@@ -5884,13 +6056,23 @@ export default function SendMessage(props: SendMessageProps) {
               </Show>
               <div class="composer-message-box-row relative w-full mb-2">
                 <RepoMentionPopover
-                  query={mentionQuery()}
-                  repos={mentionRepos()}
-                  isLoading={githubRepos.isLoading}
+                  items={mentionFiltered()}
+                  isLoading={
+                    githubRepos.isLoading ||
+                    mcpServers.isLoading ||
+                    composioApps.isLoading
+                  }
                   visible={mentionActive()}
                   selectedIndex={mentionIndex()}
                   onSelect={handleMentionSelect}
-                  onDismiss={() => setMentionActive(false)}
+                />
+                <ComposerMentionOverlay
+                  message={composerText()}
+                  mentions={activeComposerContextMentions(
+                    composerText(),
+                    composerMentions()
+                  )}
+                  scrollTop={composerScrollTop()}
                 />
                 <Textarea
                   ref={textAreaRef}
@@ -5915,6 +6097,9 @@ export default function SendMessage(props: SendMessageProps) {
                       : "composer-workspace-status"
                   }
                   onInput={handleTextareaChange}
+                  onScroll={(event) =>
+                    setComposerScrollTop(event.currentTarget.scrollTop)
+                  }
                   onFocus={() => {
                     setIsTextareaFocused(true)
                     requestAnimationFrame(scrollTextareaIntoView)
@@ -5960,10 +6145,24 @@ export default function SendMessage(props: SendMessageProps) {
                         : defaultComposerPlaceholder()
                   }
                   disabled={isUploading()}
-                  class={textareaClass()}
+                  class={cn(
+                    textareaClass(),
+                    activeComposerContextMentions(
+                      composerText(),
+                      composerMentions()
+                    ).length > 0 &&
+                      "relative z-10 bg-transparent text-transparent caret-primary selection:bg-primary/25"
+                  )}
                   style={{
                     "background-color":
-                      effectiveTheme() === "light" ? "var(--card)" : undefined,
+                      activeComposerContextMentions(
+                        composerText(),
+                        composerMentions()
+                      ).length > 0
+                        ? "transparent"
+                        : effectiveTheme() === "light"
+                          ? "var(--card)"
+                          : undefined,
                     opacity: isUploading()
                       ? 0.6
                       : isVisibleAgentStreaming() && !composerHasText()

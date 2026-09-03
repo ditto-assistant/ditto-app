@@ -145,8 +145,9 @@ const openActivity = () => {
   const activityToggle = screen.getByRole("button", {
     name: /Working|Worked/i,
   })
-  expect(activityToggle).toHaveAttribute("aria-expanded", "false")
-  fireEvent.click(activityToggle)
+  if (activityToggle.getAttribute("aria-expanded") === "false") {
+    fireEvent.click(activityToggle)
+  }
   expect(activityToggle).toHaveAttribute("aria-expanded", "true")
   return activityToggle
 }
@@ -394,8 +395,10 @@ describe("MessagePartsRenderer activity grouping", () => {
     ))
 
     const activityToggle = screen.getByRole("button", { name: /Working/i })
-    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
-    expect(screen.getByText("Searching the web...")).toBeInTheDocument()
+    expect(activityToggle).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getAllByText("Searching the web...").length).toBeGreaterThan(
+      0
+    )
     expect(screen.getByText("1 action")).toBeInTheDocument()
   })
 

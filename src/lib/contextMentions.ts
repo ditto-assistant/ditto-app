@@ -1,0 +1,86 @@
+import type { PromptContextMention } from "@/api/LLM"
+
+const tokenSlug = (value: string) =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+
+export const appMentionToken = (slug: string) => `@app:${tokenSlug(slug)}`
+
+export const mcpServerMentionToken = (name: string, id: string) => {
+  const namePart = tokenSlug(name) || "server"
+  const idPart = tokenSlug(id).replace(/[._-]/g, "").slice(0, 8) || "connected"
+  return `@mcp:${namePart}-${idPart}`
+}
+
+export interface ComposerContextMention {
+  mention: PromptContextMention
+  displayToken: string
+  iconUrl?: string
+}
+
+export const composerMentionDisplayToken = (label: string) =>
+  `@${label.trim().replace(/\s+/g, " ")}`
+
+export const activeComposerContextMentions = (
+  message: string,
+  mentions: readonly ComposerContextMention[]
+): ComposerContextMention[] => {
+  const seen = new Set<string>()
+  return mentions.filter(({ mention, displayToken }) => {
+    const key = `${mention.type}\0${mention.id}`
+    if (!message.includes(displayToken) || seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+export const serializeComposerMentions = (
+  message: string,
+  mentions: readonly ComposerContextMention[]
+): string =>
+  activeComposerContextMentions(message, mentions).reduce(
+    (value, { mention, displayToken }) =>
+      value.replaceAll(displayToken, mention.token),
+    message
+  )
+
+export const removeComposerMentionBeforeCaret = (
+  message: string,
+  caret: number,
+  mentions: readonly ComposerContextMention[]
+): { message: string; caret: number } | null => {
+  if (caret <= 0) return null
+
+  const beforeCaret = message.slice(0, caret)
+  const generatedTrailingSpace = beforeCaret.endsWith(" ") ? " " : ""
+  const mentionEnd = caret - generatedTrailingSpace.length
+  const match = activeComposerContextMentions(message, mentions)
+    .filter(({ displayToken }) =>
+      message.slice(0, mentionEnd).endsWith(displayToken)
+    )
+    .sort((a, b) => b.displayToken.length - a.displayToken.length)[0]
+  if (!match) return null
+
+  const start = mentionEnd - match.displayToken.length
+  return {
+    message: message.slice(0, start) + message.slice(caret),
+    caret: start,
+  }
+}
+
+export const activeContextMentions = (
+  message: string,
+  mentions: readonly PromptContextMention[]
+): PromptContextMention[] => {
+  const seen = new Set<string>()
+  return mentions.filter((mention) => {
+    const key = `${mention.type}\0${mention.id}`
+    if (!message.includes(mention.token) || seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}

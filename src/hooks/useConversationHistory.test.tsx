@@ -628,6 +628,74 @@ describe("remote stream ingestion", () => {
     )
   })
 
+  it("appends every local tool argument delta, including repeated suffixes", () => {
+    const get = renderProvider()
+    get().addOptimisticMessage(
+      [{ type: "text", content: "Search twice" }],
+      "main"
+    )
+
+    get().addToolCallProgress({
+      id: "local-tool",
+      name: "search",
+      arguments: "",
+    })
+    for (const argumentsDelta of ['{"query":"', "t", "o", "o", "l", '"}']) {
+      get().addToolCallProgress({ arguments: argumentsDelta })
+    }
+
+    expect(get().streamingAssistant()!.streamingArgs()).toEqual(
+      new Map([["local-tool", '{"query":"tool"}']])
+    )
+  })
+
+  it("keeps remote tool deltas visible when continuation events omit identity", () => {
+    const get = renderProvider()
+    get().startRemoteStream("main", "Search twice")
+
+    get().addRemoteToolCallProgress("main", {
+      id: "remote-tool",
+      name: "search",
+      arguments: '{"query":"',
+    })
+    for (const argumentsDelta of ["t", "o", "o", "l", '"}']) {
+      get().addRemoteToolCallProgress("main", {
+        arguments: argumentsDelta,
+      })
+    }
+
+    expect(get().streamingAssistant()!.streamingArgs()).toEqual(
+      new Map([["remote-tool", '{"query":"tool"}']])
+    )
+  })
+
+  it("keeps interleaved remote tool argument buffers isolated by id", () => {
+    const get = renderProvider()
+    get().startRemoteStream("main", "Run two tools")
+
+    for (const [id, name, argumentsDelta] of [
+      ["tool-a", "search", '{"q":"'],
+      ["tool-b", "fetch", '{"url":"'],
+      ["tool-a", "", "ditto"],
+      ["tool-b", "", "example.com"],
+      ["tool-a", "", '"}'],
+      ["tool-b", "", '"}'],
+    ]) {
+      get().addRemoteToolCallProgress("main", {
+        id,
+        name,
+        arguments: argumentsDelta,
+      })
+    }
+
+    expect(get().streamingAssistant()!.streamingArgs()).toEqual(
+      new Map([
+        ["tool-a", '{"q":"ditto"}'],
+        ["tool-b", '{"url":"example.com"}'],
+      ])
+    )
+  })
+
   it("does not clear a local optimistic SSE slot via remote cleanup", () => {
     const get = renderProvider()
 

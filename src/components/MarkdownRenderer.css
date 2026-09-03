@@ -357,6 +357,43 @@
   opacity: 0.6;
 }
 
+/* Connected integration mention badge — routing context, not a navigation link. */
+:is(.markdown-content, .artifact-markdown-preview) .integration-mention {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--foreground);
+  background-color: var(--muted);
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 0.85em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  .integration-mention::before {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  flex-shrink: 0;
+  border: 1.5px solid currentColor;
+  opacity: 0.6;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  .integration-mention-app::before {
+  transform: rotate(45deg);
+  border-radius: 1px;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  .integration-mention-mcp::before {
+  border-radius: 999px;
+}
+
 /* Basic text styles with improved readability */
 .markdown-content p {
   margin: 0.5em 0;
