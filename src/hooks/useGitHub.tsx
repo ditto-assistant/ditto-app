@@ -63,9 +63,9 @@ export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
   const status = useGitHubStatus({ enabled: options.enabled })
   return createQuery(() => ({
     queryKey: ["github-repos", user()?.uid],
-    // Keep lazy mention discovery from suspending the app-wide boundary while
-    // the query transitions from disabled to fetching.
-    placeholderData: resolveEnabled(options.enabled) ? undefined : [],
+    // Keep lazy mention discovery from suspending the app-wide boundary both
+    // before and during its disabled-to-fetching transition.
+    placeholderData: [],
     queryFn: async () => {
       const uid = user()!.uid
       try {
