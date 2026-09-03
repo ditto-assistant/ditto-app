@@ -69,6 +69,7 @@ import {
 import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
+import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { useTheme } from "@/components/theme-provider"
@@ -182,9 +183,14 @@ import { useComposioApps } from "@/hooks/useComposioApps"
 import { useGitHubRepos } from "@/hooks/useGitHub"
 import { useMCPServersList } from "@/hooks/useMCPServers"
 import {
+  activeComposerContextMentions,
   activeContextMentions,
   appMentionToken,
+  type ComposerContextMention,
+  composerMentionDisplayToken,
   mcpServerMentionToken,
+  removeComposerMentionBeforeCaret,
+  serializeComposerMentions,
 } from "@/lib/contextMentions"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
@@ -1206,6 +1212,10 @@ export default function SendMessage(props: SendMessageProps) {
   const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
+  const [composerMentions, setComposerMentions] = createSignal<
+    ComposerContextMention[]
+  >([])
+  const [composerScrollTop, setComposerScrollTop] = createSignal(0)
   const githubRepos = useGitHubRepos({ enabled: mentionActive })
   const mcpServers = useMCPServersList(mentionActive)
   const composioApps = useComposioApps(() => ({
@@ -1232,7 +1242,7 @@ export default function SendMessage(props: SendMessageProps) {
                 key: `app:${app.slug}`,
                 kind: "app" as const,
                 label: app.name,
-                detail: `${app.toolCount} tools`,
+                detail: app.description.trim() || "Connected app",
                 token,
                 iconUrl: app.iconUrl,
                 contextMention: {
@@ -1293,21 +1303,55 @@ export default function SendMessage(props: SendMessageProps) {
     )
   })
 
-  const contextMentionsForMessage = (value: string) =>
-    activeContextMentions(
+  const contextMentionsForMessage = (value: string) => {
+    const selected = activeComposerContextMentions(
+      value,
+      composerMentions()
+    ).map(({ mention }) => mention)
+    const raw = activeContextMentions(
       value,
       mentionItems().flatMap((item) =>
         item.contextMention ? [item.contextMention] : []
       )
     )
+    const seen = new Set<string>()
+    return [...selected, ...raw].filter((mention) => {
+      const key = `${mention.type}\0${mention.id}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  }
+
+  const transportMessage = (value: string) =>
+    serializeComposerMentions(value, composerMentions())
 
   const handleMentionSelect = (item: MentionOption) => {
     const msg = message()
     const start = mentionStartPos()
     const before = msg.slice(0, start)
     const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
-    const nextMessage = before + item.token + after
-    const caretPosition = before.length + item.token.length
+    const insertedToken = item.contextMention
+      ? composerMentionDisplayToken(item.label)
+      : item.token
+    const trailingSpace = item.contextMention && !/^\s/.test(after) ? " " : ""
+    const nextMessage = before + insertedToken + trailingSpace + after
+    const caretPosition =
+      before.length + insertedToken.length + trailingSpace.length
+    if (item.contextMention) {
+      setComposerMentions((current) => [
+        ...current.filter(
+          ({ mention }) =>
+            mention.type !== item.contextMention!.type ||
+            mention.id !== item.contextMention!.id
+        ),
+        {
+          mention: item.contextMention!,
+          displayToken: insertedToken,
+          iconUrl: item.iconUrl,
+        },
+      ])
+    }
     setMessage(nextMessage)
     setMentionActive(false)
     setMentionQuery("")
@@ -2644,6 +2688,7 @@ export default function SendMessage(props: SendMessageProps) {
   // rides as text; the full input array (incl. attachments) travels in metadata
   // so the queued turn replays exactly like a direct send.
   const queueFollowupMessage = async (messageText: string) => {
+    const serializedMessageText = transportMessage(messageText)
     const userID = authUser()?.uid
     if (!userID) {
       toast.error(t(msg("Please log in to send a message")))
@@ -2696,7 +2741,7 @@ export default function SendMessage(props: SendMessageProps) {
       const defaultText = "Please see the attached files in this message"
       const input: PromptV2Content[] = []
       if (messageText.trim().length > 0) {
-        input.push({ type: "text", content: messageText })
+        input.push({ type: "text", content: serializedMessageText })
       } else if (hasAttachments) {
         input.push({ type: "text", content: defaultText })
       }
@@ -2717,7 +2762,8 @@ export default function SendMessage(props: SendMessageProps) {
         }))
       )
       const content =
-        input.find((item) => item.type === "text")?.content ?? messageText
+        input.find((item) => item.type === "text")?.content ??
+        serializedMessageText
       if (
         !activeGraphTargetMatches(target, activeGraph()) ||
         activeAgentId() !== targetAgentID ||
@@ -3451,6 +3497,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       const messageText = submittedMessageText
+      const serializedMessageText = transportMessage(messageText)
       const contextMentions = contextMentionsForMessage(messageText)
       const pendingThreadId = beforeSubmit()
       const targetThreadId =
@@ -3565,7 +3612,10 @@ export default function SendMessage(props: SendMessageProps) {
         const defaultText = "Please see the attached files in this message"
 
         if (messageText.trim().length > 0) {
-          optimisticInput.push({ type: "text", content: messageText })
+          optimisticInput.push({
+            type: "text",
+            content: serializedMessageText,
+          })
         } else if (hasAttachments) {
           // Add default text when user sends only attachments
           optimisticInput.push({ type: "text", content: defaultText })
@@ -3613,7 +3663,7 @@ export default function SendMessage(props: SendMessageProps) {
         // Build input array per backend types.Content
         const input: PromptV2Content[] = []
         if (messageText.trim().length > 0) {
-          input.push({ type: "text", content: messageText })
+          input.push({ type: "text", content: serializedMessageText })
         } else if (hasAttachments) {
           // Add default text when user sends only attachments
           input.push({ type: "text", content: defaultText })
@@ -3648,7 +3698,8 @@ export default function SendMessage(props: SendMessageProps) {
             throw new Error("The target chat thread is not ready.")
           }
           const content =
-            input.find((part) => part.type === "text")?.content ?? messageText
+            input.find((part) => part.type === "text")?.content ??
+            serializedMessageText
           const result = await enqueueChatQueueMessage({
             client: chatSocket.client(),
             topic: targetTopic,
@@ -4188,6 +4239,27 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
+    if (
+      e.key === "Backspace" &&
+      e.currentTarget instanceof HTMLTextAreaElement &&
+      e.currentTarget.selectionStart === e.currentTarget.selectionEnd
+    ) {
+      const removal = removeComposerMentionBeforeCaret(
+        e.currentTarget.value,
+        e.currentTarget.selectionStart,
+        composerMentions()
+      )
+      if (removal) {
+        e.preventDefault()
+        setMessage(removal.message)
+        scheduleMentionTextareaFocus({
+          force: true,
+          caretPosition: removal.caret,
+        })
+        return
+      }
+    }
+
     if (e.key === "Escape" && editingMessage()) {
       e.preventDefault()
       cancelMessageEdit()
@@ -4248,6 +4320,9 @@ export default function SendMessage(props: SendMessageProps) {
     }
     const val = e.currentTarget.value
     setMessage(val)
+    setComposerMentions((current) =>
+      activeComposerContextMentions(val, current)
+    )
 
     // Detect @ mention
     const cursorPos = e.currentTarget.selectionStart ?? val.length
@@ -5261,6 +5336,14 @@ export default function SendMessage(props: SendMessageProps) {
                   selectedIndex={mentionIndex()}
                   onSelect={handleMentionSelect}
                 />
+                <ComposerMentionOverlay
+                  message={message()}
+                  mentions={activeComposerContextMentions(
+                    message(),
+                    composerMentions()
+                  )}
+                  scrollTop={composerScrollTop()}
+                />
                 <Textarea
                   ref={textAreaRef}
                   autofocus={shouldUseMobileAutofocus()}
@@ -5286,6 +5369,9 @@ export default function SendMessage(props: SendMessageProps) {
                       : "composer-workspace-status"
                   }
                   onInput={handleTextareaChange}
+                  onScroll={(event) =>
+                    setComposerScrollTop(event.currentTarget.scrollTop)
+                  }
                   onFocus={() => {
                     setIsTextareaFocused(true)
                     requestAnimationFrame(scrollTextareaIntoView)
@@ -5331,10 +5417,22 @@ export default function SendMessage(props: SendMessageProps) {
                         : t(msg("Message Ditto"))
                   }
                   disabled={isUploading()}
-                  class={textareaClass()}
+                  class={cn(
+                    textareaClass(),
+                    activeComposerContextMentions(message(), composerMentions())
+                      .length > 0 &&
+                      "relative z-10 bg-transparent text-transparent caret-primary selection:bg-primary/25"
+                  )}
                   style={{
                     "background-color":
-                      effectiveTheme() === "light" ? "var(--card)" : undefined,
+                      activeComposerContextMentions(
+                        message(),
+                        composerMentions()
+                      ).length > 0
+                        ? "transparent"
+                        : effectiveTheme() === "light"
+                          ? "var(--card)"
+                          : undefined,
                     opacity: isUploading()
                       ? 0.6
                       : isVisibleAgentStreaming() && !composerHasText()

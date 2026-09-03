@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest"
 import type { PromptContextMention } from "@/api/LLM"
 import {
+  activeComposerContextMentions,
   activeContextMentions,
   appMentionToken,
+  composerMentionDisplayToken,
   mcpServerMentionToken,
+  removeComposerMentionBeforeCaret,
+  serializeComposerMentions,
 } from "@/lib/contextMentions"
 
 describe("context mentions", () => {
@@ -28,5 +32,41 @@ describe("context mentions", () => {
     expect(activeContextMentions("Use @app:notion", mentions)).toEqual([
       mentions[0],
     ])
+  })
+
+  it("keeps readable composer labels while serializing trusted tokens", () => {
+    const mentions = [
+      {
+        mention: {
+          type: "app" as const,
+          id: "googledrive",
+          token: "@app:googledrive",
+        },
+        displayToken: composerMentionDisplayToken("Google Drive"),
+      },
+    ]
+
+    expect(
+      activeComposerContextMentions("Use @Google Drive", mentions)
+    ).toEqual(mentions)
+    expect(serializeComposerMentions("Use @Google Drive", mentions)).toBe(
+      "Use @app:googledrive"
+    )
+  })
+
+  it("removes a complete composer mention with one backspace", () => {
+    const message = "Ask @Google Drive "
+    expect(
+      removeComposerMentionBeforeCaret(message, message.length, [
+        {
+          mention: {
+            type: "app",
+            id: "googledrive",
+            token: "@app:googledrive",
+          },
+          displayToken: "@Google Drive",
+        },
+      ])
+    ).toEqual({ message: "Ask ", caret: 4 })
   })
 })
