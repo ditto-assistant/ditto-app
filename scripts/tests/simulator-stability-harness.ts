@@ -785,17 +785,15 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
   }
 }
 
-// The scenario originally exercised Settings -> Admin feature-flag rollout
-// inputs; #2001 moved staff admin controls out of Settings entirely, so it now
-// targets the Developer tab's query-backed app-creation form — same invariant:
-// a background refetch of a query observed by the always-mounted Settings
-// shell must not reset scroll, steal focus, drop the input draft, or remount
-// #main-content.
+// Company and developer administration now live in their first-party consoles.
+// Keep exercising the Settings shell while the legacy developer query refetches
+// in the background: the handoff must stay mounted, keep keyboard focus, and
+// avoid resetting panel scroll or remounting #main-content.
 async function openSettingsDeveloper(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("developer")
   )
-  await page.getByText("My apps").first().waitFor({
+  await page.getByText("Build and publish in Developer Console").waitFor({
     state: "visible",
     timeout: 30_000,
   })
@@ -809,22 +807,20 @@ async function runSettingsDeveloperStability(page: Page) {
   await openSettingsDeveloper(page)
 
   const panel = page.locator(".settings-surface-scroll")
-  const keyNameInput = panel.locator("input[placeholder='New app name']")
-  await keyNameInput.waitFor({ state: "visible", timeout: 30_000 })
+  const openConsoleButton = panel.getByRole("button", { name: "Open console" })
+  await openConsoleButton.waitFor({ state: "visible", timeout: 30_000 })
 
-  await keyNameInput.scrollIntoViewIfNeeded()
+  await openConsoleButton.scrollIntoViewIfNeeded()
   await panel.evaluate((element) => {
     element.dispatchEvent(new Event("scroll", { bubbles: true }))
   })
-  await keyNameInput.fill("37")
-  await keyNameInput.focus()
+  await openConsoleButton.focus()
   const beforeTop = await panel.evaluate((element) => element.scrollTop)
   await page.evaluate(() => window.__dittoSimulator!.refetchDeveloperApps())
   await page.waitForTimeout(900)
 
   const afterTop = await panel.evaluate((element) => element.scrollTop)
-  const value = await keyNameInput.inputValue()
-  const activeElementStable = await keyNameInput.evaluate(
+  const activeElementStable = await openConsoleButton.evaluate(
     (element) => document.activeElement === element
   )
   const snapshot = await stabilitySnapshot(page)
@@ -841,10 +837,9 @@ async function runSettingsDeveloperStability(page: Page) {
     )
   }
   if (!activeElementStable) {
-    throw new Error("focused app name input lost focus during refetch")
-  }
-  if (value !== "37") {
-    throw new Error(`app name draft value changed to ${value}`)
+    throw new Error(
+      "focused developer console handoff lost focus during refetch"
+    )
   }
 
   return {
@@ -1639,7 +1634,7 @@ async function main() {
       run: () => runSettingsAppsGoogleToggleStability(page),
     },
     {
-      id: "settings-developer-refetch-preserves-shell-scroll-focus",
+      id: "settings-developer-handoff-preserves-shell-scroll-focus",
       run: () => runSettingsDeveloperStability(page),
     },
     {

@@ -48,6 +48,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
+import { openConsole } from "@/lib/consoleLinks"
 import { ThreadSidebarContent } from "./ThreadSidebarContent"
 
 interface MenuPanelContentProps {
@@ -354,6 +355,11 @@ function SettingsSidebarNav(props: {
 }) {
   const t = useT()
   const navigateToSettingsItem = (item: SettingsNavItem) => {
+    if (item.consoleSurface) {
+      void openConsole(item.consoleSurface)
+      props.onNavigate?.()
+      return
+    }
     setSettingsSurfaceTab(item.id)
     track("settings", {
       action: "navigate",

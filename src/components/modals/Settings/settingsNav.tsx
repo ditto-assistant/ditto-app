@@ -64,6 +64,8 @@ export interface SettingsNavItem {
    * cover synonyms and common alternative names.
    */
   aliases?: string[]
+  /** First-party console that owns this surface after the settings extraction. */
+  consoleSurface?: "admin" | "developer"
 }
 
 export const settingsNavItems = (): SettingsNavItem[] => [
@@ -265,6 +267,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <Handshake size={16} />,
     section: "Integrations & Developer",
     aliases: ["api keys", "apps", "publish", "developer"],
+    consoleSurface: "developer",
   },
   {
     id: "companies",
@@ -273,6 +276,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <Building2 size={16} />,
     section: "Memory & Dittos",
     aliases: ["company", "team", "organization", "org", "members", "invite"],
+    consoleSurface: "admin",
   },
   {
     id: "import",

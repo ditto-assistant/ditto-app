@@ -31,13 +31,13 @@ import {
 } from "@/api/features"
 import { useCreateDedicatedGraph } from "@/hooks/useAppStore"
 import { useCompanies } from "@/hooks/useCompanies"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useUser } from "@/hooks/useUser"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { cn } from "@/lib/utils"
+import { openConsole } from "@/lib/consoleLinks"
 import {
   companyGraphDepth,
   companyGraphParentPath,
@@ -268,12 +268,9 @@ export default function GraphSwitcher(props: {
   }
 
   const goNewCompany = (locked: boolean) => {
-    // Company creation has its own gated form (Hero + KG options) in Settings →
-    // Companies; route there rather than duplicating it. Locked rows land on the
-    // same place so the user sees the upgrade/limit messaging in context.
+    // Company creation and plan limits now live in the Admin Console.
     track("graph_switcher", { action: "new_company", locked })
-    requestSettings()
-    setSettingsSurfaceTab("companies")
+    void openConsole("admin")
     close()
   }
 

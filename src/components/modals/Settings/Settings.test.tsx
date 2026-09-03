@@ -278,11 +278,16 @@ describe("SettingsSurfaceContent", () => {
 
   // The Developer tab (renamed from Admin) must render its content — guards the
   // easy-to-forget <Match when={... === "developer"}> wiring.
-  it("renders the Developer tab content when the developer tab is active", () => {
+  it("renders the Developer Console handoff when the developer tab is active", () => {
     mocks.settingsTab = "developer"
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
 
-    expect(screen.getByText("Admin settings content")).toBeInTheDocument()
+    expect(
+      screen.getByText("Build and publish in Developer Console")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /open console/i })
+    ).toBeInTheDocument()
     expect(screen.queryByText("Account settings content")).toBeNull()
   })
 
