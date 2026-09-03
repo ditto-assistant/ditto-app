@@ -272,11 +272,16 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
         <Button
           variant="ghost"
           size="icon"
-          class="h-11 w-11 text-foreground/70 hover:bg-background/20"
+          class="h-11 w-11 text-foreground/70 transition-transform duration-150 ease-out motion-safe:active:scale-95 hover:bg-background/20"
           onClick={handleCopy}
           aria-label={copied() ? t(msg("Copied!")) : t(msg("Copy message"))}
         >
-          <V2ResponseActionIcon name={copied() ? "check" : "copy"} />
+          <Show when={copied()} fallback={<V2ResponseActionIcon name="copy" />}>
+            <V2ResponseActionIcon
+              name="check"
+              class="motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 motion-safe:duration-200"
+            />
+          </Show>
         </Button>
 
         {/* Edit button - only for the latest user message pair. Starts a

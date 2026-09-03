@@ -56,7 +56,8 @@ export function V2ResponseActions(props: {
 
 export function V2ResponseActionIcon(props: {
   name: V2ResponseActionIconName
+  class?: string
 }) {
   const Icon = actionIcons[props.name]
-  return <Icon size={20} />
+  return <Icon size={20} class={props.class} />
 }
