@@ -55,6 +55,7 @@ import {
 } from "@/components/ui/dialog"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
+  useDisconnectAllGoogleAccounts,
   useDisconnectGoogleAccount,
   useGoogleStatus,
   useUpdateGoogleAccount,
@@ -348,6 +349,7 @@ const UnifiedAppsCatalog: Component<{
   hasLegacyGoogle: boolean
   onManageGitHub: () => void
   onManageGoogle: () => void
+  onComposioGoogleConnected: () => void
 }> = (props) => {
   const github = useGitHubStatus()
   const slack = useSlackStatus()
@@ -426,7 +428,14 @@ const UnifiedAppsCatalog: Component<{
       : []),
   ])
 
-  return <AppCatalog nativeApps={services()} />
+  return (
+    <AppCatalog
+      nativeApps={services()}
+      onComposioGoogleConnected={
+        props.hasLegacyGoogle ? props.onComposioGoogleConnected : undefined
+      }
+    />
+  )
 }
 
 const AppsTabContent: Component = () => {
@@ -435,6 +444,7 @@ const AppsTabContent: Component = () => {
   const updateSettings = useUpdateGoogleSettings()
   const updateAccount = useUpdateGoogleAccount()
   const disconnectAccount = useDisconnectGoogleAccount()
+  const disconnectAllGoogleAccounts = useDisconnectAllGoogleAccounts()
   const { connect, isConnecting } = useGoogleOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [managedNativeApp, setManagedNativeApp] = createSignal<
@@ -482,6 +492,56 @@ const AppsTabContent: Component = () => {
     })
   }
 
+  const recommendLegacyGoogleDisconnect = () => {
+    const accounts: GoogleAccount[] = status()?.accounts ?? []
+    if (accounts.length === 0) return
+
+    showConfirmationDialog({
+      title: t(
+        accounts.length === 1
+          ? msg("Disconnect your old Google Workspace connection?")
+          : msg("Disconnect your old Google Workspace connections?")
+      ),
+      content: (
+        <div class="space-y-2 text-sm text-muted-foreground">
+          <p>
+            <T>
+              Your Google app is now connected through Apps. To avoid duplicate
+              tools and account confusion, we recommend removing the old
+              connection.
+            </T>
+          </p>
+          <p>
+            <Plural
+              n={accounts.length}
+              one="This will disconnect your legacy Google Workspace account."
+              other="This will disconnect all {n} legacy Google Workspace accounts."
+            />{" "}
+            <T>
+              It won&apos;t affect the Google app account you just connected.
+            </T>
+          </p>
+        </div>
+      ),
+      confirmLabel: t(
+        accounts.length === 1
+          ? msg("Disconnect old connection")
+          : msg("Disconnect old connections")
+      ),
+      cancelLabel: t(msg("Keep both")),
+      variant: "destructive",
+      onConfirm: () => {
+        track("apps", {
+          action: "disconnect_legacy_google_after_composio",
+          count: accounts.length,
+        })
+        disconnectAllGoogleAccounts.mutate(
+          accounts.map((account) => account.id)
+        )
+      },
+    })
+  }
+
   const handleMakeActive = (account: GoogleAccount) => {
     track("apps", { action: "select_google_account", email: account.email })
     updateSettings.mutate({ googleTokenId: account.id })
@@ -507,6 +567,7 @@ const AppsTabContent: Component = () => {
         hasLegacyGoogle={(status()?.accounts?.length ?? 0) > 0}
         onManageGitHub={() => setManagedNativeApp("github")}
         onManageGoogle={() => setManagedNativeApp("google")}
+        onComposioGoogleConnected={recommendLegacyGoogleDisconnect}
       />
 
       {/* Code Mode is the best way to use a large connected catalog. */}
