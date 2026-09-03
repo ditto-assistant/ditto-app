@@ -11,11 +11,16 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import type { Accessor } from "solid-js"
 
 /**
  * Fetch the user's Google Workspace connection status and settings.
  */
-export function useGoogleStatus() {
+export function useGoogleStatus(
+  options: {
+    enabled?: boolean | Accessor<boolean>
+  } = {}
+) {
   return useDittoQuery({
     queryKey: "google-status",
     url: (userId) => `/api/v4/users/${userId}/google/status`,
@@ -30,6 +35,7 @@ export function useGoogleStatus() {
       gcpProjectId: null,
       accounts: [],
     },
+    enabled: options.enabled,
     staleTime: 0,
   })
 }

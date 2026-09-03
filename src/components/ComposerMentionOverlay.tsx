@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js"
 import { Server } from "lucide-solid"
 import AppIcon from "@/components/apps/AppIcon"
+import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 import type { ComposerContextMention } from "@/lib/contextMentions"
 
 interface ComposerMentionOverlayProps {
@@ -55,14 +56,41 @@ export function ComposerMentionOverlay(props: ComposerMentionOverlayProps) {
                       <span class="invisible">@</span>
                       <span class="absolute inset-0 flex items-center justify-center">
                         <Show
-                          when={mention().mention.type === "app"}
-                          fallback={<Server class="h-3 w-3" />}
+                          when={mention().iconKind}
+                          fallback={
+                            mention().mention.type === "app" ? (
+                              <AppIcon
+                                url={mention().iconUrl}
+                                alt=""
+                                class="h-3 w-3 rounded-[3px]"
+                              />
+                            ) : (
+                              <Server class="h-3 w-3" />
+                            )
+                          }
                         >
-                          <AppIcon
-                            url={mention().iconUrl}
-                            alt=""
-                            class="h-3 w-3 rounded-[3px]"
-                          />
+                          <Show
+                            when={mention().iconUrl}
+                            fallback={
+                              mention().iconKind === "google" ? (
+                                <SiGoogle class="h-3 w-3" aria-hidden="true" />
+                              ) : (
+                                <SiGithub class="h-3 w-3" aria-hidden="true" />
+                              )
+                            }
+                          >
+                            <span class="relative h-3 w-3">
+                              <AppIcon
+                                url={mention().iconUrl}
+                                alt=""
+                                class="h-3 w-3 rounded-[3px]"
+                              />
+                              <SiGithub
+                                class="absolute -bottom-px -right-px h-1.5 w-1.5 rounded-full bg-background"
+                                aria-hidden="true"
+                              />
+                            </span>
+                          </Show>
                         </Show>
                       </span>
                     </span>

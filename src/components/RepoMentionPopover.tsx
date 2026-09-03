@@ -1,9 +1,10 @@
 import { For, Show } from "solid-js"
-import { FolderGit2, Lock, Server } from "lucide-solid"
+import { Lock, Server } from "lucide-solid"
 import type { PromptContextMention } from "@/api/LLM"
 import AppIcon from "@/components/apps/AppIcon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { T } from "@/i18n"
+import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 
 export type MentionOptionKind = "app" | "mcp_server" | "repository"
 
@@ -14,6 +15,8 @@ export interface MentionOption {
   detail: string
   token: string
   iconUrl?: string
+  iconKind?: "github" | "google"
+  displayLabel?: string
   private?: boolean
   trailing?: string
   contextMention?: PromptContextMention
@@ -96,20 +99,40 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                   }}
                 >
                   <Show
-                    when={item.kind === "app"}
+                    when={item.iconKind}
                     fallback={
-                      item.kind === "mcp_server" ? (
-                        <Server class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      item.kind === "app" ? (
+                        <AppIcon
+                          url={item.iconUrl}
+                          alt=""
+                          class="h-5 w-5 rounded-md"
+                        />
                       ) : (
-                        <FolderGit2 class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <Server class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       )
                     }
                   >
-                    <AppIcon
-                      url={item.iconUrl}
-                      alt=""
-                      class="h-5 w-5 rounded-md"
-                    />
+                    <span class="relative h-5 w-5 shrink-0">
+                      <Show
+                        when={item.iconUrl}
+                        fallback={
+                          item.iconKind === "google" ? (
+                            <SiGoogle class="h-5 w-5" aria-hidden="true" />
+                          ) : (
+                            <SiGithub class="h-5 w-5" aria-hidden="true" />
+                          )
+                        }
+                      >
+                        <AppIcon
+                          url={item.iconUrl}
+                          alt=""
+                          class="h-5 w-5 rounded-md"
+                        />
+                        <span class="absolute -bottom-0.5 -right-0.5 flex h-2.5 w-2.5 items-center justify-center rounded-full bg-popover ring-1 ring-border">
+                          <SiGithub class="h-2 w-2" aria-hidden="true" />
+                        </span>
+                      </Show>
+                    </span>
                   </Show>
                   <span class="min-w-0 flex-1 truncate font-medium">
                     {item.label}

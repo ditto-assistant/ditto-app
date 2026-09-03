@@ -5,6 +5,7 @@ import {
   activeContextMentions,
   appMentionToken,
   composerMentionDisplayToken,
+  githubRepoMentionToken,
   mcpServerMentionToken,
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
@@ -15,6 +16,9 @@ describe("context mentions", () => {
     expect(appMentionToken("Google Drive")).toBe("@app:google-drive")
     expect(mcpServerMentionToken("Linear Tools", "srv_a1-b2-c3-d4")).toBe(
       "@mcp:linear-tools-srva1b2c"
+    )
+    expect(githubRepoMentionToken("ditto-assistant/backend")).toBe(
+      "@repo:ditto-assistant/backend"
     )
   })
 
@@ -52,6 +56,24 @@ describe("context mentions", () => {
     expect(serializeComposerMentions("Use @Google Drive", mentions)).toBe(
       "Use @app:googledrive"
     )
+  })
+
+  it("serializes a readable GitHub repository mention to its stable identity", () => {
+    const mentions = [
+      {
+        mention: {
+          type: "github_repo" as const,
+          id: "ditto-assistant/backend",
+          token: "@repo:ditto-assistant/backend",
+        },
+        displayToken: "@ditto-assistant/backend",
+        iconKind: "github" as const,
+      },
+    ]
+
+    expect(
+      serializeComposerMentions("Review @ditto-assistant/backend ", mentions)
+    ).toBe("Review @repo:ditto-assistant/backend ")
   })
 
   it("removes a complete composer mention with one backspace", () => {

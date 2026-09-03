@@ -10,6 +10,9 @@ const tokenSlug = (value: string) =>
 
 export const appMentionToken = (slug: string) => `@app:${tokenSlug(slug)}`
 
+export const githubRepoMentionToken = (fullName: string) =>
+  `@repo:${fullName.trim().replace(/\s+/g, "")}`
+
 export const mcpServerMentionToken = (name: string, id: string) => {
   const namePart = tokenSlug(name) || "server"
   const idPart = tokenSlug(id).replace(/[._-]/g, "").slice(0, 8) || "connected"
@@ -20,6 +23,7 @@ export interface ComposerContextMention {
   mention: PromptContextMention
   displayToken: string
   iconUrl?: string
+  iconKind?: "github" | "google"
 }
 
 export const composerMentionDisplayToken = (label: string) =>

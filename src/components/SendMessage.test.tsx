@@ -791,6 +791,25 @@ const mockUseGitHubRepos = vi.hoisted(() =>
     })
   )
 )
+const mockUseGitHubStatus = vi.hoisted(() =>
+  vi.fn(() => ({
+    data: { connected: false },
+    isLoading: false,
+    isPending: false,
+    status: "success" as const,
+  }))
+)
+type MockUseGoogleStatusOptions = {
+  enabled?: () => boolean
+}
+const mockUseGoogleStatus = vi.hoisted(() =>
+  vi.fn((_options: MockUseGoogleStatusOptions = {}) => ({
+    data: { isConnected: false },
+    isLoading: false,
+    isPending: false,
+    status: "success" as const,
+  }))
+)
 const mockUseMCPServersList = vi.hoisted(() =>
   vi.fn((_enabled?: () => boolean) => ({
     data: { servers: [] },
@@ -817,6 +836,11 @@ const mockRepoMentionPopover = vi.hoisted(() =>
 
 vi.mock("@/hooks/useGitHub", () => ({
   useGitHubRepos: mockUseGitHubRepos,
+  useGitHubStatus: mockUseGitHubStatus,
+}))
+
+vi.mock("@/hooks/useGoogleApps", () => ({
+  useGoogleStatus: mockUseGoogleStatus,
 }))
 
 vi.mock("@/hooks/useMCPServers", () => ({
@@ -1275,6 +1299,18 @@ beforeEach(() => {
     isPending: false,
     status: "success",
   })
+  mockUseGitHubStatus.mockReturnValue({
+    data: { connected: false },
+    isLoading: false,
+    isPending: false,
+    status: "success",
+  })
+  mockUseGoogleStatus.mockReturnValue({
+    data: { isConnected: false },
+    isLoading: false,
+    isPending: false,
+    status: "success",
+  })
   mockUseMCPServersList.mockReturnValue({
     data: { servers: [] },
     isPending: false,
@@ -1437,10 +1473,12 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const githubOptions = mockUseGitHubRepos.mock.calls[0]?.[0]
+      const googleOptions = mockUseGoogleStatus.mock.calls[0]?.[0]
       const mcpEnabled = mockUseMCPServersList.mock.calls[0]?.[0]
       const composioOptions = mockUseComposioApps.mock.calls[0]?.[0]
       expect(githubOptions?.enabled).toBeDefined()
       expect(githubOptions!.enabled!()).toBe(false)
+      expect(googleOptions?.enabled!()).toBe(false)
       expect(mcpEnabled!()).toBe(false)
       expect((composioOptions!() as { enabled: boolean }).enabled).toBe(false)
 
@@ -1449,6 +1487,7 @@ describe("SendMessage", () => {
       })
 
       expect(githubOptions!.enabled!()).toBe(true)
+      expect(googleOptions?.enabled!()).toBe(true)
       expect(mcpEnabled!()).toBe(true)
       expect((composioOptions!() as { enabled: boolean }).enabled).toBe(true)
     })
@@ -1540,6 +1579,7 @@ describe("SendMessage", () => {
         cloneUrl: "https://github.com/ditto-assistant/backend.git",
         language: "Go",
         defaultBranch: "main",
+        ownerAvatarUrl: "https://avatars.githubusercontent.com/u/1?v=4",
       }
       mockUseGitHubRepos.mockReturnValue({
         data: [repo],
@@ -1565,8 +1605,80 @@ describe("SendMessage", () => {
       await waitFor(() => {
         expect(document.activeElement).toBe(textarea)
       })
-      expect(mockSetMessage).toHaveBeenCalledWith("@ditto-assistant/backend")
-      expect(textarea.selectionStart).toBe("@ditto-assistant/backend".length)
+      expect(mockSetMessage).toHaveBeenCalledWith("@ditto-assistant/backend ")
+      expect(textarea.selectionStart).toBe("@ditto-assistant/backend ".length)
+
+      const selectedRepo = props!.items[0]!
+      expect(selectedRepo.contextMention).toEqual({
+        type: "github_repo",
+        id: "ditto-assistant/backend",
+        token: "@repo:ditto-assistant/backend",
+      })
+      expect(selectedRepo.iconKind).toBe("github")
+
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+      fireEvent.keyDown(textarea, { key: "Backspace" })
+      await waitFor(() => expect(textarea.value).toBe(""))
+    })
+
+    it("offers connected first-party GitHub as an atomic app mention", async () => {
+      mockUseGitHubStatus.mockReturnValue({
+        data: { connected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Use @git" } })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      const github = props?.items.find((item) => item.key === "app:github")
+
+      expect(github).toMatchObject({
+        label: "GitHub",
+        detail: "Repositories, issues, and pull requests",
+        iconKind: "github",
+        contextMention: {
+          type: "app",
+          id: "github",
+          token: "@app:github",
+        },
+      })
+      props?.onSelect(github!)
+
+      await waitFor(() => expect(textarea.value).toBe("Use @GitHub "))
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+      fireEvent.keyDown(textarea, { key: "Backspace" })
+      await waitFor(() => expect(textarea.value).toBe("Use "))
+    })
+
+    it("offers a connected first-party Google Workspace app mention", () => {
+      mockUseGoogleStatus.mockReturnValue({
+        data: { isConnected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      renderSendMessage()
+
+      fireEvent.input(screen.getByTestId("message-textarea"), {
+        target: { value: "Use @google" },
+      })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(
+        props?.items.find((item) => item.key === "app:google-workspace")
+      ).toMatchObject({
+        label: "Google Workspace",
+        iconKind: "google",
+        contextMention: {
+          type: "app",
+          id: "google-workspace",
+          token: "@app:google-workspace",
+        },
+      })
     })
 
     it("sends a selected app mention as trusted per-turn context", async () => {
