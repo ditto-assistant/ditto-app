@@ -207,6 +207,30 @@ describe("MessageActions - Edit button", () => {
   })
 })
 
+describe("MessageActions - Copy confirmation", () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it("animates the copied confirmation after a successful copy", async () => {
+    render(() => <MessageActions {...baseProps} />)
+
+    const copyButton = screen.getByRole("button", { name: "Copy message" })
+    fireEvent.click(copyButton)
+
+    expect(await screen.findByRole("button", { name: "Copied!" })).toHaveClass(
+      "motion-safe:active:scale-95"
+    )
+    expect(copyButton.querySelector("svg")).toHaveClass(
+      "motion-safe:animate-in",
+      "motion-safe:fade-in",
+      "motion-safe:zoom-in-75",
+      "motion-safe:duration-200"
+    )
+  })
+})
+
 describe("MessageActions - plain-text copy", () => {
   afterEach(() => {
     cleanup()
