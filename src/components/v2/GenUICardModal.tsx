@@ -1,5 +1,10 @@
-import { type Component, createEffect, onCleanup, Show } from "solid-js"
-import { Portal } from "solid-js/web"
+import {
+  type Component,
+  createEffect,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { X } from "@/components/v2/V2AppIcons"
 import type { V2AttentionCard } from "@/components/v2/v2AttentionCard"
 import {
@@ -8,6 +13,75 @@ import {
   v2OpenCardModalID,
 } from "@/components/v2/v2CardModal"
 import { addV2CardReceipt } from "@/components/v2/v2CardSurfaceState"
+import { activateModalFocusTrap } from "@/lib/modal-accessibility"
+
+const GenUICardDialog: Component<{ card: V2AttentionCard }> = (props) => {
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let modalRef: HTMLDivElement | undefined
+
+  onMount(() => {
+    if (!modalRef) return
+    const releaseFocusTrap = activateModalFocusTrap({
+      modalElement: modalRef,
+      onClose: closeV2CardModal,
+    })
+    onCleanup(releaseFocusTrap)
+  })
+
+  return (
+    <div
+      class="v2-card-modal-overlay"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) closeV2CardModal()
+      }}
+    >
+      <div
+        ref={modalRef}
+        class="v2-card-modal"
+        data-size={props.card.sizeHint ?? "long"}
+        data-modal-root="true"
+        data-modal-z-index="70"
+        role="dialog"
+        aria-modal="true"
+        aria-label={props.card.metadata().title}
+        tabindex="-1"
+      >
+        <button
+          type="button"
+          class="v2-card-modal-close"
+          aria-label="Close card"
+          onClick={() => closeV2CardModal()}
+        >
+          <X aria-hidden="true" />
+        </button>
+        <div class="v2-card-modal-body">
+          {props.card.render({
+            dismiss: () => closeV2CardModal(),
+            later: () => closeV2CardModal(),
+            acknowledge: (receipt) =>
+              addV2CardReceipt({ id: `ack:${props.card.id}`, ...receipt }),
+            resolve: (receipt) => {
+              if (receipt) {
+                addV2CardReceipt({
+                  id: `receipt:${props.card.id}`,
+                  ...receipt,
+                })
+              }
+              closeV2CardModal()
+            },
+            background: (receipt) => {
+              addV2CardReceipt({
+                id: `background:${props.card.id}`,
+                ...receipt,
+              })
+              closeV2CardModal()
+            },
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
 
 /**
  * The one place a Gen UI card renders interactively: a modal over the active
@@ -40,70 +114,7 @@ export const GenUICardModal: Component<{
     if (successor) openV2CardModal(successor.id)
   })
 
-  createEffect(() => {
-    if (!openCard()) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") closeV2CardModal()
-    }
-    window.addEventListener("keydown", onKeyDown)
-    onCleanup(() => window.removeEventListener("keydown", onKeyDown))
-  })
-
   return (
-    <Show when={openCard()}>
-      {(card) => (
-        <Portal>
-          <div class="v2-portal-scope">
-            <div
-              class="v2-card-modal-overlay"
-              onClick={(event) => {
-                if (event.target === event.currentTarget) closeV2CardModal()
-              }}
-            >
-              <div
-                class="v2-card-modal"
-                data-size={card().sizeHint ?? "long"}
-                role="dialog"
-                aria-modal="true"
-                aria-label={card().metadata().title}
-              >
-                <button
-                  type="button"
-                  class="v2-card-modal-close"
-                  aria-label="Close card"
-                  onClick={() => closeV2CardModal()}
-                >
-                  <X aria-hidden="true" />
-                </button>
-                <div class="v2-card-modal-body">
-                  {card().render({
-                    dismiss: () => closeV2CardModal(),
-                    later: () => closeV2CardModal(),
-                    acknowledge: (receipt) =>
-                      addV2CardReceipt({ id: `ack:${card().id}`, ...receipt }),
-                    resolve: (receipt) => {
-                      if (receipt) {
-                        addV2CardReceipt({
-                          id: `receipt:${card().id}`,
-                          ...receipt,
-                        })
-                      }
-                      closeV2CardModal()
-                    },
-                    background: (receipt) => {
-                      addV2CardReceipt({
-                        id: `background:${card().id}`,
-                        ...receipt,
-                      })
-                      closeV2CardModal()
-                    },
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-        </Portal>
-      )}
-    </Show>
+    <Show when={openCard()}>{(card) => <GenUICardDialog card={card()} />}</Show>
   )
 }
