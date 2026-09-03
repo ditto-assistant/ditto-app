@@ -1,10 +1,19 @@
 import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
-import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
+import {
+  Component,
+  JSX,
+  lazy,
+  onCleanup,
+  onMount,
+  Show,
+  Suspense,
+} from "solid-js"
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
+import AccountSuspendedNotice from "@/components/AccountSuspendedNotice"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
 import { AuthProvider } from "@/hooks/useAuth"
 import { AppTranslationProvider } from "@/i18n"
@@ -27,6 +36,7 @@ import {
   MOBILE_KEYBOARD_DISMISSED_EVENT,
 } from "@/lib/iosKeyboardState"
 import { persistOptions, queryClient } from "./lib/queryClient"
+import { accountSuspension } from "./lib/accountSuspension"
 
 // Defer service worker registration to avoid blocking Firebase auth
 // Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
@@ -302,6 +312,9 @@ function App() {
                     {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
                   </Suspense>
                 </AppErrorBoundary>
+                <Show when={accountSuspension()}>
+                  <AccountSuspendedNotice />
+                </Show>
                 <UpdateNotificationWrapper />
                 <ToasterWrapper />
               </ConfirmationDialogProvider>

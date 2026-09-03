@@ -51,6 +51,7 @@ vi.mock("@/lib/nativeStreamingFetch", () => ({
 
 vi.mock("@/lib/fetch", () => ({
   fetchWithDittoHeaders: vi.fn(),
+  detectAccountSuspension: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock("@/lib/utils", () => ({

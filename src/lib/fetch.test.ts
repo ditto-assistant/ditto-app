@@ -35,6 +35,7 @@ vi.mock("@/lib/firebase", () => ({ auth, getActiveAuth: () => auth }))
 globalThis.fetch = mockFetch as unknown as typeof fetch
 
 import { fetchWithDittoHeaders, waitForAuthReady } from "./fetch"
+import { accountSuspension, clearAccountSuspension } from "./accountSuspension"
 
 // ============================================================================
 // Helpers
@@ -60,9 +61,11 @@ describe("waitForAuthReady", () => {
     vi.clearAllMocks()
     auth.currentUser = null
     setupAuthCallback(null)
+    clearAccountSuspension()
   })
 
   afterEach(() => {
+    clearAccountSuspension()
     vi.restoreAllMocks()
   })
 
@@ -122,13 +125,54 @@ describe("fetchWithDittoHeaders", () => {
     vi.clearAllMocks()
     auth.currentUser = null
     setupAuthCallback(null)
+    clearAccountSuspension()
     mockFetch.mockResolvedValue(
       new Response(JSON.stringify({ ok: true }), { status: 200 })
     )
   })
 
   afterEach(() => {
+    clearAccountSuspension()
     vi.restoreAllMocks()
+  })
+
+  it("reports a structured account suspension without consuming the response", async () => {
+    mockFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "account_suspended",
+            message: "Your account has been suspended",
+            reason: "Security review required",
+            supportEmail: "support@heyditto.ai",
+          },
+        }),
+        { status: 423, headers: { "Content-Type": "application/json" } }
+      )
+    )
+
+    const response = await fetchWithDittoHeaders("https://api.test.com/data")
+
+    expect(accountSuspension()).toEqual({
+      reason: "Security review required",
+      supportEmail: "support@heyditto.ai",
+    })
+    expect(await response.json()).toMatchObject({
+      error: { code: "account_suspended" },
+    })
+  })
+
+  it("leaves unrelated 423 responses on the normal error path", async () => {
+    mockFetch.mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: "resource_locked" } }), {
+        status: 423,
+        headers: { "Content-Type": "application/json" },
+      })
+    )
+
+    await fetchWithDittoHeaders("https://api.test.com/data")
+
+    expect(accountSuspension()).toBeNull()
   })
 
   // --------------------------------------------------------------------------
