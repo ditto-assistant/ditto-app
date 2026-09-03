@@ -32,9 +32,17 @@ const repo: MentionOption = {
   kind: "repository",
   label: "backend",
   detail: "ditto-assistant",
-  token: "@ditto-assistant/backend",
+  token: "@repo:ditto-assistant/backend",
+  displayLabel: "ditto-assistant/backend",
+  iconUrl: "https://avatars.githubusercontent.com/u/1?v=4",
+  iconKind: "github",
   private: true,
   trailing: "Go",
+  contextMention: {
+    type: "github_repo",
+    id: "ditto-assistant/backend",
+    token: "@repo:ditto-assistant/backend",
+  },
 }
 
 afterEach(() => cleanup())
@@ -74,6 +82,10 @@ describe("RepoMentionPopover", () => {
       name: /backend.*ditto-assistant/i,
     })
     expect(option).toHaveAttribute("tabindex", "-1")
+    expect(option.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://avatars.githubusercontent.com/u/1?v=4"
+    )
   })
 
   it("prevents mouse selection from stealing textarea focus", () => {

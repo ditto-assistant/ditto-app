@@ -180,7 +180,8 @@ import {
   RepoMentionPopover,
 } from "@/components/RepoMentionPopover"
 import { useComposioApps } from "@/hooks/useComposioApps"
-import { useGitHubRepos } from "@/hooks/useGitHub"
+import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
+import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { useMCPServersList } from "@/hooks/useMCPServers"
 import {
   activeComposerContextMentions,
@@ -188,6 +189,7 @@ import {
   appMentionToken,
   type ComposerContextMention,
   composerMentionDisplayToken,
+  githubRepoMentionToken,
   mcpServerMentionToken,
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
@@ -1217,6 +1219,8 @@ export default function SendMessage(props: SendMessageProps) {
   >([])
   const [composerScrollTop, setComposerScrollTop] = createSignal(0)
   const githubRepos = useGitHubRepos({ enabled: mentionActive })
+  const githubStatus = useGitHubStatus({ enabled: mentionActive })
+  const googleStatus = useGoogleStatus({ enabled: mentionActive })
   const mcpServers = useMCPServersList(mentionActive)
   const composioApps = useComposioApps(() => ({
     enabled: mentionActive(),
@@ -1230,12 +1234,18 @@ export default function SendMessage(props: SendMessageProps) {
   // `.data` read suspend the app-root <Suspense> and remount the shell. Guard
   // with isPending. (#1845)
   const mentionItems = createMemo<MentionOption[]>(() => {
-    const apps =
+    const nativeGitHubConnected =
+      githubStatus.status === "success" && !!githubStatus.data?.connected
+    const connectedApps =
       composioApps.status !== "success"
         ? []
         : composioApps.data.pages
             .flatMap((page) => page.apps)
             .filter((app) => app.connectionStatus === "connected")
+            .filter(
+              (app) =>
+                app.slug.toLowerCase() !== "github" || !nativeGitHubConnected
+            )
             .map((app) => {
               const token = appMentionToken(app.slug)
               return {
@@ -1252,6 +1262,44 @@ export default function SendMessage(props: SendMessageProps) {
                 },
               }
             })
+    const githubApp: MentionOption[] = nativeGitHubConnected
+      ? [
+          {
+            key: "app:github",
+            kind: "app",
+            label: "GitHub",
+            detail: "Repositories, issues, and pull requests",
+            token: appMentionToken("github"),
+            iconKind: "github",
+            contextMention: {
+              type: "app",
+              id: "github",
+              token: appMentionToken("github"),
+            },
+          },
+        ]
+      : []
+    const googleWorkspaceConnected =
+      googleStatus.status === "success" && !!googleStatus.data?.isConnected
+    const googleWorkspaceApp: MentionOption[] = googleWorkspaceConnected
+      ? [
+          {
+            key: "app:google-workspace",
+            kind: "app",
+            label: "Google Workspace",
+            detail:
+              "Legacy Gmail, Drive, Calendar, Docs, and Sheets connection",
+            token: appMentionToken("google-workspace"),
+            iconKind: "google",
+            contextMention: {
+              type: "app",
+              id: "google-workspace",
+              token: appMentionToken("google-workspace"),
+            },
+          },
+        ]
+      : []
+    const apps = [...githubApp, ...googleWorkspaceApp, ...connectedApps]
     const servers =
       mcpServers.status !== "success"
         ? []
@@ -1275,15 +1323,29 @@ export default function SendMessage(props: SendMessageProps) {
     const repos =
       githubRepos.isPending || githubRepos.status !== "success"
         ? []
-        : (githubRepos.data ?? []).map((repo) => ({
-            key: `repo:${repo.id}`,
-            kind: "repository" as const,
-            label: repo.name,
-            detail: repo.fullName.split("/")[0] ?? "GitHub",
-            token: `@${repo.fullName}`,
-            private: repo.private,
-            trailing: repo.language || undefined,
-          }))
+        : (githubRepos.data ?? []).map((repo) => {
+            const token = githubRepoMentionToken(repo.fullName)
+            return {
+              key: `repo:${repo.id}`,
+              kind: "repository" as const,
+              label: repo.name,
+              displayLabel: repo.fullName,
+              detail:
+                repo.description.trim() ||
+                repo.fullName.split("/")[0] ||
+                "GitHub repository",
+              token,
+              iconUrl: repo.ownerAvatarUrl,
+              iconKind: "github" as const,
+              private: repo.private,
+              trailing: repo.language || undefined,
+              contextMention: {
+                type: "github_repo" as const,
+                id: repo.fullName,
+                token,
+              },
+            }
+          })
     return [...apps, ...servers, ...repos]
   })
 
@@ -1332,7 +1394,7 @@ export default function SendMessage(props: SendMessageProps) {
     const before = msg.slice(0, start)
     const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
     const insertedToken = item.contextMention
-      ? composerMentionDisplayToken(item.label)
+      ? composerMentionDisplayToken(item.displayLabel ?? item.label)
       : item.token
     const trailingSpace = item.contextMention && !/^\s/.test(after) ? " " : ""
     const nextMessage = before + insertedToken + trailingSpace + after
@@ -1349,6 +1411,7 @@ export default function SendMessage(props: SendMessageProps) {
           mention: item.contextMention!,
           displayToken: insertedToken,
           iconUrl: item.iconUrl,
+          iconKind: item.iconKind,
         },
       ])
     }
@@ -5325,17 +5388,19 @@ export default function SendMessage(props: SendMessageProps) {
                 </Show>
               </div>
               <div class="composer-message-box-row relative w-full mb-2">
-                <RepoMentionPopover
-                  items={mentionFiltered()}
-                  isLoading={
-                    githubRepos.isPending ||
-                    mcpServers.isPending ||
-                    composioApps.isPending
-                  }
-                  visible={mentionActive()}
-                  selectedIndex={mentionIndex()}
-                  onSelect={handleMentionSelect}
-                />
+                <Suspense fallback={null}>
+                  <RepoMentionPopover
+                    items={mentionFiltered()}
+                    isLoading={
+                      githubRepos.isPending ||
+                      mcpServers.isPending ||
+                      composioApps.isPending
+                    }
+                    visible={mentionActive()}
+                    selectedIndex={mentionIndex()}
+                    onSelect={handleMentionSelect}
+                  />
+                </Suspense>
                 <ComposerMentionOverlay
                   message={message()}
                   mentions={activeComposerContextMentions(
