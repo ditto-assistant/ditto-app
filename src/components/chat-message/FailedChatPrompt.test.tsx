@@ -31,7 +31,7 @@ function failedMessage(): ChatSocketEvent {
     status: "failed",
     role: "user",
     content: "keep this exact prompt",
-    code: "provider_insufficient_credits",
+    code: "generation_failed",
     error: "AI provider credits are unavailable. Your message is saved.",
     retryable: true,
     metadata: { attachments: [{ name: "brief.pdf" }] },
@@ -52,6 +52,24 @@ function failedMessage(): ChatSocketEvent {
 }
 
 describe("FailedChatPrompt", () => {
+  it("explains provider credit failures and offers key management", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{ ...failedMessage(), code: "provider_insufficient_credits" }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByText(/selected AI provider is out of credits/i)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Manage API keys" })
+    ).toBeEnabled()
+  })
+
   it("shows the saved prompt, detailed failure, attachment, and retry action", async () => {
     const onRetry = vi.fn(async () => undefined)
     const onDismiss = vi.fn(async () => undefined)

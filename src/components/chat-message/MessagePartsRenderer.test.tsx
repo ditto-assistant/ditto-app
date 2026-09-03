@@ -105,7 +105,9 @@ vi.mock("@revenuecat/purchases-capacitor", () => ({
   Purchases: {},
 }))
 
-import MessagePartsRenderer from "./MessagePartsRenderer"
+import MessagePartsRenderer, {
+  MAX_INLINE_TOOL_RESULT_CHARS,
+} from "./MessagePartsRenderer"
 
 beforeEach(() => {
   Object.assign(platformMock.info, {
@@ -282,6 +284,28 @@ describe("MessagePartsRenderer activity grouping", () => {
       container.querySelector('[data-generative-card-kind="gen_ui"]')
     ).toBeNull()
     expect(screen.queryByText("Unvalidated interface")).not.toBeInTheDocument()
+  })
+
+  it("defers rendering oversized tool results until requested", async () => {
+    const output = "x".repeat(MAX_INLINE_TOOL_RESULT_CHARS + 1)
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: { id: "large-result", output },
+          },
+        ]}
+        keyPrefix="oversized-result"
+      />
+    ))
+
+    await fireEvent.click(screen.getByText("Worked"))
+    expect(screen.getByText(/Large tool result/)).toBeInTheDocument()
+    expect(screen.queryByText(output)).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByText("Show full result"))
+    expect(screen.getByText(output)).toBeInTheDocument()
   })
 
   it("collapses recalled memories, reasoning, and actions into one activity row", () => {

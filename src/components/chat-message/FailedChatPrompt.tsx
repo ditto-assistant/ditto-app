@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { msg, T, useT } from "@/i18n"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { formatChatTimestamp } from "@/lib/time"
 
 interface FailedChatPromptProps {
@@ -48,6 +49,13 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
     const date = new Date(raw)
     return Number.isNaN(date.getTime()) ? "" : formatChatTimestamp(date)
   })
+  const isProviderCreditFailure = createMemo(
+    () => props.message.code === "provider_insufficient_credits"
+  )
+  const manageProviderKeys = () => {
+    setSettingsSurfaceTab("models")
+    requestSettings()
+  }
 
   const retry = async () => {
     if (retrying() || !props.retryAvailable || !props.message.retryable) return
@@ -128,16 +136,31 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
               </Show>
 
               <p class="text-sm leading-relaxed text-muted-foreground">
-                {props.message.error ||
-                  t(
-                    msg(
-                      "Ditto couldn't generate a response. Your message is saved and can be retried."
+                {isProviderCreditFailure()
+                  ? t(
+                      msg(
+                        "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
+                      )
                     )
-                  )}
+                  : props.message.error ||
+                    t(
+                      msg(
+                        "Ditto couldn't generate a response. Your message is saved and can be retried."
+                      )
+                    )}
               </p>
             </CardContent>
 
             <CardFooter class="items-center justify-end gap-2 border-t border-destructive/20 bg-background/45 px-3 py-2.5 sm:px-4">
+              <Show when={isProviderCreditFailure()}>
+                <Button
+                  variant="outline"
+                  class="h-11"
+                  onClick={manageProviderKeys}
+                >
+                  <T>Manage API keys</T>
+                </Button>
+              </Show>
               {/* Dismiss is always offered — a turn that cannot be retried is
                   exactly the one a user most needs to be able to clear. */}
               <Button

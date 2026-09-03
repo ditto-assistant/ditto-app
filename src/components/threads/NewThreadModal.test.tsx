@@ -44,6 +44,8 @@ vi.mock("lucide-solid", () => {
     Search: Icon,
     Tag: Icon,
     X: Icon,
+    Check: Icon,
+    ChevronDown: Icon,
     Lock: Icon,
     Wrench: Icon,
   }
@@ -135,6 +137,116 @@ vi.mock("@/hooks/useAgentTools", () => ({
           name: "search_web",
           label: "Search Web",
           description: "Search live sources",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "read_links",
+          label: "Read Links",
+          description: "Read linked pages",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "browser_navigate",
+          label: "Browser Navigate",
+          description: "Navigate the browser",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "create_image",
+          label: "Create Image",
+          description: "Generate an image",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "fetch_memories",
+          label: "Fetch Memories",
+          description: "Fetch full memory text",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "create_workflow",
+          label: "Create Workflow",
+          description: "Create a workflow",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "artifacts",
+          label: "Artifacts",
+          description: "Create and edit artifacts",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "generate_docx",
+          label: "Generate Docx",
+          description: "Create a Word document",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "gen_ui",
+          label: "Gen UI",
+          description: "Show interactive app controls",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "discover_capabilities",
+          label: "Discover Capabilities",
+          description: "Explain Ditto features",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "file_feedback_for_team",
+          label: "File Feedback For Team",
+          description: "Draft product feedback",
           group: "ditto",
           connectionId: "",
           connectionName: "",
@@ -237,13 +349,105 @@ describe("NewThreadModal", () => {
     mockCreateThread.mockResolvedValue({ id: "thread-123" })
     render(() => <NewThreadModal />)
 
-    fireEvent.click(screen.getByRole("radio", { name: /Choose tools/i }))
-    fireEvent.click(screen.getByLabelText(/Get File Contents/i))
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    fireEvent.click(screen.getByRole("button", { name: /GitHub/i }))
+    fireEvent.click(
+      screen.getByRole("button", { name: /Disable Get File Contents/i })
+    )
     fireEvent.click(screen.getByRole("button", { name: "Create Agent" }))
     await Promise.resolve()
 
     expect(mockCreateThread).toHaveBeenCalledWith(
-      expect.objectContaining({ allowedTools: ["search_web"] })
+      expect.objectContaining({
+        allowedTools: [
+          "search_web",
+          "read_links",
+          "browser_navigate",
+          "create_image",
+          "fetch_memories",
+          "create_workflow",
+          "artifacts",
+          "generate_docx",
+          "gen_ui",
+          "discover_capabilities",
+          "file_feedback_for_team",
+        ],
+      })
     )
+  })
+
+  it("keeps individual tool controls behind a source disclosure", () => {
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+
+    expect(
+      screen.queryByRole("button", { name: /Disable Get File Contents/i })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("switch", { name: "GitHub tools" })).toBeChecked()
+
+    fireEvent.click(screen.getByRole("button", { name: /GitHub/i }))
+
+    expect(
+      screen.getByRole("button", { name: /Disable Get File Contents/i })
+    ).toBeInTheDocument()
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0)
+  })
+
+  it("organizes Ditto tools into capability disclosures", () => {
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Ditto tools/i }))
+
+    expect(
+      screen.getByRole("switch", { name: "Browser category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Memory category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Research category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Images category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Documents category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Workflows category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "App assistance category" })
+    ).toBeChecked()
+    expect(screen.queryByText("More")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Disable Browser Navigate" })
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Browser/ }))
+
+    expect(
+      screen.getByRole("button", { name: "Disable Browser Navigate" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Disable Fetch Memories" })
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("switch", { name: "Browser category" }))
+
+    expect(
+      screen.getByRole("button", { name: "Enable Browser Navigate" })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Memory/ }))
+
+    expect(
+      screen.queryByRole("button", { name: "Enable Browser Navigate" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Disable Fetch Memories" })
+    ).toBeInTheDocument()
   })
 })

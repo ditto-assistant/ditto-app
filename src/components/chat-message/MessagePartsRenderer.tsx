@@ -477,6 +477,11 @@ interface MessagePartsRendererProps {
   isMessageStreaming?: boolean
 }
 
+export const MAX_INLINE_TOOL_RESULT_CHARS = 64 * 1024
+
+export const isOversizedToolResult = (output: string): boolean =>
+  output.length > MAX_INLINE_TOOL_RESULT_CHARS
+
 type ActivityPartItem = {
   part: ContentV2
   index: number
@@ -1324,6 +1329,46 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (isAbsorbedToolResult(part)) return null
         const { rawOutput, output, parsedOutput, isStringFallback } =
           parseToolResultOutput(part)
+
+        // Huge generic payloads are deferred until asked for; rendering them
+        // inline stalls the transcript.
+        if (isOversizedToolResult(output)) {
+          const oversizedResultKey = `${key}-tool-result-oversized`
+          const getOversizedOpen = () =>
+            collapsedStates()[oversizedResultKey] ?? false
+          return (
+            <Collapsible
+              open={getOversizedOpen()}
+              onOpenChange={(isOpen) =>
+                setOpenState(oversizedResultKey, isOpen)
+              }
+            >
+              <div class="overflow-hidden rounded-md border bg-muted/20">
+                <CollapsibleTrigger asChild>
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2 p-3 text-left text-sm hover:bg-muted/40"
+                  >
+                    <span class="min-w-0 flex-1">
+                      Large tool result ({Math.ceil(output.length / 1024)} KB)
+                    </span>
+                    <span class="text-xs text-muted-foreground">
+                      {getOversizedOpen() ? "Hide result" : "Show full result"}
+                    </span>
+                  </button>
+                </CollapsibleTrigger>
+                <Show when={getOversizedOpen()}>
+                  <CollapsibleContent class="border-t p-3">
+                    <pre class="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word text-xs">
+                      {output}
+                    </pre>
+                  </CollapsibleContent>
+                </Show>
+              </div>
+            </Collapsible>
+          )
+        }
+
         const interactiveOutput = getInteractiveToolResultRecord(rawOutput)
         const toolResultKey = `${key}-tool-result`
         const originToolName = part.toolCallResponse?.id
