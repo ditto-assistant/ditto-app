@@ -46,6 +46,7 @@ import {
   createChatSocketClient,
   publishChatSocketCapabilities,
   publishChatSocketConnected,
+  publishConnectorProjectionUpdated,
   userTopic,
 } from "@/api/chatSocket"
 import type { ConnectorMessagesPage } from "@/api/connectors"
@@ -317,6 +318,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         event.type === "connector.messages.updated" ||
         event.type === "connector.threads.updated"
       ) {
+        publishConnectorProjectionUpdated()
         return
       }
 

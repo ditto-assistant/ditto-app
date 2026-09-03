@@ -11,6 +11,7 @@ import {
   listConnectors,
 } from "@/api/connectors"
 import { FLAG_DISCORD, FLAG_SLACK } from "@/api/features"
+import { connectorProjectionRevision } from "@/api/chatSocket"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDiscordStatus } from "@/hooks/useDiscord"
 import { useFeature } from "@/hooks/useFeatures"
@@ -67,6 +68,14 @@ export function useChatApps() {
       return result.err ? { err: result.err } : { ok: result.ok }
     }
   )
+
+  let seenProjectionRevision = connectorProjectionRevision()
+  createEffect(() => {
+    const revision = connectorProjectionRevision()
+    if (revision === seenProjectionRevision) return
+    seenProjectionRevision = revision
+    void refetchConnections()
+  })
 
   const unwrap = <T,>(outcome: ListOutcome<T> | undefined): T | null =>
     outcome && "ok" in outcome ? outcome.ok : null

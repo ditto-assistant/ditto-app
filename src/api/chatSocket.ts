@@ -279,6 +279,8 @@ const [chatSocketConnected, setChatSocketConnectedSignal] = createSignal(false)
 const [chatSocketCapabilities, setChatSocketCapabilitiesSignal] = createSignal<
   readonly string[]
 >([])
+const [connectorProjectionRevision, setConnectorProjectionRevision] =
+  createSignal(0)
 
 /**
  * True while the app-session chat socket is OPEN. Published by
@@ -288,7 +290,11 @@ const [chatSocketCapabilities, setChatSocketCapabilitiesSignal] = createSignal<
  * the safe fallback, so nothing regresses before the provider mounts or in
  * tests that render a hook in isolation.
  */
-export { chatSocketCapabilities, chatSocketConnected }
+export {
+  chatSocketCapabilities,
+  chatSocketConnected,
+  connectorProjectionRevision,
+}
 
 /** Publish the app-session socket's open/closed health (ChatSocketProvider only). */
 export function publishChatSocketConnected(connected: boolean) {
@@ -300,6 +306,11 @@ export function publishChatSocketCapabilities(capabilities: readonly string[]) {
   setChatSocketCapabilitiesSignal(
     [...new Set(capabilities.filter(Boolean))].sort()
   )
+}
+
+/** Notify non-query connector settings resources that durable rows changed. */
+export function publishConnectorProjectionUpdated() {
+  setConnectorProjectionRevision((revision) => revision + 1)
 }
 
 function isMissingRouteFallback(error: unknown): boolean {
