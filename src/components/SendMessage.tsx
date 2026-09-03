@@ -5388,17 +5388,19 @@ export default function SendMessage(props: SendMessageProps) {
                 </Show>
               </div>
               <div class="composer-message-box-row relative w-full mb-2">
-                <RepoMentionPopover
-                  items={mentionFiltered()}
-                  isLoading={
-                    githubRepos.isPending ||
-                    mcpServers.isPending ||
-                    composioApps.isPending
-                  }
-                  visible={mentionActive()}
-                  selectedIndex={mentionIndex()}
-                  onSelect={handleMentionSelect}
-                />
+                <Suspense fallback={null}>
+                  <RepoMentionPopover
+                    items={mentionFiltered()}
+                    isLoading={
+                      githubRepos.isPending ||
+                      mcpServers.isPending ||
+                      composioApps.isPending
+                    }
+                    visible={mentionActive()}
+                    selectedIndex={mentionIndex()}
+                    onSelect={handleMentionSelect}
+                  />
+                </Suspense>
                 <ComposerMentionOverlay
                   message={message()}
                   mentions={activeComposerContextMentions(
