@@ -8,6 +8,7 @@ import {
 } from "@/hooks/useActiveGraph"
 import {
   AlertTriangle,
+  AtSign,
   AudioLines,
   Bot,
   Brain,
@@ -1214,6 +1215,7 @@ export default function SendMessage(props: SendMessageProps) {
   const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
+  const [mentionOpenedFromMenu, setMentionOpenedFromMenu] = createSignal(false)
   const [composerMentions, setComposerMentions] = createSignal<
     ComposerContextMention[]
   >([])
@@ -1392,7 +1394,10 @@ export default function SendMessage(props: SendMessageProps) {
     const msg = message()
     const start = mentionStartPos()
     const before = msg.slice(0, start)
-    const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
+    const replacementLength = mentionOpenedFromMenu()
+      ? 0
+      : mentionQuery().length + 1 // +1 for @
+    const after = msg.slice(start + replacementLength)
     const insertedToken = item.contextMention
       ? composerMentionDisplayToken(item.displayLabel ?? item.label)
       : item.token
@@ -1418,7 +1423,26 @@ export default function SendMessage(props: SendMessageProps) {
     setMessage(nextMessage)
     setMentionActive(false)
     setMentionQuery("")
+    setMentionOpenedFromMenu(false)
     scheduleMentionTextareaFocus({ force: true, caretPosition })
+  }
+
+  const openMobileMentionMenu = () => {
+    const caretPosition = textAreaRef?.selectionStart ?? message().length
+    clearComposerFocusLease()
+    setMentionStartPos(caretPosition)
+    setMentionQuery("")
+    setMentionIndex(0)
+    setMentionOpenedFromMenu(true)
+    setMentionActive(true)
+    textAreaRef?.blur()
+  }
+
+  const closeMobileMentionMenu = () => {
+    setMentionActive(false)
+    setMentionQuery("")
+    setMentionIndex(0)
+    setMentionOpenedFromMenu(false)
   }
 
   const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
@@ -4297,7 +4321,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
       if (e.key === "Escape") {
         e.preventDefault()
-        setMentionActive(false)
+        closeMobileMentionMenu()
         return
       }
     }
@@ -4401,11 +4425,13 @@ export default function SendMessage(props: SendMessageProps) {
           setMentionQuery(query)
           setMentionStartPos(lastAtIndex)
           setMentionIndex(0)
+          setMentionOpenedFromMenu(false)
           return
         }
       }
     }
     setMentionActive(false)
+    setMentionOpenedFromMenu(false)
   }
 
   const handlePaste = (event: ClipboardEvent) => {
@@ -5399,6 +5425,13 @@ export default function SendMessage(props: SendMessageProps) {
                     visible={mentionActive()}
                     selectedIndex={mentionIndex()}
                     onSelect={handleMentionSelect}
+                    mode={isPhoneComposer() ? "sheet" : "popover"}
+                    query={mentionQuery()}
+                    onQueryChange={(query) => {
+                      setMentionQuery(query)
+                      setMentionIndex(0)
+                    }}
+                    onClose={closeMobileMentionMenu}
                   />
                 </Suspense>
                 <ComposerMentionOverlay
@@ -5535,6 +5568,26 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-leading-actions"
                       class="flex min-w-0 flex-1 items-center gap-1.5"
                     >
+                      <Show when={isPhoneComposer()}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={openMobileMentionMenu}
+                              aria-label={t(msg("Add connected source"))}
+                              class="h-11 w-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper transition-all active:bg-muted"
+                              onPointerDown={vibrateLight}
+                            >
+                              <AtSign class="h-5 w-5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <T>Add connected source</T>
+                          </TooltipContent>
+                        </Tooltip>
+                      </Show>
+
                       <Show
                         when={!shouldUseCompactMediaControls && hasCamera()}
                       >
