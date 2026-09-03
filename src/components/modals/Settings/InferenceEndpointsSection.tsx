@@ -21,8 +21,9 @@ import {
 import { toast } from "sonner-solid"
 import {
   getInferenceTraceDownload,
-  INFERENCE_DEFAULT_MEMORY_DEPTH,
+  INFERENCE_DEFAULT_MODEL,
   INFERENCE_KEY_EXPIRIES,
+  INFERENCE_MAX_ALIASES,
   INFERENCE_MAX_MEMORY_DEPTH,
   INFERENCE_SLUG_PATTERN,
   INFERENCE_UNLIMITED,
@@ -31,8 +32,15 @@ import {
   type InferenceGranularity,
   type InferenceKeyExpiry,
   type InferenceSpendPeriod,
-  slugifyEndpointName,
 } from "@/api/inferenceEndpoints"
+import { ModelPicker } from "@/components/model-preferences/ModelPicker"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -60,7 +68,7 @@ import { cn } from "@/lib/utils"
 import InferenceIntegrations from "./InferenceIntegrations"
 import ToolPicker from "./ToolPicker"
 
-const DEFAULT_MODEL = "anthropic/claude-sonnet-4"
+const DEFAULT_MODEL = INFERENCE_DEFAULT_MODEL
 
 const SPEND_PERIODS: InferenceSpendPeriod[] = [
   "daily",
@@ -146,6 +154,43 @@ const CopyField: Component<{ value: string; label: string }> = (props) => {
   )
 }
 
+/** Themed single-select built on the app's dropdown menu (no native <select>). */
+function ThemedSelect<T extends string>(props: {
+  id?: string
+  value: T
+  options: { value: T; label: string }[]
+  onChange: (value: T) => void
+  "aria-label"?: string
+}) {
+  const current = () => props.options.find((o) => o.value === props.value)
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        id={props.id}
+        aria-label={props["aria-label"]}
+        class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 text-sm"
+      >
+        <span class="truncate">{current()?.label ?? props.value}</span>
+        <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="min-w-[12rem]">
+        <DropdownMenuRadioGroup
+          value={props.value}
+          onChange={(v) => props.onChange(v as T)}
+        >
+          <For each={props.options}>
+            {(o) => (
+              <DropdownMenuRadioItem value={o.value}>
+                {o.label}
+              </DropdownMenuRadioItem>
+            )}
+          </For>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 /** Spend limit + reset period inputs shared by endpoints and keys. */
 const SpendPolicyFields: Component<{
   idPrefix: string
@@ -173,18 +218,16 @@ const SpendPolicyFields: Component<{
         <Label for={`${props.idPrefix}-period`}>
           <T>Limit resets</T>
         </Label>
-        <select
+        <ThemedSelect
           id={`${props.idPrefix}-period`}
-          class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
           value={props.period}
-          onChange={(e) =>
-            props.onPeriod(e.currentTarget.value as InferenceSpendPeriod)
-          }
-        >
-          <For each={SPEND_PERIODS}>
-            {(p) => <option value={p}>{t(periodLabel(p))}</option>}
-          </For>
-        </select>
+          options={SPEND_PERIODS.map((p) => ({
+            value: p,
+            label: t(periodLabel(p)),
+          }))}
+          onChange={props.onPeriod}
+          aria-label={t(msg("Limit resets"))}
+        />
       </div>
     </div>
   )
@@ -267,7 +310,10 @@ const KeyRow: Component<{
 }
 
 /** Keys for one endpoint: list, mint with expiry + spend policy, revoke. */
-const EndpointKeys: Component<{ endpoint: InferenceEndpoint }> = (props) => {
+const EndpointKeys: Component<{
+  endpoint: InferenceEndpoint
+  onCreated: (plaintext: string) => void
+}> = (props) => {
   const t = useT()
   const endpointId = () => props.endpoint.id
   const keys = useInferenceEndpointKeys(endpointId)
@@ -294,6 +340,7 @@ const EndpointKeys: Component<{ endpoint: InferenceEndpoint }> = (props) => {
       {
         onSuccess: (key) => {
           setNewKey(key.key ?? null)
+          if (key.key) props.onCreated(key.key)
           setName("")
         },
       }
@@ -519,7 +566,13 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const t = useT()
   const update = useUpdateInferenceEndpoint()
   const tools = useInferenceTools()
+  const [name, setName] = createSignal(props.endpoint.name)
   const [model, setModel] = createSignal(props.endpoint.model)
+  const [showModelPicker, setShowModelPicker] = createSignal(false)
+  const [aliases, setAliases] = createSignal<[string, string][]>(
+    Object.entries(props.endpoint.aliases)
+  )
+  const [aliasEditing, setAliasEditing] = createSignal<number | null>(null)
   const [depth, setDepth] = createSignal(props.endpoint.memoryDepth)
   const [rounds, setRounds] = createSignal(props.endpoint.maxToolRounds)
   const [systemPrompt, setSystemPrompt] = createSignal(
@@ -542,11 +595,33 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
       s.includes(name) ? s.filter((x) => x !== name) : [...s, name]
     )
 
+  const aliasesValid = createMemo(() =>
+    aliases().every(
+      ([alias, target]) =>
+        INFERENCE_SLUG_PATTERN.test(alias) &&
+        alias !== props.endpoint.slug &&
+        target.trim() !== ""
+    )
+  )
+  const addAlias = () => {
+    if (aliases().length >= INFERENCE_MAX_ALIASES) return
+    setAliases((a) => [...a, ["", model() || DEFAULT_MODEL]])
+    setAliasEditing(aliases().length - 1)
+  }
+  const setAlias = (i: number, alias: string, target: string) =>
+    setAliases((a) => a.map((row, j) => (j === i ? [alias, target] : row)))
+  const removeAlias = (i: number) =>
+    setAliases((a) => a.filter((_, j) => j !== i))
+
   const save = () =>
     update.mutate({
       id: props.endpoint.id,
       input: {
-        model: model().trim(),
+        name: name().trim() || props.endpoint.slug,
+        model: model().trim() || DEFAULT_MODEL,
+        aliases: Object.fromEntries(
+          aliases().filter(([alias]) => alias.trim() !== "")
+        ),
         memoryDepth: depth(),
         maxToolRounds: rounds(),
         systemPrompt: systemPrompt().trim(),
@@ -561,45 +636,70 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
     <div class="space-y-3">
       <div class="grid gap-3 sm:grid-cols-2">
         <div class="space-y-1">
-          <Label for={`model-${props.endpoint.id}`}>
-            <T>Provider model</T>
+          <Label for={`name-${props.endpoint.id}`}>
+            <T>Name</T>
           </Label>
           <Input
-            id={`model-${props.endpoint.id}`}
-            value={model()}
-            onInput={(e) => setModel(e.currentTarget.value)}
+            id={`name-${props.endpoint.id}`}
+            value={name()}
+            onInput={(e) => setName(e.currentTarget.value)}
           />
+        </div>
+        <div class="space-y-1">
+          <Label>
+            <T>Default model</T>
+          </Label>
+          <div class="flex items-center gap-2">
+            <code class="flex-1 truncate rounded border border-input bg-background px-3 py-2 text-xs">
+              {model() || DEFAULT_MODEL}
+            </code>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setShowModelPicker(!showModelPicker())}
+            >
+              <T>Change</T>
+            </Button>
+          </div>
           <p class="text-xs text-muted-foreground">
             <T>
-              OpenRouter ids, or gm/, chutes/, engy/ prefixes for native
-              providers.
+              Used when a request sends no model, the endpoint slug, or an
+              unknown id. Requests may also pass any OpenRouter, gm/, chutes/ or
+              engy/ model directly.
             </T>
           </p>
+          <Show when={showModelPicker()}>
+            <ModelPicker
+              value={model()}
+              onSelect={(n) => {
+                setModel(n || DEFAULT_MODEL)
+                setShowModelPicker(false)
+              }}
+              defaultLabel={DEFAULT_MODEL}
+              hideSelectedSummary
+            />
+          </Show>
         </div>
         <div class="space-y-1">
           <Label for={`granularity-${props.endpoint.id}`}>
             <T>Tool streaming</T>
           </Label>
-          <select
+          <ThemedSelect
             id={`granularity-${props.endpoint.id}`}
-            class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
             value={granularity()}
-            onChange={(e) =>
-              setGranularity(e.currentTarget.value as InferenceGranularity)
-            }
-          >
-            <For each={GRANULARITIES}>
-              {(g) => (
-                <option value={g}>
-                  {g === "final"
-                    ? t(msg("Final answer only"))
-                    : g === "tool"
-                      ? t(msg("Each tool call and result"))
-                      : t(msg("Full: arguments and results"))}
-                </option>
-              )}
-            </For>
-          </select>
+            options={GRANULARITIES.map((g) => ({
+              value: g,
+              label:
+                g === "final"
+                  ? t(msg("Final answer only"))
+                  : g === "tool"
+                    ? t(msg("Each tool call and result"))
+                    : t(msg("Full: arguments and results")),
+            }))}
+            onChange={setGranularity}
+            aria-label={t(msg("Tool streaming"))}
+          />
         </div>
         <div class="space-y-1">
           <Label for={`depth-${props.endpoint.id}`}>
@@ -627,6 +727,81 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
             onInput={(e) => setRounds(Number(e.currentTarget.value) || 0)}
           />
         </div>
+      </div>
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <Label>
+            <T>Model aliases</T>
+          </Label>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={aliases().length >= INFERENCE_MAX_ALIASES}
+            onClick={addAlias}
+          >
+            <Plus class="mr-1 h-3.5 w-3.5" />
+            <T>Add alias</T>
+          </Button>
+        </div>
+        <p class="text-xs text-muted-foreground">
+          <T>
+            Aliases are extra model names this endpoint answers to, each mapped
+            to a provider model. They show up in the model list your client
+            fetches.
+          </T>
+        </p>
+        <For each={aliases()}>
+          {([alias, target], i) => (
+            <div class="space-y-1 rounded-md border border-border/60 p-2">
+              <div class="flex items-center gap-2">
+                <Input
+                  class="max-w-[12rem] font-mono text-xs"
+                  value={alias}
+                  placeholder="fast"
+                  aria-label={t(msg("Alias name"))}
+                  aria-invalid={
+                    alias !== "" && !INFERENCE_SLUG_PATTERN.test(alias)
+                  }
+                  onInput={(e) =>
+                    setAlias(i(), e.currentTarget.value.toLowerCase(), target)
+                  }
+                />
+                <span class="text-xs text-muted-foreground">→</span>
+                <button
+                  type="button"
+                  class="min-w-0 flex-1 truncate rounded border border-input bg-background px-2 py-1.5 text-left font-mono text-xs"
+                  onClick={() =>
+                    setAliasEditing(aliasEditing() === i() ? null : i())
+                  }
+                >
+                  {target}
+                </button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                  onClick={() => removeAlias(i())}
+                  aria-label={t(msg("Remove alias {{alias}}"), { alias })}
+                >
+                  <Trash2 class="h-4 w-4" />
+                </Button>
+              </div>
+              <Show when={aliasEditing() === i()}>
+                <ModelPicker
+                  value={target}
+                  onSelect={(n) => {
+                    setAlias(i(), alias, n || DEFAULT_MODEL)
+                    setAliasEditing(null)
+                  }}
+                  defaultLabel={DEFAULT_MODEL}
+                  hideSelectedSummary
+                />
+              </Show>
+            </div>
+          )}
+        </For>
       </div>
       <div class="space-y-1">
         <Label for={`prompt-${props.endpoint.id}`}>
@@ -689,7 +864,11 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
         </Show>
       </div>
       <div class="flex justify-end">
-        <Button size="sm" disabled={update.isPending} onClick={save}>
+        <Button
+          size="sm"
+          disabled={update.isPending || !aliasesValid()}
+          onClick={save}
+        >
           {update.isPending ? <T>Saving…</T> : <T>Save endpoint</T>}
         </Button>
       </div>
@@ -699,8 +878,8 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
 
 const EndpointCard: Component<{
   endpoint: InferenceEndpoint
-  selected: boolean
-  onSelect: () => void
+  baseUrl: string
+  initiallyOpen: boolean
   onDelete: () => void
   onToggle: (
     field: "recallEnabled" | "recordEnabled" | "recordTrace",
@@ -708,27 +887,26 @@ const EndpointCard: Component<{
   ) => void
 }> = (props) => {
   const t = useT()
-  const [tab, setTab] = createSignal<"settings" | "keys" | "traces" | null>(
-    null
+  const endpointId = () => props.endpoint.id
+  const keys = useInferenceEndpointKeys(endpointId)
+  const liveKeys = createMemo(() =>
+    keys.isSuccess ? keys.data.keys.filter((k) => !k.revokedAt) : []
   )
+  const [tab, setTab] = createSignal<"settings" | "keys" | "traces" | null>(
+    props.initiallyOpen ? "keys" : null
+  )
+  const [freshKey, setFreshKey] = createSignal<string | null>(null)
   const toggleTab = (next: "settings" | "keys" | "traces") =>
     setTab(tab() === next ? null : next)
   return (
     <div
       class={cn(
         "rounded-lg border px-4 py-3 space-y-2",
-        props.selected ? "border-primary/50 bg-primary/5" : "bg-card"
+        props.initiallyOpen ? "border-primary/50 bg-primary/5" : "bg-card"
       )}
     >
       <div class="flex items-start justify-between gap-2">
-        <button
-          type="button"
-          class="min-w-0 flex-1 text-left"
-          onClick={props.onSelect}
-          aria-label={t(msg("Select endpoint {{slug}}"), {
-            slug: props.endpoint.slug,
-          })}
-        >
+        <div class="min-w-0 flex-1 text-left">
           <div class="flex flex-wrap items-center gap-2">
             <Server class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             <code class="text-sm font-medium">{props.endpoint.slug}</code>
@@ -753,8 +931,16 @@ const EndpointCard: Component<{
                 ? `${props.endpoint.spentTokens.toLocaleString()} / ${props.endpoint.spendLimitTokens.toLocaleString()} · ${t(periodLabel(props.endpoint.spendPeriod))}`
                 : t(msg("no spending limit"))}
             </Badge>
+            <Show when={Object.keys(props.endpoint.aliases).length > 0}>
+              <Badge variant="secondary">
+                <T>
+                  aliases{" "}
+                  <Var>{Object.keys(props.endpoint.aliases).length}</Var>
+                </T>
+              </Badge>
+            </Show>
           </div>
-        </button>
+        </div>
         <Button
           variant="ghost"
           size="sm"
@@ -824,13 +1010,20 @@ const EndpointCard: Component<{
         </Button>
       </div>
       <Show when={tab() === "keys"}>
-        <EndpointKeys endpoint={props.endpoint} />
+        <EndpointKeys endpoint={props.endpoint} onCreated={setFreshKey} />
       </Show>
       <Show when={tab() === "settings"}>
         <EndpointEditor endpoint={props.endpoint} />
       </Show>
       <Show when={tab() === "traces"}>
         <EndpointTraces endpoint={props.endpoint} />
+      </Show>
+      <Show when={liveKeys().length > 0 || freshKey()}>
+        <InferenceIntegrations
+          baseUrl={props.baseUrl}
+          model={props.endpoint.slug}
+          apiKey={freshKey() ?? undefined}
+        />
       </Show>
     </div>
   )
@@ -849,15 +1042,7 @@ const InferenceEndpointsSection: Component = () => {
   const deleteEndpoint = useDeleteInferenceEndpoint()
   const { showConfirmationDialog } = useConfirmationDialog()
 
-  const [showForm, setShowForm] = createSignal(false)
-  const [name, setName] = createSignal("")
-  const [slug, setSlug] = createSignal("")
-  const [slugTouched, setSlugTouched] = createSignal(false)
-  const [model, setModel] = createSignal(DEFAULT_MODEL)
-  const [memoryDepth, setMemoryDepth] = createSignal(
-    INFERENCE_DEFAULT_MEMORY_DEPTH
-  )
-  const [selectedSlug, setSelectedSlug] = createSignal<string | null>(null)
+  const [justCreated, setJustCreated] = createSignal<string | null>(null)
 
   const baseUrl = createMemo(
     () => endpoints.data?.baseUrl ?? "https://api.heyditto.ai/v1"
@@ -867,53 +1052,14 @@ const InferenceEndpointsSection: Component = () => {
   const atLimit = createMemo(
     () => limit() !== INFERENCE_UNLIMITED && list().length >= limit()
   )
-  const activeSlug = createMemo(
-    () => selectedSlug() ?? list()[0]?.slug ?? DEFAULT_MODEL
-  )
-  const slugValid = createMemo(() => INFERENCE_SLUG_PATTERN.test(slug()))
-  const canSubmit = createMemo(
-    () =>
-      slugValid() &&
-      model().trim() !== "" &&
-      memoryDepth() >= 0 &&
-      memoryDepth() <= INFERENCE_MAX_MEMORY_DEPTH &&
-      !createEndpoint.isPending &&
-      !atLimit()
-  )
 
-  const onNameInput = (value: string) => {
-    setName(value)
-    if (!slugTouched()) setSlug(slugifyEndpointName(value))
-  }
-
-  const resetForm = () => {
-    setName("")
-    setSlug("")
-    setSlugTouched(false)
-    setModel(DEFAULT_MODEL)
-    setMemoryDepth(INFERENCE_DEFAULT_MEMORY_DEPTH)
-    setShowForm(false)
-  }
-
-  const submit = () => {
-    if (!canSubmit()) return
+  // One click: the backend picks a name, a unique slug and the default model
+  // (GPT Luna); everything is editable on the card afterwards.
+  const createNow = () =>
     createEndpoint.mutate(
-      {
-        slug: slug(),
-        name: name().trim() || slug(),
-        model: model().trim(),
-        memoryDepth: memoryDepth(),
-        recallEnabled: true,
-        recordEnabled: true,
-      },
-      {
-        onSuccess: (created) => {
-          setSelectedSlug(created.slug)
-          resetForm()
-        },
-      }
+      {},
+      { onSuccess: (created) => setJustCreated(created.id) }
     )
-  }
 
   const confirmDelete = (endpoint: InferenceEndpoint) => {
     showConfirmationDialog({
@@ -940,11 +1086,11 @@ const InferenceEndpointsSection: Component = () => {
         </h3>
         <p class="mt-1 max-w-prose text-sm text-muted-foreground">
           <T>
-            Your Ditto account is an OpenAI-compatible endpoint. Point Cursor,
-            Claude Code, Hermes, pi, opencode or the OpenAI SDK at it with an
-            endpoint key: Ditto injects your memories, runs the endpoint's
-            server-side tools, and records each session. Endpoints are what you
-            customize; keys are unlimited per endpoint.
+            Your Ditto account is an OpenAI- and Anthropic-compatible endpoint.
+            Point Cursor, Claude Code, Cline, or any SDK at it with an endpoint
+            key: Ditto injects your memories, runs the endpoint's server-side
+            tools, and records each session. Endpoints are what you customize;
+            keys are unlimited per endpoint.
           </T>
         </p>
       </div>
@@ -970,14 +1116,11 @@ const InferenceEndpointsSection: Component = () => {
           </div>
           <Button
             size="sm"
-            variant={showForm() ? "ghost" : "default"}
-            disabled={!showForm() && atLimit()}
-            onClick={() => (showForm() ? resetForm() : setShowForm(true))}
+            disabled={atLimit() || createEndpoint.isPending}
+            onClick={createNow}
           >
-            <Show when={!showForm()} fallback={<T>Cancel</T>}>
-              <Plus class="mr-1 h-3.5 w-3.5" />
-              <T>New endpoint</T>
-            </Show>
+            <Plus class="mr-1 h-3.5 w-3.5" />
+            {createEndpoint.isPending ? <T>Creating…</T> : <T>New endpoint</T>}
           </Button>
         </div>
         <Show when={atLimit()}>
@@ -987,97 +1130,6 @@ const InferenceEndpointsSection: Component = () => {
               endpoints, or add keys to an existing endpoint.
             </T>
           </p>
-        </Show>
-
-        <Show when={showForm()}>
-          <form
-            class="space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-4"
-            onSubmit={(e) => {
-              e.preventDefault()
-              submit()
-            }}
-          >
-            <div class="grid gap-3 sm:grid-cols-2">
-              <div class="space-y-1">
-                <Label for="inference-name">
-                  <T>Name</T>
-                </Label>
-                <Input
-                  id="inference-name"
-                  value={name()}
-                  placeholder={t(msg("Fable · Work"))}
-                  onInput={(e) => onNameInput(e.currentTarget.value)}
-                />
-              </div>
-              <div class="space-y-1">
-                <Label for="inference-slug">
-                  <T>Slug (used as the model name)</T>
-                </Label>
-                <Input
-                  id="inference-slug"
-                  value={slug()}
-                  placeholder="fable-work"
-                  aria-invalid={slug() !== "" && !slugValid()}
-                  onInput={(e) => {
-                    setSlugTouched(true)
-                    setSlug(e.currentTarget.value.toLowerCase())
-                  }}
-                />
-                <Show when={slug() !== "" && !slugValid()}>
-                  <p class="text-xs text-destructive">
-                    <T>
-                      2–64 lowercase letters, digits or dashes; must start with
-                      a letter or digit.
-                    </T>
-                  </p>
-                </Show>
-              </div>
-              <div class="space-y-1">
-                <Label for="inference-model">
-                  <T>Provider model</T>
-                </Label>
-                <Input
-                  id="inference-model"
-                  value={model()}
-                  placeholder={DEFAULT_MODEL}
-                  onInput={(e) => setModel(e.currentTarget.value)}
-                />
-              </div>
-              <div class="space-y-1">
-                <Label for="inference-depth">
-                  <T>Memory depth</T>
-                </Label>
-                <Input
-                  id="inference-depth"
-                  type="number"
-                  min={0}
-                  max={INFERENCE_MAX_MEMORY_DEPTH}
-                  value={memoryDepth()}
-                  onInput={(e) =>
-                    setMemoryDepth(Number(e.currentTarget.value) || 0)
-                  }
-                />
-              </div>
-            </div>
-            <p class="text-xs text-muted-foreground">
-              <T>
-                Tools, system prompt, streaming and spending limits are edited
-                after creation.
-              </T>
-            </p>
-            <div class="flex justify-end gap-2">
-              <Button type="button" variant="ghost" onClick={resetForm}>
-                <T>Cancel</T>
-              </Button>
-              <Button type="submit" disabled={!canSubmit()}>
-                {createEndpoint.isPending ? (
-                  <T>Creating…</T>
-                ) : (
-                  <T>Create endpoint</T>
-                )}
-              </Button>
-            </div>
-          </form>
         </Show>
 
         <SolidSwitch>
@@ -1096,8 +1148,8 @@ const InferenceEndpointsSection: Component = () => {
           <Match when={list().length === 0}>
             <p class="text-sm text-muted-foreground">
               <T>
-                No endpoints yet. Create one to get a key; the slug becomes the
-                model name your clients use.
+                No endpoints yet. Click New endpoint: it starts on GPT Luna with
+                memory on, then create a key and copy a snippet.
               </T>
             </p>
           </Match>
@@ -1107,8 +1159,8 @@ const InferenceEndpointsSection: Component = () => {
                 {(endpoint) => (
                   <EndpointCard
                     endpoint={endpoint}
-                    selected={activeSlug() === endpoint.slug}
-                    onSelect={() => setSelectedSlug(endpoint.slug)}
+                    baseUrl={baseUrl()}
+                    initiallyOpen={justCreated() === endpoint.id}
                     onDelete={() => confirmDelete(endpoint)}
                     onToggle={(field, value) =>
                       updateEndpoint.mutate({
@@ -1124,12 +1176,12 @@ const InferenceEndpointsSection: Component = () => {
         </SolidSwitch>
       </div>
 
-      <InferenceIntegrations baseUrl={baseUrl()} model={activeSlug()} />
       <p class="text-xs text-muted-foreground">
         <T>
           Any OpenAI chat-completions argument works, including OpenRouter
-          extras like provider routing. Send <Var>X-Ditto-Session-Id</Var> to
-          keep a project or agent in its own memory thread and trace session.
+          extras like provider routing, and any OpenRouter model id can be
+          passed as the model. Send <Var>X-Ditto-Session-Id</Var> to keep a
+          project or agent in its own memory thread and trace session.
         </T>
       </p>
     </section>

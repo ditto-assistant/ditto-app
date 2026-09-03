@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest"
 import InferenceIntegrations, {
   apiRootOf,
   integrationText,
+  KEY_PLACEHOLDER,
 } from "./InferenceIntegrations"
 
 vi.mock("lucide-solid", () => {
@@ -25,9 +26,30 @@ describe("InferenceIntegrations", () => {
     expect(
       screen.getByText(/ANTHROPIC_BASE_URL=https:\/\/api.test$/)
     ).toBeTruthy()
-    expect(screen.getByText(/ANTHROPIC_API_KEY=ditto_inf_/)).toBeTruthy()
+    expect(
+      screen.getByText((text) =>
+        text.includes("ANTHROPIC_API_KEY=" + KEY_PLACEHOLDER)
+      )
+    ).toBeTruthy()
     fireEvent.click(screen.getByRole("tab", { name: "Vercel AI SDK" }))
     expect(screen.getByText(/ditto.chat\("fable-work"\)/)).toBeTruthy()
+  })
+
+  it("embeds the fresh key and adds a Codex config", () => {
+    render(() => (
+      <InferenceIntegrations
+        baseUrl="https://api.test/v1"
+        model="work"
+        apiKey="ditto_inf_abc123"
+      />
+    ))
+    expect(screen.getAllByText(/ditto_inf_abc123/).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole("tab", { name: "Codex CLI" }))
+    expect(screen.getByText(/model_provider = "ditto"/)).toBeTruthy()
+    expect(screen.getByText(/wire_api = "chat"/)).toBeTruthy()
+    expect(
+      integrationText("codex", "https://api.test/v1", "work", "k1")
+    ).toContain("export DITTO_API_KEY=k1")
   })
 
   it("builds copy text per integration", () => {

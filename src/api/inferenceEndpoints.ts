@@ -25,6 +25,7 @@ export const InferenceEndpointSchema = z.object({
   spendLimitTokens: z.number().int().nullable().default(null),
   spentTokens: z.number().int().default(0),
   tools: z.array(z.string()).default([]),
+  aliases: z.record(z.string(), z.string()).default({}),
   providerOptions: z.record(z.string(), z.unknown()).default({}),
   memoryDepth: z.number().int(),
   maxToolRounds: z.number().int().default(8),
@@ -144,6 +145,8 @@ export interface InferenceEndpointInput {
   /** 0 clears the limit */
   spendLimitTokens?: number
   tools?: string[]
+  /** alias name → provider model slug */
+  aliases?: Record<string, string>
   providerOptions?: Record<string, unknown>
   memoryDepth?: number
   maxToolRounds?: number
@@ -183,6 +186,9 @@ export const INFERENCE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,63}$/
 export const INFERENCE_MAX_MEMORY_DEPTH = 25
 export const INFERENCE_DEFAULT_MEMORY_DEPTH = 5
 export const INFERENCE_UNLIMITED = -1
+/** The backend's default model for new endpoints (GPT Luna). */
+export const INFERENCE_DEFAULT_MODEL = "openai/gpt-5.6-luna"
+export const INFERENCE_MAX_ALIASES = 32
 
 /** Derives a slug from a display name ("Fable · Work" → "fable-work"). */
 export function slugifyEndpointName(name: string): string {

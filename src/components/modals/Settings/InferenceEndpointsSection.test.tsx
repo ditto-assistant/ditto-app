@@ -33,6 +33,16 @@ vi.mock("lucide-solid", () => {
   }
 })
 
+vi.mock("@/components/model-preferences/ModelPicker", () => ({
+  ModelPicker: (props: { value: string; onSelect: (n: string) => void }) => (
+    <input
+      aria-label="model picker"
+      value={props.value}
+      onInput={(e) => props.onSelect(e.currentTarget.value)}
+    />
+  ),
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     isLoading: () => false,
@@ -114,16 +124,16 @@ describe("InferenceEndpointsSection", () => {
     renderSection()
     expect(screen.getByText("https://api.test/v1")).toBeTruthy()
     expect(screen.getByText(/No endpoints yet/)).toBeTruthy()
-    expect(screen.getAllByText(/OpenAI Compatible/).length).toBeGreaterThan(0)
+    expect(screen.queryByText("Easy integrations")).toBeNull()
   })
 
-  it("derives the slug from the name and creates an endpoint", async () => {
+  it("creates an endpoint with one click and opens its keys", async () => {
     mocks.createEndpoint.mockResolvedValue({
       ok: {
         id: "e1",
-        slug: "fable-work",
-        name: "Fable Work",
-        model: "anthropic/claude-sonnet-4",
+        slug: "endpoint-1",
+        name: "Endpoint 1",
+        model: "openai/gpt-5.6-luna",
         kgId: "",
         systemPrompt: "",
         memoryDepth: 5,
@@ -135,6 +145,7 @@ describe("InferenceEndpointsSection", () => {
         spendLimitTokens: null,
         spentTokens: 0,
         tools: [],
+        aliases: {},
         providerOptions: {},
         maxToolRounds: 8,
         createdAt: new Date(),
@@ -143,35 +154,11 @@ describe("InferenceEndpointsSection", () => {
     })
     renderSection()
     fireEvent.click(screen.getByText("New endpoint"))
-    const nameInput = screen.getByLabelText("Name") as HTMLInputElement
-    fireEvent.input(nameInput, { target: { value: "Fable Work" } })
-    const slugInput = screen.getByLabelText(
-      "Slug (used as the model name)"
-    ) as HTMLInputElement
-    expect(slugInput.value).toBe("fable-work")
-    fireEvent.click(screen.getByText("Create endpoint"))
     await waitFor(() => expect(mocks.createEndpoint).toHaveBeenCalledTimes(1))
-    expect(mocks.createEndpoint.mock.calls[0][0]).toMatchObject({
-      slug: "fable-work",
-      name: "Fable Work",
-      model: "anthropic/claude-sonnet-4",
-      memoryDepth: 5,
-    })
+    expect(mocks.createEndpoint.mock.calls[0][0]).toEqual({})
   })
 
-  it("rejects an invalid slug before submitting", () => {
-    renderSection()
-    fireEvent.click(screen.getByText("New endpoint"))
-    const slugInput = screen.getByLabelText(
-      "Slug (used as the model name)"
-    ) as HTMLInputElement
-    fireEvent.input(slugInput, { target: { value: "-Bad Slug" } })
-    expect(screen.getByText(/2–64 lowercase letters/)).toBeTruthy()
-    const submit = screen.getByText("Create endpoint").closest("button")
-    expect(submit?.disabled).toBe(true)
-  })
-
-  it("lists endpoints, uses the selected slug in the quickstart, and confirms deletion", () => {
+  it("lists endpoints, shows integrations only with a live key, and confirms deletion", () => {
     mocks.endpoints = [
       {
         id: "e1",
@@ -189,6 +176,7 @@ describe("InferenceEndpointsSection", () => {
         spendLimitTokens: 5000,
         spentTokens: 120,
         tools: ["search_memories"],
+        aliases: { fast: "openai/gpt-5.6-luna" },
         providerOptions: {},
         maxToolRounds: 8,
         createdAt: new Date(),
@@ -197,7 +185,7 @@ describe("InferenceEndpointsSection", () => {
     ]
     renderSection()
     expect(screen.getByText("fable-work")).toBeTruthy()
-    expect(screen.getByText(/^Model\s+fable-work$/)).toBeTruthy()
+    expect(screen.queryByText("Easy integrations")).toBeNull()
     expect(screen.getByText(/120 \/ 5,000/)).toBeTruthy()
     fireEvent.click(screen.getByLabelText("Delete endpoint fable-work"))
     expect(mocks.showConfirmationDialog).toHaveBeenCalledTimes(1)
@@ -227,6 +215,7 @@ describe("InferenceEndpointsSection tier limits", () => {
         spendLimitTokens: null,
         spentTokens: 0,
         tools: [],
+        aliases: {},
         providerOptions: {},
         maxToolRounds: 8,
         createdAt: new Date(),

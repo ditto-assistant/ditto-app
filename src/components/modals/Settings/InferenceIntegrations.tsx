@@ -9,6 +9,7 @@ export type IntegrationID =
   | "cline"
   | "cursor"
   | "claude-code"
+  | "codex"
   | "vercel"
   | "openai"
   | "curl"
@@ -20,7 +21,12 @@ interface IntegrationSnippet {
   path?: string
   /** Optional caveat rendered under the snippet. */
   note?: string
-  lines: (baseUrl: string, apiRoot: string, model: string) => string[]
+  lines: (
+    baseUrl: string,
+    apiRoot: string,
+    model: string,
+    key: string
+  ) => string[]
 }
 
 const INTEGRATIONS: IntegrationSnippet[] = [
@@ -28,10 +34,10 @@ const INTEGRATIONS: IntegrationSnippet[] = [
     id: "cline",
     label: "Cline",
     path: "VS Code → Cline settings → OpenAI Compatible",
-    lines: (baseUrl, _root, model) => [
+    lines: (baseUrl, _root, model, key) => [
       `API Provider     OpenAI Compatible`,
       `Base URL         ${baseUrl}`,
-      `API Key          ditto_inf_…`,
+      `API Key          ${key}`,
       `Model            ${model}`,
     ],
   },
@@ -39,8 +45,8 @@ const INTEGRATIONS: IntegrationSnippet[] = [
     id: "cursor",
     label: "Cursor",
     path: "Cursor → Settings → Models → OpenAI API key",
-    lines: (baseUrl, _root, model) => [
-      `OpenAI API Key          ditto_inf_…`,
+    lines: (baseUrl, _root, model, key) => [
+      `OpenAI API Key          ${key}`,
       `Override base URL       ${baseUrl}`,
       `Custom model            ${model}`,
     ],
@@ -49,20 +55,40 @@ const INTEGRATIONS: IntegrationSnippet[] = [
     id: "claude-code",
     label: "Claude Code",
     path: "Terminal → ANTHROPIC_BASE_URL points at the Ditto Messages route",
-    lines: (_baseUrl, root) => [
+    lines: (_baseUrl, root, _model, key) => [
       `export ANTHROPIC_BASE_URL=${root}`,
-      `export ANTHROPIC_API_KEY=ditto_inf_…`,
+      `export ANTHROPIC_API_KEY=${key}`,
       `claude`,
+    ],
+  },
+  {
+    id: "codex",
+    label: "Codex CLI",
+    path: "~/.codex/config.toml, then export the key and run codex",
+    lines: (baseUrl, _root, model, key) => [
+      `# ~/.codex/config.toml`,
+      `model = "${model}"`,
+      `model_provider = "ditto"`,
+      ``,
+      `[model_providers.ditto]`,
+      `name = "Ditto"`,
+      `base_url = "${baseUrl}"`,
+      `env_key = "DITTO_API_KEY"`,
+      `wire_api = "chat"`,
+      ``,
+      `# shell`,
+      `export DITTO_API_KEY=${key}`,
+      `codex`,
     ],
   },
   {
     id: "vercel",
     label: "Vercel AI SDK",
-    lines: (baseUrl, _root, model) => [
+    lines: (baseUrl, _root, model, key) => [
       `import { createOpenAI } from "@ai-sdk/openai"`,
       `import { streamText } from "ai"`,
       ``,
-      `const ditto = createOpenAI({ baseURL: "${baseUrl}", apiKey: process.env.DITTO_API_KEY })`,
+      `const ditto = createOpenAI({ baseURL: "${baseUrl}", apiKey: "${key}" })`,
       `const result = streamText({`,
       `  model: ditto.chat("${model}"),`,
       `  prompt: "What was I working on last week?",`,
@@ -72,10 +98,10 @@ const INTEGRATIONS: IntegrationSnippet[] = [
   {
     id: "openai",
     label: "OpenAI SDK",
-    lines: (baseUrl, _root, model) => [
+    lines: (baseUrl, _root, model, key) => [
       `from openai import OpenAI`,
       ``,
-      `client = OpenAI(base_url="${baseUrl}", api_key="ditto_inf_...")`,
+      `client = OpenAI(base_url="${baseUrl}", api_key="${key}")`,
       `reply = client.chat.completions.create(`,
       `    model="${model}",`,
       `    messages=[{"role": "user", "content": "What was I working on last week?"}],`,
@@ -86,9 +112,9 @@ const INTEGRATIONS: IntegrationSnippet[] = [
   {
     id: "curl",
     label: "curl",
-    lines: (baseUrl, _root, model) => [
+    lines: (baseUrl, _root, model, key) => [
       `curl ${baseUrl}/chat/completions \\`,
-      `  -H "Authorization: Bearer ditto_inf_..." \\`,
+      `  -H "Authorization: Bearer ${key}" \\`,
       `  -H "Content-Type: application/json" \\`,
       `  -d '{"model":"${model}","stream":true,"messages":[{"role":"user","content":"What was I working on last week?"}]}'`,
     ],
@@ -96,13 +122,16 @@ const INTEGRATIONS: IntegrationSnippet[] = [
 ]
 
 /** Copy-to-clipboard text for a snippet. */
+export const KEY_PLACEHOLDER = "<paste your endpoint key>"
+
 export function integrationText(
   id: IntegrationID,
   baseUrl: string,
-  model: string
+  model: string,
+  key: string = KEY_PLACEHOLDER
 ): string {
   const snippet = INTEGRATIONS.find((s) => s.id === id) ?? INTEGRATIONS[0]
-  return snippet.lines(baseUrl, apiRootOf(baseUrl), model).join("\n")
+  return snippet.lines(baseUrl, apiRootOf(baseUrl), model, key).join("\n")
 }
 
 /** "https://api.heyditto.ai/v1" → "https://api.heyditto.ai". */
@@ -114,9 +143,12 @@ export function apiRootOf(baseUrl: string): string {
  * Easy integrations: point Cline, Cursor, Claude Code, the Vercel AI SDK, the
  * OpenAI SDK or curl at the Ditto gateway. One base URL, no rewrites.
  */
-const InferenceIntegrations: Component<{ baseUrl: string; model: string }> = (
-  props
-) => {
+const InferenceIntegrations: Component<{
+  baseUrl: string
+  model: string
+  /** Plaintext key to embed; falls back to a placeholder. */
+  apiKey?: string
+}> = (props) => {
   const t = useT()
   const [active, setActive] = createSignal<IntegrationID>("cline")
   const [copied, setCopied] = createSignal(false)
@@ -124,7 +156,12 @@ const InferenceIntegrations: Component<{ baseUrl: string; model: string }> = (
     () => INTEGRATIONS.find((s) => s.id === active()) ?? INTEGRATIONS[0]
   )
   const lines = createMemo(() =>
-    snippet().lines(props.baseUrl, apiRootOf(props.baseUrl), props.model)
+    snippet().lines(
+      props.baseUrl,
+      apiRootOf(props.baseUrl),
+      props.model,
+      props.apiKey || KEY_PLACEHOLDER
+    )
   )
 
   const copy = async () => {
@@ -140,10 +177,21 @@ const InferenceIntegrations: Component<{ baseUrl: string; model: string }> = (
           <T>Easy integrations</T>
         </h4>
         <p class="text-xs text-muted-foreground">
-          <T>
-            Point Cline, Cursor, Claude Code, or your AI SDK at the Ditto
-            gateway. One base URL. No rewrites.
-          </T>
+          <Show
+            when={props.apiKey}
+            fallback={
+              <T>
+                Snippets use a placeholder because keys are only shown once.
+                Create a new key to get a copy-paste-ready snippet.
+              </T>
+            }
+          >
+            <T>
+              Your new key is filled in below. Point Cline, Cursor, Claude Code,
+              Codex, or your AI SDK at the Ditto gateway. One base URL. No
+              rewrites.
+            </T>
+          </Show>
         </p>
       </div>
       <div class="overflow-hidden rounded-lg border border-border/60 bg-card">
