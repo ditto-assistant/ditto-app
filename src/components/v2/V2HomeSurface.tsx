@@ -7,15 +7,14 @@ import {
   v2OnboardingStateRevision,
 } from "@/components/v2/v2OnboardingState"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 export default function V2HomeSurface() {
   const { count: runningJobCount } = useRunningJobCount()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
-  const surfaces = useSurfaceCoordinator()
 
   return (
     <section class="v2-home-surface" aria-label="Chats home">
@@ -31,7 +30,7 @@ export default function V2HomeSurface() {
           <button
             type="button"
             class="v2-whats-next"
-            onClick={surfaces.openAgentTasks}
+            onClick={requestAgentTasksContextual}
           >
             <span>What’s next</span>
             <strong>

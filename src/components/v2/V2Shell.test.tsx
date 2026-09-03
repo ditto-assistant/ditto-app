@@ -5,13 +5,14 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { showV2Chat } from "./v2CardSurfaceState"
 import V2MobileNavigation from "./V2MobileNavigation"
 import V2ProfileMenu from "./V2ProfileMenu"
 import V2Shell from "./V2Shell"
 import {
+  rightPaneTab,
   rightSidebarOpen,
   setRightPaneTab,
   setRightSidebarOpen,
@@ -36,12 +37,18 @@ const mocks = vi.hoisted(() => ({
   } | null,
   closeFilePreview: vi.fn(),
   openFiles: vi.fn(),
+  openAgentTasks: vi.fn(),
 }))
 
 const [isDesktopSignal, setIsDesktopSignal] = createSignal(true)
+const [mainSurfaceTick, setMainSurfaceTick] = createSignal(0)
 const setIsDesktop = (value: boolean): void => {
   mocks.isDesktop = value
   setIsDesktopSignal(value)
+}
+const setMainSurface = (value: string): void => {
+  mocks.mainSurface = value
+  setMainSurfaceTick((tick) => tick + 1)
 }
 
 // V2Shell registers global shortcuts. @tanstack/solid-hotkeys pulls in
@@ -102,6 +109,49 @@ vi.mock("@/components/v2/V2FilePreview", () => ({
         Back to files
       </button>
     </article>
+  ),
+}))
+
+vi.mock("@/components/agent-tasks/AgentJobsList", () => ({
+  AgentJobsList: () => (
+    <section aria-label="Task queue">Task queue content</section>
+  ),
+}))
+
+vi.mock("@/components/v2/V2ContextRightPane", () => ({
+  default: () => (
+    <aside aria-label="Context pane" role="complementary">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={rightPaneTab() === "files"}
+        onClick={() => setRightPaneTab("files")}
+      >
+        Files
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={rightPaneTab() === "agent-tasks"}
+        onClick={() => setRightPaneTab("agent-tasks")}
+      >
+        Tasks
+      </button>
+      <button type="button" onClick={() => setRightSidebarOpen(false)}>
+        Close context pane
+      </button>
+      <Show when={rightPaneTab() === "files"}>
+        <article aria-label="Rendered file preview">
+          <span>{mocks.previewTarget?.artifactId}</span>
+          <button type="button" onClick={mocks.closeFilePreview}>
+            Back to files
+          </button>
+        </article>
+      </Show>
+      <Show when={rightPaneTab() === "agent-tasks"}>
+        <span>Task queue content</span>
+      </Show>
+    </aside>
   ),
 }))
 
@@ -226,7 +276,10 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
-  mainSurface: () => mocks.mainSurface,
+  mainSurface: () => {
+    mainSurfaceTick()
+    return mocks.mainSurface
+  },
   settingsSurfaceTab: () => "general",
   settingsReturnSurface: () => "new-chat",
   requestFiles: vi.fn(),
@@ -250,6 +303,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openMainAgent: mocks.openMainAgent,
     openNewChat: mocks.openNewChat,
     openFiles: mocks.openFiles,
+    openAgentTasks: mocks.openAgentTasks,
     openPrimary: mocks.openPrimary,
     openSettings: mocks.openSettings,
     openTemporaryChats: mocks.openTemporaryChats,
@@ -439,7 +493,7 @@ describe("V2Shell desktop sidebar", () => {
     setRightSidebarOpen(true)
     await screen.findByText("artifact-from-chat")
     const preview = screen.getByRole("complementary", {
-      name: "File preview",
+      name: "Context pane",
     })
 
     expect(sidebar).toBeInTheDocument()
@@ -465,7 +519,7 @@ describe("V2Shell desktop sidebar", () => {
 
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
     setRightSidebarOpen(true)
-    await screen.findByRole("complementary", { name: "File preview" })
+    await screen.findByRole("complementary", { name: "Context pane" })
 
     setIsDesktop(false)
 
@@ -473,7 +527,7 @@ describe("V2Shell desktop sidebar", () => {
       expect(mocks.openFiles).toHaveBeenCalledOnce()
     })
     expect(
-      screen.queryByRole("complementary", { name: "File preview" })
+      screen.queryByRole("complementary", { name: "Context pane" })
     ).toBeNull()
     expect(mocks.closeFilePreview).not.toHaveBeenCalled()
   })
@@ -489,12 +543,103 @@ describe("V2Shell desktop sidebar", () => {
     const { unmount } = render(() => (
       <V2Shell chatFeed={<div>Chat canvas</div>} />
     ))
+    setRightPaneTab("files")
     setRightSidebarOpen(true)
-    await screen.findByRole("complementary", { name: "File preview" })
+    // The preview now lives in the Files tab of the shared context pane.
+    await screen.findByRole("complementary", { name: "Context pane" })
 
     unmount()
 
     expect(rightSidebarOpen()).toBe(false)
+  })
+
+  it("opens Tasks as the second context tab without remounting chat or focus", async () => {
+    mocks.mainSurface = "chat"
+
+    render(() => (
+      <V2Shell
+        chatFeed={
+          <section aria-label="Chat canvas">
+            <textarea aria-label="Message Ditto" />
+          </section>
+        }
+      />
+    ))
+
+    const main = screen.getByRole("main")
+    const chat = screen.getByRole("region", { name: "Chat canvas" })
+    const composer = screen.getByRole("textbox", { name: "Message Ditto" })
+    await fireEvent.input(composer, { target: { value: "Keep this draft" } })
+    composer.focus()
+
+    setRightPaneTab("agent-tasks")
+    setRightSidebarOpen(true)
+
+    await screen.findByText("Task queue content")
+    const pane = screen.getByRole("complementary", {
+      name: "Context pane",
+    })
+    expect(screen.getByRole("main")).toBe(main)
+    expect(main).toContainElement(chat)
+    expect(main).toContainElement(composer)
+    expect(composer).toHaveFocus()
+    expect(composer).toHaveValue("Keep this draft")
+
+    const tabs = within(pane).getAllByRole("tab")
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Files", "Tasks"])
+    expect(tabs[0]).toHaveAttribute("aria-selected", "false")
+    expect(tabs[1]).toHaveAttribute("aria-selected", "true")
+
+    await fireEvent.click(tabs[0])
+    expect(screen.getByRole("main")).toBe(main)
+    expect(composer).toHaveFocus()
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true")
+
+    await fireEvent.click(
+      within(pane).getByRole("button", { name: "Close context pane" })
+    )
+    expect(
+      screen.queryByRole("complementary", { name: "Context pane" })
+    ).toBeNull()
+    expect(screen.getByRole("main")).toBe(main)
+  })
+
+  it("moves an open Tasks pane to the full Tasks surface when the viewport narrows", async () => {
+    mocks.mainSurface = "chat"
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+
+    setRightPaneTab("agent-tasks")
+    setRightSidebarOpen(true)
+    await screen.findByText("Task queue content")
+
+    setIsDesktop(false)
+
+    await waitFor(() => {
+      expect(mocks.openAgentTasks).toHaveBeenCalledOnce()
+    })
+    expect(
+      screen.queryByRole("complementary", { name: "Context pane" })
+    ).toBeNull()
+    expect(mocks.openFiles).not.toHaveBeenCalled()
+  })
+
+  it("closes a contextual Tasks pane before showing the canonical full Tasks surface", async () => {
+    mocks.mainSurface = "chat"
+    render(() => <V2Shell chatFeed={<div>Full Tasks surface</div>} />)
+
+    setRightPaneTab("agent-tasks")
+    setRightSidebarOpen(true)
+    await screen.findByRole("complementary", { name: "Context pane" })
+
+    setMainSurface("agent-tasks")
+
+    await waitFor(() => {
+      expect(rightSidebarOpen()).toBe(false)
+    })
+    expect(
+      screen.queryByRole("complementary", { name: "Context pane" })
+    ).toBeNull()
+    expect(screen.getByRole("main")).toHaveTextContent("Full Tasks surface")
   })
 
   it("reveals Load older messages from the desktop header card", async () => {

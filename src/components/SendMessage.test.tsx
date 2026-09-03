@@ -214,6 +214,7 @@ const mockTriggerHaptic = vi.fn()
 const mockDispatchMemoryUpdated = vi.fn()
 const mockStartLiveMode = vi.fn()
 const mockCreateHotkey = vi.hoisted(() => vi.fn())
+const mockRequestAgentTasksContextual = vi.hoisted(() => vi.fn())
 
 function matchesMockHotkey(
   call: unknown[],
@@ -654,6 +655,10 @@ vi.mock("@/hooks/useReadAloud", () => ({
     isLoading: () => false,
     isPlaying: () => false,
   }),
+}))
+
+vi.mock("@/hooks/useAgentTaskNavigation", () => ({
+  requestAgentTasksContextual: mockRequestAgentTasksContextual,
 }))
 
 vi.mock("@/hooks/useAutoResizeTextarea", () => ({
@@ -2044,6 +2049,14 @@ describe("SendMessage", () => {
       renderSendMessage()
       const mediaBtn = screen.getByLabelText("Add context or action")
       expect(mediaBtn).toBeInTheDocument()
+    })
+
+    it("opens Tasks contextually from the composer action menu", async () => {
+      renderSendMessage()
+
+      await fireEvent.click(screen.getByRole("button", { name: "Create task" }))
+
+      expect(mockRequestAgentTasksContextual).toHaveBeenCalledOnce()
     })
 
     it("uses the selected icon sources for the add and send controls", () => {

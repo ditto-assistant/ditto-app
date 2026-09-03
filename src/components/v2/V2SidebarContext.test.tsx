@@ -515,6 +515,43 @@ describe("V2SidebarContext", () => {
     ).toBe(true)
   })
 
+  it("renders the seven Settings sections in order with safe controlled ids", () => {
+    mocks.settingsTab = "apps"
+    const { container } = render(() => <V2SettingsSidebarContext />)
+    const sectionTriggers = Array.from(
+      container.querySelectorAll<HTMLButtonElement>(
+        ".v2-sidebar-settings-group-trigger"
+      )
+    )
+
+    expect(
+      sectionTriggers.map((trigger) => trigger.textContent?.trim())
+    ).toEqual([
+      "Personalization3",
+      "Account6",
+      "Connections6",
+      "Notifications1",
+      "Privacy & Data3",
+      "Plans & Usage1",
+      "Advanced6",
+    ])
+    expect(
+      screen
+        .getByRole("button", { name: "Privacy & Data" })
+        .getAttribute("aria-controls")
+    ).toBe("v2-settings-section-privacy-and-data")
+    expect(
+      screen
+        .getByRole("button", { name: "Plans & Usage" })
+        .getAttribute("aria-controls")
+    ).toBe("v2-settings-section-plans-and-usage")
+    expect(
+      sectionTriggers.every(
+        (trigger) => !trigger.getAttribute("aria-controls")?.includes("&")
+      )
+    ).toBe(true)
+  })
+
   it("reopens the active drawer when the Settings route changes", async () => {
     const [settingsTab, setSettingsTab] = createSignal("apps")
     mocks.settingsTabAccessor = settingsTab

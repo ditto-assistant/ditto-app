@@ -2,6 +2,7 @@ import { ArrowLeft, Check, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { ProposedAction } from "@/api/automations"
 import { AgentTurnEvent } from "./AgentTurnEvent"
+import { resolveDispatchedRunId } from "./dispatchedRunId"
 import { Button } from "@/components/ui/button"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
 import Spinner from "@/components/ui/Spinner"
@@ -35,13 +36,15 @@ export const AutomationRunDetail: Component<{
   // dispatches a workflow run and records "Dispatched recipe run <id>". Showing
   // that string was a dead end — the steps, output and cost all live on the
   // dispatched run — so pull its id off the event and render the real thing.
-  const dispatchedRunId = createMemo<string | null>(() => {
-    const e = events().find((x) => x.eventType === "recipe_dispatched")
-    if (!e) return null
-    const id = (e.payload as { recipe_run_id?: string } | undefined)
-      ?.recipe_run_id
-    return id ?? null
-  })
+  // Prefers the typed column (it survives event pruning and does not depend on
+  // parsing an unenforced payload), falling back to the event for runs recorded
+  // before that column existed.
+  const dispatchedRunId = createMemo<string | null>(() =>
+    resolveDispatchedRunId(
+      detail.isPending ? undefined : detail.data?.run.recipeRunId,
+      events()
+    )
+  )
 
   const pending = createMemo(() =>
     actions().filter((a) => a.status === "pending")

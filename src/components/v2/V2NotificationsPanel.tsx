@@ -17,6 +17,7 @@ import {
   Link2,
   Share2,
   Users,
+  Workflow,
   X,
 } from "lucide-solid"
 import {
@@ -51,6 +52,8 @@ const kindIcon = (entry: V2Notification) => {
       return Check
     case "agent_job":
       return Bot
+    case "workflow":
+      return Workflow
     case "friend":
       return Users
     case "share":
