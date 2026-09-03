@@ -278,6 +278,13 @@ export function appearanceMetaColor(
   return THEMES[appearance.theme].metaColor
 }
 
+/** Manifest twin for a base scheme (see darkManifestPlugin in vite.config.ts). */
+export function manifestHrefFor(base: "light" | "dark"): string {
+  return base === "dark"
+    ? "/manifest-dark.webmanifest"
+    : "/manifest.webmanifest"
+}
+
 /**
  * Apply an appearance to a root element (normally document.documentElement).
  * Pure with respect to its inputs — the single source of truth for DOM mutation.
@@ -353,6 +360,13 @@ export function applyAppearance(
   const metaColor = appearanceMetaColor(appearance, prefersDark)
   const meta = document.querySelector('meta[name="theme-color"]')
   if (meta) meta.setAttribute("content", metaColor)
+
+  // Android bakes the manifest's theme/background colors into the installed
+  // WebAPK and paints the status-bar strip with them, ignoring the meta above.
+  // Point the manifest link at the twin whose colors match the base scheme so
+  // Chrome re-mints the app with the right strip on its next update check.
+  const manifestLink = document.querySelector('link[rel="manifest"]')
+  if (manifestLink) manifestLink.setAttribute("href", manifestHrefFor(base))
 }
 
 /**
