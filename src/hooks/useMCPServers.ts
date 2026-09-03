@@ -6,6 +6,7 @@ import {
   CreateMCPServerRequest,
   deleteMCPServer,
   disconnectMCPServerOAuth,
+  type MCPServer,
   MCPServerListResponseSchema,
   MCPServerToolsResponseSchema,
   startMCPServerOAuth,
@@ -21,6 +22,10 @@ export function useMCPServersList(enabled: boolean | Accessor<boolean> = true) {
     queryKey: "mcpServers",
     url: "/api/v2/mcp/servers",
     schema: MCPServerListResponseSchema,
+    placeholderData:
+      (typeof enabled === "function" ? enabled() : enabled) === false
+        ? { servers: [] as MCPServer[] }
+        : undefined,
     staleTime: 60 * 1000,
     enabled,
   })
