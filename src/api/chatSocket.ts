@@ -94,6 +94,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.chat.done",
   "stream.error",
   "prompt.status",
+  "connector.threads.updated",
   "command.ack",
   "command.nack",
   "resume.miss",

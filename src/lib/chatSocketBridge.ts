@@ -245,15 +245,25 @@ export function eventTargetsScope(
 
 /**
  * Map a server event to the query keys to invalidate (possibly none).
- * Triggers: finalized pair/message events and sync.required (missed events →
- * rehydrate via REST). Suppressed entirely while the local device has an
- * active pending message (see ChatBridgeScope.hasActivePendingMessage).
+ * Triggers: finalized pair/message events, sync.required (missed events →
+ * rehydrate via REST), and durable connector thread updates. Connector updates
+ * refresh only their graph's session list, so a background WhatsApp sync can
+ * replace phone-number titles with newly resolved contact names without
+ * disturbing the active conversation feed.
  */
 export function chatEventInvalidations(
   event: ChatSocketEvent,
   scope: ChatBridgeScope
 ): QueryKey[] {
   if (!scope.selfUid) return []
+
+  if (event.type === "connector.threads.updated") {
+    if (event.topic !== userTopic(scope.selfUid)) return []
+    // Older backends emitted this event without graphID. Fall back to the
+    // active graph so mixed-version deployments still refresh visible rows.
+    return [["sessions", event.graphID || scope.kgID]]
+  }
+
   if (event.type !== "sync.required" && !isPairFinalizedEvent(event)) return []
   if (!eventTargetsScope(event, scope)) return []
   if (scope.hasActivePendingMessage) return []

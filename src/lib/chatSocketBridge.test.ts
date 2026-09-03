@@ -452,6 +452,47 @@ describe("chatEventInvalidations", () => {
     ])
   })
 
+  it("refreshes only the connector graph after durable thread-name updates", () => {
+    const graphID = `app_whatsapp_${SELF}`
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+          graphID,
+          data: { provider: "whatsapp", sessionIDs: ["external:whatsapp:1"] },
+        }),
+        scope()
+      )
+    ).toEqual([["sessions", graphID]])
+  })
+
+  it("uses the active graph for connector updates from an older backend", () => {
+    const graphID = `app_whatsapp_${SELF}`
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+        }),
+        scope({ kgID: graphID })
+      )
+    ).toEqual([["sessions", graphID]])
+  })
+
+  it("ignores connector thread updates for another user", () => {
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic("someone-else"),
+          graphID: `app_whatsapp_${SELF}`,
+        }),
+        scope()
+      )
+    ).toEqual([])
+  })
+
   it("is SUPPRESSED while this device has an active pending message", () => {
     expect(
       chatEventInvalidations(
