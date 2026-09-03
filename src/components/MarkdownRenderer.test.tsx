@@ -66,6 +66,21 @@ describe("MarkdownRenderer link text formatting", () => {
     ).toBeInTheDocument()
   })
 
+  it("renders app and MCP mentions as connected-source badges", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"Use @app:notion with @mcp:linear-tools-a1b2c3d4"}
+      </MarkdownRenderer>
+    ))
+
+    expect(screen.getByLabelText("App: notion")).toHaveClass(
+      "integration-mention-app"
+    )
+    expect(
+      screen.getByLabelText("MCP server: linear-tools-a1b2c3d4")
+    ).toHaveClass("integration-mention-mcp")
+  })
+
   it("copies multi-paragraph quotes with paragraph breaks preserved", () => {
     const source = "> First paragraph\n>\n> Second paragraph"
 

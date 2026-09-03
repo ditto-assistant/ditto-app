@@ -351,6 +351,17 @@ const decorateRepoMentions = (markdown: string) =>
     return `${prefix}<a href="https://github.com/${repo}" target="_blank" rel="noopener noreferrer" class="repo-mention" title="${repo}">${ghIcon}${repo}</a>`
   })
 
+/** Render connected app and MCP mentions as non-link source badges. */
+const integrationMentionPattern = /(?:^|\s)@(app|mcp):([\w.-]+)/g
+const decorateIntegrationMentions = (markdown: string) =>
+  markdown.replace(
+    integrationMentionPattern,
+    (match, kind: "app" | "mcp", slug: string) => {
+      const prefix = match.startsWith("@") ? "" : match[0]
+      return `${prefix}[${slug}](ditto-integration://${kind}/${slug})`
+    }
+  )
+
 // Configure marked with custom renderer using marked.use() (v5+ API)
 marked.use({
   gfm: true,
@@ -406,6 +417,15 @@ marked.use({
       title?: string | null
       text: string
     }) {
+      const integrationMention = href.match(
+        /^ditto-integration:\/\/(app|mcp)\/([\w.-]{1,80})$/
+      )
+      if (integrationMention) {
+        const kind = integrationMention[1] as "app" | "mcp"
+        const slug = escapeHtml(integrationMention[2] ?? "")
+        const label = kind === "app" ? "App" : "MCP server"
+        return `<span class="integration-mention integration-mention-${kind}" title="${label}: ${slug}" aria-label="${label}: ${slug}">${slug}</span>`
+      }
       const dittoLink = parseDittoLink(href)
       if (dittoLink) {
         return renderDittoLinkButton({
@@ -497,8 +517,10 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const htmlContent = createMemo(() => {
     const source = parseSource()
     if (!source) return ""
-    const preprocessed = decorateRepoMentions(
-      sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
+    const preprocessed = decorateIntegrationMentions(
+      decorateRepoMentions(
+        sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
+      )
     )
     const parsed = marked.parse(preprocessed) as string
     return repairStyledInlineSpansInParsedMarkdown(parsed)
