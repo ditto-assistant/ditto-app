@@ -14,12 +14,19 @@ describe("cryptoPayments helpers", () => {
     expect(creditsPerUnit(300, 1_000_000_000, 1000)).toBe(330_000_000_000)
     expect(creditsPerUnit(0, 1_000_000_000)).toBe(0)
     expect(creditsPerUnit(-1, 1_000_000_000)).toBe(0)
+    // Cents floor parity with the backend's CentsForRao for one whole unit.
+    expect(creditsPerUnit(1.15, 1_000_000_000)).toBe(114 * 10_000_000)
+    expect(creditsPerUnit(0.29, 1_000_000_000)).toBe(28 * 10_000_000)
+    // Bonus math stays exact for large bases.
+    expect(creditsPerUnit(950, 1_000_000_000, 10_000)).toBe(1_900_000_000_000)
   })
 
   it("formats rao amounts and USD prices", () => {
     expect(formatCryptoAmount(1_250_000_000)).toBe("1.25")
     expect(formatCryptoAmount(0)).toBe("0")
-    expect(formatCryptoAmount(3_880_401_618_502)).toBe("3880.401619")
+    // Truncated, never rounded up past what was received.
+    expect(formatCryptoAmount(3_880_401_618_502)).toBe("3880.401618")
+    expect(formatCryptoAmount(1)).toBe("1.00e-9")
     expect(formatUsdPrice(312.5)).toBe("$312.50")
     expect(formatUsdPrice(0.0312)).toBe("$0.0312")
     expect(formatUsdPrice(0.000123)).toBe("$0.000123")

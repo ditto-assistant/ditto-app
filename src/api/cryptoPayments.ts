@@ -72,7 +72,8 @@ export function creditsPerUnit(
   if (!(unitUsd > 0) || !(creditsPerUsd > 0)) return 0
   const cents = Math.floor(unitUsd * 100)
   const base = cents * (creditsPerUsd / 100)
-  return Math.floor(base + (base * Math.max(bonusBps, 0)) / 10_000)
+  // base is a multiple of 1e7, so divide first: exact and never past 2^53.
+  return Math.floor(base + (base / 10_000) * Math.max(bonusBps, 0))
 }
 
 /** USD price of an asset unit from a quote. */
@@ -90,7 +91,11 @@ export function formatCryptoAmount(rao: number, maxDecimals = 6): string {
   const units = rao / RAO_PER_UNIT
   if (units === 0) return "0"
   if (Math.abs(units) < 1 / 10 ** maxDecimals) return units.toExponential(2)
-  return units.toFixed(maxDecimals).replace(/\.?0+$/, "")
+  // Truncate rather than round: never show more than was received.
+  const scale = 10 ** maxDecimals
+  return (Math.floor(units * scale) / scale)
+    .toFixed(maxDecimals)
+    .replace(/\.?0+$/, "")
 }
 
 /** Format a USD price sensibly for both $300 TAO and $0.03 DITTO. */

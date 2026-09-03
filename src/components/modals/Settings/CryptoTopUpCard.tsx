@@ -6,7 +6,9 @@ import {
   createMemo,
   createSignal,
   For,
+  Match,
   Show,
+  Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
 import { renderSVG } from "uqr"
@@ -15,7 +17,6 @@ import {
   CRYPTO_ASSET_LABEL,
   type CryptoAsset,
   type CryptoDeposit,
-  formatCryptoAmount,
   formatUsdPrice,
   unitUsdFor,
 } from "@/api/cryptoPayments"
@@ -27,19 +28,21 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT } from "@/i18n"
 import {
   useCreateCryptoDepositAddress,
   useCryptoDeposit,
 } from "@/hooks/useCryptoDeposit"
 import { USER_QUERY_BASE_KEY } from "@/hooks/useUser"
-import { formatTokenBalance } from "@/lib/billingFormat"
+import { formatDollarBalance, formatTokenBalance } from "@/lib/billingFormat"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
 import { getErrorMessage } from "@/types/errors"
 
 const ASSETS: CryptoAsset[] = ["tao", "ditto"]
+
+/** Credits per USD cent (1B credits = $1), to render cents via formatDollarBalance. */
+const CREDITS_PER_CENT = 10_000_000
 
 const CopyButton: Component<{ value: string; label: string }> = (props) => {
   const t = useT()
@@ -48,7 +51,7 @@ const CopyButton: Component<{ value: string; label: string }> = (props) => {
     if (await copyTextToClipboard(props.value)) {
       setCopied(true)
       toast.success(
-        t(msg("{{label}} copied to clipboard"), { label: props.label })
+        t(msg("{{label}} copied to clipboard."), { label: props.label })
       )
       setTimeout(() => setCopied(false), 2000)
     } else {
@@ -75,8 +78,7 @@ const DepositRow: Component<{ deposit: CryptoDeposit }> = (props) => (
   <li class="flex items-center justify-between gap-3 rounded-md border bg-background/60 px-3 py-2 text-sm">
     <div class="min-w-0">
       <div class="font-medium">
-        {formatCryptoAmount(props.deposit.amountRao)}{" "}
-        {CRYPTO_ASSET_LABEL[props.deposit.asset]}
+        {props.deposit.amount} {CRYPTO_ASSET_LABEL[props.deposit.asset]}
       </div>
       <div class="text-xs text-muted-foreground">
         {new Date(props.deposit.createdAt).toLocaleString()} · <T>block</T>{" "}
@@ -84,21 +86,27 @@ const DepositRow: Component<{ deposit: CryptoDeposit }> = (props) => (
       </div>
     </div>
     <div class="shrink-0 text-right">
-      <Show
-        when={props.deposit.status === "credited"}
+      <Switch
         fallback={
           <div class="text-xs text-muted-foreground">
-            <T>Below one cent, not credited</T>
+            <T>Recorded</T>
           </div>
         }
       >
-        <div class="font-medium">
-          +{formatTokenBalance(props.deposit.credits)}
-        </div>
-        <div class="text-xs text-muted-foreground">
-          ${(props.deposit.usdCents / 100).toFixed(2)}
-        </div>
-      </Show>
+        <Match when={props.deposit.status === "credited"}>
+          <div class="font-medium">
+            +{formatTokenBalance(props.deposit.credits)}
+          </div>
+          <div class="text-xs text-muted-foreground">
+            {formatDollarBalance(props.deposit.usdCents * CREDITS_PER_CENT)}
+          </div>
+        </Match>
+        <Match when={props.deposit.status === "dust"}>
+          <div class="text-xs text-muted-foreground">
+            <T>Below one cent, not credited</T>
+          </div>
+        </Match>
+      </Switch>
     </div>
   </li>
 )
@@ -114,8 +122,10 @@ const CryptoTopUpCard: Component = () => {
   const createAddress = useCreateCryptoDepositAddress()
   const [asset, setAsset] = createSignal<CryptoAsset>("tao")
 
+  // Guarded on isPending (not isSuccess) so a failed background poll keeps
+  // the last good status on screen instead of blanking the card.
   const status = createMemo(() =>
-    statusQuery.isSuccess ? statusQuery.data : undefined
+    statusQuery.isPending ? undefined : statusQuery.data
   )
   const address = createMemo(() => status()?.address ?? "")
   const quote = createMemo(() => status()?.quote ?? null)
@@ -143,6 +153,11 @@ const CryptoTopUpCard: Component = () => {
   let seenDepositIDs: Set<number> | null = null
   createEffect(() => {
     const list = deposits()
+    if (statusQuery.isPending) {
+      // A re-keyed query (sign-out / account switch) starts a fresh baseline.
+      seenDepositIDs = null
+      return
+    }
     if (!statusQuery.isSuccess) return
     if (seenDepositIDs === null) {
       seenDepositIDs = new Set(list.map((d) => d.id))
@@ -155,7 +170,7 @@ const CryptoTopUpCard: Component = () => {
     const credited = fresh.filter((d) => d.status === "credited")
     if (credited.length > 0) {
       toast.success(
-        t(msg("Deposit received: +{{credits}} credits"), {
+        t(msg("Deposit received: +{{credits}}"), {
           credits: formatTokenBalance(
             credited.reduce((sum, d) => sum + d.credits, 0)
           ),
@@ -173,7 +188,7 @@ const CryptoTopUpCard: Component = () => {
   }
 
   return (
-    <Show when={statusQuery.isPending || status()?.enabled}>
+    <Show when={status()?.enabled}>
       <Card class="rounded-lg border bg-card/80 shadow-sm">
         <CardHeader class="pb-3">
           <CardTitle class="flex items-center gap-2 text-base">
@@ -189,22 +204,18 @@ const CryptoTopUpCard: Component = () => {
           </CardDescription>
         </CardHeader>
         <CardContent class="space-y-4">
-          <Show
-            when={!statusQuery.isPending}
-            fallback={<Skeleton class="h-24 w-full" />}
-          >
+          <>
             <div
               class="grid grid-cols-2 gap-2"
-              role="tablist"
+              role="group"
               aria-label={t(msg("Deposit asset"))}
             >
               <For each={ASSETS}>
                 {(candidate) => (
                   <Button
                     type="button"
-                    role="tab"
                     size="sm"
-                    aria-selected={asset() === candidate}
+                    aria-pressed={asset() === candidate}
                     variant={asset() === candidate ? "secondary" : "outline"}
                     onClick={() => setAsset(candidate)}
                   >
@@ -229,7 +240,7 @@ const CryptoTopUpCard: Component = () => {
                     <span class="font-medium">{formatUsdPrice(unitUsd())}</span>
                   </span>
                   <span class="text-muted-foreground">
-                    ≈ {formatTokenBalance(unitCredits())} <T>credits</T>
+                    ≈ {formatTokenBalance(unitCredits())}
                   </span>
                 </div>
                 <Show when={(status()?.bonusBps ?? 0) > 0}>
@@ -338,7 +349,6 @@ const CryptoTopUpCard: Component = () => {
                   "flex items-center gap-2 text-xs text-muted-foreground",
                   status()?.syncError && "text-amber-600 dark:text-amber-400"
                 )}
-                aria-live="polite"
               >
                 <Show
                   when={statusQuery.isFetching}
@@ -348,7 +358,11 @@ const CryptoTopUpCard: Component = () => {
                 </Show>
                 <Show
                   when={!status()?.syncError}
-                  fallback={<T>Chain check unavailable, retrying.</T>}
+                  fallback={
+                    <span aria-live="polite">
+                      <T>Chain check unavailable, retrying.</T>
+                    </span>
+                  }
                 >
                   <T>Watching for deposits</T>
                   <Show when={status()?.lastSyncedBlock}>
@@ -374,7 +388,7 @@ const CryptoTopUpCard: Component = () => {
                 </ul>
               </div>
             </Show>
-          </Show>
+          </>
         </CardContent>
       </Card>
     </Show>

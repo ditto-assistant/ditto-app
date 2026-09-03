@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createRoot, createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CryptoDepositStatus } from "@/api/cryptoPayments"
 import CryptoTopUpCard from "./CryptoTopUpCard"
@@ -11,6 +12,10 @@ const mocks = vi.hoisted(() => ({
     isPending: true,
     isFetching: false,
   },
+  // Signal-backed view of `status` so tests can push a refetch through the
+  // component's reactive graph (the new-deposit effect).
+  statusVersion: null as null | (() => number),
+  bumpStatus: null as null | (() => void),
   mutateAsync: vi.fn(),
   isCreating: false,
   invalidateQueries: vi.fn(),
@@ -29,7 +34,24 @@ vi.mock(import("@tanstack/solid-query"), async (importOriginal) => {
 })
 
 vi.mock("@/hooks/useCryptoDeposit", () => ({
-  useCryptoDeposit: () => mocks.status,
+  useCryptoDeposit: () => ({
+    get data() {
+      mocks.statusVersion?.()
+      return mocks.status.data
+    },
+    get isSuccess() {
+      mocks.statusVersion?.()
+      return mocks.status.isSuccess
+    },
+    get isPending() {
+      mocks.statusVersion?.()
+      return mocks.status.isPending
+    },
+    get isFetching() {
+      mocks.statusVersion?.()
+      return mocks.status.isFetching
+    },
+  }),
   useCreateCryptoDepositAddress: () => ({
     mutateAsync: mocks.mutateAsync,
     get isPending() {
@@ -71,7 +93,15 @@ const enabledStatus = (
 })
 
 describe("CryptoTopUpCard", () => {
+  let disposeSignal: (() => void) | undefined
+
   beforeEach(() => {
+    createRoot((dispose) => {
+      const [version, setVersion] = createSignal(0)
+      mocks.statusVersion = version
+      mocks.bumpStatus = () => setVersion((v) => v + 1)
+      disposeSignal = dispose
+    })
     mocks.status.data = undefined
     mocks.status.isSuccess = false
     mocks.status.isPending = true
@@ -85,6 +115,7 @@ describe("CryptoTopUpCard", () => {
   })
 
   afterEach(() => {
+    disposeSignal?.()
     vi.clearAllMocks()
   })
 
@@ -120,7 +151,7 @@ describe("CryptoTopUpCard", () => {
     expect(container.querySelector(`svg[data-value="${address}"]`)).toBeTruthy()
     // TAO tab: 1 TAO ≈ $300 ≈ 300B credits.
     expect(screen.getByText("$300.00")).toBeTruthy()
-    fireEvent.click(screen.getByRole("tab", { name: "$DITTO" }))
+    fireEvent.click(screen.getByRole("button", { name: "$DITTO" }))
     expect(screen.getByText("$3.00")).toBeTruthy()
     expect(screen.getByText("Suggested hotkey")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Copy Address" }))
@@ -128,6 +159,56 @@ describe("CryptoTopUpCard", () => {
       expect(mocks.copyTextToClipboard).toHaveBeenCalledWith(address)
     )
     expect(mocks.toast.success).toHaveBeenCalled()
+  })
+
+  it("renders nothing while the status is still pending", () => {
+    render(() => <CryptoTopUpCard />)
+    expect(screen.queryByText("Pay with crypto")).toBeNull()
+  })
+
+  it("shows the crypto bonus line and the sync-error state", () => {
+    mocks.status.data = enabledStatus({
+      address: "5Dcm",
+      bonusBps: 1000,
+      syncError: "chain sync unavailable",
+    })
+    mocks.status.isSuccess = true
+    mocks.status.isPending = false
+    render(() => <CryptoTopUpCard />)
+    expect(screen.getByText("Includes a 10% crypto bonus")).toBeTruthy()
+    expect(screen.getByText("Chain check unavailable, retrying.")).toBeTruthy()
+  })
+
+  it("toasts once and refreshes the balance when a new deposit lands", async () => {
+    const deposit = {
+      id: 7,
+      asset: "tao" as const,
+      amountRao: 1_000_000_000,
+      amount: "1",
+      unitUsd: 300,
+      usdCents: 30_000,
+      credits: 300_000_000_000,
+      blockNumber: 7_000_001,
+      status: "credited",
+      createdAt: "2026-09-02T00:00:00Z",
+    }
+    mocks.status.data = enabledStatus({ address: "5Dcm", deposits: [] })
+    mocks.status.isSuccess = true
+    mocks.status.isPending = false
+    render(() => <CryptoTopUpCard />)
+    expect(mocks.toast.success).not.toHaveBeenCalled()
+
+    mocks.status.data = enabledStatus({ address: "5Dcm", deposits: [deposit] })
+    mocks.bumpStatus?.()
+    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledTimes(1))
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["user"],
+    })
+
+    // A plain refetch with the same deposit must not toast again.
+    mocks.bumpStatus?.()
+    await waitFor(() => expect(screen.getByText("1 TAO")).toBeTruthy())
+    expect(mocks.toast.success).toHaveBeenCalledTimes(1)
   })
 
   it("lists credited deposits", () => {
