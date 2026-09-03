@@ -2734,6 +2734,31 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (path === "/api/v5/inference/endpoints") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        baseUrl: "https://api.heyditto.ai/v1",
+        endpoints: [],
+        limit: 1,
+        used: 0,
+      },
+    }
+  }
+
+  if (path === "/api/v5/inference/tools") {
+    return { handled: true, status: 200, body: { tools: [] } }
+  }
+
+  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/keys$/.test(path)) {
+    return { handled: true, status: 200, body: { keys: [] } }
+  }
+
+  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/sessions$/.test(path)) {
+    return { handled: true, status: 200, body: { sessions: [] } }
+  }
+
   if (path === "/api/v2/mcp/keys") {
     return {
       handled: true,

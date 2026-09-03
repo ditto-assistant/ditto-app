@@ -1,0 +1,1191 @@
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ClipboardCopy,
+  Download,
+  KeyRound,
+  Plus,
+  Server,
+  Trash2,
+} from "lucide-solid"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch as SolidSwitch,
+} from "solid-js"
+import { toast } from "sonner-solid"
+import {
+  getInferenceTraceDownload,
+  INFERENCE_DEFAULT_MEMORY_DEPTH,
+  INFERENCE_KEY_EXPIRIES,
+  INFERENCE_MAX_MEMORY_DEPTH,
+  INFERENCE_SLUG_PATTERN,
+  INFERENCE_UNLIMITED,
+  type InferenceAPIKey,
+  type InferenceEndpoint,
+  type InferenceGranularity,
+  type InferenceKeyExpiry,
+  type InferenceSpendPeriod,
+  slugifyEndpointName,
+} from "@/api/inferenceEndpoints"
+import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import ErrorState from "@/components/ui/ErrorState"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import {
+  useCreateInferenceEndpoint,
+  useCreateInferenceKey,
+  useDeleteInferenceEndpoint,
+  useInferenceEndpointKeys,
+  useInferenceEndpoints,
+  useInferenceSessions,
+  useInferenceTools,
+  useInferenceTraces,
+  useRevokeInferenceKey,
+  useUpdateInferenceEndpoint,
+} from "@/hooks/useInferenceEndpoints"
+import { msg, T, useT, Var } from "@/i18n"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { cn } from "@/lib/utils"
+import ToolPicker from "./ToolPicker"
+
+const DEFAULT_MODEL = "anthropic/claude-sonnet-4"
+
+const SPEND_PERIODS: InferenceSpendPeriod[] = [
+  "daily",
+  "weekly",
+  "monthly",
+  "yearly",
+  "never",
+]
+const GRANULARITIES: InferenceGranularity[] = ["final", "tool", "full"]
+
+function periodLabel(p: InferenceSpendPeriod): string {
+  switch (p) {
+    case "daily":
+      return msg("resets daily")
+    case "weekly":
+      return msg("resets weekly")
+    case "monthly":
+      return msg("resets monthly")
+    case "yearly":
+      return msg("resets yearly")
+    default:
+      return msg("lifetime")
+  }
+}
+
+function expiryLabel(e: InferenceKeyExpiry): string {
+  switch (e) {
+    case "1d":
+      return msg("1 day")
+    case "1w":
+      return msg("1 week")
+    case "1mo":
+      return msg("1 month")
+    case "3mo":
+      return msg("3 months")
+    case "6mo":
+      return msg("6 months")
+    case "1y":
+      return msg("1 year")
+    default:
+      return msg("never")
+  }
+}
+
+function formatDate(date: Date): string {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(date))
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`
+}
+
+const CopyField: Component<{ value: string; label: string }> = (props) => {
+  const t = useT()
+  const [copied, setCopied] = createSignal(false)
+  const copy = async () => {
+    if (!(await copyTextToClipboard(props.value))) return
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+  return (
+    <div class="flex items-center gap-2">
+      <code class="flex-1 truncate rounded bg-muted px-3 py-2 font-mono text-xs select-all">
+        {props.value}
+      </code>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={copy}
+        aria-label={t(msg("Copy {{label}}"), { label: props.label })}
+      >
+        <Show when={copied()} fallback={<ClipboardCopy class="h-4 w-4" />}>
+          <Check class="h-4 w-4 text-green-500" />
+        </Show>
+      </Button>
+    </div>
+  )
+}
+
+type SnippetKind = "curl" | "python" | "typescript"
+
+function snippetFor(kind: SnippetKind, baseUrl: string, model: string) {
+  switch (kind) {
+    case "python":
+      return `from openai import OpenAI
+
+client = OpenAI(base_url="${baseUrl}", api_key="ditto_inf_...")
+reply = client.chat.completions.create(
+    model="${model}",
+    messages=[{"role": "user", "content": "What was I working on last week?"}],
+)
+print(reply.choices[0].message.content)`
+    case "typescript":
+      return `import OpenAI from "openai"
+
+const client = new OpenAI({ baseURL: "${baseUrl}", apiKey: "ditto_inf_..." })
+const reply = await client.chat.completions.create({
+  model: "${model}",
+  messages: [{ role: "user", content: "What was I working on last week?" }],
+})
+console.log(reply.choices[0].message.content)`
+    default:
+      return `curl ${baseUrl}/chat/completions \\
+  -H "Authorization: Bearer ditto_inf_..." \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"${model}","messages":[{"role":"user","content":"What was I working on last week?"}]}'`
+  }
+}
+
+/** Spend limit + reset period inputs shared by endpoints and keys. */
+const SpendPolicyFields: Component<{
+  idPrefix: string
+  limit: number
+  period: InferenceSpendPeriod
+  onLimit: (v: number) => void
+  onPeriod: (v: InferenceSpendPeriod) => void
+}> = (props) => {
+  const t = useT()
+  return (
+    <div class="grid gap-3 sm:grid-cols-2">
+      <div class="space-y-1">
+        <Label for={`${props.idPrefix}-limit`}>
+          <T>Spending limit (credits, 0 = unlimited)</T>
+        </Label>
+        <Input
+          id={`${props.idPrefix}-limit`}
+          type="number"
+          min={0}
+          value={props.limit}
+          onInput={(e) => props.onLimit(Number(e.currentTarget.value) || 0)}
+        />
+      </div>
+      <div class="space-y-1">
+        <Label for={`${props.idPrefix}-period`}>
+          <T>Limit resets</T>
+        </Label>
+        <select
+          id={`${props.idPrefix}-period`}
+          class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+          value={props.period}
+          onChange={(e) =>
+            props.onPeriod(e.currentTarget.value as InferenceSpendPeriod)
+          }
+        >
+          <For each={SPEND_PERIODS}>
+            {(p) => <option value={p}>{t(periodLabel(p))}</option>}
+          </For>
+        </select>
+      </div>
+    </div>
+  )
+}
+
+const KeyRow: Component<{
+  apiKey: InferenceAPIKey
+  onRevoke: () => void
+}> = (props) => {
+  const t = useT()
+  const revoked = () => !!props.apiKey.revokedAt
+  const expired = () =>
+    !!props.apiKey.expiresAt && new Date(props.apiKey.expiresAt) < new Date()
+  return (
+    <div
+      class={cn(
+        "flex items-center justify-between gap-2 rounded-md border px-3 py-2",
+        revoked() || expired() ? "opacity-50" : "bg-card"
+      )}
+    >
+      <div class="min-w-0 space-y-0.5">
+        <div class="flex flex-wrap items-center gap-2 text-sm">
+          <KeyRound class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span class="font-medium truncate">
+            {props.apiKey.name || t(msg("Unnamed key"))}
+          </span>
+          <code class="text-xs text-muted-foreground">
+            ditto_inf_…{props.apiKey.keyHint}
+          </code>
+          <Show when={revoked()}>
+            <Badge variant="destructive">
+              <T>Revoked</T>
+            </Badge>
+          </Show>
+          <Show when={!revoked() && expired()}>
+            <Badge variant="destructive">
+              <T>Expired</T>
+            </Badge>
+          </Show>
+        </div>
+        <div class="flex flex-wrap gap-3 text-xs text-muted-foreground">
+          <span>
+            {props.apiKey.expiresAt
+              ? t(msg("Expires {{date}}"), {
+                  date: formatDate(props.apiKey.expiresAt),
+                })
+              : t(msg("Never expires"))}
+          </span>
+          <span>
+            {props.apiKey.spendLimitTokens
+              ? `${props.apiKey.spentTokens.toLocaleString()} / ${props.apiKey.spendLimitTokens.toLocaleString()} · ${t(periodLabel(props.apiKey.spendPeriod))}`
+              : t(msg("No spending limit"))}
+          </span>
+          <Show when={props.apiKey.lastUsedAt}>
+            {(d) => (
+              <span>
+                <T>
+                  Last used <Var>{formatDate(d())}</Var>
+                </T>
+              </span>
+            )}
+          </Show>
+        </div>
+      </div>
+      <Show when={!revoked()}>
+        <Button
+          variant="ghost"
+          size="sm"
+          class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+          onClick={props.onRevoke}
+          aria-label={t(msg("Revoke key {{name}}"), {
+            name: props.apiKey.name || props.apiKey.keyHint,
+          })}
+        >
+          <Trash2 class="h-4 w-4" />
+        </Button>
+      </Show>
+    </div>
+  )
+}
+
+/** Keys for one endpoint: list, mint with expiry + spend policy, revoke. */
+const EndpointKeys: Component<{ endpoint: InferenceEndpoint }> = (props) => {
+  const t = useT()
+  const endpointId = () => props.endpoint.id
+  const keys = useInferenceEndpointKeys(endpointId)
+  const createKey = useCreateInferenceKey()
+  const revokeKey = useRevokeInferenceKey()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const [name, setName] = createSignal("")
+  const [expiry, setExpiry] = createSignal<InferenceKeyExpiry>("never")
+  const [limit, setLimit] = createSignal(0)
+  const [period, setPeriod] = createSignal<InferenceSpendPeriod>("monthly")
+  const [newKey, setNewKey] = createSignal<string | null>(null)
+
+  const mint = () => {
+    createKey.mutate(
+      {
+        endpointId: endpointId(),
+        input: {
+          name: name().trim(),
+          expiresIn: expiry(),
+          spendLimitTokens: limit(),
+          spendPeriod: limit() > 0 ? period() : "never",
+        },
+      },
+      {
+        onSuccess: (key) => {
+          setNewKey(key.key ?? null)
+          setName("")
+        },
+      }
+    )
+  }
+
+  const confirmRevoke = (key: InferenceAPIKey) =>
+    showConfirmationDialog({
+      title: t(msg("Revoke key")),
+      content: t(
+        msg('Revoke "{{name}}"? Any client using it loses access immediately.'),
+        { name: key.name || key.keyHint }
+      ),
+      confirmLabel: t(msg("Revoke")),
+      cancelLabel: t(msg("Cancel")),
+      variant: "destructive",
+      onConfirm: () =>
+        revokeKey.mutate({ endpointId: endpointId(), keyId: key.id }),
+    })
+
+  return (
+    <div class="space-y-3">
+      <div class="space-y-2 rounded-md border border-border/60 p-3">
+        <p class="text-xs font-medium">
+          <T>New key</T>
+        </p>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="space-y-1">
+            <Label for={`key-name-${endpointId()}`}>
+              <T>Name</T>
+            </Label>
+            <Input
+              id={`key-name-${endpointId()}`}
+              value={name()}
+              placeholder={t(msg("cursor laptop"))}
+              onInput={(e) => setName(e.currentTarget.value)}
+            />
+          </div>
+          <div class="space-y-1">
+            <Label>
+              <T>Expires in</T>
+            </Label>
+            <div class="flex flex-wrap gap-1">
+              <For each={INFERENCE_KEY_EXPIRIES}>
+                {(e) => (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={expiry() === e ? "secondary" : "ghost"}
+                    onClick={() => setExpiry(e)}
+                  >
+                    {t(expiryLabel(e))}
+                  </Button>
+                )}
+              </For>
+            </div>
+          </div>
+        </div>
+        <SpendPolicyFields
+          idPrefix={`key-${endpointId()}`}
+          limit={limit()}
+          period={period()}
+          onLimit={setLimit}
+          onPeriod={setPeriod}
+        />
+        <div class="flex justify-end">
+          <Button size="sm" disabled={createKey.isPending} onClick={mint}>
+            <Plus class="mr-1 h-3.5 w-3.5" />
+            {createKey.isPending ? <T>Creating…</T> : <T>Create key</T>}
+          </Button>
+        </div>
+        <Show when={newKey()}>
+          {(k) => (
+            <NewKeyDisplay apiKey={k()} onDismiss={() => setNewKey(null)} />
+          )}
+        </Show>
+      </div>
+      <SolidSwitch>
+        <Match when={keys.isPending}>
+          <p class="text-xs text-muted-foreground">
+            <T>Loading keys…</T>
+          </p>
+        </Match>
+        <Match when={keys.isSuccess && keys.data.keys.length === 0}>
+          <p class="text-xs text-muted-foreground">
+            <T>No keys yet. Keys are unlimited; create one per client.</T>
+          </p>
+        </Match>
+        <Match when={keys.isSuccess && keys.data.keys.length > 0}>
+          <div class="space-y-1.5">
+            <For each={keys.isSuccess ? keys.data.keys : []}>
+              {(key) => (
+                <KeyRow apiKey={key} onRevoke={() => confirmRevoke(key)} />
+              )}
+            </For>
+          </div>
+        </Match>
+      </SolidSwitch>
+    </div>
+  )
+}
+
+/** Recorded sessions + downloadable traces for one endpoint. */
+const EndpointTraces: Component<{ endpoint: InferenceEndpoint }> = (props) => {
+  const t = useT()
+  const endpointId = () => props.endpoint.id
+  const sessions = useInferenceSessions(endpointId)
+  const [openSession, setOpenSession] = createSignal<string>("")
+  const traces = useInferenceTraces(openSession)
+
+  const download = async (traceId: string) => {
+    const result = await getInferenceTraceDownload(traceId)
+    if (result.err || !result.ok) {
+      toast.error(t(msg("Could not get a download link")))
+      return
+    }
+    window.open(result.ok.url, "_blank", "noopener")
+  }
+
+  return (
+    <div class="space-y-2">
+      <Show when={!props.endpoint.recordTrace}>
+        <p class="text-xs text-muted-foreground">
+          <T>
+            Trace recording is off for this endpoint. Turn it on to keep every
+            request as a JSON object in your storage, grouped by session.
+          </T>
+        </p>
+      </Show>
+      <SolidSwitch>
+        <Match when={sessions.isPending}>
+          <p class="text-xs text-muted-foreground">
+            <T>Loading sessions…</T>
+          </p>
+        </Match>
+        <Match when={sessions.isSuccess && sessions.data.sessions.length === 0}>
+          <p class="text-xs text-muted-foreground">
+            <T>No recorded sessions yet.</T>
+          </p>
+        </Match>
+        <Match when={sessions.isSuccess && sessions.data.sessions.length > 0}>
+          <div class="space-y-1.5">
+            <For each={sessions.isSuccess ? sessions.data.sessions : []}>
+              {(session) => (
+                <div class="rounded-md border px-3 py-2 text-xs">
+                  <button
+                    type="button"
+                    class="flex w-full items-center justify-between gap-2 text-left"
+                    onClick={() =>
+                      setOpenSession(
+                        openSession() === session.id ? "" : session.id
+                      )
+                    }
+                  >
+                    <span class="flex items-center gap-2">
+                      <Show
+                        when={openSession() === session.id}
+                        fallback={<ChevronRight class="h-3.5 w-3.5" />}
+                      >
+                        <ChevronDown class="h-3.5 w-3.5" />
+                      </Show>
+                      <code>{session.sessionKey}</code>
+                      <span class="text-muted-foreground">
+                        {session.turnCount} <T>turns</T> ·{" "}
+                        {formatBytes(session.traceBytes)}
+                      </span>
+                    </span>
+                    <span class="text-muted-foreground">
+                      {formatDate(session.lastSeenAt)}
+                    </span>
+                  </button>
+                  <Show when={openSession() === session.id && traces.isSuccess}>
+                    <div class="mt-2 space-y-1 border-t border-border/60 pt-2">
+                      <Show
+                        when={traces.isSuccess && traces.data.systemPromptUrl}
+                      >
+                        {(url) => (
+                          <a
+                            class="text-primary underline"
+                            href={url()}
+                            target="_blank"
+                            rel="noopener"
+                          >
+                            <T>System prompt</T>
+                          </a>
+                        )}
+                      </Show>
+                      <For each={traces.isSuccess ? traces.data.traces : []}>
+                        {(trace) => (
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="text-muted-foreground">
+                              #{trace.turnIndex} · {trace.model} ·{" "}
+                              {trace.promptTokens + trace.completionTokens}{" "}
+                              <T>tokens</T> · {trace.toolCalls} <T>tools</T> ·{" "}
+                              {formatBytes(trace.bytes)}
+                            </span>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              class="h-7 px-2"
+                              onClick={() => download(trace.id)}
+                              aria-label={t(msg("Download trace"))}
+                            >
+                              <Download class="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </div>
+              )}
+            </For>
+          </div>
+        </Match>
+      </SolidSwitch>
+    </div>
+  )
+}
+
+/** Editable settings for one endpoint. */
+const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
+  const t = useT()
+  const update = useUpdateInferenceEndpoint()
+  const tools = useInferenceTools()
+  const [model, setModel] = createSignal(props.endpoint.model)
+  const [depth, setDepth] = createSignal(props.endpoint.memoryDepth)
+  const [rounds, setRounds] = createSignal(props.endpoint.maxToolRounds)
+  const [systemPrompt, setSystemPrompt] = createSignal(
+    props.endpoint.systemPrompt
+  )
+  const [granularity, setGranularity] = createSignal<InferenceGranularity>(
+    props.endpoint.streamGranularity
+  )
+  const [limit, setLimit] = createSignal(props.endpoint.spendLimitTokens ?? 0)
+  const [period, setPeriod] = createSignal<InferenceSpendPeriod>(
+    props.endpoint.spendPeriod
+  )
+  const [selectedTools, setSelectedTools] = createSignal<string[]>([
+    ...props.endpoint.tools,
+  ])
+  const [showTools, setShowTools] = createSignal(false)
+
+  const toggleTool = (name: string) =>
+    setSelectedTools((s) =>
+      s.includes(name) ? s.filter((x) => x !== name) : [...s, name]
+    )
+
+  const save = () =>
+    update.mutate({
+      id: props.endpoint.id,
+      input: {
+        model: model().trim(),
+        memoryDepth: depth(),
+        maxToolRounds: rounds(),
+        systemPrompt: systemPrompt().trim(),
+        streamGranularity: granularity(),
+        spendLimitTokens: limit(),
+        spendPeriod: period(),
+        tools: selectedTools(),
+      },
+    })
+
+  return (
+    <div class="space-y-3">
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div class="space-y-1">
+          <Label for={`model-${props.endpoint.id}`}>
+            <T>Provider model</T>
+          </Label>
+          <Input
+            id={`model-${props.endpoint.id}`}
+            value={model()}
+            onInput={(e) => setModel(e.currentTarget.value)}
+          />
+          <p class="text-xs text-muted-foreground">
+            <T>
+              OpenRouter ids, or gm/, chutes/, engy/ prefixes for native
+              providers.
+            </T>
+          </p>
+        </div>
+        <div class="space-y-1">
+          <Label for={`granularity-${props.endpoint.id}`}>
+            <T>Tool streaming</T>
+          </Label>
+          <select
+            id={`granularity-${props.endpoint.id}`}
+            class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            value={granularity()}
+            onChange={(e) =>
+              setGranularity(e.currentTarget.value as InferenceGranularity)
+            }
+          >
+            <For each={GRANULARITIES}>
+              {(g) => (
+                <option value={g}>
+                  {g === "final"
+                    ? t(msg("Final answer only"))
+                    : g === "tool"
+                      ? t(msg("Each tool call and result"))
+                      : t(msg("Full: arguments and results"))}
+                </option>
+              )}
+            </For>
+          </select>
+        </div>
+        <div class="space-y-1">
+          <Label for={`depth-${props.endpoint.id}`}>
+            <T>Memory depth</T>
+          </Label>
+          <Input
+            id={`depth-${props.endpoint.id}`}
+            type="number"
+            min={0}
+            max={INFERENCE_MAX_MEMORY_DEPTH}
+            value={depth()}
+            onInput={(e) => setDepth(Number(e.currentTarget.value) || 0)}
+          />
+        </div>
+        <div class="space-y-1">
+          <Label for={`rounds-${props.endpoint.id}`}>
+            <T>Max server tool rounds</T>
+          </Label>
+          <Input
+            id={`rounds-${props.endpoint.id}`}
+            type="number"
+            min={0}
+            max={32}
+            value={rounds()}
+            onInput={(e) => setRounds(Number(e.currentTarget.value) || 0)}
+          />
+        </div>
+      </div>
+      <div class="space-y-1">
+        <Label for={`prompt-${props.endpoint.id}`}>
+          <T>System prompt</T>
+        </Label>
+        <Textarea
+          id={`prompt-${props.endpoint.id}`}
+          rows={3}
+          value={systemPrompt()}
+          placeholder={t(
+            msg("Encode a skill or persona this endpoint always carries…")
+          )}
+          onInput={(e) => setSystemPrompt(e.currentTarget.value)}
+        />
+      </div>
+      <SpendPolicyFields
+        idPrefix={`ep-${props.endpoint.id}`}
+        limit={limit()}
+        period={period()}
+        onLimit={setLimit}
+        onPeriod={setPeriod}
+      />
+      <div class="space-y-2">
+        <button
+          type="button"
+          class="flex items-center gap-1 text-sm font-medium"
+          onClick={() => setShowTools(!showTools())}
+        >
+          <Show
+            when={showTools()}
+            fallback={<ChevronRight class="h-3.5 w-3.5" />}
+          >
+            <ChevronDown class="h-3.5 w-3.5" />
+          </Show>
+          <T>Server-side tools</T>
+          <Badge variant="secondary">{selectedTools().length}</Badge>
+        </button>
+        <p class="text-xs text-muted-foreground">
+          <T>
+            Ditto runs these on the server during a request: memory search, web
+            search, link reading, settings, Google, and your connected MCP
+            servers. Your client never sees them as tool calls.
+          </T>
+        </p>
+        <Show when={showTools()}>
+          <Show
+            when={tools.isSuccess}
+            fallback={
+              <p class="text-xs text-muted-foreground">
+                <T>Loading tools…</T>
+              </p>
+            }
+          >
+            <ToolPicker
+              tools={tools.isSuccess ? tools.data.tools : []}
+              selected={(n) => selectedTools().includes(n)}
+              onToggle={toggleTool}
+            />
+          </Show>
+        </Show>
+      </div>
+      <div class="flex justify-end">
+        <Button size="sm" disabled={update.isPending} onClick={save}>
+          {update.isPending ? <T>Saving…</T> : <T>Save endpoint</T>}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+const EndpointCard: Component<{
+  endpoint: InferenceEndpoint
+  selected: boolean
+  onSelect: () => void
+  onDelete: () => void
+  onToggle: (
+    field: "recallEnabled" | "recordEnabled" | "recordTrace",
+    value: boolean
+  ) => void
+}> = (props) => {
+  const t = useT()
+  const [tab, setTab] = createSignal<"settings" | "keys" | "traces" | null>(
+    null
+  )
+  const toggleTab = (next: "settings" | "keys" | "traces") =>
+    setTab(tab() === next ? null : next)
+  return (
+    <div
+      class={cn(
+        "rounded-lg border px-4 py-3 space-y-2",
+        props.selected ? "border-primary/50 bg-primary/5" : "bg-card"
+      )}
+    >
+      <div class="flex items-start justify-between gap-2">
+        <button
+          type="button"
+          class="min-w-0 flex-1 text-left"
+          onClick={props.onSelect}
+          aria-label={t(msg("Select endpoint {{slug}}"), {
+            slug: props.endpoint.slug,
+          })}
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <Server class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <code class="text-sm font-medium">{props.endpoint.slug}</code>
+            <span class="truncate text-xs text-muted-foreground">
+              {props.endpoint.name}
+            </span>
+          </div>
+          <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <Badge variant="outline">{props.endpoint.model}</Badge>
+            <Badge variant="secondary">
+              <T>
+                memory <Var>{props.endpoint.memoryDepth}</Var>
+              </T>
+            </Badge>
+            <Badge variant="secondary">
+              <T>
+                tools <Var>{props.endpoint.tools.length}</Var>
+              </T>
+            </Badge>
+            <Badge variant="secondary">
+              {props.endpoint.spendLimitTokens
+                ? `${props.endpoint.spentTokens.toLocaleString()} / ${props.endpoint.spendLimitTokens.toLocaleString()} · ${t(periodLabel(props.endpoint.spendPeriod))}`
+                : t(msg("no spending limit"))}
+            </Badge>
+          </div>
+        </button>
+        <Button
+          variant="ghost"
+          size="sm"
+          class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+          onClick={props.onDelete}
+          aria-label={t(msg("Delete endpoint {{slug}}"), {
+            slug: props.endpoint.slug,
+          })}
+        >
+          <Trash2 class="h-4 w-4" />
+        </Button>
+      </div>
+      <div class="flex flex-wrap gap-4 text-xs">
+        <label class="flex items-center gap-2">
+          <Switch
+            checked={props.endpoint.recallEnabled}
+            onChange={(v) => props.onToggle("recallEnabled", v)}
+            aria-label={t(msg("Recall memories for {{slug}}"), {
+              slug: props.endpoint.slug,
+            })}
+          />
+          <T>Recall memories</T>
+        </label>
+        <label class="flex items-center gap-2">
+          <Switch
+            checked={props.endpoint.recordEnabled}
+            onChange={(v) => props.onToggle("recordEnabled", v)}
+            aria-label={t(msg("Record sessions for {{slug}}"), {
+              slug: props.endpoint.slug,
+            })}
+          />
+          <T>Record memories</T>
+        </label>
+        <label class="flex items-center gap-2">
+          <Switch
+            checked={props.endpoint.recordTrace}
+            onChange={(v) => props.onToggle("recordTrace", v)}
+            aria-label={t(msg("Record traces for {{slug}}"), {
+              slug: props.endpoint.slug,
+            })}
+          />
+          <T>Record raw traces</T>
+        </label>
+      </div>
+      <div class="flex gap-1">
+        <Button
+          size="sm"
+          variant={tab() === "keys" ? "secondary" : "ghost"}
+          onClick={() => toggleTab("keys")}
+        >
+          <KeyRound class="mr-1 h-3.5 w-3.5" />
+          <T>Keys</T>
+        </Button>
+        <Button
+          size="sm"
+          variant={tab() === "settings" ? "secondary" : "ghost"}
+          onClick={() => toggleTab("settings")}
+        >
+          <T>Settings</T>
+        </Button>
+        <Button
+          size="sm"
+          variant={tab() === "traces" ? "secondary" : "ghost"}
+          onClick={() => toggleTab("traces")}
+        >
+          <T>Traces</T>
+        </Button>
+      </div>
+      <Show when={tab() === "keys"}>
+        <EndpointKeys endpoint={props.endpoint} />
+      </Show>
+      <Show when={tab() === "settings"}>
+        <EndpointEditor endpoint={props.endpoint} />
+      </Show>
+      <Show when={tab() === "traces"}>
+        <EndpointTraces endpoint={props.endpoint} />
+      </Show>
+    </div>
+  )
+}
+
+/**
+ * Settings → Developer → Inference endpoints. Endpoints are the customized,
+ * tier-limited entity (model, memory, tools, streaming, spend policy); keys are
+ * unlimited per-endpoint credentials with their own expiry and spend policy.
+ */
+const InferenceEndpointsSection: Component = () => {
+  const t = useT()
+  const endpoints = useInferenceEndpoints()
+  const createEndpoint = useCreateInferenceEndpoint()
+  const updateEndpoint = useUpdateInferenceEndpoint()
+  const deleteEndpoint = useDeleteInferenceEndpoint()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const [showForm, setShowForm] = createSignal(false)
+  const [name, setName] = createSignal("")
+  const [slug, setSlug] = createSignal("")
+  const [slugTouched, setSlugTouched] = createSignal(false)
+  const [model, setModel] = createSignal(DEFAULT_MODEL)
+  const [memoryDepth, setMemoryDepth] = createSignal(
+    INFERENCE_DEFAULT_MEMORY_DEPTH
+  )
+  const [selectedSlug, setSelectedSlug] = createSignal<string | null>(null)
+  const [snippet, setSnippet] = createSignal<SnippetKind>("python")
+
+  const baseUrl = createMemo(
+    () => endpoints.data?.baseUrl ?? "https://api.heyditto.ai/v1"
+  )
+  const list = createMemo(() => endpoints.data?.endpoints ?? [])
+  const limit = createMemo(() => endpoints.data?.limit ?? INFERENCE_UNLIMITED)
+  const atLimit = createMemo(
+    () => limit() !== INFERENCE_UNLIMITED && list().length >= limit()
+  )
+  const activeSlug = createMemo(
+    () => selectedSlug() ?? list()[0]?.slug ?? DEFAULT_MODEL
+  )
+  const slugValid = createMemo(() => INFERENCE_SLUG_PATTERN.test(slug()))
+  const canSubmit = createMemo(
+    () =>
+      slugValid() &&
+      model().trim() !== "" &&
+      memoryDepth() >= 0 &&
+      memoryDepth() <= INFERENCE_MAX_MEMORY_DEPTH &&
+      !createEndpoint.isPending &&
+      !atLimit()
+  )
+
+  const onNameInput = (value: string) => {
+    setName(value)
+    if (!slugTouched()) setSlug(slugifyEndpointName(value))
+  }
+
+  const resetForm = () => {
+    setName("")
+    setSlug("")
+    setSlugTouched(false)
+    setModel(DEFAULT_MODEL)
+    setMemoryDepth(INFERENCE_DEFAULT_MEMORY_DEPTH)
+    setShowForm(false)
+  }
+
+  const submit = () => {
+    if (!canSubmit()) return
+    createEndpoint.mutate(
+      {
+        slug: slug(),
+        name: name().trim() || slug(),
+        model: model().trim(),
+        memoryDepth: memoryDepth(),
+        recallEnabled: true,
+        recordEnabled: true,
+      },
+      {
+        onSuccess: (created) => {
+          setSelectedSlug(created.slug)
+          resetForm()
+        },
+      }
+    )
+  }
+
+  const confirmDelete = (endpoint: InferenceEndpoint) => {
+    showConfirmationDialog({
+      title: t(msg("Delete endpoint")),
+      content: t(
+        msg(
+          'Delete "{{slug}}"? Its keys stop working and clients using it as their model will start getting errors. Recorded memories and traces are kept.'
+        ),
+        { slug: endpoint.slug }
+      ),
+      confirmLabel: t(msg("Delete")),
+      cancelLabel: t(msg("Cancel")),
+      variant: "destructive",
+      onConfirm: () =>
+        deleteEndpoint.mutate({ id: endpoint.id, slug: endpoint.slug }),
+    })
+  }
+
+  return (
+    <section class="space-y-4 rounded-lg border border-border/60 p-4">
+      <div>
+        <h3 class="flex items-center gap-2 text-sm font-medium">
+          <Server class="h-4 w-4" /> <T>Inference endpoints</T>
+        </h3>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">
+          <T>
+            Your Ditto account is an OpenAI-compatible endpoint. Point Cursor,
+            Claude Code, Hermes, pi, opencode or the OpenAI SDK at it with an
+            endpoint key: Ditto injects your memories, runs the endpoint's
+            server-side tools, and records each session. Endpoints are what you
+            customize; keys are unlimited per endpoint.
+          </T>
+        </p>
+      </div>
+
+      <div class="space-y-2">
+        <Label>
+          <T>Base URL</T>
+        </Label>
+        <CopyField value={baseUrl()} label={t(msg("base URL"))} />
+      </div>
+
+      <div class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <Label>
+              <T>Endpoints</T>
+            </Label>
+            <Show when={limit() !== INFERENCE_UNLIMITED}>
+              <Badge variant={atLimit() ? "destructive" : "secondary"}>
+                {list().length} / {limit()}
+              </Badge>
+            </Show>
+          </div>
+          <Button
+            size="sm"
+            variant={showForm() ? "ghost" : "default"}
+            disabled={!showForm() && atLimit()}
+            onClick={() => (showForm() ? resetForm() : setShowForm(true))}
+          >
+            <Show when={!showForm()} fallback={<T>Cancel</T>}>
+              <Plus class="mr-1 h-3.5 w-3.5" />
+              <T>New endpoint</T>
+            </Show>
+          </Button>
+        </div>
+        <Show when={atLimit()}>
+          <p class="text-xs text-muted-foreground">
+            <T>
+              Your plan's endpoint slots are used. Upgrade to Hero for unlimited
+              endpoints, or add keys to an existing endpoint.
+            </T>
+          </p>
+        </Show>
+
+        <Show when={showForm()}>
+          <form
+            class="space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              submit()
+            }}
+          >
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div class="space-y-1">
+                <Label for="inference-name">
+                  <T>Name</T>
+                </Label>
+                <Input
+                  id="inference-name"
+                  value={name()}
+                  placeholder={t(msg("Fable · Work"))}
+                  onInput={(e) => onNameInput(e.currentTarget.value)}
+                />
+              </div>
+              <div class="space-y-1">
+                <Label for="inference-slug">
+                  <T>Slug (used as the model name)</T>
+                </Label>
+                <Input
+                  id="inference-slug"
+                  value={slug()}
+                  placeholder="fable-work"
+                  aria-invalid={slug() !== "" && !slugValid()}
+                  onInput={(e) => {
+                    setSlugTouched(true)
+                    setSlug(e.currentTarget.value.toLowerCase())
+                  }}
+                />
+                <Show when={slug() !== "" && !slugValid()}>
+                  <p class="text-xs text-destructive">
+                    <T>
+                      2–64 lowercase letters, digits or dashes; must start with
+                      a letter or digit.
+                    </T>
+                  </p>
+                </Show>
+              </div>
+              <div class="space-y-1">
+                <Label for="inference-model">
+                  <T>Provider model</T>
+                </Label>
+                <Input
+                  id="inference-model"
+                  value={model()}
+                  placeholder={DEFAULT_MODEL}
+                  onInput={(e) => setModel(e.currentTarget.value)}
+                />
+              </div>
+              <div class="space-y-1">
+                <Label for="inference-depth">
+                  <T>Memory depth</T>
+                </Label>
+                <Input
+                  id="inference-depth"
+                  type="number"
+                  min={0}
+                  max={INFERENCE_MAX_MEMORY_DEPTH}
+                  value={memoryDepth()}
+                  onInput={(e) =>
+                    setMemoryDepth(Number(e.currentTarget.value) || 0)
+                  }
+                />
+              </div>
+            </div>
+            <p class="text-xs text-muted-foreground">
+              <T>
+                Tools, system prompt, streaming and spending limits are edited
+                after creation.
+              </T>
+            </p>
+            <div class="flex justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={resetForm}>
+                <T>Cancel</T>
+              </Button>
+              <Button type="submit" disabled={!canSubmit()}>
+                {createEndpoint.isPending ? (
+                  <T>Creating…</T>
+                ) : (
+                  <T>Create endpoint</T>
+                )}
+              </Button>
+            </div>
+          </form>
+        </Show>
+
+        <SolidSwitch>
+          <Match when={endpoints.isLoading}>
+            <p class="text-sm text-muted-foreground">
+              <T>Loading endpoints…</T>
+            </p>
+          </Match>
+          <Match when={endpoints.isError}>
+            <ErrorState
+              title={t(msg("Inference endpoints"))}
+              message={t(msg("Failed to load endpoints"))}
+              onRetry={() => endpoints.refetch()}
+            />
+          </Match>
+          <Match when={list().length === 0}>
+            <p class="text-sm text-muted-foreground">
+              <T>
+                No endpoints yet. Create one to get a key; the slug becomes the
+                model name your clients use.
+              </T>
+            </p>
+          </Match>
+          <Match when={list().length > 0}>
+            <div class="space-y-2">
+              <For each={list()}>
+                {(endpoint) => (
+                  <EndpointCard
+                    endpoint={endpoint}
+                    selected={activeSlug() === endpoint.slug}
+                    onSelect={() => setSelectedSlug(endpoint.slug)}
+                    onDelete={() => confirmDelete(endpoint)}
+                    onToggle={(field, value) =>
+                      updateEndpoint.mutate({
+                        id: endpoint.id,
+                        input: { [field]: value },
+                      })
+                    }
+                  />
+                )}
+              </For>
+            </div>
+          </Match>
+        </SolidSwitch>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <Label>
+            <T>Quickstart</T>
+          </Label>
+          <div class="flex gap-1">
+            <For each={["python", "typescript", "curl"] as SnippetKind[]}>
+              {(kind) => (
+                <Button
+                  size="sm"
+                  variant={snippet() === kind ? "secondary" : "ghost"}
+                  onClick={() => setSnippet(kind)}
+                >
+                  {kind}
+                </Button>
+              )}
+            </For>
+          </div>
+        </div>
+        <pre class="overflow-x-auto rounded bg-muted px-3 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
+          {snippetFor(snippet(), baseUrl(), activeSlug())}
+        </pre>
+        <p class="text-xs text-muted-foreground">
+          <T>
+            Any OpenAI chat-completions argument works, including OpenRouter
+            extras like provider routing. Send <Var>X-Ditto-Session-Id</Var> to
+            keep a project or agent in its own memory thread and trace session.
+          </T>
+        </p>
+      </div>
+    </section>
+  )
+}
+
+export default InferenceEndpointsSection
