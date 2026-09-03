@@ -538,6 +538,16 @@
             }
           }
           root.style.colorScheme = base
+          // Android bakes the manifest colors into the installed app's
+          // status-bar strip, so dark installs need the dark manifest twin.
+          var ml = document.querySelector('link[rel="manifest"]')
+          if (ml)
+            ml.setAttribute(
+              "href",
+              base === "dark"
+                ? "/manifest-dark.webmanifest"
+                : "/manifest.webmanifest"
+            )
           var m = document.querySelector('meta[name="theme-color"]')
           if (m) m.setAttribute("content", metaColor)
         } catch (e) {}

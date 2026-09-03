@@ -5,6 +5,7 @@ import {
   appearanceMetaColor,
   applyAppearance,
   DEFAULT_APPEARANCE,
+  manifestHrefFor,
   normalizeAppearance,
   type Theme,
   THEMES,
@@ -108,5 +109,51 @@ describe("color-scheme sync", () => {
   it("follows prefers-color-scheme for the system theme", () => {
     expect(applyTheme("system", true).style.colorScheme).toBe("dark")
     expect(applyTheme("system", false).style.colorScheme).toBe("light")
+  })
+})
+
+describe("manifest twin selection", () => {
+  const ensureManifestLink = () => {
+    let link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')
+    if (!link) {
+      link = document.createElement("link")
+      link.rel = "manifest"
+      document.head.appendChild(link)
+    }
+    return link
+  }
+
+  it("maps the base scheme to its manifest file", () => {
+    expect(manifestHrefFor("dark")).toBe("/manifest-dark.webmanifest")
+    expect(manifestHrefFor("light")).toBe("/manifest.webmanifest")
+  })
+
+  it("points the manifest link at the twin matching the resolved base", () => {
+    const link = ensureManifestLink()
+    applyAppearance(
+      document.documentElement,
+      { ...DEFAULT_APPEARANCE, theme: "dark" },
+      false
+    )
+    expect(link.getAttribute("href")).toBe("/manifest-dark.webmanifest")
+    applyAppearance(document.documentElement, DEFAULT_APPEARANCE, false)
+    expect(link.getAttribute("href")).toBe("/manifest.webmanifest")
+    applyAppearance(
+      document.documentElement,
+      { ...DEFAULT_APPEARANCE, theme: "midnight" },
+      false
+    )
+    expect(link.getAttribute("href")).toBe("/manifest-dark.webmanifest")
+  })
+
+  it("is mirrored by the pre-hydration bootstrap", () => {
+    const html = readFileSync(resolve("index.html"), "utf8")
+    const link = html.indexOf(
+      '<link rel="manifest" href="/manifest.webmanifest" />'
+    )
+    const swap = html.indexOf('"/manifest-dark.webmanifest"')
+    expect(link).toBeGreaterThan(-1)
+    // The link must precede the bootstrap so the script can retarget it.
+    expect(swap).toBeGreaterThan(link)
   })
 })

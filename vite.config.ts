@@ -5,11 +5,124 @@ import solidGrab from "solid-grab/vite"
 import { solidTranslate } from "solid-translate/vite"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "vite-plugin-solid"
+import type { Plugin } from "vite"
 import { defineConfig } from "vitest/config"
 
 import i18nConfig from "./solid-translate.config.json"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
+
+/** Status-bar / splash color of the dark palette (THEMES.dark in src/lib/appearance.ts). */
+const DARK_MANIFEST_COLOR = "#161618"
+export const DARK_MANIFEST_FILENAME = "manifest-dark.webmanifest"
+
+const pwaManifest = {
+  // Stable identity shared by the light and dark manifests below, so Chrome
+  // treats a swap between them as an update of the installed app, not a new one.
+  id: "/",
+  start_url: "/",
+  scope: "/",
+  display: "standalone" as const,
+  name: "Ditto",
+  short_name: "Ditto",
+  description: "Hey Ditto!",
+  // Matches the pre-hydration `theme-color` in index.html and the
+  // field the icons are drawn on, so the install splash is one
+  // continuous surface instead of a light mark on a dark screen.
+  theme_color: "#f7f7f8",
+  background_color: "#f7f7f8",
+  icons: [
+    {
+      src: "icons/round/favicon-16x16.png?v=paperditto-2",
+      sizes: "16x16",
+      type: "image/png",
+      purpose: "any",
+    },
+    {
+      src: "icons/round/favicon-32x32.png?v=paperditto-2",
+      sizes: "32x32",
+      type: "image/png",
+      purpose: "any",
+    },
+    {
+      src: "icons/round/favicon-64x64.png?v=paperditto-2",
+      sizes: "64x64",
+      type: "image/png",
+      purpose: "any",
+    },
+    {
+      src: "icons/round/android-chrome-192x192.png?v=paperditto-2",
+      sizes: "192x192",
+      type: "image/png",
+      purpose: "any",
+    },
+    {
+      src: "icons/round/ditto-icon-512x512.png?v=paperditto-2",
+      sizes: "512x512",
+      type: "image/png",
+      purpose: "any",
+    },
+    {
+      src: "icons/square/ditto-icon-maskable-512x512.png?v=paperditto-2",
+      sizes: "512x512",
+      type: "image/png",
+      purpose: "maskable",
+    },
+    // Android reads the largest maskable it can find when it bakes
+    // the launcher icon at install time; without a 1024 it upscales
+    // the 512.
+    {
+      src: "icons/square/ditto-icon-maskable-1024x1024.png?v=paperditto-2",
+      sizes: "1024x1024",
+      type: "image/png",
+      purpose: "maskable",
+    },
+  ],
+}
+
+/**
+ * Emit a dark twin of the PWA manifest. Android bakes `theme_color` /
+ * `background_color` into the installed WebAPK and paints the status-bar
+ * strip with them regardless of the page's <meta name="theme-color">, so a
+ * dark-theme install needs a manifest whose colors are dark. index.html and
+ * applyAppearance point <link rel="manifest"> at this file when the resolved
+ * base scheme is dark; Chrome then re-mints the WebAPK on its next update check.
+ */
+function darkManifestPlugin(): Plugin {
+  const darken = (manifest: Record<string, unknown>): string =>
+    JSON.stringify(
+      {
+        ...manifest,
+        theme_color: DARK_MANIFEST_COLOR,
+        background_color: DARK_MANIFEST_COLOR,
+      },
+      null,
+      2
+    )
+  return {
+    name: "ditto-dark-manifest",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.split("?")[0] !== `/${DARK_MANIFEST_FILENAME}`)
+          return next()
+        res.setHeader("Content-Type", "application/manifest+json")
+        res.end(darken(pwaManifest))
+      })
+    },
+    generateBundle(_options, bundle) {
+      const light = bundle["manifest.webmanifest"]
+      const source =
+        light && light.type === "asset" && typeof light.source === "string"
+          ? (JSON.parse(light.source) as Record<string, unknown>)
+          : pwaManifest
+      this.emitFile({
+        type: "asset",
+        fileName: DARK_MANIFEST_FILENAME,
+        source: darken(source),
+      })
+    },
+  }
+}
 
 export default defineConfig({
   test: {
@@ -52,63 +165,7 @@ export default defineConfig({
             // failure. Pairs with workbox skipWaiting/clientsClaim below.
             registerType: "autoUpdate",
             injectRegister: false,
-            manifest: {
-              name: "Ditto",
-              short_name: "Ditto",
-              description: "Hey Ditto!",
-              // Matches the pre-hydration `theme-color` in index.html and the
-              // field the icons are drawn on, so the install splash is one
-              // continuous surface instead of a light mark on a dark screen.
-              theme_color: "#f7f7f8",
-              background_color: "#f7f7f8",
-              icons: [
-                {
-                  src: "icons/round/favicon-16x16.png?v=paperditto-2",
-                  sizes: "16x16",
-                  type: "image/png",
-                  purpose: "any",
-                },
-                {
-                  src: "icons/round/favicon-32x32.png?v=paperditto-2",
-                  sizes: "32x32",
-                  type: "image/png",
-                  purpose: "any",
-                },
-                {
-                  src: "icons/round/favicon-64x64.png?v=paperditto-2",
-                  sizes: "64x64",
-                  type: "image/png",
-                  purpose: "any",
-                },
-                {
-                  src: "icons/round/android-chrome-192x192.png?v=paperditto-2",
-                  sizes: "192x192",
-                  type: "image/png",
-                  purpose: "any",
-                },
-                {
-                  src: "icons/round/ditto-icon-512x512.png?v=paperditto-2",
-                  sizes: "512x512",
-                  type: "image/png",
-                  purpose: "any",
-                },
-                {
-                  src: "icons/square/ditto-icon-maskable-512x512.png?v=paperditto-2",
-                  sizes: "512x512",
-                  type: "image/png",
-                  purpose: "maskable",
-                },
-                // Android reads the largest maskable it can find when it bakes
-                // the launcher icon at install time; without a 1024 it upscales
-                // the 512.
-                {
-                  src: "icons/square/ditto-icon-maskable-1024x1024.png?v=paperditto-2",
-                  sizes: "1024x1024",
-                  type: "image/png",
-                  purpose: "maskable",
-                },
-              ],
-            },
+            manifest: pwaManifest,
             devOptions: {
               enabled: true,
               type: "module",
@@ -199,6 +256,7 @@ export default defineConfig({
               ],
             },
           }),
+          darkManifestPlugin(),
         ]),
   ],
   assetsInclude: ["**/*.png", "**/*.jpg", "**/*.svg"],
