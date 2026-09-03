@@ -475,6 +475,33 @@ describe("Markdown editor paste", () => {
     expect(markdownEditorFocusClasses).toContain("focus-visible:ring-ring")
   })
 
+  it("strips active content from pasted Markdown before it reaches the DOM", () => {
+    const host = loadIntoDom("Start")
+    document.body.append(host)
+    const text = host.firstElementChild?.firstChild
+    if (!text) throw new Error("Expected editable text node")
+    const range = document.createRange()
+    range.setStart(text, text.textContent?.length ?? 0)
+    range.collapse(true)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    expect(
+      insertMarkdownPaste(
+        host,
+        '<span onclick="alert(1)">hi</span>\n\n<img src=x onerror="alert(1)">\n\n<script>alert(1)</script>'
+      )
+    ).toBe(true)
+    // Raw HTML in the Markdown is either escaped to text or allowlisted;
+    // nothing executable survives into the editor DOM.
+    expect(host.querySelector("script")).toBeNull()
+    expect(host.querySelector("img")).toBeNull()
+    expect(host.querySelector("[onclick],[onerror]")).toBeNull()
+    expect(host.textContent).toContain("hi")
+    host.remove()
+  })
+
   it("replaces a Cmd+A selection with parsed Markdown blocks", () => {
     const host = loadIntoDom("# Old title\n\nOld body")
     document.body.append(host)
@@ -1997,4 +2024,21 @@ describe("markdownToEditableHtml — perf", () => {
     expect(html.length).toBeGreaterThan(octupled.length)
     expect(html).toContain("ditto://subject/uuid-aaaa-bbbb-cccc")
   }, 30_000)
+})
+
+describe("Markdown editor tables", () => {
+  it("round-trips literal backslashes and escaped pipes in cells", () => {
+    const markdown = [
+      "| Path | Note |",
+      "| --- | --- |",
+      "| C:\\dir | a \\| b |",
+    ].join("\n")
+
+    const host = loadIntoDom(markdown)
+    const cells = Array.from(host.querySelectorAll("td"), (cell) =>
+      cell.textContent?.trim()
+    )
+    expect(cells).toEqual(["C:\\dir", "a | b"])
+    expect(editableElementToMarkdown(host)).toBe(markdown)
+  })
 })

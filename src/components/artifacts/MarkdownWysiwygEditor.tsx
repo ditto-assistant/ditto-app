@@ -5,6 +5,7 @@ import {
   on,
   onCleanup,
 } from "solid-js"
+import DOMPurify from "dompurify"
 import { msg, useT } from "@/i18n"
 import {
   decodeEscapedSafeMarkdownHtml,
@@ -367,6 +368,14 @@ export const isValidArtifactID = (id: string) =>
     const codePoint = character.codePointAt(0) ?? 0
     return "\\/?#".includes(character) || codePoint < 32 || codePoint === 127
   })
+
+// Escape delimiter pipes only (GFM: `\|` inside a cell is a literal pipe).
+// Backslashes in serialized cell text are inline-layer escapes (`\*`, `\_`)
+// that must stay single, so this deliberately does not double them; a literal
+// backslash directly before a pipe is not representable in the inline grammar
+// either way. splitMarkdownTableRow is the inverse.
+const escapeMarkdownTablePipes = (text: string) =>
+  text.replace(/\|/g, (pipe) => `\\${pipe}`)
 
 const splitMarkdownTableRow = (line: string) => {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "")
@@ -981,7 +990,13 @@ export const insertMarkdownPaste = (
   }
 
   const template = document.createElement("template")
-  template.innerHTML = markdownToEditableHtml(markdown, undefined, messages)
+  // Clipboard text is untrusted. markdownToEditableHtml escapes text and
+  // allowlists styled HTML, but run the result through DOMPurify as well so
+  // the paste path never depends on that pipeline alone.
+  template.innerHTML = DOMPurify.sanitize(
+    markdownToEditableHtml(markdown, undefined, messages),
+    { USE_PROFILES: { html: true }, ADD_ATTR: ["target", "contenteditable"] }
+  )
   const pastedNodes = Array.from(template.content.childNodes)
   if (pastedNodes.length === 0) return false
 
@@ -1258,12 +1273,12 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
         markdownBlock.querySelectorAll<HTMLTableRowElement>("tbody tr")
       ).map((row) =>
         Array.from(row.querySelectorAll<HTMLTableCellElement>("td")).map(
-          (cell) => markdownTextFromElement(cell).replace(/\|/g, "\\|")
+          (cell) => escapeMarkdownTablePipes(markdownTextFromElement(cell))
         )
       )
       if (headerCells.length === 0) continue
 
-      const header = `| ${headerCells.map((cell) => cell.replace(/\|/g, "\\|")).join(" | ")} |`
+      const header = `| ${headerCells.map(escapeMarkdownTablePipes).join(" | ")} |`
       const separator = `| ${headerCellElements
         .map((cell) => {
           const alignment = cell.dataset.markdownAlignment

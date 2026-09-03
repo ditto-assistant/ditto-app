@@ -107,9 +107,9 @@ describe("MCPKeysTabContent", () => {
     expect(webTab).toHaveAttribute("aria-pressed", "true")
 
     // The Web surface surfaces the MCP URL as a copyable field.
-    const urlValues = Array.from(document.querySelectorAll("code")).filter(
-      (el) => (el.textContent ?? "").includes("https://api.heyditto.ai/mcp")
-    )
+    const urlValues = screen
+      .getAllByText("https://api.heyditto.ai/mcp")
+      .filter((el) => el.tagName === "CODE")
     expect(urlValues.length).toBeGreaterThan(0)
   })
 
