@@ -290,6 +290,41 @@ async function waitForSimulator(page: Page) {
     { timeout: 30_000 }
   )
   await dismissBlockingOverlays(page)
+  // The first #main-content can mount before startup query hydration finishes.
+  // Installing a scenario probe at that point attributes an expected bootstrap
+  // replacement to whichever scenario happens to run next, so the failure
+  // moves between otherwise-independent cases on slower CI runners. Wait for
+  // a quiet shell window before measuring scenario-owned mutations.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const root = document.getElementById("root")!
+        let settleTimer = 0
+        const settle = () => {
+          window.clearTimeout(settleTimer)
+          settleTimer = window.setTimeout(() => {
+            observer.disconnect()
+            resolve()
+          }, 1_000)
+        }
+        const observer = new MutationObserver((mutations) => {
+          if (
+            mutations.some((mutation) =>
+              Array.from(mutation.removedNodes).some(
+                (node) =>
+                  node.nodeType === Node.ELEMENT_NODE &&
+                  ((node as Element).id === "main-content" ||
+                    !!(node as Element).querySelector?.("#main-content"))
+              )
+            )
+          ) {
+            settle()
+          }
+        })
+        observer.observe(root, { childList: true, subtree: true })
+        settle()
+      })
+  )
 }
 
 async function runMemoryMapLegendCollapse(page: Page, initiallyOpen: boolean) {
