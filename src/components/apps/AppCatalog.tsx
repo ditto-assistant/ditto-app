@@ -1118,12 +1118,13 @@ const ConnectionAccountRow: Component<{
   const active = () => props.connection.status === "ACTIVE"
   const email = () => props.connection.identity?.email.trim() ?? ""
   const identityName = () => props.connection.identity?.name.trim() ?? ""
+  const storedAlias = () => props.connection.alias.trim()
   const accountName = () =>
-    email()
-      ? emailRevealed()
-        ? email()
-        : maskEmail(email())
-      : identityName() || normalizedAlias() || props.fallbackLabel
+    (props.connection.label ?? "").trim() ||
+    (storedAlias().includes("@") ? "" : storedAlias()) ||
+    identityName() ||
+    props.fallbackLabel
+  const privateEmail = () => (emailRevealed() ? email() : maskEmail(email()))
 
   return (
     <div class="flex flex-col gap-3 p-3 sm:flex-row sm:items-center">
@@ -1141,37 +1142,35 @@ const ConnectionAccountRow: Component<{
             <span class="truncate text-sm font-medium text-foreground">
               {accountName()}
             </span>
-            <Show when={email()}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                class="h-7 w-7 shrink-0 text-muted-foreground"
-                aria-label={
-                  emailRevealed()
-                    ? t(msg("Hide account email"))
-                    : t(msg("Reveal account email"))
-                }
-                onClick={() => setEmailRevealed((value) => !value)}
-              >
-                <Show
-                  when={emailRevealed()}
-                  fallback={<Eye class="h-3.5 w-3.5" />}
-                >
-                  <EyeOff class="h-3.5 w-3.5" />
-                </Show>
-              </Button>
-            </Show>
           </div>
-          <Show when={identityName() && identityName() !== accountName()}>
-            <p class="truncate text-xs text-muted-foreground">
-              {identityName()}
-            </p>
-          </Show>
-          <Show when={props.connection.label && !editing()}>
-            <p class="truncate text-xs text-muted-foreground">
-              <T>Label:</T> {props.connection.label}
-            </p>
+          <Show
+            when={email()}
+            fallback={
+              <Show when={identityName() && identityName() !== accountName()}>
+                <p class="truncate text-xs text-muted-foreground">
+                  {identityName()}
+                </p>
+              </Show>
+            }
+          >
+            <button
+              type="button"
+              class="mt-0.5 inline-flex max-w-full items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={
+                emailRevealed()
+                  ? t(msg("Hide account email"))
+                  : t(msg("Reveal account email"))
+              }
+              onClick={() => setEmailRevealed((value) => !value)}
+            >
+              <span class="truncate">{privateEmail()}</span>
+              <Show
+                when={emailRevealed()}
+                fallback={<Eye class="h-3.5 w-3.5 shrink-0" />}
+              >
+                <EyeOff class="h-3.5 w-3.5 shrink-0" />
+              </Show>
+            </button>
           </Show>
           <p class="mt-1 text-[11px] text-muted-foreground">
             {active() ? <T>Ready to use</T> : props.connection.status}

@@ -34,7 +34,7 @@ const catalogResponse = {
         {
           id: "ca_123",
           status: "ACTIVE" as const,
-          alias: "peyton@omniaura.ai",
+          alias: "omniaura.ai",
           label: "Work",
           identity: { email: "peyton@omniaura.ai", name: "Peyton Spencer" },
         },

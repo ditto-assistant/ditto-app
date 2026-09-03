@@ -81,7 +81,7 @@ const apps = [
       {
         id: "ca-1",
         status: "ACTIVE" as const,
-        alias: "peyton@omniaura.ai",
+        alias: "omniaura.ai",
         label: "Work",
         identity: { email: "peyton@omniaura.ai", name: "Peyton Spencer" },
       },
@@ -284,6 +284,7 @@ describe("AppCatalog", () => {
     expect(
       screen.getByRole("heading", { name: "Manage Gmail accounts" })
     ).toBeInTheDocument()
+    expect(screen.getByText("Work")).toBeInTheDocument()
     expect(screen.getByText("p•••••@omniaura.ai")).toBeInTheDocument()
     expect(screen.queryByText("peyton@omniaura.ai")).not.toBeInTheDocument()
     fireEvent.click(
