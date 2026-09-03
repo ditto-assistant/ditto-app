@@ -188,6 +188,16 @@ describe("MessagePartsRenderer activity grouping", () => {
             toolSlug: "GOOGLEDRIVE_DELETE_FILE",
             arguments: { fileId: `file-${index + 1}` },
             expiresAt: "2026-09-03T12:00:00Z",
+            ...(index === 0
+              ? {
+                  target: {
+                    id: "file-1",
+                    name: "Quarterly plan",
+                    kind: "file",
+                    mimeType: "application/vnd.google-apps.document",
+                  },
+                }
+              : {}),
           },
         }),
       },
@@ -207,6 +217,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(
       document.querySelectorAll("[data-composio-action-proposal]")
     ).toHaveLength(10)
+    expect(screen.getByText("Quarterly plan")).toBeInTheDocument()
   })
 
   it("renders tool search results as a dedicated tool list", () => {

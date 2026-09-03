@@ -38,6 +38,14 @@ export const ComposioActionProposalSchema = z.object({
     account: z.string().optional(),
     arguments: z.record(z.string(), z.unknown()),
     expiresAt: z.string(),
+    target: z
+      .object({
+        id: z.string(),
+        name: z.string().optional(),
+        kind: z.string(),
+        mimeType: z.string().optional(),
+      })
+      .optional(),
   }),
 })
 
@@ -151,6 +159,41 @@ export const ComposioActionApprovalCard: Component<{
             <T>Review this action before Ditto runs it in</T> {spec().appName}
             <Show when={spec().account}> · {spec().account}</Show>.
           </p>
+
+          <Show when={spec().target}>
+            {(target) => (
+              <div class="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2">
+                <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                  <span>
+                    <T>Target</T>
+                  </span>
+                  <span>
+                    <Show
+                      when={target().kind === "folder"}
+                      fallback={
+                        <Show
+                          when={target().kind === "file"}
+                          fallback={<T>File or folder</T>}
+                        >
+                          <T>File</T>
+                        </Show>
+                      }
+                    >
+                      <T>Folder</T>
+                    </Show>
+                  </span>
+                </div>
+                <p class="mt-0.5 truncate text-sm font-medium">
+                  {target().name || target().id}
+                </p>
+                <Show when={target().name}>
+                  <p class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                    {target().id}
+                  </p>
+                </Show>
+              </div>
+            )}
+          </Show>
 
           <details class="mt-3 rounded-md border border-border px-3 py-2">
             <summary class="cursor-pointer text-xs font-medium text-muted-foreground">

@@ -17,6 +17,11 @@ describe("parseComposioActionProposal", () => {
           account: "Work",
           arguments: { page_id: "page-1" },
           expiresAt: "2026-09-02T12:00:00Z",
+          target: {
+            id: "page-1",
+            name: "Planning notes",
+            kind: "file",
+          },
         },
       })
     ).not.toBeNull()
