@@ -137,7 +137,10 @@ describe("useConnectorMessages send", () => {
     expect(onSendError).toHaveBeenCalledWith(
       "doomed",
       "thread-A",
-      expect.any(String)
+      expect.any(String),
+      expect.objectContaining({
+        message: "HTTP 422: Slack rejected this message",
+      })
     )
   })
 

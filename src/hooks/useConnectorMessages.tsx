@@ -107,6 +107,11 @@ export interface UseConnectorMessagesResult {
   isSending: Accessor<boolean>
 }
 
+export interface ConnectorSendErrorAction {
+  label: string
+  onClick: () => void
+}
+
 /**
  * One logical send, fully captured at call time. sessionID and the query key
  * ride the mutation variables (never re-read from the accessor) because
@@ -127,7 +132,12 @@ export function useConnectorMessages(
     /** Called when a platform send fails, with the text and the thread it
      *  targeted — so the composer can restore the draft (into that thread
      *  only). */
-    onSendError?: (text: string, sessionID: string, actionId: string) => void
+    onSendError?: (
+      text: string,
+      sessionID: string,
+      actionId: string,
+      error: unknown
+    ) => ConnectorSendErrorAction | undefined
   }
 ): UseConnectorMessagesResult {
   const { user } = useAuth()
@@ -267,12 +277,16 @@ export function useConnectorMessages(
         )
         void queryClient.invalidateQueries({ queryKey: context.key })
       }
-      toast.error(connectorSendErrorMessage(error))
-      opts?.onSendError?.(
+      const action = opts?.onSendError?.(
         variables.text,
         variables.sessionID,
-        variables.actionId
+        variables.actionId,
+        error
       )
+      toast.error(connectorSendErrorMessage(error), {
+        duration: action ? 12_000 : undefined,
+        action,
+      })
     },
     onSuccess: (message, _text, context) => {
       // Reconcile: swap the optimistic row for the server's row in place, so

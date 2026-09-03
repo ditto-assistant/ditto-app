@@ -499,6 +499,69 @@ button.v2-connector-attachment-state {
   color: var(--muted-foreground);
 }
 
+.v2-connector-composer-help {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 24rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.v2-connector-composer-help.is-action-needed {
+  color: var(--destructive);
+}
+
+.v2-connector-composer-help.is-action-needed .v2-connector-composer-hint {
+  color: inherit;
+  font-weight: 500;
+}
+
+.v2-connector-invite-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.v2-connector-invite-link,
+.v2-connector-invite-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--foreground);
+  border-radius: 7px;
+}
+
+.v2-connector-invite-link {
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.v2-connector-invite-copy {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.v2-connector-invite-link:hover,
+.v2-connector-invite-copy:hover {
+  background: var(--muted);
+}
+
+.v2-connector-invite-link:focus-visible,
+.v2-connector-invite-copy:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
 .v2-connector-composer-fieldwrap {
   position: relative;
   flex: 1;
