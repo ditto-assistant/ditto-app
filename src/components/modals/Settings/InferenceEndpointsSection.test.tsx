@@ -114,7 +114,7 @@ describe("InferenceEndpointsSection", () => {
     renderSection()
     expect(screen.getByText("https://api.test/v1")).toBeTruthy()
     expect(screen.getByText(/No endpoints yet/)).toBeTruthy()
-    expect(screen.getByText(/base_url="https:\/\/api.test\/v1"/)).toBeTruthy()
+    expect(screen.getAllByText(/OpenAI Compatible/).length).toBeGreaterThan(0)
   })
 
   it("derives the slug from the name and creates an endpoint", async () => {
@@ -197,7 +197,7 @@ describe("InferenceEndpointsSection", () => {
     ]
     renderSection()
     expect(screen.getByText("fable-work")).toBeTruthy()
-    expect(screen.getByText(/model="fable-work"/)).toBeTruthy()
+    expect(screen.getByText(/^Model\s+fable-work$/)).toBeTruthy()
     expect(screen.getByText(/120 \/ 5,000/)).toBeTruthy()
     fireEvent.click(screen.getByLabelText("Delete endpoint fable-work"))
     expect(mocks.showConfirmationDialog).toHaveBeenCalledTimes(1)

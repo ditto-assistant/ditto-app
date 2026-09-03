@@ -57,6 +57,7 @@ import {
 import { msg, T, useT, Var } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
+import InferenceIntegrations from "./InferenceIntegrations"
 import ToolPicker from "./ToolPicker"
 
 const DEFAULT_MODEL = "anthropic/claude-sonnet-4"
@@ -143,36 +144,6 @@ const CopyField: Component<{ value: string; label: string }> = (props) => {
       </Button>
     </div>
   )
-}
-
-type SnippetKind = "curl" | "python" | "typescript"
-
-function snippetFor(kind: SnippetKind, baseUrl: string, model: string) {
-  switch (kind) {
-    case "python":
-      return `from openai import OpenAI
-
-client = OpenAI(base_url="${baseUrl}", api_key="ditto_inf_...")
-reply = client.chat.completions.create(
-    model="${model}",
-    messages=[{"role": "user", "content": "What was I working on last week?"}],
-)
-print(reply.choices[0].message.content)`
-    case "typescript":
-      return `import OpenAI from "openai"
-
-const client = new OpenAI({ baseURL: "${baseUrl}", apiKey: "ditto_inf_..." })
-const reply = await client.chat.completions.create({
-  model: "${model}",
-  messages: [{ role: "user", content: "What was I working on last week?" }],
-})
-console.log(reply.choices[0].message.content)`
-    default:
-      return `curl ${baseUrl}/chat/completions \\
-  -H "Authorization: Bearer ditto_inf_..." \\
-  -H "Content-Type: application/json" \\
-  -d '{"model":"${model}","messages":[{"role":"user","content":"What was I working on last week?"}]}'`
-  }
 }
 
 /** Spend limit + reset period inputs shared by endpoints and keys. */
@@ -887,7 +858,6 @@ const InferenceEndpointsSection: Component = () => {
     INFERENCE_DEFAULT_MEMORY_DEPTH
   )
   const [selectedSlug, setSelectedSlug] = createSignal<string | null>(null)
-  const [snippet, setSnippet] = createSignal<SnippetKind>("python")
 
   const baseUrl = createMemo(
     () => endpoints.data?.baseUrl ?? "https://api.heyditto.ai/v1"
@@ -1154,36 +1124,14 @@ const InferenceEndpointsSection: Component = () => {
         </SolidSwitch>
       </div>
 
-      <div class="space-y-2">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <Label>
-            <T>Quickstart</T>
-          </Label>
-          <div class="flex gap-1">
-            <For each={["python", "typescript", "curl"] as SnippetKind[]}>
-              {(kind) => (
-                <Button
-                  size="sm"
-                  variant={snippet() === kind ? "secondary" : "ghost"}
-                  onClick={() => setSnippet(kind)}
-                >
-                  {kind}
-                </Button>
-              )}
-            </For>
-          </div>
-        </div>
-        <pre class="overflow-x-auto rounded bg-muted px-3 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
-          {snippetFor(snippet(), baseUrl(), activeSlug())}
-        </pre>
-        <p class="text-xs text-muted-foreground">
-          <T>
-            Any OpenAI chat-completions argument works, including OpenRouter
-            extras like provider routing. Send <Var>X-Ditto-Session-Id</Var> to
-            keep a project or agent in its own memory thread and trace session.
-          </T>
-        </p>
-      </div>
+      <InferenceIntegrations baseUrl={baseUrl()} model={activeSlug()} />
+      <p class="text-xs text-muted-foreground">
+        <T>
+          Any OpenAI chat-completions argument works, including OpenRouter
+          extras like provider routing. Send <Var>X-Ditto-Session-Id</Var> to
+          keep a project or agent in its own memory thread and trace session.
+        </T>
+      </p>
     </section>
   )
 }
