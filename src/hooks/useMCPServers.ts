@@ -22,10 +22,9 @@ export function useMCPServersList(enabled: boolean | Accessor<boolean> = true) {
     queryKey: "mcpServers",
     url: "/api/v2/mcp/servers",
     schema: MCPServerListResponseSchema,
-    placeholderData:
-      (typeof enabled === "function" ? enabled() : enabled) === false
-        ? { servers: [] as MCPServer[] }
-        : undefined,
+    // Keep lazy mention discovery from suspending the app-wide boundary while
+    // the query transitions from disabled to fetching.
+    placeholderData: { servers: [] as MCPServer[] },
     staleTime: 60 * 1000,
     enabled,
   })
