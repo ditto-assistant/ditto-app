@@ -8045,7 +8045,7 @@ ${instruction}`
     if (targetId && argsDelta) {
       const prev = artifactAssistantStreamingArgs()
       const current = prev.get(targetId) || ""
-      if (current.endsWith(argsDelta)) return
+      // Tool arguments arrive as ordered deltas; repeated fragments are valid.
       const next = new Map(prev)
       next.set(targetId, current + argsDelta)
       setArtifactAssistantStreamingArgs(next)

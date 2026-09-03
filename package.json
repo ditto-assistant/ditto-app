@@ -39,6 +39,7 @@
     "test:simulator-scroll:ci": "bash scripts/tests/run-simulator-scroll-ci.sh",
     "test:simulator-stability": "bun scripts/tests/simulator-stability-harness.ts",
     "test:simulator-stability:ci": "bash scripts/tests/run-simulator-stability-ci.sh",
+    "test:simulator-tool-stream": "bun scripts/tests/simulator-tool-arg-streaming.ts",
     "browsertools": "bun scripts/browsertools.ts",
     "firebase:auth-domains": "./scripts/sync-firebase-auth-domains.sh",
     "firebase:auth-domains:apply": "./scripts/sync-firebase-auth-domains.sh --apply",

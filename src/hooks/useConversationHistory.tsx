@@ -1535,10 +1535,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const prev = streamingArgs()
       const currentArgs = prev.get(existingId) || ""
       const newArgs = toolCallData.arguments || ""
-
-      // Skip if this delta was already appended (duplicate event protection)
-      if (newArgs && currentArgs.endsWith(newArgs)) return
-
+      // These are ordered deltas, not snapshots. Repeated fragments are valid
+      // JSON bytes and must be appended exactly as received.
       const updated = currentArgs + newArgs
       const next = new Map(prev)
       next.set(existingId, updated)
@@ -2135,32 +2133,42 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const id = typeof record.id === "string" ? record.id : ""
     const name = typeof record.name === "string" ? record.name : ""
     const delta = typeof record.arguments === "string" ? record.arguments : ""
-    if (!id) return
     const streamKey = getConversationStreamKey(sessionId, graphID)
+    let targetId = id
     mutateStream(
       sessionId,
       (state) => {
         if (!state.pendingMessageId) return
+        if (!targetId) {
+          for (let i = state.output.length - 1; i >= 0; i--) {
+            const part = state.output[i]
+            if (part?.type === "tool_call" && part.toolCall?.id) {
+              targetId = part.toolCall.id
+              break
+            }
+          }
+        }
+        if (!targetId) return
         let item = state.output.find(
-          (part) => part.type === "tool_call" && part.toolCall?.id === id
+          (part) => part.type === "tool_call" && part.toolCall?.id === targetId
         )
         if (!item) {
           item = {
             type: "tool_call",
             content: "",
-            toolCall: { id, name, args: "", rawArguments: "" },
+            toolCall: { id: targetId, name, args: "", rawArguments: "" },
           }
           state.output.push(item)
         }
         if (!item.toolCall) return
+        if (name) item.toolCall.name = name
         const current = item.toolCall.rawArguments ?? ""
-        if (delta && !current.endsWith(delta)) {
-          item.toolCall.rawArguments = current + delta
-        }
+        // These are ordered deltas, not snapshots. Repeated fragments are valid.
+        if (delta) item.toolCall.rawArguments = current + delta
         if (delta) {
           setRemoteStreamingArgsForSession(streamKey, (existing) => {
             const next = new Map(existing)
-            next.set(id, item.toolCall?.rawArguments ?? current)
+            next.set(targetId, item.toolCall?.rawArguments ?? current)
             return next
           })
         }
