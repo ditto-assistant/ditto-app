@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   CalendarClock,
   ChevronRight,
   Pause,
@@ -32,6 +33,7 @@ import {
 } from "@/hooks/useAutomations"
 import {
   useDeleteRecipe,
+  usePendingRecipeActions,
   useRecipe,
   useRecipesList,
   useRunRecipeNow,
@@ -46,6 +48,11 @@ import { formatCron } from "@/components/automations/cronFormat"
 import { RecipeDetail } from "@/components/recipes/RecipeDetail"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
+import {
+  needsApproval,
+  runStateForAutomation,
+  runStateForRecipe,
+} from "./workflowRunState"
 import {
   buildWorkflowRows,
   dispatchRecipeRun,
@@ -73,6 +80,10 @@ const WorkflowsSurface: Component = () => {
   const t = useT()
   const automationsQ = useAutomationsList()
   const recipesQ = useRecipesList()
+  // Parked runs are the reason this surface exists in its current form: a
+  // scheduled workflow can suspend for approval at any time, with nobody
+  // watching, so the banner has to appear on its own.
+  const approvalsInbox = usePendingRecipeActions()
   const tools = useAutomationTools()
 
   const setEnabled = useSetAutomationEnabled()
@@ -133,6 +144,11 @@ const WorkflowsSurface: Component = () => {
     )
   const openRun = (id: string | null) =>
     setParams({ run: id ?? undefined }, { replace: true })
+  // Open a recipe run from OUTSIDE the recipe's own detail view (the approvals
+  // inbox). Both params are required: ?run= alone is read as an automation run,
+  // so the recipe id is what makes an inbox row addressable at all.
+  const openRecipeRun = (recipeId: string, runId: string) =>
+    setParams({ r: recipeId, a: undefined, run: runId }, { replace: true })
 
   // Creation AND editing both happen on one page: the WorkflowEditor (name +
   // inline steps + optional schedule + an in-place graph editor for branches).
@@ -147,7 +163,17 @@ const WorkflowsSurface: Component = () => {
   const [creatingNew, setCreatingNew] = createSignal(false)
   const [editorSeed, setEditorSeed] = createSignal<{
     name?: string
-    steps?: { type: "agentic" | "script"; goal?: string; script?: string }[]
+    steps?: {
+      type: "agentic" | "script"
+      goal?: string
+      script?: string
+      // Carried so a simple-editor save preserves the step's identity and its
+      // pre-authorized tools instead of silently recreating and disarming it.
+      backendId?: string
+      name?: string
+      autoApproveTools?: string[]
+      allowedTools?: string[]
+    }[]
     // A branchy workflow (graph template / multi-step edit) opens the editor
     // straight into the inline graph editor, seeded with this spec.
     advancedSpec?: RecipeWriteSpec
@@ -168,6 +194,10 @@ const WorkflowsSurface: Component = () => {
     description: r.description,
     steps: r.steps.map((s) => ({
       name: s.name,
+      // Round-trip the persisted id so an edit REWRITES each step in place
+      // rather than replacing it. A replaced step gets a new id, which
+      // invalidates the frontier of any run suspended on it.
+      id: s.id,
       key: s.id,
       kind: s.kind,
       goal: s.goal,
@@ -259,9 +289,13 @@ const WorkflowsSurface: Component = () => {
     setEditorSeed({
       name: el.name,
       steps: r.steps.map((s) => ({
-        type: s.kind === "script" ? "script" : "agentic",
+        type: s.kind === "script" ? "script" : ("agentic" as const),
         goal: s.goal,
         script: s.script,
+        backendId: s.id,
+        name: s.name,
+        autoApproveTools: s.autoApproveTools,
+        allowedTools: s.allowedTools,
       })),
       schedule: el.schedule,
       existing: {
@@ -530,6 +564,73 @@ const WorkflowsSurface: Component = () => {
                           </Show>
                         </div>
 
+                        <Show when={approvalsInbox.count() > 0}>
+                          <div class="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                            <AlertTriangle
+                              size={15}
+                              class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
+                            />
+                            <div class="min-w-0">
+                              <p class="font-medium text-amber-700 dark:text-amber-300">
+                                <Show
+                                  when={approvalsInbox.count() > 1}
+                                  fallback={
+                                    <T>
+                                      A workflow is waiting for your approval
+                                    </T>
+                                  }
+                                >
+                                  <T>
+                                    <Var>{String(approvalsInbox.count())}</Var>{" "}
+                                    workflow actions are waiting for your
+                                    approval
+                                  </T>
+                                </Show>
+                              </p>
+                              <p class="mt-0.5 text-xs text-muted-foreground">
+                                <T>
+                                  These runs are paused and will not continue
+                                  until you approve or reject them.
+                                </T>
+                              </p>
+                              <ul class="mt-1.5 flex flex-wrap gap-1.5">
+                                <For
+                                  each={approvalsInbox.actions().slice(0, 6)}
+                                >
+                                  {(a) => (
+                                    <li>
+                                      <button
+                                        type="button"
+                                        class="rounded border border-amber-500/40 bg-background/60 px-1.5 py-0.5 font-mono text-[11px] text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                                        disabled={!a.recipeId}
+                                        onClick={() =>
+                                          openRecipeRun(
+                                            a.recipeId,
+                                            a.recipeRunId
+                                          )
+                                        }
+                                      >
+                                        {a.toolName}
+                                      </button>
+                                    </li>
+                                  )}
+                                </For>
+                                <Show when={approvalsInbox.count() > 6}>
+                                  <li class="self-center text-[11px] text-muted-foreground">
+                                    <T>
+                                      +
+                                      <Var>
+                                        {String(approvalsInbox.count() - 6)}
+                                      </Var>{" "}
+                                      more
+                                    </T>
+                                  </li>
+                                </Show>
+                              </ul>
+                            </div>
+                          </div>
+                        </Show>
+
                         <Show
                           when={!listError()}
                           fallback={
@@ -606,6 +707,9 @@ const WorkflowsSurface: Component = () => {
                                           (row as { automation: Automation })
                                             .automation
                                         }
+                                        recipe={
+                                          (row as { recipe?: Recipe }).recipe
+                                        }
                                         scheduleLabel={scheduleLabel}
                                         usage={automationUsage}
                                         onOpen={() => editWorkflow(row)}
@@ -673,8 +777,24 @@ const DraftChip: Component = () => (
   </span>
 )
 
+/**
+ * NeedsApprovalChip marks a workflow whose run is blocked on the user. It is
+ * deliberately the loudest thing on the row: a parked run makes no progress
+ * until someone acts, and hundreds sat unnoticed because nothing said so.
+ */
+const NeedsApprovalChip: Component<{ count: number }> = (props) => (
+  <span class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
+    <Show when={props.count > 0} fallback={<T>Needs you</T>}>
+      <T>
+        <Var>{String(props.count)}</Var> need you
+      </T>
+    </Show>
+  </span>
+)
+
 const AutomationRow: Component<{
   automation: Automation
+  recipe?: Recipe
   scheduleLabel: (a: Automation) => string
   usage: (a: Automation) => string
   onOpen: () => void
@@ -684,6 +804,9 @@ const AutomationRow: Component<{
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
+  // For a scheduled multi-step workflow this resolves to the RECIPE's run state:
+  // the automation row is only the ~25ms dispatch and always reads "completed".
+  const runState = () => runStateForAutomation(props.automation, props.recipe)
   return (
     <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3 transition-colors hover:border-primary/40 hover:bg-muted/30">
       <button
@@ -706,6 +829,9 @@ const AutomationRow: Component<{
                 : t(msg("simple"))
             }
           />
+          <Show when={needsApproval(runState())}>
+            <NeedsApprovalChip count={runState().pendingActions} />
+          </Show>
           <Show when={a().status !== "draft" && !a().enabled}>
             <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
               <T>paused</T>
@@ -732,9 +858,9 @@ const AutomationRow: Component<{
                   </T>
                 </Show>
               </p>
-              <Show when={a().lastRunStatus}>
+              <Show when={runState().status}>
                 <div class="mt-1">
-                  <StatusBadge status={a().lastRunStatus} />
+                  <StatusBadge status={runState().status} />
                 </div>
               </Show>
               <Show when={props.usage(a())}>
@@ -814,6 +940,9 @@ const RecipeRow: Component<{
 }> = (props) => {
   const t = useT()
   const r = () => props.recipe
+  // A standalone recipe rendered NO status at all, so one parked on approval
+  // looked identical to an idle one.
+  const recipeRunState = () => runStateForRecipe(props.recipe)
   return (
     <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3 transition-colors hover:border-primary/40 hover:bg-muted/30">
       <button
@@ -830,6 +959,9 @@ const RecipeRow: Component<{
             <DraftChip />
           </Show>
           <StructureChip label={t(msg("multi-step"))} />
+          <Show when={needsApproval(recipeRunState())}>
+            <NeedsApprovalChip count={recipeRunState().pendingActions} />
+          </Show>
           <ChevronRight size={14} class="text-muted-foreground" />
         </div>
         <Show when={r().description}>

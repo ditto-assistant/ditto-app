@@ -1,10 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import { createMemo } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   applyRecipeAction,
   createRecipe,
   deleteRecipe,
   getRecipeByKey,
+  type PendingRecipeAction,
+  PendingRecipeActionsResponseSchema,
+  PERSONAL_MAIN_RECIPE_KG_ID,
   type Recipe,
   RecipeListResponseSchema,
   type RecipeRun,
@@ -89,6 +93,46 @@ export function useRecipe(recipeId: () => string | undefined) {
     staleTime: 15_000,
     refetchOnWindowFocus: false,
   })
+}
+
+/**
+ * Every workflow run parked waiting on this user — the approvals inbox.
+ *
+ * Without this a parked action was reachable only by drilling Settings →
+ * Workflows → the workflow → run history → the specific run, which is why
+ * hundreds accumulated unresolved: a scheduled workflow would suspend and
+ * nothing anywhere said so.
+ *
+ * Scoped to Personal Main, NOT the active graph. Scheduled/settings recipe runs
+ * are deliberately Personal-Main-only (PERSONAL_MAIN_RECIPE_KG_ID, which every
+ * recipe run-now passes), so scoping this to the active workspace would show an
+ * empty inbox on a company graph while the list still displayed parked
+ * workflows — a badge that disagrees with the list it belongs to. Matches
+ * useRecipesList, which is likewise unscoped.
+ */
+export function usePendingRecipeActions() {
+  const q = useDittoQuery({
+    queryKey: ["recipe-pending-actions"],
+    url: (userId) =>
+      `/api/v2/users/${userId}/recipe-actions?kg=${encodeURIComponent(
+        PERSONAL_MAIN_RECIPE_KG_ID
+      )}`,
+    schema: PendingRecipeActionsResponseSchema,
+    staleTime: 15_000,
+    // Polled rather than pushed: an action can be parked by a scheduled run the
+    // user is not watching, so the badge has to appear on its own.
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    // No `fallback`: it would mask isError, making a failed fetch indistinguish-
+    // able from "nothing to approve" — the worst possible lie for this surface.
+  })
+  // Guarded HERE, not at the call site: a bare `() => q.data.actions` accessor
+  // suspends wherever a consumer reads it, and this feeds an always-mounted
+  // badge — precisely the shape that blanked the app in #1845.
+  const actions = (): PendingRecipeAction[] =>
+    q.isPending ? [] : (q.data?.actions ?? [])
+  const count = createMemo(() => actions().length)
+  return { query: q, actions, count }
 }
 
 /** A single run with its step runs and parked actions. */
@@ -231,6 +275,8 @@ export function useResolveRecipeAction() {
         queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.runId] })
       }
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      // Drop it from the approvals inbox badge as well as the run view.
+      queryClient.invalidateQueries({ queryKey: ["recipe-pending-actions"] })
       track("recipes", {
         action: vars.apply ? "apply_action" : "reject_action",
         context: vars.runId ?? "",
