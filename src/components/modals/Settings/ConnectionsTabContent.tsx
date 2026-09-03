@@ -11,6 +11,7 @@ import {
 } from "lucide-solid"
 import {
   Component,
+  createEffect,
   createMemo,
   createResource,
   createSignal,
@@ -33,6 +34,7 @@ import {
   syncConnection,
 } from "@/api/connectors"
 import { FLAG_CHAT_CONNECTORS } from "@/api/features"
+import { connectorProjectionRevision } from "@/api/chatSocket"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { DiscordSection, SlackSection } from "./AppsTabContent"
 import { Button } from "@/components/ui/button"
@@ -73,6 +75,14 @@ function ConnectionsTabPanel() {
       return result.ok
     }
   )
+
+  let seenProjectionRevision = connectorProjectionRevision()
+  createEffect(() => {
+    const revision = connectorProjectionRevision()
+    if (revision === seenProjectionRevision) return
+    seenProjectionRevision = revision
+    void refetchConnections()
+  })
 
   // Which provider's inline connect form is open (only one at a time).
   const [openForm, setOpenForm] = createSignal<string | null>(null)

@@ -41,6 +41,7 @@ import {
   type ChatSocketStatus,
   createChatSocketClient,
   publishChatSocketConnected,
+  publishConnectorProjectionUpdated,
   userTopic,
 } from "@/api/chatSocket"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -222,6 +223,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeEvents = next.onEvent((event) => {
       // Socket callbacks run outside any reactive scope; these reads are
       // point-in-time snapshots, not subscriptions.
+
+      if (
+        event.type === "connector.messages.updated" ||
+        event.type === "connector.threads.updated"
+      ) {
+        publishConnectorProjectionUpdated()
+        return
+      }
 
       // 0. Error frames → surface the failure. Enqueue/update rejections for a
       // specific clientMessageID are also observed by the composer's own ack
