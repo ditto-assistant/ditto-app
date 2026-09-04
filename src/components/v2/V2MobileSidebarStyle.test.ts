@@ -72,7 +72,7 @@ describe("V2 mobile sidebar reveal style contract", () => {
   })
 
   it("extends the Settings drawer across the safe-area header band", () => {
-    expect(revealStyles).toMatch(/\.v2-sidebar-overlay \{\s*inset: 0;/)
+    expect(revealStyles).toMatch(/\.v2-sidebar-overlay \{[^}]*inset: 0;/)
     expect(revealStyles).toMatch(
       /\.v2-mobile-sidebar \.v2-mobile-settings-directory \{[^}]*padding: 0;/
     )
@@ -95,6 +95,15 @@ describe("V2 mobile sidebar reveal style contract", () => {
   it("keeps the Settings directory header below the device safe area", () => {
     expect(styles).toMatch(
       /\.v2-mobile-settings-directory \{[\s\S]*?padding: calc\(10px \+ env\(safe-area-inset-top\)\) 12px 14px;/
+    )
+  })
+
+  it("keeps both header controls inside the revealed safe area", () => {
+    expect(revealStyles).toMatch(
+      /\.v2-mobile-sidebar \.v2-mobile-settings-header,\s*\.v2-mobile-utility-header \{[^}]*max-width: var\(--v2-mobile-sidebar-reveal-width\);[^}]*padding-right: calc\(12px \+ env\(safe-area-inset-right\)\);/
+    )
+    expect(revealStyles).not.toMatch(
+      /\.v2-mobile-utility-header[^{}:]*\{[^}]*width: 100vw;/
     )
   })
 })

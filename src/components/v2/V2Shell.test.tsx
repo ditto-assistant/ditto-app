@@ -1125,6 +1125,26 @@ describe("V2Shell desktop sidebar", () => {
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
   })
 
+  it("returns focus to Settings after leaving its mobile directory", async () => {
+    setIsDesktop(false)
+    mocks.mainSurface = "new-chat"
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open profile menu" })
+    )
+    const drawer = await screen.findByRole("dialog", { name: "Chats sidebar" })
+    await fireEvent.click(
+      within(drawer).getByRole("button", { name: "Settings" })
+    )
+    const back = within(drawer).getByRole("button", { name: "Back to Chats" })
+    await fireEvent.click(back)
+    await waitFor(() =>
+      expect(
+        within(drawer).getByRole("button", { name: "Settings" })
+      ).toHaveFocus()
+    )
+  })
+
   it("closes the mobile drawer before routing and focusing chat search", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "chat"
