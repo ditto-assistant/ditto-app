@@ -16,7 +16,7 @@
  */
 
 import type { QueryKey } from "@tanstack/solid-query"
-import type { TokenUsage } from "@/api/LLM"
+import type { PromptV2Content, TokenUsage } from "@/api/LLM"
 import {
   type ChatQueueSummary,
   ChatQueueSummarySchema,
@@ -365,6 +365,12 @@ export type StreamEventPlan =
       sessionId: string
       phase: "start" | "content" | "reasoning-content" | "reasoning-complete"
       content: string
+      /**
+       * stream.start only: the turn's full user side when the producer sent
+       * one (text plus stored attachments — an inference endpoint turn with
+       * images). Renders as the user bubble instead of the text-only content.
+       */
+      input?: PromptV2Content[]
     } & StreamIdentityPlan)
   | ({
       kind: "stream"
@@ -592,6 +598,8 @@ export function planStreamEvent(
         : event.type === "reasoning.content"
           ? "reasoning-content"
           : "reasoning-complete"
+  const input =
+    event.type === "stream.start" ? streamStartInput(event.data) : undefined
   return {
     kind: "stream",
     graphId,
@@ -601,8 +609,37 @@ export function planStreamEvent(
       event.type === "stream.start"
         ? eventPayloadText(event, ["content", "input", "message", "prompt"])
         : eventPayloadText(event),
+    ...(input ? { input } : {}),
     ...identity,
   }
+}
+
+/**
+ * The user-side content parts a stream.start frame may carry in
+ * `data.input` (text, image, file parts — the backend's memory Content
+ * shape). Only well-formed parts with a string type and content survive;
+ * absent or empty input yields undefined so the text fallback applies.
+ */
+function streamStartInput(data: unknown): PromptV2Content[] | undefined {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined
+  const raw = (data as Record<string, unknown>).input
+  if (!Array.isArray(raw)) return undefined
+  const parts: PromptV2Content[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue
+    const part = item as Record<string, unknown>
+    if (typeof part.type !== "string" || typeof part.content !== "string")
+      continue
+    if (!part.content) continue
+    parts.push({
+      type: part.type as PromptV2Content["type"],
+      content: part.content,
+      ...(typeof part.originalFilename === "string"
+        ? { originalFilename: part.originalFilename }
+        : {}),
+    })
+  }
+  return parts.length > 0 ? parts : undefined
 }
 
 // ---------------------------------------------------------------------------

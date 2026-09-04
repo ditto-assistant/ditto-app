@@ -1042,7 +1042,11 @@ const EndpointCard: Component<{
   initiallyOpen: boolean
   onDelete: () => void
   onToggle: (
-    field: "recallEnabled" | "recordEnabled" | "recordTrace",
+    field:
+      | "recallEnabled"
+      | "recordEnabled"
+      | "recordTrace"
+      | "recordAttachments",
     value: boolean
   ) => void
 }> = (props) => {
@@ -1143,6 +1147,16 @@ const EndpointCard: Component<{
             })}
           />
           <T>Record raw traces</T>
+        </label>
+        <label class="flex items-center gap-2">
+          <Switch
+            checked={props.endpoint.recordAttachments}
+            onChange={(v) => props.onToggle("recordAttachments", v)}
+            aria-label={t(msg("Save attachments for {{slug}}"), {
+              slug: props.endpoint.slug,
+            })}
+          />
+          <T>Save attachments</T>
         </label>
       </div>
       <div class="flex gap-1">

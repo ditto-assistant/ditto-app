@@ -300,7 +300,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             streamPlan.sessionId,
             streamPlan.content,
             streamPlan.graphId,
-            streamPlan.identity
+            streamPlan.identity,
+            streamPlan.input
           )
         } else if (streamPlan.phase === "content") {
           conversation.appendRemoteStream(

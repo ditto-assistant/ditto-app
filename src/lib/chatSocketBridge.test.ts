@@ -642,6 +642,51 @@ describe("planStreamEvent", () => {
     })
   })
 
+  it("carries a stream.start input list (text plus attachments) and drops malformed parts", () => {
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", {
+          content: "what is in this?",
+          data: {
+            input: [
+              { type: "text", content: "what is in this?" },
+              {
+                type: "image",
+                content: "https://signed/x.png",
+                storageKey: "uid/attachments/inference/ep/x.png",
+                originalFilename: "image-1.png",
+              },
+              { type: "image", content: "" },
+              { type: 42, content: "nope" },
+              "junk",
+            ],
+          },
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "start",
+      content: "what is in this?",
+      input: [
+        { type: "text", content: "what is in this?" },
+        {
+          type: "image",
+          content: "https://signed/x.png",
+          originalFilename: "image-1.png",
+        },
+      ],
+    })
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", { content: "plain", data: { input: [] } }),
+        viewingMain
+      )
+    ).not.toHaveProperty("input")
+  })
+
   it("reads stream.start prompt text and chat.content deltas from data payloads", () => {
     expect(
       planStreamEvent(
