@@ -8494,6 +8494,16 @@ button.v2-search-result {
   gap: 8px;
 }
 
+@media (max-width: 1023px) {
+  /* Settings details are already below the safe-area-aware shell header. Keep
+     this nested title row to one comfortable mobile control height instead of
+     applying the device's top inset a second time. */
+  .v2-settings-depth-header {
+    min-height: var(--v2-mobile-surface-header);
+    padding: 6px 16px;
+  }
+}
+
 .v2-settings-depth-title {
   min-width: 0;
   margin: 0;
@@ -11804,7 +11814,7 @@ button.v2-search-result {
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  padding: 10px 12px 14px;
+  padding: calc(10px + env(safe-area-inset-top)) 12px 14px;
 }
 
 .v2-mobile-settings-body {

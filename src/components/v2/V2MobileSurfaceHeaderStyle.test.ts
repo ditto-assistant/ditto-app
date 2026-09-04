@@ -39,6 +39,18 @@ describe("V2 mobile surface header rhythm", () => {
     )
   })
 
+  it("does not apply the device safe area twice to Settings detail headers", () => {
+    const settingsHeaderContract = styles.match(
+      /\/\* Settings details are already below the safe-area-aware shell header[\s\S]*?\.v2-settings-depth-header \{[\s\S]*?\n  \}/
+    )?.[0]
+
+    expect(settingsHeaderContract).toContain(
+      "min-height: var(--v2-mobile-surface-header)"
+    )
+    expect(settingsHeaderContract).toContain("padding: 6px 16px")
+    expect(settingsHeaderContract).not.toContain("safe-area-inset-top")
+  })
+
   it("adds an iOS buffer above the aligned Friends controls", () => {
     expect(styles).toMatch(
       /body\.platform-ios\s+\.v2-product-shell\s+\.v2-friends-header \{[\s\S]*?min-height: calc\(var\(--v2-mobile-surface-header\) \+ var\(--v2-space-2\)\);[\s\S]*?padding-block: calc\(1px \+ var\(--v2-space-2\)\) 1px;/
