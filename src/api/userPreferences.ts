@@ -31,6 +31,10 @@ export const UserPreferencesUpdateSchema = z
         accent: z.object({ hue: z.number() }).nullable().optional(),
         fontFamily: z.enum(["system", "serif", "mono"]).optional(),
         fontSize: z.enum(["small", "medium", "large"]).optional(),
+        // Continuous text scale (pinch gesture + Settings slider). Bounds match
+        // TEXT_SCALE_MIN/MAX; the client clamps before sending, and this
+        // rejects an out-of-range value rather than storing one.
+        textScale: z.number().min(0.85).max(2).optional(),
         textSpacing: z.enum(["tight", "normal", "relaxed"]).optional(),
         density: z.enum(["compact", "comfortable"]).optional(),
         radius: z.enum(["sharp", "default", "rounded"]).optional(),

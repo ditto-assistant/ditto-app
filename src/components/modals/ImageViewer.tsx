@@ -487,6 +487,9 @@ function MediaViewer(props: MediaViewerProps) {
       <div
         class={`media-viewer-container ${props.type} ${scale() > 1 ? "is-zoomed" : ""}`}
         ref={containerRef}
+        // This viewer owns its own pinch (magnify the media). Without the
+        // opt-out, pinching a photo would also resize every label in the app.
+        data-native-pinch=""
         onWheel={canZoom() ? handleWheel : undefined}
         onMouseDown={canZoom() ? handleMouseDown : undefined}
         onMouseMove={canZoom() ? handleMouseMove : undefined}
