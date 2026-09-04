@@ -649,7 +649,10 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
   // same toggle: the invariant under test is that the settings shell BEHIND the
   // dialog neither scrolls nor remounts.
   await page
-    .getByRole("button", { name: "Open Google Workspace", exact: true })
+    .getByRole("button", {
+      name: "Open Google Workspace (legacy)",
+      exact: true,
+    })
     .click()
   await page.getByText("maya@omniaura.ai", { exact: true }).waitFor({
     state: "visible",
