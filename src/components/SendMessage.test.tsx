@@ -4231,6 +4231,20 @@ describe("SendMessage", () => {
       expect(mockChatQueueRefetch).toHaveBeenCalled()
     })
 
+    it("renders queued app mentions with the shared pretty-link treatment", () => {
+      mockChatQueueState = {
+        items: [queueRow({ content: "@app:linkedin search profiles" })],
+      }
+      renderSendMessage()
+
+      const mention = screen.getByLabelText("App: LinkedIn")
+      expect(mention).toHaveTextContent("LinkedIn")
+      expect(mention).not.toHaveTextContent("@app:")
+      expect(
+        mention.querySelector('svg rect[fill="#0A66C2"]')
+      ).toBeInTheDocument()
+    })
+
     it("cancels a queued row over the socket", () => {
       mockChatQueueState = { items: [queueRow()] }
       renderSendMessage()
