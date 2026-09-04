@@ -98,9 +98,12 @@ describe("V2 mobile sidebar reveal style contract", () => {
     )
   })
 
-  it("pins the root header actions to the viewport edge", () => {
+  it("keeps both header controls inside the revealed safe area", () => {
     expect(revealStyles).toMatch(
-      /\.v2-mobile-utility-header\.is-root\.has-chat-action \{[\s\S]*?width: 100vw;/
+      /\.v2-mobile-sidebar \.v2-mobile-settings-header,\s*\.v2-mobile-utility-header \{[^}]*max-width: var\(--v2-mobile-sidebar-reveal-width\);[^}]*padding-right: calc\(12px \+ env\(safe-area-inset-right\)\);/
+    )
+    expect(revealStyles).not.toMatch(
+      /\.v2-mobile-utility-header[^{}:]*\{[^}]*width: 100vw;/
     )
   })
 })

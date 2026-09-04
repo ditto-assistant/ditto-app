@@ -12123,8 +12123,11 @@ html.dark
     border-bottom: 0;
   }
 
-  .v2-mobile-utility-header.is-root.has-chat-action {
-    width: 100vw;
+  .v2-mobile-sidebar .v2-mobile-settings-header,
+  .v2-mobile-utility-header {
+    max-width: var(--v2-mobile-sidebar-reveal-width);
+    padding-right: calc(12px + env(safe-area-inset-right));
+    padding-left: calc(20px + env(safe-area-inset-left));
   }
 
   .v2-mobile-sidebar .v2-mobile-settings-header::after,
