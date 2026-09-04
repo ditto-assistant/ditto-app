@@ -14,6 +14,7 @@
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
 import { capabilityCard, matchTopic } from "./capabilities"
 import { matchSetting, settingsCard } from "./settings"
+import { findSetting } from "../settings/registry"
 
 export interface LiveCard {
   card: GenUICardValue
@@ -63,11 +64,68 @@ export function registerCardProvider(provider: CardProvider): () => void {
   return () => providers.delete(provider)
 }
 
+/** Only explicit app-control requests may bypass the conversation backend. */
+export function isLocalCardRequest(prompt: string): boolean {
+  const text = prompt
+    .toLowerCase()
+    .trim()
+    .replace(/[?.!]+$/, "")
+    .replace(/^(?:please |can you )/, "")
+  if (/^(?:show|open) (?:me )?(?:my |the )?[a-z -]+ settings$/.test(text))
+    return true
+  if (
+    /^(?:show (?:me )?(?:my )?(?:tasks|running tasks|task status|task usage)|what(?:'s| is) running|what (?:needs me|is waiting on me)(?: right now)?|how much did my tasks cost|my tasks|task status)$/.test(
+      text
+    )
+  )
+    return true
+  if (
+    /^(?:show (?:me )?(?:the )?(?:details|status|files) (?:for|of)|what happened (?:with|to)) (?:my )?(?:task|run) [a-z0-9 -]+$/.test(
+      text
+    )
+  )
+    return true
+  const key = matchSetting(text)
+  const setting = key ? findSetting(key) : undefined
+  if (!setting) return false
+  const targets = [setting.key.replace(/_/g, " "), setting.label.toLowerCase()]
+  const nouns = targets.flatMap((target) => [
+    target,
+    `the ${target}`,
+    `my ${target}`,
+    `ditto's ${target}`,
+  ])
+  const values = setting.options
+    .flatMap((option) =>
+      [option.value, option.label].map((value) => value.toLowerCase())
+    )
+    .flatMap((value) => [
+      value,
+      `${value} mode`,
+      `${value} theme`,
+      `${value} font`,
+    ])
+  const verbs = ["set", "change", "switch", "adjust", "use", "make", "turn"]
+  return verbs.some(
+    (verb) =>
+      nouns.some((noun) => text === `${verb} ${noun}`) ||
+      values.some(
+        (value) =>
+          text === `${verb} ${value}` ||
+          text === `${verb} to ${value}` ||
+          [...nouns, "it"].some(
+            (noun) => text === `${verb} ${noun} to ${value}`
+          )
+      )
+  )
+}
+
 /**
  * First provider with a real answer wins. Registration order is not meaningful,
  * so providers must not overlap on intent — each owns its own vocabulary.
  */
 export async function provideCard(prompt: string): Promise<LiveCard | null> {
+  if (!isLocalCardRequest(prompt)) return null
   // Mounted providers first: they carry live app state and should win over a
   // static match.
   for (const provider of [...providers, ...staticProviders]) {

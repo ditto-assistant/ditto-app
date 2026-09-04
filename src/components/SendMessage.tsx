@@ -4230,6 +4230,14 @@ export default function SendMessage(props: SendMessageProps) {
           input.every((part) => part.type === "text")
             ? await provideCard(messageText)
             : null
+        if (submitCancelled) {
+          clearLocalPromptStream()
+          setIsWaitingForResponse(false)
+          return { status: "cancelled", reason: "The send was cancelled." }
+        }
+        if (!activeGraphTargetMatches(target, activeGraph())) {
+          throw new WorkspaceChangedDuringSubmitError()
+        }
         if (providedCard) {
           if (commandDrivenSubmit) {
             optimisticPairID = addOptimisticMessage(

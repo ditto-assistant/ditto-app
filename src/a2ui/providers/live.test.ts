@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import {
   clearCardProviders,
   mentions,
+  isLocalCardRequest,
   provideCard,
   registerCardProvider,
 } from "./live"
@@ -19,7 +20,7 @@ describe("provider registry", () => {
   it("uses the first provider with a real answer", async () => {
     registerCardProvider(() => null)
     registerCardProvider(() => ({ card, text: "second" }))
-    expect((await provideCard("x"))?.text).toBe("second")
+    expect((await provideCard("show my tasks"))?.text).toBe("second")
   })
 
   it("awaits a provider that has to fetch before it can answer", async () => {
@@ -29,14 +30,14 @@ describe("provider registry", () => {
       await new Promise((r) => setTimeout(r, 10))
       return { card, text: "fetched" }
     })
-    expect((await provideCard("x"))?.text).toBe("fetched")
+    expect((await provideCard("show my tasks"))?.text).toBe("fetched")
   })
 
   it("stops consulting a provider once it is disposed", async () => {
     const dispose = registerCardProvider(() => ({ card, text: "a" }))
-    expect(await provideCard("x")).not.toBeNull()
+    expect(await provideCard("show my tasks")).not.toBeNull()
     dispose()
-    expect(await provideCard("x")).toBeNull()
+    expect(await provideCard("show my tasks")).toBeNull()
   })
 })
 
@@ -85,5 +86,33 @@ describe("triggers must not swallow unrelated messages", () => {
     expect(mentions("what are my tasks running", "my tasks")).toBe(true)
     expect(mentions("what needs me right now", "needs me")).toBe(true)
     expect(mentions("how much did my tasks cost", "tasks cost")).toBe(true)
+  })
+})
+
+describe("local dispatch intent", () => {
+  it.each([
+    "Create a website and use a dark theme",
+    "Show me a Python example of how to open files",
+    "Review this PR and approve it",
+    "set the theme to dark and write me a poem",
+    "write about my tasks",
+    "show my tasks and then delete them",
+  ])(
+    "leaves unrelated or compound instructions on the backend: %s",
+    async (prompt) => {
+      registerCardProvider(() => ({ card, text: "must not run" }))
+      expect(isLocalCardRequest(prompt)).toBe(false)
+      expect(await provideCard(prompt)).toBeNull()
+    }
+  )
+  it.each([
+    "set it to light mode",
+    "change the theme to dark",
+    "show me github settings",
+    "show my tasks",
+    "what needs me right now",
+    "what happened with task billing webhook",
+  ])("accepts explicit app requests: %s", (prompt) => {
+    expect(isLocalCardRequest(prompt)).toBe(true)
   })
 })
