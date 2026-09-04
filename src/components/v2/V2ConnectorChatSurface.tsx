@@ -27,6 +27,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createStore, reconcile, unwrap } from "solid-js/store"
 import { Dynamic, Portal } from "solid-js/web"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
@@ -95,6 +96,7 @@ import {
   connectorQuotePreview,
   connectorReactionLabel,
   connectorReplyParent,
+  type ConnectorThreadItem,
   connectorTimeLabel,
   connectorVisibleReactions,
   draftHasDittoPrefix,
@@ -1144,12 +1146,33 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     onSendError: restoreDraftAfterSendError,
   })
 
-  const items = createMemo(() => {
+  // <For> uses object identity. Polling rebuilds the decorated wrappers, so
+  // reconcile them by durable identity to preserve focus and open menus while
+  // still updating edited messages, reactions, and sender-run decoration.
+  const [stableItems, setStableItems] = createStore<
+    Array<ConnectorThreadItem & { id: string }>
+  >([])
+  createEffect(() => {
     const privateExchanges = [...dittoChat.exchanges()]
     const pending = dittoChat.pendingExchange()
     if (pending) privateExchanges.push(pending)
-    return buildConnectorThreadItems(thread.messages(), privateExchanges)
+    const next = buildConnectorThreadItems(
+      thread.messages(),
+      privateExchanges
+    ).map((item) => ({
+      ...item,
+      id: JSON.stringify([
+        props.session.id,
+        item.kind,
+        item.kind === "platform"
+          ? item.message.messageId || item.message.id
+          : item.exchange.id,
+      ]),
+    }))
+    // Reconciliation mutates its owned graph; never adopt query-cache objects.
+    setStableItems(reconcile(structuredClone(unwrap(next)), { key: "id" }))
   })
+  const items = () => stableItems
 
   // ------------------------------------------------------------- scrolling
   let scrollRef: HTMLDivElement | undefined

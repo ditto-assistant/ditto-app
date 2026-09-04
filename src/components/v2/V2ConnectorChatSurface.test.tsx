@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   } as Record<string, unknown>,
   exchanges: [] as ConnectorPrivateExchange[],
   messages: [] as Record<string, unknown>[],
+  messagesSource: undefined as (() => Record<string, unknown>[]) | undefined,
   messagesPending: false,
   messagesError: false,
   threadSending: false,
@@ -85,7 +86,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   ) => {
     mocks.threadOnSendError = opts?.onSendError
     return {
-      messages: () => mocks.messages,
+      messages: () => mocks.messagesSource?.() ?? mocks.messages,
       hasMore: () => false,
       fetchOlder: () => Promise.resolve(),
       isFetchingOlder: () => false,
@@ -175,6 +176,7 @@ const submitViaEnter = () => {
 }
 
 beforeEach(() => {
+  mocks.messagesSource = undefined
   mocks.threadSend.mockClear()
   mocks.threadReact.mockClear()
   mocks.threadEdit.mockClear()
@@ -815,6 +817,33 @@ describe("V2ConnectorChatSurface message actions", () => {
     await Promise.resolve()
     fireEvent.pointerDown(more)
     fireEvent.click(more)
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+  })
+
+  it("retains the open menu and focus across message polling while updating edited text", async () => {
+    const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
+      theirMessage,
+    ])
+    mocks.messagesSource = messages
+    const currentSession = session()
+    render(() => <V2ConnectorChatSurface session={currentSession} />)
+    const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
+    fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })
+    await Promise.resolve()
+    const menu = screen.getByTestId("message-menu")
+    const focused = document.activeElement
+    setMessages([{ ...theirMessage }])
+    await Promise.resolve()
+    expect(document.querySelector('[data-message-id="500"]')).toBe(row)
+    expect(screen.getByTestId("message-menu")).toBe(menu)
+    expect(document.activeElement).toBe(focused)
+    setMessages([{ ...theirMessage, text: "updated from Telegram" }])
+    await Promise.resolve()
+    expect(row.textContent).toContain("updated from Telegram")
+    expect(theirMessage.text).toBe("who owns the status page?")
+    expect(screen.getByTestId("message-menu")).toBe(menu)
+    expect(document.activeElement).toBe(focused)
+    setMessages([])
     expect(screen.queryByTestId("message-menu")).toBeNull()
   })
 
