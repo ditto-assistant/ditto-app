@@ -1235,12 +1235,13 @@ export default function SendMessage(props: SendMessageProps) {
     () => activeThreadId() ?? MAIN_SESSION_ID,
     () => ({ compact: true }),
     () => 100,
-    { enabled: mentionActive }
+    { enabled: () => mentionActive() && !pendingAgentThread() }
   )
   // Fetch the catalog once into the existing scoped cache, never per keystroke.
   createEffect(() => {
     if (
       mentionActive() &&
+      !pendingAgentThread() &&
       mentionFiles.status === "success" &&
       mentionFiles.hasNextPage &&
       !mentionFiles.isFetching &&
@@ -1378,7 +1379,7 @@ export default function SendMessage(props: SendMessageProps) {
             }
           })
     const files: MentionOption[] =
-      mentionFiles.status !== "success"
+      mentionFiles.status !== "success" || pendingAgentThread()
         ? []
         : mentionFiles.data.pages
             .flatMap((page) => page.items)
