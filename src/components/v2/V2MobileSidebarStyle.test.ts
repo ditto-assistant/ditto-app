@@ -71,6 +71,16 @@ describe("V2 mobile sidebar reveal style contract", () => {
     )
   })
 
+  it("extends the Settings drawer across the safe-area header band", () => {
+    expect(revealStyles).toMatch(/\.v2-sidebar-overlay \{\s*inset: 0;/)
+    expect(revealStyles).toMatch(
+      /\.v2-mobile-sidebar \.v2-mobile-settings-directory \{[^}]*padding: 0;/
+    )
+    expect(revealStyles).toMatch(
+      /\.v2-mobile-sidebar \.v2-mobile-settings-header \{[^}]*min-height: calc\(64px \+ env\(safe-area-inset-top\)\);/
+    )
+  })
+
   it("keeps the sidebar at least 320px wide without overflowing the viewport", () => {
     expect(revealStyles).toContain("max(84vw, 320px)")
     expect(revealStyles).toContain("100vw")
