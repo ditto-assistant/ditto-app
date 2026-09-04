@@ -37,13 +37,6 @@ import {
 } from "@/api/inferenceEndpoints"
 import { inferenceHarnessLabel } from "@/api/sessions"
 import { ModelPicker } from "@/components/model-preferences/ModelPicker"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -52,6 +45,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { ThemedSelect } from "@/components/ui/themed-select"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   mainSurface,
@@ -170,43 +164,6 @@ const CopyField: Component<{ value: string; label: string }> = (props) => {
         </Show>
       </Button>
     </div>
-  )
-}
-
-/** Themed single-select built on the app's dropdown menu (no native <select>). */
-function ThemedSelect<T extends string>(props: {
-  id?: string
-  value: T
-  options: { value: T; label: string }[]
-  onChange: (value: T) => void
-  "aria-label"?: string
-}) {
-  const current = () => props.options.find((o) => o.value === props.value)
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        id={props.id}
-        aria-label={props["aria-label"]}
-        class="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 text-sm"
-      >
-        <span class="truncate">{current()?.label ?? props.value}</span>
-        <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent class="min-w-[12rem]">
-        <DropdownMenuRadioGroup
-          value={props.value}
-          onChange={(v) => props.onChange(v as T)}
-        >
-          <For each={props.options}>
-            {(o) => (
-              <DropdownMenuRadioItem value={o.value}>
-                {o.label}
-              </DropdownMenuRadioItem>
-            )}
-          </For>
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }
 

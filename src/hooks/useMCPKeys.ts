@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
   createMCPKey,
+  type CreateMCPKeyInput,
   MCPAPIKeyListResponseSchema,
   revokeMCPKey,
   verifyDeviceCode,
@@ -34,9 +35,9 @@ export function useCreateMCPKey() {
   const queryClient = useQueryClient()
 
   return useMutation(() => ({
-    mutationFn: async (name?: string) => {
+    mutationFn: async (input?: string | CreateMCPKeyInput) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await createMCPKey(name)
+      const result = await createMCPKey(input)
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to create API key")
       }
