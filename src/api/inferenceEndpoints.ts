@@ -1,0 +1,295 @@
+import { z } from "zod"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { Result } from "@/types/common"
+
+// --- Schemas ---
+
+export const InferenceGranularitySchema = z.enum(["final", "tool", "full"])
+export const InferenceSpendPeriodSchema = z.enum([
+  "daily",
+  "weekly",
+  "monthly",
+  "yearly",
+  "never",
+])
+
+export const InferenceEndpointSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  model: z.string(),
+  kgId: z.string().default(""),
+  systemPrompt: z.string().default(""),
+  streamGranularity: InferenceGranularitySchema.default("tool"),
+  spendPeriod: InferenceSpendPeriodSchema.default("monthly"),
+  spendLimitTokens: z.number().int().nullable().default(null),
+  spentTokens: z.number().int().default(0),
+  tools: z.array(z.string()).default([]),
+  aliases: z.record(z.string(), z.string()).default({}),
+  modelRoutes: z.record(z.string(), z.string()).default({}),
+  modelMode: z.enum(["default", "passthrough"]).default("default"),
+  billingMode: z.enum(["ditto", "byok"]).default("ditto"),
+  providerOptions: z.record(z.string(), z.unknown()).default({}),
+  memoryDepth: z.number().int(),
+  maxToolRounds: z.number().int().default(8),
+  recallEnabled: z.boolean(),
+  recordEnabled: z.boolean(),
+  recordTrace: z.boolean().default(false),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+})
+
+export const InferenceEndpointsResponseSchema = z.object({
+  baseUrl: z.string(),
+  endpoints: z.array(InferenceEndpointSchema),
+  // -1 = unlimited
+  limit: z.number().int().default(-1),
+  used: z.number().int().default(0),
+})
+
+export const InferenceAPIKeySchema = z.object({
+  id: z.string(),
+  endpointId: z.string(),
+  name: z.string().default(""),
+  keyHint: z.string().default(""),
+  key: z.string().optional(),
+  spendPeriod: InferenceSpendPeriodSchema.default("never"),
+  spendLimitTokens: z.number().int().nullable().default(null),
+  spentTokens: z.number().int().default(0),
+  createdAt: z.coerce.date(),
+  expiresAt: z.coerce.date().nullable().default(null),
+  lastUsedAt: z.coerce.date().nullable().default(null),
+  revokedAt: z.coerce.date().nullable().default(null),
+})
+
+export const InferenceAPIKeysResponseSchema = z.object({
+  keys: z.array(InferenceAPIKeySchema).default([]),
+})
+
+export const InferenceToolSchema = z.object({
+  name: z.string().optional().default(""),
+  title: z.string().optional().default(""),
+  description: z.string().optional().default(""),
+  kind: z.string().optional().default(""),
+  group: z.string().optional().default(""),
+})
+
+export const InferenceToolsResponseSchema = z
+  .object({ tools: z.array(InferenceToolSchema).default([]) })
+  .transform((r) => ({
+    tools: r.tools.filter((t) => t.name.trim().length > 0),
+  }))
+
+export const InferenceSessionSchema = z.object({
+  id: z.string(),
+  endpointId: z.string(),
+  sessionKey: z.string(),
+  systemPromptHash: z.string().default(""),
+  artifactId: z.string().optional(),
+  model: z.string().default(""),
+  traceBytes: z.number().default(0),
+  turnCount: z.number().int().default(0),
+  firstSeenAt: z.coerce.date(),
+  lastSeenAt: z.coerce.date(),
+})
+
+export const InferenceSessionsResponseSchema = z.object({
+  sessions: z.array(InferenceSessionSchema).default([]),
+})
+
+export const InferenceTraceSchema = z.object({
+  id: z.string(),
+  sessionId: z.string(),
+  model: z.string().default(""),
+  provider: z.string().default(""),
+  finishReason: z.string().default(""),
+  bytes: z.number().default(0),
+  promptTokens: z.number().default(0),
+  completionTokens: z.number().default(0),
+  dittoTokenCost: z.number().default(0),
+  turnIndex: z.number().int().default(0),
+  toolCalls: z.number().int().default(0),
+  memoryInjected: z.number().int().default(0),
+  createdAt: z.coerce.date(),
+})
+
+export const InferenceTracesResponseSchema = z.object({
+  session: InferenceSessionSchema,
+  traces: z.array(InferenceTraceSchema).default([]),
+  systemPromptUrl: z.string().optional(),
+})
+
+export const InferenceModelSeenSchema = z.object({
+  requested: z.string(),
+  resolvedModel: z.string().default(""),
+  count: z.number().default(0),
+  lastSeenAt: z.coerce.date().optional(),
+  kinds: z.record(z.string(), z.number()).default({}),
+})
+export const InferenceModelsSeenResponseSchema = z.object({
+  models: z.array(InferenceModelSeenSchema).default([]),
+})
+export type InferenceModelSeen = z.infer<typeof InferenceModelSeenSchema>
+
+export const InferenceTraceContentSchema = z.object({
+  trace: z.unknown(),
+  systemPrompt: z.string().default(""),
+})
+export type InferenceTraceContent = z.infer<typeof InferenceTraceContentSchema>
+
+export const InferenceTraceDownloadSchema = z.object({
+  url: z.string(),
+  expiresIn: z.number().default(900),
+})
+
+// --- Types ---
+
+export type InferenceEndpoint = z.infer<typeof InferenceEndpointSchema>
+export type InferenceEndpointsResponse = z.infer<
+  typeof InferenceEndpointsResponseSchema
+>
+export type InferenceAPIKey = z.infer<typeof InferenceAPIKeySchema>
+export type InferenceTool = z.infer<typeof InferenceToolSchema>
+export type InferenceSession = z.infer<typeof InferenceSessionSchema>
+export type InferenceTrace = z.infer<typeof InferenceTraceSchema>
+export type InferenceGranularity = z.infer<typeof InferenceGranularitySchema>
+export type InferenceSpendPeriod = z.infer<typeof InferenceSpendPeriodSchema>
+
+export interface InferenceEndpointInput {
+  slug?: string
+  name?: string
+  model?: string
+  kgId?: string
+  systemPrompt?: string
+  streamGranularity?: InferenceGranularity
+  spendPeriod?: InferenceSpendPeriod
+  /** 0 clears the limit */
+  spendLimitTokens?: number
+  tools?: string[]
+  /** alias name → provider model slug */
+  aliases?: Record<string, string>
+  /** requested model id (as sent by a harness) → provider model slug */
+  modelRoutes?: Record<string, string>
+  modelMode?: "default" | "passthrough"
+  billingMode?: "ditto" | "byok"
+  providerOptions?: Record<string, unknown>
+  memoryDepth?: number
+  maxToolRounds?: number
+  recallEnabled?: boolean
+  recordEnabled?: boolean
+  recordTrace?: boolean
+}
+
+export type InferenceKeyExpiry =
+  | "1d"
+  | "1w"
+  | "1mo"
+  | "3mo"
+  | "6mo"
+  | "1y"
+  | "never"
+
+export const INFERENCE_KEY_EXPIRIES: InferenceKeyExpiry[] = [
+  "1d",
+  "1w",
+  "1mo",
+  "3mo",
+  "6mo",
+  "1y",
+  "never",
+]
+
+export interface InferenceAPIKeyInput {
+  name?: string
+  expiresIn?: InferenceKeyExpiry
+  spendPeriod?: InferenceSpendPeriod
+  spendLimitTokens?: number
+}
+
+/** Mirrors the backend rule: 2–64 lowercase letters, digits or dashes. */
+export const INFERENCE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,63}$/
+export const INFERENCE_MAX_MEMORY_DEPTH = 25
+export const INFERENCE_DEFAULT_MEMORY_DEPTH = 5
+export const INFERENCE_UNLIMITED = -1
+/** The backend's default model for new endpoints (GPT Luna). */
+export const INFERENCE_DEFAULT_MODEL = "openai/gpt-5.6-luna"
+export const INFERENCE_MAX_ALIASES = 32
+
+/** Derives a slug from a display name ("Fable · Work" → "fable-work"). */
+export function slugifyEndpointName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+}
+
+// --- API Functions ---
+
+export function createInferenceEndpoint(
+  input: InferenceEndpointInput
+): Promise<Result<InferenceEndpoint>> {
+  return fetchDittoAPI("/api/v5/inference/endpoints", InferenceEndpointSchema, {
+    method: "POST",
+    body: input,
+  })
+}
+
+export function updateInferenceEndpoint(
+  id: string,
+  input: InferenceEndpointInput
+): Promise<Result<InferenceEndpoint>> {
+  return fetchDittoAPI(
+    `/api/v5/inference/endpoints/${encodeURIComponent(id)}`,
+    InferenceEndpointSchema,
+    { method: "PATCH", body: input }
+  )
+}
+
+export function deleteInferenceEndpoint(id: string): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `/api/v5/inference/endpoints/${encodeURIComponent(id)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
+}
+
+export function createInferenceAPIKey(
+  endpointId: string,
+  input: InferenceAPIKeyInput
+): Promise<Result<InferenceAPIKey>> {
+  return fetchDittoAPI(
+    `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/keys`,
+    InferenceAPIKeySchema,
+    { method: "POST", body: input }
+  )
+}
+
+export function revokeInferenceAPIKey(
+  endpointId: string,
+  keyId: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/keys/${encodeURIComponent(keyId)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
+}
+
+export function getInferenceTraceDownload(
+  traceId: string
+): Promise<Result<{ url: string; expiresIn: number }>> {
+  return fetchDittoAPI(
+    `/api/v5/inference/traces/${encodeURIComponent(traceId)}/download`,
+    InferenceTraceDownloadSchema
+  )
+}
+
+export function getInferenceTraceContent(
+  traceId: string
+): Promise<Result<InferenceTraceContent>> {
+  return fetchDittoAPI(
+    `/api/v5/inference/traces/${encodeURIComponent(traceId)}/content`,
+    InferenceTraceContentSchema
+  )
+}

@@ -11,6 +11,18 @@ const SessionMetadataSchema = z.object({
   connector: z.string().optional(),
   source: z.string().optional(),
   chat: z.string().optional(),
+  // Inference-endpoint threads (the OpenAI/Anthropic-compatible gateway) carry
+  // their endpoint identity here. This — not the "inference:<slug>" default
+  // title — is what identifies the thread, so renames never break it.
+  kind: z.string().optional(),
+  inference: z
+    .object({
+      endpointId: z.string().optional(),
+      slug: z.string().optional(),
+      model: z.string().optional(),
+      session: z.string().optional(),
+    })
+    .optional(),
 })
 
 // Backend normalizes to "chat" | "external" (sessioncache/thread_types.go).

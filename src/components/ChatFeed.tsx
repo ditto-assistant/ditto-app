@@ -59,6 +59,7 @@ import ErrorState from "@/components/ui/ErrorState"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { LazyShow } from "@/lib/LazyShow"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
+import { parseInferenceContext } from "@/lib/inferenceTrace"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import {
   generateStarterPrompts,
@@ -1927,6 +1928,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   const isAgentSavedMemory = createMemo(
     () => !isPending() && isAgentSavedMemoryPair(props.message)
   )
+  // Turns recorded through an inference endpoint carry their provenance in
+  // sourceContext; other pairs parse to null and render as usual.
+  const inferenceContext = createMemo(() =>
+    parseInferenceContext(props.message.sourceContext)
+  )
 
   // Group-chat attribution for the USER half of this pair: non-null only on a
   // shared-graph feed when another member authored it (the resolver gates on
@@ -2002,6 +2008,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           isUser={true}
           source={props.message.source}
           isAgentSaved={isAgentSavedMemory()}
+          inference={inferenceContext()}
           userAvatarSrc={props.userAvatarSrc}
           senderTag={senderTag()}
           authorUID={props.message.authorUID}
@@ -2032,6 +2039,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
               timestamp={props.message.timestamp}
               isUser={false}
               source={props.message.source}
+              inference={inferenceContext()}
               feedbackType={props.message.feedbackType}
               feedbackComment={props.message.feedbackComment}
               authorUID={props.message.authorUID}
