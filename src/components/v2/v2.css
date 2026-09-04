@@ -11814,7 +11814,7 @@ button.v2-search-result {
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  padding: 10px 12px 14px;
+  padding: calc(10px + env(safe-area-inset-top)) 12px 14px;
 }
 
 .v2-mobile-settings-body {

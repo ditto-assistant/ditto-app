@@ -48,4 +48,10 @@ describe("V2 mobile sidebar reveal style contract", () => {
       /\.v2-sidebar-overlay \{[\s\S]*?position: absolute;[\s\S]*?inset: 0;/
     )
   })
+
+  it("keeps the Settings directory header below the device safe area", () => {
+    expect(styles).toMatch(
+      /\.v2-mobile-settings-directory \{[\s\S]*?padding: calc\(10px \+ env\(safe-area-inset-top\)\) 12px 14px;/
+    )
+  })
 })
