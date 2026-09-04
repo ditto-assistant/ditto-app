@@ -71,6 +71,7 @@ import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
+import { ContextMentionText } from "@/components/ContextMentionText"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { useTheme } from "@/components/theme-provider"
@@ -5225,9 +5226,10 @@ export default function SendMessage(props: SendMessageProps) {
                                     </Button>
                                   </Show>
                                   <div class="min-w-0 flex-1">
-                                    <div class="line-clamp-2 text-sm">
-                                      {row.content}
-                                    </div>
+                                    <ContextMentionText
+                                      text={row.content}
+                                      class="line-clamp-2 text-sm"
+                                    />
                                     <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
                                       <Show when={row.status === "running"}>
                                         <Loader2 class="h-3 w-3 shrink-0 animate-spin" />

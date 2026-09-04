@@ -113,6 +113,16 @@ describe("MarkdownRenderer link text formatting", () => {
     expect(mention.querySelector("img")).not.toBeInTheDocument()
   })
 
+  it("uses the same bundled LinkedIn icon as the composer", () => {
+    render(() => <MarkdownRenderer>{"Search @app:linkedin"}</MarkdownRenderer>)
+
+    const mention = screen.getByLabelText("App: LinkedIn")
+    expect(mention).toHaveTextContent("LinkedIn")
+    expect(
+      mention.querySelector('svg rect[fill="#0A66C2"]')
+    ).toBeInTheDocument()
+  })
+
   it("copies multi-paragraph quotes with paragraph breaks preserved", () => {
     const source = "> First paragraph\n>\n> Second paragraph"
 
