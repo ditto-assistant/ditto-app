@@ -4,7 +4,9 @@ import {
   activeComposerContextMentions,
   activeContextMentions,
   appMentionToken,
+  artifactMentionToken,
   composerMentionDisplayToken,
+  fuzzyFileScore,
   githubRepoMentionToken,
   mcpServerMentionToken,
   removeComposerMentionBeforeCaret,
@@ -90,5 +92,40 @@ describe("context mentions", () => {
         },
       ])
     ).toEqual({ message: "Ask ", caret: 4 })
+  })
+})
+
+describe("file mentions", () => {
+  it("finds file names with case-insensitive fuzzy matching", () => {
+    expect(
+      Number.isFinite(fuzzyFileScore("OMNRPT", "Omni Aura Report.md"))
+    ).toBe(true)
+    expect(fuzzyFileScore("report", "Report.md")).toBeLessThan(
+      fuzzyFileScore("report", "r-e-p-o-r-t.md")
+    )
+    expect(fuzzyFileScore("zzz", "Report.md")).toBe(Infinity)
+  })
+  it("keeps identical file names distinct through queue serialization", () => {
+    const first = artifactMentionToken(
+      "Report.md",
+      "11111111-1111-1111-1111-111111111111"
+    )
+    const second = artifactMentionToken(
+      "Report.md",
+      "22222222-2222-2222-2222-222222222222"
+    )
+    expect(first).not.toBe(second)
+    const mention: PromptContextMention = {
+      type: "artifact",
+      id: "file-id",
+      token: first,
+    }
+    expect(activeContextMentions(`Read ${first}`, [mention])).toEqual([mention])
+    expect(activeContextMentions("Read something else", [mention])).toEqual([])
+    expect(
+      serializeComposerMentions("Read @Report", [
+        { mention, displayToken: "@Report" },
+      ])
+    ).toBe(`Read ${first}`)
   })
 })

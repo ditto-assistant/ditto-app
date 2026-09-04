@@ -88,3 +88,26 @@ export const activeContextMentions = (
     return true
   })
 }
+
+// The ID keeps identical filenames distinct; the slug keeps saved messages readable.
+export const artifactMentionToken = (name: string, id: string) =>
+  `@file:${tokenSlug(name) || "file"}--${id}`
+
+/** Case-insensitive subsequence search, with contiguous matches ranked first. */
+export const fuzzyFileScore = (query: string, value: string): number => {
+  const needle = query.trim().toLocaleLowerCase()
+  const haystack = value.toLocaleLowerCase()
+  if (!needle) return 0
+  const exact = haystack.indexOf(needle)
+  if (exact >= 0) return exact
+  let position = 0
+  let gaps = 0
+  for (const character of needle) {
+    if (/\s/.test(character)) continue
+    const next = haystack.indexOf(character, position)
+    if (next < 0) return Infinity
+    gaps += next - position
+    position = next + 1
+  }
+  return haystack.length + gaps
+}

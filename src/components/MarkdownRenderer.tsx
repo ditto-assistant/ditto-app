@@ -403,7 +403,7 @@ marked.use({
       text: string
     }) {
       const contextMention = href.match(
-        /^ditto-context:\/\/(app|mcp_server|github_repo)\/(.+)$/
+        /^ditto-context:\/\/(app|mcp_server|github_repo|artifact)\/(.+)$/
       )
       if (contextMention) {
         const kind = contextMention[1] as ContextMentionKind

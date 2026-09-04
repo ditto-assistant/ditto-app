@@ -132,7 +132,7 @@ describe("RepoMentionPopover", () => {
     ))
 
     expect(
-      screen.getByRole("dialog", { name: "Add a connected source" })
+      screen.getByRole("dialog", { name: "Attach a file or connected source" })
     ).toBeInTheDocument()
     const search = screen.getByRole("searchbox", {
       name: "Search connected sources",

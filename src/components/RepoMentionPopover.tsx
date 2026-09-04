@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js"
-import { Lock, Search, Server, X } from "lucide-solid"
+import { FileText, Lock, Search, Server, X } from "lucide-solid"
 import { Portal } from "solid-js/web"
 import type { PromptContextMention } from "@/api/LLM"
 import AppIcon from "@/components/apps/AppIcon"
@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT } from "@/i18n"
 import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 
-export type MentionOptionKind = "app" | "mcp_server" | "repository"
+export type MentionOptionKind = "app" | "mcp_server" | "repository" | "artifact"
 
 export interface MentionOption {
   key: string
@@ -26,6 +26,8 @@ export interface MentionOption {
 interface RepoMentionPopoverProps {
   items: MentionOption[]
   isLoading: boolean
+  filesError?: boolean
+  onRetryFiles?: () => void
   visible: boolean
   selectedIndex: number
   onSelect: (item: MentionOption) => void
@@ -36,6 +38,7 @@ interface RepoMentionPopoverProps {
 }
 
 const groupLabel = (kind: MentionOptionKind) => {
+  if (kind === "artifact") return <T>Files</T>
   if (kind === "app") return <T>Apps</T>
   if (kind === "mcp_server") return <T>MCP servers</T>
   return <T>Repositories</T>
@@ -49,6 +52,18 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
   const t = useT()
   const options = (touch = false) => (
     <>
+      <Show when={props.filesError}>
+        <div class="px-3 py-2 text-sm text-destructive" role="status">
+          <T>Some files could not be loaded.</T>{" "}
+          <button
+            type="button"
+            class="min-h-11 underline focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => props.onRetryFiles?.()}
+          >
+            <T>Retry</T>
+          </button>
+        </div>
+      </Show>
       <Show
         when={props.items.length > 0}
         fallback={
@@ -71,7 +86,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
             }
           >
             <div class="px-3 py-5 text-center text-sm text-muted-foreground">
-              <T>No matching connected sources</T>
+              <T>No matching files or connected sources</T>
             </div>
           </Show>
         }
@@ -117,6 +132,8 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                         alt=""
                         class="h-6 w-6 rounded-md"
                       />
+                    ) : item.kind === "artifact" ? (
+                      <FileText class="h-5 w-5 shrink-0 text-muted-foreground" />
                     ) : (
                       <Server class="h-5 w-5 shrink-0 text-muted-foreground" />
                     )
@@ -171,7 +188,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
         </For>
         <Show when={props.isLoading}>
           <div class="px-2.5 py-2 text-[11px] text-muted-foreground">
-            <T>Loading more connected sources…</T>
+            <T>Loading more files and connected sources…</T>
           </div>
         </Show>
       </Show>
@@ -220,12 +237,10 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                   id="mobile-mention-title"
                   class="font-semibold text-foreground"
                 >
-                  <T>Add a connected source</T>
+                  <T>Attach a file or connected source</T>
                 </h2>
                 <p class="text-xs text-muted-foreground">
-                  <T>
-                    Give Ditto the right app or repository for this message.
-                  </T>
+                  <T>Choose a file, app, or repository for this message.</T>
                 </p>
               </div>
               <button
@@ -257,7 +272,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                     event.preventDefault()
                     props.onSelect(selected)
                   }}
-                  placeholder={t(msg("Search apps and repositories"))}
+                  placeholder={t(msg("Search files, apps, and repositories"))}
                   class="h-11 w-full rounded-xl border border-border bg-input pl-9 pr-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   ref={(element) => queueMicrotask(() => element.focus())}
                 />
