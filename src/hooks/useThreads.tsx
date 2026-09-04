@@ -26,6 +26,7 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 
 type SessionList = z.infer<typeof SessionListSchema>
 const SESSION_PAGE_SIZE = 50
@@ -140,6 +141,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     options: { invalidateConversations?: boolean } = {}
   ) => {
     setActiveThreadIdSignal(id)
+    // Opening a real thread abandons any not-yet-created agent thread the user
+    // started from a write icon; nothing was persisted, so nothing to clean up.
+    if (id !== null) clearPendingAgentThread()
     // Switching threads is now invalidation-FREE by default: the conversations
     // query is keyed by [conversations, uid, kgID, sessionId], so changing the
     // active thread re-keys to that thread's own cache entry on its own —
@@ -162,6 +166,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     registerGraphScopedStateReset(() => {
       setActiveThreadIdSignal(null)
       setEditingSession(null)
+      clearPendingAgentThread()
     })
   )
 

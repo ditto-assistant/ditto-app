@@ -16,7 +16,15 @@ import {
   Switch,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
+import { createChatAgent } from "@/api/chatAgents"
 import { MCPAPIKeyListItem } from "@/api/mcpKeys"
+import {
+  AgentConnectionForm,
+  type AgentConnectionValue,
+  agentConnectionValueValid,
+  defaultAgentConnectionValue,
+  NEW_AGENT_ID,
+} from "@/components/agents/AgentConnectionForm"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -24,6 +32,7 @@ import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
+import { useChatAgents } from "@/hooks/useChatAgents"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -1261,9 +1270,20 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const [newKeyName, setNewKeyName] = createSignal("")
+  // Where the key writes (agent), how long it lives and its session cooldown —
+  // the same connection fields the OAuth consent screen offers.
+  const [connection, setConnection] = createSignal<AgentConnectionValue>(
+    defaultAgentConnectionValue({ duration: "never" })
+  )
   const [showCreateForm, setShowCreateForm] = createSignal(
     !!props.autoOpenCreate
   )
+  // Only the create-key form shows the agent picker, so the agents query runs
+  // once that form is open: a cold query on the always-mounted tab would put
+  // the settings panel through a pending state (and a scroll reset) on load.
+  const agentsQuery = useChatAgents({ enabled: showCreateForm })
+  const agents = () =>
+    agentsQuery.isSuccess ? agentsQuery.data?.agents : undefined
   const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
     null
   )
@@ -1305,14 +1325,32 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
 
   const handleCreateKey = async () => {
     const name = newKeyName().trim() || undefined
+    const conn = connection()
+    if (!agentConnectionValueValid(conn)) return
     try {
       track("mcp_keys", { action: "create" })
-      const result = await createKeyMutation.mutateAsync(name)
+      let agentId: string | undefined = conn.agentId
+      if (conn.agentId === NEW_AGENT_ID) {
+        const created = await createChatAgent({
+          name: conn.newAgentName.trim(),
+        })
+        if (created.err || !created.ok) {
+          throw created.err ?? new Error("Failed to create agent")
+        }
+        agentId = created.ok.id
+      }
+      const result = await createKeyMutation.mutateAsync({
+        name,
+        expiresIn: conn.duration,
+        agentId,
+        sessionCooldownSeconds: conn.cooldownSeconds,
+      })
       if (result.key) {
         setKeyCreationSource("manual")
         setNewlyCreatedKey(result.key)
       }
       setNewKeyName("")
+      setConnection(defaultAgentConnectionValue({ duration: "never" }))
       setShowCreateForm(false)
     } catch {
       // Error handled by mutation hook
@@ -1447,28 +1485,40 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                       e.preventDefault()
                       handleCreateKey()
                     }}
-                    class="flex items-center gap-2"
+                    class="space-y-4 rounded-lg border border-border/60 p-3"
                   >
-                    <Input
-                      ref={newKeyNameInputRef}
-                      placeholder={t(msg("Key name (optional)"))}
-                      aria-label={t(msg("API key name"))}
-                      value={newKeyName()}
-                      onInput={(e) => setNewKeyName(e.currentTarget.value)}
-                      class="h-9"
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      disabled={createKeyMutation.isPending}
-                    >
-                      <Show
-                        when={createKeyMutation.isPending}
-                        fallback={<T>Create</T>}
+                    <div class="flex items-center gap-2">
+                      <Input
+                        ref={newKeyNameInputRef}
+                        placeholder={t(msg("Key name (optional)"))}
+                        aria-label={t(msg("API key name"))}
+                        value={newKeyName()}
+                        onInput={(e) => setNewKeyName(e.currentTarget.value)}
+                        class="h-9"
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={
+                          createKeyMutation.isPending ||
+                          !agentConnectionValueValid(connection())
+                        }
                       >
-                        <T>Creating...</T>
-                      </Show>
-                    </Button>
+                        <Show
+                          when={createKeyMutation.isPending}
+                          fallback={<T>Create</T>}
+                        >
+                          <T>Creating...</T>
+                        </Show>
+                      </Button>
+                    </div>
+                    <AgentConnectionForm
+                      idPrefix="mcp-key"
+                      value={connection()}
+                      onChange={setConnection}
+                      agents={agents()}
+                      hideName
+                    />
                   </form>
                 </Show>
 

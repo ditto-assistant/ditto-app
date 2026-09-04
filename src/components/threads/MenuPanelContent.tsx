@@ -45,6 +45,7 @@ import {
 import { msg, T, useT } from "@/i18n"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -112,6 +113,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
 
   const openNewChat = () => {
     track("threads", { action: "new_chat", entry: "sidebar_nav" })
+    clearPendingAgentThread()
     setActiveThreadId(null)
     requestNewChat()
     if (!props.persistent) props.onClose()

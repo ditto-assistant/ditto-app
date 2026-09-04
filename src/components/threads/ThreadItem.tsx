@@ -1,4 +1,12 @@
-import { Archive, Bot, LoaderCircle, Pin, Plug2, Server } from "lucide-solid"
+import {
+  Archive,
+  Bot,
+  LoaderCircle,
+  Pin,
+  Plug2,
+  Server,
+  SquarePen,
+} from "lucide-solid"
 import { type JSX, Show } from "solid-js"
 import type { Session } from "@/api/sessions"
 import { inferenceHarnessLabel } from "@/api/sessions"
@@ -27,6 +35,12 @@ interface ThreadItemProps {
    *  actions are hidden. The row itself remains fully interactive (click-to-open,
    *  keyboard navigation). */
   readOnly?: boolean
+  /** Rendered as "<Agent name> · <date>" under a thread nested in a folder. */
+  subtitlePrefix?: string
+  /** When set, a write icon starts a new thread in this row's agent. */
+  onNewThread?: () => void
+  /** Accessible label for the write icon (e.g. "New thread in Work"). */
+  newThreadLabel?: string
   onSwitch: () => void
   onTogglePinned: () => void
   onArchive: () => void
@@ -115,7 +129,7 @@ export function ThreadItem(props: ThreadItemProps) {
 
   const idleSubtitle = () => {
     const date = formatDate(props.session.updatedAt)
-    const prefix = inferenceSubtitle()
+    const prefix = props.subtitlePrefix ?? inferenceSubtitle()
     return prefix ? `${prefix} · ${date}` : date
   }
 
@@ -240,6 +254,25 @@ export function ThreadItem(props: ThreadItemProps) {
               "md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100"
           )}
         >
+          <Show when={props.onNewThread}>
+            {(onNewThread) => (
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-6 w-6 text-muted-foreground hover:text-foreground"
+                disabled={props.disabled}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (props.disabled) return
+                  onNewThread()()
+                }}
+                aria-label={props.newThreadLabel ?? t(msg("New thread"))}
+                title={props.newThreadLabel ?? t(msg("New thread"))}
+              >
+                <SquarePen class="h-3 w-3" />
+              </Button>
+            )}
+          </Show>
           <Button
             variant="ghost"
             size="icon"

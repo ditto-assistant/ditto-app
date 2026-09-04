@@ -9,6 +9,10 @@ export const MCPAPIKeySchema = z.object({
   key: z.string().optional(),
   name: z.string().optional(),
   createdAt: z.coerce.date(),
+  expiresAt: z.coerce.date().optional().nullable(),
+  // The chat agent this key writes into (stateful connection). Absent = legacy
+  // source-based routing.
+  agentId: z.string().optional().nullable(),
 })
 
 export const MCPAPIKeyListItemSchema = z.object({
@@ -17,7 +21,29 @@ export const MCPAPIKeyListItemSchema = z.object({
   createdAt: z.coerce.date(),
   lastUsedAt: z.coerce.date().optional().nullable(),
   revokedAt: z.coerce.date().optional().nullable(),
+  expiresAt: z.coerce.date().optional().nullable(),
+  agentId: z.string().optional().nullable(),
 })
+
+/** Key expiry vocabulary shared with inference keys and agent connections. */
+export type MCPKeyExpiry =
+  | "1h"
+  | "8h"
+  | "1d"
+  | "1w"
+  | "1mo"
+  | "3mo"
+  | "6mo"
+  | "1y"
+  | "never"
+
+export interface CreateMCPKeyInput {
+  name?: string
+  expiresIn?: MCPKeyExpiry
+  /** Attach the key to a chat agent so its saves land in that agent's threads. */
+  agentId?: string
+  sessionCooldownSeconds?: number
+}
 
 export const MCPAPIKeyListResponseSchema = z.object({
   keys: z.array(MCPAPIKeyListItemSchema),
@@ -35,16 +61,27 @@ export const DeviceVerifyResponseSchema = z.object({
 
 // --- Types ---
 
-type MCPAPIKey = z.infer<typeof MCPAPIKeySchema>
+export type MCPAPIKey = z.infer<typeof MCPAPIKeySchema>
 export type MCPAPIKeyListItem = z.infer<typeof MCPAPIKeyListItemSchema>
 type MCPAPIKeyListResponse = z.infer<typeof MCPAPIKeyListResponseSchema>
 
 // --- API Functions ---
 
-export function createMCPKey(name?: string): Promise<Result<MCPAPIKey>> {
+export function createMCPKey(
+  input?: string | CreateMCPKeyInput
+): Promise<Result<MCPAPIKey>> {
+  const req: CreateMCPKeyInput =
+    typeof input === "string" ? { name: input } : { ...(input ?? {}) }
+  const body: Record<string, unknown> = {}
+  if (req.name?.trim()) body.name = req.name.trim()
+  if (req.expiresIn && req.expiresIn !== "never") body.expiresIn = req.expiresIn
+  if (req.agentId) body.agentId = req.agentId
+  if (req.sessionCooldownSeconds) {
+    body.sessionCooldownSeconds = req.sessionCooldownSeconds
+  }
   return fetchDittoAPI("/api/v2/mcp/keys", MCPAPIKeySchema, {
     method: "POST",
-    body: name ? { name } : undefined,
+    body: Object.keys(body).length > 0 ? body : undefined,
   })
 }
 
