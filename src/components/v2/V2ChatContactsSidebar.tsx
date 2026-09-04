@@ -19,7 +19,7 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ConnectionListSchema } from "@/api/connectors"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
-import { useAgentArtifacts } from "@/hooks/useAgentArtifacts"
+import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
@@ -28,6 +28,7 @@ import {
   buildV2ChatContacts,
   type V2ChatContact,
 } from "@/components/v2/v2ChatContacts"
+import { isImageArtifact } from "@/lib/artifactTypes"
 import "./V2ChatContactsSidebar.css"
 
 type ContactTab = "chats" | "files" | "links" | "images"
@@ -51,10 +52,6 @@ const formatActivity = (value: string): string => {
     day: "numeric",
   })}`
 }
-
-const isImageArtifact = (artifact: AgentArtifact): boolean =>
-  artifact.contentType.startsWith("image/") ||
-  artifact.artifactType === "image_generation"
 
 const isBookmarkArtifact = (artifact: AgentArtifact): boolean =>
   artifact.artifactType === "bookmark"
@@ -225,6 +222,30 @@ export default function V2ChatContactsSidebar(props: {
                     tabindex={selectedTab() === tab.id ? 0 : -1}
                     classList={{ "is-active": selectedTab() === tab.id }}
                     onClick={() => setSelectedTab(tab.id)}
+                    onKeyDown={(event) => {
+                      const index = CONTACT_TABS.findIndex(
+                        (item) => item.id === tab.id
+                      )
+                      const next =
+                        event.key === "ArrowRight"
+                          ? (index + 1) % CONTACT_TABS.length
+                          : event.key === "ArrowLeft"
+                            ? (index + CONTACT_TABS.length - 1) %
+                              CONTACT_TABS.length
+                            : event.key === "Home"
+                              ? 0
+                              : event.key === "End"
+                                ? CONTACT_TABS.length - 1
+                                : null
+                      if (next === null) return
+                      event.preventDefault()
+                      setSelectedTab(CONTACT_TABS[next].id)
+                      const tabs =
+                        event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+                          '[role="tab"]'
+                        )
+                      tabs?.[next]?.focus()
+                    }}
                   >
                     <tab.icon size={16} />
                     <span>{tab.label}</span>
@@ -351,7 +372,7 @@ function ContactArtifacts(props: {
   agentId: string
   mode: "files" | "images"
 }) {
-  const query = useAgentArtifacts(
+  const query = useAgentArtifactsInfinite(
     () => props.agentId,
     () => ({}),
     () => 50
@@ -359,9 +380,9 @@ function ContactArtifacts(props: {
   const viewer = useArtifactViewer()
   const artifacts = createMemo(() => {
     if (query.isPending) return []
-    const items = query.data?.items ?? []
+    const items = query.data?.pages.flatMap((page) => page.items) ?? []
     return props.mode === "images"
-      ? items.filter(isImageArtifact)
+      ? items.filter((artifact) => isImageArtifact(artifact))
       : items.filter(
           (artifact) =>
             !isImageArtifact(artifact) && !isBookmarkArtifact(artifact)
@@ -389,7 +410,12 @@ function ContactArtifacts(props: {
         />
       </Show>
       <Show
-        when={!query.isPending && !query.isError && artifacts().length === 0}
+        when={
+          !query.isPending &&
+          !query.isError &&
+          !query.hasNextPage &&
+          artifacts().length === 0
+        }
       >
         <ContactEmptyState
           icon={
@@ -446,6 +472,15 @@ function ContactArtifacts(props: {
           )}
         </For>
       </div>
+      <Show when={query.hasNextPage}>
+        <button
+          type="button"
+          disabled={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+        >
+          {query.isFetchingNextPage ? "Loading more…" : "Load more resources"}
+        </button>
+      </Show>
     </>
   )
 }

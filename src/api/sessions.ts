@@ -15,6 +15,8 @@ const SessionMetadataSchema = z.object({
   // sidebar can render the service's brand mark instead of the generic external
   // glyph. Unknown keys are stripped by Zod, so these must be declared to survive.
   provider: z.string().optional(),
+  connectionId: z.string().optional(),
+  connectionID: z.string().optional(),
   logoKey: z.string().optional(),
   connector: z.string().optional(),
   source: z.string().optional(),

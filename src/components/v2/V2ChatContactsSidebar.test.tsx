@@ -37,6 +37,8 @@ const mocks = vi.hoisted(() => ({
   openSettings: vi.fn(),
   onNavigate: vi.fn(),
   viewArtifact: vi.fn(),
+  fetchNextPage: vi.fn(),
+  hasNextPage: false,
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -75,19 +77,26 @@ vi.mock("@/lib/useDittoQuery", () => ({
 }))
 
 vi.mock("@/hooks/useAgentArtifacts", () => ({
-  useAgentArtifacts: () => ({
+  useAgentArtifactsInfinite: () => ({
+    hasNextPage: mocks.hasNextPage,
+    isFetchingNextPage: false,
+    fetchNextPage: mocks.fetchNextPage,
     isPending: false,
     isError: false,
     data: {
-      items: [
+      pages: [
         {
-          id: "telegram-file",
-          agentId: "telegram-agent",
-          title: "Shared brief",
-          path: "brief.md",
-          artifactType: "markdown",
-          fileType: "markdown",
-          contentType: "text/markdown",
+          items: [
+            {
+              id: "telegram-file",
+              agentId: "telegram-agent",
+              title: "Shared brief",
+              path: "brief.md",
+              artifactType: "markdown",
+              fileType: "markdown",
+              contentType: "text/markdown",
+            },
+          ],
         },
       ],
     },
@@ -106,6 +115,8 @@ describe("V2ChatContactsSidebar", () => {
     mocks.openSettings.mockReset()
     mocks.onNavigate.mockReset()
     mocks.viewArtifact.mockReset()
+    mocks.fetchNextPage.mockReset()
+    mocks.hasNextPage = false
   })
 
   it("shows only chat identities at the sidebar root", () => {
@@ -138,6 +149,39 @@ describe("V2ChatContactsSidebar", () => {
 
     expect(mocks.openThread).toHaveBeenCalledWith("telegram-mom")
     expect(mocks.onNavigate).toHaveBeenCalledOnce()
+  })
+
+  it("offers later artifact pages instead of claiming a filtered tab is empty", async () => {
+    mocks.hasNextPage = true
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    )
+    await fireEvent.click(screen.getByRole("tab", { name: "Images" }))
+    expect(screen.queryByText("No images yet")).not.toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load more resources" })
+    )
+    expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
+  })
+
+  it("moves focus and selection through resource tabs with the keyboard", async () => {
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    )
+    await fireEvent.keyDown(screen.getByRole("tab", { name: "Chats" }), {
+      key: "ArrowRight",
+    })
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveFocus()
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    await fireEvent.keyDown(screen.getByRole("tab", { name: "Files" }), {
+      key: "End",
+    })
+    expect(screen.getByRole("tab", { name: "Images" })).toHaveFocus()
   })
 
   it("routes app settings and opens real scoped artifacts", async () => {

@@ -51,7 +51,7 @@ describe("buildV2ChatContacts", () => {
 
     expect(contacts.map((contact) => contact.id)).toEqual([
       "ditto:main",
-      "app:telegram",
+      "app:telegram:connection-telegram",
     ])
     expect(contacts[0].conversations.map((chat) => chat.title)).toEqual([
       "Start a new chat",
@@ -98,6 +98,41 @@ describe("buildV2ChatContacts", () => {
       subtitle: "2 chats",
     })
     expect(contacts[2].resourceAgentId).toBeUndefined()
+  })
+
+  it("keeps same-provider accounts and their artifacts separate", () => {
+    const second = {
+      ...telegramConnection,
+      id: "work",
+      agentId: "work-agent",
+      displayName: "Work",
+    }
+    const contacts = buildV2ChatContacts(
+      [
+        session("personal-chat", {
+          type: "external",
+          metadata: {
+            provider: "telegram",
+            connectionId: telegramConnection.id,
+          },
+        }),
+        session("work-chat", {
+          type: "external",
+          metadata: { provider: "telegram", agentId: "work-agent" },
+        }),
+        session("unknown-chat", {
+          type: "external",
+          metadata: { provider: "telegram" },
+        }),
+      ],
+      [telegramConnection, second]
+    )
+    expect(contacts.slice(1).map((contact) => contact.resourceAgentId)).toEqual(
+      ["agent-telegram", "work-agent", undefined]
+    )
+    expect(
+      contacts.slice(1).map((contact) => contact.conversations.length)
+    ).toEqual([1, 1, 1])
   })
 
   it("excludes search-card sessions", () => {

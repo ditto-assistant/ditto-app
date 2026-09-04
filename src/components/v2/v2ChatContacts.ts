@@ -37,15 +37,20 @@ const toConversation = (session: Session): V2ChatContactConversation => ({
   updatedAt: session.updatedAt,
 })
 
-const connectionForProvider = (
+const connectionForSession = (
   connections: readonly Connection[],
-  provider: string
+  session: Session
 ): Connection | undefined => {
-  const normalizedProvider = provider.trim().toLowerCase()
-  return connections.find(
-    (connection) =>
-      connection.provider.trim().toLowerCase() === normalizedProvider
+  const provider = session.metadata?.provider?.trim().toLowerCase()
+  const candidates = connections.filter(
+    (connection) => connection.provider.trim().toLowerCase() === provider
   )
+  const id = session.metadata?.connectionId || session.metadata?.connectionID
+  if (id) return candidates.find((connection) => connection.id === id)
+  const agentId = session.metadata?.agentId || session.metadata?.agentUserID
+  if (agentId)
+    return candidates.find((connection) => connection.agentId === agentId)
+  return candidates.length === 1 ? candidates[0] : undefined
 }
 
 const latestValue = (conversations: V2ChatContactConversation[]): string =>
@@ -105,7 +110,16 @@ export function buildV2ChatContacts(
     if (session.type !== "external") continue
     const provider = session.metadata?.provider?.trim()
     if (provider) {
-      const key = provider.toLowerCase()
+      const connection = connectionForSession(connections, session)
+      const identity =
+        connection?.id ||
+        session.metadata?.connectionId ||
+        session.metadata?.connectionID ||
+        session.metadata?.agentId ||
+        session.metadata?.agentUserID
+      const key = identity
+        ? `${provider.toLowerCase()}:${identity}`
+        : `${provider.toLowerCase()}:unlinked`
       providerGroups.set(key, [...(providerGroups.get(key) ?? []), session])
       continue
     }
@@ -119,16 +133,17 @@ export function buildV2ChatContacts(
     agentGroups.set(key, [...(agentGroups.get(key) ?? []), session])
   }
 
-  for (const [provider, groupedSessions] of providerGroups) {
+  for (const [groupKey, groupedSessions] of providerGroups) {
     const conversations = groupedSessions.map(toConversation).sort(newestFirst)
     const latest = groupedSessions.reduce((current, session) =>
       timestamp(session.updatedAt) > timestamp(current.updatedAt)
         ? session
         : current
     )
-    const connection = connectionForProvider(connections, provider)
+    const provider = latest.metadata!.provider!.trim().toLowerCase()
+    const connection = connectionForSession(connections, latest)
     contacts.push({
-      id: `app:${provider}`,
+      id: `app:${groupKey}`,
       kind: "app",
       name:
         connection?.displayName ||
