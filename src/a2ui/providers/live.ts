@@ -71,6 +71,7 @@ export function isLocalCardRequest(prompt: string): boolean {
     .trim()
     .replace(/[?.!]+$/, "")
     .replace(/^(?:please |can you )/, "")
+  if (/\b(?:and|then|also|after|before|while)\b/.test(text)) return false
   if (/^(?:show|open) (?:me )?(?:my |the )?[a-z -]+ settings$/.test(text))
     return true
   if (

@@ -97,6 +97,8 @@ describe("local dispatch intent", () => {
     "set the theme to dark and write me a poem",
     "write about my tasks",
     "show my tasks and then delete them",
+    "show me github settings and billing settings",
+    "show details for task billing webhook and delete it",
   ])(
     "leaves unrelated or compound instructions on the backend: %s",
     async (prompt) => {
