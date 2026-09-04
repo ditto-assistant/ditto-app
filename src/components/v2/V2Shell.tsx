@@ -68,6 +68,7 @@ import "./v2.css"
 
 const V2_MOBILE_SIDEBAR_TRANSITION_MS = 240
 const V2_MOBILE_SIDEBAR_EDGE_WIDTH = 24
+const V2_MOBILE_SIDEBAR_PWA_EDGE_WIDTH = 56
 const V2_MOBILE_SIDEBAR_GESTURE_SLOP = 8
 const V2_MOBILE_SIDEBAR_OPEN_THRESHOLD = 48
 
@@ -106,6 +107,7 @@ interface V2ShellProps {
 
 export default function V2Shell(props: V2ShellProps) {
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const { isPWA } = getPlatformInfo()
   const t = useT()
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
   const [sidebarClosing, setSidebarClosing] = createSignal(false)
@@ -268,7 +270,10 @@ export default function V2Shell(props: V2ShellProps) {
     }
 
     const touch = event.changedTouches[0]
-    if (!touch || touch.clientX > V2_MOBILE_SIDEBAR_EDGE_WIDTH) return
+    const edgeWidth = isPWA
+      ? V2_MOBILE_SIDEBAR_PWA_EDGE_WIDTH
+      : V2_MOBILE_SIDEBAR_EDGE_WIDTH
+    if (!touch || touch.clientX > edgeWidth) return
     sidebarTouchOpenGesture = {
       identifier: touch.identifier,
       intent: "pending",

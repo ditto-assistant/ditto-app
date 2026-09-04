@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   closeFilePreview: vi.fn(),
   openFiles: vi.fn(),
   openAgentTasks: vi.fn(),
+  isPWA: false,
 }))
 
 const [isDesktopSignal, setIsDesktopSignal] = createSignal(true)
@@ -57,6 +58,11 @@ const setMainSurface = (value: string): void => {
 // same way GraphSwitcher, SendMessage, QuickSearch, and ComposeModal do.
 vi.mock("@tanstack/solid-hotkeys", () => ({
   createHotkey: mocks.createHotkey,
+}))
+
+vi.mock("@/lib/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/platform")>()),
+  getPlatformInfo: () => ({ isMac: false, isPWA: mocks.isPWA }),
 }))
 
 vi.mock("@/components/QuickSearch", () => ({
@@ -388,6 +394,7 @@ describe("V2Shell desktop sidebar", () => {
     mocks.activeThreadID = null
     mocks.sessions = []
     mocks.previewTarget = null
+    mocks.isPWA = false
     setRightPaneTab("files")
     setRightSidebarOpen(false)
     showV2Chat()
@@ -1162,6 +1169,26 @@ describe("V2Shell desktop sidebar", () => {
     expect(shell).toHaveClass("is-mobile-sidebar-open")
     expect(
       screen.getByRole("dialog", { name: "Settings navigation" })
+    ).toBeInTheDocument()
+  })
+
+  it("accepts an inset edge swipe in an installed PWA", async () => {
+    setIsDesktop(false)
+    mocks.isPWA = true
+    mocks.mainSurface = "new-chat"
+
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+
+    const shell = screen
+      .getByRole("main")
+      .closest(".v2-product-shell") as HTMLElement
+    await fireTouch(shell, "touchstart", 44, 8, 220)
+    await fireTouch(shell, "touchmove", 70, 8, 221)
+    await fireTouch(shell, "touchend", 102, 8, 222)
+
+    expect(shell).toHaveClass("is-mobile-sidebar-open")
+    expect(
+      screen.getByRole("dialog", { name: "Account and workspace sidebar" })
     ).toBeInTheDocument()
   })
 
