@@ -1275,12 +1275,15 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const [connection, setConnection] = createSignal<AgentConnectionValue>(
     defaultAgentConnectionValue({ duration: "never" })
   )
-  const agentsQuery = useChatAgents()
-  const agents = () =>
-    agentsQuery.isSuccess ? agentsQuery.data?.agents : undefined
   const [showCreateForm, setShowCreateForm] = createSignal(
     !!props.autoOpenCreate
   )
+  // Only the create-key form shows the agent picker, so the agents query runs
+  // once that form is open: a cold query on the always-mounted tab would put
+  // the settings panel through a pending state (and a scroll reset) on load.
+  const agentsQuery = useChatAgents({ enabled: showCreateForm })
+  const agents = () =>
+    agentsQuery.isSuccess ? agentsQuery.data?.agents : undefined
   const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
     null
   )
