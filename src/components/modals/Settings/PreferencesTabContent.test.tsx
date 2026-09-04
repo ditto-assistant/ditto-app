@@ -269,7 +269,10 @@ describe("PreferencesTabContent", () => {
     expect(mocks.setAppearance).toHaveBeenLastCalledWith({ radius: "rounded" })
 
     await fireEvent.click(screen.getByRole("radio", { name: "Large" }))
-    expect(mocks.setAppearance).toHaveBeenLastCalledWith({ fontSize: "large" })
+    expect(mocks.setAppearance).toHaveBeenLastCalledWith({
+      fontSize: "large",
+      textScale: 1.15,
+    })
 
     await fireEvent.click(screen.getByRole("radio", { name: "Relaxed" }))
     expect(mocks.setAppearance).toHaveBeenLastCalledWith({

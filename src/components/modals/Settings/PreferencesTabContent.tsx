@@ -84,7 +84,7 @@ function SettingsSection(props: {
 }
 
 function RovingRadioGroup<T extends string>(props: {
-  value: T
+  value: T | null
   choices: Choice<T>[]
   onChange: (value: T) => void
   disabled?: boolean
@@ -445,12 +445,12 @@ function TextScaleSlider(props: {
           props.onChange(clampTextScale(event.currentTarget.valueAsNumber))
         }
       />
-      <output
-        for="appearance-text-scale"
+      <span
+        aria-hidden="true"
         class="w-12 shrink-0 text-right text-xs tabular-nums text-muted-foreground"
       >
         {percent()}%
-      </output>
+      </span>
     </div>
   )
 }
