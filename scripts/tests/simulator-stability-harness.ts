@@ -1414,6 +1414,10 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
 
   const sidebar = page.locator(".v2-mobile-sidebar")
   await sidebar.waitFor({ state: "visible", timeout: 30_000 })
+  const settingsEntry = sidebar.locator(
+    "button.v2-mobile-sidebar-settings-entry"
+  )
+  if (await settingsEntry.isVisible()) await settingsEntry.click()
 
   const group = sidebar.locator(".v2-sidebar-settings-group", {
     hasText: tab.section,
