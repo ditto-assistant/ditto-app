@@ -35,7 +35,7 @@ export const InferenceEndpointSchema = z.object({
   recallEnabled: z.boolean(),
   recordEnabled: z.boolean(),
   recordTrace: z.boolean().default(false),
-  recordAttachments: z.boolean().default(false),
+  recordAttachments: z.boolean().default(true),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 })
