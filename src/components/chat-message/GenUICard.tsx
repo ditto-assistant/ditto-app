@@ -17,6 +17,8 @@ import {
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
 import { genUIAnswerFor } from "@/lib/genUIAnswers"
+import { findAction, runAction } from "@/a2ui/actions/registry"
+import { useActionHost } from "./useActionHost"
 import {
   buildA2UIClientAction,
   type GenUICardValue,
@@ -372,9 +374,45 @@ export const GenUICard: Component<{
   const [reply, setReply] = createSignal("")
   const [sendingReply, setSendingReply] = createSignal(false)
   const [error, setError] = createSignal("")
-  const isResolved = createMemo(() =>
-    ["complete", "failed"].includes(props.value.state)
+  const isResolved = createMemo(
+    () =>
+      ["complete", "failed"].includes(props.value.state) &&
+      !props.value.actions.some((action) => action.kind === "invoke")
   )
+  // `invoke` actions (a2ui/actions/registry) run client-side — approve/cancel
+  // a task, open a file, connect GitHub — rather than sending a chat message.
+  // A client-side card-generation layer (a2ui/providers/*) builds cards that
+  // use this verb, so it must be handled here too, not only in the deck.
+  const actionHost = useActionHost()
+
+  const [activeAction, setActiveAction] = createSignal<string>()
+  const [confirmationAction, setConfirmationAction] = createSignal<string>()
+  const invoke = async (action: GenUICardValue["actions"][number]) => {
+    if (action.kind !== "invoke" || activeAction()) return
+    setActiveAction(action.id)
+    setError("")
+    try {
+      const outcome = await runAction(actionHost, action.action, action.args, {
+        confirmed: confirmationAction() === action.id,
+      })
+      if (outcome.status === "needs-confirmation") {
+        setConfirmationAction(action.id)
+        setError(
+          `${findAction(action.action)?.label ?? "This action"} cannot be undone. Confirm below to continue.`
+        )
+      } else if (outcome.status === "ran") {
+        setConfirmationAction()
+        if (action.action === "cancelTask" || action.action === "approveTask")
+          setSent(true)
+      } else {
+        setError("Ditto could not do that from here.")
+      }
+    } catch {
+      setError("Ditto could not do that. Please try again.")
+    } finally {
+      setActiveAction()
+    }
+  }
 
   // ONE way to submit. Actions used to send the moment they were clicked,
   // fields travelled with whichever action happened to be pressed, and the
@@ -397,7 +435,7 @@ export const GenUICard: Component<{
   const priorAnswer = () => genUIAnswerFor(props.value.uiId)
 
   const submit = async () => {
-    if (sending() || sent()) return
+    if (sending() || sent() || activeAction()) return
     const problems = validateFields()
     setFieldErrors(problems)
     if (Object.keys(problems).length > 0) {
@@ -405,6 +443,7 @@ export const GenUICard: Component<{
       return
     }
     const action = selectedAction()
+    if (action?.kind === "invoke") return invoke(action)
     // Picked choices are an answer in their own right, so a card offering
     // both ("pick the split" + "Log pull day") is satisfied by either.
     const choices = formatPickedAnswers()
@@ -577,7 +616,7 @@ export const GenUICard: Component<{
                 input={input}
                 value={fieldValues()[input.id] ?? ""}
                 error={fieldErrors()[input.id]}
-                disabled={sending() || sent()}
+                disabled={sending() || sent() || !!activeAction()}
                 onChange={(next) => setField(input.id, next)}
               />
             )}
@@ -599,7 +638,7 @@ export const GenUICard: Component<{
                 data-style={action.style}
                 aria-pressed={selectedActionId() === action.id}
                 classList={{ "is-selected": selectedActionId() === action.id }}
-                disabled={sending() || sent()}
+                disabled={sending() || sent() || !!activeAction()}
                 onClick={() => {
                   setSelectedActionId(action.id)
                   setError("")
@@ -623,17 +662,20 @@ export const GenUICard: Component<{
             type="button"
             class="v2-gen-ui-action"
             data-style={selectedAction()?.style ?? "primary"}
-            disabled={sending() || sent()}
+            disabled={sending() || sent() || !!activeAction()}
             onClick={() => void submit()}
           >
             <span>
               {sent()
                 ? "Sent"
-                : sending()
-                  ? "Sending…"
-                  : props.value.actions.length === 1
-                    ? props.value.actions[0].label
-                    : "Submit"}
+                : confirmationAction() === selectedAction()?.id &&
+                    confirmationAction()
+                  ? `Confirm ${selectedAction()?.label.toLowerCase()}`
+                  : sending()
+                    ? "Sending…"
+                    : props.value.actions.length === 1
+                      ? props.value.actions[0].label
+                      : "Submit"}
             </span>
             <Show when={sending()} fallback={<ArrowRight aria-hidden="true" />}>
               <Loader2 aria-hidden="true" />

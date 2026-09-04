@@ -1,0 +1,1293 @@
+/*
+  Ditto V2 — A2UI surface theme and components.
+
+  Layering strategy:
+    basecoat-css/base   → semantic token contract + resets (already imported globally)
+    basecoat luma       → component SHAPE (button/card/tabs/switch geometry)
+    this file           → DESIGN.md PALETTE bound to those tokens, plus the
+                          Ditto-specific components luma has no equivalent for.
+
+  Everything is scoped to `.ditto-a2ui`. DESIGN.md states the production shell
+  still carries blue-glass/warm-paper migration debt, so this deliberately does
+  NOT touch global variables — an A2UI surface renders correctly wherever it is
+  mounted, and the rest of the app is unaffected.
+
+  Agents never emit colour. The catalog exposes no colour property; every value
+  below is renderer-owned.
+*/
+
+/* Luma supplies component SHAPE (.btn, .card, .tabs…). It is imported here,
+   not in global.css, so it loads only where an A2UI surface loads.
+   NOTE: `.btn` is currently undefined app-wide even though ~17 V2 components
+   already use it, so luma adds styling rather than overriding any. Promoting
+   this import into global.css would finish wiring those up — a deliberate
+   product decision, not something this suite should do implicitly.
+
+   `@reference` gives this standalone stylesheet the Tailwind theme that
+   luma's `@apply` rules compile against, without emitting duplicate CSS. */
+@reference "tailwindcss";
+@reference "basecoat-css/base";
+@import "basecoat-css/styles/luma";
+
+/* The V2 shell owns the palette. A2UI surfaces are V2 portal surfaces, so
+   everything below DERIVES from `--v2-*` rather than restating hex values —
+   when the shell retheme lands, generated UI follows automatically. The
+   fallbacks keep a standalone surface (docs, exports) rendering correctly. */
+@import "../components/v2/v2-tokens.css";
+
+.ditto-a2ui {
+  /* --- Material, from the V2 token system ------------------------------ */
+  --ditto-canvas: var(--v2-canvas, oklch(15.5% 0.008 270));
+  --ditto-surface: var(--v2-surface, oklch(20% 0.008 270));
+  --ditto-raised: var(--v2-raised, oklch(27% 0.009 270));
+  --ditto-ink: var(--v2-ink, oklch(94.5% 0.006 265));
+  --ditto-muted: var(--v2-muted, oklch(70% 0.008 265));
+  --ditto-line: var(--v2-line, oklch(31% 0.009 270));
+  --ditto-destructive: var(--v2-danger, oklch(65% 0.16 28));
+  --ditto-island-surface: var(--v2-island, oklch(12% 0.005 265));
+  --ditto-island-ink: var(--v2-island-ink, oklch(94.5% 0.006 265));
+
+  /* The V2 action pair is deliberately inverted in dark mode: a light
+     control with a dark glyph, subdued at rest and full contrast when ready.
+     Binding `--primary` to it keeps every generated button consistent with
+     the real composer's send action. */
+  --ditto-action: var(--v2-action, oklch(76% 0.006 265));
+  --ditto-action-ink: var(--v2-action-ink, oklch(18% 0.006 270));
+
+  /* --- Bound to the tokens basecoat/luma consume ----------------------- */
+  --background: var(--ditto-canvas);
+  --foreground: var(--ditto-ink);
+  --card: var(--ditto-surface);
+  --card-foreground: var(--ditto-ink);
+  --popover: var(--ditto-surface);
+  --popover-foreground: var(--ditto-ink);
+  --primary: var(--ditto-action);
+  --primary-foreground: var(--ditto-action-ink);
+  --secondary: var(--ditto-surface);
+  --secondary-foreground: var(--ditto-ink);
+  --muted: var(--ditto-raised);
+  --muted-foreground: var(--ditto-muted);
+  --accent: var(--ditto-raised);
+  --accent-foreground: var(--ditto-ink);
+  --destructive: var(--ditto-destructive);
+  --destructive-foreground: var(--ditto-surface);
+  --border: var(--ditto-line);
+  --input: var(--ditto-line);
+  --ring: var(--ditto-ink);
+  --sidebar: var(--ditto-surface);
+  --sidebar-foreground: var(--ditto-ink);
+  --sidebar-accent: var(--ditto-raised);
+  --sidebar-accent-foreground: var(--ditto-ink);
+  --sidebar-border: var(--ditto-line);
+
+  /* Tailwind v4 utilities (`bg-primary`, `text-muted-foreground`, …) resolve
+     against the `--color-*` namespace, NOT the bare tokens above. luma is
+     built from those utilities, so both namespaces must be rebound or the
+     app's blue `--color-primary` leaks straight through the Monochrome Rule.
+     This is the bridge that keeps generated UI genuinely monochrome. */
+  --color-background: var(--ditto-canvas);
+  --color-foreground: var(--ditto-ink);
+  --color-card: var(--ditto-surface);
+  --color-card-foreground: var(--ditto-ink);
+  --color-popover: var(--ditto-surface);
+  --color-popover-foreground: var(--ditto-ink);
+  --color-primary: var(--ditto-action);
+  --color-primary-foreground: var(--ditto-action-ink);
+  --color-secondary: var(--ditto-surface);
+  --color-secondary-foreground: var(--ditto-ink);
+  --color-muted: var(--ditto-raised);
+  --color-muted-foreground: var(--ditto-muted);
+  --color-accent: var(--ditto-raised);
+  --color-accent-foreground: var(--ditto-ink);
+  --color-destructive: var(--ditto-destructive);
+  --color-destructive-foreground: var(--ditto-surface);
+  --color-border: var(--ditto-line);
+  --color-input: var(--ditto-line);
+  --color-ring: var(--ditto-ink);
+  --color-sidebar: var(--ditto-surface);
+  --color-sidebar-foreground: var(--ditto-ink);
+  --color-sidebar-accent: var(--ditto-raised);
+  --color-sidebar-accent-foreground: var(--ditto-ink);
+  --color-sidebar-border: var(--ditto-line);
+
+  /* --- Geometry, from the V2 token system ------------------------------ */
+  --radius: var(--v2-radius-control, 10px);
+  --ditto-r-control: var(--v2-radius-control, 10px);
+  --ditto-r-card: var(--v2-radius-panel, 16px);
+  --ditto-r-sheet: var(--v2-radius-shell, 22px);
+  --ditto-r-pill: var(--v2-radius-pill, 999px);
+  --ditto-r-composer: var(--v2-radius-pill, 999px);
+  --ditto-r-full: var(--v2-radius-pill, 999px);
+  /* Rich objects rendered in chat use the V2 conversation-card radius. */
+  --ditto-r-chat-card: 24px;
+
+  /* --- Spacing --------------------------------------------------------- */
+  --ditto-sp-xs: var(--v2-space-1, 4px);
+  --ditto-sp-sm: var(--v2-space-2, 8px);
+  --ditto-sp-md: var(--v2-space-4, 16px);
+  --ditto-sp-lg: var(--v2-space-6, 24px);
+  --ditto-sp-xl: var(--v2-space-8, 32px);
+
+  /* --- Type scale ------------------------------------------------------- */
+  --ditto-font-title: var(--v2-font-title, 28px);
+  --ditto-font-section: var(--v2-font-section, 20px);
+  --ditto-font-body: var(--v2-font-body, 16px);
+  --ditto-font-control: var(--v2-font-control, 14px);
+  --ditto-font-meta: var(--v2-font-meta, 12px);
+
+  /* --- Elevation. Shadows only when a surface truly floats. ------------ */
+  --ditto-lift-working: var(--v2-elevation-float, 0 12px 32px rgb(0 0 0 / 0.1));
+  --ditto-lift-overlay: var(
+    --v2-floating-menu-shadow,
+    0 18px 48px rgb(0 0 0 / 0.28)
+  );
+  --ditto-focus-ring: var(
+    --v2-focus-ring,
+    0 0 0 2px color-mix(in oklch, var(--ditto-ink) 58%, transparent)
+  );
+
+  /* --- Motion ---------------------------------------------------------- */
+  --ditto-ease-out-quint: var(
+    --v2-ease-out-quint,
+    cubic-bezier(0.22, 1, 0.36, 1)
+  );
+  --ditto-ease-out-quart: var(
+    --v2-ease-out-quart,
+    cubic-bezier(0.25, 1, 0.5, 1)
+  );
+  --ditto-dur-fast: var(--v2-motion-fast, 120ms);
+  --ditto-dur-state: var(--v2-motion-state, 190ms);
+  --ditto-dur-surface: var(--v2-motion-surface, 240ms);
+
+  --font-ui:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-ui);
+  font-size: var(--ditto-font-body);
+  line-height: 1.5;
+}
+
+/* Conversation objects use the light card material in BOTH shell themes,
+   matching V2's `[data-chat-card]` rule — Ditto-owned generated UI stays
+   monochrome while third-party artwork keeps its own colour. */
+.ditto-a2ui[data-chat-inline-card],
+.v2-product-shell [data-chat-inline-card] .ditto-a2ui {
+  --ditto-surface: var(--v2-chat-card-surface, oklch(98.5% 0.002 265));
+  --ditto-raised: var(--v2-chat-card-raised, oklch(93.5% 0.002 265));
+  --ditto-ink: var(--v2-chat-card-ink, oklch(18% 0.004 265));
+  --ditto-muted: var(--v2-chat-card-muted, oklch(52% 0.004 265));
+  --ditto-line: var(--v2-chat-card-line, oklch(87% 0.003 265));
+  --ditto-canvas: var(--v2-chat-card-surface, oklch(98.5% 0.002 265));
+  --ditto-action: var(--v2-chat-card-action, oklch(19% 0.004 265));
+  --ditto-action-ink: var(--v2-chat-card-action-ink, oklch(98.5% 0.002 265));
+  /* The card is light in BOTH shell themes, so it must not inherit the dark
+     shell's danger tone: oklch(65%) red on this surface measures 2.53:1,
+     below the AA floor DESIGN.md requires. Use the light-mode danger. */
+  --ditto-destructive: oklch(47% 0.19 28);
+  --ditto-r-card: var(--ditto-r-chat-card);
+  border-radius: var(--ditto-r-chat-card);
+  box-shadow: var(--v2-chat-card-shadow, 0 10px 28px rgb(0 0 0 / 0.12));
+}
+
+/* V2's chat-card rule rebinds the BARE `--primary-foreground` on descendant
+   controls, but luma's `.btn` is built from Tailwind utilities that read
+   `--color-primary-foreground`. Without this the primary action rendered dark
+   ink on the dark action fill — a ~1:1 contrast, effectively invisible.
+   Pin both the fill and the ink from the chat-card action pair. */
+.ditto-a2ui[data-chat-inline-card] .btn[data-variant="primary"],
+.v2-product-shell
+  [data-chat-inline-card]
+  .ditto-a2ui
+  .btn[data-variant="primary"] {
+  background: var(--ditto-action);
+  color: var(--ditto-action-ink);
+}
+
+.ditto-a2ui[data-chat-inline-card] .dt-icon-btn[data-variant="primary"],
+.v2-product-shell
+  [data-chat-inline-card]
+  .ditto-a2ui
+  .dt-icon-btn[data-variant="primary"] {
+  background: var(--ditto-action);
+  color: var(--ditto-action-ink);
+}
+
+/* --- Typography ramp (DESIGN.md hierarchy) ----------------------------- */
+
+.ditto-a2ui .dt-display {
+  font-size: var(--ditto-font-title);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+}
+
+.ditto-a2ui .dt-headline {
+  font-size: var(--ditto-font-section);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+
+.ditto-a2ui .dt-title {
+  font-size: var(--ditto-font-body);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+.ditto-a2ui .dt-body {
+  font-size: var(--ditto-font-body);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+/* Explanatory prose is capped at 65-75 characters per line. */
+.ditto-a2ui .dt-body.dt-prose {
+  max-width: 68ch;
+}
+
+.ditto-a2ui .dt-label {
+  font-size: var(--ditto-font-control);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ditto-a2ui .dt-caption {
+  font-size: var(--ditto-font-meta);
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--muted-foreground);
+}
+
+.ditto-a2ui .dt-uppercase {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.ditto-a2ui .dt-muted {
+  color: var(--muted-foreground);
+}
+
+.ditto-a2ui .dt-destructive {
+  color: var(--destructive);
+}
+
+.ditto-a2ui .dt-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* --- Buttons: pill shape, 44px targets, no bounce ---------------------- */
+
+.ditto-a2ui .btn,
+.ditto-a2ui .btn-primary,
+.ditto-a2ui .btn-secondary,
+.ditto-a2ui .btn-ghost {
+  border-radius: var(--ditto-r-full);
+  min-height: 44px;
+  padding-inline: 20px;
+  transition:
+    background-color var(--ditto-dur-state) var(--ditto-ease-out-quart),
+    transform var(--ditto-dur-fast) var(--ditto-ease-out-quart);
+}
+
+.ditto-a2ui .btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ditto-a2ui .btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ditto-focus-ring);
+}
+
+/* Icon actions are circular and still meet the 44px minimum. */
+.ditto-a2ui .dt-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--ditto-r-full);
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  transition:
+    background-color var(--ditto-dur-state) var(--ditto-ease-out-quart),
+    transform var(--ditto-dur-fast) var(--ditto-ease-out-quart);
+}
+
+.ditto-a2ui .dt-icon-btn:hover:not(:disabled) {
+  background: var(--muted);
+}
+
+.ditto-a2ui .dt-icon-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ditto-a2ui .dt-icon-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ditto-focus-ring);
+}
+
+.ditto-a2ui .dt-icon-btn[data-variant="primary"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ditto-a2ui .dt-icon-btn[data-variant="secondary"] {
+  background: var(--secondary);
+  border-color: var(--border);
+}
+
+.ditto-a2ui .dt-icon-btn[data-tone="destructive"] {
+  color: var(--destructive);
+}
+
+.ditto-a2ui .dt-btn-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ditto-sp-sm);
+}
+
+/* --- Cards: bordered, flat by default --------------------------------- */
+
+/* --- Status chip: icon + text, never colour alone --------------------- */
+
+.ditto-a2ui .dt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding-inline: 10px;
+  border-radius: var(--ditto-r-full);
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: var(--ditto-font-meta);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ditto-a2ui .dt-chip[data-status="failed"] {
+  color: var(--destructive);
+  background: color-mix(in srgb, var(--destructive) 12%, transparent);
+}
+
+/* --- Avatar ------------------------------------------------------------ */
+
+/* --- List rows: border-led, no coloured side stripe -------------------- */
+
+.ditto-a2ui .dt-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ditto-sp-md);
+  width: 100%;
+  min-height: 44px;
+  padding: 10px var(--ditto-sp-md);
+  border: 0;
+  border-radius: var(--ditto-r-control);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  transition: background-color var(--ditto-dur-state)
+    var(--ditto-ease-out-quart);
+}
+
+.ditto-a2ui button.dt-row {
+  cursor: pointer;
+}
+
+.ditto-a2ui button.dt-row:hover {
+  background: var(--muted);
+}
+
+.ditto-a2ui .dt-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* Selection is a full tonal fill — never a side stripe. */
+.ditto-a2ui .dt-row[data-selected="true"] {
+  background: var(--muted);
+  font-weight: 600;
+}
+
+.ditto-a2ui .dt-row-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.ditto-a2ui .dt-row-main > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ditto-a2ui .dt-divider {
+  height: 1px;
+  border: 0;
+  background: var(--border);
+  margin: 0;
+}
+
+/* --- Composer: plus-left, text-centre, send-right ---------------------- */
+
+.ditto-a2ui .dt-composer {
+  display: flex;
+  align-items: center;
+  gap: var(--ditto-sp-sm);
+  min-height: 52px;
+  padding: 4px;
+  padding-inline-start: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--ditto-r-composer);
+  background: var(--card);
+  transition: box-shadow var(--ditto-dur-state) var(--ditto-ease-out-quart);
+}
+
+/* Focus lives on the input, not as a second box around the container. */
+.ditto-a2ui .dt-composer:focus-within {
+  box-shadow: var(--ditto-lift-working);
+}
+
+.ditto-a2ui .dt-composer-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: none;
+  padding-block: 10px;
+}
+
+.ditto-a2ui .dt-composer-input::placeholder {
+  color: var(--muted-foreground);
+}
+
+/* --- Segmented control: sliding indicator, no bounce ------------------- */
+
+.ditto-a2ui .dt-segmented {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--ditto-r-pill);
+  background: var(--card);
+  isolation: isolate;
+}
+
+.ditto-a2ui .dt-segmented-indicator {
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  z-index: 0;
+  width: calc((100% - 8px) / var(--dt-seg-count, 2));
+  border-radius: calc(var(--ditto-r-pill) - 4px);
+  background: var(--primary);
+  transform: translateX(calc(var(--dt-seg-index, 0) * 100%));
+  transition: transform var(--ditto-dur-surface) var(--ditto-ease-out-quint);
+}
+
+.ditto-a2ui .dt-segment {
+  position: relative;
+  z-index: 1;
+  min-height: 44px;
+  border: 0;
+  border-radius: calc(var(--ditto-r-pill) - 4px);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color var(--ditto-dur-state) var(--ditto-ease-out-quart);
+}
+
+.ditto-a2ui .dt-segment[data-selected="true"] {
+  color: var(--primary-foreground);
+}
+
+.ditto-a2ui .dt-segment:focus-visible {
+  outline: none;
+  box-shadow: var(--ditto-focus-ring);
+}
+
+.ditto-a2ui .dt-segment[data-locked="true"] {
+  color: var(--muted-foreground);
+}
+
+.ditto-a2ui .dt-segment-lock {
+  margin-inline-start: 6px;
+  vertical-align: -2px;
+}
+
+/* --- Filter pills: level-two, horizontally scrollable ------------------ */
+
+.ditto-a2ui .dt-pills {
+  display: flex;
+  gap: var(--ditto-sp-sm);
+  overflow-x: auto;
+  padding-block: 2px;
+  scrollbar-width: none;
+}
+
+.ditto-a2ui .dt-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.ditto-a2ui .dt-pill {
+  flex: none;
+  min-height: 36px;
+  padding-inline: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--ditto-r-full);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--ditto-dur-state)
+    var(--ditto-ease-out-quart);
+}
+
+.ditto-a2ui .dt-pill[data-selected="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+
+.ditto-a2ui .dt-pill:focus-visible {
+  outline: none;
+  box-shadow: var(--ditto-focus-ring);
+}
+
+.ditto-a2ui .dt-pill-count {
+  opacity: 0.6;
+  margin-inline-start: 6px;
+}
+
+/* --- Decision card + deck --------------------------------------------- */
+
+.ditto-a2ui .dt-decision {
+  display: grid;
+  gap: var(--ditto-sp-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--ditto-r-card);
+  background: var(--card);
+  padding: var(--ditto-sp-md);
+}
+
+.ditto-a2ui .dt-deck {
+  position: relative;
+  display: grid;
+}
+
+/* Stacked cards peek behind the active one. */
+.ditto-a2ui .dt-deck-back {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--ditto-r-card);
+  background: var(--card);
+}
+
+.ditto-a2ui .dt-deck-back[data-depth="1"] {
+  transform: translateY(6px) scale(0.98);
+  opacity: 0.7;
+}
+
+.ditto-a2ui .dt-deck-back[data-depth="2"] {
+  transform: translateY(12px) scale(0.96);
+  opacity: 0.4;
+}
+
+.ditto-a2ui .dt-deck-active {
+  position: relative;
+  z-index: 2;
+  box-shadow: var(--ditto-lift-working);
+}
+
+.ditto-a2ui .dt-deck-progress {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  margin-top: var(--ditto-sp-sm);
+}
+
+.ditto-a2ui .dt-deck-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--foreground);
+  opacity: 0.22;
+}
+
+.ditto-a2ui .dt-deck-dot[data-active="true"] {
+  opacity: 1;
+}
+
+/* --- Choice panel (generative mini-app) -------------------------------- */
+
+.ditto-a2ui .dt-choice {
+  display: grid;
+  gap: var(--ditto-sp-md);
+  border: 1px solid var(--border);
+  border-radius: var(--ditto-r-card);
+  background: var(--card);
+  padding: var(--ditto-sp-md);
+}
+
+.ditto-a2ui .dt-choice-options {
+  display: grid;
+  gap: var(--ditto-sp-sm);
+}
+
+.ditto-a2ui .dt-choice-option {
+  display: flex;
+  align-items: center;
+  gap: var(--ditto-sp-md);
+  min-height: 44px;
+  padding: 12px var(--ditto-sp-md);
+  border: 1px solid var(--border);
+  border-radius: var(--ditto-r-control);
+  background: var(--background);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--ditto-dur-state) var(--ditto-ease-out-quart),
+    border-color var(--ditto-dur-state) var(--ditto-ease-out-quart);
+}
+
+.ditto-a2ui .dt-choice-option:hover:not(:disabled) {
+  background: var(--muted);
+}
+
+.ditto-a2ui .dt-choice-option:focus-visible {
+  outline: none;
+  box-shadow: var(--ditto-focus-ring);
+}
+
+/* Selected state carries a check glyph, not colour alone. */
+.ditto-a2ui .dt-choice-option[data-selected="true"] {
+  border-color: var(--foreground);
+  background: var(--muted);
+  font-weight: 600;
+}
+
+.ditto-a2ui .dt-choice-check {
+  margin-inline-start: auto;
+}
+
+/* --- Permission card --------------------------------------------------- */
+
+.ditto-a2ui .dt-permission {
+  display: grid;
+  gap: var(--ditto-sp-md);
+  border: 1px solid var(--border);
+  border-radius: var(--ditto-r-card);
+  background: var(--card);
+  padding: var(--ditto-sp-md);
+}
+
+.ditto-a2ui .dt-permission-preview {
+  border: 1px solid var(--border);
+  border-radius: var(--ditto-r-control);
+  background: var(--background);
+  padding: var(--ditto-sp-sm);
+  overflow: hidden;
+}
+
+.ditto-a2ui .dt-permission-facts {
+  display: grid;
+  gap: 6px;
+}
+
+.ditto-a2ui .dt-fact {
+  display: grid;
+  grid-template-columns: minmax(0, 84px) 1fr;
+  gap: var(--ditto-sp-md);
+  font-size: 0.8125rem;
+}
+
+.ditto-a2ui .dt-fact dt {
+  color: var(--muted-foreground);
+  font-weight: 600;
+}
+
+.ditto-a2ui .dt-fact dd {
+  margin: 0;
+}
+
+/* --- What's Next ------------------------------------------------------- */
+
+.ditto-a2ui .dt-whatsnext {
+  display: grid;
+  gap: var(--ditto-sp-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--ditto-r-card);
+  background: var(--card);
+  padding: var(--ditto-sp-md);
+}
+
+.ditto-a2ui .dt-countdown {
+  display: flex;
+  align-items: center;
+  gap: var(--ditto-sp-sm);
+}
+
+.ditto-a2ui .dt-countdown-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--muted);
+  overflow: hidden;
+}
+
+.ditto-a2ui .dt-countdown-fill {
+  height: 100%;
+  background: var(--foreground);
+  transition: width 1s linear;
+}
+
+/* --- Activity island --------------------------------------------------- */
+
+.ditto-a2ui .dt-island {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ditto-sp-sm);
+  min-height: 36px;
+  max-width: 100%;
+  padding: 6px 8px 6px 14px;
+  border-radius: var(--ditto-r-full);
+  background: var(--ditto-island-surface);
+  color: var(--ditto-island-ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.ditto-a2ui .dt-island-detail {
+  margin-top: var(--ditto-sp-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--ditto-r-sheet);
+  background: var(--card);
+  padding: var(--ditto-sp-md);
+  box-shadow: var(--ditto-lift-overlay);
+}
+
+.ditto-a2ui .dt-island .dt-icon-btn {
+  min-width: 28px;
+  min-height: 28px;
+  color: var(--ditto-island-ink);
+}
+
+.ditto-a2ui .dt-island .dt-icon-btn:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+
+/* --- Brand wave --------------------------------------------------------
+   The pixel-water field is a launch/hero surface. Content laid over it sits
+   above the settled frame rather than competing with the motion. */
+
+.ditto-a2ui .dt-brandwave {
+  position: relative;
+  border-radius: var(--ditto-r-sheet);
+  overflow: hidden;
+}
+
+.ditto-a2ui .dt-brandwave-overlay {
+  position: absolute;
+  inset: auto 0 0;
+  padding: var(--ditto-sp-md);
+}
+
+/* --- Empty state, callout ---------------------------------------------- */
+
+/* --- Sheet ------------------------------------------------------------- */
+
+.ditto-a2ui .dt-sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  align-items: end;
+  background: rgb(0 0 0 / 0.32);
+}
+
+.ditto-a2ui .dt-sheet {
+  border-radius: var(--ditto-r-sheet) var(--ditto-r-sheet) 0 0;
+  background: var(--card);
+  padding: var(--ditto-sp-md);
+  box-shadow: var(--ditto-lift-overlay);
+  animation: dt-sheet-in var(--ditto-dur-surface) var(--ditto-ease-out-quint);
+}
+
+@keyframes dt-sheet-in {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+
+.ditto-a2ui .dt-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ditto-sp-md);
+  margin-bottom: var(--ditto-sp-sm);
+}
+
+/* Switch: square thumb, ditto-native. */
+
+/* --- Tabs -------------------------------------------------------------- */
+
+.ditto-a2ui .dt-tablist {
+  display: flex;
+  gap: var(--ditto-sp-lg);
+  border-bottom: 1px solid var(--border);
+}
+
+.ditto-a2ui .dt-tab {
+  position: relative;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ditto-a2ui .dt-tab[data-selected="true"] {
+  color: var(--foreground);
+}
+
+.ditto-a2ui .dt-tab[data-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--foreground);
+}
+
+.ditto-a2ui .dt-tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* --- Layout helpers ---------------------------------------------------- */
+
+.ditto-a2ui .dt-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ditto-a2ui .dt-row-flex {
+  display: flex;
+  min-width: 0;
+}
+
+.ditto-a2ui .dt-gap-none {
+  gap: 0;
+}
+.ditto-a2ui .dt-gap-xs {
+  gap: var(--ditto-sp-xs);
+}
+.ditto-a2ui .dt-gap-sm {
+  gap: var(--ditto-sp-sm);
+}
+.ditto-a2ui .dt-gap-md {
+  gap: var(--ditto-sp-md);
+}
+.ditto-a2ui .dt-gap-lg {
+  gap: var(--ditto-sp-lg);
+}
+.ditto-a2ui .dt-gap-xl {
+  gap: var(--ditto-sp-xl);
+}
+
+.ditto-a2ui .dt-pad-xs {
+  padding: var(--ditto-sp-xs);
+}
+.ditto-a2ui .dt-pad-sm {
+  padding: var(--ditto-sp-sm);
+}
+.ditto-a2ui .dt-pad-md {
+  padding: var(--ditto-sp-md);
+}
+.ditto-a2ui .dt-pad-lg {
+  padding: var(--ditto-sp-lg);
+}
+.ditto-a2ui .dt-pad-xl {
+  padding: var(--ditto-sp-xl);
+}
+
+/* --- Error boundary for malformed agent output ------------------------- */
+
+.ditto-a2ui .dt-render-error {
+  border: 1px dashed var(--destructive);
+  border-radius: var(--ditto-r-control);
+  padding: var(--ditto-sp-sm) var(--ditto-sp-md);
+  color: var(--destructive);
+  font-size: 0.8125rem;
+}
+
+/* --- Reduced motion ----------------------------------------------------
+   Motion is removed, but never information: sliding indicators, sheets, and
+   progress fills all keep their resting position and state. */
+
+@media (prefers-reduced-motion: reduce) {
+  .ditto-a2ui *,
+  .ditto-a2ui *::before,
+  .ditto-a2ui *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* --- Ditto additions on top of luma ------------------------------------ */
+
+/* Luma has no radio-with-description row; this is the only gap in the
+   form vocabulary the design system needs. */
+.ditto-a2ui .dt-radio {
+  display: flex;
+  align-items: start;
+  gap: var(--ditto-sp-sm);
+  min-height: 44px;
+  cursor: pointer;
+}
+
+/* The item's text column must be able to ellipsize inside a flex row. */
+.ditto-a2ui .item .dt-row-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.ditto-a2ui .item .dt-row-main > * {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ditto-a2ui .table-container {
+  border-radius: var(--ditto-r-card);
+}
+
+/* --- Streaming placeholder ---------------------------------------------
+   A child that has not arrived yet occupies the space it will fill, so a
+   streaming card grows downward instead of jumping as each chunk lands. */
+
+.ditto-a2ui .dt-node-pending {
+  height: var(--ditto-sp-lg);
+  border-radius: var(--ditto-r-control);
+  background: color-mix(in oklab, var(--ditto-line) 45%, transparent);
+}
+
+/* --- Media -------------------------------------------------------------- */
+
+.ditto-a2ui .dt-media {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ditto-sp-sm);
+  margin: 0;
+  border: 1px solid var(--ditto-line);
+  border-radius: var(--ditto-r-card);
+  padding: var(--ditto-sp-sm);
+  background: color-mix(in oklab, var(--ditto-line) 18%, transparent);
+}
+
+.ditto-a2ui .dt-media-el {
+  width: 100%;
+}
+
+.ditto-a2ui audio.dt-media-el {
+  /* The custom transport below is the control surface; the element itself is
+     only a playback engine. It stays in the DOM (never `display:none`) so
+     assistive tech can still reach native controls if the user prefers. */
+  height: 0;
+  visibility: hidden;
+}
+
+.ditto-a2ui .dt-media-video {
+  border-radius: var(--ditto-r-control);
+  background: oklch(0% 0 0);
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+}
+
+.ditto-a2ui .dt-media-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--ditto-sp-sm);
+}
+
+.ditto-a2ui .dt-media-play,
+.ditto-a2ui .dt-media-mute {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--ditto-line);
+  border-radius: 999px;
+  background: var(--ditto-surface);
+  color: var(--ditto-ink);
+  cursor: pointer;
+}
+
+.ditto-a2ui .dt-media-play:hover,
+.ditto-a2ui .dt-media-mute:hover {
+  background: color-mix(in oklab, var(--ditto-ink) 8%, var(--ditto-surface));
+}
+
+.ditto-a2ui .dt-media-meta {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ditto-a2ui .dt-media-title {
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ditto-a2ui .dt-media-scrub {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  margin: 0;
+  background: color-mix(in oklab, var(--ditto-ink) 22%, transparent);
+  accent-color: var(--ditto-ink);
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ditto-a2ui .dt-media-scrub::-webkit-slider-thumb {
+  width: 13px;
+  height: 13px;
+  border: none;
+  border-radius: 999px;
+  background: var(--ditto-ink);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ditto-a2ui .dt-media-scrub::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border: none;
+  border-radius: 999px;
+  background: var(--ditto-ink);
+}
+
+.ditto-a2ui .dt-media-scrub:focus-visible {
+  outline: 2px solid var(--ditto-ink);
+  outline-offset: 3px;
+}
+
+.ditto-a2ui .dt-media-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ditto-a2ui .dt-media-transcript {
+  max-height: 190px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--ditto-line);
+  padding-top: var(--ditto-sp-xs);
+  list-style: none;
+}
+
+.ditto-a2ui .dt-media-cue {
+  display: flex;
+  width: 100%;
+  gap: var(--ditto-sp-sm);
+  border: none;
+  border-radius: var(--ditto-r-control);
+  padding: 7px var(--ditto-sp-xs);
+  background: none;
+  color: var(--ditto-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ditto-a2ui .dt-media-cue:hover {
+  background: color-mix(in oklab, var(--ditto-ink) 7%, transparent);
+}
+
+/* The active cue is marked by weight + a rule, not colour alone. */
+.ditto-a2ui .dt-media-cue[data-active] {
+  box-shadow: inset 2px 0 0 var(--ditto-ink);
+  color: var(--ditto-ink);
+  font-weight: 600;
+}
+
+.ditto-a2ui .dt-media-cue-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ditto-a2ui .dt-media-missing,
+.ditto-a2ui .dt-image-missing {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  justify-content: center;
+  min-height: 64px;
+  border: 1px dashed var(--ditto-line);
+  border-radius: var(--ditto-r-card);
+  padding: var(--ditto-sp-sm);
+  color: var(--ditto-muted);
+}
+
+.ditto-a2ui .dt-media-missing-title {
+  color: var(--ditto-ink);
+  font-weight: 600;
+}
+
+/* --- File references + citations ---------------------------------------- */
+
+.ditto-a2ui .dt-fileref {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--ditto-sp-sm);
+  min-height: 44px;
+  border: 1px solid var(--ditto-line);
+  border-radius: var(--ditto-r-control);
+  padding: var(--ditto-sp-xs) var(--ditto-sp-sm);
+  background: var(--ditto-surface);
+  color: var(--ditto-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ditto-a2ui .dt-fileref:hover {
+  background: color-mix(in oklab, var(--ditto-ink) 6%, var(--ditto-surface));
+}
+
+.ditto-a2ui .dt-fileref-missing {
+  border-style: dashed;
+  color: var(--ditto-muted);
+  cursor: default;
+}
+
+.ditto-a2ui .dt-fileref-body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.ditto-a2ui .dt-fileref-name {
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ditto-a2ui .dt-citation {
+  display: inline-flex;
+  /* Chips size to their label. Without this they inherit a flex column's
+     default `align-items: stretch` and render as full-width bars. */
+  align-self: flex-start;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  border: 1px solid var(--ditto-line);
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: var(--ditto-surface);
+  color: var(--ditto-ink);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.ditto-a2ui .dt-citation:hover {
+  background: color-mix(in oklab, var(--ditto-ink) 8%, var(--ditto-surface));
+}
+
+.ditto-a2ui .dt-citation-index {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ditto-ink) 14%, transparent);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ditto-a2ui .dt-citation-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ditto-a2ui .dt-citation-domain {
+  flex: none;
+}
+
+.ditto-a2ui .dt-citation-blocked {
+  color: var(--ditto-muted);
+  cursor: default;
+}
+
+/* --- Placement and presentation ----------------------------------------
+   Both come from validated wire fields (never from the agent) and were until
+   now accepted and then ignored — an "attention" card rendered identically to
+   an inline one. Each maps to one fixed treatment here, so the vocabulary
+   stays closed. */
+
+/* A card that is ASKING, not reporting: lift it off the transcript so it does
+   not read as one more inline block. */
+.ditto-a2ui[data-placement="attention"] {
+  box-shadow: 0 0 0 2px var(--ditto-ink);
+}
+
+/* A record of something already done recedes: it is reference, not a request.
+   Weight only — never a colour-only signal. */
+.ditto-a2ui[data-presentation="receipt"] .dt-headline {
+  font-size: 1rem;
+}
+
+.ditto-a2ui[data-presentation="receipt"] {
+  --ditto-card-emphasis: 0;
+}
+
+/* Reporting progress, so the action row (if any) is secondary to the state. */
+.ditto-a2ui[data-presentation="status"] .btn[data-variant="primary"] {
+  font-weight: 500;
+}
+
+/* The options ARE the card, so the framing above them gets out of the way. */
+.ditto-a2ui[data-presentation="choice"] .dt-prose {
+  color: var(--ditto-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ditto-a2ui[data-placement="attention"] {
+    /* Emphasis is structural, not animated — nothing to disable, but keep the
+       ring so the distinction survives reduced-motion. */
+    box-shadow: 0 0 0 2px var(--ditto-ink);
+  }
+}

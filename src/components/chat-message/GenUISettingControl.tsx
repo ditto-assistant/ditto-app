@@ -12,6 +12,7 @@ import type { UserPreferencesUpdate } from "@/api/userPreferences"
 import { useAppearance } from "@/components/appearance-provider"
 import { ModelPicker } from "@/components/model-preferences/ModelPicker"
 import { Button } from "@/components/ui/button"
+import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useUserPreferences } from "@/hooks/useUser"
 import { useVoices } from "@/hooks/useVoices"
 import { cn } from "@/lib/utils"
@@ -23,16 +24,25 @@ export function settingPatchFor(
 ): UserPreferencesUpdate | null {
   switch (key) {
     case "theme": {
+      // "sepia" is a real value of the app's own Theme type (lib/appearance.ts)
+      // that this list had not caught up to — the same drift class the wire
+      // enum itself was fixed for elsewhere.
       if (
-        !["system", "light", "dark", "high-contrast", "midnight"].includes(
-          value
-        )
+        ![
+          "system",
+          "light",
+          "dark",
+          "sepia",
+          "high-contrast",
+          "midnight",
+        ].includes(value)
       )
         return null
       const theme = value as
         | "system"
         | "light"
         | "dark"
+        | "sepia"
         | "high-contrast"
         | "midnight"
       return {
@@ -114,8 +124,36 @@ export const GenUISettingControl: Component<{
 }> = (props) => {
   const preferences = useUserPreferences()
   const appearance = useAppearance()
+  const enterKey = useEnterKeyBehavior()
   const voices = useVoices()
-  const [selected, setSelected] = createSignal(props.control.current)
+  // A backend-authored card bakes in the real current value. A client-built
+  // one (a2ui/providers/settings.ts) deliberately leaves it blank — that used
+  // to be resolved by a component this replaced, so appearance/behaviour keys
+  // are read live here instead. `main_model` / `read_aloud_voice` /
+  // `reasoning_effort` have no local reader in this component, so those still
+  // trust whatever the card supplied.
+  const liveCurrent = createMemo((): string => {
+    const a = appearance.appearance()
+    switch (props.control.key) {
+      case "theme":
+        return a.theme
+      case "interface_font":
+        return a.fontFamily
+      case "font_size":
+        return a.fontSize
+      case "text_spacing":
+        return a.textSpacing
+      case "layout_density":
+        return a.density
+      case "corner_radius":
+        return a.radius
+      case "enter_key_behavior":
+        return enterKey.enterKeyBehavior()
+      default:
+        return props.control.current
+    }
+  })
+  const [selected, setSelected] = createSignal(liveCurrent())
   const [status, setStatus] = createSignal<
     "editing" | "applying" | "applied" | "dismissed" | "error"
   >("editing")
@@ -273,9 +311,7 @@ export const GenUISettingControl: Component<{
             <Button
               type="button"
               onClick={apply}
-              disabled={
-                status() === "applying" || selected() === props.control.current
-              }
+              disabled={status() === "applying" || selected() === liveCurrent()}
             >
               <Show when={status() === "applying"} fallback="Apply">
                 <Loader2 aria-hidden="true" /> Applying…

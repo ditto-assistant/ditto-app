@@ -34,6 +34,14 @@ import type { EnterKeyBehavior } from "@/api/getUser"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { DEFAULT_PREFERENCES } from "@/constants"
 
+const localCards = vi.hoisted(() => ({ enabled: false }))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (key: string) => () => key === "gen_ui" && localCards.enabled,
+}))
+vi.mock("@/components/chat-message/useTaskCards", () => ({
+  useTaskCards: () => ({}),
+}))
+
 // ============================================================================
 // Mock State — shared mutable refs so tests can control hook return values
 // ============================================================================
@@ -1335,6 +1343,7 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 // ============================================================================
 
 beforeEach(() => {
+  localCards.enabled = false
   vi.clearAllMocks()
   vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "false")
   delete window.__dittoDesktopInitialComposerAutofocusDone
@@ -7631,5 +7640,22 @@ describe("Temporary Chats composer text lifecycle", () => {
 
     expect(focusSpy).toHaveBeenCalled()
     focusSpy.mockRestore()
+  })
+})
+
+describe("local card submission", () => {
+  it("reuses a single optimistic user turn for a settings answer", async () => {
+    localCards.enabled = true
+    mockAddOptimisticMessage.mockReturnValue("local-pair")
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "set it to light mode" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith("local-pair")
+    )
+    expect(mockAddOptimisticMessage).toHaveBeenCalledTimes(1)
+    expect(mockPrompt).not.toHaveBeenCalled()
   })
 })
