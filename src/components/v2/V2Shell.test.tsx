@@ -1078,6 +1078,10 @@ describe("V2Shell desktop sidebar", () => {
     expect(drawerQueries.queryByText("Memory selector")).toBeNull()
     expect(drawer).toHaveAttribute("data-sidebar-state", "unified")
     expect(drawer).toHaveAttribute("id", "v2-mobile-sidebar")
+    expect(drawerQueries.getByRole("img", { name: "Ditto" })).toHaveAttribute(
+      "data-v2-app-mark",
+      "wave-grid-tile"
+    )
     expect(profileTrigger).toHaveAttribute("aria-expanded", "true")
     expect(shell).toHaveClass("is-mobile-sidebar-open")
     expect((stage as HTMLElement & { inert: boolean }).inert).toBe(true)

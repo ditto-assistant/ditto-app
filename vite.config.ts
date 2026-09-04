@@ -33,37 +33,37 @@ const pwaManifest = {
   background_color: "#f7f7f8",
   icons: [
     {
-      src: "icons/round/favicon-16x16.png?v=paperditto-2",
+      src: "icons/round/favicon-16x16.png?v=wavegrid-1",
       sizes: "16x16",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/round/favicon-32x32.png?v=paperditto-2",
+      src: "icons/round/favicon-32x32.png?v=wavegrid-1",
       sizes: "32x32",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/round/favicon-64x64.png?v=paperditto-2",
+      src: "icons/round/favicon-64x64.png?v=wavegrid-1",
       sizes: "64x64",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/round/android-chrome-192x192.png?v=paperditto-2",
+      src: "icons/round/android-chrome-192x192.png?v=wavegrid-1",
       sizes: "192x192",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/round/ditto-icon-512x512.png?v=paperditto-2",
+      src: "icons/round/ditto-icon-512x512.png?v=wavegrid-1",
       sizes: "512x512",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/square/ditto-icon-maskable-512x512.png?v=paperditto-2",
+      src: "icons/square/ditto-icon-maskable-512x512.png?v=wavegrid-1",
       sizes: "512x512",
       type: "image/png",
       purpose: "maskable",
@@ -72,7 +72,7 @@ const pwaManifest = {
     // the launcher icon at install time; without a 1024 it upscales
     // the 512.
     {
-      src: "icons/square/ditto-icon-maskable-1024x1024.png?v=paperditto-2",
+      src: "icons/square/ditto-icon-maskable-1024x1024.png?v=wavegrid-1",
       sizes: "1024x1024",
       type: "image/png",
       purpose: "maskable",

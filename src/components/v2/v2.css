@@ -10502,6 +10502,81 @@ button.v2-search-result {
   animation: v2-sidebar-in var(--v2-motion-surface) var(--v2-ease-out-expo) both;
 }
 
+/* One physical cell from the wave grid, carrying the canonical Live Mode
+   face. It is deliberately a tile rather than another free-floating glyph so
+   the app mark and the drawer material read as one system. */
+.v2-app-mark {
+  position: relative;
+  isolation: isolate;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid oklch(67% 0.006 260 / 0.32);
+  border-radius: 18%;
+  background: linear-gradient(
+    145deg,
+    oklch(34% 0.006 260),
+    oklch(21% 0.006 260) 62%,
+    oklch(16% 0.006 260)
+  );
+  box-shadow:
+    inset 1px 1px 0 oklch(82% 0.004 260 / 0.18),
+    inset -1px -1px 0 oklch(7% 0.004 260 / 0.76),
+    0 5px 12px oklch(7% 0.004 260 / 0.24);
+  color: oklch(12% 0.004 260);
+}
+
+.v2-app-mark::before {
+  content: "";
+  position: absolute;
+  inset: 5%;
+  z-index: -1;
+  border: 1px solid oklch(76% 0.004 260 / 0.12);
+  border-radius: 13%;
+  box-shadow: inset 0 0 10px oklch(7% 0.004 260 / 0.38);
+}
+
+.v2-app-mark__face {
+  display: block;
+  width: 76%;
+  height: 76%;
+  filter: drop-shadow(0 1px 2px oklch(7% 0.004 260 / 0.44));
+}
+
+.v2-app-mark__face .ditto-live-wordmark-morph__paper {
+  fill: oklch(97% 0.006 90);
+}
+
+.v2-app-mark__face .ditto-live-wordmark-morph__outline,
+.v2-app-mark__face .ditto-live-wordmark-morph__brow,
+.v2-app-mark__face .ditto-live-wordmark-morph__smile {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+
+.v2-app-mark__face .ditto-live-wordmark-morph__outline {
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.v2-app-mark__face .ditto-live-wordmark-morph__brow {
+  stroke-width: 4.62;
+}
+
+.v2-app-mark__face .ditto-live-wordmark-morph__smile {
+  stroke-width: 5.04;
+}
+
+.v2-app-mark__face .ditto-live-wordmark-morph__eye {
+  fill: currentColor;
+}
+
+.v2-app-mark__face .ditto-live-wordmark-morph__glint {
+  fill: oklch(100% 0 0);
+}
+
 .v2-unified-sidebar {
   height: 100%;
   min-height: 0;
@@ -10566,6 +10641,24 @@ button.v2-search-result {
 .v2-mobile-utility-header > span {
   grid-column: 2;
   padding-inline: 4px;
+}
+
+.v2-mobile-utility-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.v2-mobile-utility-title > strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-mobile-sidebar-app-mark {
+  width: 34px !important;
+  height: 34px !important;
 }
 
 .v2-mobile-utility-header > .v2-sidebar-close {
@@ -11828,11 +11921,58 @@ html.dark
   .v2-sidebar-overlay {
     position: absolute;
     inset: 0;
+    isolation: isolate;
     z-index: 1;
     width: var(--v2-mobile-sidebar-reveal-width);
     overflow: hidden;
     background: var(--v2-canvas);
     pointer-events: auto;
+  }
+
+  /* The same full-bleed wave used by the V2 launch surface, now as the
+     stationary material revealed beneath the mobile stage. The dark treatment
+     is white-hot; light mode below alpha-inverts it into a black-hot field. */
+  .v2-sidebar-overlay::before,
+  .v2-sidebar-overlay::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .v2-sidebar-overlay::before {
+    z-index: -2;
+    background-image: url("/assets/v2-waitlist/wave-grid.webp");
+    background-position: 82% center;
+    background-size: auto 100%;
+    background-repeat: no-repeat;
+    opacity: 0.78;
+    filter: grayscale(1) contrast(1.16) brightness(0.86);
+  }
+
+  .v2-sidebar-overlay::after {
+    z-index: -1;
+    background: linear-gradient(
+      90deg,
+      color-mix(in oklch, var(--v2-canvas) 30%, transparent),
+      color-mix(in oklch, var(--v2-canvas) 66%, transparent) 72%,
+      var(--v2-canvas)
+    );
+  }
+
+  html:not(.dark) .v2-sidebar-overlay::before {
+    opacity: 0.68;
+    filter: invert(1) grayscale(1) contrast(1.38) brightness(0.52);
+    mix-blend-mode: multiply;
+  }
+
+  html:not(.dark) .v2-sidebar-overlay::after {
+    background: linear-gradient(
+      90deg,
+      color-mix(in oklch, var(--v2-canvas) 24%, transparent),
+      color-mix(in oklch, var(--v2-canvas) 64%, transparent) 72%,
+      var(--v2-canvas)
+    );
   }
 
   .v2-sidebar-overlay.is-closing {
@@ -11865,7 +12005,7 @@ html.dark
     width: 100%;
     border: 0;
     border-radius: 0;
-    background: var(--v2-canvas);
+    background: transparent;
     box-shadow: none;
     animation: none;
   }
