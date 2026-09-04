@@ -388,7 +388,7 @@ const AppsTabContent: Component = () => {
 
         <SettingsAppRow
           icon={<AppRowIcon icon={<GoogleWorkspaceGlyph />} />}
-          name={t(msg("Google Workspace"))}
+          name={t(msg("Google Workspace (legacy)"))}
           summary={googleSummary()}
           status={
             googleStatus.isError
@@ -399,19 +399,10 @@ const AppsTabContent: Component = () => {
           }
           onOpen={() => setOpenAppId(GOOGLE_APP_ID)}
         />
-      </V2SettingsGroup>
 
-      <V2SettingsGroup
-        title={<T>More apps</T>}
-        description={
-          <T>
-            Browse and connect the full catalog of services Ditto can work
-            across.
-          </T>
-        }
-        bodyClass="p-4"
-      >
-        <AppCatalog nativeApps={[]} />
+        <div class="border-t border-border p-4">
+          <AppCatalog nativeApps={[]} embedded />
+        </div>
       </V2SettingsGroup>
 
       <V2SettingsGroup
@@ -473,9 +464,12 @@ const AppsTabContent: Component = () => {
           if (!open) setOpenAppId(null)
         }}
         icon={<AppRowIcon icon={<GoogleWorkspaceGlyph />} />}
-        name={t(msg("Google Workspace"))}
+        name={t(msg("Google Workspace (legacy)"))}
         description={
-          <T>Gmail, Calendar, Docs, Sheets, and Drive, as Ditto tools.</T>
+          <T>
+            Manage the older Google connection. New Google services connect
+            through the app catalog.
+          </T>
         }
         status={
           googleStatus.isError

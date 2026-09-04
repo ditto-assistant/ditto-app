@@ -12513,6 +12513,21 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
   box-shadow: none !important;
 }
 
+.v2-product-shell .composer-message-box-row .composer-mention-overlay {
+  padding: 11px 2px;
+  color: var(--v2-ink);
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.v2-product-shell
+  .composer-message-box-row
+  textarea[data-has-composer-mentions="true"] {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  caret-color: var(--v2-ink) !important;
+}
+
 .v2-product-shell .composer-action-row,
 .v2-product-shell [data-testid="composer-leading-actions"],
 .v2-product-shell [data-testid="composer-trailing-actions"] {
@@ -13317,6 +13332,11 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     line-height: 20px !important;
   }
 
+  .v2-product-shell .composer-message-box-row .composer-mention-overlay {
+    padding: 12px 15px 10px;
+    line-height: 20px;
+  }
+
   .v2-product-shell .v2-composer-plus-slot button {
     width: var(--v2-composer-control) !important;
     justify-content: center !important;
@@ -13952,6 +13972,11 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     background: var(--v2-surface) !important;
     font-size: 16px !important;
     line-height: 20px !important;
+  }
+
+  .v2-product-shell .composer-message-box-row .composer-mention-overlay {
+    padding: 12px 15px 10px;
+    line-height: 20px;
   }
 
   .v2-product-shell .v2-composer-plus-slot button {
@@ -16663,6 +16688,11 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     padding: 12px 4px 10px !important;
     background: transparent !important;
     box-shadow: none !important;
+  }
+
+  .v2-product-shell .composer-message-box-row .composer-mention-overlay {
+    padding: 12px 4px 10px;
+    line-height: 22px;
   }
 
   .v2-product-shell .v2-composer-temporary-slot {

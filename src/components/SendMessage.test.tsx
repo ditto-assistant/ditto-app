@@ -1147,6 +1147,7 @@ vi.mock("@/components/ui/textarea", () => ({
     disabled?: boolean
     autofocus?: boolean
     "aria-keyshortcuts"?: string
+    "data-has-composer-mentions"?: boolean
     class?: string
     style?: Record<string, string | number | undefined>
   }) => {
@@ -1169,6 +1170,8 @@ vi.mock("@/components/ui/textarea", () => ({
         disabled={props.disabled}
         autofocus={props.autofocus}
         aria-keyshortcuts={props["aria-keyshortcuts"]}
+        data-has-composer-mentions={props["data-has-composer-mentions"]}
+        class={props.class}
       />
     )
   },
@@ -1827,6 +1830,7 @@ describe("SendMessage", () => {
       const prettyMention = document.querySelector("[data-composer-mention]")
       expect(prettyMention).toHaveTextContent("Notion")
       expect(prettyMention?.querySelector("img")).toBeInTheDocument()
+      expect(textarea).toHaveAttribute("data-has-composer-mentions", "true")
 
       textarea.setSelectionRange(textarea.value.length, textarea.value.length)
       fireEvent.keyDown(textarea, { key: "Backspace" })
@@ -1834,6 +1838,7 @@ describe("SendMessage", () => {
       expect(
         document.querySelector("[data-composer-mention]")
       ).not.toBeInTheDocument()
+      expect(textarea).toHaveAttribute("data-has-composer-mentions", "false")
 
       fireEvent.input(textarea, { target: { value: "Use @not" } })
       const refreshedProps = mockRepoMentionPopover.mock.calls.at(-1)?.[0]

@@ -74,3 +74,19 @@ describe("V2 composer auto-grow", () => {
     expect(mobileComposerRule).not.toMatch(/(^|;)\s*height:/)
   })
 })
+
+describe("V2 rich composer mentions", () => {
+  it("renders mention text once while preserving the native caret", () => {
+    expect(styles).toMatch(
+      /textarea\[data-has-composer-mentions="true"\] \{[\s\S]*?color: transparent !important;[\s\S]*?-webkit-text-fill-color: transparent !important;[\s\S]*?caret-color: var\(--v2-ink\) !important;/
+    )
+  })
+
+  it("aligns the overlay with the responsive textarea padding", () => {
+    expect(styles).toMatch(
+      /\.composer-mention-overlay \{\s*padding: 11px 2px;[\s\S]*?font-size: 16px;[\s\S]*?line-height: 22px;/
+    )
+    expect(styles).toContain("padding: 12px 15px 10px;")
+    expect(styles).toContain("padding: 12px 4px 10px;")
+  })
+})

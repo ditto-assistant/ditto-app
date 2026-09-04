@@ -300,6 +300,7 @@ const AppStatus: Component<{
 export const AppCatalog: Component<{
   nativeApps?: NativeCatalogApp[]
   onComposioGoogleConnected?: () => void
+  embedded?: boolean
 }> = (props) => {
   const t = useT()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -565,14 +566,23 @@ export const AppCatalog: Component<{
             id="app-catalog-heading"
             class="text-lg font-semibold tracking-tight"
           >
-            <T>Apps</T>
+            <Show when={props.embedded} fallback={<T>Apps</T>}>
+              <T>App catalog</T>
+            </Show>
           </h2>
           <p class="max-w-2xl text-sm text-muted-foreground">
-            <T>
-              Connect the services you use, then ask Ditto to work across them.
-              The full catalog is available in Code Mode without filling every
-              conversation with tool schemas.
-            </T>
+            <Show
+              when={props.embedded}
+              fallback={
+                <T>
+                  Connect the services you use, then ask Ditto to work across
+                  them. The full catalog is available in Code Mode without
+                  filling every conversation with tool schemas.
+                </T>
+              }
+            >
+              <T>Connect more services, then ask Ditto to work across them.</T>
+            </Show>
           </p>
         </div>
         <div
