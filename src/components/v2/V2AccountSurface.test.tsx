@@ -264,7 +264,7 @@ describe("V2AccountSurface", () => {
     expect(mocks.requestSettings).toHaveBeenCalledOnce()
   })
 
-  it("returns mobile Settings details to the Settings directory", async () => {
+  it("shows only the settings page's own header on mobile", () => {
     mocks.isDesktop = false
 
     render(() => (
@@ -279,15 +279,17 @@ describe("V2AccountSurface", () => {
       </V2ShellNavigationContext.Provider>
     ))
 
-    const back = screen.getByRole("button", { name: "Back to Settings" })
-    expect(back).toHaveTextContent("Settings")
+    expect(screen.getByText("Storage settings")).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Open settings navigation" })
-    ).toBeInTheDocument()
-
-    await fireEvent.click(back)
-
-    expect(mocks.openSidebar).toHaveBeenCalledOnce()
+      screen.queryByRole("button", { name: "Back to Settings" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("heading", { name: "Private Storage" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Open settings navigation" })
+    ).toBeNull()
+    expect(mocks.openSidebar).not.toHaveBeenCalled()
     expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
     expect(mocks.requestSettings).not.toHaveBeenCalled()
   })

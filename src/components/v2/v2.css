@@ -8494,16 +8494,6 @@ button.v2-search-result {
   gap: 8px;
 }
 
-@media (max-width: 1023px) {
-  /* Settings details are already below the safe-area-aware shell header. Keep
-     this nested title row to one comfortable mobile control height instead of
-     applying the device's top inset a second time. */
-  .v2-settings-depth-header {
-    min-height: var(--v2-mobile-surface-header);
-    padding: 6px 16px;
-  }
-}
-
 .v2-settings-depth-title {
   min-width: 0;
   margin: 0;
@@ -10883,57 +10873,7 @@ button.v2-search-result {
   box-shadow: none;
 }
 
-.v2-mobile-utility-detail {
-  min-height: 0;
-  flex: 1;
-  overflow: hidden;
-  animation: v2-sidebar-detail-in 180ms var(--v2-ease-out-expo) both;
-}
-
-.v2-mobile-utility-detail.is-settings,
-.v2-mobile-settings-inline,
-.v2-mobile-settings-inline > .settings-surface-content,
-.v2-mobile-settings-inline .settings-surface-panel,
-.v2-mobile-settings-inline .settings-surface-scroll {
-  box-sizing: border-box;
-  display: flex;
-  min-height: 0;
-  min-width: 0;
-  width: 100%;
-  max-width: 100%;
-  flex: 1;
-}
-
-.v2-mobile-settings-inline {
-  overflow: hidden;
-}
-
-.v2-mobile-settings-inline > .settings-surface-content {
-  height: 100%;
-  background: transparent;
-  color: var(--v2-ink);
-}
-
-.v2-mobile-settings-inline .settings-surface-scroll {
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-bottom: calc(96px + env(safe-area-inset-bottom));
-  scrollbar-width: none;
-}
-
-.v2-mobile-settings-inline .settings-surface-scroll > * {
-  box-sizing: border-box;
-  min-width: 0;
-  width: 100%;
-  max-width: 100%;
-}
-
-.v2-mobile-settings-inline .settings-surface-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-/* SettingsSurfaceContent is shared by desktop Settings and the mobile drawer.
+/* SettingsSurfaceContent is shared by desktop and full-page mobile Settings.
    Own the visual language here so legacy panels cannot fall back to glossy
    modal cards or oversized pill controls depending on where they mount.
    Models already speaks the compact V2 catalog language, so its semantic
@@ -11798,13 +11738,6 @@ button.v2-search-result {
 @media (min-width: 760px) {
   .v2-settings-panel-system {
     --v2-settings-panel-gutter: 20px;
-  }
-}
-
-@keyframes v2-sidebar-detail-in {
-  from {
-    opacity: 0;
-    transform: translate3d(8px, 0, 0);
   }
 }
 

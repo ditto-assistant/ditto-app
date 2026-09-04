@@ -1339,52 +1339,23 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
     )
   }
 
-  const profileTrigger = page.locator("button.v2-profile-menu-trigger")
-  const sidebar = page.locator(".v2-mobile-sidebar")
-
-  // Open the drawer while every query is still cold.
-  await profileTrigger.waitFor({ state: "visible", timeout: 30_000 })
-  await profileTrigger.click()
-  await sidebar.waitFor({ state: "visible", timeout: 30_000 })
-  await page.waitForTimeout(700)
-
-  // Walk two cold Settings tabs. On mobile the drawer hosts settings inline:
-  // tapping a settings link swaps the drawer to the production Settings panel
-  // (lazy-loaded, cold queries) — the step that previously suspended the
-  // app-wide boundary.
-  for (const label of ["Personalization", "Models"]) {
-    const personalizationGroup = sidebar.locator(
-      "button.v2-sidebar-settings-group-trigger",
-      { hasText: "Personalization" }
-    )
-    if ((await personalizationGroup.getAttribute("aria-expanded")) !== "true") {
-      await personalizationGroup.click()
-    }
-    const settingsLink = sidebar.locator("button.v2-sidebar-settings-link", {
-      hasText: label,
-    })
-    await settingsLink.waitFor({ state: "visible", timeout: 30_000 })
-    await settingsLink.click()
-    await sidebar.locator(".v2-mobile-settings-inline").waitFor({
-      state: "visible",
-      timeout: 30_000,
-    })
+  // Walk two cold Settings tabs through the drawer. Each tap must close the
+  // drawer and mount the selected tab on the canonical full Settings surface,
+  // without ever suspending the app-wide boundary.
+  for (const tab of [
+    {
+      id: "preferences",
+      label: "Personalization",
+      section: "Personalization",
+    },
+    { id: "models", label: "Models", section: "Personalization" },
+  ] as const) {
+    await openMobileSettingsLayoutTab(page, tab)
     await page.waitForTimeout(700)
-    await sidebar.locator("button.v2-mobile-utility-back").click()
-    await sidebar.locator("button.v2-sidebar-settings-link").first().waitFor({
-      state: "visible",
-      timeout: 30_000,
-    })
   }
 
-  // Close the drawer, then navigate real primary destinations from the dock —
-  // the surface-navigation path that used to remount .main-layout under
-  // ?shell=v2 (the reason this scenario was knownFailing).
-  await sidebar.locator("button.v2-sidebar-close").click()
-  await page.locator(".v2-sidebar-overlay").waitFor({
-    state: "detached",
-    timeout: 30_000,
-  })
+  // Navigate real primary destinations from the dock — the surface-navigation
+  // path that used to remount .main-layout under ?shell=v2.
   await page
     .locator(".v2-tab-bar button.v2-tab-button", { hasText: "Folders" })
     .click()
@@ -1425,8 +1396,8 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 }
 
 type MobileSettingsTab = {
-  id: "apps" | "companies" | "models"
-  label: "Apps" | "Companies" | "Models"
+  id: "apps" | "companies" | "models" | "preferences"
+  label: "Apps" | "Companies" | "Models" | "Personalization"
   section: "Account" | "Connections" | "Personalization"
 }
 
@@ -1436,19 +1407,13 @@ const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
   { id: "apps", label: "Apps", section: "Connections" },
 ]
 
-async function openMobileSettingsLayoutTab(
-  page: Page,
-  sidebar: ReturnType<Page["locator"]>,
-  tab: MobileSettingsTab
-) {
-  const detail = sidebar.locator(".v2-mobile-settings-inline")
-  if (await detail.isVisible()) {
-    await sidebar.locator("button.v2-mobile-utility-back").click()
-    await sidebar.locator("button.v2-sidebar-settings-link").first().waitFor({
-      state: "visible",
-      timeout: 30_000,
-    })
-  }
+async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
+  const profileTrigger = page.locator("button.v2-profile-menu-trigger")
+  await profileTrigger.waitFor({ state: "visible", timeout: 30_000 })
+  await profileTrigger.click()
+
+  const sidebar = page.locator(".v2-mobile-sidebar")
+  await sidebar.waitFor({ state: "visible", timeout: 30_000 })
 
   const group = sidebar.locator(".v2-sidebar-settings-group", {
     hasText: tab.section,
@@ -1460,7 +1425,11 @@ async function openMobileSettingsLayoutTab(
   await group
     .locator("button.v2-sidebar-settings-link", { hasText: tab.label })
     .click()
-  await sidebar
+  await page.locator(".v2-sidebar-overlay").waitFor({
+    state: "detached",
+    timeout: 30_000,
+  })
+  await page
     .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
     .waitFor({ state: "visible", timeout: 30_000 })
   await page.waitForTimeout(500)
@@ -1468,26 +1437,27 @@ async function openMobileSettingsLayoutTab(
 
 async function mobileSettingsLayoutSnapshot(page: Page) {
   return page.evaluate(() => {
-    const overlay = document.querySelector<HTMLElement>(".v2-sidebar-overlay")
-    const sidebar = document.querySelector<HTMLElement>(".v2-mobile-sidebar")
-    const inline = document.querySelector<HTMLElement>(
-      ".v2-mobile-settings-inline"
+    const surface = document.querySelector<HTMLElement>(".v2-settings-surface")
+    const content = surface?.querySelector<HTMLElement>(
+      ".settings-surface-content"
     )
-    const scroll = document.querySelector<HTMLElement>(
-      ".v2-mobile-settings-inline .settings-surface-scroll"
+    const scroll = surface?.querySelector<HTMLElement>(
+      ".settings-surface-scroll"
     )
-    const back = document.querySelector<HTMLElement>(".v2-mobile-utility-back")
-    const close = document.querySelector<HTMLElement>(
-      ".v2-mobile-utility-header > .v2-sidebar-close"
+    const redundantHeader = surface?.querySelector<HTMLElement>(
+      ".v2-settings-depth-header"
     )
-    if (!overlay || !sidebar || !inline || !scroll || !back || !close) {
+    if (!surface || !content || !scroll) {
       throw new Error("mobile Settings layout probe targets are not mounted")
     }
+    if (redundantHeader) {
+      throw new Error("mobile Settings rendered the redundant nested header")
+    }
 
-    const panelRect = inline.getBoundingClientRect()
+    const panelRect = content.getBoundingClientRect()
     const isInsideHorizontalScroller = (element: HTMLElement): boolean => {
       let parent = element.parentElement
-      while (parent && parent !== inline) {
+      while (parent && parent !== content) {
         const overflowX = getComputedStyle(parent).overflowX
         if (
           (overflowX === "auto" || overflowX === "scroll") &&
@@ -1500,7 +1470,7 @@ async function mobileSettingsLayoutSnapshot(page: Page) {
       return false
     }
     const bounds = [
-      ...inline.querySelectorAll<HTMLElement>(
+      ...content.querySelectorAll<HTMLElement>(
         "button, input, select, textarea, [data-slot='card'], [data-model-quick-filters], h1, h2, h3, p"
       ),
     ]
@@ -1544,13 +1514,10 @@ async function mobileSettingsLayoutSnapshot(page: Page) {
       viewportWidth: innerWidth,
       documentClientWidth: document.documentElement.clientWidth,
       documentScrollWidth: document.documentElement.scrollWidth,
-      overlay: rect(overlay),
-      sidebar: rect(sidebar),
-      inline: rect(inline),
+      surface: rect(surface),
+      content: rect(content),
       scrollClientWidth: scroll.clientWidth,
       scrollScrollWidth: scroll.scrollWidth,
-      back: rect(back),
-      close: rect(close),
       clipped,
     }
   })
@@ -1584,16 +1551,12 @@ async function runV2MobileSettingsResponsiveLayout(
     )
   }
 
-  await page.locator("button.v2-profile-menu-trigger").click()
-  const sidebar = page.locator(".v2-mobile-sidebar")
-  await sidebar.waitFor({ state: "visible", timeout: 30_000 })
-
   const snapshots: Record<
     string,
     Awaited<ReturnType<typeof mobileSettingsLayoutSnapshot>>
   > = {}
   for (const tab of MOBILE_SETTINGS_LAYOUT_TABS) {
-    await openMobileSettingsLayoutTab(page, sidebar, tab)
+    await openMobileSettingsLayoutTab(page, tab)
     const snapshot = await mobileSettingsLayoutSnapshot(page)
     snapshots[tab.id] = snapshot
 
@@ -1612,36 +1575,14 @@ async function runV2MobileSettingsResponsiveLayout(
         `${tab.label} has controls or content outside the visible panel: ${JSON.stringify(snapshot.clipped.slice(0, 5))}`
       )
     }
-    for (const [name, control] of [
-      ["Back", snapshot.back],
-      ["Close", snapshot.close],
-    ] as const) {
-      if (control.width < 44 || control.height < 44) {
-        throw new Error(
-          `${name} target is ${control.width.toFixed(1)}x${control.height.toFixed(1)} instead of at least 44x44`
-        )
-      }
-      if (control.left < -1 || control.right > expectedViewport.width + 1) {
-        throw new Error(`${name} target is outside the viewport`)
-      }
+    if (Math.abs(snapshot.surface.width - expectedViewport.width) > 1) {
+      throw new Error(
+        `${tab.label} Settings must use the full viewport, got ${snapshot.surface.width.toFixed(1)}px of ${expectedViewport.width}px`
+      )
     }
   }
 
   const firstSnapshot = snapshots.companies!
-  if (expectedViewport.width === 320) {
-    if (Math.abs(firstSnapshot.sidebar.width - 320) > 1) {
-      throw new Error(
-        `320px Settings drawer must use the full viewport, got ${firstSnapshot.sidebar.width.toFixed(1)}px`
-      )
-    }
-  } else {
-    const expectedRevealWidth = expectedViewport.width * 0.84
-    if (Math.abs(firstSnapshot.sidebar.width - expectedRevealWidth) > 1) {
-      throw new Error(
-        `${expectedViewport.width}px Settings drawer changed from the 84vw reveal: expected ${expectedRevealWidth.toFixed(1)}px, got ${firstSnapshot.sidebar.width.toFixed(1)}px`
-      )
-    }
-  }
 
   const stability = await stabilitySnapshot(page)
   if (stability.mainContentRemovals > 0) {
@@ -1652,7 +1593,7 @@ async function runV2MobileSettingsResponsiveLayout(
 
   return {
     viewport,
-    sidebarWidth: firstSnapshot.sidebar.width,
+    settingsSurfaceWidth: firstSnapshot.surface.width,
     checkedTabs: MOBILE_SETTINGS_LAYOUT_TABS.map((tab) => tab.id),
     mainContentRemovals: stability.mainContentRemovals,
   }

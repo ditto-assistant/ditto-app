@@ -78,8 +78,7 @@ function V2SettingsDetail(props: {
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const title = createMemo(() => settingsNavTitleForTab(settingsSurfaceTab()))
   const handleBack = (): void => {
-    if (isDesktop()) surfaces.openSettings("general")
-    else props.onOpenSettingsNavigation()
+    surfaces.openSettings("general")
   }
 
   return (
@@ -88,28 +87,28 @@ function V2SettingsDetail(props: {
       aria-label={`${title()} settings`}
       data-main-surface="settings"
     >
-      <header class="v2-depth-header v2-settings-depth-header">
-        <button
-          type="button"
-          class="v2-header-back"
-          aria-label={isDesktop() ? "Back to Account" : "Back to Settings"}
-          onClick={handleBack}
-        >
-          <V2Icon name="back" />
-          <span class="v2-header-back-label">
-            {isDesktop() ? "Account" : "Settings"}
-          </span>
-        </button>
-        <h1 class="v2-settings-depth-title">{title()}</h1>
-        <button
-          type="button"
-          class="v2-icon-action v2-settings-nav-trigger"
-          aria-label="Open settings navigation"
-          onClick={props.onOpenSettingsNavigation}
-        >
-          <V2Icon name="sliders" />
-        </button>
-      </header>
+      <Show when={isDesktop()}>
+        <header class="v2-depth-header v2-settings-depth-header">
+          <button
+            type="button"
+            class="v2-header-back"
+            aria-label="Back to Account"
+            onClick={handleBack}
+          >
+            <V2Icon name="back" />
+            <span class="v2-header-back-label">Account</span>
+          </button>
+          <h1 class="v2-settings-depth-title">{title()}</h1>
+          <button
+            type="button"
+            class="v2-icon-action v2-settings-nav-trigger"
+            aria-label="Open settings navigation"
+            onClick={props.onOpenSettingsNavigation}
+          >
+            <V2Icon name="sliders" />
+          </button>
+        </header>
+      </Show>
       <div class="v2-settings-detail">
         <Show
           when={settingsSurfaceTab() === "usage"}
