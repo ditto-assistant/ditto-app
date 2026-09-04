@@ -86,6 +86,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
       if (url.endsWith("/keys")) return { keys: [] }
       if (url.endsWith("/sessions")) return { sessions: [] }
       if (url.endsWith("/tools")) return { tools: [] }
+      if (url.endsWith("/models-seen")) return { models: [] }
       if (url.includes("/traces")) return undefined
       return {
         baseUrl: "https://api.test/v1",
@@ -146,6 +147,9 @@ describe("InferenceEndpointsSection", () => {
         spentTokens: 0,
         tools: [],
         aliases: {},
+        modelRoutes: {},
+        modelMode: "default",
+        billingMode: "ditto",
         providerOptions: {},
         maxToolRounds: 8,
         createdAt: new Date(),
@@ -177,6 +181,9 @@ describe("InferenceEndpointsSection", () => {
         spentTokens: 120,
         tools: ["search_memories"],
         aliases: { fast: "openai/gpt-5.6-luna" },
+        modelRoutes: {},
+        modelMode: "default",
+        billingMode: "ditto",
         providerOptions: {},
         maxToolRounds: 8,
         createdAt: new Date(),
@@ -216,6 +223,9 @@ describe("InferenceEndpointsSection tier limits", () => {
         spentTokens: 0,
         tools: [],
         aliases: {},
+        modelRoutes: {},
+        modelMode: "default",
+        billingMode: "ditto",
         providerOptions: {},
         maxToolRounds: 8,
         createdAt: new Date(),

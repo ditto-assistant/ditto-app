@@ -26,6 +26,9 @@ export const InferenceEndpointSchema = z.object({
   spentTokens: z.number().int().default(0),
   tools: z.array(z.string()).default([]),
   aliases: z.record(z.string(), z.string()).default({}),
+  modelRoutes: z.record(z.string(), z.string()).default({}),
+  modelMode: z.enum(["default", "passthrough"]).default("default"),
+  billingMode: z.enum(["ditto", "byok"]).default("ditto"),
   providerOptions: z.record(z.string(), z.unknown()).default({}),
   memoryDepth: z.number().int(),
   maxToolRounds: z.number().int().default(8),
@@ -116,6 +119,24 @@ export const InferenceTracesResponseSchema = z.object({
   systemPromptUrl: z.string().optional(),
 })
 
+export const InferenceModelSeenSchema = z.object({
+  requested: z.string(),
+  resolvedModel: z.string().default(""),
+  count: z.number().default(0),
+  lastSeenAt: z.coerce.date().optional(),
+  kinds: z.record(z.string(), z.number()).default({}),
+})
+export const InferenceModelsSeenResponseSchema = z.object({
+  models: z.array(InferenceModelSeenSchema).default([]),
+})
+export type InferenceModelSeen = z.infer<typeof InferenceModelSeenSchema>
+
+export const InferenceTraceContentSchema = z.object({
+  trace: z.unknown(),
+  systemPrompt: z.string().default(""),
+})
+export type InferenceTraceContent = z.infer<typeof InferenceTraceContentSchema>
+
 export const InferenceTraceDownloadSchema = z.object({
   url: z.string(),
   expiresIn: z.number().default(900),
@@ -147,6 +168,10 @@ export interface InferenceEndpointInput {
   tools?: string[]
   /** alias name → provider model slug */
   aliases?: Record<string, string>
+  /** requested model id (as sent by a harness) → provider model slug */
+  modelRoutes?: Record<string, string>
+  modelMode?: "default" | "passthrough"
+  billingMode?: "ditto" | "byok"
   providerOptions?: Record<string, unknown>
   memoryDepth?: number
   maxToolRounds?: number
@@ -257,5 +282,14 @@ export function getInferenceTraceDownload(
   return fetchDittoAPI(
     `/api/v5/inference/traces/${encodeURIComponent(traceId)}/download`,
     InferenceTraceDownloadSchema
+  )
+}
+
+export function getInferenceTraceContent(
+  traceId: string
+): Promise<Result<InferenceTraceContent>> {
+  return fetchDittoAPI(
+    `/api/v5/inference/traces/${encodeURIComponent(traceId)}/content`,
+    InferenceTraceContentSchema
   )
 }

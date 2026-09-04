@@ -2755,6 +2755,10 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { keys: [] } }
   }
 
+  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/models-seen$/.test(path)) {
+    return { handled: true, status: 200, body: { models: [] } }
+  }
+
   if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/sessions$/.test(path)) {
     return { handled: true, status: 200, body: { sessions: [] } }
   }

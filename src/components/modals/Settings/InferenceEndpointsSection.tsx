@@ -31,6 +31,7 @@ import {
   type InferenceEndpoint,
   type InferenceGranularity,
   type InferenceKeyExpiry,
+  type InferenceModelSeen,
   type InferenceSpendPeriod,
 } from "@/api/inferenceEndpoints"
 import { ModelPicker } from "@/components/model-preferences/ModelPicker"
@@ -56,6 +57,7 @@ import {
   useDeleteInferenceEndpoint,
   useInferenceEndpointKeys,
   useInferenceEndpoints,
+  useInferenceModelsSeen,
   useInferenceSessions,
   useInferenceTools,
   useInferenceTraces,
@@ -573,6 +575,28 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
     Object.entries(props.endpoint.aliases)
   )
   const [aliasEditing, setAliasEditing] = createSignal<number | null>(null)
+  const [modelMode, setModelMode] = createSignal<"default" | "passthrough">(
+    props.endpoint.modelMode
+  )
+  const [billingMode, setBillingMode] = createSignal<"ditto" | "byok">(
+    props.endpoint.billingMode
+  )
+  const [routes, setRoutes] = createSignal<Record<string, string>>({
+    ...props.endpoint.modelRoutes,
+  })
+  const [routeEditing, setRouteEditing] = createSignal<string | null>(null)
+  const endpointId = () => props.endpoint.id
+  const seen = useInferenceModelsSeen(endpointId)
+  const seenModels = createMemo<InferenceModelSeen[]>(() =>
+    seen.isSuccess ? seen.data.models : []
+  )
+  const setRoute = (requested: string, model: string) =>
+    setRoutes((r) => {
+      const next = { ...r }
+      if (model) next[requested] = model
+      else delete next[requested]
+      return next
+    })
   const [depth, setDepth] = createSignal(props.endpoint.memoryDepth)
   const [rounds, setRounds] = createSignal(props.endpoint.maxToolRounds)
   const [systemPrompt, setSystemPrompt] = createSignal(
@@ -622,6 +646,9 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
         aliases: Object.fromEntries(
           aliases().filter(([alias]) => alias.trim() !== "")
         ),
+        modelRoutes: routes(),
+        modelMode: modelMode(),
+        billingMode: billingMode(),
         memoryDepth: depth(),
         maxToolRounds: rounds(),
         systemPrompt: systemPrompt().trim(),
@@ -727,6 +754,136 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
             onInput={(e) => setRounds(Number(e.currentTarget.value) || 0)}
           />
         </div>
+      </div>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div class="space-y-1">
+          <Label for={`model-mode-${props.endpoint.id}`}>
+            <T>Unknown model ids</T>
+          </Label>
+          <ThemedSelect
+            id={`model-mode-${props.endpoint.id}`}
+            value={modelMode()}
+            options={[
+              { value: "default", label: t(msg("Use the default model")) },
+              {
+                value: "passthrough",
+                label: t(msg("Pass through (claude-… → anthropic/…)")),
+              },
+            ]}
+            onChange={setModelMode}
+            aria-label={t(msg("Unknown model ids"))}
+          />
+          <p class="text-xs text-muted-foreground">
+            <T>
+              How a request model that is not an alias or a provider slug
+              (Claude Code sends its own ids) is resolved. Per-model mappings
+              below always win.
+            </T>
+          </p>
+        </div>
+        <div class="space-y-1">
+          <Label for={`billing-mode-${props.endpoint.id}`}>
+            <T>Provider routing</T>
+          </Label>
+          <ThemedSelect
+            id={`billing-mode-${props.endpoint.id}`}
+            value={billingMode()}
+            options={[
+              {
+                value: "ditto",
+                label: t(msg("Ditto credits · lowest-cost provider")),
+              },
+              { value: "byok", label: t(msg("My own provider keys")) },
+            ]}
+            onChange={setBillingMode}
+            aria-label={t(msg("Provider routing"))}
+          />
+          <p class="text-xs text-muted-foreground">
+            <T>
+              With your own keys (Settings → Usage) Ditto proxies the call on
+              your key and still adds memory, tools and traces.
+            </T>
+          </p>
+        </div>
+      </div>
+      <div class="space-y-2">
+        <Label>
+          <T>Models seen on this endpoint</T>
+        </Label>
+        <p class="text-xs text-muted-foreground">
+          <T>
+            Every model id your harness sent, with what Ditto ran. Map any of
+            them to a different model, e.g. route the Haiku classifier calls to
+            a cheaper model.
+          </T>
+        </p>
+        <Show
+          when={seenModels().length > 0}
+          fallback={
+            <p class="text-xs text-muted-foreground">
+              <T>No requests yet.</T>
+            </p>
+          }
+        >
+          <div class="space-y-1.5">
+            <For each={seenModels()}>
+              {(m) => (
+                <div class="space-y-1 rounded-md border border-border/60 p-2">
+                  <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <code class="font-mono">{m.requested}</code>
+                    <span class="text-muted-foreground">→</span>
+                    <button
+                      type="button"
+                      class="min-w-0 flex-1 truncate rounded border border-input bg-background px-2 py-1 text-left font-mono"
+                      onClick={() =>
+                        setRouteEditing(
+                          routeEditing() === m.requested ? null : m.requested
+                        )
+                      }
+                    >
+                      {routes()[m.requested] ?? m.resolvedModel}
+                      <Show when={!routes()[m.requested]}>
+                        <span class="ml-1 text-muted-foreground">
+                          (<T>auto</T>)
+                        </span>
+                      </Show>
+                    </button>
+                    <Badge variant="secondary">{m.count}×</Badge>
+                    <For each={Object.entries(m.kinds)}>
+                      {([kind, n]) => (
+                        <Badge variant="outline">
+                          {kind} {n}
+                        </Badge>
+                      )}
+                    </For>
+                    <Show when={routes()[m.requested]}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        class="h-7 px-2 text-xs"
+                        onClick={() => setRoute(m.requested, "")}
+                      >
+                        <T>Reset</T>
+                      </Button>
+                    </Show>
+                  </div>
+                  <Show when={routeEditing() === m.requested}>
+                    <ModelPicker
+                      value={routes()[m.requested] ?? ""}
+                      onSelect={(n) => {
+                        setRoute(m.requested, n)
+                        setRouteEditing(null)
+                      }}
+                      defaultLabel={m.resolvedModel || DEFAULT_MODEL}
+                      hideSelectedSummary
+                    />
+                  </Show>
+                </div>
+              )}
+            </For>
+          </div>
+        </Show>
       </div>
       <div class="space-y-2">
         <div class="flex items-center justify-between">
