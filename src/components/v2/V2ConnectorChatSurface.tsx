@@ -43,10 +43,10 @@ import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
   ArrowUp,
   AudioLines,
-  Copy,
-  ExternalLink,
   Check,
+  Copy,
   EllipsisVertical,
+  ExternalLink,
   FileText,
   Image as ImageIcon,
   Loader2,
