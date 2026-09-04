@@ -12,8 +12,9 @@ import { createStore } from "solid-js/store"
 import { V2FriendsSidebarDirectory } from "@/components/v2/V2FriendsSurface"
 import { V2FilesSidebarDirectory } from "@/components/v2/V2FilesSurface"
 import { V2Icon } from "@/components/v2/V2Brand"
-import V2ThreadList from "@/components/v2/V2ThreadList"
+import V2ChatContactsSidebar from "@/components/v2/V2ChatContactsSidebar"
 import V2TemporaryChatsSidebar from "@/components/v2/V2TemporaryChatsSidebar"
+
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsSection,
@@ -51,7 +52,7 @@ export default function V2SidebarContext(props: V2SidebarContextProps) {
           <V2SettingsSidebarContext onNavigate={props.onNavigate} />
         </Match>
         <Match when={activeDestination() === "chats"}>
-          <V2ThreadList onNavigate={props.onNavigate} />
+          <V2ChatContactsSidebar onNavigate={props.onNavigate} />
         </Match>
         <Match when={activeDestination() === "friends"}>
           <Show when={props.desktop}>

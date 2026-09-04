@@ -239,6 +239,36 @@ let simulatorArtifacts = [
       metadata: { source: "simulator", kind: "image" },
     }
   ),
+  makeArtifact(
+    "sim-telegram-brief",
+    "telegram/shared/launch-brief.md",
+    "Launch brief from Telegram",
+    "# Launch brief\n\nShared by the connected Telegram agent.",
+    {
+      agentId: "sim-agent-telegram",
+      metadata: { source: "telegram", kind: "shared" },
+    }
+  ),
+  makeArtifact(
+    "sim-telegram-image",
+    "telegram/generated/memory-map.png",
+    "Telegram memory map",
+    "",
+    {
+      agentId: "sim-agent-telegram",
+      artifactType: "image_generation",
+      fileType: "png",
+      contentType: "image/png",
+      editable: false,
+      totalLines: 0,
+      sizeBytes: 0,
+      downloadURL: "/assets/simulator/memory-map-sketch.png",
+      fileURL: "/assets/simulator/memory-map-sketch.png",
+      previewURL: "/assets/simulator/memory-map-sketch.png",
+      originalFilename: "memory-map.png",
+      metadata: { source: "telegram", kind: "generated" },
+    }
+  ),
   // A DittoCode app project (mirrors real runner output: .md-wrapped files
   // sharing metadata.projectDir), so the Files → Projects grid and the
   // open-project flow are exercisable in the simulator.

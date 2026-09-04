@@ -46,6 +46,10 @@ vi.mock("@/components/QuickSearch", () => ({
   default: () => <div data-testid="quick-search">Quick search palette</div>,
 }))
 
+vi.mock("@/components/v2/V2ChatContactsSidebar", () => ({
+  default: () => <section aria-label="Chats">Chat contacts</section>,
+}))
+
 vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => mocks.isDesktop,
 }))
