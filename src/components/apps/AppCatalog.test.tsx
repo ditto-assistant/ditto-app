@@ -422,7 +422,7 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
-  it("cleans up a pending connection when its popup is closed", async () => {
+  it("preserves a connection when its popup closes without a completion event", async () => {
     vi.useFakeTimers()
     const popup = {
       opener: window,
@@ -454,10 +454,8 @@ describe("AppCatalog", () => {
     popup.closed = true
     await vi.advanceTimersByTimeAsync(1_000)
 
-    expect(mocks.disconnect).toHaveBeenCalledWith(
-      { slug: "notion", connectionId: "ca-pending" },
-      expect.objectContaining({ onError: expect.any(Function) })
-    )
+    expect(mocks.disconnect).not.toHaveBeenCalled()
+    expect(mocks.refetch).toHaveBeenCalledOnce()
     open.mockRestore()
     vi.useRealTimers()
   })
