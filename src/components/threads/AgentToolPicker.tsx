@@ -1,4 +1,12 @@
-import { Check, ChevronDown, Lock, Search, Wrench } from "lucide-solid"
+import {
+  Check,
+  ChevronDown,
+  Clock3,
+  Lock,
+  Search,
+  ShieldCheck,
+  Wrench,
+} from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import type { AgentTool, AgentToolsResponse } from "@/api/agentTools"
 import { Switch } from "@/components/ui/switch"
@@ -114,6 +122,8 @@ export function AgentToolPicker(props: {
   selected: string[]
   onModeChange: (mode: AgentToolMode) => void
   onSelectedChange: (selected: string[]) => void
+  requestingConnectionId?: string
+  onRequestConnection?: (connectionId: string) => void
 }) {
   const t = useT()
   const [expandedGroup, setExpandedGroup] = createSignal<string | null>(null)
@@ -379,13 +389,114 @@ export function AgentToolPicker(props: {
 
       <Show when={props.catalog?.workspaceKind === "company"}>
         <p class="flex items-start gap-1.5 rounded-md bg-muted/40 px-2.5 py-2 text-xs leading-4 text-muted-foreground">
-          <Lock class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <Show
+            when={props.catalog?.companyRole === "owner"}
+            fallback={<Lock class="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+          >
+            <ShieldCheck class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+          </Show>
           <span>
-            <T>
-              Personal connections stay off until a company admin allows them.
-            </T>
+            <Show
+              when={props.catalog?.companyRole === "owner"}
+              fallback={
+                <Show
+                  when={props.catalog?.companyRole}
+                  fallback={
+                    <T>
+                      Personal connections stay off until a company admin allows
+                      them.
+                    </T>
+                  }
+                >
+                  <T>
+                    Your approved MCP connections are available here. Request
+                    access below for another connection.
+                  </T>
+                </Show>
+              }
+            >
+              <T>
+                As the company owner, your MCP connections are available by
+                default. Limited access still controls this agent.
+              </T>
+            </Show>
           </span>
         </p>
+      </Show>
+
+      <Show
+        when={
+          props.catalog?.workspaceKind === "company" &&
+          Boolean(props.catalog.companyRole) &&
+          props.catalog.companyRole !== "owner" &&
+          props.catalog.connections.some(
+            (connection) => connection.accessStatus !== "available"
+          )
+        }
+      >
+        <div class="overflow-hidden rounded-lg border border-border">
+          <For
+            each={props.catalog?.connections.filter(
+              (connection) => connection.accessStatus !== "available"
+            )}
+          >
+            {(connection) => (
+              <div class="flex min-h-14 items-center gap-3 border-b border-border px-3 py-2.5 last:border-b-0">
+                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                  <Wrench class="h-3.5 w-3.5" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-xs font-medium text-foreground">
+                    {connection.name}
+                  </span>
+                  <span class="block truncate text-[11px] text-muted-foreground">
+                    <Show
+                      when={connection.accessStatus === "pending"}
+                      fallback={
+                        connection.accessStatus === "denied" ? (
+                          <T>Access was not approved</T>
+                        ) : (
+                          <T>Company approval required</T>
+                        )
+                      }
+                    >
+                      <T>Waiting for an owner or admin</T>
+                    </Show>
+                  </span>
+                </span>
+                <Show
+                  when={connection.accessStatus !== "pending"}
+                  fallback={
+                    <span class="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+                      <Clock3 class="h-3.5 w-3.5" />
+                      <T>Pending</T>
+                    </span>
+                  }
+                >
+                  <button
+                    type="button"
+                    aria-label={`${connection.accessStatus === "denied" ? "Request access again" : "Request access"} for ${connection.name}`}
+                    disabled={Boolean(props.requestingConnectionId)}
+                    onClick={() => props.onRequestConnection?.(connection.id)}
+                    class="shrink-0 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <Show
+                      when={props.requestingConnectionId !== connection.id}
+                      fallback={<T>Requesting…</T>}
+                    >
+                      <Show
+                        when={connection.accessStatus === "denied"}
+                        fallback={<T>Request access</T>}
+                      >
+                        <T>Request again</T>
+                      </Show>
+                    </Show>
+                  </button>
+                </Show>
+              </div>
+            )}
+          </For>
+        </div>
       </Show>
 
       <Show when={props.mode === "custom"}>

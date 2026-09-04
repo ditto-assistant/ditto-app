@@ -31,7 +31,10 @@ import {
   type AgentToolMode,
   AgentToolPicker,
 } from "@/components/threads/AgentToolPicker"
-import { useAgentTools } from "@/hooks/useAgentTools"
+import {
+  useAgentTools,
+  useRequestCompanyMCPConnectionAccess,
+} from "@/hooks/useAgentTools"
 
 type ThoughtTrainItemFromAPI = {
   id: number
@@ -63,6 +66,22 @@ export function NewThreadModal() {
   const { user } = useAuth()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const agentToolsQuery = useAgentTools()
+  const requestMCPAccess = useRequestCompanyMCPConnectionAccess()
+  const [requestingConnectionId, setRequestingConnectionId] = createSignal("")
+
+  const requestConnectionAccess = async (connectionId: string) => {
+    setRequestingConnectionId(connectionId)
+    try {
+      await requestMCPAccess.mutateAsync(connectionId)
+      toast.success(
+        t(msg("Access request sent to your company owners and admins"))
+      )
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t(msg("Request failed")))
+    } finally {
+      setRequestingConnectionId("")
+    }
+  }
 
   const [title, setTitle] = createSignal("")
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -425,6 +444,8 @@ export function NewThreadModal() {
           selected={selectedTools()}
           onModeChange={setToolMode}
           onSelectedChange={setSelectedTools}
+          requestingConnectionId={requestingConnectionId()}
+          onRequestConnection={requestConnectionAccess}
         />
 
         {/* Loading state for edit mode */}

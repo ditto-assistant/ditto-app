@@ -16,6 +16,7 @@ import {
   CompanyJoinOptionsListSchema,
   type CompanyLifecycleSummary,
   CompanyLifecycleSummarySchema,
+  CompanyMCPConnectionRequestsListSchema,
   CompanyMembersListSchema,
   type CompanySubscriberMetrics,
   CompanySubscriberMetricsSchema,
@@ -29,6 +30,7 @@ import {
   promoteCompanyToTeam,
   redeemCompanyInviteLink,
   removeCompanyMember,
+  reviewCompanyMCPConnectionRequest,
   revokeCompanyInvite,
   revokeCompanyInviteLink,
   updateCompany,
@@ -117,6 +119,47 @@ export function useCompanyDomains(companyId: Accessor<string>) {
     enabled: () => companyId().length > 0,
     fallback: { domains: [] as CompanyDomain[] },
   })
+}
+
+export function useCompanyMCPConnectionRequests(
+  companyId: Accessor<string>,
+  enabled: Accessor<boolean>
+) {
+  return useDittoQuery({
+    queryKey: () => ["companyMCPConnectionRequests", companyId()],
+    url: () =>
+      `/api/v5/companies/${encodeURIComponent(companyId())}/mcp-connection-requests`,
+    schema: CompanyMCPConnectionRequestsListSchema,
+    enabled: () => enabled() && companyId().length > 0,
+    staleTime: 30 * 1000,
+    refetchInterval: 15_000,
+  })
+}
+
+export function useReviewCompanyMCPConnectionRequest(
+  companyId: Accessor<string>
+) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: {
+      requestId: string
+      status: "approved" | "denied"
+    }) => {
+      const result = await reviewCompanyMCPConnectionRequest(
+        companyId(),
+        input.requestId,
+        input.status
+      )
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["companyMCPConnectionRequests", companyId()],
+      })
+      queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
+    },
+  }))
 }
 
 export function useCompanyInvites(companyId: Accessor<string>) {
