@@ -1,6 +1,7 @@
 import { Archive, Bot, LoaderCircle, Pin, Plug2, Server } from "lucide-solid"
 import { type JSX, Show } from "solid-js"
 import type { Session } from "@/api/sessions"
+import { inferenceHarnessLabel } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { msg, T, useT } from "@/i18n"
 import { Button } from "@/components/ui/button"
@@ -102,6 +103,21 @@ export function ThreadItem(props: ThreadItemProps) {
 
   const streamSubtitle = () =>
     agentStreamSubtitle(!!props.streaming, props.queuedCount ?? 0)
+
+  // Inference-endpoint threads: the endpoint's main thread says so, and a
+  // coding-agent session names the harness that drove it (Claude Code, Codex).
+  const inferenceSubtitle = (): string | null => {
+    const inference = props.session.metadata?.inference
+    if (!inference) return null
+    if (!inference.session) return t(msg("Main thread"))
+    return inferenceHarnessLabel(inference.harness) || null
+  }
+
+  const idleSubtitle = () => {
+    const date = formatDate(props.session.updatedAt)
+    const prefix = inferenceSubtitle()
+    return prefix ? `${prefix} · ${date}` : date
+  }
 
   const renderItem = () => (
     <div
@@ -211,7 +227,7 @@ export function ThreadItem(props: ThreadItemProps) {
               streamSubtitle() ? "text-primary" : "text-muted-foreground"
             )}
           >
-            {streamSubtitle() ?? formatDate(props.session.updatedAt)}
+            {streamSubtitle() ?? idleSubtitle()}
           </div>
         </div>
       </Show>

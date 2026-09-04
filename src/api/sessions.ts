@@ -20,10 +20,33 @@ const SessionMetadataSchema = z.object({
       endpointId: z.string().optional(),
       slug: z.string().optional(),
       model: z.string().optional(),
+      // Empty for the endpoint's main thread; set for every coding-agent
+      // session, which gets its own thread nested under the endpoint.
       session: z.string().optional(),
+      // "claude-code", "codex", … — the harness the gateway detected on the
+      // wire (or nothing when the client declared X-Ditto-Session-Id itself).
+      harness: z.string().optional(),
+      // The endpoint's main thread id; present only on session threads.
+      parentThreadId: z.string().optional(),
+      // The inference_sessions row backing this thread (traces live there).
+      sessionId: z.string().optional(),
     })
     .optional(),
 })
+
+/** Human label for a coding harness detected by the inference gateway. */
+export function inferenceHarnessLabel(harness: string | undefined): string {
+  switch ((harness ?? "").trim()) {
+    case "":
+      return ""
+    case "claude-code":
+      return "Claude Code"
+    case "codex":
+      return "Codex"
+    default:
+      return harness!.trim()
+  }
+}
 
 // Backend normalizes to "chat" | "external" (sessioncache/thread_types.go).
 // Default to "chat" for defensiveness against older cached payloads.
