@@ -12,12 +12,20 @@ import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import type { ConnectorPrivateExchange } from "@/lib/connectorChat"
+import {
+  recordConnectorTyping,
+  resetConnectorTyping,
+} from "@/lib/connectorTyping"
 import V2ConnectorChatSurface, {
   V2ConnectorChatSkeleton,
 } from "./V2ConnectorChatSurface"
 
 const mocks = vi.hoisted(() => ({
   threadSend: vi.fn(),
+  threadReact: vi.fn(),
+  threadEdit: vi.fn(),
+  threadRemove: vi.fn(),
+  participants: [] as Array<Record<string, unknown>>,
   dittoSend: vi.fn(),
   connection: {
     id: "conn-1",
@@ -33,12 +41,14 @@ const mocks = vi.hoisted(() => ({
   dittoSending: false,
   pendingExchange: null as ConnectorPrivateExchange | null,
   attachmentFetch: vi.fn(),
+  setTyping: vi.fn(() => Promise.resolve({ ok: undefined })),
   threadOnSendError: undefined as
     | ((
         text: string,
         sessionID: string,
         actionId: string,
-        error: unknown
+        files: File[],
+        error?: unknown
       ) => unknown)
     | undefined,
 }))
@@ -46,6 +56,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/api/connectors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/connectors")>()),
   fetchConnectorAttachment: mocks.attachmentFetch,
+  setConnectorTyping: mocks.setTyping,
 }))
 
 const platformMessage = {
@@ -67,7 +78,8 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
         text: string,
         sessionID: string,
         actionId: string,
-        error: unknown
+        files: File[],
+        error?: unknown
       ) => unknown
     }
   ) => {
@@ -81,9 +93,18 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
       isError: () => mocks.messagesError,
       decision: () => "native" as const,
       send: mocks.threadSend,
+      react: mocks.threadReact,
+      edit: mocks.threadEdit,
+      remove: mocks.threadRemove,
       isSending: () => mocks.threadSending,
+      isMutating: () => false,
     }
   },
+  useConnectorParticipants: () => ({
+    isSuccess: true,
+    isPending: false,
+    data: mocks.participants,
+  }),
   useConnectorConnections: () => ({
     isPending: false,
     data: [mocks.connection],
@@ -155,6 +176,19 @@ const submitViaEnter = () => {
 
 beforeEach(() => {
   mocks.threadSend.mockClear()
+  mocks.threadReact.mockClear()
+  mocks.threadEdit.mockClear()
+  mocks.threadRemove.mockClear()
+  mocks.participants = [
+    {
+      id: "1",
+      name: "Maya Chen",
+      username: "maya",
+      isSelf: false,
+      isBot: false,
+    },
+    { id: "2", name: "Brian White", username: "", isSelf: false, isBot: false },
+  ]
   mocks.dittoSend.mockClear()
   mocks.connection.capabilities = {
     canSend: true,
@@ -168,6 +202,8 @@ beforeEach(() => {
   mocks.threadSending = false
   mocks.dittoSending = false
   mocks.pendingExchange = null
+  mocks.setTyping.mockClear()
+  resetConnectorTyping()
   mocks.attachmentFetch.mockReset()
   mocks.attachmentFetch.mockResolvedValue({
     ok: new Blob(["photo"], { type: "image/jpeg" }),
@@ -293,7 +329,12 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     expect(composer().getAttribute("data-mode")).toBe("thread")
     type("shipping now")
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", undefined)
+    expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", {
+      files: [],
+      retryActionId: undefined,
+      replyToMessageId: "",
+      mentions: [],
+    })
     expect(mocks.dittoSend).not.toHaveBeenCalled()
   })
 
@@ -369,40 +410,37 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
 
     type("ship release")
     submitViaEnter()
-    mocks.threadOnSendError?.(
-      "ship release",
-      active.id,
-      "action-1",
-      new Error("send failed")
-    )
+    mocks.threadOnSendError?.("ship release", active.id, "action-1", [])
     expect(field().value).toBe("ship release")
 
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenLastCalledWith(
-      "ship release",
-      "action-1"
-    )
+    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", {
+      files: [],
+      retryActionId: "action-1",
+      replyToMessageId: "",
+      mentions: [],
+    })
 
-    mocks.threadOnSendError?.(
-      "ship release",
-      active.id,
-      "action-1",
-      new Error("send failed")
-    )
+    mocks.threadOnSendError?.("ship release", active.id, "action-1", [])
     type(" ship release")
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", undefined)
+    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", {
+      files: [],
+      retryActionId: undefined,
+      replyToMessageId: "",
+      mentions: [],
+    })
 
-    mocks.threadOnSendError?.(
-      "ship release",
-      active.id,
-      "action-1",
-      new Error("send failed")
-    )
+    mocks.threadOnSendError?.("ship release", active.id, "action-1", [])
     type("ship release!")
     type("ship release")
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", undefined)
+    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", {
+      files: [],
+      retryActionId: undefined,
+      replyToMessageId: "",
+      mentions: [],
+    })
   })
 
   it("clears the draft when the surface switches to another thread", () => {
@@ -486,7 +524,12 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
     expect(screen.queryByTestId("thread-send-disclosure")).toBeNull()
     type("shipping now")
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", undefined)
+    expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", {
+      files: [],
+      retryActionId: undefined,
+      replyToMessageId: "",
+      mentions: [],
+    })
   })
 
   it("routes Discord sends without transport status in the chat header", () => {
@@ -523,7 +566,121 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
     ).toBeNull()
     type("hello from Ditto")
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenCalledWith("hello from Ditto", undefined)
+    expect(mocks.threadSend).toHaveBeenCalledWith("hello from Ditto", {
+      files: [],
+      retryActionId: undefined,
+      replyToMessageId: "",
+      mentions: [],
+    })
+  })
+})
+
+/**
+ * Sending files into the platform thread: the paste that starts it, the
+ * attachment-only send that has no text to validate, and the guarantee that
+ * files never leak into a private Ditto exchange.
+ */
+describe("V2ConnectorChatSurface thread attachments", () => {
+  const png = (name = "image.png") =>
+    new File([new Uint8Array([1, 2, 3])], name, { type: "image/png" })
+
+  const pasteFiles = (files: File[]) => {
+    fireEvent.paste(field(), { clipboardData: { files } })
+  }
+
+  it("stages a pasted screenshot and sends it with the typed caption", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    pasteFiles([png()])
+    const tray = screen.getByTestId("composer-attachments")
+    expect(tray.textContent).toContain("pasted-")
+
+    type("look at this")
+    submitViaEnter()
+
+    expect(mocks.threadSend).toHaveBeenCalledTimes(1)
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    expect(text).toBe("look at this")
+    expect(options.files).toHaveLength(1)
+    expect((options.files[0] as File).type).toBe("image/png")
+    // The tray empties with the send; the files are in flight, not staged.
+    expect(screen.queryByTestId("composer-attachments")).toBeNull()
+  })
+
+  it("sends an attachment with no text at all", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    pasteFiles([png("diagram.png")])
+    const send = screen.getByRole("button", { name: "Send message" })
+    expect(send.hasAttribute("disabled")).toBe(false)
+
+    fireEvent.click(send)
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    expect(text).toBe("")
+    expect(options.files).toHaveLength(1)
+  })
+
+  it("keeps the send button disabled while the composer is wholly empty", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    expect(
+      screen
+        .getByRole("button", { name: "Send message" })
+        .hasAttribute("disabled")
+    ).toBe(true)
+  })
+
+  it("removes a staged file without sending it", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    pasteFiles([png("one.png"), png("two.png")])
+    expect(screen.getByTestId("composer-attachments").children).toHaveLength(2)
+
+    fireEvent.click(screen.getAllByRole("button", { name: /^Remove/ })[0])
+    expect(screen.getByTestId("composer-attachments").children).toHaveLength(1)
+
+    type("just this one")
+    submitViaEnter()
+    expect(mocks.threadSend.mock.calls[0][1].files).toHaveLength(1)
+  })
+
+  it("never attaches files to a private Ditto exchange", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+
+    pasteFiles([png()])
+    expect(screen.queryByTestId("composer-attachments")).toBeNull()
+    // The attach affordance is gone in Ditto mode, too.
+    expect(screen.queryByTestId("composer-attach")).toBeNull()
+
+    type("what did we decide?")
+    submitViaEnter()
+    expect(mocks.dittoSend).toHaveBeenCalledWith("what did we decide?")
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+  })
+
+  it("gives the files back when the platform send fails", () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+
+    pasteFiles([png("retry-me.png")])
+    submitViaEnter()
+    const sentFiles = mocks.threadSend.mock.calls[0][1].files as File[]
+
+    mocks.threadOnSendError?.("", active.id, "action-1", sentFiles)
+    expect(screen.getByTestId("composer-attachments").textContent).toContain(
+      "retry-me.png"
+    )
+  })
+
+  it("drops staged files when the surface switches to another thread", () => {
+    const [current, setCurrent] = createSignal(session())
+    render(() => <V2ConnectorChatSurface session={current()} />)
+
+    pasteFiles([png()])
+    expect(screen.getByTestId("composer-attachments")).toBeTruthy()
+
+    setCurrent(session())
+    expect(screen.queryByTestId("composer-attachments")).toBeNull()
   })
 
   it("turns the Discord permission failure into inline recovery", () => {
@@ -548,6 +705,7 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
       "hello",
       discordSession.id,
       "action-1",
+      [],
       new Error("discord: the Ditto bot can't manage webhooks in this channel")
     )
 
@@ -564,5 +722,347 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
     expect(
       screen.getByRole("button", { name: "Copy Discord invite link" })
     ).toBeTruthy()
+  })
+})
+
+/**
+ * Parity affordances: reply, react, edit, delete, and @mentions.
+ *
+ * These are the verbs that make a thread a conversation rather than a
+ * transcript, so each one is pinned at the surface where the user meets it.
+ */
+describe("V2ConnectorChatSurface message actions", () => {
+  const theirMessage = {
+    ...platformMessage,
+    id: "m-theirs",
+    messageId: "500",
+    text: "who owns the status page?",
+    isFromSelf: false,
+    editedAt: "",
+    replyToMessageId: "",
+    reactions: [],
+  }
+  const myMessage = {
+    ...theirMessage,
+    id: "m-mine",
+    messageId: "501",
+    senderName: "Me",
+    text: "I do",
+    isFromSelf: true,
+  }
+
+  it("replies to a message, quoting it in the composer and on send", () => {
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    fireEvent.click(screen.getAllByTestId("action-reply")[0])
+    const context = screen.getByTestId("composer-context")
+    expect(context.textContent).toContain("Maya Chen")
+    expect(context.textContent).toContain("who owns the status page?")
+
+    type("on it")
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledWith("on it", {
+      files: [],
+      retryActionId: undefined,
+      replyToMessageId: "500",
+      mentions: [],
+    })
+    // The reply target is consumed by the send: the next message is not a
+    // reply just because the last one was.
+    expect(screen.queryByTestId("composer-context")).toBeNull()
+  })
+
+  it("cancels a reply without sending it", () => {
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    fireEvent.click(screen.getAllByTestId("action-reply")[0])
+    fireEvent.click(screen.getByTestId("composer-context-cancel"))
+    expect(screen.queryByTestId("composer-context")).toBeNull()
+
+    type("unrelated")
+    submitViaEnter()
+    expect(mocks.threadSend.mock.calls[0][1].replyToMessageId).toBe("")
+  })
+
+  it("renders the quoted parent on a reply that is in the thread", () => {
+    mocks.messages = [theirMessage, { ...myMessage, replyToMessageId: "500" }]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const quote = screen.getByTestId("reply-quote")
+    expect(quote.textContent).toContain("who owns the status page?")
+  })
+
+  it("adds a reaction from the quick picker and toggles an existing one", () => {
+    mocks.messages = [
+      {
+        ...theirMessage,
+        reactions: [{ emoji: "👍", customEmojiId: "", count: 2, byMe: true }],
+      },
+    ]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    // The pill is pressed because it includes me, and tapping it removes mine.
+    const pill = screen.getByTestId("message-reactions").querySelector("button")
+    expect(pill?.getAttribute("aria-pressed")).toBe("true")
+    fireEvent.click(pill!)
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+
+    fireEvent.click(screen.getAllByTestId("action-react")[0])
+    const choice = screen
+      .getByTestId("reaction-picker")
+      .querySelectorAll("button")[0]
+    fireEvent.click(choice)
+    expect(mocks.threadReact).toHaveBeenLastCalledWith("500", "👍")
+  })
+
+  it("offers edit and delete only where the platform allows them", () => {
+    mocks.messages = [theirMessage, myMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    // Someone else's message: no edit, no delete-for-everyone.
+    fireEvent.click(screen.getAllByTestId("action-more")[0])
+    const theirMenu = screen.getByTestId("message-menu")
+    expect(theirMenu.querySelector("[data-testid=action-edit]")).toBeNull()
+    expect(
+      theirMenu.querySelector("[data-testid=action-delete-everyone]")
+    ).toBeNull()
+    expect(theirMenu.querySelector("[data-testid=action-delete]")).toBeTruthy()
+  })
+
+  it("edits my own message in place instead of sending a new one", () => {
+    mocks.messages = [myMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    fireEvent.click(screen.getAllByTestId("action-more")[0])
+    fireEvent.click(screen.getByTestId("action-edit"))
+    expect(screen.getByTestId("composer-context").textContent).toContain(
+      "Editing"
+    )
+    // The draft is preloaded with what the message says today.
+    expect(field().value).toBe("I do")
+
+    type("I do — assigned to me")
+    submitViaEnter()
+    expect(mocks.threadEdit).toHaveBeenCalledWith(
+      "501",
+      "I do — assigned to me"
+    )
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+    expect(field().value).toBe("")
+  })
+
+  it("deletes for everyone only on my own message", () => {
+    mocks.messages = [myMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    fireEvent.click(screen.getAllByTestId("action-more")[0])
+    fireEvent.click(screen.getByTestId("action-delete-everyone"))
+    expect(mocks.threadRemove).toHaveBeenCalledWith("501", true)
+  })
+
+  it("marks an edited message", () => {
+    mocks.messages = [{ ...theirMessage, editedAt: "2026-09-03T10:00:00Z" }]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    expect(screen.getByTestId("edited-marker")).toBeTruthy()
+  })
+})
+
+describe("V2ConnectorChatSurface @mentions", () => {
+  const typeWithCaret = (value: string) => {
+    const element = field()
+    element.value = value
+    element.selectionStart = value.length
+    element.selectionEnd = value.length
+    fireEvent.input(element, { target: { value } })
+  }
+
+  it("opens the picker on @, completes a handle, and sends the mention", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("hey @ma")
+    const picker = screen.getByTestId("mention-picker")
+    expect(picker.textContent).toContain("Maya Chen")
+
+    fireEvent.mouseDown(picker.querySelectorAll("button")[0])
+    expect(field().value).toBe("hey @maya ")
+
+    typeWithCaret("hey @maya can you look")
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledWith("hey @maya can you look", {
+      files: [],
+      retryActionId: undefined,
+      replyToMessageId: "",
+      mentions: [{ userId: "1", label: "@maya" }],
+    })
+  })
+
+  it("mentions someone with no username by name, linked by id", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("thanks @bri")
+    fireEvent.mouseDown(
+      screen.getByTestId("mention-picker").querySelectorAll("button")[0]
+    )
+    expect(field().value).toBe("thanks Brian White ")
+
+    submitViaEnter()
+    expect(mocks.threadSend.mock.calls[0][1].mentions).toEqual([
+      { userId: "2", label: "Brian White" },
+    ])
+  })
+
+  it("drops a mention the user deleted before sending", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("hey @ma")
+    fireEvent.mouseDown(
+      screen.getByTestId("mention-picker").querySelectorAll("button")[0]
+    )
+    typeWithCaret("never mind")
+    submitViaEnter()
+    expect(mocks.threadSend.mock.calls[0][1].mentions).toEqual([])
+  })
+
+  it("Enter completes the highlighted name instead of sending", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("hey @ma")
+    submitViaEnter()
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+    expect(field().value).toBe("hey @maya ")
+  })
+
+  it("does not treat an email address as a mention", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    typeWithCaret("mail me@example.com")
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+  })
+})
+
+/**
+ * Typing indicators. The rules that matter are about restraint: tell the
+ * platform only while the user is really typing in the thread, never while
+ * they are talking privately to Ditto, and always stop when they send or leave.
+ */
+describe("V2ConnectorChatSurface typing", () => {
+  it("shows who is typing on the other end", () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    expect(screen.queryByTestId("connector-typing")).toBeNull()
+
+    recordConnectorTyping([
+      {
+        sessionId: active.id,
+        senderId: "11",
+        senderName: "Maya Chen",
+        action: "typing",
+        expiresInMs: 6000,
+      },
+    ])
+    expect(screen.getByTestId("connector-typing").textContent).toContain(
+      "Maya Chen is typing…"
+    )
+  })
+
+  it("says what they are actually doing", () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    recordConnectorTyping([
+      {
+        sessionId: active.id,
+        senderId: "11",
+        senderName: "Maya Chen",
+        action: "voice",
+        expiresInMs: 6000,
+      },
+    ])
+    expect(screen.getByTestId("connector-typing").textContent).toContain(
+      "recording a voice message"
+    )
+  })
+
+  it("ignores typing in a different thread", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    recordConnectorTyping([
+      {
+        sessionId: "external:telegram-somewhere-else",
+        senderId: "11",
+        senderName: "Maya Chen",
+        action: "typing",
+        expiresInMs: 6000,
+      },
+    ])
+    expect(screen.queryByTestId("connector-typing")).toBeNull()
+  })
+
+  it("tells the platform while the user types, and stops on send", () => {
+    // Held: `session={session()}` would mint a new session per prop read, and
+    // this test is about what happens across keystrokes in ONE thread.
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+
+    type("hey")
+    expect(mocks.setTyping).toHaveBeenCalledTimes(1)
+    expect(mocks.setTyping).toHaveBeenCalledWith(expect.any(String), "typing")
+
+    // A burst of keystrokes is one ping: the platform status lasts seconds.
+    type("hey the")
+    type("hey there")
+    expect(mocks.setTyping).toHaveBeenCalledTimes(1)
+
+    submitViaEnter()
+    // Sending must clear the status, or the recipient sees "typing…" hanging
+    // under a message that already arrived.
+    expect(mocks.setTyping).toHaveBeenLastCalledWith(
+      expect.any(String),
+      "cancel"
+    )
+  })
+
+  it("stops when the user empties the composer", () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    type("hey")
+    mocks.setTyping.mockClear()
+    type("")
+    expect(mocks.setTyping).toHaveBeenCalledWith(expect.any(String), "cancel")
+  })
+
+  it("never reports typing during a private Ditto exchange", () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+
+    type("what did we decide?")
+    expect(mocks.setTyping).not.toHaveBeenCalled()
+  })
+
+  it("does not report typing on a read-only connection", () => {
+    mocks.connection.capabilities = {
+      canSend: false,
+      sendHint: "Reconnect Telegram to send",
+      sendMode: "read_only",
+    }
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    // The composer falls back to Ditto mode here, and nothing may reach the
+    // platform from a connection that cannot write to it.
+    type("hello")
+    expect(mocks.setTyping).not.toHaveBeenCalled()
+  })
+
+  it("stops typing in the thread it is leaving, not the one it enters", () => {
+    const first = session()
+    const [current, setCurrent] = createSignal(first)
+    render(() => <V2ConnectorChatSurface session={current()} />)
+    type("half a thought")
+    mocks.setTyping.mockClear()
+
+    setCurrent(session())
+    // The cancel must name the thread that is showing the indicator. Sending
+    // it to the thread just opened would leave the first person watching a
+    // "typing…" that never becomes a message.
+    expect(mocks.setTyping).toHaveBeenCalledWith(first.id, "cancel")
   })
 })

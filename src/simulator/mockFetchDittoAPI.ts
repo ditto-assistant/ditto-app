@@ -24,11 +24,16 @@ import { SIMULATOR_EMAIL, SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
   appendSimulatorConnectorMessage,
   createSimulatorSession,
+  deleteSimulatorConnectorMessage,
   deleteSimulatorConversation,
+  editSimulatorConnectorMessage,
   listSimulatorConnectorMessages,
   listSimulatorConversations,
   listSimulatorSessions,
   makeSimulatorMemory,
+  reactToSimulatorConnectorMessage,
+  recordSimulatorTypingPing,
+  simulatorConnectorParticipants,
   simulatorTimestamp,
   updateSimulatorSession,
 } from "./mockChatState"
@@ -3171,6 +3176,81 @@ const handleSimulatorRequest = (
       },
     }
   }
+  // --- Per-message operations: react, edit, delete, and the mention roster ---
+  const connectorReactionMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/messages\/([^/?]+)\/reactions(?:\?|$)/
+  )
+  if (method === "POST" && connectorReactionMatch) {
+    const sessionId = decodeURIComponent(connectorReactionMatch[1])
+    const messageId = decodeURIComponent(connectorReactionMatch[2])
+    const body = (options.body ?? {}) as { emoji?: string }
+    const message = reactToSimulatorConnectorMessage(
+      sessionId,
+      messageId,
+      (body.emoji ?? "").trim()
+    )
+    if (!message) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "Message not found" },
+      }
+    }
+    return { handled: true, status: 200, body: { message } }
+  }
+
+  const connectorMessageMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/messages\/([^/?]+)(?:\?|$)/
+  )
+  if (method === "PATCH" && connectorMessageMatch) {
+    const sessionId = decodeURIComponent(connectorMessageMatch[1])
+    const messageId = decodeURIComponent(connectorMessageMatch[2])
+    const body = (options.body ?? {}) as { text?: string }
+    const text = (body.text ?? "").trim()
+    if (!text) {
+      return { handled: true, status: 422, body: { error: "Message is empty" } }
+    }
+    const message = editSimulatorConnectorMessage(sessionId, messageId, text)
+    if (!message) {
+      return {
+        handled: true,
+        status: 422,
+        body: { error: "You can only edit your own messages" },
+      }
+    }
+    return { handled: true, status: 200, body: { message } }
+  }
+  if (method === "DELETE" && connectorMessageMatch) {
+    const sessionId = decodeURIComponent(connectorMessageMatch[1])
+    const messageId = decodeURIComponent(connectorMessageMatch[2])
+    deleteSimulatorConnectorMessage(sessionId, messageId)
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+
+  const connectorTypingMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/typing(?:\?|$)/
+  )
+  if (method === "POST" && connectorTypingMatch) {
+    const sessionId = decodeURIComponent(connectorTypingMatch[1])
+    const body = (options.body ?? {}) as { action?: string }
+    recordSimulatorTypingPing(sessionId, body.action ?? "typing")
+    // The real route answers 204 and the client never reads it; the simulator
+    // only has to not 404 so the composer's fire-and-forget ping is realistic.
+    return { handled: true, status: 204, body: undefined }
+  }
+
+  const connectorParticipantsMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/participants(?:\?|$)/
+  )
+  if (method === "GET" && connectorParticipantsMatch) {
+    const sessionId = decodeURIComponent(connectorParticipantsMatch[1])
+    return {
+      handled: true,
+      status: 200,
+      body: { participants: simulatorConnectorParticipants(sessionId) },
+    }
+  }
+
   const connectorThreadMessagesMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/messages(?:\?|$)/
   )
@@ -3185,9 +3265,28 @@ const handleSimulatorRequest = (
   }
   if (method === "POST" && connectorThreadMessagesMatch) {
     const sessionId = decodeURIComponent(connectorThreadMessagesMatch[1])
-    const body = (options.body ?? {}) as { text?: string; actionId?: string }
-    const text = (body.text ?? "").trim()
-    if (!text) {
+    // A send with attachments arrives as multipart, exactly as the real route
+    // takes it; a plain message is still the small JSON body.
+    const form =
+      typeof FormData !== "undefined" && options.body instanceof FormData
+        ? options.body
+        : undefined
+    const body = (form ? {} : (options.body ?? {})) as {
+      text?: string
+      actionId?: string
+      replyToMessageId?: string
+    }
+    const uploads = form ? (form.getAll("file") as File[]) : []
+    const text = (
+      form ? String(form.get("text") ?? "") : (body.text ?? "")
+    ).trim()
+    const actionId = form
+      ? String(form.get("actionId") ?? "")
+      : (body.actionId ?? "")
+    const replyToMessageId = form
+      ? String(form.get("replyToMessageId") ?? "")
+      : (body.replyToMessageId ?? "")
+    if (!text && uploads.length === 0) {
       return { handled: true, status: 422, body: { error: "Message is empty" } }
     }
     // Mirror the backend's connector-level refusal: a provider whose
@@ -3223,7 +3322,23 @@ const handleSimulatorRequest = (
         message: appendSimulatorConnectorMessage(
           sessionId,
           text,
-          body.actionId
+          actionId,
+          uploads.length > 0
+            ? uploads.map((file) => ({
+                type: file.type.startsWith("image/")
+                  ? ("image" as const)
+                  : file.type.startsWith("video/")
+                    ? ("video" as const)
+                    : file.type.startsWith("audio/")
+                      ? ("audio" as const)
+                      : ("file" as const),
+                name: file.name,
+                // No media route offline: the client's own local preview is
+                // what renders this row.
+                url: "",
+              }))
+            : undefined,
+          replyToMessageId
         ),
       },
     }
@@ -5010,13 +5125,23 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       return { ok: parseResult.data }
     }
 
+    // Same FormData handling as the real client: pass a multipart body
+    // through untouched so the browser sets its own boundary.
+    const isForm =
+      typeof FormData !== "undefined" && options.body instanceof FormData
     const response = await fetchWithDittoHeaders(url, {
       method: options.method ?? "GET",
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      headers: isForm
+        ? { ...options.headers }
+        : {
+            "Content-Type": "application/json",
+            ...options.headers,
+          },
+      body: isForm
+        ? (options.body as FormData)
+        : options.body
+          ? JSON.stringify(options.body)
+          : undefined,
     })
     if (response.status === 401) {
       return { err: new AuthRequiredError() }

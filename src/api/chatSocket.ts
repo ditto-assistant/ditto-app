@@ -97,6 +97,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "prompt.status",
   "connector.messages.updated",
   "connector.threads.updated",
+  "connector.typing",
   "command.ack",
   "command.nack",
   "resume.miss",

@@ -983,6 +983,12 @@ export type SimulatorConnectorAttachment = {
   url?: string
 }
 
+export type SimulatorConnectorReaction = {
+  emoji: string
+  count: number
+  byMe: boolean
+}
+
 export type SimulatorConnectorMessage = {
   id: string
   messageId: string
@@ -992,6 +998,13 @@ export type SimulatorConnectorMessage = {
   sentAt: string
   isFromSelf: boolean
   attachments?: SimulatorConnectorAttachment[]
+  /** Set on sent rows so the client can match its own local previews. */
+  clientActionId?: string
+  /** Present once someone edits the message. */
+  editedAt?: string
+  /** The message this one replies to. */
+  replyToMessageId?: string
+  reactions?: SimulatorConnectorReaction[]
 }
 
 // Self-contained inline image for the attachment fixtures — the simulator is
@@ -1011,6 +1024,18 @@ const daysAgoAt = (days: number, hour: number, minute: number): string => {
   d.setHours(hour, minute, 0, 0)
   return d.toISOString()
 }
+
+/** Decorates a fixture message with reactions. */
+const withReactions = (
+  message: SimulatorConnectorMessage,
+  reactions: SimulatorConnectorReaction[]
+): SimulatorConnectorMessage => ({ ...message, reactions })
+
+/** Marks a fixture message as a reply to another. */
+const withReply = (
+  message: SimulatorConnectorMessage,
+  replyToMessageId: string
+): SimulatorConnectorMessage => ({ ...message, replyToMessageId })
 
 let simulatorConnectorMessageSeq = 0
 const cm = (
@@ -1053,13 +1078,24 @@ export const simulatorConnectorThreadMessages = new Map<
         "ok launch checklist time — who owns the status page?",
         daysAgoAt(2, 9, 12)
       ),
-      cm(
-        "tg",
-        "U-jordan",
-        "Jordan Avery",
-        "me — draft's done, wiring the uptime widget now",
-        daysAgoAt(2, 9, 14),
-        true
+      // A reply with reactions: the simulator has to exercise both, since they
+      // are the two things a transcript cannot show.
+      withReply(
+        withReactions(
+          cm(
+            "tg",
+            "U-jordan",
+            "Jordan Avery",
+            "me — draft's done, wiring the uptime widget now",
+            daysAgoAt(2, 9, 14),
+            true
+          ),
+          [
+            { emoji: "👍", count: 2, byMe: false },
+            { emoji: "🎉", count: 1, byMe: true },
+          ]
+        ),
+        "plat-tg-1"
       ),
       cm(
         "tg",
@@ -1404,7 +1440,9 @@ const simulatorConnectorSendsByActionId = new Map<
 export const appendSimulatorConnectorMessage = (
   sessionId: string,
   text: string,
-  actionId?: string
+  actionId?: string,
+  attachments?: SimulatorConnectorAttachment[],
+  replyToMessageId?: string
 ): SimulatorConnectorMessage => {
   if (actionId) {
     const existing = simulatorConnectorSendsByActionId.get(actionId)
@@ -1416,13 +1454,162 @@ export const appendSimulatorConnectorMessage = (
     "You",
     text,
     new Date().toISOString(),
-    true
+    true,
+    attachments
   )
+  // The client keys its local previews by action id, exactly as it does
+  // against the real backend, so a just-sent file renders without a media
+  // route the simulator does not serve.
+  if (actionId) message.clientActionId = actionId
+  // The reply pointer is part of the stored row at the real backend too; a
+  // mock that drops it would show the reply losing its quote on reconcile.
+  if (replyToMessageId) message.replyToMessageId = replyToMessageId
   if (actionId) simulatorConnectorSendsByActionId.set(actionId, message)
   const list = simulatorConnectorThreadMessages.get(sessionId) ?? []
   simulatorConnectorThreadMessages.set(sessionId, [...list, message])
   updateSimulatorSession(sessionId, {})
   return message
+}
+
+/**
+ * Outbound typing pings the composer has sent, per thread.
+ *
+ * The simulator answers these before they become network requests, so there is
+ * nothing for a harness to observe otherwise — and "does the composer actually
+ * tell the platform" is exactly what an end-to-end check is for.
+ */
+const simulatorTypingPings = new Map<
+  string,
+  { typing: number; cancel: number }
+>()
+
+export const recordSimulatorTypingPing = (
+  sessionId: string,
+  action: string
+): void => {
+  const current = simulatorTypingPings.get(sessionId) ?? {
+    typing: 0,
+    cancel: 0,
+  }
+  if (action === "cancel") current.cancel += 1
+  else current.typing += 1
+  simulatorTypingPings.set(sessionId, current)
+}
+
+export const simulatorTypingPingsFor = (
+  sessionId: string
+): { typing: number; cancel: number } =>
+  simulatorTypingPings.get(sessionId) ?? { typing: 0, cancel: 0 }
+
+/** Finds one message in a simulated thread, with the list it belongs to. */
+const findSimulatorConnectorMessage = (
+  sessionId: string,
+  messageId: string
+): { list: SimulatorConnectorMessage[]; index: number } | null => {
+  const list = simulatorConnectorThreadMessages.get(sessionId)
+  if (!list) return null
+  const index = list.findIndex((message) => message.messageId === messageId)
+  return index < 0 ? null : { list, index }
+}
+
+/**
+ * Sets or clears this account's reaction, the way the real backend does:
+ * an empty emoji removes mine, and the response carries the message's totals
+ * as they now stand.
+ */
+export const reactToSimulatorConnectorMessage = (
+  sessionId: string,
+  messageId: string,
+  emoji: string
+): SimulatorConnectorMessage | null => {
+  const found = findSimulatorConnectorMessage(sessionId, messageId)
+  if (!found) return null
+  const current = found.list[found.index]
+  const reactions = [...(current.reactions ?? [])]
+  const mineIndex = reactions.findIndex((reaction) => reaction.byMe)
+  if (mineIndex >= 0) {
+    const mine = reactions[mineIndex]
+    if (mine.count <= 1) reactions.splice(mineIndex, 1)
+    else reactions[mineIndex] = { ...mine, count: mine.count - 1, byMe: false }
+  }
+  if (emoji) {
+    const existing = reactions.findIndex((reaction) => reaction.emoji === emoji)
+    if (existing >= 0) {
+      reactions[existing] = {
+        ...reactions[existing],
+        count: reactions[existing].count + 1,
+        byMe: true,
+      }
+    } else {
+      reactions.push({ emoji, count: 1, byMe: true })
+    }
+  }
+  const updated = { ...current, reactions }
+  found.list[found.index] = updated
+  simulatorConnectorThreadMessages.set(sessionId, [...found.list])
+  return updated
+}
+
+/** Rewrites one of the user's own messages and stamps it as edited. */
+export const editSimulatorConnectorMessage = (
+  sessionId: string,
+  messageId: string,
+  text: string
+): SimulatorConnectorMessage | null => {
+  const found = findSimulatorConnectorMessage(sessionId, messageId)
+  if (!found) return null
+  const current = found.list[found.index]
+  // Same refusal the platform gives: you cannot rewrite someone else's words.
+  if (!current.isFromSelf) return null
+  const updated = { ...current, text, editedAt: new Date().toISOString() }
+  found.list[found.index] = updated
+  simulatorConnectorThreadMessages.set(sessionId, [...found.list])
+  return updated
+}
+
+export const deleteSimulatorConnectorMessage = (
+  sessionId: string,
+  messageId: string
+): void => {
+  const found = findSimulatorConnectorMessage(sessionId, messageId)
+  if (!found) return
+  found.list.splice(found.index, 1)
+  simulatorConnectorThreadMessages.set(sessionId, [...found.list])
+}
+
+/**
+ * Who can be @mentioned in a simulated thread: everyone who has spoken in it,
+ * which is exactly how the backend derives its list.
+ */
+export const simulatorConnectorParticipants = (
+  sessionId: string
+): Array<{
+  id: string
+  name: string
+  username: string
+  isSelf: boolean
+  isBot: boolean
+}> => {
+  const list = simulatorConnectorThreadMessages.get(sessionId) ?? []
+  const seen = new Map<string, { name: string; isSelf: boolean }>()
+  for (const message of [...list].reverse()) {
+    if (!message.senderId || seen.has(message.senderId)) continue
+    seen.set(message.senderId, {
+      name: message.senderName,
+      isSelf: message.isFromSelf,
+    })
+  }
+  return [...seen.entries()].map(([id, person]) => ({
+    id,
+    name: person.name,
+    // Half the fixture speakers get a handle so both mention paths (link by
+    // @handle, link by id) are exercisable in the simulator.
+    username: person.name.toLowerCase().startsWith("m")
+      ? person.name.split(" ")[0].toLowerCase()
+      : "",
+    isSelf: person.isSelf,
+    isBot: false,
+  }))
 }
 
 /**

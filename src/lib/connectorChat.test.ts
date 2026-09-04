@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { InfiniteData } from "@tanstack/solid-query"
 import type {
   Connection,
@@ -6,7 +6,11 @@ import type {
   ConnectorMessagesPage,
 } from "@/api/connectors"
 import type { Memory } from "@/types/memory"
+import type { ConnectorMention, ConnectorParticipant } from "@/api/connectors"
 import {
+  activeConnectorMentions,
+  addConnectorFiles,
+  applyConnectorMention,
   buildConnectorChatItems,
   buildConnectorThreadItems,
   connectionForProvider,
@@ -14,21 +18,35 @@ import {
   CONNECTOR_CONTINUATION_WINDOW_MS,
   connectorAttachmentIsInlineImage,
   connectorAttachmentLabel,
+  connectorAttachmentTypeForFile,
   connectorComposerPlaceholder,
   connectorComposerState,
   connectorDayLabel,
+  connectorMentionQuery,
+  connectorMessageActions,
+  connectorMessageAttachments,
   connectorMessageHasText,
+  connectorMessageWasEdited,
+  connectorPastedFileName,
   connectorPlatformForProvider,
   type ConnectorPlatformItem,
   type ConnectorPrivateExchange,
   connectorPrivateExchangeFromMemory,
+  connectorQuotePreview,
+  connectorReactionLabel,
+  connectorReplyParent,
   connectorSendStatus,
   connectorSurfaceDecision,
+  connectorVisibleReactions,
   draftHasDittoPrefix,
   effectiveComposerMode,
+  filterConnectorParticipants,
   flattenConnectorPages,
+  forgetConnectorLocalAttachments,
   isConnectorBatchPair,
   mergeConnectorMessagePages,
+  rememberConnectorLocalAttachments,
+  resetConnectorLocalAttachments,
   stripDittoPrefix,
 } from "./connectorChat"
 
@@ -43,8 +61,11 @@ const message = (
   senderName: "Alice",
   text: "hello",
   sentAt: "2026-08-29T12:00:00Z",
+  editedAt: "",
+  replyToMessageId: "",
   isFromSelf: false,
   attachments: [],
+  reactions: [],
   ...overrides,
 })
 
@@ -842,5 +863,349 @@ describe("buildConnectorThreadItems", () => {
     )
     expect(threadItems).toEqual(chatItems)
     expect((threadItems[1] as ConnectorPlatformItem).continuation).toBe(true)
+  })
+})
+
+describe("outbound attachments", () => {
+  const file = (name: string, type: string, size = 10) =>
+    new File([new Uint8Array(size)], name, { type })
+
+  it("classifies a staged file by what it is", () => {
+    expect(connectorAttachmentTypeForFile(file("a.png", "image/png"))).toBe(
+      "image"
+    )
+    expect(connectorAttachmentTypeForFile(file("a.mp4", "video/mp4"))).toBe(
+      "video"
+    )
+    expect(connectorAttachmentTypeForFile(file("a.mp3", "audio/mpeg"))).toBe(
+      "audio"
+    )
+    expect(
+      connectorAttachmentTypeForFile(file("a.pdf", "application/pdf"))
+    ).toBe("file")
+    // No declared type at all still stages, as a plain file.
+    expect(connectorAttachmentTypeForFile(file("dump", ""))).toBe("file")
+  })
+
+  it("names a pasted screenshot uniquely, and leaves real names alone", () => {
+    const at = new Date("2026-09-03T18:04:05.000Z")
+    expect(connectorPastedFileName(file("image.png", "image/png"), at)).toBe(
+      "pasted-20260903T180405.png"
+    )
+    expect(connectorPastedFileName(file("blob", "image/webp"), at)).toBe(
+      "pasted-20260903T180405.webp"
+    )
+    expect(
+      connectorPastedFileName(file("Q3 deck.pdf", "application/pdf"), at)
+    ).toBe("Q3 deck.pdf")
+  })
+
+  it("accepts files up to the send caps and explains what it dropped", () => {
+    const limits = { maxFiles: 2, maxBytes: 100 }
+
+    const first = addConnectorFiles(
+      [],
+      [file("a.png", "image/png", 10)],
+      limits
+    )
+    expect(first.files).toHaveLength(1)
+    expect(first.rejection).toBe("")
+
+    const overCount = addConnectorFiles(
+      first.files,
+      [file("b.png", "image/png", 10), file("c.png", "image/png", 10)],
+      limits
+    )
+    expect(overCount.files.map((f) => f.name)).toEqual(["a.png", "b.png"])
+    expect(overCount.rejection).toContain("up to 2 files")
+
+    const overSize = addConnectorFiles(
+      [],
+      [file("big.bin", "application/octet-stream", 200)],
+      limits
+    )
+    expect(overSize.files).toHaveLength(0)
+    expect(overSize.rejection).toContain("too large")
+  })
+
+  it("keeps the sender's own preview for a message the platform has not mirrored yet", () => {
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:local-preview")
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {})
+    try {
+      rememberConnectorLocalAttachments("action-1", [
+        file("shot.png", "image/png"),
+      ])
+      // The server row points at a media route that 404s until the next sync.
+      const serverRow = {
+        clientActionId: "action-1",
+        attachments: [
+          { type: "image" as const, name: "shot.png", url: "/api/v5/…/0" },
+        ],
+      }
+      expect(connectorMessageAttachments(serverRow)[0].url).toBe(
+        "blob:local-preview"
+      )
+
+      // Someone else's message, or a count the server disagrees with, uses the
+      // server's own account of the attachments.
+      expect(
+        connectorMessageAttachments({
+          clientActionId: "",
+          attachments: serverRow.attachments,
+        })[0].url
+      ).toBe("/api/v5/…/0")
+      expect(
+        connectorMessageAttachments({
+          clientActionId: "action-1",
+          attachments: [...serverRow.attachments, ...serverRow.attachments],
+        })
+      ).toHaveLength(2)
+
+      forgetConnectorLocalAttachments("action-1")
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:local-preview")
+      expect(connectorMessageAttachments(serverRow)[0].url).toBe("/api/v5/…/0")
+    } finally {
+      resetConnectorLocalAttachments()
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
+  })
+})
+
+describe("replies", () => {
+  it("resolves a reply's parent from the loaded thread", () => {
+    const parent = message({
+      id: "m-parent",
+      messageId: "500",
+      text: "who owns this?",
+    })
+    const reply = message({ messageId: "501", replyToMessageId: "500" })
+    const thread = [parent, reply]
+
+    expect(connectorReplyParent(thread, reply.replyToMessageId)?.id).toBe(
+      "m-parent"
+    )
+    // A parent outside the loaded pages is not an error; the reply still
+    // renders, with a generic quote.
+    expect(connectorReplyParent(thread, "404")).toBeUndefined()
+    expect(connectorReplyParent(thread, "")).toBeUndefined()
+  })
+
+  it("quotes one clipped line, naming media when there is no text", () => {
+    expect(
+      connectorQuotePreview(message({ text: "first line\nsecond line" }))
+    ).toBe("first line")
+    const long = "x".repeat(200)
+    const quoted = connectorQuotePreview(message({ text: long }))
+    expect(quoted.length).toBeLessThan(long.length)
+    expect(quoted.endsWith("…")).toBe(true)
+    expect(
+      connectorQuotePreview(
+        message({
+          text: "",
+          attachments: [{ type: "image", name: "", url: "" }],
+        })
+      )
+    ).toBe("Photo")
+    expect(
+      connectorQuotePreview(
+        message({
+          text: "",
+          attachments: [{ type: "file", name: "deck.pdf", url: "" }],
+        })
+      )
+    ).toBe("deck.pdf")
+    expect(connectorQuotePreview(undefined)).toBe("Original message")
+  })
+})
+
+describe("message actions", () => {
+  it("offers only what the platform will actually allow", () => {
+    const mine = connectorMessageActions(
+      message({ messageId: "500", isFromSelf: true, text: "mine" })
+    )
+    expect(mine).toEqual({
+      canReply: true,
+      canReact: true,
+      canEdit: true,
+      canDelete: true,
+      canDeleteForEveryone: true,
+    })
+
+    const theirs = connectorMessageActions(
+      message({ messageId: "500", isFromSelf: false, text: "theirs" })
+    )
+    // Editing someone else's message is not a thing; deleting your own copy is.
+    expect(theirs.canEdit).toBe(false)
+    expect(theirs.canDeleteForEveryone).toBe(false)
+    expect(theirs.canDelete).toBe(true)
+
+    // An attachment-only message of mine has no text to rewrite.
+    expect(
+      connectorMessageActions(
+        message({ messageId: "500", isFromSelf: true, text: "" })
+      ).canEdit
+    ).toBe(false)
+
+    // An optimistic bubble mid-send exists nowhere yet.
+    const pending = connectorMessageActions(
+      message({ messageId: "", isFromSelf: true, text: "sending" })
+    )
+    expect(pending).toEqual({
+      canReply: false,
+      canReact: false,
+      canEdit: false,
+      canDelete: false,
+      canDeleteForEveryone: false,
+    })
+  })
+
+  it("marks an edited message", () => {
+    expect(connectorMessageWasEdited(message({ editedAt: "" }))).toBe(false)
+    expect(
+      connectorMessageWasEdited(message({ editedAt: "2026-09-03T10:00:00Z" }))
+    ).toBe(true)
+  })
+})
+
+describe("reactions", () => {
+  it("puts mine first, then the popular ones, and drops empty buckets", () => {
+    const pills = connectorVisibleReactions([
+      { emoji: "😂", customEmojiId: "", count: 5, byMe: false },
+      { emoji: "👍", customEmojiId: "", count: 1, byMe: true },
+      { emoji: "💀", customEmojiId: "", count: 0, byMe: false },
+      { emoji: "🔥", customEmojiId: "", count: 9, byMe: false },
+    ])
+    expect(pills.map((pill) => pill.emoji)).toEqual(["👍", "🔥", "😂"])
+  })
+
+  it("labels a custom emoji it cannot render", () => {
+    expect(
+      connectorReactionLabel({
+        emoji: "",
+        customEmojiId: "42",
+        count: 1,
+        byMe: false,
+      })
+    ).toBe("⭐")
+    expect(
+      connectorReactionLabel({
+        emoji: "🎉",
+        customEmojiId: "",
+        count: 1,
+        byMe: false,
+      })
+    ).toBe("🎉")
+  })
+})
+
+describe("@mentions", () => {
+  const participants: ConnectorParticipant[] = [
+    {
+      id: "1",
+      name: "Maya Chen",
+      username: "maya",
+      isSelf: false,
+      isBot: false,
+    },
+    { id: "2", name: "Brian White", username: "", isSelf: false, isBot: false },
+    {
+      id: "3",
+      name: "Marcus Bot",
+      username: "marcusbot",
+      isSelf: false,
+      isBot: true,
+    },
+    { id: "9", name: "Me", username: "me", isSelf: true, isBot: false },
+  ]
+
+  it("opens only on an @ that starts a word", () => {
+    expect(connectorMentionQuery("hey @ma", 7)).toEqual({
+      query: "ma",
+      start: 4,
+    })
+    expect(connectorMentionQuery("@ma", 3)).toEqual({ query: "ma", start: 0 })
+    // Mid-word: an email address must not become a mention picker.
+    expect(connectorMentionQuery("mail me@example.com", 19)).toBeNull()
+    // The token ends at whitespace.
+    expect(connectorMentionQuery("hey @maya thanks", 16)).toBeNull()
+    expect(connectorMentionQuery("no mention here", 15)).toBeNull()
+    // The caret behind the @ is not inside the token.
+    expect(connectorMentionQuery("hey @maya", 3)).toBeNull()
+  })
+
+  it("ranks prefix matches first and hides self until asked for", () => {
+    const all = filterConnectorParticipants(participants, "")
+    expect(all.some((p) => p.isSelf)).toBe(false)
+
+    const byName = filterConnectorParticipants(participants, "ma")
+    expect(byName[0]?.name).toBe("Maya Chen")
+    expect(byName.map((p) => p.id)).toContain("3")
+
+    // An interior match still shows, just after the prefix ones.
+    const interior = filterConnectorParticipants(participants, "white")
+    expect(interior.map((p) => p.id)).toEqual(["2"])
+
+    expect(
+      filterConnectorParticipants(participants, "me").some((p) => p.isSelf)
+    ).toBe(true)
+    expect(filterConnectorParticipants(participants, "nobody")).toEqual([])
+  })
+
+  it("inserts a handle when there is one, and a name when there is not", () => {
+    const withHandle = applyConnectorMention(
+      "hey @ma",
+      { query: "ma", start: 4 },
+      participants[0]
+    )
+    expect(withHandle.draft).toBe("hey @maya ")
+    expect(withHandle.caret).toBe(withHandle.draft.length)
+    expect(withHandle.mention).toEqual({ userId: "1", label: "@maya" })
+
+    // No username: the display name is the mention, and the send links it by id.
+    const byName = applyConnectorMention(
+      "hey @br",
+      { query: "br", start: 4 },
+      participants[1]
+    )
+    expect(byName.draft).toBe("hey Brian White ")
+    expect(byName.mention).toEqual({ userId: "2", label: "Brian White" })
+  })
+
+  it("keeps the text after the caret when completing mid-message", () => {
+    const inserted = applyConnectorMention(
+      "hey @ma can you look",
+      { query: "ma", start: 4 },
+      participants[0]
+    )
+    expect(inserted.draft).toBe("hey @maya can you look")
+    expect(inserted.draft.slice(inserted.caret)).toBe("can you look")
+  })
+
+  it("drops mentions the user deleted before sending", () => {
+    const tracked: ConnectorMention[] = [
+      { userId: "1", label: "@maya" },
+      { userId: "2", label: "Brian White" },
+    ]
+    expect(activeConnectorMentions("@maya and Brian White", tracked)).toEqual(
+      tracked
+    )
+    // The user rewrote the second mention away.
+    expect(activeConnectorMentions("@maya only", tracked)).toEqual([tracked[0]])
+    expect(activeConnectorMentions("nobody at all", tracked)).toEqual([])
+  })
+
+  it("matches repeated mentions of the same person once each", () => {
+    const tracked: ConnectorMention[] = [
+      { userId: "1", label: "@maya" },
+      { userId: "1", label: "@maya" },
+    ]
+    expect(activeConnectorMentions("@maya @maya", tracked)).toHaveLength(2)
+    // Only one survives if only one is still in the text.
+    expect(activeConnectorMentions("@maya once", tracked)).toHaveLength(1)
   })
 })

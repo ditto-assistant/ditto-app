@@ -29,8 +29,14 @@ import {
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import {
+  CONNECTOR_SEND_MAX_BYTES,
+  CONNECTOR_SEND_MAX_FILES,
   type ConnectorAttachment,
+  type ConnectorMention,
+  type ConnectorMessage,
+  type ConnectorParticipant,
   fetchConnectorAttachment,
+  setConnectorTyping,
 } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
@@ -38,12 +44,18 @@ import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
   ArrowUp,
   AudioLines,
+  Check,
   Copy,
+  EllipsisVertical,
   ExternalLink,
   FileText,
   Image as ImageIcon,
   Loader2,
+  Paperclip,
   Play,
+  Reply,
+  SmilePlus,
+  X,
 } from "@/components/v2/V2AppIcons"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
@@ -55,21 +67,38 @@ import {
   useConnectorAutoSync,
   useConnectorConnections,
   useConnectorMessages,
+  useConnectorParticipants,
 } from "@/hooks/useConnectorMessages"
+import { connectorTypingFor, connectorTypingLabel } from "@/lib/connectorTyping"
 import {
+  activeConnectorMentions,
+  addConnectorFiles,
+  applyConnectorMention,
   buildConnectorThreadItems,
   connectionForProvider,
+  CONNECTOR_QUICK_REACTIONS,
   connectorAttachmentLabel,
+  connectorAttachmentTypeForFile,
   type ConnectorComposerMode,
   connectorComposerPlaceholder,
   connectorComposerState,
+  connectorMentionQuery,
+  connectorMessageActions,
+  connectorMessageAttachments,
   connectorMessageHasText,
+  connectorMessageWasEdited,
+  connectorPastedFileName,
   connectorPlatformForProvider,
   type ConnectorPlatformItem,
   type ConnectorPrivateItem,
+  connectorQuotePreview,
+  connectorReactionLabel,
+  connectorReplyParent,
   connectorTimeLabel,
+  connectorVisibleReactions,
   draftHasDittoPrefix,
   effectiveComposerMode,
+  filterConnectorParticipants,
   stripDittoPrefix,
 } from "@/lib/connectorChat"
 import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
@@ -92,6 +121,16 @@ const PLATFORM_LABEL: Record<string, string> = {
 
 /** Reader counts as "at the bottom" (stay pinned) within this many px. */
 const PIN_THRESHOLD_PX = 48
+
+/** How long a send keeps the view glued to the bottom while media lays out. */
+const SEND_FOLLOW_MS = 2000
+
+/**
+ * Minimum gap between outbound typing pings. Telegram's own status lasts about
+ * six seconds, so this refreshes it with room to spare while collapsing a burst
+ * of keystrokes into one request.
+ */
+const TYPING_PING_INTERVAL_MS = 3500
 
 /**
  * The composer mode the user explicitly chose, per session id, for this app
@@ -164,6 +203,41 @@ const AttachmentIcon: Component<{ type: string }> = (props) => {
     }
   }
   return <Dynamic component={Icon()} size={14} aria-hidden="true" />
+}
+
+/**
+ * Thumbnail for a file staged in the composer. Images get a real preview from
+ * a local object URL (revoked on unmount); everything else gets its type mark,
+ * so the user can tell four attached files apart before sending them.
+ */
+const ComposerFilePreview: Component<{ file: File }> = (props) => {
+  const type = () => connectorAttachmentTypeForFile(props.file)
+  const [preview, setPreview] = createSignal("")
+  createEffect(() => {
+    const file = props.file
+    if (connectorAttachmentTypeForFile(file) !== "image") {
+      setPreview("")
+      return
+    }
+    const url = URL.createObjectURL(file)
+    setPreview(url)
+    onCleanup(() => {
+      setPreview("")
+      URL.revokeObjectURL(url)
+    })
+  })
+  return (
+    <Show
+      when={preview()}
+      fallback={
+        <span class="v2-connector-attach-glyph" aria-hidden="true">
+          <AttachmentIcon type={type()} />
+        </span>
+      }
+    >
+      <img class="v2-connector-attach-thumb" src={preview()} alt="" />
+    </Show>
+  )
 }
 
 type AttachmentLoadState = "idle" | "loading" | "ready" | "error"
@@ -349,9 +423,257 @@ const ConnectorAttachmentView: Component<{
 }
 
 /** One platform message row — the ConnectorTranscript-styled bubble. */
-const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
-  props
-) => {
+/** What a message row can do, wired by the surface that owns the mutations. */
+interface MessageRowActions {
+  onReply: (message: ConnectorMessage) => void
+  onReact: (message: ConnectorMessage, emoji: string) => void
+  onEdit: (message: ConnectorMessage) => void
+  onDelete: (message: ConnectorMessage, forEveryone: boolean) => void
+}
+
+/**
+ * The quoted parent above a reply.
+ *
+ * Clicking it scrolls to the original, which is the behaviour every chat app
+ * has trained people to expect; a parent that is not in the loaded pages
+ * renders as a muted quote rather than a dead link.
+ */
+const ReplyQuote: Component<{
+  parent: ConnectorMessage | undefined
+  onJump: () => void
+}> = (props) => {
+  const t = useT()
+  const speaker = () =>
+    props.parent?.isFromSelf
+      ? t(msg("You"))
+      : props.parent?.senderName || t(msg("Original message"))
+  return (
+    <button
+      type="button"
+      class="v2-connector-reply-quote"
+      disabled={!props.parent}
+      onClick={() => props.onJump()}
+      aria-label={t(msg("Go to the message this replies to"))}
+      data-testid="reply-quote"
+    >
+      <span class="v2-connector-reply-speaker">{speaker()}</span>
+      <span class="v2-connector-reply-text">
+        {connectorQuotePreview(props.parent)}
+      </span>
+    </button>
+  )
+}
+
+/** The reaction pills under a message; tapping one toggles your own. */
+const ReactionPills: Component<{
+  message: ConnectorMessage
+  onReact: (emoji: string) => void
+}> = (props) => {
+  const t = useT()
+  const pills = createMemo(() =>
+    connectorVisibleReactions(props.message.reactions)
+  )
+  return (
+    <Show when={pills().length > 0}>
+      <div class="v2-connector-reactions" data-testid="message-reactions">
+        <For each={pills()}>
+          {(reaction) => (
+            <button
+              type="button"
+              class="v2-connector-reaction"
+              classList={{ "is-mine": reaction.byMe }}
+              aria-pressed={reaction.byMe}
+              // The emoji alone is meaningless to a screen reader; the label
+              // says what it is and what pressing it does.
+              aria-label={
+                reaction.byMe
+                  ? t(msg("Remove your {{emoji}} reaction ({{count}})"), {
+                      emoji: connectorReactionLabel(reaction),
+                      count: String(reaction.count),
+                    })
+                  : t(msg("React with {{emoji}} ({{count}})"), {
+                      emoji: connectorReactionLabel(reaction),
+                      count: String(reaction.count),
+                    })
+              }
+              onClick={() => props.onReact(reaction.byMe ? "" : reaction.emoji)}
+            >
+              <span aria-hidden="true">{connectorReactionLabel(reaction)}</span>
+              <span class="v2-connector-reaction-count">{reaction.count}</span>
+            </button>
+          )}
+        </For>
+      </div>
+    </Show>
+  )
+}
+
+/**
+ * The hover/focus action bar on a message: reply, react, and (for your own
+ * messages) edit and delete.
+ *
+ * It is keyboard reachable rather than hover-only — an action you can only
+ * reach with a mouse is an action half the people cannot use.
+ */
+const MessageActions: Component<{
+  message: ConnectorMessage
+  actions: MessageRowActions
+}> = (props) => {
+  const t = useT()
+  const allowed = createMemo(() => connectorMessageActions(props.message))
+  const [pickerOpen, setPickerOpen] = createSignal(false)
+  const [menuOpen, setMenuOpen] = createSignal(false)
+
+  const close = (): void => {
+    setPickerOpen(false)
+    setMenuOpen(false)
+  }
+
+  return (
+    <Show when={allowed().canReply || allowed().canReact}>
+      <div
+        class="v2-connector-message-actions"
+        data-testid="message-actions"
+        onFocusOut={(event) => {
+          // Closing on focus leaving the whole bar (not on moving between its
+          // own buttons) is what lets Tab walk the menu without it vanishing.
+          if (event.currentTarget.contains(event.relatedTarget as Node)) return
+          close()
+        }}
+      >
+        <Show when={allowed().canReact}>
+          <button
+            type="button"
+            class="v2-connector-message-action"
+            aria-label={t(msg("Add a reaction"))}
+            aria-expanded={pickerOpen()}
+            onClick={() => {
+              setMenuOpen(false)
+              setPickerOpen(!pickerOpen())
+            }}
+            data-testid="action-react"
+          >
+            <SmilePlus size={15} aria-hidden="true" />
+          </button>
+        </Show>
+        <Show when={allowed().canReply}>
+          <button
+            type="button"
+            class="v2-connector-message-action"
+            aria-label={t(msg("Reply to this message"))}
+            onClick={() => {
+              close()
+              props.actions.onReply(props.message)
+            }}
+            data-testid="action-reply"
+          >
+            <Reply size={15} aria-hidden="true" />
+          </button>
+        </Show>
+        <Show when={allowed().canEdit || allowed().canDelete}>
+          <button
+            type="button"
+            class="v2-connector-message-action"
+            aria-label={t(msg("More actions"))}
+            aria-expanded={menuOpen()}
+            onClick={() => {
+              setPickerOpen(false)
+              setMenuOpen(!menuOpen())
+            }}
+            data-testid="action-more"
+          >
+            <EllipsisVertical size={15} aria-hidden="true" />
+          </button>
+        </Show>
+
+        <Show when={pickerOpen()}>
+          <div
+            class="v2-connector-reaction-picker"
+            role="menu"
+            aria-label={t(msg("Add a reaction"))}
+            data-testid="reaction-picker"
+          >
+            <For each={CONNECTOR_QUICK_REACTIONS}>
+              {(emoji) => (
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="v2-connector-reaction-choice"
+                  aria-label={t(msg("React with {{emoji}}"), { emoji })}
+                  onClick={() => {
+                    close()
+                    props.actions.onReact(props.message, emoji)
+                  }}
+                >
+                  <span aria-hidden="true">{emoji}</span>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+
+        <Show when={menuOpen()}>
+          <div
+            class="v2-connector-message-menu"
+            role="menu"
+            aria-label={t(msg("More actions"))}
+            data-testid="message-menu"
+          >
+            <Show when={allowed().canEdit}>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  close()
+                  props.actions.onEdit(props.message)
+                }}
+                data-testid="action-edit"
+              >
+                {t(msg("Edit"))}
+              </button>
+            </Show>
+            <Show when={allowed().canDeleteForEveryone}>
+              <button
+                type="button"
+                role="menuitem"
+                class="is-destructive"
+                onClick={() => {
+                  close()
+                  props.actions.onDelete(props.message, true)
+                }}
+                data-testid="action-delete-everyone"
+              >
+                {t(msg("Delete for everyone"))}
+              </button>
+            </Show>
+            <Show when={allowed().canDelete}>
+              <button
+                type="button"
+                role="menuitem"
+                class="is-destructive"
+                onClick={() => {
+                  close()
+                  props.actions.onDelete(props.message, false)
+                }}
+                data-testid="action-delete"
+              >
+                {t(msg("Delete for me"))}
+              </button>
+            </Show>
+          </div>
+        </Show>
+      </div>
+    </Show>
+  )
+}
+
+/** One platform message row — the ConnectorTranscript-styled bubble. */
+const PlatformMessageRow: Component<{
+  item: ConnectorPlatformItem
+  parent: ConnectorMessage | undefined
+  actions: MessageRowActions
+  onJumpToParent: (messageID: string) => void
+}> = (props) => {
   const t = useT()
   const item = () => props.item
   const senderName = () => item().message.senderName || item().message.senderId
@@ -363,6 +685,7 @@ const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
         "is-continuation": item().continuation,
         "is-unattributed": !senderName() && !item().message.isFromSelf,
       }}
+      data-message-id={item().message.messageId}
     >
       <Show
         when={
@@ -390,6 +713,12 @@ const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
             {senderName()}
           </span>
         </Show>
+        <Show when={item().message.replyToMessageId}>
+          <ReplyQuote
+            parent={props.parent}
+            onJump={() => props.onJumpToParent(item().message.replyToMessageId)}
+          />
+        </Show>
         {/* Attachment-only messages (text "") skip the bubble entirely —
             their attachments stand alone. */}
         <Show when={connectorMessageHasText(item().message)}>
@@ -399,14 +728,23 @@ const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
               {": "}
             </span>
             <MarkdownRenderer>{item().message.text}</MarkdownRenderer>
+            <Show when={connectorMessageWasEdited(item().message)}>
+              <span class="v2-connector-edited" data-testid="edited-marker">
+                {t(msg("edited"))}
+              </span>
+            </Show>
             <span class="v2-connector-hover-time" aria-hidden="true">
               {connectorTimeLabel(item().sentAt)}
             </span>
           </div>
         </Show>
-        <For each={item().message.attachments}>
+        <For each={connectorMessageAttachments(item().message)}>
           {(attachment) => <ConnectorAttachmentView attachment={attachment} />}
         </For>
+        <ReactionPills
+          message={item().message}
+          onReact={(emoji) => props.actions.onReact(item().message, emoji)}
+        />
         <Show when={item().endOfRun}>
           <time
             class="v2-connector-time"
@@ -417,6 +755,7 @@ const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
           </time>
         </Show>
       </div>
+      <MessageActions message={item().message} actions={props.actions} />
     </div>
   )
 }
@@ -512,6 +851,29 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // failed-send restores below and the live `@ditto` prefix detection both
   // feed off it.
   const [draft, setDraft] = createSignal("")
+  // Files staged for the next thread send: pasted, picked, or dropped.
+  const [files, setFiles] = createSignal<File[]>([])
+  // The message the next send replies to, and the one being rewritten. They
+  // are mutually exclusive: an edit replaces a message, a reply answers one.
+  const [replyTo, setReplyTo] = createSignal<ConnectorMessage | null>(null)
+  const [editing, setEditing] = createSignal<ConnectorMessage | null>(null)
+  // @mentions inserted from the picker. Kept as inserted, then filtered at
+  // send time against what is still in the text.
+  const [mentions, setMentions] = createSignal<ConnectorMention[]>([])
+  const [mentionCaret, setMentionCaret] = createSignal(0)
+  const [mentionHighlight, setMentionHighlight] = createSignal(0)
+  // The picker only fetches the roster once the user shows intent by typing
+  // "@" — see useConnectorParticipants for why that matters.
+  const [mentionsRequested, setMentionsRequested] = createSignal(false)
+  // The thread we last told the platform the user is typing in, and when.
+  //
+  // Remembering the SESSION (not just the time) is what makes stopping
+  // correct: by the time a thread switch is observable the component may
+  // already be looking at — or be replaced by — another thread, and a cancel
+  // sent to the wrong one leaves the first person watching a "typing…" that
+  // will never turn into a message.
+  let typingSessionID = ""
+  let typingPingedAt = 0
   const [threadRetry, setThreadRetry] = createSignal<{
     actionId: string
     sessionID: string
@@ -520,6 +882,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const [discordPermissionError, setDiscordPermissionError] =
     createSignal(false)
   let fieldRef: HTMLTextAreaElement | undefined
+  let fileInputRef: HTMLInputElement | undefined
   const setFieldRef = (element: HTMLTextAreaElement): void => {
     fieldRef = element
   }
@@ -540,8 +903,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     text: string,
     forSessionID: string,
     actionId: string,
-    error: unknown
+    failedFiles: File[],
+    error?: unknown
   ) => {
+    if (forSessionID === props.session.id && failedFiles.length > 0) {
+      setFiles((current) => (current.length > 0 ? current : [...failedFiles]))
+    }
     const restored = restoreDraftAfterSendError(text, forSessionID)
     if (restored) {
       // Preserve the idempotency key alongside the restored text. If the
@@ -618,6 +985,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     scrollRef = element
   }
   const [pinned, setPinned] = createSignal(true)
+  const [dragging, setDragging] = createSignal(false)
+  /**
+   * Until this moment, follow the stream's growth to the bottom even if the
+   * reader no longer counts as pinned. A just-sent message with an image grows
+   * a frame or two AFTER it renders (the picture gets its height on load), and
+   * that growth pushes the bubble past the pin threshold — leaving the user
+   * looking at the top of the thing they just sent.
+   */
+  let followSendUntil = 0
 
   const isAtBottom = (el: HTMLElement): boolean =>
     el.scrollHeight - el.scrollTop - el.clientHeight <= PIN_THRESHOLD_PX
@@ -626,6 +1002,51 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (!scrollRef) return
     scrollRef.scrollTop = scrollRef.scrollHeight
   }
+
+  /**
+   * Tells the platform the user is typing, from the composer's own keystrokes.
+   *
+   * Fire-and-forget on purpose: nothing about the message depends on it, so a
+   * failure is silent rather than a toast about a feature the user did not ask
+   * for. Only in thread mode — a private Ditto exchange is nobody else's
+   * business, and telling Telegram someone is typing when they are talking to
+   * Ditto would leak exactly that.
+   */
+  const pingTyping = (): void => {
+    if (mode() !== "thread" || !composer().enabled) return
+    const now = Date.now()
+    // The platform's own status lasts seconds, and the server throttles too;
+    // this just avoids a request we already know would be dropped.
+    if (
+      typingSessionID === props.session.id &&
+      now - typingPingedAt < TYPING_PING_INTERVAL_MS
+    ) {
+      return
+    }
+    typingSessionID = props.session.id
+    typingPingedAt = now
+    void setConnectorTyping(props.session.id, "typing")
+  }
+
+  /**
+   * Stops the typing status wherever it was last announced.
+   *
+   * Only sends when there is something to stop, so switching threads without
+   * typing costs nothing — and when there IS something, it goes to the thread
+   * that is actually showing it.
+   */
+  const cancelTyping = (): void => {
+    if (!typingSessionID) return
+    const sessionID = typingSessionID
+    typingSessionID = ""
+    typingPingedAt = 0
+    void setConnectorTyping(sessionID, "cancel")
+  }
+
+  // Leaving the surface entirely (a thread switch recreates it) must stop the
+  // status too, or it lingers for its full six seconds on someone else's
+  // screen after the user has gone.
+  onCleanup(cancelTyping)
 
   onMount(() => {
     scrollToBottom()
@@ -636,7 +1057,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // message on every viewport.
     if (typeof ResizeObserver === "undefined" || !scrollRef) return
     const observer = new ResizeObserver(() => {
-      if (pinned()) scrollToBottom()
+      if (!pinned() && Date.now() > followSendUntil) return
+      setPinned(true)
+      scrollToBottom()
     })
     observer.observe(scrollRef)
     const stream = scrollRef.querySelector(".v2-connector-chat-stream")
@@ -689,11 +1112,18 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     on(
       () => props.session.id,
       (id) => {
+        // The remembered session makes this correct without needing to know
+        // which thread we came from.
+        cancelTyping()
         setChosenMode(composerModeChoices.get(id) ?? null)
         // A thread switch must not carry the previous thread's draft into the
         // new one (and a failed-send restore for the old thread is already
         // session-guarded above).
         setDraft("")
+        setFiles([])
+        setReplyTo(null)
+        setEditing(null)
+        setMentions([])
         setThreadRetry(null)
         setDiscordPermissionError(false)
         if (fieldRef) fieldRef.style.height = ""
@@ -727,6 +1157,169 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     fieldRef?.focus()
   }
 
+  /**
+   * Files only make sense for the platform thread — Ditto mode is a private
+   * text exchange — so staging is refused (with the reason) outside it.
+   */
+  const attachFiles = (incoming: readonly File[]): void => {
+    if (incoming.length === 0) return
+    if (mode() === "ditto" || !composer().enabled) {
+      toast.error(t(msg("Switch to the thread to send files")))
+      return
+    }
+    const named = incoming.map((file) => {
+      const name = connectorPastedFileName(file)
+      // A clipboard image has no meaningful filename; rename the File itself so
+      // what the recipient sees matches what the composer shows.
+      return name === file.name
+        ? file
+        : new File([file], name, { type: file.type })
+    })
+    const selection = addConnectorFiles(files(), named, {
+      maxFiles: CONNECTOR_SEND_MAX_FILES,
+      maxBytes: CONNECTOR_SEND_MAX_BYTES,
+    })
+    setFiles(selection.files)
+    if (selection.rejection) toast.error(selection.rejection)
+  }
+
+  const removeFile = (index: number): void => {
+    setFiles((current) => current.filter((_, position) => position !== index))
+    fieldRef?.focus()
+  }
+
+  const canSubmit = (): boolean => {
+    if (mode() === "ditto") {
+      return !dittoChat.isSending() && draft().trim().length > 0
+    }
+    if (!composer().enabled || thread.isSending()) return false
+    // An edit must have text: saving an empty message would be a delete, and
+    // deleting is a different, deliberate action.
+    if (editing()) return draft().trim().length > 0
+    return draft().trim().length > 0 || files().length > 0
+  }
+
+  // ------------------------------------------------------- message actions
+
+  const jumpToMessage = (messageID: string): void => {
+    const row = scrollRef?.querySelector(
+      `[data-message-id="${CSS.escape(messageID)}"]`
+    )
+    if (!row) return
+    row.scrollIntoView({ block: "center", behavior: "smooth" })
+    // A brief highlight is what makes the jump legible; without it the reader
+    // has to work out which message just moved under them.
+    row.classList.add("is-jump-target")
+    setTimeout(() => row.classList.remove("is-jump-target"), 1600)
+  }
+
+  const beginReply = (message: ConnectorMessage): void => {
+    setEditing(null)
+    setReplyTo(message)
+    chooseMode("thread")
+    fieldRef?.focus()
+  }
+
+  const beginEdit = (message: ConnectorMessage): void => {
+    setReplyTo(null)
+    setEditing(message)
+    // The draft becomes the message being rewritten; its attachments stay
+    // where they are, because an edit changes text only.
+    setDraft(message.text)
+    setFiles([])
+    setMentions([])
+    chooseMode("thread")
+    requestAnimationFrame(() => {
+      fieldRef?.focus()
+      fieldRef?.setSelectionRange(message.text.length, message.text.length)
+      if (fieldRef) autoGrow(fieldRef)
+    })
+  }
+
+  const cancelEdit = (): void => {
+    setEditing(null)
+    setDraft("")
+    if (fieldRef) fieldRef.style.height = ""
+  }
+
+  const messageActions: MessageRowActions = {
+    onReply: beginReply,
+    onReact: (message, emoji) => thread.react(message.messageId, emoji),
+    onEdit: beginEdit,
+    onDelete: (message, forEveryone) =>
+      thread.remove(message.messageId, forEveryone),
+  }
+
+  // ------------------------------------------------------------- @mentions
+
+  const participants = useConnectorParticipants(
+    () => props.session.id,
+    mentionsRequested
+  )
+
+  /** The @mention token the caret sits in, when the composer can mention. */
+  const activeMention = createMemo(() => {
+    if (mode() !== "thread" || !composer().enabled) return null
+    return connectorMentionQuery(draft(), mentionCaret())
+  })
+
+  const mentionMatches = createMemo(() => {
+    const active = activeMention()
+    if (!active) return []
+    const people = participants.isSuccess ? (participants.data ?? []) : []
+    return filterConnectorParticipants(people, active.query)
+  })
+
+  const completeMention = (participant: ConnectorParticipant): void => {
+    const active = activeMention()
+    if (!active) return
+    const inserted = applyConnectorMention(draft(), active, participant)
+    setDraft(inserted.draft)
+    setMentions((current) => [...current, inserted.mention])
+    setMentionHighlight(0)
+    requestAnimationFrame(() => {
+      if (!fieldRef) return
+      fieldRef.focus()
+      fieldRef.setSelectionRange(inserted.caret, inserted.caret)
+      setMentionCaret(inserted.caret)
+      autoGrow(fieldRef)
+    })
+  }
+
+  /** Arrow/Enter/Escape while the mention picker is open. Returns handled. */
+  const handleMentionKey = (event: KeyboardEvent): boolean => {
+    const matches = mentionMatches()
+    if (matches.length === 0) return false
+    switch (event.key) {
+      case "ArrowDown":
+        event.preventDefault()
+        setMentionHighlight((index) => (index + 1) % matches.length)
+        return true
+      case "ArrowUp":
+        event.preventDefault()
+        setMentionHighlight(
+          (index) => (index - 1 + matches.length) % matches.length
+        )
+        return true
+      case "Enter":
+      case "Tab": {
+        // Enter completes the mention instead of sending: the user is
+        // mid-word, and sending here would post a half-typed name.
+        event.preventDefault()
+        const picked = matches[mentionHighlight()] ?? matches[0]
+        if (picked) completeMention(picked)
+        return true
+      }
+      case "Escape":
+        event.preventDefault()
+        // Dismiss by moving the caret out of the token's reach.
+        setMentionCaret(-1)
+        return true
+      default:
+        return false
+    }
+  }
+
   const submit = (): void => {
     const raw = draft()
     if (mode() === "ditto") {
@@ -738,20 +1331,54 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     } else {
       if (!composer().enabled || thread.isSending()) return
       const text = raw.trim()
-      if (!text) return
+      const target = editing()
+      if (target) {
+        // An edit is not a send: it rewrites a message that already exists,
+        // and carries no attachments, reply target, or idempotency key.
+        if (!text) return
+        setEditing(null)
+        thread.edit(target.messageId, text)
+        setDraft("")
+        if (fieldRef) fieldRef.style.height = ""
+        return
+      }
+      const attached = files()
+      // An attachment-only message is a real message; only a wholly empty
+      // composer is a no-op.
+      if (!text && attached.length === 0) return
       const retry = threadRetry()
       const retryActionId =
         retry?.sessionID === props.session.id && retry.text === text
           ? retry.actionId
           : undefined
       setThreadRetry(null)
-      thread.send(text, retryActionId)
+      setFiles([])
+      const parent = replyTo()
+      setReplyTo(null)
+      const sentMentions = activeConnectorMentions(text, mentions())
+      setMentions([])
+      thread.send(text, {
+        files: attached,
+        retryActionId,
+        replyToMessageId: parent?.messageId ?? "",
+        mentions: sentMentions,
+      })
     }
     setDraft("")
+    // The message has landed, so the typing status must go with it — otherwise
+    // the recipient sees "typing…" hanging under a message already sent.
+    cancelTyping()
     if (fieldRef) fieldRef.style.height = ""
     setPinned(true)
+    // Media settles late; hold the bottom while it does.
+    followSendUntil = Date.now() + SEND_FOLLOW_MS
     requestAnimationFrame(scrollToBottom)
   }
+
+  /** Who is typing on the other end of this thread. */
+  const typingLabel = createMemo(() =>
+    connectorTypingLabel(connectorTypingFor(props.session.id))
+  )
 
   const autoGrow = (el: HTMLTextAreaElement): void => {
     el.style.height = "auto"
@@ -824,7 +1451,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 {item.kind === "private" ? (
                   <PrivateExchangeCard item={item} />
                 ) : (
-                  <PlatformMessageRow item={item} />
+                  <PlatformMessageRow
+                    item={item}
+                    parent={connectorReplyParent(
+                      thread.messages(),
+                      item.message.replyToMessageId
+                    )}
+                    actions={messageActions}
+                    onJumpToParent={jumpToMessage}
+                  />
                 )}
               </li>
             )}
@@ -832,11 +1467,48 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         </ol>
       </div>
 
+      <Show when={typingLabel()}>
+        {(label) => (
+          <p
+            class="v2-connector-typing"
+            role="status"
+            aria-live="polite"
+            data-testid="connector-typing"
+          >
+            <span class="v2-connector-typing-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+            {label()}
+          </p>
+        )}
+      </Show>
       <div
         class="v2-connector-composer"
         data-platform={platform()}
         data-mode={mode()}
         data-testid="v2-connector-composer"
+        onDragOver={(event) => {
+          if (mode() === "ditto" || !composer().enabled) return
+          if (!event.dataTransfer?.types.includes("Files")) return
+          // Without this the browser navigates away to the dropped file.
+          event.preventDefault()
+          setDragging(true)
+        }}
+        onDragLeave={(event) => {
+          // Only the drag actually leaving the composer counts; moving between
+          // its children fires dragleave too.
+          if (event.currentTarget.contains(event.relatedTarget as Node)) return
+          setDragging(false)
+        }}
+        onDrop={(event) => {
+          if (!event.dataTransfer?.files.length) return
+          event.preventDefault()
+          setDragging(false)
+          attachFiles([...event.dataTransfer.files])
+        }}
+        classList={{ "is-dropping": dragging() }}
       >
         <div class="v2-connector-composer-meta">
           <div
@@ -959,7 +1631,154 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             </Show>
           </Show>
         </div>
+        <Show when={replyTo() || editing()}>
+          {(_present) => (
+            <div
+              class="v2-connector-compose-context"
+              data-testid="composer-context"
+            >
+              <span
+                class="v2-connector-compose-context-icon"
+                aria-hidden="true"
+              >
+                <Show when={editing()} fallback={<Reply size={14} />}>
+                  <Check size={14} />
+                </Show>
+              </span>
+              <div class="v2-connector-compose-context-body">
+                <span class="v2-connector-compose-context-title">
+                  <Show
+                    when={editing()}
+                    fallback={t(msg("Replying to {{name}}"), {
+                      name: replyTo()?.isFromSelf
+                        ? t(msg("yourself"))
+                        : replyTo()?.senderName || chatLabel(),
+                    })}
+                  >
+                    {t(msg("Editing your message"))}
+                  </Show>
+                </span>
+                <span class="v2-connector-compose-context-text">
+                  {connectorQuotePreview(editing() ?? replyTo() ?? undefined)}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="v2-connector-compose-context-cancel"
+                onClick={() => {
+                  if (editing()) cancelEdit()
+                  setReplyTo(null)
+                  fieldRef?.focus()
+                }}
+                aria-label={
+                  editing() ? t(msg("Cancel edit")) : t(msg("Cancel reply"))
+                }
+                data-testid="composer-context-cancel"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </Show>
+        <Show when={files().length > 0}>
+          <ul
+            class="v2-connector-attach-tray"
+            aria-label={t(msg("Files to send"))}
+            data-testid="composer-attachments"
+          >
+            <For each={files()}>
+              {(file, index) => (
+                <li class="v2-connector-attach-chip">
+                  <ComposerFilePreview file={file} />
+                  <span class="v2-connector-attach-name" title={file.name}>
+                    {file.name}
+                  </span>
+                  <button
+                    type="button"
+                    class="v2-connector-attach-remove"
+                    onClick={() => removeFile(index())}
+                    aria-label={t(msg("Remove {{name}}"), { name: file.name })}
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
+        <Show when={mentionMatches().length > 0}>
+          <ul
+            class="v2-connector-mention-picker"
+            role="listbox"
+            aria-label={t(msg("Mention someone"))}
+            data-testid="mention-picker"
+          >
+            <For each={mentionMatches()}>
+              {(participant, index) => (
+                <li>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={index() === mentionHighlight()}
+                    class="v2-connector-mention-option"
+                    classList={{
+                      "is-highlighted": index() === mentionHighlight(),
+                    }}
+                    // Mousedown, not click: click fires after blur, and by
+                    // then the caret has left the mention token.
+                    onMouseDown={(event) => {
+                      event.preventDefault()
+                      completeMention(participant)
+                    }}
+                  >
+                    <span class="v2-connector-mention-name">
+                      {participant.name}
+                    </span>
+                    <Show when={participant.username}>
+                      <span class="v2-connector-mention-handle">
+                        @{participant.username}
+                      </span>
+                    </Show>
+                    <Show when={participant.isBot}>
+                      <span class="v2-connector-mention-tag">
+                        {t(msg("bot"))}
+                      </span>
+                    </Show>
+                  </button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
         <div class="v2-connector-composer-row">
+          <input
+            ref={(element) => {
+              fileInputRef = element
+            }}
+            class="sr-only"
+            type="file"
+            multiple
+            tabindex="-1"
+            aria-hidden="true"
+            onChange={(event) => {
+              attachFiles([...(event.currentTarget.files ?? [])])
+              // Reset so picking the same file twice in a row still fires.
+              event.currentTarget.value = ""
+            }}
+          />
+          <Show when={mode() === "thread"}>
+            <button
+              type="button"
+              class="v2-connector-composer-attach"
+              disabled={!composer().enabled || thread.isSending()}
+              onClick={() => fileInputRef?.click()}
+              aria-label={t(msg("Attach files"))}
+              title={t(msg("Attach files"))}
+              data-testid="composer-attach"
+            >
+              <Paperclip size={18} aria-hidden="true" />
+            </button>
+          </Show>
           <div class="v2-connector-composer-fieldwrap">
             <Show when={mode() === "ditto"}>
               <span class="v2-connector-field-glyph" aria-hidden="true">
@@ -989,9 +1808,47 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 // is a new intent and must receive a fresh key.
                 if (retry && next !== retry.text) setThreadRetry(null)
                 setDraft(next)
+                // Typing is what the user is doing right now; an emptied
+                // composer means they stopped.
+                if (next.trim()) pingTyping()
+                else cancelTyping()
+                setMentionCaret(
+                  event.currentTarget.selectionStart ?? next.length
+                )
+                setMentionHighlight(0)
+                // The roster is only worth fetching once the user reaches for
+                // a mention; before that this thread costs nothing extra.
+                if (!mentionsRequested() && next.includes("@")) {
+                  setMentionsRequested(true)
+                }
                 autoGrow(event.currentTarget)
               }}
+              onClick={(event) =>
+                setMentionCaret(event.currentTarget.selectionStart ?? 0)
+              }
+              onKeyUp={(event) =>
+                setMentionCaret(event.currentTarget.selectionStart ?? 0)
+              }
+              onPaste={(event) => {
+                const pasted = [...(event.clipboardData?.files ?? [])]
+                if (pasted.length === 0) return
+                // A screenshot paste carries both an image file and (on some
+                // platforms) a junk text/html fallback. Take the files and stop
+                // the markup from landing in the draft.
+                event.preventDefault()
+                attachFiles(pasted)
+              }}
               onKeyDown={(event) => {
+                // The mention picker owns the arrows, Enter, Tab and Escape
+                // while it is open: Enter must complete the name the user is
+                // typing, not post a message with half of it.
+                if (handleMentionKey(event)) return
+                if (event.key === "Escape" && (replyTo() || editing())) {
+                  event.preventDefault()
+                  if (editing()) cancelEdit()
+                  setReplyTo(null)
+                  return
+                }
                 // isComposing: Enter during CJK IME composition confirms the
                 // candidate, it must not send — same guard as GenUICard's
                 // reply field and the main composer.
@@ -1010,15 +1867,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             type="button"
             class="v2-connector-composer-send"
             onClick={submit}
-            disabled={
-              (mode() === "ditto"
-                ? dittoChat.isSending()
-                : thread.isSending()) || draft().trim().length === 0
-            }
+            disabled={!canSubmit()}
             aria-label={
               mode() === "ditto"
                 ? t(msg("Ask Ditto privately"))
-                : t(msg("Send message"))
+                : editing()
+                  ? t(msg("Save edit"))
+                  : t(msg("Send message"))
             }
           >
             <Show
@@ -1028,7 +1883,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               fallback={
                 <Show
                   when={mode() === "ditto"}
-                  fallback={<ArrowUp size={18} aria-hidden="true" />}
+                  fallback={
+                    <Show
+                      when={editing()}
+                      fallback={<ArrowUp size={18} aria-hidden="true" />}
+                    >
+                      <Check size={18} aria-hidden="true" />
+                    </Show>
+                  }
                 >
                   <V2Glyph size={18} />
                 </Show>

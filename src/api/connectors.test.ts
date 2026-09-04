@@ -8,6 +8,7 @@ import {
   ConnectorMessagesPageSchema,
   ConnectorSchema,
   fetchConnectorAttachment,
+  sendConnectorMessage,
 } from "./connectors"
 
 const fetchWithDittoHeadersMock = vi.hoisted(() => vi.fn())
@@ -162,5 +163,73 @@ describe("connector attachments", () => {
     )
     const result = await fetchConnectorAttachment("/api/media/missing")
     expect(result.err?.message).toBe("attachment not found")
+  })
+})
+
+describe("sending with attachments", () => {
+  const message = {
+    id: "row-1",
+    messageId: "9",
+    sentAt: "2026-09-03T18:00:00Z",
+    text: "look at this",
+  }
+
+  const okResponse = () =>
+    new Response(JSON.stringify({ message }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    })
+
+  it("keeps a plain message on the small JSON body", async () => {
+    fetchWithDittoHeadersMock.mockResolvedValue(okResponse())
+
+    const result = await sendConnectorMessage("s1", "ship it", "action-1")
+
+    expect(result.err).toBeUndefined()
+    const options = fetchWithDittoHeadersMock.mock.calls[0][1] as RequestInit
+    // The reply/mention fields ride along empty rather than being omitted:
+    // one body shape keeps the server's decoding honest either way.
+    expect(options.body).toBe(
+      JSON.stringify({
+        text: "ship it",
+        actionId: "action-1",
+        replyToMessageId: "",
+        mentions: [],
+      })
+    )
+    expect((options.headers as Record<string, string>)["Content-Type"]).toBe(
+      "application/json"
+    )
+  })
+
+  it("uploads files as multipart, with the filename and no forced content type", async () => {
+    fetchWithDittoHeadersMock.mockResolvedValue(okResponse())
+    const file = new File([new Uint8Array([1, 2, 3])], "shot.png", {
+      type: "image/png",
+    })
+
+    const result = await sendConnectorMessage(
+      "s1",
+      "look at this",
+      "action-2",
+      {
+        files: [file],
+      }
+    )
+
+    expect(result.err).toBeUndefined()
+    const options = fetchWithDittoHeadersMock.mock.calls[0][1] as RequestInit
+    expect(options.body).toBeInstanceOf(FormData)
+    const form = options.body as FormData
+    expect(form.get("text")).toBe("look at this")
+    expect(form.get("actionId")).toBe("action-2")
+    const uploaded = form.getAll("file")
+    expect(uploaded).toHaveLength(1)
+    expect((uploaded[0] as File).name).toBe("shot.png")
+    // The browser must set multipart's boundary itself — a hand-set
+    // Content-Type here makes the whole form unparseable server-side.
+    expect(
+      (options.headers as Record<string, string>)["Content-Type"]
+    ).toBeUndefined()
   })
 })

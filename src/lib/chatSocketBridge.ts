@@ -17,7 +17,12 @@
 
 import type { QueryKey } from "@tanstack/solid-query"
 import type { TokenUsage } from "@/api/LLM"
-import { type ConnectorMessage, ConnectorMessageSchema } from "@/api/connectors"
+import {
+  type ConnectorMessage,
+  ConnectorMessageSchema,
+  type ConnectorTypingNotice,
+  ConnectorTypingNoticeSchema,
+} from "@/api/connectors"
 import {
   type ChatQueueSummary,
   ChatQueueSummarySchema,
@@ -169,6 +174,39 @@ function parseConnectorMessageEventPayload(
     updates.push({ sessionID: record.sessionID.trim(), message: parsed.data })
   }
   return { complete: updates.length === rawMessages.length, updates }
+}
+
+/**
+ * Typing notices carried by an owner-scoped realtime event.
+ *
+ * Parsed the same defensive way as message pushes: an event that is not ours,
+ * or whose payload does not fit the schema, yields nothing rather than a
+ * partial indicator. Typing is decoration — it must never be able to break the
+ * thread it decorates.
+ */
+export function connectorTypingEventNotices(
+  event: ChatSocketEvent,
+  selfUid: string
+): ConnectorTypingNotice[] {
+  if (
+    !selfUid ||
+    event.type !== "connector.typing" ||
+    event.topic !== userTopic(selfUid) ||
+    !event.data ||
+    typeof event.data !== "object" ||
+    Array.isArray(event.data)
+  ) {
+    return []
+  }
+  const raw = (event.data as Record<string, unknown>).typing
+  if (!Array.isArray(raw)) return []
+  const notices: ConnectorTypingNotice[] = []
+  for (const entry of raw) {
+    const parsed = ConnectorTypingNoticeSchema.safeParse(entry)
+    if (!parsed.success || !parsed.data.sessionId.trim()) continue
+    notices.push(parsed.data)
+  }
+  return notices
 }
 
 export function connectorMessageEventUpdates(

@@ -155,6 +155,12 @@ export const Sparkles = appIcon("bolt")
 export const Square = appIcon("stop")
 export const SquarePen = appIcon("edit")
 export const Star = appIcon("bookmark")
+// Reply reuses the back arrow: an arrow pointing back at the message is the
+// shape every chat app uses for it, and the set has no dedicated glyph.
+export const Reply = appIcon("back")
+// "Add a reaction" has no face-with-plus in the set; the plus carries the
+// meaning and the button's label says the rest.
+export const SmilePlus = appIcon("plus")
 export const Sun = appIcon("bolt")
 export const Target = appIcon("graph")
 export const Tag = appIcon("tag")

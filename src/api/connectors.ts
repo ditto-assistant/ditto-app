@@ -258,6 +258,27 @@ export type ConnectorAttachment = z.infer<typeof ConnectorAttachmentSchema>
 // One platform message inside a connector thread. `id` is the backend row id
 // (stable across pages); `messageId` is the platform's own id. `text` may be
 // "" for attachment-only messages.
+// One reaction bucket on a message: the emoji, how many people chose it, and
+// whether the connected account is one of them (which makes the pill a toggle).
+// A custom/premium emoji has an id instead of a literal emoji — the app renders
+// those with a neutral placeholder rather than inventing artwork.
+export const ConnectorReactionSchema = z.object({
+  emoji: z.string().optional().default(""),
+  customEmojiId: z.string().optional().default(""),
+  count: z
+    .number()
+    .int()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? 0),
+  byMe: z
+    .boolean()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? false),
+})
+export type ConnectorReaction = z.infer<typeof ConnectorReactionSchema>
+
 export const ConnectorMessageSchema = z.object({
   id: z.string(),
   messageId: z.string().optional().default(""),
@@ -266,6 +287,16 @@ export const ConnectorMessageSchema = z.object({
   senderName: z.string().optional().default(""),
   text: z.string().optional().default(""),
   sentAt: z.string(),
+  // Present only on an edited message; the app renders its marker from it.
+  editedAt: z.string().optional().default(""),
+  // The provider id of the message this one replies to, resolved against the
+  // messages already loaded in the thread.
+  replyToMessageId: z.string().optional().default(""),
+  reactions: z
+    .array(ConnectorReactionSchema)
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
   isFromSelf: z
     .boolean()
     .nullable()
@@ -396,23 +427,217 @@ export async function fetchConnectorAttachment(
   }
 }
 
+// Files a single send may carry, mirroring the backend's own caps. The size
+// budget is the WHOLE request, so it sits under the route's 96 MiB ceiling with
+// room for the multipart overhead. That ceiling is Cloudflare's proxy upload
+// limit rather than anything Telegram imposes — checking it here turns a
+// far-off opaque 413 into a sentence before the upload starts.
+export const CONNECTOR_SEND_MAX_FILES = 10
+export const CONNECTOR_SEND_MAX_BYTES = 90 * 1024 * 1024
+
+export interface ConnectorSendOptions {
+  files?: readonly File[]
+  /** Makes this message a reply to an existing one (provider message id). */
+  replyToMessageId?: string
+  /** @mentions the composer resolved: which account, and the text to link. */
+  mentions?: readonly ConnectorMention[]
+}
+
+/** One resolved @mention: the account, and the exact text that names them. */
+export interface ConnectorMention {
+  userId: string
+  label: string
+}
+
 /**
  * Sends a message into a connector thread through the linked connection.
  * `actionId` is a client-generated UUID the server dedups on: generate it once
  * per logical send and REUSE it when retrying that same message, so a retry
  * after an ambiguous failure can never double-post.
+ * `opts.files` posts attachments (any type the platform accepts) with the text
+ * as their caption; `replyToMessageId` makes it a reply; `mentions` links parts
+ * of the text to real accounts.
  * 422 carries a connector-level `{error}` meant for the user (rate limits,
  * revoked scopes, …); 403 means the send flag is off for this account.
  */
 export function sendConnectorMessage(
   sessionID: string,
   text: string,
-  actionId: string
+  actionId: string,
+  opts: ConnectorSendOptions = {}
+): Promise<Result<ConnectorMessage>> {
+  const files = opts.files ?? []
+  const mentions = opts.mentions ?? []
+  const replyToMessageId = opts.replyToMessageId ?? ""
+  return fetchDittoAPI(
+    (uid) => `${connectorThreadURL(uid, sessionID)}/messages`,
+    ConnectorMessageEnvelopeSchema,
+    {
+      method: "POST",
+      // Multipart only when there is something to upload: a plain message keeps
+      // the small JSON body (and its much tighter server-side size limit).
+      body:
+        files.length > 0
+          ? connectorSendForm(text, actionId, files, replyToMessageId, mentions)
+          : { text, actionId, replyToMessageId, mentions },
+    }
+  ).then((r) => (r.err ? r : { ok: r.ok.message }))
+}
+
+/** The multipart body of a send with attachments; "file" repeats per upload. */
+function connectorSendForm(
+  text: string,
+  actionId: string,
+  files: readonly File[],
+  replyToMessageId: string,
+  mentions: readonly ConnectorMention[]
+): FormData {
+  const form = new FormData()
+  form.append("text", text)
+  form.append("actionId", actionId)
+  if (replyToMessageId) form.append("replyToMessageId", replyToMessageId)
+  // Mentions are structured, so they ride as JSON rather than as an invented
+  // flat encoding the server would have to guess at.
+  if (mentions.length > 0) form.append("mentions", JSON.stringify(mentions))
+  for (const file of files) {
+    // The third argument keeps the filename: without it a pasted image arrives
+    // as "blob" and the recipient sees an unnamed attachment.
+    form.append("file", file, file.name)
+  }
+  return form
+}
+
+const connectorThreadURL = (uid: string, sessionID: string) =>
+  `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}`
+
+/**
+ * Sets this account's reaction on a message; an empty emoji removes it.
+ * One call either way — providers model a reaction as "the reaction I have on
+ * this message", so the pill in the UI is a genuine toggle.
+ */
+export function reactToConnectorMessage(
+  sessionID: string,
+  messageID: string,
+  emoji: string
 ): Promise<Result<ConnectorMessage>> {
   return fetchDittoAPI(
     (uid) =>
-      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/messages`,
+      `${connectorThreadURL(uid, sessionID)}/messages/${encodeURIComponent(messageID)}/reactions`,
     ConnectorMessageEnvelopeSchema,
-    { method: "POST", body: { text, actionId } }
+    { method: "POST", body: { emoji } }
   ).then((r) => (r.err ? r : { ok: r.ok.message }))
+}
+
+/** Rewrites one of the user's own messages at the provider. */
+export function editConnectorMessage(
+  sessionID: string,
+  messageID: string,
+  text: string
+): Promise<Result<ConnectorMessage>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `${connectorThreadURL(uid, sessionID)}/messages/${encodeURIComponent(messageID)}`,
+    ConnectorMessageEnvelopeSchema,
+    { method: "PATCH", body: { text } }
+  ).then((r) => (r.err ? r : { ok: r.ok.message }))
+}
+
+/**
+ * Deletes a message. `forEveryone` revokes it for the whole conversation where
+ * the platform allows that; otherwise only this account's copy goes.
+ */
+export function deleteConnectorMessage(
+  sessionID: string,
+  messageID: string,
+  forEveryone: boolean
+): Promise<Result<void>> {
+  const query = forEveryone ? "?forEveryone=true" : ""
+  return fetchDittoAPI(
+    (uid) =>
+      `${connectorThreadURL(uid, sessionID)}/messages/${encodeURIComponent(messageID)}${query}`,
+    z.unknown().transform((): void => undefined),
+    { method: "DELETE" }
+  )
+}
+
+// Someone who can be @mentioned in a conversation. `username` is the platform
+// handle without the @; accounts that have one are mentionable as plain text,
+// the rest are linked by id when the message is sent.
+export const ConnectorParticipantSchema = z.object({
+  id: z.string(),
+  name: z.string().optional().default(""),
+  username: z.string().optional().default(""),
+  isSelf: z
+    .boolean()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? false),
+  isBot: z
+    .boolean()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? false),
+})
+export type ConnectorParticipant = z.infer<typeof ConnectorParticipantSchema>
+
+export const ConnectorParticipantListSchema = z.object({
+  participants: z
+    .array(ConnectorParticipantSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
+/** The people the composer can @mention here, most recently active first. */
+export function listConnectorParticipants(
+  sessionID: string
+): Promise<Result<ConnectorParticipant[]>> {
+  return fetchDittoAPI(
+    (uid) => `${connectorThreadURL(uid, sessionID)}/participants`,
+    ConnectorParticipantListSchema
+  ).then((r) => (r.err ? r : { ok: r.ok.participants }))
+}
+
+// What someone is doing in a conversation. Telegram distinguishes typing from
+// recording a voice note from uploading a photo, and saying which is the
+// difference between "Maya is typing…" and "Maya is recording a voice message…".
+export const ConnectorTypingActionSchema = z
+  .enum(["typing", "photo", "video", "voice", "document", "sticker", "cancel"])
+  .catch("typing")
+export type ConnectorTypingAction = z.infer<typeof ConnectorTypingActionSchema>
+
+// One person doing something in one conversation. `expiresInMs` is how long the
+// notice stays true without a refresh — the indicator has to time itself out,
+// because someone who closes their laptop mid-sentence never sends a cancel.
+export const ConnectorTypingNoticeSchema = z.object({
+  sessionId: z.string(),
+  senderId: z.string().optional().default(""),
+  senderName: z.string().optional().default(""),
+  action: ConnectorTypingActionSchema,
+  expiresInMs: z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? 6000),
+})
+export type ConnectorTypingNotice = z.infer<typeof ConnectorTypingNoticeSchema>
+
+/**
+ * Tells the platform what the user is doing in this conversation, so the person
+ * on the other end sees it in their own client.
+ *
+ * Fire-and-forget: callers do not await it and there is no body to read. A lost
+ * typing ping breaks nothing, and the server throttles repeats anyway, so the
+ * client can call this on every keystroke without thinking about it.
+ */
+export function setConnectorTyping(
+  sessionID: string,
+  action: ConnectorTypingAction = "typing"
+): Promise<Result<void>> {
+  return fetchDittoAPI(
+    (uid) => `${connectorThreadURL(uid, sessionID)}/typing`,
+    z.unknown().transform((): void => undefined),
+    { method: "POST", body: { action } }
+  )
 }

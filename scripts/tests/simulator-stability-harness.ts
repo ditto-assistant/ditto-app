@@ -1654,6 +1654,289 @@ async function runV2PersistedReloadFeaturesRefetchStability(page: Page) {
   }
 }
 
+/**
+ * A file sent into a connector thread must land fully visible.
+ *
+ * The bubble's picture gets its height a frame or two AFTER the row renders,
+ * and that late growth used to push the just-sent message past the composer's
+ * pin threshold — the user hit send and was left looking at the top edge of
+ * their own image. Text sends never showed it, which is why this is pinned here
+ * with a real paste-and-send.
+ */
+async function runV2ConnectorMediaSendStaysPinned(page: Page) {
+  await openSimulatorConnectorThread(page)
+  const field = page.locator("[data-testid=v2-connector-composer] textarea")
+  await field.click()
+
+  // A real clipboard paste of a real PNG: the composer's paste path, the
+  // multipart send, and the local preview that renders the sent row.
+  await page.evaluate(() => {
+    const png = Uint8Array.from(
+      atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAXklEQVR42u3QMQEAAAgDoC251a3g" +
+          "LyRgcncAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+          "AAAAAAAAAAAAAAAA4G8DHOEAAWfDS8QAAAAASUVORK5CYII="
+      ),
+      (character) => character.charCodeAt(0)
+    )
+    const data = new DataTransfer()
+    data.items.add(new File([png], "image.png", { type: "image/png" }))
+    document
+      .querySelector("[data-testid=v2-connector-composer] textarea")!
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true })
+      )
+  })
+
+  const tray = page.getByTestId("composer-attachments")
+  await tray.waitFor({ state: "visible", timeout: 10_000 })
+  await field.type("sending a screenshot")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(2_500)
+
+  const state = await page.evaluate(() => {
+    const scroller = document.querySelector(
+      ".v2-connector-chat-scroll"
+    ) as HTMLElement | null
+    const images = [
+      ...document.querySelectorAll(".v2-connector-attachment-image"),
+    ] as HTMLImageElement[]
+    const sent = images.at(-1)
+    return {
+      fromBottom: scroller
+        ? Math.round(
+            scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+          )
+        : -1,
+      sentImageHeight: sent
+        ? Math.round(sent.getBoundingClientRect().height)
+        : 0,
+      sentImageIsLocalPreview: !!sent?.src.startsWith("blob:"),
+      trayCleared: !document.querySelector(
+        "[data-testid=composer-attachments]"
+      ),
+    }
+  })
+
+  if (state.sentImageHeight <= 0) {
+    throw new Error("the sent image did not render in the thread")
+  }
+  if (!state.sentImageIsLocalPreview) {
+    throw new Error(
+      "the sent image is not rendering the sender's own local preview"
+    )
+  }
+  if (!state.trayCleared) {
+    throw new Error("the composer kept the files after sending them")
+  }
+  if (state.fromBottom > 8) {
+    throw new Error(
+      `the just-sent image left the thread ${state.fromBottom}px above the bottom`
+    )
+  }
+  return state
+}
+
+/**
+ * Opens the fixture Telegram thread, from wherever the shared page happens to
+ * be. Scenarios run in sequence against ONE page, so a scenario that assumes a
+ * fresh shell passes alone and fails in the suite — clicking the connector
+ * folder again would collapse the folder a previous scenario left open.
+ */
+async function openSimulatorConnectorThread(page: Page) {
+  await dismissBlockingOverlays(page)
+  const composer = page.locator("[data-testid=v2-connector-composer] textarea")
+  if (await composer.isVisible().catch(() => false)) return
+  const thread = page.getByText("Aurora Launch Crew", { exact: false }).first()
+  if (!(await thread.isVisible().catch(() => false))) {
+    await page.getByText("Telegram", { exact: false }).first().click()
+    await thread.waitFor({ state: "visible", timeout: 30_000 })
+  }
+  await thread.click()
+  await composer.waitFor({ state: "visible", timeout: 30_000 })
+}
+
+/**
+ * The parity loop, end to end against the simulator: react to a message, reply
+ * to one, and mention someone.
+ *
+ * Each of these is a round trip (provider call → stored row → re-render), and
+ * each has a way of half-working that unit tests cannot see: a reaction that
+ * posts but never re-renders, a reply that loses its quote, a mention picker
+ * that steals the Enter key from the send.
+ */
+async function runV2ConnectorMessageParity(page: Page) {
+  await openSimulatorConnectorThread(page)
+  const field = page.locator("[data-testid=v2-connector-composer] textarea")
+
+  // --- reactions: the fixture thread ships one, and it must toggle.
+  const pills = page.getByTestId("message-reactions").first()
+  await pills.waitFor({ state: "visible", timeout: 10_000 })
+  const mine = pills.locator("button[aria-pressed=true]").first()
+  const mineBefore = await mine.textContent()
+  await mine.click()
+  await page.waitForTimeout(600)
+  const afterRemove = await page.evaluate(() => {
+    const row = document.querySelector("[data-testid=message-reactions]")
+    return row?.querySelector("button[aria-pressed=true]") ? "kept" : "removed"
+  })
+  if (afterRemove !== "removed") {
+    throw new Error("removing my own reaction did not update the pill")
+  }
+
+  // --- replies: reply to the newest message and check the composer quotes it.
+  const rows = page.locator(".connector-message")
+  await rows.last().hover()
+  await page.locator("[data-testid=action-reply]").last().click()
+  const context = page.getByTestId("composer-context")
+  await context.waitFor({ state: "visible", timeout: 10_000 })
+  const contextText = (await context.textContent()) ?? ""
+  if (!contextText.includes("Replying to")) {
+    throw new Error(`composer context = ${contextText}, want a reply chip`)
+  }
+
+  // --- mentions: "@" opens the picker, and Enter completes rather than sends.
+  await field.click()
+  await field.type("hey @ma")
+  const picker = page.getByTestId("mention-picker")
+  await picker.waitFor({ state: "visible", timeout: 10_000 })
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(400)
+  const draft = await field.inputValue()
+  if (!draft.startsWith("hey @")) {
+    throw new Error(`draft after completing a mention = ${draft}`)
+  }
+  if (draft === "hey @ma") {
+    throw new Error("Enter did not complete the highlighted mention")
+  }
+
+  // Sending posts the reply with its quote and clears the chip.
+  await field.type("all good")
+  await page.keyboard.press("Enter")
+  // Wait for this round trip's visible result on loaded CI runners. A fixed
+  // delay can sample the fixture quote before the new reply has rendered.
+  await page
+    .locator(".connector-message")
+    .filter({ hasText: "all good" })
+    .getByTestId("reply-quote")
+    .waitFor({ state: "visible", timeout: 10_000 })
+  const state = await page.evaluate(() => ({
+    contextCleared: !document.querySelector("[data-testid=composer-context]"),
+    replyQuotes: document.querySelectorAll("[data-testid=reply-quote]").length,
+    draft: (
+      document.querySelector(
+        "[data-testid=v2-connector-composer] textarea"
+      ) as HTMLTextAreaElement | null
+    )?.value,
+  }))
+  if (!state.contextCleared) {
+    throw new Error("the reply chip survived the send it belonged to")
+  }
+  if (state.draft !== "") {
+    throw new Error(`composer kept the draft after sending: ${state.draft}`)
+  }
+  if (state.replyQuotes < 2) {
+    throw new Error(
+      `reply quotes = ${state.replyQuotes}, want the fixture's plus the one just sent`
+    )
+  }
+  return { ...state, reactionRemoved: mineBefore?.trim() }
+}
+
+/**
+ * Typing indicators, both directions, against the simulator.
+ *
+ * Inbound is driven through the simulator control rather than a real socket:
+ * the point is that a notice pushed for THIS thread renders, times out, and
+ * never leaks into another thread. Outbound is the composer's own pings, which
+ * the simulator counts because it answers them before they become requests.
+ */
+async function runV2ConnectorTypingIndicators(page: Page) {
+  await openSimulatorConnectorThread(page)
+  const sessionID = "external:telegram-sim-1"
+
+  // --- inbound
+  await page.evaluate((session) => {
+    window.__dittoSimulator!.connectorTyping({
+      sessionId: session,
+      senderName: "Maya Chen",
+      action: "typing",
+    })
+  }, sessionID)
+  const indicator = page.getByTestId("connector-typing")
+  await indicator.waitFor({ state: "visible", timeout: 10_000 })
+  const single = (await indicator.textContent()) ?? ""
+  if (!single.includes("Maya Chen is typing")) {
+    throw new Error(`indicator = ${single}, want the typer named`)
+  }
+
+  // A second person collapses the sentence rather than stacking rows.
+  await page.evaluate((session) => {
+    window.__dittoSimulator!.connectorTyping({
+      sessionId: session,
+      senderId: "22",
+      senderName: "Jordan Avery",
+      action: "voice",
+    })
+  }, sessionID)
+  await page.waitForTimeout(300)
+  const together = (await indicator.textContent()) ?? ""
+  if (!together.includes("and")) {
+    throw new Error(`two typers rendered as ${together}`)
+  }
+
+  // --- it must expire on its own: nobody sends a cancel when they wander off.
+  await page.evaluate((session) => {
+    window.__dittoSimulator!.connectorTyping({
+      sessionId: session,
+      senderName: "Maya Chen",
+      action: "typing",
+      expiresInMs: 500,
+    })
+    window.__dittoSimulator!.connectorTyping({
+      sessionId: session,
+      senderId: "22",
+      senderName: "Jordan Avery",
+      action: "voice",
+      expiresInMs: 500,
+    })
+  }, sessionID)
+  await page.waitForTimeout(2_000)
+  if (await indicator.isVisible().catch(() => false)) {
+    throw new Error("an expired typing notice is still on screen")
+  }
+
+  // --- outbound: typing in the composer tells the platform, once.
+  const field = page.locator("[data-testid=v2-connector-composer] textarea")
+  await field.click()
+  await field.type("hey there")
+  await page.waitForTimeout(400)
+  const afterTyping = await page.evaluate(
+    (session) => window.__dittoSimulator!.connectorTypingPings(session),
+    sessionID
+  )
+  if (afterTyping.typing < 1) {
+    throw new Error("the composer never told the platform the user is typing")
+  }
+  if (afterTyping.typing > 2) {
+    throw new Error(
+      `the composer sent ${afterTyping.typing} pings for one burst of typing`
+    )
+  }
+
+  // Sending must clear the status, or it hangs under a delivered message.
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(600)
+  const afterSend = await page.evaluate(
+    (session) => window.__dittoSimulator!.connectorTypingPings(session),
+    sessionID
+  )
+  if (afterSend.cancel < 1) {
+    throw new Error("sending did not stop the typing status")
+  }
+  return { ...afterSend, indicatorCleared: true }
+}
+
 async function measureTouchTarget(
   locator: Locator,
   label: string
@@ -1958,6 +2241,21 @@ async function main() {
       page: mobilePage,
       shell: "v2",
       run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
+    },
+    {
+      id: "v2-connector-media-send-stays-pinned",
+      shell: "v2",
+      run: () => runV2ConnectorMediaSendStaysPinned(page),
+    },
+    {
+      id: "v2-connector-typing-indicators",
+      shell: "v2",
+      run: () => runV2ConnectorTypingIndicators(page),
+    },
+    {
+      id: "v2-connector-message-parity",
+      shell: "v2",
+      run: () => runV2ConnectorMessageParity(page),
     },
     {
       id: "v2-mobile-temporary-chat-drafts-are-isolated",
