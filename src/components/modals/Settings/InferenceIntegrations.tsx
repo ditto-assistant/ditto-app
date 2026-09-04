@@ -6,6 +6,7 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
 
 export type IntegrationID =
+  | "ditto-cli"
   | "cline"
   | "cursor"
   | "claude-code"
@@ -31,6 +32,20 @@ interface IntegrationSnippet {
 
 const INTEGRATIONS: IntegrationSnippet[] = [
   {
+    id: "ditto-cli",
+    label: "Ditto CLI",
+    path: "Terminal → the CLI mints a temporary key and launches the agent",
+    note:
+      "Each launch mints a key for that session and revokes it when the agent exits (pass --expires 8h to keep it). " +
+      "Every session becomes its own thread under this endpoint. " +
+      'Flags pass through: --yolo, --yellow, --worktree, -p "prompt" for headless runs, --resume to reconnect a session.',
+    lines: (_baseUrl, _root, model) => [
+      `npx -y @heyditto/cli login`,
+      `npx -y @heyditto/cli claude --endpoint ${model}`,
+      `npx -y @heyditto/cli codex --endpoint ${model}`,
+    ],
+  },
+  {
     id: "cline",
     label: "Cline",
     path: "VS Code → Cline settings → OpenAI Compatible",
@@ -55,18 +70,36 @@ const INTEGRATIONS: IntegrationSnippet[] = [
     id: "claude-code",
     label: "Claude Code",
     path: "Terminal → ANTHROPIC_BASE_URL points at the Ditto Messages route",
+    note:
+      "ANTHROPIC_AUTH_TOKEN skips Claude Code's custom-key approval prompt. " +
+      "Claude Code sessions are detected automatically; the optional header names the thread yourself.",
     lines: (_baseUrl, root, _model, key) => [
       `export ANTHROPIC_BASE_URL=${root}`,
-      `export ANTHROPIC_API_KEY=${key}`,
+      `export ANTHROPIC_AUTH_TOKEN=${key}`,
+      `# optional: pin this project to its own thread`,
+      `export ANTHROPIC_CUSTOM_HEADERS="X-Ditto-Session-Id: my-project"`,
       `claude`,
     ],
   },
   {
     id: "codex",
     label: "Codex CLI",
-    path: "~/.codex/config.toml, then export the key and run codex",
+    path: "Terminal → export the key, then run codex with -c overrides or a config.toml",
+    note:
+      'Codex speaks the Responses API only (wire_api = "chat" is rejected since Codex 0.153), ' +
+      "so point it at the Ditto /responses route. Codex sessions are detected automatically.",
     lines: (baseUrl, _root, model, key) => [
-      `# ~/.codex/config.toml`,
+      `export DITTO_API_KEY=${key}`,
+      ``,
+      `# Option A: no config edits`,
+      `codex -c model_provider="ditto" \\`,
+      `  -c model_providers.ditto.name="Ditto" \\`,
+      `  -c model_providers.ditto.base_url="${baseUrl}" \\`,
+      `  -c model_providers.ditto.env_key="DITTO_API_KEY" \\`,
+      `  -c model_providers.ditto.wire_api="responses" \\`,
+      `  -m "${model}"`,
+      ``,
+      `# Option B: ~/.codex/config.toml`,
       `model = "${model}"`,
       `model_provider = "ditto"`,
       ``,
@@ -74,11 +107,7 @@ const INTEGRATIONS: IntegrationSnippet[] = [
       `name = "Ditto"`,
       `base_url = "${baseUrl}"`,
       `env_key = "DITTO_API_KEY"`,
-      `wire_api = "chat"`,
-      ``,
-      `# shell`,
-      `export DITTO_API_KEY=${key}`,
-      `codex`,
+      `wire_api = "responses"`,
     ],
   },
   {
@@ -140,8 +169,9 @@ export function apiRootOf(baseUrl: string): string {
 }
 
 /**
- * Easy integrations: point Cline, Cursor, Claude Code, the Vercel AI SDK, the
- * OpenAI SDK or curl at the Ditto gateway. One base URL, no rewrites.
+ * Easy integrations: launch Claude Code or Codex through the Ditto CLI, or
+ * point Cline, Cursor, Claude Code, Codex, the Vercel AI SDK, the OpenAI SDK
+ * or curl at the Ditto gateway. One base URL, no rewrites.
  */
 const InferenceIntegrations: Component<{
   baseUrl: string
@@ -150,7 +180,7 @@ const InferenceIntegrations: Component<{
   apiKey?: string
 }> = (props) => {
   const t = useT()
-  const [active, setActive] = createSignal<IntegrationID>("cline")
+  const [active, setActive] = createSignal<IntegrationID>("ditto-cli")
   const [copied, setCopied] = createSignal(false)
   const snippet = createMemo(
     () => INTEGRATIONS.find((s) => s.id === active()) ?? INTEGRATIONS[0]
@@ -181,15 +211,16 @@ const InferenceIntegrations: Component<{
             when={props.apiKey}
             fallback={
               <T>
-                Snippets use a placeholder because keys are only shown once.
-                Create a new key to get a copy-paste-ready snippet.
+                The Ditto CLI mints its own temporary keys. The other snippets
+                use a placeholder because keys are only shown once; create a new
+                key to get a copy-paste-ready snippet.
               </T>
             }
           >
             <T>
-              Your new key is filled in below. Point Cline, Cursor, Claude Code,
-              Codex, or your AI SDK at the Ditto gateway. One base URL. No
-              rewrites.
+              Your new key is filled in below. Launch Claude Code or Codex
+              through the Ditto CLI, or point Cline, Cursor, or your AI SDK at
+              the Ditto gateway. One base URL. No rewrites.
             </T>
           </Show>
         </p>

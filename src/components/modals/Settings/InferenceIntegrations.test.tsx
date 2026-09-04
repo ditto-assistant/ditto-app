@@ -16,10 +16,17 @@ vi.mock("lucide-solid", () => {
 })
 
 describe("InferenceIntegrations", () => {
-  it("renders Cline first and switches tabs", () => {
+  it("renders the Ditto CLI first and switches tabs", () => {
     render(() => (
       <InferenceIntegrations baseUrl="https://api.test/v1" model="fable-work" />
     ))
+    expect(
+      screen.getByText(/npx -y @heyditto\/cli claude --endpoint fable-work/)
+    ).toBeTruthy()
+    expect(
+      screen.getByText(/npx -y @heyditto\/cli codex --endpoint fable-work/)
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole("tab", { name: "Cline" }))
     expect(screen.getAllByText(/OpenAI Compatible/).length).toBeGreaterThan(0)
     expect(screen.getByText(/https:\/\/api.test\/v1$/)).toBeTruthy()
     fireEvent.click(screen.getByRole("tab", { name: "Claude Code" }))
@@ -28,14 +35,16 @@ describe("InferenceIntegrations", () => {
     ).toBeTruthy()
     expect(
       screen.getByText((text) =>
-        text.includes("ANTHROPIC_API_KEY=" + KEY_PLACEHOLDER)
+        text.includes("ANTHROPIC_AUTH_TOKEN=" + KEY_PLACEHOLDER)
       )
     ).toBeTruthy()
+    expect(screen.getByText(/X-Ditto-Session-Id: my-project/)).toBeTruthy()
+    expect(screen.queryByText(/ANTHROPIC_API_KEY=/)).toBeNull()
     fireEvent.click(screen.getByRole("tab", { name: "Vercel AI SDK" }))
     expect(screen.getByText(/ditto.chat\("fable-work"\)/)).toBeTruthy()
   })
 
-  it("embeds the fresh key and adds a Codex config", () => {
+  it("embeds the fresh key and shows a Responses-wire Codex config", () => {
     render(() => (
       <InferenceIntegrations
         baseUrl="https://api.test/v1"
@@ -43,13 +52,18 @@ describe("InferenceIntegrations", () => {
         apiKey="ditto_inf_abc123"
       />
     ))
-    expect(screen.getAllByText(/ditto_inf_abc123/).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole("tab", { name: "Codex CLI" }))
-    expect(screen.getByText(/model_provider = "ditto"/)).toBeTruthy()
-    expect(screen.getByText(/wire_api = "chat"/)).toBeTruthy()
+    expect(screen.getAllByText(/ditto_inf_abc123/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/^model_provider = "ditto"/)).toBeTruthy()
+    expect(screen.getByText(/^wire_api = "responses"/)).toBeTruthy()
+    expect(screen.queryByText(/^wire_api = "chat"/)).toBeNull()
     expect(
-      integrationText("codex", "https://api.test/v1", "work", "k1")
-    ).toContain("export DITTO_API_KEY=k1")
+      screen.getByText(/-c model_providers.ditto.wire_api="responses"/)
+    ).toBeTruthy()
+    const text = integrationText("codex", "https://api.test/v1", "work", "k1")
+    expect(text).toContain("export DITTO_API_KEY=k1")
+    expect(text).toContain('base_url="https://api.test/v1"')
+    expect(text).not.toContain('wire_api = "chat"')
   })
 
   it("builds copy text per integration", () => {
@@ -59,6 +73,13 @@ describe("InferenceIntegrations", () => {
     )
     expect(integrationText("cursor", "https://api.test/v1", "m")).toContain(
       "Custom model            m"
+    )
+    expect(integrationText("ditto-cli", "https://api.test/v1", "m")).toBe(
+      [
+        "npx -y @heyditto/cli login",
+        "npx -y @heyditto/cli claude --endpoint m",
+        "npx -y @heyditto/cli codex --endpoint m",
+      ].join("\n")
     )
   })
 })
