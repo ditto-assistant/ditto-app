@@ -1240,3 +1240,21 @@ button.v2-connector-attachment-state {
     display: none;
   }
 }
+
+.v2-connector-menu-reactions {
+  display: flex;
+}
+
+.v2-connector-menu-reactions button {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 44px;
+  padding: 4px;
+  font-size: 18px;
+}
+
+.v2-connector-message-menu {
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+}

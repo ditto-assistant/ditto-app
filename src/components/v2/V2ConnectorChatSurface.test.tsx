@@ -751,6 +751,86 @@ describe("V2ConnectorChatSurface message actions", () => {
     isFromSelf: true,
   }
 
+  it("opens message actions at a right-click and replies to the selected provider message", async () => {
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
+    expect(fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })).toBe(
+      false
+    )
+    await Promise.resolve()
+    const menu = screen.getByTestId("message-menu")
+    expect(menu.style.position).toBe("fixed")
+    expect(menu.style.left).toBe("120px")
+    expect(menu.style.top).toBe("140px")
+    expect(menu.querySelector('[data-testid="action-edit"]')).toBeNull()
+    const reply = [...menu.querySelectorAll("button")].find(
+      (button) => button.textContent === "Reply"
+    )!
+    fireEvent.click(reply)
+    type("native reply")
+    submitViaEnter()
+    expect(mocks.threadSend.mock.calls[0][1].replyToMessageId).toBe("500")
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+  })
+
+  it("supports keyboard opening, arrow navigation, escape focus restoration and outside dismissal", async () => {
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
+    row.focus()
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true })
+    await Promise.resolve()
+    let menu = screen.getByTestId("message-menu")
+    const buttons = menu.querySelectorAll("button")
+    expect(document.activeElement).toBe(buttons[0])
+    fireEvent.keyDown(buttons[0], { key: "ArrowDown" })
+    expect(document.activeElement).toBe(buttons[1])
+    fireEvent.keyDown(buttons[1], { key: "Escape" })
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+    expect(document.activeElement).toBe(row)
+    fireEvent.keyDown(row, { key: "ContextMenu" })
+    await Promise.resolve()
+    menu = screen.getByTestId("message-menu")
+    fireEvent.click(menu.querySelector(".v2-connector-menu-reactions button")!)
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍")
+    fireEvent.contextMenu(row, { clientX: 80, clientY: 90 })
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+  })
+
+  it("repositions an open context menu and toggles the ellipsis closed", async () => {
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
+    fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })
+    await Promise.resolve()
+    fireEvent.contextMenu(row, { clientX: 220, clientY: 240 })
+    await Promise.resolve()
+    expect(screen.getByTestId("message-menu").style.left).toBe("220px")
+    expect(screen.getByTestId("message-menu").style.top).toBe("240px")
+    fireEvent.pointerDown(document.body)
+    const more = screen.getByTestId("action-more")
+    fireEvent.click(more)
+    await Promise.resolve()
+    fireEvent.pointerDown(more)
+    fireEvent.click(more)
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+  })
+
+  it("preserves the browser context menu for links", () => {
+    mocks.messages = [
+      { ...theirMessage, text: "[Website](https://example.com)" },
+    ]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
+    const link = document.createElement("a")
+    link.href = "https://example.com"
+    row.append(link)
+    expect(fireEvent.contextMenu(link)).toBe(true)
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+  })
+
   it("replies to a message, quoting it in the composer and on send", () => {
     mocks.messages = [theirMessage]
     render(() => <V2ConnectorChatSurface session={session()} />)

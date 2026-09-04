@@ -27,7 +27,8 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic, Portal } from "solid-js/web"
+import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
   CONNECTOR_SEND_MAX_BYTES,
   CONNECTOR_SEND_MAX_FILES,
@@ -518,16 +519,56 @@ const ReactionPills: Component<{
 const MessageActions: Component<{
   message: ConnectorMessage
   actions: MessageRowActions
+  contextPoint?: { x: number; y: number }
+  onCloseContext: () => void
+  restoreContextFocus: () => void
 }> = (props) => {
   const t = useT()
   const allowed = createMemo(() => connectorMessageActions(props.message))
   const [pickerOpen, setPickerOpen] = createSignal(false)
   const [menuOpen, setMenuOpen] = createSignal(false)
 
+  let menu: HTMLDivElement | undefined = undefined
+  let moreButton: HTMLButtonElement | undefined = undefined
   const close = (): void => {
+    props.onCloseContext()
     setPickerOpen(false)
     setMenuOpen(false)
   }
+
+  createEffect(() => {
+    if (!props.contextPoint && !menuOpen()) return
+    setPickerOpen(false)
+    const requestedPoint = props.contextPoint
+    queueMicrotask(() => {
+      const element = menu
+      const anchor = moreButton?.getBoundingClientRect()
+      const point =
+        requestedPoint ??
+        (anchor ? { x: anchor.left, y: anchor.bottom } : undefined)
+      if (!point || !element?.isConnected) return
+      const rect = element.getBoundingClientRect()
+      element.style.left = `${Math.max(8, Math.min(point.x, window.innerWidth - rect.width - 8))}px`
+      element.style.top = `${Math.max(8, Math.min(point.y, window.innerHeight - rect.height - 8))}px`
+      element.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+    })
+    const dismiss = (event: Event): void => {
+      if (
+        menu?.contains(event.target as Node) ||
+        moreButton?.contains(event.target as Node)
+      )
+        return
+      close()
+    }
+    document.addEventListener("pointerdown", dismiss)
+    document.addEventListener("scroll", dismiss, true)
+    window.addEventListener("resize", close)
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", dismiss)
+      document.removeEventListener("scroll", dismiss, true)
+      window.removeEventListener("resize", close)
+    })
+  })
 
   return (
     <Show when={allowed().canReply || allowed().canReact}>
@@ -538,7 +579,8 @@ const MessageActions: Component<{
           // Closing on focus leaving the whole bar (not on moving between its
           // own buttons) is what lets Tab walk the menu without it vanishing.
           if (event.currentTarget.contains(event.relatedTarget as Node)) return
-          close()
+          if (menu?.contains(event.relatedTarget as Node)) return
+          if (!props.contextPoint) close()
         }}
       >
         <Show when={allowed().canReact}>
@@ -580,6 +622,9 @@ const MessageActions: Component<{
               setPickerOpen(false)
               setMenuOpen(!menuOpen())
             }}
+            ref={(element) => {
+              moreButton = element
+            }}
             data-testid="action-more"
           >
             <EllipsisVertical size={15} aria-hidden="true" />
@@ -612,55 +657,138 @@ const MessageActions: Component<{
           </div>
         </Show>
 
-        <Show when={menuOpen()}>
-          <div
-            class="v2-connector-message-menu"
-            role="menu"
-            aria-label={t(msg("More actions"))}
-            data-testid="message-menu"
-          >
-            <Show when={allowed().canEdit}>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
+        <Show when={menuOpen() || props.contextPoint}>
+          <Portal mount={getInteractiveOverlayRoot()}>
+            <div
+              class="v2-connector-message-menu"
+              role="menu"
+              aria-label={t(msg("More actions"))}
+              data-testid="message-menu"
+              ref={(element) => {
+                menu = element
+              }}
+              style={{
+                position: "fixed",
+                bottom: "auto",
+                right: "auto",
+                "z-index": 50,
+              }}
+              onFocusOut={(event) => {
+                if (moreButton?.contains(event.relatedTarget as Node)) return
+                if (!event.currentTarget.contains(event.relatedTarget as Node))
                   close()
-                  props.actions.onEdit(props.message)
-                }}
-                data-testid="action-edit"
-              >
-                {t(msg("Edit"))}
-              </button>
-            </Show>
-            <Show when={allowed().canDeleteForEveryone}>
-              <button
-                type="button"
-                role="menuitem"
-                class="is-destructive"
-                onClick={() => {
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  const fromContext = !!props.contextPoint
                   close()
-                  props.actions.onDelete(props.message, true)
-                }}
-                data-testid="action-delete-everyone"
-              >
-                {t(msg("Delete for everyone"))}
-              </button>
-            </Show>
-            <Show when={allowed().canDelete}>
-              <button
-                type="button"
-                role="menuitem"
-                class="is-destructive"
-                onClick={() => {
-                  close()
-                  props.actions.onDelete(props.message, false)
-                }}
-                data-testid="action-delete"
-              >
-                {t(msg("Delete for me"))}
-              </button>
-            </Show>
-          </div>
+                  if (fromContext) props.restoreContextFocus()
+                  else moreButton?.focus()
+                } else if (
+                  ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
+                ) {
+                  event.preventDefault()
+                  const items = [
+                    ...event.currentTarget.querySelectorAll<HTMLElement>(
+                      '[role="menuitem"]'
+                    ),
+                  ]
+                  const index = items.indexOf(
+                    document.activeElement as HTMLElement
+                  )
+                  const next =
+                    event.key === "Home"
+                      ? 0
+                      : event.key === "End"
+                        ? items.length - 1
+                        : (index +
+                            (event.key === "ArrowUp" ? -1 : 1) +
+                            items.length) %
+                          items.length
+                  items[next]?.focus()
+                }
+              }}
+            >
+              <Show when={props.contextPoint && allowed().canReply}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close()
+                    props.actions.onReply(props.message)
+                  }}
+                >
+                  {t(msg("Reply"))}
+                </button>
+              </Show>
+              <Show when={props.contextPoint && allowed().canReact}>
+                <div
+                  class="v2-connector-menu-reactions"
+                  role="group"
+                  aria-label={t(msg("Add a reaction"))}
+                >
+                  <For each={CONNECTOR_QUICK_REACTIONS}>
+                    {(emoji) => (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        aria-label={t(msg("React with {{emoji}}"), { emoji })}
+                        onClick={() => {
+                          close()
+                          props.actions.onReact(props.message, emoji)
+                        }}
+                      >
+                        {emoji}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
+              <Show when={allowed().canEdit}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close()
+                    props.actions.onEdit(props.message)
+                  }}
+                  data-testid="action-edit"
+                >
+                  {t(msg("Edit"))}
+                </button>
+              </Show>
+              <Show when={allowed().canDeleteForEveryone}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="is-destructive"
+                  onClick={() => {
+                    close()
+                    props.actions.onDelete(props.message, true)
+                  }}
+                  data-testid="action-delete-everyone"
+                >
+                  {t(msg("Delete for everyone"))}
+                </button>
+              </Show>
+              <Show when={allowed().canDelete}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="is-destructive"
+                  onClick={() => {
+                    close()
+                    props.actions.onDelete(props.message, false)
+                  }}
+                  data-testid="action-delete"
+                >
+                  {t(msg("Delete for me"))}
+                </button>
+              </Show>
+            </div>
+          </Portal>
         </Show>
       </div>
     </Show>
@@ -677,6 +805,32 @@ const PlatformMessageRow: Component<{
   const t = useT()
   const item = () => props.item
   const senderName = () => item().message.senderName || item().message.senderId
+  const [contextPoint, setContextPoint] = createSignal<{
+    x: number
+    y: number
+  }>()
+  let row: HTMLDivElement | undefined = undefined
+  const openContext = (event: MouseEvent | KeyboardEvent): void => {
+    const allowed = connectorMessageActions(item().message)
+    if (!allowed.canReply && !allowed.canReact && !allowed.canDelete) return
+    const selection = window.getSelection()
+    if (selection?.toString() && row?.contains(selection.anchorNode)) return
+    // Keep browser link/image and text-editing menus available.
+    if (
+      (event.target as Element).closest(
+        "a, input, textarea, [contenteditable=true], img, video, audio"
+      )
+    )
+      return
+    event.preventDefault()
+    event.stopPropagation()
+    const rect = row!.getBoundingClientRect()
+    setContextPoint(
+      event instanceof MouseEvent && (event.clientX || event.clientY)
+        ? { x: event.clientX, y: event.clientY }
+        : { x: rect.left + 16, y: rect.top + 24 }
+    )
+  }
   return (
     <div
       class="connector-message"
@@ -684,6 +838,18 @@ const PlatformMessageRow: Component<{
         "is-own": item().message.isFromSelf,
         "is-continuation": item().continuation,
         "is-unattributed": !senderName() && !item().message.isFromSelf,
+      }}
+      ref={(element) => {
+        row = element
+      }}
+      tabIndex={0}
+      onContextMenu={openContext}
+      onKeyDown={(event) => {
+        if (
+          event.key === "ContextMenu" ||
+          (event.shiftKey && event.key === "F10")
+        )
+          openContext(event)
       }}
       data-message-id={item().message.messageId}
     >
@@ -755,7 +921,13 @@ const PlatformMessageRow: Component<{
           </time>
         </Show>
       </div>
-      <MessageActions message={item().message} actions={props.actions} />
+      <MessageActions
+        message={item().message}
+        actions={props.actions}
+        contextPoint={contextPoint()}
+        onCloseContext={() => setContextPoint(undefined)}
+        restoreContextFocus={() => row?.focus()}
+      />
     </div>
   )
 }

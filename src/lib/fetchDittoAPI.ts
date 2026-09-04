@@ -132,7 +132,17 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       return { ok: undefined as z.infer<TSchema> }
     }
 
-    const rawData: unknown = JSON.parse(text)
+    let rawData: unknown
+    try {
+      rawData = JSON.parse(text)
+    } catch (cause) {
+      return {
+        err: new ResponseValidationError(
+          "Ditto returned an unexpected response. This action may not be available on the current server yet. Please try again after the service has updated.",
+          { cause }
+        ),
+      }
+    }
     const parseResult = schema.safeParse(rawData)
     if (!parseResult.success) {
       console.error("[fetchDittoAPI] Response validation failed", {
@@ -244,7 +254,7 @@ export function parseDittoErrorResponse(
 
   return new DittoHTTPError(
     response.status,
-    `HTTP ${response.status}: ${trimmedText || "Unknown error"}`,
+    `HTTP ${response.status}: ${/^\s*</.test(text) || contentType.includes("text/html") ? "The service is temporarily unavailable. Please try again shortly." : trimmedText || "Unknown error"}`,
     { bodyText: trimmedText || "Unknown error" }
   )
 }
