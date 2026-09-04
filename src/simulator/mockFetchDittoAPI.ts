@@ -2763,6 +2763,71 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { sessions: [] } }
   }
 
+  // First-class agents (sidebar folders, connections): the simulator has no
+  // agents, so the app falls back to grouping threads by their own ids.
+  if (/^\/api\/v5\/chat-agents(\?.*)?$/.test(path)) {
+    if (method === "POST") {
+      return {
+        handled: true,
+        status: 201,
+        body: {
+          id: "sim-agent",
+          kind: "chat",
+          name: "Simulator agent",
+          mainThreadId: "sim-agent",
+          kgId: "",
+          status: "active",
+          pinned: false,
+          threadCount: 1,
+          lastActivityAt: simulatorTimestamp,
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+          metadata: {},
+          connections: [],
+        },
+      }
+    }
+    return { handled: true, status: 200, body: { agents: [] } }
+  }
+
+  if (/^\/api\/v5\/chat-agents\/[^/]+\/threads(\?.*)?$/.test(path)) {
+    if (method === "POST") {
+      return {
+        handled: true,
+        status: 201,
+        body: {
+          id: `sim-thread-${Date.now()}`,
+          type: "chat",
+          title: "New Thread",
+          status: "active",
+          pinned: false,
+          agentId: "sim-agent",
+          threadKind: "normal",
+          metadata: null,
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+        },
+      }
+    }
+    return { handled: true, status: 200, body: { items: [] } }
+  }
+
+  if (/^\/api\/v5\/chat-agents\/[^/]+\/sessions(\?.*)?$/.test(path)) {
+    return { handled: true, status: 200, body: { sessions: [] } }
+  }
+
+  if (
+    /^\/api\/v5\/chat-agents\/[^/]+\/connections(\/[^/]+)?(\?.*)?$/.test(path)
+  ) {
+    if (method === "DELETE") return { handled: true, status: 204 }
+    return { handled: true, status: 200, body: { connections: [] } }
+  }
+
+  if (/^\/api\/v2\/oauth\/grants(\/[^/]+)?(\?.*)?$/.test(path)) {
+    if (method === "DELETE") return { handled: true, status: 204 }
+    return { handled: true, status: 200, body: { grants: [] } }
+  }
+
   if (path === "/api/v2/mcp/keys") {
     return {
       handled: true,
