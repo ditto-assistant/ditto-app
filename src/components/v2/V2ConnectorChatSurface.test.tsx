@@ -12,6 +12,10 @@ import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import type { ConnectorPrivateExchange } from "@/lib/connectorChat"
+import {
+  recordConnectorTyping,
+  resetConnectorTyping,
+} from "@/lib/connectorTyping"
 import V2ConnectorChatSurface, {
   V2ConnectorChatSkeleton,
 } from "./V2ConnectorChatSurface"
@@ -37,6 +41,7 @@ const mocks = vi.hoisted(() => ({
   dittoSending: false,
   pendingExchange: null as ConnectorPrivateExchange | null,
   attachmentFetch: vi.fn(),
+  setTyping: vi.fn(() => Promise.resolve({ ok: undefined })),
   threadOnSendError: undefined as
     | ((
         text: string,
@@ -51,6 +56,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/api/connectors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/connectors")>()),
   fetchConnectorAttachment: mocks.attachmentFetch,
+  setConnectorTyping: mocks.setTyping,
 }))
 
 const platformMessage = {
@@ -196,6 +202,8 @@ beforeEach(() => {
   mocks.threadSending = false
   mocks.dittoSending = false
   mocks.pendingExchange = null
+  mocks.setTyping.mockClear()
+  resetConnectorTyping()
   mocks.attachmentFetch.mockReset()
   mocks.attachmentFetch.mockResolvedValue({
     ok: new Blob(["photo"], { type: "image/jpeg" }),
@@ -929,5 +937,132 @@ describe("V2ConnectorChatSurface @mentions", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     typeWithCaret("mail me@example.com")
     expect(screen.queryByTestId("mention-picker")).toBeNull()
+  })
+})
+
+/**
+ * Typing indicators. The rules that matter are about restraint: tell the
+ * platform only while the user is really typing in the thread, never while
+ * they are talking privately to Ditto, and always stop when they send or leave.
+ */
+describe("V2ConnectorChatSurface typing", () => {
+  it("shows who is typing on the other end", () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    expect(screen.queryByTestId("connector-typing")).toBeNull()
+
+    recordConnectorTyping([
+      {
+        sessionId: active.id,
+        senderId: "11",
+        senderName: "Maya Chen",
+        action: "typing",
+        expiresInMs: 6000,
+      },
+    ])
+    expect(screen.getByTestId("connector-typing").textContent).toContain(
+      "Maya Chen is typing…"
+    )
+  })
+
+  it("says what they are actually doing", () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    recordConnectorTyping([
+      {
+        sessionId: active.id,
+        senderId: "11",
+        senderName: "Maya Chen",
+        action: "voice",
+        expiresInMs: 6000,
+      },
+    ])
+    expect(screen.getByTestId("connector-typing").textContent).toContain(
+      "recording a voice message"
+    )
+  })
+
+  it("ignores typing in a different thread", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    recordConnectorTyping([
+      {
+        sessionId: "external:telegram-somewhere-else",
+        senderId: "11",
+        senderName: "Maya Chen",
+        action: "typing",
+        expiresInMs: 6000,
+      },
+    ])
+    expect(screen.queryByTestId("connector-typing")).toBeNull()
+  })
+
+  it("tells the platform while the user types, and stops on send", () => {
+    // Held: `session={session()}` would mint a new session per prop read, and
+    // this test is about what happens across keystrokes in ONE thread.
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+
+    type("hey")
+    expect(mocks.setTyping).toHaveBeenCalledTimes(1)
+    expect(mocks.setTyping).toHaveBeenCalledWith(expect.any(String), "typing")
+
+    // A burst of keystrokes is one ping: the platform status lasts seconds.
+    type("hey the")
+    type("hey there")
+    expect(mocks.setTyping).toHaveBeenCalledTimes(1)
+
+    submitViaEnter()
+    // Sending must clear the status, or the recipient sees "typing…" hanging
+    // under a message that already arrived.
+    expect(mocks.setTyping).toHaveBeenLastCalledWith(
+      expect.any(String),
+      "cancel"
+    )
+  })
+
+  it("stops when the user empties the composer", () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    type("hey")
+    mocks.setTyping.mockClear()
+    type("")
+    expect(mocks.setTyping).toHaveBeenCalledWith(expect.any(String), "cancel")
+  })
+
+  it("never reports typing during a private Ditto exchange", () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+
+    type("what did we decide?")
+    expect(mocks.setTyping).not.toHaveBeenCalled()
+  })
+
+  it("does not report typing on a read-only connection", () => {
+    mocks.connection.capabilities = {
+      canSend: false,
+      sendHint: "Reconnect Telegram to send",
+      sendMode: "read_only",
+    }
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    // The composer falls back to Ditto mode here, and nothing may reach the
+    // platform from a connection that cannot write to it.
+    type("hello")
+    expect(mocks.setTyping).not.toHaveBeenCalled()
+  })
+
+  it("stops typing in the thread it is leaving, not the one it enters", () => {
+    const first = session()
+    const [current, setCurrent] = createSignal(first)
+    render(() => <V2ConnectorChatSurface session={current()} />)
+    type("half a thought")
+    mocks.setTyping.mockClear()
+
+    setCurrent(session())
+    // The cancel must name the thread that is showing the indicator. Sending
+    // it to the thread just opened would leave the first person watching a
+    // "typing…" that never becomes a message.
+    expect(mocks.setTyping).toHaveBeenCalledWith(first.id, "cancel")
   })
 })

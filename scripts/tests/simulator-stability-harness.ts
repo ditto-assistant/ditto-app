@@ -1839,6 +1839,100 @@ async function runV2ConnectorMessageParity(page: Page) {
   return { ...state, reactionRemoved: mineBefore?.trim() }
 }
 
+/**
+ * Typing indicators, both directions, against the simulator.
+ *
+ * Inbound is driven through the simulator control rather than a real socket:
+ * the point is that a notice pushed for THIS thread renders, times out, and
+ * never leaks into another thread. Outbound is the composer's own pings, which
+ * the simulator counts because it answers them before they become requests.
+ */
+async function runV2ConnectorTypingIndicators(page: Page) {
+  await openSimulatorConnectorThread(page)
+  const sessionID = "external:telegram-sim-1"
+
+  // --- inbound
+  await page.evaluate((session) => {
+    window.__dittoSimulator!.connectorTyping({
+      sessionId: session,
+      senderName: "Maya Chen",
+      action: "typing",
+    })
+  }, sessionID)
+  const indicator = page.getByTestId("connector-typing")
+  await indicator.waitFor({ state: "visible", timeout: 10_000 })
+  const single = (await indicator.textContent()) ?? ""
+  if (!single.includes("Maya Chen is typing")) {
+    throw new Error(`indicator = ${single}, want the typer named`)
+  }
+
+  // A second person collapses the sentence rather than stacking rows.
+  await page.evaluate((session) => {
+    window.__dittoSimulator!.connectorTyping({
+      sessionId: session,
+      senderId: "22",
+      senderName: "Jordan Avery",
+      action: "voice",
+    })
+  }, sessionID)
+  await page.waitForTimeout(300)
+  const together = (await indicator.textContent()) ?? ""
+  if (!together.includes("and")) {
+    throw new Error(`two typers rendered as ${together}`)
+  }
+
+  // --- it must expire on its own: nobody sends a cancel when they wander off.
+  await page.evaluate((session) => {
+    window.__dittoSimulator!.connectorTyping({
+      sessionId: session,
+      senderName: "Maya Chen",
+      action: "typing",
+      expiresInMs: 500,
+    })
+    window.__dittoSimulator!.connectorTyping({
+      sessionId: session,
+      senderId: "22",
+      senderName: "Jordan Avery",
+      action: "voice",
+      expiresInMs: 500,
+    })
+  }, sessionID)
+  await page.waitForTimeout(2_000)
+  if (await indicator.isVisible().catch(() => false)) {
+    throw new Error("an expired typing notice is still on screen")
+  }
+
+  // --- outbound: typing in the composer tells the platform, once.
+  const field = page.locator("[data-testid=v2-connector-composer] textarea")
+  await field.click()
+  await field.type("hey there")
+  await page.waitForTimeout(400)
+  const afterTyping = await page.evaluate(
+    (session) => window.__dittoSimulator!.connectorTypingPings(session),
+    sessionID
+  )
+  if (afterTyping.typing < 1) {
+    throw new Error("the composer never told the platform the user is typing")
+  }
+  if (afterTyping.typing > 2) {
+    throw new Error(
+      `the composer sent ${afterTyping.typing} pings for one burst of typing`
+    )
+  }
+
+  // Sending must clear the status, or it hangs under a delivered message.
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(600)
+  const afterSend = await page.evaluate(
+    (session) => window.__dittoSimulator!.connectorTypingPings(session),
+    sessionID
+  )
+  if (afterSend.cancel < 1) {
+    throw new Error("sending did not stop the typing status")
+  }
+  return { ...afterSend, indicatorCleared: true }
+}
+
 async function measureTouchTarget(
   locator: Locator,
   label: string
@@ -2148,6 +2242,11 @@ async function main() {
       id: "v2-connector-media-send-stays-pinned",
       shell: "v2",
       run: () => runV2ConnectorMediaSendStaysPinned(page),
+    },
+    {
+      id: "v2-connector-typing-indicators",
+      shell: "v2",
+      run: () => runV2ConnectorTypingIndicators(page),
     },
     {
       id: "v2-connector-message-parity",

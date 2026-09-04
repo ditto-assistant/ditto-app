@@ -18,6 +18,7 @@ import {
   type ComposerScope,
   connectorEventInvalidations,
   connectorMessageEventUpdates,
+  connectorTypingEventNotices,
   countQueuedMessages,
   countRunningMessages,
   createQueryInvalidationQueue,
@@ -1952,5 +1953,91 @@ describe("planQueueMessage", () => {
     expect(
       planQueueMessage(event({ type: "message", id: "a", status: "queued" }))
     ).toBeNull()
+  })
+})
+
+describe("connectorTypingEventNotices", () => {
+  const typingEvent = (data: unknown) =>
+    event({ type: "connector.typing", topic: userTopic(SELF), data })
+
+  it("reads the notices pushed for this user", () => {
+    const notices = connectorTypingEventNotices(
+      typingEvent({
+        provider: "telegram",
+        sessionIDs: ["external:telegram-1"],
+        typing: [
+          {
+            sessionId: "external:telegram-1",
+            senderId: "11",
+            senderName: "Maya Chen",
+            action: "voice",
+            expiresInMs: 6000,
+          },
+        ],
+      }),
+      SELF
+    )
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toMatchObject({
+      sessionId: "external:telegram-1",
+      senderId: "11",
+      senderName: "Maya Chen",
+      action: "voice",
+    })
+  })
+
+  it("ignores events that are not this user's typing", () => {
+    expect(
+      connectorTypingEventNotices(
+        event({
+          type: "connector.typing",
+          topic: userTopic("someone-else"),
+          data: {
+            typing: [{ sessionId: "s", senderId: "1", action: "typing" }],
+          },
+        }),
+        SELF
+      )
+    ).toEqual([])
+    expect(
+      connectorTypingEventNotices(typingEvent({ messages: [] }), SELF)
+    ).toEqual([])
+    expect(connectorTypingEventNotices(typingEvent(null), SELF)).toEqual([])
+  })
+
+  it("drops malformed notices instead of the whole batch", () => {
+    const notices = connectorTypingEventNotices(
+      typingEvent({
+        typing: [
+          { sessionId: "", senderId: "1", action: "typing" },
+          {
+            sessionId: "external:telegram-1",
+            senderId: "11",
+            action: "typing",
+          },
+          "not an object",
+        ],
+      }),
+      SELF
+    )
+    expect(notices.map((n) => n.senderId)).toEqual(["11"])
+  })
+
+  it("degrades an unknown action rather than dropping the typer", () => {
+    // A newer backend may report an action this build has never heard of; the
+    // person is still typing, which is the part that matters.
+    const notices = connectorTypingEventNotices(
+      typingEvent({
+        typing: [
+          {
+            sessionId: "external:telegram-1",
+            senderId: "11",
+            action: "juggling",
+          },
+        ],
+      }),
+      SELF
+    )
+    expect(notices[0]?.action).toBe("typing")
   })
 })

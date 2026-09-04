@@ -596,3 +596,48 @@ export function listConnectorParticipants(
     ConnectorParticipantListSchema
   ).then((r) => (r.err ? r : { ok: r.ok.participants }))
 }
+
+// What someone is doing in a conversation. Telegram distinguishes typing from
+// recording a voice note from uploading a photo, and saying which is the
+// difference between "Maya is typing…" and "Maya is recording a voice message…".
+export const ConnectorTypingActionSchema = z
+  .enum(["typing", "photo", "video", "voice", "document", "sticker", "cancel"])
+  .catch("typing")
+export type ConnectorTypingAction = z.infer<typeof ConnectorTypingActionSchema>
+
+// One person doing something in one conversation. `expiresInMs` is how long the
+// notice stays true without a refresh — the indicator has to time itself out,
+// because someone who closes their laptop mid-sentence never sends a cancel.
+export const ConnectorTypingNoticeSchema = z.object({
+  sessionId: z.string(),
+  senderId: z.string().optional().default(""),
+  senderName: z.string().optional().default(""),
+  action: ConnectorTypingActionSchema,
+  expiresInMs: z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? 6000),
+})
+export type ConnectorTypingNotice = z.infer<typeof ConnectorTypingNoticeSchema>
+
+/**
+ * Tells the platform what the user is doing in this conversation, so the person
+ * on the other end sees it in their own client.
+ *
+ * Fire-and-forget: callers do not await it and there is no body to read. A lost
+ * typing ping breaks nothing, and the server throttles repeats anyway, so the
+ * client can call this on every keystroke without thinking about it.
+ */
+export function setConnectorTyping(
+  sessionID: string,
+  action: ConnectorTypingAction = "typing"
+): Promise<Result<void>> {
+  return fetchDittoAPI(
+    (uid) => `${connectorThreadURL(uid, sessionID)}/typing`,
+    z.unknown().transform((): void => undefined),
+    { method: "POST", body: { action } }
+  )
+}

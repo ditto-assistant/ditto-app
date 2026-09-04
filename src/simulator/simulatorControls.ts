@@ -1,4 +1,7 @@
 import type { QueryClient } from "@tanstack/solid-query"
+import type { ConnectorTypingAction } from "@/api/connectors"
+import { recordConnectorTyping } from "@/lib/connectorTyping"
+import { simulatorTypingPingsFor } from "@/simulator/mockChatState"
 import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
 import {
   requestAgentTasks,
@@ -69,6 +72,24 @@ declare global {
       resetMCPServers: () => Promise<void>
       refetchAppReview: () => Promise<void>
       refetchFeatures: () => Promise<void>
+      /**
+       * Push a typing notice into a connector thread, as the realtime socket
+       * would. The simulator is offline, so this is the only way to drive the
+       * indicator — and the indicator is precisely the thing that is hard to
+       * eyeball without a second Telegram account.
+       */
+      /** Outbound typing pings the composer has sent for one thread. */
+      connectorTypingPings: (sessionId: string) => {
+        typing: number
+        cancel: number
+      }
+      connectorTyping: (input: {
+        sessionId: string
+        senderName?: string
+        senderId?: string
+        action?: ConnectorTypingAction
+        expiresInMs?: number
+      }) => void
       /**
        * Complete a Google connection the way a finished OAuth round trip
        * would, so the onboarding deck's connected state and completion card
@@ -222,6 +243,19 @@ export function installSimulatorControls(
     },
     refetchFeatures: async () => {
       await queryClient.refetchQueries({ queryKey: ["features"] })
+    },
+    connectorTypingPings: (sessionId: string) =>
+      simulatorTypingPingsFor(sessionId),
+    connectorTyping: ({
+      sessionId,
+      senderName = "Maya Chen",
+      senderId = "11",
+      action = "typing",
+      expiresInMs = 6000,
+    }) => {
+      recordConnectorTyping([
+        { sessionId, senderId, senderName, action, expiresInMs },
+      ])
     },
     connectGoogle: async () => {
       connectSimulatorGoogle()

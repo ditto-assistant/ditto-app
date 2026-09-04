@@ -757,6 +757,65 @@ button.v2-connector-attachment-state {
   outline-offset: 1px;
 }
 
+/* --------------------------------------------------------------- typing */
+
+/* Sits between the stream and the composer, where every chat app puts it, and
+   takes its own row so its appearance never nudges the message list. */
+.v2-connector-typing {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  padding: 2px 16px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.v2-connector-typing-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.v2-connector-typing-dots span {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: v2-connector-typing-bounce 1.2s infinite ease-in-out;
+}
+
+.v2-connector-typing-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.v2-connector-typing-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes v2-connector-typing-bounce {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+/* The dots are decoration; the sentence carries the meaning, so motion-averse
+   readers lose nothing by holding them still. */
+@media (prefers-reduced-motion: reduce) {
+  .v2-connector-typing-dots span {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
 /* -------------------------------------------------------------- composer */
 
 .v2-connector-composer {

@@ -67,6 +67,7 @@ import {
   type ChatQueueState,
   connectorEventInvalidations,
   connectorMessageEventUpdates,
+  connectorTypingEventNotices,
   createQueryInvalidationQueue,
   MAIN_SESSION_ID,
   planQueueMessage,
@@ -75,6 +76,7 @@ import {
   type QueueSnapshotPatch,
 } from "@/lib/chatSocketBridge"
 import { mergeConnectorMessagePages } from "@/lib/connectorChat"
+import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 
 interface ChatSocketContextValue {
@@ -289,6 +291,11 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // route their sessions refresh through the 1.5s queued-turn debounce:
       // delaying an initial socket rehydrate can land during unrelated composer
       // interaction and remount the shell well after connection setup.
+      // Typing is ephemeral and never touches the query cache: it lands in
+      // its own store and expires on a clock. Handled before the message
+      // plumbing because it shares none of it.
+      recordConnectorTyping(connectorTypingEventNotices(event, uid))
+
       const pushedConnectorMessages = connectorMessageEventUpdates(event, uid)
       const pendingMessageKeys: QueryKey[] = []
       const messagesBySession = new Map<

@@ -1471,6 +1471,36 @@ export const appendSimulatorConnectorMessage = (
   return message
 }
 
+/**
+ * Outbound typing pings the composer has sent, per thread.
+ *
+ * The simulator answers these before they become network requests, so there is
+ * nothing for a harness to observe otherwise — and "does the composer actually
+ * tell the platform" is exactly what an end-to-end check is for.
+ */
+const simulatorTypingPings = new Map<
+  string,
+  { typing: number; cancel: number }
+>()
+
+export const recordSimulatorTypingPing = (
+  sessionId: string,
+  action: string
+): void => {
+  const current = simulatorTypingPings.get(sessionId) ?? {
+    typing: 0,
+    cancel: 0,
+  }
+  if (action === "cancel") current.cancel += 1
+  else current.typing += 1
+  simulatorTypingPings.set(sessionId, current)
+}
+
+export const simulatorTypingPingsFor = (
+  sessionId: string
+): { typing: number; cancel: number } =>
+  simulatorTypingPings.get(sessionId) ?? { typing: 0, cancel: 0 }
+
 /** Finds one message in a simulated thread, with the list it belongs to. */
 const findSimulatorConnectorMessage = (
   sessionId: string,

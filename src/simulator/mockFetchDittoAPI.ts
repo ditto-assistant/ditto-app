@@ -32,6 +32,7 @@ import {
   listSimulatorSessions,
   makeSimulatorMemory,
   reactToSimulatorConnectorMessage,
+  recordSimulatorTypingPing,
   simulatorConnectorParticipants,
   simulatorTimestamp,
   updateSimulatorSession,
@@ -3194,6 +3195,18 @@ const handleSimulatorRequest = (
     const messageId = decodeURIComponent(connectorMessageMatch[2])
     deleteSimulatorConnectorMessage(sessionId, messageId)
     return { handled: true, status: 200, body: { ok: true } }
+  }
+
+  const connectorTypingMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/typing(?:\?|$)/
+  )
+  if (method === "POST" && connectorTypingMatch) {
+    const sessionId = decodeURIComponent(connectorTypingMatch[1])
+    const body = (options.body ?? {}) as { action?: string }
+    recordSimulatorTypingPing(sessionId, body.action ?? "typing")
+    // The real route answers 204 and the client never reads it; the simulator
+    // only has to not 404 so the composer's fire-and-forget ping is realistic.
+    return { handled: true, status: 204, body: undefined }
   }
 
   const connectorParticipantsMatch = path.match(

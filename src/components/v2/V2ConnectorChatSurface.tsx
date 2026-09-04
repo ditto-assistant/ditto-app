@@ -36,6 +36,7 @@ import {
   type ConnectorMessage,
   type ConnectorParticipant,
   fetchConnectorAttachment,
+  setConnectorTyping,
 } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
@@ -68,6 +69,7 @@ import {
   useConnectorMessages,
   useConnectorParticipants,
 } from "@/hooks/useConnectorMessages"
+import { connectorTypingFor, connectorTypingLabel } from "@/lib/connectorTyping"
 import {
   activeConnectorMentions,
   addConnectorFiles,
@@ -122,6 +124,13 @@ const PIN_THRESHOLD_PX = 48
 
 /** How long a send keeps the view glued to the bottom while media lays out. */
 const SEND_FOLLOW_MS = 2000
+
+/**
+ * Minimum gap between outbound typing pings. Telegram's own status lasts about
+ * six seconds, so this refreshes it with room to spare while collapsing a burst
+ * of keystrokes into one request.
+ */
+const TYPING_PING_INTERVAL_MS = 3500
 
 /**
  * The composer mode the user explicitly chose, per session id, for this app
@@ -856,6 +865,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // The picker only fetches the roster once the user shows intent by typing
   // "@" — see useConnectorParticipants for why that matters.
   const [mentionsRequested, setMentionsRequested] = createSignal(false)
+  // The thread we last told the platform the user is typing in, and when.
+  //
+  // Remembering the SESSION (not just the time) is what makes stopping
+  // correct: by the time a thread switch is observable the component may
+  // already be looking at — or be replaced by — another thread, and a cancel
+  // sent to the wrong one leaves the first person watching a "typing…" that
+  // will never turn into a message.
+  let typingSessionID = ""
+  let typingPingedAt = 0
   const [threadRetry, setThreadRetry] = createSignal<{
     actionId: string
     sessionID: string
@@ -985,6 +1003,51 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     scrollRef.scrollTop = scrollRef.scrollHeight
   }
 
+  /**
+   * Tells the platform the user is typing, from the composer's own keystrokes.
+   *
+   * Fire-and-forget on purpose: nothing about the message depends on it, so a
+   * failure is silent rather than a toast about a feature the user did not ask
+   * for. Only in thread mode — a private Ditto exchange is nobody else's
+   * business, and telling Telegram someone is typing when they are talking to
+   * Ditto would leak exactly that.
+   */
+  const pingTyping = (): void => {
+    if (mode() !== "thread" || !composer().enabled) return
+    const now = Date.now()
+    // The platform's own status lasts seconds, and the server throttles too;
+    // this just avoids a request we already know would be dropped.
+    if (
+      typingSessionID === props.session.id &&
+      now - typingPingedAt < TYPING_PING_INTERVAL_MS
+    ) {
+      return
+    }
+    typingSessionID = props.session.id
+    typingPingedAt = now
+    void setConnectorTyping(props.session.id, "typing")
+  }
+
+  /**
+   * Stops the typing status wherever it was last announced.
+   *
+   * Only sends when there is something to stop, so switching threads without
+   * typing costs nothing — and when there IS something, it goes to the thread
+   * that is actually showing it.
+   */
+  const cancelTyping = (): void => {
+    if (!typingSessionID) return
+    const sessionID = typingSessionID
+    typingSessionID = ""
+    typingPingedAt = 0
+    void setConnectorTyping(sessionID, "cancel")
+  }
+
+  // Leaving the surface entirely (a thread switch recreates it) must stop the
+  // status too, or it lingers for its full six seconds on someone else's
+  // screen after the user has gone.
+  onCleanup(cancelTyping)
+
   onMount(() => {
     scrollToBottom()
     // The container reaches its final size a few frames after mount (surface
@@ -1049,6 +1112,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     on(
       () => props.session.id,
       (id) => {
+        // The remembered session makes this correct without needing to know
+        // which thread we came from.
+        cancelTyping()
         setChosenMode(composerModeChoices.get(id) ?? null)
         // A thread switch must not carry the previous thread's draft into the
         // new one (and a failed-send restore for the old thread is already
@@ -1299,12 +1365,20 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       })
     }
     setDraft("")
+    // The message has landed, so the typing status must go with it — otherwise
+    // the recipient sees "typing…" hanging under a message already sent.
+    cancelTyping()
     if (fieldRef) fieldRef.style.height = ""
     setPinned(true)
     // Media settles late; hold the bottom while it does.
     followSendUntil = Date.now() + SEND_FOLLOW_MS
     requestAnimationFrame(scrollToBottom)
   }
+
+  /** Who is typing on the other end of this thread. */
+  const typingLabel = createMemo(() =>
+    connectorTypingLabel(connectorTypingFor(props.session.id))
+  )
 
   const autoGrow = (el: HTMLTextAreaElement): void => {
     el.style.height = "auto"
@@ -1393,6 +1467,23 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         </ol>
       </div>
 
+      <Show when={typingLabel()}>
+        {(label) => (
+          <p
+            class="v2-connector-typing"
+            role="status"
+            aria-live="polite"
+            data-testid="connector-typing"
+          >
+            <span class="v2-connector-typing-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+            {label()}
+          </p>
+        )}
+      </Show>
       <div
         class="v2-connector-composer"
         data-platform={platform()}
@@ -1717,6 +1808,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 // is a new intent and must receive a fresh key.
                 if (retry && next !== retry.text) setThreadRetry(null)
                 setDraft(next)
+                // Typing is what the user is doing right now; an emptied
+                // composer means they stopped.
+                if (next.trim()) pingTyping()
+                else cancelTyping()
                 setMentionCaret(
                   event.currentTarget.selectionStart ?? next.length
                 )
