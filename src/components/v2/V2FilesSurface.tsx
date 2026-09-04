@@ -24,7 +24,9 @@ import V2MemoryGraphFiles from "@/components/v2/V2MemoryGraphFiles"
 import {
   filesMemoryView,
   filesReturnSurface,
+  mainSurface,
   requestAgentTasks,
+  requestFiles,
   returnFromFiles,
   setFilesMemoryView,
 } from "@/hooks/useHomeScreen"
@@ -394,9 +396,11 @@ const V2_STORAGE_FOLDERS: ReadonlyArray<{
 export function V2FilesSidebarDirectory() {
   const directory = useV2FilesDirectory()
   const workspaces = useWorkspaceDirectory()
-  const memoriesSelected = () => filesMemoryView() !== "closed"
+  const memoriesSelected = () =>
+    mainSurface() === "memories" || filesMemoryView() !== "closed"
 
   const isSelected = (id: V2StorageFolderId): boolean => {
+    if (mainSurface() === "agent-tasks") return id === "tasks"
     if (id === "tasks") return false
     return id === "memories"
       ? memoriesSelected()
@@ -406,6 +410,7 @@ export function V2FilesSidebarDirectory() {
   const folderDetail = (
     folder: (typeof V2_STORAGE_FOLDERS)[number]
   ): string => {
+    if (mainSurface() === "agent-tasks") return folder.detail
     if (folder.id === "memories") {
       if (workspaces.isPending()) return "Loading…"
       const count = workspaces.workspaces().length
@@ -429,6 +434,7 @@ export function V2FilesSidebarDirectory() {
       requestAgentTasks()
       return
     }
+    if (mainSurface() !== "files") requestFiles()
     if (id === "memories") {
       directory.showList()
       setFilesMemoryView("list")

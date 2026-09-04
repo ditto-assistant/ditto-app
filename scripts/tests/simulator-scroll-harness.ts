@@ -3224,7 +3224,7 @@ async function main() {
           await trigger.click()
           await page
             .getByRole("dialog", {
-              name: "Account and workspace sidebar",
+              name: "Chats sidebar",
             })
             .waitFor({ state: "visible", timeout: 45_000 })
           await page.waitForTimeout(300)
@@ -3302,7 +3302,7 @@ async function main() {
           await page.getByRole("button", { name: "Close sidebar" }).click()
           await page
             .getByRole("dialog", {
-              name: "Account and workspace sidebar",
+              name: "Chats sidebar",
             })
             .waitFor({ state: "detached", timeout: 45_000 })
           // The menu unmount timer and foreground-sheet transition intentionally

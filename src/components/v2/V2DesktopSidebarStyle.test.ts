@@ -56,8 +56,9 @@ describe("V2 desktop sidebar style contract", () => {
     expect(finalDesktopStyles).not.toContain("radial-gradient(")
   })
 
-  it("uses one shared sidebar implementation instead of desktop rail states", () => {
-    expect(shellSource).toContain("<V2UnifiedSidebarBoundary />")
+  it("uses the desktop rail and mobile unified sidebar without legacy rail states", () => {
+    expect(shellSource).toContain("<V2DesktopSidebarBoundary")
+    expect(shellSource).toContain("function V2DesktopSidebarBoundary(props:")
     expect(shellSource).toContain(
       "<V2UnifiedSidebarBoundary onClose={props.onClose} />"
     )
@@ -68,7 +69,7 @@ describe("V2 desktop sidebar style contract", () => {
     expect(shellSource).not.toContain("has-desktop-global-rail")
     expect(shellSource).not.toContain("shouldShowV2MasterSidebar")
     expect(finalDesktopStyles).not.toContain("has-desktop-global-rail")
-    expect(finalDesktopStyles).not.toContain("v2-desktop-global-rail")
+    expect(styles).toContain(".v2-desktop-global-rail")
   })
 
   it("centers the three desktop destinations after Temporary moves to composer", () => {

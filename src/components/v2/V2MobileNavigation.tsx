@@ -40,9 +40,11 @@ export function V2DestinationButton(props: {
   compact?: boolean
   detached?: boolean
   onNavigate?: () => void
+  suppressSelection?: boolean
 }) {
   const surfaces = useSurfaceCoordinator()
   const selected = () =>
+    !props.suppressSelection &&
     v2DestinationForSurface(mainSurface()) === props.destination
   const definition = () =>
     V2_PRIMARY_DESTINATIONS.find((item) => item.id === props.destination)!

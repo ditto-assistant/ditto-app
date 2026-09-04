@@ -67,11 +67,11 @@ describe("V2 shell destination registry", () => {
     expect(v2DestinationForSurface("settings")).toBe("friends")
   })
 
-  it("falls back to Chats when Settings has no primary return destination", () => {
+  it("keeps Tasks and its Settings return path inside Folders", () => {
     setMainSurface("agent-tasks")
     requestSettings()
-    expect(v2DestinationForSurface("settings")).toBe("chats")
-    expect(v2DestinationForSurface("agent-tasks")).toBeNull()
+    expect(v2DestinationForSurface("settings")).toBe("files")
+    expect(v2DestinationForSurface("agent-tasks")).toBe("files")
   })
 
   it("keeps the canonical dock present throughout every main surface", () => {
