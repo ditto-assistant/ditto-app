@@ -400,7 +400,8 @@ export function V2FilesSidebarDirectory() {
     mainSurface() === "memories" || filesMemoryView() !== "closed"
 
   const isSelected = (id: V2StorageFolderId): boolean => {
-    if (id === "tasks") return mainSurface() === "agent-tasks"
+    if (mainSurface() === "agent-tasks") return id === "tasks"
+    if (id === "tasks") return false
     return id === "memories"
       ? memoriesSelected()
       : !memoriesSelected() && directory.category() === id
@@ -409,6 +410,7 @@ export function V2FilesSidebarDirectory() {
   const folderDetail = (
     folder: (typeof V2_STORAGE_FOLDERS)[number]
   ): string => {
+    if (mainSurface() === "agent-tasks") return folder.detail
     if (folder.id === "memories") {
       if (workspaces.isPending()) return "Loading…"
       const count = workspaces.workspaces().length

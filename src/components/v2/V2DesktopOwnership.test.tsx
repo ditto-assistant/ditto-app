@@ -6,6 +6,7 @@ import V2HomeSurface from "./V2HomeSurface"
 import V2Shell from "./V2Shell"
 
 const mocks = vi.hoisted(() => ({
+  categoryPending: false,
   createArtifact: vi.fn(),
   focusMainInput: vi.fn(),
   isDesktop: vi.fn(() => true),
@@ -276,7 +277,7 @@ vi.mock("./V2FilesDirectory", () => ({
     folderArtifacts: () => [],
     projects: () => [],
     categoryLabel: () => "Docs",
-    categoryPending: () => false,
+    categoryPending: () => mocks.categoryPending,
     categoryError: () => false,
     categoryEmpty: () => mocks.fileArtifacts.length === 0,
     openingProject: () => null,
@@ -334,6 +335,7 @@ vi.mock("./V2ThreadList", () => ({
 
 describe("V2 desktop content ownership", () => {
   afterEach(() => {
+    mocks.categoryPending = false
     vi.useRealTimers()
     mocks.searchQuery = ""
     mocks.searchFilter = "all"
@@ -551,12 +553,27 @@ describe("V2 desktop content ownership", () => {
       screen.getByRole("button", { name: "Open Tasks folder" })
     ).toHaveAttribute("aria-current", "page")
 
+    expect(
+      screen.getByRole("button", { name: "Open Docs folder" })
+    ).toHaveAttribute("aria-pressed", "false")
+    expect(document.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
+
     await fireEvent.click(
       screen.getByRole("button", { name: "Open Docs folder" })
     )
 
     expect(mocks.selectFileCategory).toHaveBeenCalledWith("docs")
     expect(mocks.requestFiles).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows folder descriptions on a cold Tasks entry", () => {
+    mocks.mainSurface = "agent-tasks"
+    mocks.categoryPending = true
+    render(() => <V2FilesSidebarDirectory />)
+    expect(screen.queryByText("Loading…")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Open Docs folder" })
+    ).not.toHaveAttribute("aria-current")
   })
 
   it("renders graphs above subjects in the Files tray", async () => {

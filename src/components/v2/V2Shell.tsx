@@ -608,7 +608,7 @@ export default function V2Shell(props: V2ShellProps) {
 }
 
 function desktopShowsContextPane(): boolean {
-  return mainSurface() !== "search"
+  return true
 }
 
 function V2DesktopSidebarBoundary(props: {
