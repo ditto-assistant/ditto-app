@@ -15,7 +15,6 @@ import {
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
-import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -35,12 +34,7 @@ import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
-import {
-  mainSurface,
-  setSettingsSurfaceTab,
-  settingsSurfaceTab,
-  type SettingsSurfaceTab,
-} from "@/hooks/useHomeScreen"
+import { mainSurface, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -90,11 +84,6 @@ const sidebarOpenGestureIntent = (
   }
   return deltaX > 0 && deltaX > Math.abs(deltaY) * 1.2 ? "horizontal" : "cancel"
 }
-
-const V2MobileSettingsSurface = lazy(async () => {
-  const settings = await import("@/components/modals/Settings/Settings")
-  return { default: settings.SettingsSurfaceContent }
-})
 
 const V2ContextRightPane = lazy(
   () => import("@/components/v2/V2ContextRightPane")
@@ -897,10 +886,11 @@ function V2MobileSidebar(props: { onClose: () => void; open: boolean }) {
   )
 }
 
-type V2MobileUtilitySection = "menu" | "settings" | "settings-directory"
+type V2MobileUtilitySection = "menu" | "settings-directory"
 
 function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
   const shellNavigation = useV2ShellNavigation()
+  const surfaces = useSurfaceCoordinator()
   const { isMac } = getPlatformInfo()
   // #2226 promoted this drawer to be the desktop sidebar too, which dragged the
   // mobile-only "settings directory in the menu" behavior onto wide screens:
@@ -915,15 +905,10 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
   let settingsToggleRef: HTMLButtonElement | undefined
   const isDesktopFiles = (): boolean => isDesktop() && mainSurface() === "files"
   const rootTitle = (): string => (isDesktopFiles() ? "Files" : "Menu")
-  const title = (): string =>
-    section() === "menu"
-      ? rootTitle()
-      : section() === "settings-directory"
-        ? "Settings"
-        : settingsNavTitleForTab(settingsSurfaceTab())
+  const title = (): string => (section() === "menu" ? rootTitle() : "Settings")
   const openSettingsTab = (tab: SettingsSurfaceTab): void => {
-    setSettingsSurfaceTab(tab)
-    setSection("settings")
+    surfaces.openSettings(tab)
+    props.onClose?.()
   }
 
   createEffect(
@@ -1058,29 +1043,6 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
           <Show when={!props.onClose}>
             <V2UnifiedSidebarNavigation />
           </Show>
-        </Match>
-
-        <Match when={section() === "settings"}>
-          <section
-            class="v2-mobile-utility-detail is-settings"
-            aria-label={`${title()} settings`}
-          >
-            <Suspense
-              fallback={
-                <div class="v2-sidebar-state" role="status">
-                  Loading settings…
-                </div>
-              }
-            >
-              <div class="v2-mobile-settings-inline">
-                <V2MobileSettingsSurface
-                  activeTab={settingsSurfaceTab}
-                  onTabChange={setSettingsSurfaceTab}
-                  showDesktopSidebar={false}
-                />
-              </div>
-            </Suspense>
-          </section>
         </Match>
       </Switch>
     </div>

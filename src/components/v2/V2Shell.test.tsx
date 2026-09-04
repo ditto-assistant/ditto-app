@@ -1125,7 +1125,7 @@ describe("V2Shell desktop sidebar", () => {
     unmount()
   })
 
-  it("opens scoped settings inside the utility drawer", async () => {
+  it("opens scoped settings on the full surface and closes the utility drawer", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "new-chat"
 
@@ -1144,9 +1144,11 @@ describe("V2Shell desktop sidebar", () => {
     await fireEvent.click(
       within(drawer).getByRole("button", { name: "Account" })
     )
-    expect(
-      await within(drawer).findByText("Account settings detail")
-    ).toBeVisible()
+
+    expect(mocks.openSettings).toHaveBeenCalledWith("general")
+    expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
+    expect(within(drawer).queryByText("Account settings detail")).toBeNull()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(screen.getByText("Chat canvas")).toBeInTheDocument()
   })
 
