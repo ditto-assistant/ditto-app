@@ -87,6 +87,14 @@ export const InferenceSessionSchema = z.object({
   sessionKey: z.string(),
   systemPromptHash: z.string().default(""),
   artifactId: z.string().optional(),
+  // The chat thread this session is mirrored into: the endpoint's main thread
+  // for fingerprinted sessions, a dedicated nested thread for coding-agent
+  // sessions (Claude Code, Codex, or an explicit X-Ditto-Session-Id).
+  threadId: z.string().default(""),
+  // Harness detected on the wire ("claude-code", "codex", …) or "".
+  harness: z.string().default(""),
+  // The endpoint key that most recently drove this session, when known.
+  keyId: z.string().optional(),
   model: z.string().default(""),
   traceBytes: z.number().default(0),
   turnCount: z.number().int().default(0),
@@ -183,6 +191,10 @@ export interface InferenceEndpointInput {
 }
 
 export type InferenceKeyExpiry =
+  | "1h"
+  | "4h"
+  | "8h"
+  | "12h"
   | "1d"
   | "1w"
   | "1mo"
@@ -191,7 +203,10 @@ export type InferenceKeyExpiry =
   | "1y"
   | "never"
 
+/** Expiry choices offered in the key form; the short ones suit one coding session. */
 export const INFERENCE_KEY_EXPIRIES: InferenceKeyExpiry[] = [
+  "1h",
+  "8h",
   "1d",
   "1w",
   "1mo",

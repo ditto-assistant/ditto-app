@@ -24,6 +24,7 @@ vi.mock("lucide-solid", () => {
     ChevronRight: Icon,
     ClipboardCopy: Icon,
     Download: Icon,
+    ExternalLink: Icon,
     KeyRound: Icon,
     Plus: Icon,
     Search: Icon,
@@ -60,6 +61,23 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
+  mainSurface: () => "chat",
+  returnFromSettings: vi.fn(),
+  setMainSurface: vi.fn(),
+}))
+
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { settings: "settings" },
+  useModal: () => ({
+    createCloseHandler: () => vi.fn(),
+    getModalState: () => false,
+  }),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    setActiveThreadId: vi.fn(),
+  }),
 }))
 
 vi.mock("sonner-solid", () => ({

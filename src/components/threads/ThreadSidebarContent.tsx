@@ -1,5 +1,12 @@
 import { useQuery } from "@tanstack/solid-query"
-import { Bot, ChevronRight, Home, LoaderCircle, Plus } from "lucide-solid"
+import {
+  Bot,
+  ChevronRight,
+  Home,
+  LoaderCircle,
+  Plus,
+  Server,
+} from "lucide-solid"
 import { type Accessor, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
@@ -46,11 +53,17 @@ interface ThreadSidebarContentProps {
   persistent?: boolean
 }
 
-/** One service's conversations, grouped under a collapsible sidebar folder. */
+/**
+ * A group of external conversations under one collapsible sidebar folder:
+ * one connected service (Telegram, Slack, …) or one inference endpoint whose
+ * coding-agent sessions each have their own thread.
+ */
 interface ConnectorFolder {
+  kind: "connector" | "endpoint"
   key: string
   label: string
-  logoKey: string
+  /** Brand mark for connector folders; endpoint folders use the Server glyph. */
+  logoKey?: string
   sessions: Session[]
 }
 
@@ -149,27 +162,57 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
 
   // Connector-backed threads (Telegram, Slack, …) are grouped into a folder per
   // service: one connector can contribute many conversations, which would
-  // otherwise bury the rest of the sidebar in a flat list. External threads with
-  // no connector origin (claude.ai, cursor — one thread per source) stay loose,
-  // since foldering them would only add a chevron to a single row.
+  // otherwise bury the rest of the sidebar in a flat list. Inference-endpoint
+  // threads fold the same way, one folder per endpoint: the endpoint's main
+  // thread first, then one thread per coding-agent session (Claude Code, Codex,
+  // or an explicit X-Ditto-Session-Id). External threads with neither origin
+  // (claude.ai, cursor — one thread per source) stay loose, since foldering
+  // them would only add a chevron to a single row.
   const externalGroups = createMemo<ConnectorFolder[]>(() => {
     const groups = new Map<string, ConnectorFolder>()
     for (const session of externalSessions()) {
-      const key = session.metadata?.provider
-      if (!key) continue
-      let group = groups.get(key)
-      if (!group) {
-        group = {
+      const provider = session.metadata?.provider
+      const inference = session.metadata?.inference
+      let key: string
+      let make: () => ConnectorFolder
+      if (provider) {
+        key = provider
+        make = () => ({
+          kind: "connector",
           key,
           label:
             session.metadata?.connector ||
-            key.charAt(0).toUpperCase() + key.slice(1),
-          logoKey: session.metadata?.logoKey || key,
+            provider.charAt(0).toUpperCase() + provider.slice(1),
+          logoKey: session.metadata?.logoKey || provider,
           sessions: [],
-        }
+        })
+      } else if (inference) {
+        key = `inference:${inference.endpointId || inference.slug || "default"}`
+        make = () => ({
+          kind: "endpoint",
+          key,
+          label: inference.slug || session.title,
+          sessions: [],
+        })
+      } else {
+        continue
+      }
+      let group = groups.get(key)
+      if (!group) {
+        group = make()
         groups.set(key, group)
       }
       group.sessions.push(session)
+    }
+    for (const group of groups.values()) {
+      if (group.kind !== "endpoint") continue
+      // The endpoint's main thread (no session id) leads its folder; session
+      // threads keep the activity order they arrived in.
+      group.sessions.sort(
+        (a, b) =>
+          Number(!!a.metadata?.inference?.session) -
+          Number(!!b.metadata?.inference?.session)
+      )
     }
     // Insertion order follows the already-sorted session list, so the folder
     // holding the most recently active conversation lands on top.
@@ -177,7 +220,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   })
 
   const ungroupedExternal = createMemo(() =>
-    externalSessions().filter((s) => !s.metadata?.provider)
+    externalSessions().filter(
+      (s) => !s.metadata?.provider && !s.metadata?.inference
+    )
   )
 
   // Collapsed (not expanded) keys are persisted, so a newly connected service
@@ -535,11 +580,24 @@ function ConnectorFolderSection(props: {
             )}
           />
         </Show>
-        <ConnectorLogo
-          logoKey={props.group.logoKey}
-          size={props.compact ? 18 : 14}
-          aria-label={`${props.group.label} logo`}
-        />
+        <Show
+          when={props.group.kind === "connector"}
+          fallback={
+            <Server
+              class={cn(
+                "shrink-0 text-primary/80",
+                props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5"
+              )}
+              aria-label={`${props.group.label} endpoint`}
+            />
+          }
+        >
+          <ConnectorLogo
+            logoKey={props.group.logoKey ?? props.group.key}
+            size={props.compact ? 18 : 14}
+            aria-label={`${props.group.label} logo`}
+          />
+        </Show>
         <Show when={!props.compact}>
           <span class="flex-1 truncate text-xs font-medium text-foreground/90">
             {props.group.label}

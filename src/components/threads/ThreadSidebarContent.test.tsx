@@ -19,6 +19,19 @@ const threadState = {
     type?: string
     updatedAt: string
     pinned?: boolean
+    metadata?: {
+      provider?: string
+      connector?: string
+      logoKey?: string
+      inference?: {
+        endpointId?: string
+        slug?: string
+        model?: string
+        session?: string
+        harness?: string
+        parentThreadId?: string
+      }
+    }
   }>,
   isPending: false,
   isLoading: false,
@@ -38,11 +51,13 @@ vi.mock("lucide-solid", () => {
     AlertCircle: Icon,
     Archive: Icon,
     Bot: Icon,
+    ChevronRight: Icon,
     Home: Icon,
     LoaderCircle: Icon,
     Pin: Icon,
     Plug2: Icon,
     Plus: Icon,
+    Server: Icon,
   }
 })
 
@@ -173,6 +188,12 @@ const renderSidebar = (ui: () => SolidJSX.Element) => {
 
 describe("ThreadSidebarContent", () => {
   beforeEach(() => {
+    // Folder open/closed choices persist in localStorage; start each case clean.
+    try {
+      localStorage.clear()
+    } catch {
+      /* stubbed storage may not support clear */
+    }
     threadState.activeThreadId = null
     threadState.sessions = []
     threadState.isPending = false
@@ -431,5 +452,128 @@ describe("ThreadSidebarContent", () => {
       screen.queryByRole("button", { name: "Main" })
     ).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+  })
+
+  it("folders inference-endpoint threads per endpoint with the main thread first", () => {
+    threadState.sessions = [
+      {
+        id: "external:inference-aaa111",
+        title: "work · claude-code 9e9a93c3",
+        type: "external",
+        updatedAt: "2026-09-04T12:00:00.000Z",
+        metadata: {
+          inference: {
+            endpointId: "ep-1",
+            slug: "work",
+            session: "9e9a93c3-8886-4f4e-9462-ca5a0978cc5b",
+            harness: "claude-code",
+            parentThreadId: "external:inference-000000",
+          },
+        },
+      },
+      {
+        id: "external:inference-000000",
+        title: "inference:work",
+        type: "external",
+        updatedAt: "2026-09-04T11:00:00.000Z",
+        metadata: {
+          inference: { endpointId: "ep-1", slug: "work", session: "" },
+        },
+      },
+      {
+        id: "external:inference-bbb222",
+        title: "work · codex 01a06d43",
+        type: "external",
+        updatedAt: "2026-09-04T10:00:00.000Z",
+        metadata: {
+          inference: {
+            endpointId: "ep-1",
+            slug: "work",
+            session: "01a06d43-4ae2-74f2-bfdc-6061485c0460",
+            harness: "codex",
+            parentThreadId: "external:inference-000000",
+          },
+        },
+      },
+      {
+        id: "external:cursor",
+        title: "cursor",
+        type: "external",
+        updatedAt: "2026-09-04T09:00:00.000Z",
+      },
+    ]
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    // One folder for the endpoint, labelled by slug, counting all three threads.
+    const folder = screen.getByRole("button", { name: /work endpoint/ })
+    expect(folder).toHaveAttribute("aria-expanded", "true")
+    expect(folder).toHaveTextContent("work")
+    expect(folder).toHaveTextContent("3")
+
+    // The main thread leads the folder even though a session was more recent.
+    const main = screen.getByRole("button", { name: "inference:work" })
+    const claude = screen.getByRole("button", {
+      name: "work · claude-code 9e9a93c3",
+    })
+    const codex = screen.getByRole("button", { name: "work · codex 01a06d43" })
+    expect(
+      main.compareDocumentPosition(claude) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      claude.compareDocumentPosition(codex) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(main).toHaveTextContent("Main thread")
+    expect(claude).toHaveTextContent("Claude Code")
+    expect(codex).toHaveTextContent("Codex")
+
+    // A loose external thread with no endpoint or connector stays outside.
+    const cursor = screen.getByRole("button", { name: "cursor" })
+    expect(cursor.closest("[id^='connector-folder-']")).toBeNull()
+    expect(
+      codex.closest("[id='connector-folder-inference:ep-1']")
+    ).not.toBeNull()
+
+    // Collapsing the folder hides its threads.
+    fireEvent.click(folder)
+    expect(folder).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.queryByRole("button", { name: "inference:work" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "cursor" })).toBeInTheDocument()
+  })
+
+  it("keeps connector folders separate from endpoint folders", () => {
+    threadState.sessions = [
+      {
+        id: "tg-1",
+        title: "Alice",
+        type: "external",
+        updatedAt: "2026-09-04T12:00:00.000Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+      {
+        id: "external:inference-000000",
+        title: "inference:work",
+        type: "external",
+        updatedAt: "2026-09-04T11:00:00.000Z",
+        metadata: {
+          inference: { endpointId: "ep-1", slug: "work", session: "" },
+        },
+      },
+    ]
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    expect(
+      screen.getByRole("button", { name: /Telegram logo/ })
+    ).toHaveTextContent("1")
+    expect(
+      screen.getByRole("button", { name: /work endpoint/ })
+    ).toHaveTextContent("1")
+    expect(screen.getByRole("button", { name: "Alice" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "inference:work" })
+    ).toBeInTheDocument()
   })
 })

@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ClipboardCopy,
   Download,
+  ExternalLink,
   KeyRound,
   Plus,
   Server,
@@ -34,6 +35,7 @@ import {
   type InferenceModelSeen,
   type InferenceSpendPeriod,
 } from "@/api/inferenceEndpoints"
+import { inferenceHarnessLabel } from "@/api/sessions"
 import { ModelPicker } from "@/components/model-preferences/ModelPicker"
 import {
   DropdownMenu,
@@ -51,6 +53,13 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import {
+  mainSurface,
+  returnFromSettings,
+  setMainSurface,
+} from "@/hooks/useHomeScreen"
+import { ModalId, useModal } from "@/hooks/useModal"
+import { useThreads } from "@/hooks/useThreads"
 import {
   useCreateInferenceEndpoint,
   useCreateInferenceKey,
@@ -98,6 +107,14 @@ function periodLabel(p: InferenceSpendPeriod): string {
 
 function expiryLabel(e: InferenceKeyExpiry): string {
   switch (e) {
+    case "1h":
+      return msg("1 hour")
+    case "4h":
+      return msg("4 hours")
+    case "8h":
+      return msg("8 hours")
+    case "12h":
+      return msg("12 hours")
     case "1d":
       return msg("1 day")
     case "1w":
@@ -452,6 +469,18 @@ const EndpointTraces: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const sessions = useInferenceSessions(endpointId)
   const [openSession, setOpenSession] = createSignal<string>("")
   const traces = useInferenceTraces(openSession)
+  const { setActiveThreadId } = useThreads()
+  const modal = useModal()
+  const closeSettingsModal = modal.createCloseHandler(ModalId.settings)
+
+  // Jump into the thread that mirrors a session: the same switch the sidebar
+  // performs, plus leaving Settings however it was opened (modal or surface).
+  const openThread = (threadId: string) => {
+    if (modal.getModalState(ModalId.settings)) closeSettingsModal()
+    if (mainSurface() === "settings") returnFromSettings()
+    setMainSurface("chat")
+    setActiveThreadId(threadId)
+  }
 
   const download = async (traceId: string) => {
     const result = await getInferenceTraceDownload(traceId)
@@ -467,8 +496,8 @@ const EndpointTraces: Component<{ endpoint: InferenceEndpoint }> = (props) => {
       <Show when={!props.endpoint.recordTrace}>
         <p class="text-xs text-muted-foreground">
           <T>
-            Trace recording is off for this endpoint. Turn it on to keep every
-            request as a JSON object in your storage, grouped by session.
+            Sessions are always listed. Turn on trace recording to also keep
+            every request as a JSON object in your storage, grouped by session.
           </T>
         </p>
       </Show>
@@ -480,7 +509,7 @@ const EndpointTraces: Component<{ endpoint: InferenceEndpoint }> = (props) => {
         </Match>
         <Match when={sessions.isSuccess && sessions.data.sessions.length === 0}>
           <p class="text-xs text-muted-foreground">
-            <T>No recorded sessions yet.</T>
+            <T>No sessions yet.</T>
           </p>
         </Match>
         <Match when={sessions.isSuccess && sessions.data.sessions.length > 0}>
@@ -488,32 +517,57 @@ const EndpointTraces: Component<{ endpoint: InferenceEndpoint }> = (props) => {
             <For each={sessions.isSuccess ? sessions.data.sessions : []}>
               {(session) => (
                 <div class="rounded-md border px-3 py-2 text-xs">
-                  <button
-                    type="button"
-                    class="flex w-full items-center justify-between gap-2 text-left"
-                    onClick={() =>
-                      setOpenSession(
-                        openSession() === session.id ? "" : session.id
-                      )
-                    }
-                  >
-                    <span class="flex items-center gap-2">
+                  <div class="flex w-full items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      class="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      aria-expanded={openSession() === session.id}
+                      onClick={() =>
+                        setOpenSession(
+                          openSession() === session.id ? "" : session.id
+                        )
+                      }
+                    >
                       <Show
                         when={openSession() === session.id}
-                        fallback={<ChevronRight class="h-3.5 w-3.5" />}
+                        fallback={<ChevronRight class="h-3.5 w-3.5 shrink-0" />}
                       >
-                        <ChevronDown class="h-3.5 w-3.5" />
+                        <ChevronDown class="h-3.5 w-3.5 shrink-0" />
                       </Show>
-                      <code>{session.sessionKey}</code>
-                      <span class="text-muted-foreground">
-                        {session.turnCount} <T>turns</T> ·{" "}
-                        {formatBytes(session.traceBytes)}
+                      <Show when={inferenceHarnessLabel(session.harness)}>
+                        {(label) => (
+                          <Badge variant="secondary" class="shrink-0">
+                            {label()}
+                          </Badge>
+                        )}
+                      </Show>
+                      <code class="truncate">{session.sessionKey}</code>
+                      <span class="shrink-0 text-muted-foreground">
+                        {session.turnCount} <T>turns</T>
+                        <Show when={session.traceBytes > 0}>
+                          {" "}
+                          · {formatBytes(session.traceBytes)}
+                        </Show>
                       </span>
-                    </span>
-                    <span class="text-muted-foreground">
+                    </button>
+                    <span class="flex shrink-0 items-center gap-1 text-muted-foreground">
                       {formatDate(session.lastSeenAt)}
+                      <Show when={session.threadId}>
+                        {(threadId) => (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            class="h-7 px-2"
+                            onClick={() => openThread(threadId())}
+                            aria-label={t(msg("Open thread"))}
+                            title={t(msg("Open thread"))}
+                          >
+                            <ExternalLink class="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      </Show>
                     </span>
-                  </button>
+                  </div>
                   <Show when={openSession() === session.id && traces.isSuccess}>
                     <div class="mt-2 space-y-1 border-t border-border/60 pt-2">
                       <Show
@@ -529,6 +583,18 @@ const EndpointTraces: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                             <T>System prompt</T>
                           </a>
                         )}
+                      </Show>
+                      <Show
+                        when={
+                          traces.isSuccess && traces.data.traces.length === 0
+                        }
+                      >
+                        <p class="text-muted-foreground">
+                          <T>
+                            No raw traces for this session. Turn on trace
+                            recording to keep them.
+                          </T>
+                        </p>
                       </Show>
                       <For each={traces.isSuccess ? traces.data.traces : []}>
                         {(trace) => (
@@ -1354,7 +1420,9 @@ const InferenceEndpointsSection: Component = () => {
         <T>
           Any OpenAI chat-completions argument works, including OpenRouter
           extras like provider routing, and any OpenRouter model id can be
-          passed as the model. Send <Var>X-Ditto-Session-Id</Var> to keep a
+          passed as the model. Claude Code and Codex sessions are detected
+          automatically and each one becomes its own thread under the endpoint;
+          any other client can send <Var>X-Ditto-Session-Id</Var> to keep a
           project or agent in its own memory thread and trace session.
         </T>
       </p>
