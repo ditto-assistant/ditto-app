@@ -10695,7 +10695,7 @@ button.v2-search-result {
 }
 
 .v2-mobile-utility-header.is-root.has-chat-action {
-  grid-template-columns: minmax(0, 1fr) 44px 44px;
+  grid-template-columns: minmax(0, 1fr) 44px 44px 44px;
 }
 
 .v2-mobile-utility-header.is-root.has-chat-action > span {
@@ -10730,14 +10730,20 @@ button.v2-search-result {
 }
 
 .v2-mobile-utility-header > .v2-sidebar-close {
-  grid-column: 3;
+  grid-column: -2;
+}
+
+.v2-mobile-utility-header.is-root > .v2-sidebar-quick-search {
+  grid-column: 2;
+  width: 44px;
+  height: 44px;
 }
 
 .v2-mobile-chats-action {
   display: grid;
   width: 44px;
   height: 44px;
-  grid-column: 2;
+  grid-column: 3;
   place-items: center;
   border: 1px solid transparent;
   border-radius: var(--v2-radius-control);
@@ -11988,7 +11994,6 @@ html.dark
   }
 
   .v2-sidebar-overlay {
-    inset: 0;
     position: absolute;
     inset: 0;
     isolation: isolate;
@@ -12128,6 +12133,13 @@ html.dark
     max-width: var(--v2-mobile-sidebar-reveal-width);
     padding-right: calc(12px + env(safe-area-inset-right));
     padding-left: calc(20px + env(safe-area-inset-left));
+  }
+
+  .v2-mobile-sidebar
+    :is(.v2-mobile-utility-header, .v2-mobile-settings-header)
+    > .v2-sidebar-close {
+    width: 44px;
+    height: 44px;
   }
 
   .v2-mobile-sidebar .v2-mobile-settings-header::after,

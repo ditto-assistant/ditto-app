@@ -72,7 +72,7 @@ describe("V2 mobile sidebar reveal style contract", () => {
   })
 
   it("extends the Settings drawer across the safe-area header band", () => {
-    expect(revealStyles).toMatch(/\.v2-sidebar-overlay \{\s*inset: 0;/)
+    expect(revealStyles).toMatch(/\.v2-sidebar-overlay \{[^}]*inset: 0;/)
     expect(revealStyles).toMatch(
       /\.v2-mobile-sidebar \.v2-mobile-settings-directory \{[^}]*padding: 0;/
     )
