@@ -38,6 +38,8 @@ import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
   ArrowUp,
   AudioLines,
+  Copy,
+  ExternalLink,
   FileText,
   Image as ImageIcon,
   Loader2,
@@ -71,7 +73,13 @@ import {
   stripDittoPrefix,
 } from "@/lib/connectorChat"
 import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  discordBotInviteURL,
+  isDiscordWebhookPermissionError,
+} from "@/lib/discordOAuth"
 import { msg, useT } from "@/i18n"
+import { toast } from "sonner-solid"
 import "@/components/chat-message/ConnectorTranscript.css"
 import "./V2ConnectorChat.css"
 
@@ -509,6 +517,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     sessionID: string
     text: string
   } | null>(null)
+  const [discordPermissionError, setDiscordPermissionError] =
+    createSignal(false)
   let fieldRef: HTMLTextAreaElement | undefined
   const setFieldRef = (element: HTMLTextAreaElement): void => {
     fieldRef = element
@@ -529,13 +539,28 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const restoreThreadDraftAfterSendError = (
     text: string,
     forSessionID: string,
-    actionId: string
-  ): void => {
-    if (!restoreDraftAfterSendError(text, forSessionID)) return
-    // Preserve the idempotency key alongside the restored text. If the
-    // provider accepted the send but the response was lost, submitting this
-    // unchanged draft again replays the receipt instead of double-posting.
-    setThreadRetry({ actionId, sessionID: forSessionID, text: text.trim() })
+    actionId: string,
+    error: unknown
+  ) => {
+    const restored = restoreDraftAfterSendError(text, forSessionID)
+    if (restored) {
+      // Preserve the idempotency key alongside the restored text. If the
+      // provider accepted the send but the response was lost, submitting this
+      // unchanged draft again replays the receipt instead of double-posting.
+      setThreadRetry({ actionId, sessionID: forSessionID, text: text.trim() })
+    }
+    if (
+      forSessionID !== props.session.id ||
+      platform() !== "discord" ||
+      !isDiscordWebhookPermissionError(error)
+    ) {
+      return
+    }
+    setDiscordPermissionError(true)
+    return {
+      label: t(msg("Copy invite link")),
+      onClick: () => void copyDiscordInviteLink(),
+    }
   }
 
   const thread = useConnectorMessages(() => props.session.id, {
@@ -563,6 +588,17 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (!composer().enabled) return ""
     return connection()?.capabilities?.sendHint.trim() ?? ""
   })
+  const discordInviteLink = createMemo(() =>
+    platform() === "discord" ? discordBotInviteURL() : ""
+  )
+
+  const copyDiscordInviteLink = async (): Promise<void> => {
+    if (await copyTextToClipboard(discordInviteLink())) {
+      toast.success(t(msg("Discord invite link copied")))
+      return
+    }
+    toast.error(t(msg("Couldn't copy the Discord invite link")))
+  }
   // Private "silent Ditto" exchanges on this same session (memory pairs, the
   // normal Ditto prompt flow) — nothing here touches the platform send path.
   const dittoChat = useConnectorDittoChat(() => props.session.id, {
@@ -659,6 +695,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         // session-guarded above).
         setDraft("")
         setThreadRetry(null)
+        setDiscordPermissionError(false)
         if (fieldRef) fieldRef.style.height = ""
       },
       { defer: true }
@@ -846,13 +883,50 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 </Show>
                 <Show when={threadSendDisclosure()}>
                   {(disclosure) => (
-                    <p
-                      class="v2-connector-composer-hint"
-                      role="note"
+                    <div
+                      class="v2-connector-composer-help"
+                      classList={{
+                        "is-action-needed": discordPermissionError(),
+                      }}
+                      role={discordPermissionError() ? "status" : "note"}
                       data-testid="thread-send-disclosure"
                     >
-                      {disclosure()}
-                    </p>
+                      <span class="v2-connector-composer-hint">
+                        {discordPermissionError()
+                          ? t(
+                              msg(
+                                "Ditto needs Manage Webhooks permission to send here."
+                              )
+                            )
+                          : disclosure()}
+                      </span>
+                      <Show
+                        when={discordPermissionError() && discordInviteLink()}
+                      >
+                        {(inviteURL) => (
+                          <span class="v2-connector-invite-actions">
+                            <a
+                              class="v2-connector-invite-link"
+                              href={inviteURL()}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <span>{t(msg("Invite or update bot"))}</span>
+                              <ExternalLink size={13} aria-hidden="true" />
+                            </a>
+                            <button
+                              type="button"
+                              class="v2-connector-invite-copy"
+                              onClick={() => void copyDiscordInviteLink()}
+                              aria-label={t(msg("Copy Discord invite link"))}
+                              title={t(msg("Copy Discord invite link"))}
+                            >
+                              <Copy size={14} aria-hidden="true" />
+                            </button>
+                          </span>
+                        )}
+                      </Show>
+                    </div>
                   )}
                 </Show>
               </>

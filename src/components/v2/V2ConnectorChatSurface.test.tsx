@@ -34,7 +34,12 @@ const mocks = vi.hoisted(() => ({
   pendingExchange: null as ConnectorPrivateExchange | null,
   attachmentFetch: vi.fn(),
   threadOnSendError: undefined as
-    | ((text: string, sessionID: string, actionId: string) => void)
+    | ((
+        text: string,
+        sessionID: string,
+        actionId: string,
+        error: unknown
+      ) => unknown)
     | undefined,
 }))
 
@@ -58,7 +63,12 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorMessages: (
     _sessionID: unknown,
     opts?: {
-      onSendError?: (text: string, sessionID: string, actionId: string) => void
+      onSendError?: (
+        text: string,
+        sessionID: string,
+        actionId: string,
+        error: unknown
+      ) => unknown
     }
   ) => {
     mocks.threadOnSendError = opts?.onSendError
@@ -359,7 +369,12 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
 
     type("ship release")
     submitViaEnter()
-    mocks.threadOnSendError?.("ship release", active.id, "action-1")
+    mocks.threadOnSendError?.(
+      "ship release",
+      active.id,
+      "action-1",
+      new Error("send failed")
+    )
     expect(field().value).toBe("ship release")
 
     submitViaEnter()
@@ -368,12 +383,22 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
       "action-1"
     )
 
-    mocks.threadOnSendError?.("ship release", active.id, "action-1")
+    mocks.threadOnSendError?.(
+      "ship release",
+      active.id,
+      "action-1",
+      new Error("send failed")
+    )
     type(" ship release")
     submitViaEnter()
     expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", undefined)
 
-    mocks.threadOnSendError?.("ship release", active.id, "action-1")
+    mocks.threadOnSendError?.(
+      "ship release",
+      active.id,
+      "action-1",
+      new Error("send failed")
+    )
     type("ship release!")
     type("ship release")
     submitViaEnter()
@@ -490,8 +515,54 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
     expect(screen.getByTestId("thread-send-disclosure")).toHaveTextContent(
       "Posts via a bot webhook"
     )
+    expect(
+      screen.queryByRole("link", { name: /Invite or update bot/ })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Copy Discord invite link" })
+    ).toBeNull()
     type("hello from Ditto")
     submitViaEnter()
     expect(mocks.threadSend).toHaveBeenCalledWith("hello from Ditto", undefined)
+  })
+
+  it("turns the Discord permission failure into inline recovery", () => {
+    mocks.connection.provider = "discord"
+    mocks.connection.capabilities = {
+      canSend: true,
+      sendHint: "Posts via a bot webhook",
+      sendMode: "webhook",
+    }
+    const discordSession = session({
+      metadata: {
+        source: "discord",
+        provider: "discord",
+        logoKey: "discord",
+        connector: "Discord",
+        chat: "#general",
+      },
+    })
+    render(() => <V2ConnectorChatSurface session={discordSession} />)
+
+    const action = mocks.threadOnSendError?.(
+      "hello",
+      discordSession.id,
+      "action-1",
+      new Error("discord: the Ditto bot can't manage webhooks in this channel")
+    )
+
+    expect(action).toMatchObject({ label: "Copy invite link" })
+    expect(screen.getByTestId("thread-send-disclosure")).toHaveTextContent(
+      "Ditto needs Manage Webhooks permission to send here."
+    )
+    const invite = screen.getByRole("link", { name: /Invite or update bot/ })
+    expect(invite.getAttribute("href")).toContain(
+      "client_id=1533995187397722212"
+    )
+    expect(invite.getAttribute("href")).toContain("permissions=536939520")
+    expect(invite.getAttribute("href")).not.toContain("redirect_uri")
+    expect(
+      screen.getByRole("button", { name: "Copy Discord invite link" })
+    ).toBeTruthy()
   })
 })
