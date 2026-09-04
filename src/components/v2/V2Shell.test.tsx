@@ -95,6 +95,19 @@ vi.mock("@/components/connectors/ConnectorLogo", () => ({
   ),
 }))
 
+vi.mock("@/components/v2/V2MobileSidebarWave", () => ({
+  default: () => (
+    <div
+      class="v2-mobile-sidebar-wave is-ready"
+      data-testid="v2-mobile-sidebar-wave"
+      data-loop-duration="8000"
+      aria-hidden="true"
+    >
+      <canvas class="v2-mobile-sidebar-wave-canvas" />
+    </div>
+  ),
+}))
+
 vi.mock("@/components/v2/V2CreateSheet", () => ({
   default: () => <button type="button">Create</button>,
 }))
@@ -1054,6 +1067,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
     expect(profileTrigger).toHaveAttribute("aria-controls", "v2-mobile-sidebar")
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("v2-mobile-sidebar-wave")).toBeNull()
 
     const main = screen.getByRole("main")
     const stage = main.closest(".v2-shell-stage")
@@ -1065,6 +1079,12 @@ describe("V2Shell desktop sidebar", () => {
       name: "Chats sidebar",
     })
     const drawerQueries = within(drawer)
+    const wave = screen.getByTestId("v2-mobile-sidebar-wave")
+    const canvas = wave.querySelector("canvas")
+    expect(wave).toHaveAttribute("aria-hidden", "true")
+    expect(wave).toHaveAttribute("data-loop-duration", "8000")
+    expect(canvas).toHaveClass("v2-mobile-sidebar-wave-canvas")
+    expect(wave.querySelector("video")).toBeNull()
     expect(drawerQueries.getByRole("region", { name: "Chats" })).toBeVisible()
     expect(
       drawerQueries.queryByRole("region", { name: "Settings sections" })
@@ -1100,6 +1120,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
     expect(screen.getByRole("main", { hidden: true })).toBe(main)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(screen.queryByTestId("v2-mobile-sidebar-wave")).toBeNull()
     expect(screen.getByRole("main")).toBe(main)
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
   })
