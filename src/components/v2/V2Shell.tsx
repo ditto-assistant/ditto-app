@@ -1194,9 +1194,6 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
         </Show>
         <Show when={section() === "menu"}>
           <button
-            ref={(element) => {
-              settingsToggleRef = element
-            }}
             type="button"
             class="v2-mobile-chats-action"
             onClick={openNewChat}
@@ -1230,6 +1227,9 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
             />
           </div>
           <button
+            ref={(element) => {
+              settingsToggleRef = element
+            }}
             type="button"
             class="v2-mobile-sidebar-settings-entry"
             onClick={() => setSection("settings-directory")}
