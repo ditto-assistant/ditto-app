@@ -511,6 +511,9 @@ describe("chatEventInvalidations", () => {
 
 describe("connectorEventInvalidations", () => {
   const readStatesKey = ["connector-thread-read-states", SELF]
+  // The parsed shape, which is what the bridge hands to the cache: a pushed
+  // row carries its reply/edit/reaction state too, so a reaction added on
+  // another device lands live instead of waiting for the next sync.
   const pushedMessage = {
     id: "row-1",
     messageId: "provider-1",
@@ -519,8 +522,11 @@ describe("connectorEventInvalidations", () => {
     senderName: "Alice",
     text: "hello over websocket",
     sentAt: "2026-09-02T12:00:00Z",
+    editedAt: "",
+    replyToMessageId: "",
     isFromSelf: false,
     attachments: [],
+    reactions: [],
   }
 
   it("reads canonical message bodies without scheduling a REST refresh", () => {

@@ -100,7 +100,7 @@ describe("useConnectorMessages send", () => {
       "thread-A",
       "hello from A",
       expect.any(String),
-      []
+      { files: [], replyToMessageId: "", mentions: [] }
     )
 
     // The optimistic bubble sits on thread-A's cache entry, not thread-B's.
@@ -179,6 +179,9 @@ describe("useConnectorMessages send", () => {
       sentAt: "2026-09-02T12:00:00Z",
       isFromSelf: true,
       attachments: [],
+      editedAt: "",
+      replyToMessageId: "",
+      reactions: [],
     }
     const unrelated = {
       ...canonical,
@@ -189,6 +192,9 @@ describe("useConnectorMessages send", () => {
       senderName: "Alice",
       text: "concurrent incoming message",
       isFromSelf: false,
+      editedAt: "",
+      replyToMessageId: "",
+      reactions: [],
     }
     queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(key, (old) =>
       old
@@ -229,7 +235,7 @@ describe("useConnectorMessages send", () => {
       "thread-A",
       "retry me",
       "same-logical-send",
-      []
+      { files: [], replyToMessageId: "", mentions: [] }
     )
   })
 })

@@ -187,8 +187,15 @@ describe("sending with attachments", () => {
 
     expect(result.err).toBeUndefined()
     const options = fetchWithDittoHeadersMock.mock.calls[0][1] as RequestInit
+    // The reply/mention fields ride along empty rather than being omitted:
+    // one body shape keeps the server's decoding honest either way.
     expect(options.body).toBe(
-      JSON.stringify({ text: "ship it", actionId: "action-1" })
+      JSON.stringify({
+        text: "ship it",
+        actionId: "action-1",
+        replyToMessageId: "",
+        mentions: [],
+      })
     )
     expect((options.headers as Record<string, string>)["Content-Type"]).toBe(
       "application/json"
@@ -205,7 +212,9 @@ describe("sending with attachments", () => {
       "s1",
       "look at this",
       "action-2",
-      [file]
+      {
+        files: [file],
+      }
     )
 
     expect(result.err).toBeUndefined()

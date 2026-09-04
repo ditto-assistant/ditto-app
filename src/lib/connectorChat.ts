@@ -14,8 +14,11 @@ import type {
   Connection,
   ConnectionCapabilities,
   ConnectorAttachment,
+  ConnectorMention,
   ConnectorMessage,
   ConnectorMessagesPage,
+  ConnectorParticipant,
+  ConnectorReaction,
   ConnectorSendMode,
 } from "@/api/connectors"
 import type { TokenUsage } from "@/api/LLM"
@@ -509,6 +512,266 @@ export function connectorAttachmentLabel(
   attachment: ConnectorAttachment
 ): string {
   return attachment.name || "Attachment"
+}
+
+// ---------------------------------------------------------------------------
+// Replies, reactions, and message actions
+// ---------------------------------------------------------------------------
+
+/**
+ * The message a reply answers, resolved against what the thread already has
+ * loaded. A parent scrolled out of the loaded pages resolves to undefined —
+ * the reply then renders with a muted "original message" quote rather than
+ * blocking on a fetch nobody asked for.
+ */
+export function connectorReplyParent(
+  messages: readonly ConnectorMessage[],
+  replyToMessageId: string | undefined
+): ConnectorMessage | undefined {
+  if (!replyToMessageId) return undefined
+  return messages.find((message) => message.messageId === replyToMessageId)
+}
+
+/** How much of a quoted message a reply header shows before it truncates. */
+const QUOTE_PREVIEW_CHARS = 120
+
+/**
+ * One line of a quoted message: its first line, clipped. An attachment-only
+ * message has no text to quote, so it falls back to naming what it holds.
+ */
+export function connectorQuotePreview(
+  message: Partial<Pick<ConnectorMessage, "text" | "attachments">> | undefined
+): string {
+  if (!message) return "Original message"
+  const line = (message.text ?? "").trim().split("\n")[0]?.trim() ?? ""
+  if (line) {
+    return line.length > QUOTE_PREVIEW_CHARS
+      ? `${line.slice(0, QUOTE_PREVIEW_CHARS - 1)}…`
+      : line
+  }
+  const attachment = (message.attachments ?? [])[0]
+  if (!attachment) return "Original message"
+  return attachment.name || attachmentKindLabel(attachment.type)
+}
+
+function attachmentKindLabel(type: ConnectorAttachment["type"]): string {
+  switch (type) {
+    case "image":
+      return "Photo"
+    case "video":
+      return "Video"
+    case "audio":
+      return "Audio"
+    default:
+      return "File"
+  }
+}
+
+/**
+ * Whether the message shows an "edited" marker.
+ *
+ * Tolerant of a missing field on purpose: query data is PERSISTED, so right
+ * after a deploy the cache still holds rows written by the previous build,
+ * which have no editedAt at all. A hard read there crashes the whole thread.
+ */
+export function connectorMessageWasEdited(
+  message: Partial<Pick<ConnectorMessage, "editedAt">>
+): boolean {
+  return (message.editedAt ?? "").trim().length > 0
+}
+
+/**
+ * Which actions a message offers. Editing is the author's alone, and only for
+ * text — a platform will not let you rewrite someone else's message, and
+ * offering the option just to fail is worse than not offering it. Deleting for
+ * everyone is likewise the author's; anyone can remove their own copy.
+ */
+export function connectorMessageActions(
+  message: Partial<Pick<ConnectorMessage, "isFromSelf" | "messageId" | "text">>
+): {
+  canReply: boolean
+  canReact: boolean
+  canEdit: boolean
+  canDelete: boolean
+  canDeleteForEveryone: boolean
+} {
+  // A message with no provider id has not landed yet (an optimistic bubble
+  // mid-send): nothing can act on it until it exists remotely.
+  const exists = (message.messageId ?? "").trim().length > 0
+  const mine = message.isFromSelf === true
+  return {
+    canReply: exists,
+    canReact: exists,
+    canEdit: exists && mine && (message.text ?? "").trim().length > 0,
+    canDelete: exists,
+    canDeleteForEveryone: exists && mine,
+  }
+}
+
+/**
+ * The reaction pills to render, ordered so the ones the user is part of read
+ * first and the rest fall in by popularity. Buckets with no count are dropped:
+ * a provider can report a reaction that has just been removed.
+ */
+export function connectorVisibleReactions(
+  reactions: readonly ConnectorReaction[] | undefined
+): ConnectorReaction[] {
+  // Undefined for rows rehydrated from a cache written before reactions
+  // existed — see connectorMessageWasEdited.
+  return (reactions ?? [])
+    .filter((reaction) => reaction.count > 0)
+    .slice()
+    .sort((left, right) => {
+      if (left.byMe !== right.byMe) return left.byMe ? -1 : 1
+      return right.count - left.count
+    })
+}
+
+/** The label on a reaction pill; a custom emoji has no glyph to show. */
+export function connectorReactionLabel(reaction: ConnectorReaction): string {
+  return reaction.emoji || "⭐"
+}
+
+/**
+ * The quick reactions the composer offers. Deliberately short: a picker with
+ * everything is a search box, and the whole point of a quick reaction is that
+ * it takes one tap.
+ */
+export const CONNECTOR_QUICK_REACTIONS = [
+  "👍",
+  "❤️",
+  "🔥",
+  "🎉",
+  "😂",
+  "😮",
+  "😢",
+  "🙏",
+] as const
+
+// ---------------------------------------------------------------------------
+// @mentions
+// ---------------------------------------------------------------------------
+
+/** An @mention being typed: what the user has entered, and where it starts. */
+export interface ConnectorMentionQuery {
+  /** Text after the "@", lowercased for matching. */
+  query: string
+  /** Index of the "@" in the draft. */
+  start: number
+}
+
+/**
+ * The @mention the caret is currently inside, if any.
+ *
+ * An "@" only opens the picker at a word boundary (start of the draft or after
+ * whitespace), so an email address or a "3@4" does not turn the composer into a
+ * mention picker. The token ends at whitespace, which is also why a picker that
+ * is open stays open while the user keeps typing a name.
+ */
+export function connectorMentionQuery(
+  draft: string,
+  caret: number
+): ConnectorMentionQuery | null {
+  if (caret < 0 || caret > draft.length) return null
+  const before = draft.slice(0, caret)
+  const at = before.lastIndexOf("@")
+  if (at < 0) return null
+  if (at > 0 && !/\s/.test(before[at - 1] ?? "")) return null
+  const query = before.slice(at + 1)
+  // Whitespace closes the token: "@ali ce" is not a mention of "ali ce".
+  if (/\s/.test(query)) return null
+  return { query: query.toLowerCase(), start: at }
+}
+
+/** Participants matching what has been typed so far, best first. */
+export function filterConnectorParticipants(
+  participants: readonly ConnectorParticipant[],
+  query: string,
+  limit = 6
+): ConnectorParticipant[] {
+  const needle = query.trim().toLowerCase()
+  const matches = participants.filter((participant) => {
+    // Mentioning yourself is legal but almost never the intent, so self only
+    // appears once the user has typed enough to clearly mean it.
+    if (participant.isSelf && needle.length < 2) return false
+    if (!needle) return true
+    return (
+      participant.name.toLowerCase().includes(needle) ||
+      participant.username.toLowerCase().includes(needle)
+    )
+  })
+  // A prefix match is what the user meant; an interior match is a fallback.
+  const rank = (participant: ConnectorParticipant): number => {
+    if (!needle) return 1
+    const name = participant.name.toLowerCase()
+    const username = participant.username.toLowerCase()
+    return name.startsWith(needle) || username.startsWith(needle) ? 0 : 1
+  }
+  return matches
+    .slice()
+    .sort((left, right) => rank(left) - rank(right))
+    .slice(0, limit)
+}
+
+/**
+ * The text a mention inserts. A handle is what Telegram itself links, so an
+ * account with a username is mentioned as "@handle"; one without is mentioned
+ * by name, and the send carries an entity that ties that name to the account.
+ */
+export function connectorMentionLabel(
+  participant: Pick<ConnectorParticipant, "name" | "username">
+): string {
+  return participant.username ? `@${participant.username}` : participant.name
+}
+
+export interface ConnectorMentionInsert {
+  /** The draft with the mention completed. */
+  draft: string
+  /** Where the caret lands afterwards (just past the inserted name). */
+  caret: number
+  /** The mention to send alongside the message. */
+  mention: ConnectorMention
+}
+
+/**
+ * Completes the @mention the caret is inside. The inserted label always ends
+ * with a space, so the picker closes and the next word is ordinary text.
+ */
+export function applyConnectorMention(
+  draft: string,
+  active: ConnectorMentionQuery,
+  participant: ConnectorParticipant
+): ConnectorMentionInsert {
+  const label = connectorMentionLabel(participant)
+  const caretBefore = active.start + 1 + active.query.length
+  const head = draft.slice(0, active.start)
+  const tail = draft.slice(caretBefore)
+  const spacedTail = tail.startsWith(" ") ? tail : ` ${tail}`
+  return {
+    draft: `${head}${label}${spacedTail}`,
+    caret: head.length + label.length + 1,
+    mention: { userId: participant.id, label },
+  }
+}
+
+/**
+ * The mentions still present in the text at send time. The composer records a
+ * mention when it is inserted, but the user may then delete or rewrite it —
+ * sending an entity for text that is no longer there would link the wrong span.
+ */
+export function activeConnectorMentions(
+  draft: string,
+  tracked: readonly ConnectorMention[]
+): ConnectorMention[] {
+  const kept: ConnectorMention[] = []
+  let cursor = 0
+  for (const mention of tracked) {
+    const index = draft.indexOf(mention.label, cursor)
+    if (index < 0) continue
+    kept.push(mention)
+    cursor = index + mention.label.length
+  }
+  return kept
 }
 
 // ---------------------------------------------------------------------------

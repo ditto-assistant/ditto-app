@@ -32,6 +32,9 @@ import {
   CONNECTOR_SEND_MAX_BYTES,
   CONNECTOR_SEND_MAX_FILES,
   type ConnectorAttachment,
+  type ConnectorMention,
+  type ConnectorMessage,
+  type ConnectorParticipant,
   fetchConnectorAttachment,
 } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
@@ -42,11 +45,15 @@ import {
   AudioLines,
   Copy,
   ExternalLink,
+  Check,
+  EllipsisVertical,
   FileText,
   Image as ImageIcon,
   Loader2,
   Paperclip,
   Play,
+  Reply,
+  SmilePlus,
   X,
 } from "@/components/v2/V2AppIcons"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -59,25 +66,37 @@ import {
   useConnectorAutoSync,
   useConnectorConnections,
   useConnectorMessages,
+  useConnectorParticipants,
 } from "@/hooks/useConnectorMessages"
 import {
+  activeConnectorMentions,
   addConnectorFiles,
+  applyConnectorMention,
   buildConnectorThreadItems,
   connectionForProvider,
+  CONNECTOR_QUICK_REACTIONS,
   connectorAttachmentLabel,
   connectorAttachmentTypeForFile,
   type ConnectorComposerMode,
   connectorComposerPlaceholder,
   connectorComposerState,
+  connectorMentionQuery,
+  connectorMessageActions,
   connectorMessageAttachments,
   connectorMessageHasText,
+  connectorMessageWasEdited,
   connectorPastedFileName,
   connectorPlatformForProvider,
   type ConnectorPlatformItem,
   type ConnectorPrivateItem,
+  connectorQuotePreview,
+  connectorReactionLabel,
+  connectorReplyParent,
   connectorTimeLabel,
+  connectorVisibleReactions,
   draftHasDittoPrefix,
   effectiveComposerMode,
+  filterConnectorParticipants,
   stripDittoPrefix,
 } from "@/lib/connectorChat"
 import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
@@ -395,9 +414,257 @@ const ConnectorAttachmentView: Component<{
 }
 
 /** One platform message row — the ConnectorTranscript-styled bubble. */
-const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
-  props
-) => {
+/** What a message row can do, wired by the surface that owns the mutations. */
+interface MessageRowActions {
+  onReply: (message: ConnectorMessage) => void
+  onReact: (message: ConnectorMessage, emoji: string) => void
+  onEdit: (message: ConnectorMessage) => void
+  onDelete: (message: ConnectorMessage, forEveryone: boolean) => void
+}
+
+/**
+ * The quoted parent above a reply.
+ *
+ * Clicking it scrolls to the original, which is the behaviour every chat app
+ * has trained people to expect; a parent that is not in the loaded pages
+ * renders as a muted quote rather than a dead link.
+ */
+const ReplyQuote: Component<{
+  parent: ConnectorMessage | undefined
+  onJump: () => void
+}> = (props) => {
+  const t = useT()
+  const speaker = () =>
+    props.parent?.isFromSelf
+      ? t(msg("You"))
+      : props.parent?.senderName || t(msg("Original message"))
+  return (
+    <button
+      type="button"
+      class="v2-connector-reply-quote"
+      disabled={!props.parent}
+      onClick={() => props.onJump()}
+      aria-label={t(msg("Go to the message this replies to"))}
+      data-testid="reply-quote"
+    >
+      <span class="v2-connector-reply-speaker">{speaker()}</span>
+      <span class="v2-connector-reply-text">
+        {connectorQuotePreview(props.parent)}
+      </span>
+    </button>
+  )
+}
+
+/** The reaction pills under a message; tapping one toggles your own. */
+const ReactionPills: Component<{
+  message: ConnectorMessage
+  onReact: (emoji: string) => void
+}> = (props) => {
+  const t = useT()
+  const pills = createMemo(() =>
+    connectorVisibleReactions(props.message.reactions)
+  )
+  return (
+    <Show when={pills().length > 0}>
+      <div class="v2-connector-reactions" data-testid="message-reactions">
+        <For each={pills()}>
+          {(reaction) => (
+            <button
+              type="button"
+              class="v2-connector-reaction"
+              classList={{ "is-mine": reaction.byMe }}
+              aria-pressed={reaction.byMe}
+              // The emoji alone is meaningless to a screen reader; the label
+              // says what it is and what pressing it does.
+              aria-label={
+                reaction.byMe
+                  ? t(msg("Remove your {{emoji}} reaction ({{count}})"), {
+                      emoji: connectorReactionLabel(reaction),
+                      count: String(reaction.count),
+                    })
+                  : t(msg("React with {{emoji}} ({{count}})"), {
+                      emoji: connectorReactionLabel(reaction),
+                      count: String(reaction.count),
+                    })
+              }
+              onClick={() => props.onReact(reaction.byMe ? "" : reaction.emoji)}
+            >
+              <span aria-hidden="true">{connectorReactionLabel(reaction)}</span>
+              <span class="v2-connector-reaction-count">{reaction.count}</span>
+            </button>
+          )}
+        </For>
+      </div>
+    </Show>
+  )
+}
+
+/**
+ * The hover/focus action bar on a message: reply, react, and (for your own
+ * messages) edit and delete.
+ *
+ * It is keyboard reachable rather than hover-only — an action you can only
+ * reach with a mouse is an action half the people cannot use.
+ */
+const MessageActions: Component<{
+  message: ConnectorMessage
+  actions: MessageRowActions
+}> = (props) => {
+  const t = useT()
+  const allowed = createMemo(() => connectorMessageActions(props.message))
+  const [pickerOpen, setPickerOpen] = createSignal(false)
+  const [menuOpen, setMenuOpen] = createSignal(false)
+
+  const close = (): void => {
+    setPickerOpen(false)
+    setMenuOpen(false)
+  }
+
+  return (
+    <Show when={allowed().canReply || allowed().canReact}>
+      <div
+        class="v2-connector-message-actions"
+        data-testid="message-actions"
+        onFocusOut={(event) => {
+          // Closing on focus leaving the whole bar (not on moving between its
+          // own buttons) is what lets Tab walk the menu without it vanishing.
+          if (event.currentTarget.contains(event.relatedTarget as Node)) return
+          close()
+        }}
+      >
+        <Show when={allowed().canReact}>
+          <button
+            type="button"
+            class="v2-connector-message-action"
+            aria-label={t(msg("Add a reaction"))}
+            aria-expanded={pickerOpen()}
+            onClick={() => {
+              setMenuOpen(false)
+              setPickerOpen(!pickerOpen())
+            }}
+            data-testid="action-react"
+          >
+            <SmilePlus size={15} aria-hidden="true" />
+          </button>
+        </Show>
+        <Show when={allowed().canReply}>
+          <button
+            type="button"
+            class="v2-connector-message-action"
+            aria-label={t(msg("Reply to this message"))}
+            onClick={() => {
+              close()
+              props.actions.onReply(props.message)
+            }}
+            data-testid="action-reply"
+          >
+            <Reply size={15} aria-hidden="true" />
+          </button>
+        </Show>
+        <Show when={allowed().canEdit || allowed().canDelete}>
+          <button
+            type="button"
+            class="v2-connector-message-action"
+            aria-label={t(msg("More actions"))}
+            aria-expanded={menuOpen()}
+            onClick={() => {
+              setPickerOpen(false)
+              setMenuOpen(!menuOpen())
+            }}
+            data-testid="action-more"
+          >
+            <EllipsisVertical size={15} aria-hidden="true" />
+          </button>
+        </Show>
+
+        <Show when={pickerOpen()}>
+          <div
+            class="v2-connector-reaction-picker"
+            role="menu"
+            aria-label={t(msg("Add a reaction"))}
+            data-testid="reaction-picker"
+          >
+            <For each={CONNECTOR_QUICK_REACTIONS}>
+              {(emoji) => (
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="v2-connector-reaction-choice"
+                  aria-label={t(msg("React with {{emoji}}"), { emoji })}
+                  onClick={() => {
+                    close()
+                    props.actions.onReact(props.message, emoji)
+                  }}
+                >
+                  <span aria-hidden="true">{emoji}</span>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+
+        <Show when={menuOpen()}>
+          <div
+            class="v2-connector-message-menu"
+            role="menu"
+            aria-label={t(msg("More actions"))}
+            data-testid="message-menu"
+          >
+            <Show when={allowed().canEdit}>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  close()
+                  props.actions.onEdit(props.message)
+                }}
+                data-testid="action-edit"
+              >
+                {t(msg("Edit"))}
+              </button>
+            </Show>
+            <Show when={allowed().canDeleteForEveryone}>
+              <button
+                type="button"
+                role="menuitem"
+                class="is-destructive"
+                onClick={() => {
+                  close()
+                  props.actions.onDelete(props.message, true)
+                }}
+                data-testid="action-delete-everyone"
+              >
+                {t(msg("Delete for everyone"))}
+              </button>
+            </Show>
+            <Show when={allowed().canDelete}>
+              <button
+                type="button"
+                role="menuitem"
+                class="is-destructive"
+                onClick={() => {
+                  close()
+                  props.actions.onDelete(props.message, false)
+                }}
+                data-testid="action-delete"
+              >
+                {t(msg("Delete for me"))}
+              </button>
+            </Show>
+          </div>
+        </Show>
+      </div>
+    </Show>
+  )
+}
+
+/** One platform message row — the ConnectorTranscript-styled bubble. */
+const PlatformMessageRow: Component<{
+  item: ConnectorPlatformItem
+  parent: ConnectorMessage | undefined
+  actions: MessageRowActions
+  onJumpToParent: (messageID: string) => void
+}> = (props) => {
   const t = useT()
   const item = () => props.item
   const senderName = () => item().message.senderName || item().message.senderId
@@ -409,6 +676,7 @@ const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
         "is-continuation": item().continuation,
         "is-unattributed": !senderName() && !item().message.isFromSelf,
       }}
+      data-message-id={item().message.messageId}
     >
       <Show
         when={
@@ -436,6 +704,12 @@ const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
             {senderName()}
           </span>
         </Show>
+        <Show when={item().message.replyToMessageId}>
+          <ReplyQuote
+            parent={props.parent}
+            onJump={() => props.onJumpToParent(item().message.replyToMessageId)}
+          />
+        </Show>
         {/* Attachment-only messages (text "") skip the bubble entirely —
             their attachments stand alone. */}
         <Show when={connectorMessageHasText(item().message)}>
@@ -445,6 +719,11 @@ const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
               {": "}
             </span>
             <MarkdownRenderer>{item().message.text}</MarkdownRenderer>
+            <Show when={connectorMessageWasEdited(item().message)}>
+              <span class="v2-connector-edited" data-testid="edited-marker">
+                {t(msg("edited"))}
+              </span>
+            </Show>
             <span class="v2-connector-hover-time" aria-hidden="true">
               {connectorTimeLabel(item().sentAt)}
             </span>
@@ -453,6 +732,10 @@ const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
         <For each={connectorMessageAttachments(item().message)}>
           {(attachment) => <ConnectorAttachmentView attachment={attachment} />}
         </For>
+        <ReactionPills
+          message={item().message}
+          onReact={(emoji) => props.actions.onReact(item().message, emoji)}
+        />
         <Show when={item().endOfRun}>
           <time
             class="v2-connector-time"
@@ -463,6 +746,7 @@ const PlatformMessageRow: Component<{ item: ConnectorPlatformItem }> = (
           </time>
         </Show>
       </div>
+      <MessageActions message={item().message} actions={props.actions} />
     </div>
   )
 }
@@ -560,6 +844,18 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const [draft, setDraft] = createSignal("")
   // Files staged for the next thread send: pasted, picked, or dropped.
   const [files, setFiles] = createSignal<File[]>([])
+  // The message the next send replies to, and the one being rewritten. They
+  // are mutually exclusive: an edit replaces a message, a reply answers one.
+  const [replyTo, setReplyTo] = createSignal<ConnectorMessage | null>(null)
+  const [editing, setEditing] = createSignal<ConnectorMessage | null>(null)
+  // @mentions inserted from the picker. Kept as inserted, then filtered at
+  // send time against what is still in the text.
+  const [mentions, setMentions] = createSignal<ConnectorMention[]>([])
+  const [mentionCaret, setMentionCaret] = createSignal(0)
+  const [mentionHighlight, setMentionHighlight] = createSignal(0)
+  // The picker only fetches the roster once the user shows intent by typing
+  // "@" — see useConnectorParticipants for why that matters.
+  const [mentionsRequested, setMentionsRequested] = createSignal(false)
   const [threadRetry, setThreadRetry] = createSignal<{
     actionId: string
     sessionID: string
@@ -759,6 +1055,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         // session-guarded above).
         setDraft("")
         setFiles([])
+        setReplyTo(null)
+        setEditing(null)
+        setMentions([])
         setThreadRetry(null)
         setDiscordPermissionError(false)
         if (fieldRef) fieldRef.style.height = ""
@@ -828,7 +1127,131 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       return !dittoChat.isSending() && draft().trim().length > 0
     }
     if (!composer().enabled || thread.isSending()) return false
+    // An edit must have text: saving an empty message would be a delete, and
+    // deleting is a different, deliberate action.
+    if (editing()) return draft().trim().length > 0
     return draft().trim().length > 0 || files().length > 0
+  }
+
+  // ------------------------------------------------------- message actions
+
+  const jumpToMessage = (messageID: string): void => {
+    const row = scrollRef?.querySelector(
+      `[data-message-id="${CSS.escape(messageID)}"]`
+    )
+    if (!row) return
+    row.scrollIntoView({ block: "center", behavior: "smooth" })
+    // A brief highlight is what makes the jump legible; without it the reader
+    // has to work out which message just moved under them.
+    row.classList.add("is-jump-target")
+    setTimeout(() => row.classList.remove("is-jump-target"), 1600)
+  }
+
+  const beginReply = (message: ConnectorMessage): void => {
+    setEditing(null)
+    setReplyTo(message)
+    chooseMode("thread")
+    fieldRef?.focus()
+  }
+
+  const beginEdit = (message: ConnectorMessage): void => {
+    setReplyTo(null)
+    setEditing(message)
+    // The draft becomes the message being rewritten; its attachments stay
+    // where they are, because an edit changes text only.
+    setDraft(message.text)
+    setFiles([])
+    setMentions([])
+    chooseMode("thread")
+    requestAnimationFrame(() => {
+      fieldRef?.focus()
+      fieldRef?.setSelectionRange(message.text.length, message.text.length)
+      if (fieldRef) autoGrow(fieldRef)
+    })
+  }
+
+  const cancelEdit = (): void => {
+    setEditing(null)
+    setDraft("")
+    if (fieldRef) fieldRef.style.height = ""
+  }
+
+  const messageActions: MessageRowActions = {
+    onReply: beginReply,
+    onReact: (message, emoji) => thread.react(message.messageId, emoji),
+    onEdit: beginEdit,
+    onDelete: (message, forEveryone) =>
+      thread.remove(message.messageId, forEveryone),
+  }
+
+  // ------------------------------------------------------------- @mentions
+
+  const participants = useConnectorParticipants(
+    () => props.session.id,
+    mentionsRequested
+  )
+
+  /** The @mention token the caret sits in, when the composer can mention. */
+  const activeMention = createMemo(() => {
+    if (mode() !== "thread" || !composer().enabled) return null
+    return connectorMentionQuery(draft(), mentionCaret())
+  })
+
+  const mentionMatches = createMemo(() => {
+    const active = activeMention()
+    if (!active) return []
+    const people = participants.isSuccess ? (participants.data ?? []) : []
+    return filterConnectorParticipants(people, active.query)
+  })
+
+  const completeMention = (participant: ConnectorParticipant): void => {
+    const active = activeMention()
+    if (!active) return
+    const inserted = applyConnectorMention(draft(), active, participant)
+    setDraft(inserted.draft)
+    setMentions((current) => [...current, inserted.mention])
+    setMentionHighlight(0)
+    requestAnimationFrame(() => {
+      if (!fieldRef) return
+      fieldRef.focus()
+      fieldRef.setSelectionRange(inserted.caret, inserted.caret)
+      setMentionCaret(inserted.caret)
+      autoGrow(fieldRef)
+    })
+  }
+
+  /** Arrow/Enter/Escape while the mention picker is open. Returns handled. */
+  const handleMentionKey = (event: KeyboardEvent): boolean => {
+    const matches = mentionMatches()
+    if (matches.length === 0) return false
+    switch (event.key) {
+      case "ArrowDown":
+        event.preventDefault()
+        setMentionHighlight((index) => (index + 1) % matches.length)
+        return true
+      case "ArrowUp":
+        event.preventDefault()
+        setMentionHighlight(
+          (index) => (index - 1 + matches.length) % matches.length
+        )
+        return true
+      case "Enter":
+      case "Tab": {
+        // Enter completes the mention instead of sending: the user is
+        // mid-word, and sending here would post a half-typed name.
+        event.preventDefault()
+        const picked = matches[mentionHighlight()] ?? matches[0]
+        if (picked) completeMention(picked)
+        return true
+      }
+      case "Escape":
+        event.preventDefault()
+        // Dismiss by moving the caret out of the token's reach.
+        setMentionCaret(-1)
+        return true
+      default:
+        return false
+    }
   }
 
   const submit = (): void => {
@@ -842,6 +1265,17 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     } else {
       if (!composer().enabled || thread.isSending()) return
       const text = raw.trim()
+      const target = editing()
+      if (target) {
+        // An edit is not a send: it rewrites a message that already exists,
+        // and carries no attachments, reply target, or idempotency key.
+        if (!text) return
+        setEditing(null)
+        thread.edit(target.messageId, text)
+        setDraft("")
+        if (fieldRef) fieldRef.style.height = ""
+        return
+      }
       const attached = files()
       // An attachment-only message is a real message; only a wholly empty
       // composer is a no-op.
@@ -853,7 +1287,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           : undefined
       setThreadRetry(null)
       setFiles([])
-      thread.send(text, { files: attached, retryActionId })
+      const parent = replyTo()
+      setReplyTo(null)
+      const sentMentions = activeConnectorMentions(text, mentions())
+      setMentions([])
+      thread.send(text, {
+        files: attached,
+        retryActionId,
+        replyToMessageId: parent?.messageId ?? "",
+        mentions: sentMentions,
+      })
     }
     setDraft("")
     if (fieldRef) fieldRef.style.height = ""
@@ -934,7 +1377,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 {item.kind === "private" ? (
                   <PrivateExchangeCard item={item} />
                 ) : (
-                  <PlatformMessageRow item={item} />
+                  <PlatformMessageRow
+                    item={item}
+                    parent={connectorReplyParent(
+                      thread.messages(),
+                      item.message.replyToMessageId
+                    )}
+                    actions={messageActions}
+                    onJumpToParent={jumpToMessage}
+                  />
                 )}
               </li>
             )}
@@ -1089,6 +1540,55 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             </Show>
           </Show>
         </div>
+        <Show when={replyTo() || editing()}>
+          {(_present) => (
+            <div
+              class="v2-connector-compose-context"
+              data-testid="composer-context"
+            >
+              <span
+                class="v2-connector-compose-context-icon"
+                aria-hidden="true"
+              >
+                <Show when={editing()} fallback={<Reply size={14} />}>
+                  <Check size={14} />
+                </Show>
+              </span>
+              <div class="v2-connector-compose-context-body">
+                <span class="v2-connector-compose-context-title">
+                  <Show
+                    when={editing()}
+                    fallback={t(msg("Replying to {{name}}"), {
+                      name: replyTo()?.isFromSelf
+                        ? t(msg("yourself"))
+                        : replyTo()?.senderName || chatLabel(),
+                    })}
+                  >
+                    {t(msg("Editing your message"))}
+                  </Show>
+                </span>
+                <span class="v2-connector-compose-context-text">
+                  {connectorQuotePreview(editing() ?? replyTo() ?? undefined)}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="v2-connector-compose-context-cancel"
+                onClick={() => {
+                  if (editing()) cancelEdit()
+                  setReplyTo(null)
+                  fieldRef?.focus()
+                }}
+                aria-label={
+                  editing() ? t(msg("Cancel edit")) : t(msg("Cancel reply"))
+                }
+                data-testid="composer-context-cancel"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </Show>
         <Show when={files().length > 0}>
           <ul
             class="v2-connector-attach-tray"
@@ -1109,6 +1609,50 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     aria-label={t(msg("Remove {{name}}"), { name: file.name })}
                   >
                     <X size={12} aria-hidden="true" />
+                  </button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
+        <Show when={mentionMatches().length > 0}>
+          <ul
+            class="v2-connector-mention-picker"
+            role="listbox"
+            aria-label={t(msg("Mention someone"))}
+            data-testid="mention-picker"
+          >
+            <For each={mentionMatches()}>
+              {(participant, index) => (
+                <li>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={index() === mentionHighlight()}
+                    class="v2-connector-mention-option"
+                    classList={{
+                      "is-highlighted": index() === mentionHighlight(),
+                    }}
+                    // Mousedown, not click: click fires after blur, and by
+                    // then the caret has left the mention token.
+                    onMouseDown={(event) => {
+                      event.preventDefault()
+                      completeMention(participant)
+                    }}
+                  >
+                    <span class="v2-connector-mention-name">
+                      {participant.name}
+                    </span>
+                    <Show when={participant.username}>
+                      <span class="v2-connector-mention-handle">
+                        @{participant.username}
+                      </span>
+                    </Show>
+                    <Show when={participant.isBot}>
+                      <span class="v2-connector-mention-tag">
+                        {t(msg("bot"))}
+                      </span>
+                    </Show>
                   </button>
                 </li>
               )}
@@ -1173,8 +1717,23 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 // is a new intent and must receive a fresh key.
                 if (retry && next !== retry.text) setThreadRetry(null)
                 setDraft(next)
+                setMentionCaret(
+                  event.currentTarget.selectionStart ?? next.length
+                )
+                setMentionHighlight(0)
+                // The roster is only worth fetching once the user reaches for
+                // a mention; before that this thread costs nothing extra.
+                if (!mentionsRequested() && next.includes("@")) {
+                  setMentionsRequested(true)
+                }
                 autoGrow(event.currentTarget)
               }}
+              onClick={(event) =>
+                setMentionCaret(event.currentTarget.selectionStart ?? 0)
+              }
+              onKeyUp={(event) =>
+                setMentionCaret(event.currentTarget.selectionStart ?? 0)
+              }
               onPaste={(event) => {
                 const pasted = [...(event.clipboardData?.files ?? [])]
                 if (pasted.length === 0) return
@@ -1185,6 +1744,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 attachFiles(pasted)
               }}
               onKeyDown={(event) => {
+                // The mention picker owns the arrows, Enter, Tab and Escape
+                // while it is open: Enter must complete the name the user is
+                // typing, not post a message with half of it.
+                if (handleMentionKey(event)) return
+                if (event.key === "Escape" && (replyTo() || editing())) {
+                  event.preventDefault()
+                  if (editing()) cancelEdit()
+                  setReplyTo(null)
+                  return
+                }
                 // isComposing: Enter during CJK IME composition confirms the
                 // candidate, it must not send — same guard as GenUICard's
                 // reply field and the main composer.
@@ -1207,7 +1776,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             aria-label={
               mode() === "ditto"
                 ? t(msg("Ask Ditto privately"))
-                : t(msg("Send message"))
+                : editing()
+                  ? t(msg("Save edit"))
+                  : t(msg("Send message"))
             }
           >
             <Show
@@ -1217,7 +1788,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               fallback={
                 <Show
                   when={mode() === "ditto"}
-                  fallback={<ArrowUp size={18} aria-hidden="true" />}
+                  fallback={
+                    <Show
+                      when={editing()}
+                      fallback={<ArrowUp size={18} aria-hidden="true" />}
+                    >
+                      <Check size={18} aria-hidden="true" />
+                    </Show>
+                  }
                 >
                   <V2Glyph size={18} />
                 </Show>

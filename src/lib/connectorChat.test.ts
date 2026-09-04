@@ -6,8 +6,11 @@ import type {
   ConnectorMessagesPage,
 } from "@/api/connectors"
 import type { Memory } from "@/types/memory"
+import type { ConnectorMention, ConnectorParticipant } from "@/api/connectors"
 import {
+  activeConnectorMentions,
   addConnectorFiles,
+  applyConnectorMention,
   buildConnectorChatItems,
   buildConnectorThreadItems,
   connectionForProvider,
@@ -19,17 +22,25 @@ import {
   connectorComposerPlaceholder,
   connectorComposerState,
   connectorDayLabel,
+  connectorMentionQuery,
+  connectorMessageActions,
   connectorMessageAttachments,
   connectorMessageHasText,
+  connectorMessageWasEdited,
   connectorPastedFileName,
   connectorPlatformForProvider,
   type ConnectorPlatformItem,
   type ConnectorPrivateExchange,
   connectorPrivateExchangeFromMemory,
+  connectorQuotePreview,
+  connectorReactionLabel,
+  connectorReplyParent,
   connectorSendStatus,
   connectorSurfaceDecision,
+  connectorVisibleReactions,
   draftHasDittoPrefix,
   effectiveComposerMode,
+  filterConnectorParticipants,
   flattenConnectorPages,
   forgetConnectorLocalAttachments,
   isConnectorBatchPair,
@@ -50,8 +61,11 @@ const message = (
   senderName: "Alice",
   text: "hello",
   sentAt: "2026-08-29T12:00:00Z",
+  editedAt: "",
+  replyToMessageId: "",
   isFromSelf: false,
   attachments: [],
+  reactions: [],
   ...overrides,
 })
 
@@ -959,5 +973,239 @@ describe("outbound attachments", () => {
       createObjectURL.mockRestore()
       revokeObjectURL.mockRestore()
     }
+  })
+})
+
+describe("replies", () => {
+  it("resolves a reply's parent from the loaded thread", () => {
+    const parent = message({
+      id: "m-parent",
+      messageId: "500",
+      text: "who owns this?",
+    })
+    const reply = message({ messageId: "501", replyToMessageId: "500" })
+    const thread = [parent, reply]
+
+    expect(connectorReplyParent(thread, reply.replyToMessageId)?.id).toBe(
+      "m-parent"
+    )
+    // A parent outside the loaded pages is not an error; the reply still
+    // renders, with a generic quote.
+    expect(connectorReplyParent(thread, "404")).toBeUndefined()
+    expect(connectorReplyParent(thread, "")).toBeUndefined()
+  })
+
+  it("quotes one clipped line, naming media when there is no text", () => {
+    expect(
+      connectorQuotePreview(message({ text: "first line\nsecond line" }))
+    ).toBe("first line")
+    const long = "x".repeat(200)
+    const quoted = connectorQuotePreview(message({ text: long }))
+    expect(quoted.length).toBeLessThan(long.length)
+    expect(quoted.endsWith("…")).toBe(true)
+    expect(
+      connectorQuotePreview(
+        message({
+          text: "",
+          attachments: [{ type: "image", name: "", url: "" }],
+        })
+      )
+    ).toBe("Photo")
+    expect(
+      connectorQuotePreview(
+        message({
+          text: "",
+          attachments: [{ type: "file", name: "deck.pdf", url: "" }],
+        })
+      )
+    ).toBe("deck.pdf")
+    expect(connectorQuotePreview(undefined)).toBe("Original message")
+  })
+})
+
+describe("message actions", () => {
+  it("offers only what the platform will actually allow", () => {
+    const mine = connectorMessageActions(
+      message({ messageId: "500", isFromSelf: true, text: "mine" })
+    )
+    expect(mine).toEqual({
+      canReply: true,
+      canReact: true,
+      canEdit: true,
+      canDelete: true,
+      canDeleteForEveryone: true,
+    })
+
+    const theirs = connectorMessageActions(
+      message({ messageId: "500", isFromSelf: false, text: "theirs" })
+    )
+    // Editing someone else's message is not a thing; deleting your own copy is.
+    expect(theirs.canEdit).toBe(false)
+    expect(theirs.canDeleteForEveryone).toBe(false)
+    expect(theirs.canDelete).toBe(true)
+
+    // An attachment-only message of mine has no text to rewrite.
+    expect(
+      connectorMessageActions(
+        message({ messageId: "500", isFromSelf: true, text: "" })
+      ).canEdit
+    ).toBe(false)
+
+    // An optimistic bubble mid-send exists nowhere yet.
+    const pending = connectorMessageActions(
+      message({ messageId: "", isFromSelf: true, text: "sending" })
+    )
+    expect(pending).toEqual({
+      canReply: false,
+      canReact: false,
+      canEdit: false,
+      canDelete: false,
+      canDeleteForEveryone: false,
+    })
+  })
+
+  it("marks an edited message", () => {
+    expect(connectorMessageWasEdited(message({ editedAt: "" }))).toBe(false)
+    expect(
+      connectorMessageWasEdited(message({ editedAt: "2026-09-03T10:00:00Z" }))
+    ).toBe(true)
+  })
+})
+
+describe("reactions", () => {
+  it("puts mine first, then the popular ones, and drops empty buckets", () => {
+    const pills = connectorVisibleReactions([
+      { emoji: "😂", customEmojiId: "", count: 5, byMe: false },
+      { emoji: "👍", customEmojiId: "", count: 1, byMe: true },
+      { emoji: "💀", customEmojiId: "", count: 0, byMe: false },
+      { emoji: "🔥", customEmojiId: "", count: 9, byMe: false },
+    ])
+    expect(pills.map((pill) => pill.emoji)).toEqual(["👍", "🔥", "😂"])
+  })
+
+  it("labels a custom emoji it cannot render", () => {
+    expect(
+      connectorReactionLabel({
+        emoji: "",
+        customEmojiId: "42",
+        count: 1,
+        byMe: false,
+      })
+    ).toBe("⭐")
+    expect(
+      connectorReactionLabel({
+        emoji: "🎉",
+        customEmojiId: "",
+        count: 1,
+        byMe: false,
+      })
+    ).toBe("🎉")
+  })
+})
+
+describe("@mentions", () => {
+  const participants: ConnectorParticipant[] = [
+    {
+      id: "1",
+      name: "Maya Chen",
+      username: "maya",
+      isSelf: false,
+      isBot: false,
+    },
+    { id: "2", name: "Brian White", username: "", isSelf: false, isBot: false },
+    {
+      id: "3",
+      name: "Marcus Bot",
+      username: "marcusbot",
+      isSelf: false,
+      isBot: true,
+    },
+    { id: "9", name: "Me", username: "me", isSelf: true, isBot: false },
+  ]
+
+  it("opens only on an @ that starts a word", () => {
+    expect(connectorMentionQuery("hey @ma", 7)).toEqual({
+      query: "ma",
+      start: 4,
+    })
+    expect(connectorMentionQuery("@ma", 3)).toEqual({ query: "ma", start: 0 })
+    // Mid-word: an email address must not become a mention picker.
+    expect(connectorMentionQuery("mail me@example.com", 19)).toBeNull()
+    // The token ends at whitespace.
+    expect(connectorMentionQuery("hey @maya thanks", 16)).toBeNull()
+    expect(connectorMentionQuery("no mention here", 15)).toBeNull()
+    // The caret behind the @ is not inside the token.
+    expect(connectorMentionQuery("hey @maya", 3)).toBeNull()
+  })
+
+  it("ranks prefix matches first and hides self until asked for", () => {
+    const all = filterConnectorParticipants(participants, "")
+    expect(all.some((p) => p.isSelf)).toBe(false)
+
+    const byName = filterConnectorParticipants(participants, "ma")
+    expect(byName[0]?.name).toBe("Maya Chen")
+    expect(byName.map((p) => p.id)).toContain("3")
+
+    // An interior match still shows, just after the prefix ones.
+    const interior = filterConnectorParticipants(participants, "white")
+    expect(interior.map((p) => p.id)).toEqual(["2"])
+
+    expect(
+      filterConnectorParticipants(participants, "me").some((p) => p.isSelf)
+    ).toBe(true)
+    expect(filterConnectorParticipants(participants, "nobody")).toEqual([])
+  })
+
+  it("inserts a handle when there is one, and a name when there is not", () => {
+    const withHandle = applyConnectorMention(
+      "hey @ma",
+      { query: "ma", start: 4 },
+      participants[0]
+    )
+    expect(withHandle.draft).toBe("hey @maya ")
+    expect(withHandle.caret).toBe(withHandle.draft.length)
+    expect(withHandle.mention).toEqual({ userId: "1", label: "@maya" })
+
+    // No username: the display name is the mention, and the send links it by id.
+    const byName = applyConnectorMention(
+      "hey @br",
+      { query: "br", start: 4 },
+      participants[1]
+    )
+    expect(byName.draft).toBe("hey Brian White ")
+    expect(byName.mention).toEqual({ userId: "2", label: "Brian White" })
+  })
+
+  it("keeps the text after the caret when completing mid-message", () => {
+    const inserted = applyConnectorMention(
+      "hey @ma can you look",
+      { query: "ma", start: 4 },
+      participants[0]
+    )
+    expect(inserted.draft).toBe("hey @maya can you look")
+    expect(inserted.draft.slice(inserted.caret)).toBe("can you look")
+  })
+
+  it("drops mentions the user deleted before sending", () => {
+    const tracked: ConnectorMention[] = [
+      { userId: "1", label: "@maya" },
+      { userId: "2", label: "Brian White" },
+    ]
+    expect(activeConnectorMentions("@maya and Brian White", tracked)).toEqual(
+      tracked
+    )
+    // The user rewrote the second mention away.
+    expect(activeConnectorMentions("@maya only", tracked)).toEqual([tracked[0]])
+    expect(activeConnectorMentions("nobody at all", tracked)).toEqual([])
+  })
+
+  it("matches repeated mentions of the same person once each", () => {
+    const tracked: ConnectorMention[] = [
+      { userId: "1", label: "@maya" },
+      { userId: "1", label: "@maya" },
+    ]
+    expect(activeConnectorMentions("@maya @maya", tracked)).toHaveLength(2)
+    // Only one survives if only one is still in the text.
+    expect(activeConnectorMentions("@maya once", tracked)).toHaveLength(1)
   })
 })

@@ -1660,14 +1660,8 @@ async function runV2PersistedReloadFeaturesRefetchStability(page: Page) {
  * with a real paste-and-send.
  */
 async function runV2ConnectorMediaSendStaysPinned(page: Page) {
-  await dismissBlockingOverlays(page)
-  await page.getByText("Telegram", { exact: false }).first().click()
-  const thread = page.getByText("Aurora Launch Crew", { exact: false }).first()
-  await thread.waitFor({ state: "visible", timeout: 30_000 })
-  await thread.click()
-
+  await openSimulatorConnectorThread(page)
   const field = page.locator("[data-testid=v2-connector-composer] textarea")
-  await field.waitFor({ state: "visible", timeout: 30_000 })
   await field.click()
 
   // A real clipboard paste of a real PNG: the composer's paste path, the
@@ -1737,6 +1731,106 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
     )
   }
   return state
+}
+
+/**
+ * Opens the fixture Telegram thread, from wherever the shared page happens to
+ * be. Scenarios run in sequence against ONE page, so a scenario that assumes a
+ * fresh shell passes alone and fails in the suite — clicking the connector
+ * folder again would collapse the folder a previous scenario left open.
+ */
+async function openSimulatorConnectorThread(page: Page) {
+  await dismissBlockingOverlays(page)
+  const composer = page.locator("[data-testid=v2-connector-composer] textarea")
+  if (await composer.isVisible().catch(() => false)) return
+  const thread = page.getByText("Aurora Launch Crew", { exact: false }).first()
+  if (!(await thread.isVisible().catch(() => false))) {
+    await page.getByText("Telegram", { exact: false }).first().click()
+    await thread.waitFor({ state: "visible", timeout: 30_000 })
+  }
+  await thread.click()
+  await composer.waitFor({ state: "visible", timeout: 30_000 })
+}
+
+/**
+ * The parity loop, end to end against the simulator: react to a message, reply
+ * to one, and mention someone.
+ *
+ * Each of these is a round trip (provider call → stored row → re-render), and
+ * each has a way of half-working that unit tests cannot see: a reaction that
+ * posts but never re-renders, a reply that loses its quote, a mention picker
+ * that steals the Enter key from the send.
+ */
+async function runV2ConnectorMessageParity(page: Page) {
+  await openSimulatorConnectorThread(page)
+  const field = page.locator("[data-testid=v2-connector-composer] textarea")
+
+  // --- reactions: the fixture thread ships one, and it must toggle.
+  const pills = page.getByTestId("message-reactions").first()
+  await pills.waitFor({ state: "visible", timeout: 10_000 })
+  const mine = pills.locator("button[aria-pressed=true]").first()
+  const mineBefore = await mine.textContent()
+  await mine.click()
+  await page.waitForTimeout(600)
+  const afterRemove = await page.evaluate(() => {
+    const row = document.querySelector("[data-testid=message-reactions]")
+    return row?.querySelector("button[aria-pressed=true]") ? "kept" : "removed"
+  })
+  if (afterRemove !== "removed") {
+    throw new Error("removing my own reaction did not update the pill")
+  }
+
+  // --- replies: reply to the newest message and check the composer quotes it.
+  const rows = page.locator(".connector-message")
+  await rows.last().hover()
+  await page.locator("[data-testid=action-reply]").last().click()
+  const context = page.getByTestId("composer-context")
+  await context.waitFor({ state: "visible", timeout: 10_000 })
+  const contextText = (await context.textContent()) ?? ""
+  if (!contextText.includes("Replying to")) {
+    throw new Error(`composer context = ${contextText}, want a reply chip`)
+  }
+
+  // --- mentions: "@" opens the picker, and Enter completes rather than sends.
+  await field.click()
+  await field.type("hey @ma")
+  const picker = page.getByTestId("mention-picker")
+  await picker.waitFor({ state: "visible", timeout: 10_000 })
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(400)
+  const draft = await field.inputValue()
+  if (!draft.startsWith("hey @")) {
+    throw new Error(`draft after completing a mention = ${draft}`)
+  }
+  if (draft === "hey @ma") {
+    throw new Error("Enter did not complete the highlighted mention")
+  }
+
+  // Sending posts the reply with its quote and clears the chip.
+  await field.type("all good")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+  const state = await page.evaluate(() => ({
+    contextCleared: !document.querySelector("[data-testid=composer-context]"),
+    replyQuotes: document.querySelectorAll("[data-testid=reply-quote]").length,
+    draft: (
+      document.querySelector(
+        "[data-testid=v2-connector-composer] textarea"
+      ) as HTMLTextAreaElement | null
+    )?.value,
+  }))
+  if (!state.contextCleared) {
+    throw new Error("the reply chip survived the send it belonged to")
+  }
+  if (state.draft !== "") {
+    throw new Error(`composer kept the draft after sending: ${state.draft}`)
+  }
+  if (state.replyQuotes < 2) {
+    throw new Error(
+      `reply quotes = ${state.replyQuotes}, want the fixture's plus the one just sent`
+    )
+  }
+  return { ...state, reactionRemoved: mineBefore?.trim() }
 }
 
 async function measureTouchTarget(
@@ -2048,6 +2142,11 @@ async function main() {
       id: "v2-connector-media-send-stays-pinned",
       shell: "v2",
       run: () => runV2ConnectorMediaSendStaysPinned(page),
+    },
+    {
+      id: "v2-connector-message-parity",
+      shell: "v2",
+      run: () => runV2ConnectorMessageParity(page),
     },
     {
       id: "v2-mobile-temporary-chat-drafts-are-isolated",

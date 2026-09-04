@@ -406,9 +406,363 @@ button.v2-connector-attachment-state {
   flex: none;
 }
 
+/* ------------------------------------------------- replies and reactions */
+
+/* The quoted parent above a reply. A left rule plus a tighter type scale is
+   what separates it from the message's own text without a heavy container. */
+.v2-connector-reply-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  align-items: flex-start;
+  max-width: 100%;
+  margin-bottom: 3px;
+  padding: 3px 8px;
+  border: none;
+  border-left: 2px solid color-mix(in srgb, var(--primary) 60%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.v2-connector-reply-quote:disabled {
+  cursor: default;
+}
+
+.v2-connector-reply-quote:hover:not(:disabled) {
+  background: var(--muted);
+}
+
+.v2-connector-reply-quote:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.v2-connector-reply-speaker {
+  font-weight: 600;
+  color: color-mix(in srgb, var(--primary) 70%, var(--foreground));
+}
+
+.v2-connector-reply-text {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Where a "jump to the quoted message" lands. Brief on purpose: long enough
+   to find the row, short enough that it does not become the page's state. */
+.connector-message.is-jump-target .connector-bubble {
+  animation: v2-connector-jump-flash 1.6s ease-out;
+}
+
+@keyframes v2-connector-jump-flash {
+  0%,
+  40% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connector-message.is-jump-target .connector-bubble {
+    animation: none;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+}
+
+.v2-connector-edited {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.v2-connector-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.connector-message.is-own .v2-connector-reactions {
+  justify-content: flex-end;
+}
+
+.v2-connector-reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.v2-connector-reaction.is-mine {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  background: color-mix(in srgb, var(--primary) 14%, var(--card));
+}
+
+.v2-connector-reaction:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.v2-connector-reaction-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.v2-connector-reaction.is-mine .v2-connector-reaction-count {
+  color: color-mix(in srgb, var(--primary) 70%, var(--foreground));
+}
+
+/* The per-message action bar. Hidden until the row is hovered or something
+   inside it has focus, so a thread at rest stays a thread and not a toolbar. */
+.v2-connector-message-actions {
+  position: relative;
+  display: flex;
+  align-self: flex-start;
+  gap: 2px;
+  margin-top: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.connector-message:hover .v2-connector-message-actions,
+.v2-connector-message-actions:focus-within {
+  opacity: 1;
+}
+
+/* Touch has no hover: there the actions are always available rather than
+   unreachable. */
+@media (hover: none) {
+  .v2-connector-message-actions {
+    opacity: 1;
+  }
+}
+
+.v2-connector-message-action {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.v2-connector-message-action:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.v2-connector-message-action:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.v2-connector-reaction-picker,
+.v2-connector-message-menu {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  z-index: 5;
+  display: flex;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover, var(--card));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.v2-connector-message-menu {
+  flex-direction: column;
+  min-width: 168px;
+  padding: 4px;
+}
+
+.v2-connector-reaction-choice {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.v2-connector-reaction-choice:hover {
+  background: var(--muted);
+}
+
+.v2-connector-reaction-choice:focus-visible,
+.v2-connector-message-menu button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.v2-connector-message-menu button {
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.v2-connector-message-menu button:hover {
+  background: var(--muted);
+}
+
+.v2-connector-message-menu button.is-destructive {
+  color: var(--destructive, #dc2626);
+}
+
+/* ------------------------------------------------------------- @mentions */
+
+.v2-connector-mention-picker {
+  position: absolute;
+  bottom: calc(100% - 6px);
+  left: 16px;
+  right: 16px;
+  z-index: 6;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover, var(--card));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.v2-connector-mention-option {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.v2-connector-mention-option.is-highlighted,
+.v2-connector-mention-option:hover {
+  background: var(--muted);
+}
+
+.v2-connector-mention-handle {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.v2-connector-mention-tag {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+/* --------------------------------------------- reply / edit compose chip */
+
+.v2-connector-compose-context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-left: 2px solid color-mix(in srgb, var(--primary) 60%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+
+.v2-connector-compose-context-icon {
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, var(--primary) 70%, var(--foreground));
+}
+
+.v2-connector-compose-context-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.v2-connector-compose-context-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--primary) 70%, var(--foreground));
+}
+
+.v2-connector-compose-context-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.v2-connector-compose-context-cancel {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.v2-connector-compose-context-cancel:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.v2-connector-compose-context-cancel:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
 /* -------------------------------------------------------------- composer */
 
 .v2-connector-composer {
+  /* The mention picker floats above the WHOLE composer, so it clears the
+     reply/edit chip instead of covering it. */
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;

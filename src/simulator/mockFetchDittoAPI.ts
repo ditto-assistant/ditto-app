@@ -24,11 +24,15 @@ import { SIMULATOR_EMAIL, SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
   appendSimulatorConnectorMessage,
   createSimulatorSession,
+  deleteSimulatorConnectorMessage,
   deleteSimulatorConversation,
+  editSimulatorConnectorMessage,
   listSimulatorConnectorMessages,
   listSimulatorConversations,
   listSimulatorSessions,
   makeSimulatorMemory,
+  reactToSimulatorConnectorMessage,
+  simulatorConnectorParticipants,
   simulatorTimestamp,
   updateSimulatorSession,
 } from "./mockChatState"
@@ -3141,6 +3145,69 @@ const handleSimulatorRequest = (
       },
     }
   }
+  // --- Per-message operations: react, edit, delete, and the mention roster ---
+  const connectorReactionMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/messages\/([^/?]+)\/reactions(?:\?|$)/
+  )
+  if (method === "POST" && connectorReactionMatch) {
+    const sessionId = decodeURIComponent(connectorReactionMatch[1])
+    const messageId = decodeURIComponent(connectorReactionMatch[2])
+    const body = (options.body ?? {}) as { emoji?: string }
+    const message = reactToSimulatorConnectorMessage(
+      sessionId,
+      messageId,
+      (body.emoji ?? "").trim()
+    )
+    if (!message) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "Message not found" },
+      }
+    }
+    return { handled: true, status: 200, body: { message } }
+  }
+
+  const connectorMessageMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/messages\/([^/?]+)(?:\?|$)/
+  )
+  if (method === "PATCH" && connectorMessageMatch) {
+    const sessionId = decodeURIComponent(connectorMessageMatch[1])
+    const messageId = decodeURIComponent(connectorMessageMatch[2])
+    const body = (options.body ?? {}) as { text?: string }
+    const text = (body.text ?? "").trim()
+    if (!text) {
+      return { handled: true, status: 422, body: { error: "Message is empty" } }
+    }
+    const message = editSimulatorConnectorMessage(sessionId, messageId, text)
+    if (!message) {
+      return {
+        handled: true,
+        status: 422,
+        body: { error: "You can only edit your own messages" },
+      }
+    }
+    return { handled: true, status: 200, body: { message } }
+  }
+  if (method === "DELETE" && connectorMessageMatch) {
+    const sessionId = decodeURIComponent(connectorMessageMatch[1])
+    const messageId = decodeURIComponent(connectorMessageMatch[2])
+    deleteSimulatorConnectorMessage(sessionId, messageId)
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+
+  const connectorParticipantsMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/participants(?:\?|$)/
+  )
+  if (method === "GET" && connectorParticipantsMatch) {
+    const sessionId = decodeURIComponent(connectorParticipantsMatch[1])
+    return {
+      handled: true,
+      status: 200,
+      body: { participants: simulatorConnectorParticipants(sessionId) },
+    }
+  }
+
   const connectorThreadMessagesMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/messages(?:\?|$)/
   )
@@ -3164,6 +3231,7 @@ const handleSimulatorRequest = (
     const body = (form ? {} : (options.body ?? {})) as {
       text?: string
       actionId?: string
+      replyToMessageId?: string
     }
     const uploads = form ? (form.getAll("file") as File[]) : []
     const text = (
@@ -3172,6 +3240,9 @@ const handleSimulatorRequest = (
     const actionId = form
       ? String(form.get("actionId") ?? "")
       : (body.actionId ?? "")
+    const replyToMessageId = form
+      ? String(form.get("replyToMessageId") ?? "")
+      : (body.replyToMessageId ?? "")
     if (!text && uploads.length === 0) {
       return { handled: true, status: 422, body: { error: "Message is empty" } }
     }
@@ -3223,7 +3294,8 @@ const handleSimulatorRequest = (
                 // what renders this row.
                 url: "",
               }))
-            : undefined
+            : undefined,
+          replyToMessageId
         ),
       },
     }

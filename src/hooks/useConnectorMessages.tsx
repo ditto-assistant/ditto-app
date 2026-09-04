@@ -17,6 +17,7 @@ import {
   type InfiniteData,
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient,
 } from "@tanstack/solid-query"
 import { type Accessor, createEffect } from "solid-js"
@@ -24,9 +25,15 @@ import { toast } from "sonner-solid"
 import {
   type Connection,
   ConnectionListSchema,
+  type ConnectorMention,
   type ConnectorMessage,
   type ConnectorMessagesPage,
+  type ConnectorParticipant,
+  deleteConnectorMessage,
+  editConnectorMessage,
   listConnectorMessages,
+  listConnectorParticipants,
+  reactToConnectorMessage,
   sendConnectorMessage,
   syncConnection,
 } from "@/api/connectors"
@@ -106,10 +113,14 @@ export interface UseConnectorMessagesResult {
   /** Send with optimistic append. `files` attaches uploads (a files-only send
    *  needs no text); pass retryActionId only when retrying the same logical
    *  message after an ambiguous failure. */
-  send: (
-    text: string,
-    opts?: { files?: readonly File[]; retryActionId?: string }
-  ) => void
+  send: (text: string, opts?: ConnectorSendArgs) => void
+  /** Toggle this account's reaction on a message ("" clears it). */
+  react: (messageID: string, emoji: string) => void
+  /** Rewrite one of the user's own messages. */
+  edit: (messageID: string, text: string) => void
+  /** Delete a message, optionally for everyone in the conversation. */
+  remove: (messageID: string, forEveryone: boolean) => void
+  isMutating: Accessor<boolean>
   isSending: Accessor<boolean>
 }
 
@@ -132,6 +143,38 @@ interface ConnectorSendVariables {
   key: ReturnType<typeof messagesQueryKey>
   /** Files to post with the message; the text becomes their caption. */
   files: File[]
+  /** The message this one replies to, "" for a normal send. */
+  replyToMessageId: string
+  /** @mentions the composer resolved to real accounts. */
+  mentions: ConnectorMention[]
+}
+
+interface ConnectorMessageOpVariables {
+  sessionID: string
+  key: ReturnType<typeof messagesQueryKey>
+  messageID: string
+}
+
+interface ConnectorReactVariables extends ConnectorMessageOpVariables {
+  /** "" clears this account's reaction. */
+  emoji: string
+}
+
+interface ConnectorEditVariables extends ConnectorMessageOpVariables {
+  text: string
+}
+
+interface ConnectorDeleteVariables extends ConnectorMessageOpVariables {
+  forEveryone: boolean
+}
+
+/** Everything a send can carry beyond its text. */
+export interface ConnectorSendArgs {
+  files?: readonly File[]
+  replyToMessageId?: string
+  mentions?: readonly ConnectorMention[]
+  /** Only when retrying the same logical message after an ambiguous failure. */
+  retryActionId?: string
 }
 
 export function useConnectorMessages(
@@ -201,7 +244,11 @@ export function useConnectorMessages(
         input.sessionID,
         input.text,
         input.actionId,
-        input.files
+        {
+          files: input.files,
+          replyToMessageId: input.replyToMessageId,
+          mentions: input.mentions,
+        }
       )
       if (result.err) throw result.err
       return result.ok
@@ -219,6 +266,11 @@ export function useConnectorMessages(
         senderName: "",
         text: input.text,
         sentAt: new Date().toISOString(),
+        editedAt: "",
+        // The bubble quotes its parent from the moment it appears, exactly as
+        // the reconciled row will.
+        replyToMessageId: input.replyToMessageId,
+        reactions: [],
         isFromSelf: true,
         // Local object-URL previews, so the user's own image is visible the
         // instant they send it — the platform copy is not downloadable until
@@ -329,6 +381,96 @@ export function useConnectorMessages(
     },
   }))
 
+  // --- message operations on a message that already exists -----------------
+  //
+  // All three replace ONE row in place rather than invalidating the thread: a
+  // reaction or an edit must not make a reader's scroll position jump, and the
+  // server hands back the message exactly as it now stands.
+  const replaceMessage = (
+    key: ReturnType<typeof messagesQueryKey>,
+    message: ConnectorMessage
+  ): void => {
+    queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(key, (old) =>
+      old
+        ? {
+            ...old,
+            pages: old.pages.map((page) => ({
+              ...page,
+              messages: page.messages.map((current) =>
+                current.id === message.id ||
+                (!!current.messageId && current.messageId === message.messageId)
+                  ? message
+                  : current
+              ),
+            })),
+          }
+        : old
+    )
+  }
+
+  const removeMessage = (
+    key: ReturnType<typeof messagesQueryKey>,
+    messageID: string
+  ): void => {
+    queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(key, (old) =>
+      old
+        ? {
+            ...old,
+            pages: old.pages.map((page) => ({
+              ...page,
+              messages: page.messages.filter(
+                (current) => current.messageId !== messageID
+              ),
+            })),
+          }
+        : old
+    )
+  }
+
+  const reactMutation = useMutation(() => ({
+    mutationFn: async (input: ConnectorReactVariables) => {
+      const result = await reactToConnectorMessage(
+        input.sessionID,
+        input.messageID,
+        input.emoji
+      )
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: (message, input) => replaceMessage(input.key, message),
+    onError: (error) => toast.error(connectorSendErrorMessage(error)),
+  }))
+
+  const editMutation = useMutation(() => ({
+    mutationFn: async (input: ConnectorEditVariables) => {
+      const result = await editConnectorMessage(
+        input.sessionID,
+        input.messageID,
+        input.text
+      )
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: (message, input) => replaceMessage(input.key, message),
+    onError: (error) => toast.error(connectorSendErrorMessage(error)),
+  }))
+
+  const deleteMutation = useMutation(() => ({
+    mutationFn: async (input: ConnectorDeleteVariables) => {
+      const result = await deleteConnectorMessage(
+        input.sessionID,
+        input.messageID,
+        input.forEveryone
+      )
+      if (result.err) throw result.err
+      return input
+    },
+    // Removed only once the provider confirms: an optimistic removal that
+    // failed would take a message out of a conversation it is still in.
+    onSuccess: (input) => removeMessage(input.key, input.messageID),
+    onError: (error) => toast.error(connectorSendErrorMessage(error)),
+  }))
+
   return {
     messages,
     hasMore: () => (query.isPending ? false : !!query.hasNextPage),
@@ -337,10 +479,7 @@ export function useConnectorMessages(
     isPending: () => query.isPending,
     isError: () => query.isError,
     decision,
-    send: (
-      text: string,
-      sendOpts?: { files?: readonly File[]; retryActionId?: string }
-    ) => {
+    send: (text: string, sendOpts?: ConnectorSendArgs) => {
       const trimmed = text.trim()
       const files = [...(sendOpts?.files ?? [])]
       // Attachments are content: a files-only send is valid, an empty one is not.
@@ -357,8 +496,45 @@ export function useConnectorMessages(
         sessionID: id,
         key: messagesQueryKey(user()?.uid, id),
         files,
+        replyToMessageId: sendOpts?.replyToMessageId ?? "",
+        mentions: [...(sendOpts?.mentions ?? [])],
       })
     },
+    react: (messageID: string, emoji: string) => {
+      const id = sessionID()
+      if (!id || !messageID) return
+      reactMutation.mutate({
+        sessionID: id,
+        key: messagesQueryKey(user()?.uid, id),
+        messageID,
+        emoji,
+      })
+    },
+    edit: (messageID: string, text: string) => {
+      const id = sessionID()
+      const trimmed = text.trim()
+      if (!id || !messageID || !trimmed) return
+      editMutation.mutate({
+        sessionID: id,
+        key: messagesQueryKey(user()?.uid, id),
+        messageID,
+        text: trimmed,
+      })
+    },
+    remove: (messageID: string, forEveryone: boolean) => {
+      const id = sessionID()
+      if (!id || !messageID) return
+      deleteMutation.mutate({
+        sessionID: id,
+        key: messagesQueryKey(user()?.uid, id),
+        messageID,
+        forEveryone,
+      })
+    },
+    isMutating: () =>
+      reactMutation.isPending ||
+      editMutation.isPending ||
+      deleteMutation.isPending,
     isSending: () => sendMutation.isPending,
   }
 }
@@ -374,6 +550,33 @@ const autoSyncAttempted = new Set<string>()
  * the messages + sessions + connections queries when it lands. Debounced per
  * session id for the app's lifetime — never a loop.
  */
+/**
+ * The people who can be @mentioned in one thread.
+ *
+ * Fetched lazily — `enabled` stays false until the composer actually needs it
+ * (the first "@" the user types), because a group's roster costs the backend a
+ * live provider call and nobody opening a thread to read it should pay for one.
+ * Cached for the session afterwards: membership does not change mid-sentence.
+ */
+export function useConnectorParticipants(
+  sessionID: Accessor<string | null>,
+  enabled: Accessor<boolean>
+) {
+  const { user } = useAuth()
+  return useQuery(() => ({
+    queryKey: ["connector-participants", user()?.uid, sessionID()],
+    queryFn: async () => {
+      const id = sessionID()
+      if (!id) return [] as ConnectorParticipant[]
+      const result = await listConnectorParticipants(id)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    enabled: !!user()?.uid && !!sessionID() && enabled(),
+    staleTime: 5 * 60 * 1000,
+  }))
+}
+
 export function useConnectorAutoSync(session: Accessor<Session | null>) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
