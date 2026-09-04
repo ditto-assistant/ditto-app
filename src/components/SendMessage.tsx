@@ -45,7 +45,7 @@ import {
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
-import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
+import { FLAG_DOCX_ARTIFACTS, FLAG_GEN_UI } from "@/api/features"
 import {
   type ConversationSurfaceContext,
   TEMPORARY_CHAT_SURFACE_CONTEXT,
@@ -245,6 +245,8 @@ import {
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
 } from "@/lib/contextMentions"
+import { provideCard } from "@/a2ui/providers/live"
+import { useTaskCards } from "@/components/chat-message/useTaskCards"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
@@ -766,6 +768,8 @@ interface SendMessageProps {
 export default function SendMessage(props: SendMessageProps) {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const genUIEnabled = useFeature(FLAG_GEN_UI)
+  useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
   const activeKgID = () => activeGraph().kgID
@@ -4208,6 +4212,55 @@ export default function SendMessage(props: SendMessageProps) {
             })
           )
         )
+
+        // A card provider answers here, BEFORE either dispatch path.
+        //
+        // This check first lived in `LLM.prompt()`, which only the simulator
+        // reaches: the real app takes the command/turn path above and returns
+        // before `prompt()` is ever called. So "set it to light mode" went to
+        // the model, which cannot operate a control, and answered with prose
+        // and a 20K-token bill.
+        //
+        // Answering locally costs no tokens and no round-trip. It is ephemeral
+        // by nature — the backend never saw the turn, so the card is not in
+        // history after a reload.
+        const providedCard =
+          genUIEnabled() &&
+          !submittedGenUIAction &&
+          input.every((part) => part.type === "text")
+            ? await provideCard(messageText)
+            : null
+        if (submitCancelled) {
+          clearLocalPromptStream()
+          setIsWaitingForResponse(false)
+          return { status: "cancelled", reason: "The send was cancelled." }
+        }
+        if (!activeGraphTargetMatches(target, activeGraph())) {
+          throw new WorkspaceChangedDuringSubmitError()
+        }
+        if (providedCard) {
+          if (commandDrivenSubmit) {
+            optimisticPairID = addOptimisticMessage(
+              optimisticInput,
+              targetThreadId,
+              interactiveClientMessageID
+            )
+          }
+          addToolResult({
+            id: `${providedCard.card.uiId}-call`,
+            output: JSON.stringify(providedCard.card),
+          })
+          updateOptimisticResponse(providedCard.text)
+          finalizeOptimisticMessage(optimisticPairID)
+          setRollbackData(null)
+          // The waiting state and local stream were started above for the
+          // normal dispatch. Nothing is streaming here — the answer is already
+          // rendered — so tear both down, or the composer sits on "Ditto is
+          // typing…" forever and the stream-status poll stays disabled.
+          setIsWaitingForResponse(false)
+          clearLocalPromptStream()
+          return { status: "completed" as const }
+        }
 
         if (commandDrivenSubmit) {
           const targetTopic = activeThreadChatTopicForGraph(

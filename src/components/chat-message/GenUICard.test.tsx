@@ -3,6 +3,15 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import { GenUICard, type GenUICardValue } from "./GenUICard"
 
+const invokeHost = vi.hoisted(() => ({
+  openSettingsTab: vi.fn(),
+  connectGitHub: vi.fn(),
+  approveTask: vi.fn(),
+  cancelTask: vi.fn(),
+  openFile: vi.fn(),
+}))
+vi.mock("./useActionHost", () => ({ useActionHost: () => invokeHost }))
+
 const reviewCard: GenUICardValue = {
   kind: "gen_ui",
   version: "1",
@@ -326,7 +335,11 @@ describe("GenUICard structured inputs", () => {
     fireEvent.click(getByRole("button", { name: /Approve/ }))
 
     await waitFor(() => expect(seen).toHaveLength(1))
-    expect(seen[0]).toBe(reviewCard.actions[0].response)
+    expect(seen[0]).toBe(
+      reviewCard.actions[0].kind === "respond"
+        ? reviewCard.actions[0].response
+        : undefined
+    )
   })
 })
 
@@ -761,5 +774,54 @@ describe("GenUICard options sections", () => {
       container.querySelectorAll(".v2-gen-ui-item.is-selectable")
     ).toHaveLength(0)
     stop()
+  })
+})
+
+describe("local card actions", () => {
+  it("keeps completed capability actions usable", async () => {
+    const card: GenUICardValue = {
+      ...reviewCard,
+      state: "complete",
+      actions: [
+        {
+          id: "open",
+          label: "Open settings",
+          kind: "invoke",
+          action: "openSettingsTab",
+          args: { tab: "general" },
+          style: "primary",
+        },
+      ],
+    }
+    const view = render(() => <GenUICard value={card} />)
+    fireEvent.click(view.getByRole("button", { name: "Open settings" }))
+    await waitFor(() =>
+      expect(invokeHost.openSettingsTab).toHaveBeenCalledWith("general")
+    )
+  })
+
+  it("requires a second explicit confirmation before stopping a task", async () => {
+    invokeHost.cancelTask.mockClear()
+    const card: GenUICardValue = {
+      ...reviewCard,
+      actions: [
+        {
+          id: "stop",
+          label: "Stop",
+          kind: "invoke",
+          action: "cancelTask",
+          args: { jobId: "job-1" },
+          style: "destructive",
+        },
+      ],
+    }
+    const view = render(() => <GenUICard value={card} />)
+    fireEvent.click(view.getByRole("button", { name: "Stop" }))
+    const confirm = await view.findByRole("button", { name: "Confirm stop" })
+    expect(invokeHost.cancelTask).not.toHaveBeenCalled()
+    fireEvent.click(confirm)
+    await waitFor(() =>
+      expect(invokeHost.cancelTask).toHaveBeenCalledExactlyOnceWith("job-1")
+    )
   })
 })

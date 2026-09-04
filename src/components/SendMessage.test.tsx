@@ -33,6 +33,16 @@ import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { DEFAULT_PREFERENCES } from "@/constants"
+import { registerCardProvider } from "@/a2ui/providers/live"
+import { settingsCard } from "@/a2ui/providers/settings"
+
+const localCards = vi.hoisted(() => ({ enabled: false }))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (key: string) => () => key === "gen_ui" && localCards.enabled,
+}))
+vi.mock("@/components/chat-message/useTaskCards", () => ({
+  useTaskCards: () => ({}),
+}))
 
 // ============================================================================
 // Mock State — shared mutable refs so tests can control hook return values
@@ -1335,6 +1345,7 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 // ============================================================================
 
 beforeEach(() => {
+  localCards.enabled = false
   vi.clearAllMocks()
   vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "false")
   delete window.__dittoDesktopInitialComposerAutofocusDone
@@ -7632,4 +7643,60 @@ describe("Temporary Chats composer text lifecycle", () => {
     expect(focusSpy).toHaveBeenCalled()
     focusSpy.mockRestore()
   })
+})
+
+describe("local card submission", () => {
+  it("reuses a single optimistic user turn for a settings answer", async () => {
+    localCards.enabled = true
+    mockAddOptimisticMessage.mockReturnValue("local-pair")
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "set it to light mode" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith("local-pair")
+    )
+    expect(mockAddOptimisticMessage).toHaveBeenCalledTimes(1)
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+})
+
+describe("local provider context races", () => {
+  it.each(["stop", "workspace"])(
+    "does not publish a local answer after %s during lookup",
+    async (change) => {
+      localCards.enabled = true
+      const deferred = createDeferred<{
+        card: NonNullable<ReturnType<typeof settingsCard>>
+        text: string
+      }>()
+      const lookup = vi.fn(() => deferred.promise)
+      const dispose = registerCardProvider(lookup)
+      try {
+        mockMessage[1]("show my tasks")
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await waitFor(() => expect(lookup).toHaveBeenCalledOnce())
+        if (change === "stop")
+          fireEvent.click(screen.getByLabelText("Stop generation"))
+        else
+          Object.assign(mockActiveGraph.state, {
+            alias: "other",
+            kgID: "app_other_owner",
+            status: "resolved",
+            label: "Other",
+          })
+        deferred.resolve({ card: settingsCard("theme")!, text: "Local answer" })
+        await waitFor(() => expect(mockIsWaitingForResponse[0]()).toBe(false))
+        expect(mockFinalizeOptimisticMessage).not.toHaveBeenCalled()
+        expect(mockUpdateOptimisticResponse).not.toHaveBeenCalledWith(
+          "Local answer"
+        )
+        expect(mockPrompt).not.toHaveBeenCalled()
+      } finally {
+        dispose()
+      }
+    }
+  )
 })

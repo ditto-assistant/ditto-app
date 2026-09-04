@@ -82,9 +82,10 @@ const genUICard = (placement?: "inline" | "attention") => ({
 describe("GenerativeCardRuntime", () => {
   it("owns the complete supported card-kind registry", () => {
     expect(GENERATIVE_CARD_KINDS).toEqual([
+      // backend#2125's general-purpose card, rendered through the A2UI catalog.
+      "gen_ui",
       "onboarding_setup",
       "ui_action",
-      "gen_ui",
       "settings_proposal",
       "workflow_approval_proposal",
       "job_approval_proposal",
