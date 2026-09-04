@@ -331,9 +331,15 @@ const appIcon = (
   size: number,
   output: string,
   faceScale = 0.64,
-  tileScale = 0.9
+  tileScale = 0.9,
+  circular = false
 ): Promise<void> =>
   writePng(size, size, output, async (context) => {
+    if (circular) {
+      context.beginPath()
+      context.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2)
+      context.clip()
+    }
     context.fillStyle = darkField
     context.fillRect(0, 0, size, size)
     drawWaveGridTile(context, size, tileScale)
@@ -550,7 +556,7 @@ if (hasAndroid) {
     const base = `${androidResDir}/${dir}`
     mobileJobs.push(
       appIcon(launcher, `${base}/ic_launcher.png`, 0.62),
-      appIcon(launcher, `${base}/ic_launcher_round.png`, 0.56, 0.82),
+      appIcon(launcher, `${base}/ic_launcher_round.png`, 0.56, 0.82, true),
       // An adaptive foreground is cropped to the inner 72/108 of the layer,
       // so the mark may only occupy that fraction of what is drawn.
       appIcon(foreground, `${base}/ic_launcher_foreground.png`, 0.36, 0.58)
