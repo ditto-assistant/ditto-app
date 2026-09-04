@@ -187,10 +187,7 @@ const categoryIcon = (category: string): CatalogIcon => {
 
 type ActiveConnectionPopup = {
   slug: string
-  connectedAccountId: string
   pollTimer: number
-  cleanupTimer?: number
-  completed: boolean
 }
 
 const CatalogFilterMenu: Component<{
@@ -336,11 +333,7 @@ export const AppCatalog: Component<{
       if (event.key === COMPOSIO_CONNECTION_COMPLETE_KEY) {
         const completedSlug = activeConnectionPopup?.slug
         if (activeConnectionPopup) {
-          activeConnectionPopup.completed = true
           window.clearInterval(activeConnectionPopup.pollTimer)
-          if (activeConnectionPopup.cleanupTimer !== undefined) {
-            window.clearTimeout(activeConnectionPopup.cleanupTimer)
-          }
           activeConnectionPopup = undefined
         }
         void catalog.refetch()
@@ -357,9 +350,6 @@ export const AppCatalog: Component<{
       window.removeEventListener("storage", refreshCatalog)
       if (!activeConnectionPopup) return
       window.clearInterval(activeConnectionPopup.pollTimer)
-      if (activeConnectionPopup.cleanupTimer !== undefined) {
-        window.clearTimeout(activeConnectionPopup.cleanupTimer)
-      }
     })
 
     const callback = new URL(window.location.href).searchParams.get(
@@ -479,32 +469,26 @@ export const AppCatalog: Component<{
     connect.mutate(
       { slug: app.slug, ...(alias.trim() ? { alias: alias.trim() } : {}) },
       {
-        onSuccess: ({ redirectUrl, connectedAccountId }) => {
+        onSuccess: ({ redirectUrl }) => {
           popup.location.href = redirectUrl
 
           const flow: ActiveConnectionPopup = {
             slug: app.slug,
-            connectedAccountId,
             pollTimer: 0,
-            completed: false,
           }
           flow.pollTimer = window.setInterval(() => {
             if (!popup.closed) return
 
             window.clearInterval(flow.pollTimer)
-            // The completion marker is written immediately before the hosted
-            // callback closes. Give its storage event a brief chance to reach
-            // this tab before treating a closed popup as a cancelled flow.
-            flow.cleanupTimer = window.setTimeout(() => {
-              if (flow.completed) return
-              if (activeConnectionPopup === flow) {
-                activeConnectionPopup = undefined
-              }
-              disconnect.mutate(
-                { slug: flow.slug, connectionId: flow.connectedAccountId },
-                { onError: () => void catalog.refetch() }
-              )
-            }, 750)
+            if (activeConnectionPopup === flow) {
+              activeConnectionPopup = undefined
+            }
+            // A successful provider callback can close the hosted window before
+            // its same-origin storage event reaches this tab. Never delete the
+            // new account based only on popup closure: doing so can revoke a
+            // completed connection. Refresh status instead; the backend hides
+            // genuinely abandoned pending accounts after its bounded timeout.
+            void catalog.refetch()
           }, 250)
           activeConnectionPopup = flow
         },
