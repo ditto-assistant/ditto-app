@@ -547,6 +547,17 @@ describe("fetchDittoAPI", () => {
       })
     })
 
+    it.each(["<head><script>private token</script>", "not JSON"])(
+      "turns a successful malformed body into an actionable error",
+      async (body) => {
+        mockFetchWithDittoHeaders.mockResolvedValue(mockResponse(body))
+        const result = await fetchDittoAPI("/api/action", SimpleSchema)
+        expect(result.err).toBeInstanceOf(ResponseValidationError)
+        expect(result.err?.message).toContain("current server")
+        expect(result.err?.message).not.toContain(body)
+      }
+    )
+
     it("should handle HTML error responses", async () => {
       const htmlError = "<html><body><h1>502 Bad Gateway</h1></body></html>"
       mockFetchWithDittoHeaders.mockResolvedValue(
@@ -557,7 +568,8 @@ describe("fetchDittoAPI", () => {
 
       expectErrorResult(result, {
         type: DittoHTTPError,
-        message: `HTTP 502: ${htmlError}`,
+        message:
+          "HTTP 502: The service is temporarily unavailable. Please try again shortly.",
         status: 502,
       })
     })
@@ -802,7 +814,8 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/test", SimpleSchema)
 
       expect(result.err).toBeDefined()
-      expect(result.err?.message).toContain("Unexpected token")
+      expect(result.err).toBeInstanceOf(ResponseValidationError)
+      expect(result.err?.message).toContain("current server")
     })
   })
 
