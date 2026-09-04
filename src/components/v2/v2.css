@@ -4517,30 +4517,24 @@ button.v2-search-result {
   overflow: hidden;
 }
 
-/* Size tiers: long is the default modal; huge takes the page. */
+/* Size tiers only change the card's reading width and available height. Even
+   the largest Ask User form stays inside the chat stage above the composer. */
 .v2-card-modal[data-size="huge"] {
-  width: 100%;
-  height: 100dvh;
-  max-height: none;
-  border-radius: 0;
-  border: 0;
-}
-
-.v2-card-modal-overlay:has(.v2-card-modal[data-size="huge"]) {
-  padding: 0;
+  width: min(780px, 100%);
+  max-height: calc(100% - 16px);
 }
 
 /* ============================== Gen UI card modal ==============================
    The one interactive home of a Gen UI card: an overlay above the live chat.
    The conversation stays visible behind it; closing never navigates. */
 .v2-card-modal-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 70;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  padding: 18px;
+  padding: 12px 18px;
   /* Dim, not blur: active backdrop blur is budgeted to the paired mobile
      edge cards + shell header (see V2MaterialStyle.test.ts). */
   background: color-mix(in srgb, var(--v2-canvas) 72%, transparent);
@@ -4549,7 +4543,7 @@ button.v2-search-result {
 .v2-card-modal {
   position: relative;
   width: min(680px, 100%);
-  max-height: min(82dvh, 720px);
+  max-height: min(calc(100% - 24px), 720px);
   display: flex;
   flex-direction: column;
   border: 1px solid var(--v2-control-border);
@@ -4560,8 +4554,22 @@ button.v2-search-result {
 }
 
 .v2-card-modal-body {
+  min-height: 0;
+  flex: 1 1 auto;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 6px;
+}
+
+/* The modal body is the single scroll owner. Avoid nested scroll regions in
+   long forms, especially when the mobile software keyboard is visible. */
+.v2-card-modal-body > .v2-gen-ui-card {
+  overflow: visible;
+}
+
+.v2-card-modal-body .v2-gen-ui-header {
+  padding-right: 48px;
 }
 
 .v2-card-modal-close {
@@ -4589,6 +4597,28 @@ button.v2-search-result {
 .v2-card-modal-close:focus-visible {
   outline: 2px solid currentcolor;
   outline-offset: 2px;
+}
+
+@media (max-width: 639px) {
+  .v2-card-modal-overlay {
+    padding: 8px;
+  }
+
+  .v2-card-modal,
+  .v2-card-modal[data-size="huge"] {
+    width: 100%;
+    max-height: calc(100% - 8px);
+    border-radius: 18px;
+  }
+
+  .v2-card-modal-body {
+    padding: 4px;
+  }
+
+  .v2-card-modal-close {
+    top: 8px;
+    right: 8px;
+  }
 }
 
 /* ============================== Notifications ==============================

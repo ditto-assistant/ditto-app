@@ -437,7 +437,7 @@ export function latestGenerativeCardResult(
  * How much room a card needs, from its transport shape.
  * - "inline": small enough to live fully interactive inside the chat bubble.
  * - "long": minimized in chat (summary + Open), regular modal when opened.
- * - "huge": minimized in chat, and the modal takes the whole page.
+ * - "huge": minimized in chat, with the roomiest chat-local modal when opened.
  */
 export type GenUICardSize = "inline" | "long" | "huge"
 
