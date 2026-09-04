@@ -1809,7 +1809,13 @@ async function runV2ConnectorMessageParity(page: Page) {
   // Sending posts the reply with its quote and clears the chip.
   await field.type("all good")
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(900)
+  // Wait for this round trip's visible result on loaded CI runners. A fixed
+  // delay can sample the fixture quote before the new reply has rendered.
+  await page
+    .locator(".connector-message")
+    .filter({ hasText: "all good" })
+    .getByTestId("reply-quote")
+    .waitFor({ state: "visible", timeout: 10_000 })
   const state = await page.evaluate(() => ({
     contextCleared: !document.querySelector("[data-testid=composer-context]"),
     replyQuotes: document.querySelectorAll("[data-testid=reply-quote]").length,
