@@ -9,6 +9,7 @@ import {
   publishChatSocketConnected,
 } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
+import { loadThreadReadState } from "@/lib/threadReadState"
 import {
   CONNECTOR_SESSIONS_RECOVERY_POLL_MS,
   connectorSessionsRecoveryInterval,
@@ -23,8 +24,25 @@ const authMocks = vi.hoisted(() => ({
 
 const threadMocks = vi.hoisted(() => ({
   activeKgID: vi.fn<() => string | undefined>(() => ""),
+  connectorReadStates: [] as Array<{
+    sessionId: string
+    provider: string
+    unreadCount: number
+  }>,
   fetchWithDittoHeaders: vi.fn(),
-  fetchDittoAPIOrThrow: vi.fn(async () => ({ items: [], nextCursor: "" })),
+  fetchDittoAPIOrThrow: vi.fn(async () => ({
+    items: [] as unknown[],
+    nextCursor: "",
+  })),
+  fetchDittoAPI: vi.fn(async () => ({
+    ok: {
+      sessionId: "",
+      provider: "",
+      unreadCount: 0,
+      nativeSupported: false,
+      providerSynced: false,
+    },
+  })),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -45,11 +63,15 @@ vi.mock("@/lib/fetch", () => ({
 
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: threadMocks.fetchDittoAPIOrThrow,
+  fetchDittoAPI: threadMocks.fetchDittoAPI,
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
-    data: { items: [] },
+    get data() {
+      return { threads: threadMocks.connectorReadStates }
+    },
+    isSuccess: true,
     isPending: false,
     isLoading: false,
     isFetching: false,
@@ -94,6 +116,7 @@ function renderThreadProvider() {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   publishChatSocketCapabilities([])
   publishChatSocketConnected(false)
   queryClient = new QueryClient({
@@ -107,6 +130,7 @@ beforeEach(() => {
   setAccountScopedStateVersion = setVersion
   threadMocks.activeKgID.mockReset()
   threadMocks.activeKgID.mockReturnValue("")
+  threadMocks.connectorReadStates = []
   threadMocks.fetchWithDittoHeaders.mockReset()
   threadMocks.fetchDittoAPIOrThrow.mockClear()
 })
@@ -242,5 +266,75 @@ describe("ThreadProvider", () => {
       threads().createThread({ title: "Must not leak" })
     ).rejects.toThrow("Workspace scope is not resolved")
     expect(threadMocks.fetchWithDittoHeaders).not.toHaveBeenCalled()
+  })
+
+  it("baselines existing threads, surfaces later activity, and clears it on read", async () => {
+    const initial = makeSession("thread-1")
+    threadMocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({
+      items: [initial],
+      nextCursor: "",
+    })
+    const threads = renderThreadProvider()
+
+    await waitFor(() => expect(threads().sessions()).toHaveLength(1))
+    expect(threads().isThreadUnread(initial)).toBe(false)
+
+    const updated = {
+      ...initial,
+      updatedAt: "2026-07-03T00:05:00.000Z",
+    }
+    queryClient.setQueryData(["sessions", "", "user-1"], {
+      pages: [{ items: [updated], nextCursor: "" }],
+      pageParams: [""],
+    })
+
+    await waitFor(() => {
+      expect(threads().isThreadUnread(updated)).toBe(true)
+      expect(threads().unreadCount()).toBe(1)
+    })
+
+    threads().markThreadRead(updated.id, updated.updatedAt)
+    expect(threads().isThreadUnread(updated)).toBe(false)
+    expect(loadThreadReadState("user-1", "")?.readThrough[updated.id]).toBe(
+      updated.updatedAt
+    )
+
+    threads().touchSession(updated.id)
+    expect(threads().isThreadUnread(threads().sessions()[0])).toBe(false)
+  })
+
+  it("uses server message receipts for connector threads and writes read state", async () => {
+    const connector: Session = {
+      ...makeSession("external:slack:C123"),
+      type: "external",
+      metadata: { provider: "slack" },
+    }
+    threadMocks.connectorReadStates = [
+      { sessionId: connector.id, provider: "slack", unreadCount: 3 },
+    ]
+    threadMocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({
+      items: [connector],
+      nextCursor: "",
+    })
+    threadMocks.fetchDittoAPI.mockImplementationOnce(async () => {
+      threadMocks.connectorReadStates[0].unreadCount = 0
+      return {
+        ok: {
+          sessionId: connector.id,
+          provider: "slack",
+          unreadCount: 0,
+          nativeSupported: true,
+          providerSynced: true,
+        },
+      }
+    })
+    const threads = renderThreadProvider()
+
+    await waitFor(() => expect(threads().sessions()).toHaveLength(1))
+    expect(threads().isThreadUnread(connector)).toBe(true)
+
+    threads().markThreadRead(connector.id, connector.updatedAt)
+    expect(threads().isThreadUnread(connector)).toBe(false)
+    await waitFor(() => expect(threadMocks.fetchDittoAPI).toHaveBeenCalled())
   })
 })

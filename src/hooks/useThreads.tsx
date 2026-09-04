@@ -11,6 +11,7 @@ import {
   JSX,
   on,
   onCleanup,
+  onMount,
   useContext,
 } from "solid-js"
 import { z } from "zod"
@@ -20,7 +21,12 @@ import {
   CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
 } from "@/api/chatSocket"
 import {
+  ConnectorThreadReadStatesSchema,
+  markConnectorThreadRead,
+} from "@/api/connectors"
+import {
   CreateSessionParams,
+  isSearchCardSession,
   Session,
   SessionListSchema,
   SessionSchema,
@@ -33,8 +39,19 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
+import { mainSurface } from "@/hooks/useHomeScreen"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import {
+  initialThreadReadState,
+  isSessionUnread,
+  loadThreadReadState,
+  markSessionRead,
+  persistThreadReadState,
+  type ThreadReadState,
+} from "@/lib/threadReadState"
 
 type SessionList = z.infer<typeof SessionListSchema>
+type ConnectorThreadReadStates = z.infer<typeof ConnectorThreadReadStatesSchema>
 const SESSION_PAGE_SIZE = 50
 export const CONNECTOR_SESSIONS_RECOVERY_POLL_MS = 60_000
 
@@ -78,6 +95,12 @@ interface ThreadContextType {
   deleteThread: (sessionId: string) => Promise<void>
   /** Optimistically bump a session's updatedAt to now (e.g. on message send) */
   touchSession: (sessionId: string) => void
+  /** Whether message activity landed after this device last viewed the chat. */
+  isThreadUnread: (session: Session) => boolean
+  /** Mark the thread's current message-activity frontier as viewed. */
+  markThreadRead: (sessionId: string, readThrough?: string) => void
+  /** Number of active sessions with unseen message activity. */
+  unreadCount: Accessor<number>
 }
 
 const ThreadContext = createContext<ThreadContextType>()
@@ -87,6 +110,15 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     null
   )
   const [editingSession, setEditingSession] = createSignal<Session | null>(null)
+  const [threadReadState, setThreadReadState] =
+    createSignal<ThreadReadState | null>(null)
+  const [connectorReadOverrides, setConnectorReadOverrides] = createSignal<
+    Set<string>
+  >(new Set<string>())
+  const [pageIsActive, setPageIsActive] = createSignal(
+    typeof document === "undefined" ||
+      (document.visibilityState !== "hidden" && document.hasFocus())
+  )
   const queryClient = useQueryClient()
   const { user, accountScopedStateVersion } = useAuth()
   const activeKgID = useActiveGraphKgID()
@@ -108,6 +140,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       () => {
         setActiveThreadIdSignal(null)
         setEditingSession(null)
+        setConnectorReadOverrides(new Set<string>())
       },
       { defer: true }
     )
@@ -147,6 +180,16 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     staleTime: 5 * 60 * 1000, // 5 min — show cached threads while refetching
     gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
   }))
+
+  const connectorReadStatesQuery = useDittoQuery({
+    queryKey: "connector-thread-read-states",
+    url: (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-thread-read-states`,
+    schema: ConnectorThreadReadStatesSchema,
+    fallback: { threads: [] } as ConnectorThreadReadStates,
+    staleTime: 5_000,
+    refetchInterval: CONNECTOR_SESSIONS_RECOVERY_POLL_MS,
+  })
 
   createEffect(() => {
     if (
@@ -214,7 +257,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     if (!res.ok) throw new Error("Failed to create thread")
     const data: unknown = await res.json()
     queryClient.invalidateQueries({ queryKey: ["sessions"] })
-    return SessionSchema.parse(data)
+    const session = SessionSchema.parse(data)
+    markThreadRead(session.id, session.updatedAt)
+    return session
   }
 
   const updateThread = async (
@@ -229,12 +274,14 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       body: JSON.stringify(params),
     })
     if (!res.ok) throw new Error("Failed to update thread")
+    markThreadRead(sessionId, new Date().toISOString())
     queryClient.invalidateQueries({ queryKey: ["sessions"] })
   }
 
   const touchSession = (sessionId: string) => {
     const uid = user()?.uid
     if (!uid) return
+    const touchedAt = new Date().toISOString()
     // Must match the live cache key EXACTLY (setQueryData has no prefix match):
     // ["sessions", <activeGraph>, <uid>] — the kgID segment was added with the
     // active-graph switcher.
@@ -247,14 +294,15 @@ export function ThreadProvider(props: { children: JSX.Element }) {
           pages: old.pages.map((page) => ({
             ...page,
             items: page.items.map((s) =>
-              s.id === sessionId
-                ? { ...s, updatedAt: new Date().toISOString() }
-                : s
+              s.id === sessionId ? { ...s, updatedAt: touchedAt } : s
             ),
           })),
         }
       }
     )
+    // A local send is already read. The later assistant response advances the
+    // session again and can still become unread after the user leaves.
+    markThreadRead(sessionId, touchedAt)
   }
 
   const flattenedSessions = () => {
@@ -277,6 +325,139 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         Number(b.pinned) - Number(a.pinned) ||
         new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
     )
+
+  let loadedReadScope = ""
+  createEffect(() => {
+    const uid = user()?.uid ?? ""
+    const kgID = activeKgID()
+    if (!uid || kgID === undefined) {
+      loadedReadScope = ""
+      setThreadReadState(null)
+      return
+    }
+    const scope = `${uid}\x00${kgID}`
+    if (scope !== loadedReadScope) {
+      loadedReadScope = scope
+      setThreadReadState(loadThreadReadState(uid, kgID))
+    }
+    // A cold persisted query can be pending without loading. Wait for actual
+    // data before baselining or every historical chat would flash unread.
+    if (
+      !sessionsQuery.isPending &&
+      !sessionsQuery.isFetchingNextPage &&
+      !sessionsQuery.hasNextPage &&
+      threadReadState() === null
+    ) {
+      const initial = initialThreadReadState(flattenedSessions())
+      setThreadReadState(initial)
+      persistThreadReadState(uid, kgID, initial)
+    }
+  })
+
+  const markThreadRead = (sessionId: string, readThrough?: string): void => {
+    const uid = user()?.uid ?? ""
+    const kgID = activeKgID()
+    if (!uid || kgID === undefined) return
+    const session = flattenedSessions().find((item) => item.id === sessionId)
+    if (session?.metadata?.provider) {
+      if (connectorReadOverrides().has(sessionId)) return
+      if (
+        connectorReadStatesQuery.isSuccess &&
+        (connectorReadStatesQuery.data?.threads.find(
+          (item) => item.sessionId === sessionId
+        )?.unreadCount ?? 0) === 0
+      ) {
+        return
+      }
+      setConnectorReadOverrides((current) => {
+        if (current.has(sessionId)) return current
+        const next = new Set(current)
+        next.add(sessionId)
+        return next
+      })
+      void markConnectorThreadRead(sessionId).then((result) => {
+        if (!result.err) {
+          queryClient.setQueryData<ConnectorThreadReadStates>(
+            ["connector-thread-read-states", uid],
+            (current) =>
+              current
+                ? {
+                    threads: current.threads.map((item) =>
+                      item.sessionId === sessionId
+                        ? { ...item, unreadCount: 0 }
+                        : item
+                    ),
+                  }
+                : current
+          )
+        }
+        setConnectorReadOverrides((current) => {
+          const next = new Set(current)
+          next.delete(sessionId)
+          return next
+        })
+        void queryClient.invalidateQueries({
+          queryKey: ["connector-thread-read-states"],
+        })
+      })
+      return
+    }
+    const state = threadReadState()
+    if (!state) return
+    const frontier =
+      readThrough || session?.updatedAt || new Date().toISOString()
+    const next = markSessionRead(state, sessionId, frontier)
+    if (next === state) return
+    setThreadReadState(next)
+    persistThreadReadState(uid, kgID, next)
+  }
+
+  const isThreadUnread = (session: Session): boolean => {
+    if (!session.metadata?.provider) {
+      return isSessionUnread(threadReadState(), session)
+    }
+    if (connectorReadOverrides().has(session.id)) return false
+    if (!connectorReadStatesQuery.isSuccess) return false
+    return (
+      (connectorReadStatesQuery.data?.threads.find(
+        (state) => state.sessionId === session.id
+      )?.unreadCount ?? 0) > 0
+    )
+  }
+
+  const unreadCount = (): number =>
+    sortedSessions().filter(
+      (session) => !isSearchCardSession(session) && isThreadUnread(session)
+    ).length
+
+  onMount(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") {
+      return
+    }
+    const updatePageActivity = (): void => {
+      setPageIsActive(
+        document.visibilityState !== "hidden" && document.hasFocus()
+      )
+    }
+    updatePageActivity()
+    window.addEventListener("focus", updatePageActivity)
+    window.addEventListener("blur", updatePageActivity)
+    document.addEventListener("visibilitychange", updatePageActivity)
+    onCleanup(() => {
+      window.removeEventListener("focus", updatePageActivity)
+      window.removeEventListener("blur", updatePageActivity)
+      document.removeEventListener("visibilitychange", updatePageActivity)
+    })
+  })
+
+  // Activity that arrives while this conversation is actually visible is
+  // already read. A hidden or unfocused tab deliberately keeps it unread.
+  createEffect(() => {
+    if (!pageIsActive() || mainSurface() !== "chat") return
+    const sessionID = activeThreadId() ?? "main"
+    const session = flattenedSessions().find((item) => item.id === sessionID)
+    if (session) markThreadRead(sessionID, session.updatedAt)
+  })
 
   const deleteThread = async (sessionId: string): Promise<void> => {
     const uid = user()?.uid
@@ -311,6 +492,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         updateThread,
         deleteThread,
         touchSession,
+        isThreadUnread,
+        markThreadRead,
+        unreadCount,
       }}
     >
       {props.children}

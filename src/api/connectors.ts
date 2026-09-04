@@ -303,6 +303,43 @@ export const ConnectorMessageEnvelopeSchema = z.object({
   message: ConnectorMessageSchema,
 })
 
+export const ConnectorThreadReadStateSchema = z.object({
+  sessionId: z.string(),
+  provider: z.string(),
+  unreadCount: z.number().int().nonnegative(),
+})
+export type ConnectorThreadReadState = z.infer<
+  typeof ConnectorThreadReadStateSchema
+>
+
+export const ConnectorThreadReadStatesSchema = z.object({
+  threads: z
+    .array(ConnectorThreadReadStateSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
+export const ConnectorThreadReadResultSchema =
+  ConnectorThreadReadStateSchema.extend({
+    nativeSupported: z.boolean().optional().default(false),
+    providerSynced: z.boolean().optional().default(false),
+  })
+export type ConnectorThreadReadResult = z.infer<
+  typeof ConnectorThreadReadResultSchema
+>
+
+/** Marks every currently stored message in a connector conversation read. */
+export function markConnectorThreadRead(
+  sessionID: string
+): Promise<Result<ConnectorThreadReadResult>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/read`,
+    ConnectorThreadReadResultSchema,
+    { method: "POST" }
+  )
+}
+
 /**
  * Lists the per-message rows of one connector thread, newest first.
  * `cursor` (the opaque `nextCursor` from a previous page) pages older history;

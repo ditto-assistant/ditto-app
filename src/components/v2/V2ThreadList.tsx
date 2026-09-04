@@ -44,36 +44,46 @@ export default function V2ThreadList(props: {
    */
   showCreate?: boolean
 }) {
-  const { activeThreadId, isError, isPending, sessions } = useThreads()
+  const {
+    activeThreadId,
+    isError,
+    isPending,
+    isThreadUnread,
+    markThreadRead,
+    sessions,
+  } = useThreads()
   const surfaces = useSurfaceCoordinator()
   const { isMac } = getPlatformInfo()
   const searchInputId = createUniqueId()
   let searchInputRef: HTMLInputElement | undefined
   const [searchQuery, setSearchQuery] = createSignal("")
+  const [filter, setFilter] = createSignal<"all" | "unread">("all")
   const normalizedSearchQuery = createMemo(() =>
     searchQuery().trim().toLocaleLowerCase()
   )
   const isSearching = createMemo(() => normalizedSearchQuery().length > 0)
   const searchShortcutParts = () =>
     shortcutDisplayParts(keyboardShortcut("search-chats"), isMac)
+  const directorySessions = createMemo(() =>
+    sessions().filter((session) => !isSearchCardSession(session))
+  )
+  const mainSession = createMemo(() =>
+    directorySessions().find((session) => session.id === "main")
+  )
   const visibleSessions = createMemo(() =>
-    sortSessionsByRecency(
-      sessions().filter(
-        (session) =>
-          session.id !== "main" &&
-          session.type !== "external" &&
-          !isSearchCardSession(session)
-      )
+    sortSessionsForDirectory(
+      directorySessions().filter(
+        (session) => session.id !== "main" && session.type !== "external"
+      ),
+      isThreadUnread
     )
   )
   const externalSessions = createMemo(() =>
-    sortSessionsByRecency(
-      sessions().filter(
-        (session) =>
-          session.id !== "main" &&
-          session.type === "external" &&
-          !isSearchCardSession(session)
-      )
+    sortSessionsForDirectory(
+      directorySessions().filter(
+        (session) => session.id !== "main" && session.type === "external"
+      ),
+      isThreadUnread
     )
   )
   // Connector-backed threads (metadata.provider set — Telegram, Slack, …)
@@ -86,7 +96,10 @@ export default function V2ThreadList(props: {
   // carry no connector origin, so they get their own collapsible section of
   // ordinary rows, folded the same way a connector is.
   const externalAgents = createMemo(() =>
-    sortSessionsByRecency(ungroupedConnectorSessions(externalSessions()))
+    sortSessionsForDirectory(
+      ungroupedConnectorSessions(externalSessions()),
+      isThreadUnread
+    )
   )
   // Two conversations inside one connector folder can carry the same name (a
   // group and a channel both called "Ditto Board"), and every DM whose contact
@@ -97,13 +110,20 @@ export default function V2ThreadList(props: {
     disambiguateConnectorTitles(externalSessions())
   )
   const searchableSessions = createMemo(() =>
-    sortSessionsByRecency([...visibleSessions(), ...externalSessions()])
+    sortSessionsForDirectory(directorySessions(), isThreadUnread)
+  )
+  const unreadSessions = createMemo(() =>
+    sortSessionsByRecency(
+      searchableSessions().filter((session) => isThreadUnread(session))
+    )
   )
   const searchResults = createMemo(() => {
     const query = normalizedSearchQuery()
     if (!query) return []
-    return searchableSessions().filter((session) =>
-      sessionSearchText(session).includes(query)
+    return searchableSessions().filter(
+      (session) =>
+        (filter() === "all" || isThreadUnread(session)) &&
+        sessionSearchText(session).includes(query)
     )
   })
   // Sessions arrive newest-first, but sort defensively: the collapsed header
@@ -123,6 +143,17 @@ export default function V2ThreadList(props: {
       0
     )
   )
+  const connectorUnreadCount = createMemo(
+    () =>
+      externalSessions().filter(
+        (session) => session.metadata?.provider && isThreadUnread(session)
+      ).length
+  )
+  const externalAgentUnreadCount = createMemo(
+    () => externalAgents().filter(isThreadUnread).length
+  )
+  const folderUnreadCount = (items: Session[]): number =>
+    items.filter(isThreadUnread).length
   const toggleChatApps = (): void => {
     const next = !chatAppsOpen()
     setChatAppsOpen(next)
@@ -149,12 +180,15 @@ export default function V2ThreadList(props: {
   }
 
   const openMain = (): void => {
+    const session = mainSession()
+    if (session) markThreadRead(session.id, session.updatedAt)
     surfaces.openMainAgent()
     props.onNavigate?.()
   }
 
-  const openSession = (sessionID: string): void => {
-    surfaces.openThread(sessionID)
+  const openSession = (session: Session): void => {
+    markThreadRead(session.id, session.updatedAt)
+    surfaces.openThread(session.id)
     props.onNavigate?.()
   }
 
@@ -212,6 +246,32 @@ export default function V2ThreadList(props: {
         </Show>
       </div>
 
+      <div class="v2-chat-filters" role="group" aria-label="Filter chats">
+        <button
+          type="button"
+          aria-label="All chats"
+          aria-pressed={filter() === "all"}
+          onClick={() => setFilter("all")}
+        >
+          All
+        </button>
+        <button
+          type="button"
+          aria-label={
+            unreadSessions().length > 0
+              ? `Unread chats, ${unreadSessions().length} unread`
+              : "Unread chats"
+          }
+          aria-pressed={filter() === "unread"}
+          onClick={() => setFilter("unread")}
+        >
+          Unread
+          <Show when={unreadSessions().length > 0}>
+            <span class="v2-chat-filter-count">{unreadSessions().length}</span>
+          </Show>
+        </button>
+      </div>
+
       <Show when={isSearching()}>
         <section
           class="v2-chat-search-results"
@@ -238,8 +298,11 @@ export default function V2ThreadList(props: {
                     "is-selected":
                       mainSurface() === "chat" &&
                       activeThreadId() === session.id,
+                    "is-unread": isThreadUnread(session),
                   }}
-                  onClick={() => openSession(session.id)}
+                  onClick={() =>
+                    session.id === "main" ? openMain() : openSession(session)
+                  }
                 >
                   <span class="v2-thread-mark" aria-hidden="true">
                     <Switch fallback={<V2Icon name="chat" />}>
@@ -264,7 +327,10 @@ export default function V2ThreadList(props: {
                         session.title ||
                         "Untitled chat"}
                     </strong>
-                    <small>{formatSearchResultSubtitle(session)}</small>
+                    <ThreadSubtitle
+                      unread={isThreadUnread(session)}
+                      text={formatSearchResultSubtitle(session)}
+                    />
                   </span>
                 </button>
               )}
@@ -273,7 +339,73 @@ export default function V2ThreadList(props: {
         </section>
       </Show>
 
-      <Show when={!isSearching()}>
+      <Show when={!isSearching() && filter() === "unread"}>
+        <section class="v2-chat-unread-results" aria-label="Unread chats">
+          <Show
+            when={unreadSessions().length > 0}
+            fallback={
+              <div class="v2-thread-state">
+                You’re all caught up. New messages will appear here.
+              </div>
+            }
+          >
+            <For each={unreadSessions()}>
+              {(session) => (
+                <button
+                  type="button"
+                  class="v2-thread-row is-unread"
+                  classList={{
+                    "is-selected":
+                      mainSurface() === "chat" &&
+                      (session.id === "main"
+                        ? activeThreadId() === null
+                        : activeThreadId() === session.id),
+                  }}
+                  onClick={() =>
+                    session.id === "main" ? openMain() : openSession(session)
+                  }
+                >
+                  <span class="v2-thread-mark" aria-hidden="true">
+                    <Switch fallback={<V2Icon name="chat" />}>
+                      <Match when={session.id === "main"}>
+                        <V2Glyph />
+                      </Match>
+                      <Match when={session.metadata?.provider}>
+                        <ConnectorLogo
+                          logoKey={
+                            session.metadata?.logoKey ||
+                            session.metadata?.provider ||
+                            ""
+                          }
+                          size={16}
+                        />
+                      </Match>
+                      <Match when={session.type === "external"}>
+                        <V2Icon name="plug" />
+                      </Match>
+                    </Switch>
+                  </span>
+                  <span>
+                    <strong>
+                      {session.id === "main"
+                        ? "Main Ditto"
+                        : connectorTitles().get(session.id) ||
+                          session.title ||
+                          "Untitled chat"}
+                    </strong>
+                    <ThreadSubtitle
+                      unread
+                      text={formatSearchResultSubtitle(session)}
+                    />
+                  </span>
+                </button>
+              )}
+            </For>
+          </Show>
+        </section>
+      </Show>
+
+      <Show when={!isSearching() && filter() === "all"}>
         <Show when={connectorFolders().length > 0}>
           <section class="v2-connected-sources" aria-label="Chat apps">
             <button
@@ -290,6 +422,11 @@ export default function V2ThreadList(props: {
               <span class="v2-connector-folder-count">
                 {connectorThreadCount()}
               </span>
+              <Show when={connectorUnreadCount() > 0}>
+                <span class="v2-unread-count">
+                  {connectorUnreadCount()} unread
+                </span>
+              </Show>
               <span
                 class="v2-connector-folder-chevron"
                 classList={{ "is-open": chatAppsOpen() }}
@@ -327,6 +464,11 @@ export default function V2ThreadList(props: {
                         <span class="v2-connector-folder-count">
                           {folder.sessions.length}
                         </span>
+                        <Show when={folderUnreadCount(folder.sessions) > 0}>
+                          <span class="v2-unread-count">
+                            {folderUnreadCount(folder.sessions)} unread
+                          </span>
+                        </Show>
                         <span
                           class="v2-connector-folder-chevron"
                           classList={{
@@ -356,8 +498,9 @@ export default function V2ThreadList(props: {
                                   "is-selected":
                                     mainSurface() === "chat" &&
                                     activeThreadId() === session.id,
+                                  "is-unread": isThreadUnread(session),
                                 }}
-                                onClick={() => openSession(session.id)}
+                                onClick={() => openSession(session)}
                               >
                                 {/* Decorative for the same reason, and louder: every
                               row in the folder carries the same mark, so it
@@ -374,9 +517,12 @@ export default function V2ThreadList(props: {
                                       session.title ||
                                       "Untitled chat"}
                                   </strong>
-                                  <small>
-                                    {formatThreadUpdatedAt(session.updatedAt)}
-                                  </small>
+                                  <ThreadSubtitle
+                                    unread={isThreadUnread(session)}
+                                    text={formatThreadUpdatedAt(
+                                      session.updatedAt
+                                    )}
+                                  />
                                 </span>
                               </button>
                             )}
@@ -422,8 +568,15 @@ export default function V2ThreadList(props: {
                   )}
                 </Show>
               </span>
-              <span class="v2-external-agents-count">
-                {externalAgents().length}
+              <span class="v2-external-agents-counts">
+                <span class="v2-external-agents-count">
+                  {externalAgents().length}
+                </span>
+                <Show when={externalAgentUnreadCount() > 0}>
+                  <span class="v2-unread-count">
+                    {externalAgentUnreadCount()} unread
+                  </span>
+                </Show>
               </span>
               <span
                 class="v2-external-agents-chevron"
@@ -444,14 +597,18 @@ export default function V2ThreadList(props: {
                         "is-selected":
                           mainSurface() === "chat" &&
                           activeThreadId() === session.id,
+                        "is-unread": isThreadUnread(session),
                       }}
                       title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
-                      onClick={() => openSession(session.id)}
+                      onClick={() => openSession(session)}
                     >
                       <V2SourceMark title={session.title} />
                       <span>
                         <strong>{session.title || "Connected source"}</strong>
-                        <small>{formatSourceSubtitle(session.updatedAt)}</small>
+                        <ThreadSubtitle
+                          unread={isThreadUnread(session)}
+                          text={formatSourceSubtitle(session.updatedAt)}
+                        />
                       </span>
                     </button>
                   )}
@@ -467,6 +624,7 @@ export default function V2ThreadList(props: {
           classList={{
             "is-selected":
               mainSurface() === "chat" && activeThreadId() === null,
+            "is-unread": !!mainSession() && isThreadUnread(mainSession()!),
           }}
           onClick={openMain}
         >
@@ -475,7 +633,10 @@ export default function V2ThreadList(props: {
           </span>
           <span>
             <strong>Main Ditto</strong>
-            <small>All conversations</small>
+            <ThreadSubtitle
+              unread={!!mainSession() && isThreadUnread(mainSession()!)}
+              text="All conversations"
+            />
           </span>
         </button>
 
@@ -504,15 +665,19 @@ export default function V2ThreadList(props: {
                 classList={{
                   "is-selected":
                     mainSurface() === "chat" && activeThreadId() === session.id,
+                  "is-unread": isThreadUnread(session),
                 }}
-                onClick={() => openSession(session.id)}
+                onClick={() => openSession(session)}
               >
                 <span class="v2-thread-mark">
                   <V2Icon name="chat" />
                 </span>
                 <span>
                   <strong>{session.title || "Untitled chat"}</strong>
-                  <small>{formatThreadUpdatedAt(session.updatedAt)}</small>
+                  <ThreadSubtitle
+                    unread={isThreadUnread(session)}
+                    text={formatThreadUpdatedAt(session.updatedAt)}
+                  />
                 </span>
               </button>
               <V2ThreadRowMenu
@@ -524,6 +689,29 @@ export default function V2ThreadList(props: {
         </For>
       </Show>
     </section>
+  )
+}
+
+function ThreadSubtitle(props: { unread: boolean; text: string }): JSX.Element {
+  return (
+    <small classList={{ "is-unread": props.unread }}>
+      <Show when={props.unread}>
+        <span class="v2-unread-dot" aria-hidden="true" />
+        <span>Unread · </span>
+      </Show>
+      {props.text}
+    </small>
+  )
+}
+
+function sortSessionsForDirectory(
+  items: Session[],
+  isUnread: (session: Session) => boolean
+): Session[] {
+  return [...items].sort(
+    (a, b) =>
+      Number(isUnread(b)) - Number(isUnread(a)) ||
+      sessionUpdatedAtTime(b) - sessionUpdatedAtTime(a)
   )
 }
 

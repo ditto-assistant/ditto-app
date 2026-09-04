@@ -510,6 +510,7 @@ describe("chatEventInvalidations", () => {
 })
 
 describe("connectorEventInvalidations", () => {
+  const readStatesKey = ["connector-thread-read-states", SELF]
   const pushedMessage = {
     id: "row-1",
     messageId: "provider-1",
@@ -537,7 +538,7 @@ describe("connectorEventInvalidations", () => {
     expect(connectorMessageEventUpdates(pushed, SELF)).toEqual([
       { sessionID: "external:telegram:a", message: pushedMessage },
     ])
-    expect(connectorEventInvalidations(pushed, SELF)).toEqual([])
+    expect(connectorEventInvalidations(pushed, SELF)).toEqual([readStatesKey])
   })
 
   it("falls back to the named REST page for incomplete payloads", () => {
@@ -556,6 +557,7 @@ describe("connectorEventInvalidations", () => {
     expect(connectorMessageEventUpdates(malformed, SELF)).toHaveLength(1)
     expect(connectorEventInvalidations(malformed, SELF)).toEqual([
       ["connector-messages", SELF, "external:telegram:a"],
+      readStatesKey,
     ])
   })
 
@@ -575,7 +577,10 @@ describe("connectorEventInvalidations", () => {
         }),
         SELF
       )
-    ).toEqual([["connector-messages", SELF, "external:telegram:a"]])
+    ).toEqual([
+      ["connector-messages", SELF, "external:telegram:a"],
+      readStatesKey,
+    ])
   })
 
   it("targets only connector sessions named by an update", () => {
@@ -593,6 +598,7 @@ describe("connectorEventInvalidations", () => {
     ).toEqual([
       ["connector-messages", SELF, "external:telegram:a"],
       ["connector-messages", SELF, "external:telegram:b"],
+      readStatesKey,
     ])
   })
 
@@ -606,7 +612,7 @@ describe("connectorEventInvalidations", () => {
         }),
         SELF
       )
-    ).toEqual([["sessions"]])
+    ).toEqual([["sessions"], readStatesKey])
   })
 
   it("broad-invalidates connector history after a replay gap", () => {
@@ -615,10 +621,10 @@ describe("connectorEventInvalidations", () => {
         event({ type: "sync.required", topic: userTopic(SELF) }),
         SELF
       )
-    ).toEqual([["connector-messages", SELF], ["sessions"]])
+    ).toEqual([["connector-messages", SELF], ["sessions"], readStatesKey])
     expect(
       connectorEventInvalidations(event({ type: "sync.required" }), SELF)
-    ).toEqual([["connector-messages", SELF], ["sessions"]])
+    ).toEqual([["connector-messages", SELF], ["sessions"], readStatesKey])
   })
 
   it("rehydrates connector history after the own-user subscription is ready", () => {
@@ -627,7 +633,7 @@ describe("connectorEventInvalidations", () => {
         event({ type: "subscribed", topic: userTopic(SELF) }),
         SELF
       )
-    ).toEqual([["connector-messages", SELF], ["sessions"]])
+    ).toEqual([["connector-messages", SELF], ["sessions"], readStatesKey])
     expect(
       connectorEventInvalidations(
         event({ type: "subscribed", topic: userTopic("other") }),

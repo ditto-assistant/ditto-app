@@ -300,7 +300,11 @@ export function connectorEventInvalidations(
     isConnectorThreadUpdate || isConnectorResync || isConnectorSubscriptionReady
       ? [["sessions"]]
       : []
-  return [...messageKeys, ...sessionKeys]
+  return [
+    ...messageKeys,
+    ...sessionKeys,
+    ["connector-thread-read-states", selfUid],
+  ]
 }
 
 const TERMINAL_MESSAGE_STATUSES: ReadonlySet<string> = new Set([

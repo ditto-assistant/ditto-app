@@ -10072,6 +10072,65 @@ button.v2-search-result {
   outline-offset: -4px;
 }
 
+.v2-chat-filters {
+  display: flex;
+  gap: 4px;
+  margin: 0 8px 9px;
+  border-bottom: 1px solid var(--v2-line);
+  padding-bottom: 8px;
+}
+
+.v2-chat-filters > button {
+  display: inline-flex;
+  min-height: var(--v2-target-min);
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--v2-radius-pill);
+  padding: 0 11px;
+  background: transparent;
+  color: var(--v2-muted);
+  font: inherit;
+  font-size: var(--v2-font-meta);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.v2-chat-filters > button[aria-pressed="true"] {
+  border-color: var(--v2-line);
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-chat-filters > button:is(:hover, :focus-visible) {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-chat-filters > button:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+.v2-chat-filter-count,
+.v2-unread-count {
+  border-radius: var(--v2-radius-pill);
+  padding: 2px 6px;
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 760;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.v2-chat-unread-results {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+}
+
 .v2-chat-search-results {
   display: grid;
   align-content: start;
@@ -10276,6 +10335,12 @@ button.v2-search-result {
   font-variant-numeric: tabular-nums;
 }
 
+.v2-external-agents-counts {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .v2-external-agents-chevron {
   display: grid;
   place-items: center;
@@ -10430,6 +10495,25 @@ button.v2-search-result {
 
 .v2-thread-row.is-selected {
   background: var(--v2-raised);
+}
+
+.v2-thread-row.is-unread strong {
+  font-weight: 780;
+}
+
+.v2-thread-row small.is-unread {
+  color: var(--v2-ink);
+  font-weight: 650;
+}
+
+.v2-unread-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: currentcolor;
+  vertical-align: 1px;
 }
 
 .v2-thread-mark {

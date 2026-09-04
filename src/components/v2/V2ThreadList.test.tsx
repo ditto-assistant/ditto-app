@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2ThreadList from "./V2ThreadList"
 import {
   keyboardShortcut,
@@ -24,9 +24,11 @@ const BASE_SESSIONS = [
 ]
 
 const mocks = vi.hoisted(() => ({
+  markThreadRead: vi.fn(),
   openMainAgent: vi.fn(),
   openThread: vi.fn(),
   sessions: [] as unknown[],
+  unreadSessionIDs: [] as string[],
 }))
 mocks.sessions = BASE_SESSIONS
 
@@ -35,7 +37,11 @@ vi.mock("@/hooks/useThreads", () => ({
     activeThreadId: () => null,
     isError: () => false,
     isPending: () => false,
+    isThreadUnread: (session: { id: string }) =>
+      mocks.unreadSessionIDs.includes(session.id),
+    markThreadRead: mocks.markThreadRead,
     sessions: () => mocks.sessions,
+    unreadCount: () => mocks.unreadSessionIDs.length,
   }),
 }))
 
@@ -55,6 +61,14 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openThread: mocks.openThread,
   }),
 }))
+
+beforeEach(() => {
+  mocks.sessions = BASE_SESSIONS
+  mocks.unreadSessionIDs = []
+  mocks.markThreadRead.mockReset()
+  mocks.openMainAgent.mockReset()
+  mocks.openThread.mockReset()
+})
 
 describe("V2ThreadList", () => {
   it("owns chats without a second creation entry point", () => {
@@ -326,6 +340,85 @@ describe("V2ThreadList", () => {
     } finally {
       mocks.sessions = BASE_SESSIONS
     }
+  })
+
+  it("surfaces unread chats first and exposes an unread-only filter", () => {
+    mocks.sessions = [
+      {
+        id: "read-newer",
+        type: "chat",
+        title: "Read newer",
+        status: "active",
+        updatedAt: "2026-07-23T12:00:00Z",
+      },
+      {
+        id: "unread-older",
+        type: "chat",
+        title: "Unread older",
+        status: "active",
+        updatedAt: "2026-07-18T12:00:00Z",
+      },
+    ]
+    mocks.unreadSessionIDs = ["unread-older"]
+
+    const { container } = render(() => <V2ThreadList />)
+    const titles = Array.from(
+      container.querySelectorAll(".v2-thread-row-wrap .v2-thread-row strong")
+    ).map((title) => title.textContent)
+    expect(titles).toEqual(["Unread older", "Read newer"])
+    expect(
+      screen.getByRole("button", { name: /Unread older.*Unread/ })
+    ).toHaveClass("is-unread")
+
+    const unreadFilter = screen.getByRole("button", {
+      name: "Unread chats, 1 unread",
+    })
+    fireEvent.click(unreadFilter)
+    expect(unreadFilter).toHaveAttribute("aria-pressed", "true")
+    expect(
+      screen.getByRole("region", { name: "Unread chats" })
+    ).toHaveTextContent("Unread older")
+    expect(screen.queryByText("Read newer")).toBeNull()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Unread older.*Unread/ })
+    )
+    expect(mocks.markThreadRead).toHaveBeenCalledWith(
+      "unread-older",
+      "2026-07-18T12:00:00Z"
+    )
+    expect(mocks.openThread).toHaveBeenCalledWith("unread-older")
+  })
+
+  it("reports unread chats hidden inside connector folders", () => {
+    mocks.sessions = [
+      {
+        id: "tg-1",
+        type: "external",
+        title: "Design group",
+        status: "connected",
+        updatedAt: "2026-07-22T12:00:00Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+      {
+        id: "tg-2",
+        type: "external",
+        title: "Family",
+        status: "connected",
+        updatedAt: "2026-07-21T12:00:00Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+    ]
+    mocks.unreadSessionIDs = ["tg-2"]
+
+    render(() => <V2ThreadList />)
+    const chatApps = screen.getByRole("region", { name: "Chat apps" })
+    expect(
+      within(chatApps).getByRole("button", { name: /Chat apps.*1 unread/ })
+    ).toBeInTheDocument()
+    expect(
+      within(chatApps).getByRole("button", { name: /Telegram.*1 unread/ })
+    ).toBeInTheDocument()
   })
 
   it("folds connector-backed threads into one folder per service", () => {
