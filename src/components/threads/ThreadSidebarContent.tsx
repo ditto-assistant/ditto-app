@@ -5,10 +5,11 @@ import {
   Home,
   LoaderCircle,
   Plus,
-  Server,
+  SquarePen,
 } from "lucide-solid"
 import { type Accessor, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import type { ChatAgent } from "@/api/chatAgents"
 import {
   chatSocketRoutesAvailable,
   listChatMessagesREST,
@@ -16,6 +17,13 @@ import {
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { AgentIconBadge, agentStreamSubtitle, ThreadItem } from "./ThreadItem"
+import {
+  type AgentFolder,
+  buildAgentSidebarModel,
+  type ConnectorFolder,
+  folderSessions,
+  MAIN_AGENT_ID,
+} from "./agentFolders"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -29,14 +37,20 @@ import { msg, T, useT } from "@/i18n"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { useChatAgents } from "@/hooks/useChatAgents"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
 import {
   mainSurface,
   requestMainAgent,
+  requestNewChat,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
+import {
+  clearPendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import { track } from "@/lib/analytics"
 import {
   chatHistoryToQueueState,
@@ -53,28 +67,14 @@ interface ThreadSidebarContentProps {
   persistent?: boolean
 }
 
-/**
- * A group of external conversations under one collapsible sidebar folder:
- * one connected service (Telegram, Slack, …) or one inference endpoint whose
- * coding-agent sessions each have their own thread.
- */
-interface ConnectorFolder {
-  kind: "connector" | "endpoint"
-  key: string
-  label: string
-  /** Brand mark for connector folders; endpoint folders use the Server glyph. */
-  logoKey?: string
-  sessions: Session[]
-}
-
 const FOLDER_PREFS_KEY = "ditto:sidebar:connector-folder-prefs"
 
 /**
- * How many conversations a connector folder may hold before it defaults to
- * collapsed. Below this, showing the chats immediately is the friendlier
- * default; above it, an expanded folder buries the rest of the sidebar — a
- * synced Telegram account can contribute a hundred threads, which pushed every
- * other connector so far down that they read as missing entirely.
+ * How many conversations a folder may hold before it defaults to collapsed.
+ * Below this, showing the threads immediately is the friendlier default; above
+ * it, an expanded folder buries the rest of the sidebar — a synced Telegram
+ * account can contribute a hundred threads, which pushed every other connector
+ * so far down that they read as missing entirely.
  */
 const FOLDER_AUTO_COLLAPSE_ABOVE = 8
 
@@ -113,6 +113,13 @@ function persistFolderPrefs(prefs: Record<string, boolean>) {
   }
 }
 
+/** Per-row actions the folder hands to the rows it renders. */
+interface RowExtras {
+  subtitlePrefix?: string
+  onNewThread?: () => void
+  newThreadLabel?: string
+}
+
 export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const t = useT()
   const {
@@ -138,12 +145,21 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   // Background-stream indicator for the Main Agent (session id "main").
   const mainIndicator = useAgentStreamIndicator(() => MAIN_SESSION_ID)
 
-  // The backend now returns a synthetic "main" session (its queue/stream state);
+  // First-class agents. GUARDED: a pending/failed query yields undefined and
+  // the sidebar falls back to grouping threads by their own metadata, so an
+  // older backend (or a failed fetch) never blanks the list or suspends.
+  const agentsQuery = useChatAgents()
+  const agents = (): ChatAgent[] | undefined =>
+    agentsQuery.isSuccess ? agentsQuery.data?.agents : undefined
+
+  // The backend returns a synthetic "main" session (its queue/stream state);
   // it drives the fixed Main Agent item below, so drop it from the named list to
   // avoid a duplicate row.
   const namedSessions = createMemo(() =>
     sessions().filter((s) => s.id !== MAIN_SESSION_ID)
   )
+
+  const searching = () => !!props.searchFilter?.trim()
 
   const filteredSessions = createMemo(() => {
     const filter = props.searchFilter?.toLowerCase().trim()
@@ -151,79 +167,20 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     return namedSessions().filter((s) => s.title.toLowerCase().includes(filter))
   })
 
-  // Split the (already filtered + sorted) list into chat vs external so we can
-  // render external agents in their own section at the bottom of the sidebar.
-  const chatSessions = createMemo(() =>
-    filteredSessions().filter((s) => s.type !== "external")
-  )
-  const externalSessions = createMemo(() =>
-    filteredSessions().filter((s) => s.type === "external")
-  )
-
-  // Connector-backed threads (Telegram, Slack, …) are grouped into a folder per
-  // service: one connector can contribute many conversations, which would
-  // otherwise bury the rest of the sidebar in a flat list. Inference-endpoint
-  // threads fold the same way, one folder per endpoint: the endpoint's main
-  // thread first, then one thread per coding-agent session (Claude Code, Codex,
-  // or an explicit X-Ditto-Session-Id). External threads with neither origin
-  // (claude.ai, cursor — one thread per source) stay loose, since foldering
-  // them would only add a chevron to a single row.
-  const externalGroups = createMemo<ConnectorFolder[]>(() => {
-    const groups = new Map<string, ConnectorFolder>()
-    for (const session of externalSessions()) {
-      const provider = session.metadata?.provider
-      const inference = session.metadata?.inference
-      let key: string
-      let make: () => ConnectorFolder
-      if (provider) {
-        key = provider
-        make = () => ({
-          kind: "connector",
-          key,
-          label:
-            session.metadata?.connector ||
-            provider.charAt(0).toUpperCase() + provider.slice(1),
-          logoKey: session.metadata?.logoKey || provider,
-          sessions: [],
-        })
-      } else if (inference) {
-        key = `inference:${inference.endpointId || inference.slug || "default"}`
-        make = () => ({
-          kind: "endpoint",
-          key,
-          label: inference.slug || session.title,
-          sessions: [],
-        })
-      } else {
-        continue
-      }
-      let group = groups.get(key)
-      if (!group) {
-        group = make()
-        groups.set(key, group)
-      }
-      group.sessions.push(session)
-    }
-    for (const group of groups.values()) {
-      if (group.kind !== "endpoint") continue
-      // The endpoint's main thread (no session id) leads its folder; session
-      // threads keep the activity order they arrived in.
-      group.sessions.sort(
-        (a, b) =>
-          Number(!!a.metadata?.inference?.session) -
-          Number(!!b.metadata?.inference?.session)
-      )
-    }
-    // Insertion order follows the already-sorted session list, so the folder
-    // holding the most recently active conversation lands on top.
-    return [...groups.values()]
-  })
-
-  const ungroupedExternal = createMemo(() =>
-    externalSessions().filter(
-      (s) => !s.metadata?.provider && !s.metadata?.inference
+  // Agents → folders. While searching, group by thread metadata only: a match
+  // must never pull in a synthesized main thread that did not match itself.
+  const model = createMemo(() =>
+    buildAgentSidebarModel(
+      filteredSessions(),
+      searching() ? undefined : agents()
     )
   )
+
+  const hasAnyRow = () =>
+    model().mainThreads.length > 0 ||
+    model().chatFolders.length > 0 ||
+    model().externalFolders.length > 0 ||
+    model().connectorFolders.length > 0
 
   // Collapsed (not expanded) keys are persisted, so a newly connected service
   // shows its conversations without the user hunting for a chevron.
@@ -232,7 +189,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const isFolderOpen = (key: string, size: number) => {
     // While searching, force every folder open: a match hidden inside a
     // collapsed folder reads as "search is broken".
-    if (props.searchFilter?.trim()) return true
+    if (searching()) return true
     const explicit = folderPrefs()[key]
     if (explicit !== undefined) return explicit
     return size <= FOLDER_AUTO_COLLAPSE_ABOVE
@@ -259,12 +216,27 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     if (!props.persistent) props.onClose?.()
   }
 
+  // The write icon: open the composer aimed at this agent. No thread exists
+  // until the first message is sent (see usePendingAgentThread).
+  const handleNewAgentThread = (agentId: string, agentName: string) => {
+    track("threads", {
+      action: "new_agent_thread",
+      context: agentId === MAIN_AGENT_ID ? "main" : "named",
+      entry: "sidebar",
+    })
+    startNewAgentThread({ agentId, agentName })
+    setActiveThreadId(null)
+    requestNewChat()
+    if (!props.persistent) props.onClose?.()
+  }
+
   const handleSwitch = (sessionId: string | null) => {
     track("threads", {
       action: "switch",
       context: sessionId ? "named" : "main",
       entry: "sidebar",
     })
+    clearPendingAgentThread()
     if (sessionId) {
       setMainSurface("chat")
     } else {
@@ -327,6 +299,34 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     }
   }
 
+  const newThreadLabel = (agentName: string) =>
+    t(msg("New thread in {{agent}}"), { agent: agentName })
+
+  const folderProps = () => ({
+    compact: props.compact,
+    activeThreadId: activeThreadId(),
+    chatSurfaceIsSelected: chatSurfaceIsSelected(),
+    readOnly: !isGraphWritable(),
+    onSwitch: handleSwitch,
+    onTogglePinned: handleTogglePinned,
+    onArchive: handleArchive,
+  })
+
+  const renderAgentFolders = (folders: AgentFolder[]) => (
+    <For each={folders}>
+      {(folder) => (
+        <AgentFolderSection
+          folder={folder}
+          open={isFolderOpen(folder.key, folder.threads.length + 1)}
+          onToggle={() => toggleFolder(folder.key, folder.threads.length + 1)}
+          onNewThread={() => handleNewAgentThread(folder.agentId, folder.label)}
+          newThreadLabel={newThreadLabel(folder.label)}
+          {...folderProps()}
+        />
+      )}
+    </For>
+  )
+
   return (
     <div class={cn("flex flex-col h-full", props.compact && "items-center")}>
       {/* Header */}
@@ -367,18 +367,38 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         )}
       >
         {/* Main Agent — hidden when searching */}
-        <Show when={!props.searchFilter?.trim()}>
+        <Show when={!searching()}>
           <MainAgentItem
             compact={props.compact}
             selected={chatSurfaceIsSelected() && activeThreadId() === null}
             streaming={mainIndicator.streaming()}
             queuedCount={mainIndicator.queuedCount()}
             onSwitch={() => handleSwitch(null)}
+            onNewThread={
+              isGraphWritable()
+                ? () =>
+                    handleNewAgentThread(MAIN_AGENT_ID, t(msg("Main Agent")))
+                : undefined
+            }
+            newThreadLabel={newThreadLabel(t(msg("Main Agent")))}
           />
+        </Show>
 
+        {/* The Main Agent's own threads sit right under it, indented. */}
+        <Show when={model().mainThreads.length > 0}>
+          <div
+            class={cn(
+              !props.compact && "ml-[13px] border-l border-border/40 pl-1"
+            )}
+          >
+            <ThreadList sessions={model().mainThreads} {...folderProps()} />
+          </div>
+        </Show>
+
+        <Show when={!searching()}>
           {/* Separator — only when there are chat agents to separate from
               Main Agent. External agents get their own separator below. */}
-          <Show when={!isPending() && chatSessions().length > 0}>
+          <Show when={!isPending() && model().chatFolders.length > 0}>
             <Show
               when={!props.compact}
               fallback={<div class="h-2" aria-hidden="true" />}
@@ -434,7 +454,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             !isPending() &&
             !isFetching() &&
             !isError() &&
-            namedSessions().length === 0
+            namedSessions().length === 0 &&
+            !hasAnyRow()
           }
         >
           <EmptyAgentsState
@@ -447,7 +468,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         {/* No search results */}
         <Show
           when={
-            props.searchFilter?.trim() &&
+            searching() &&
             filteredSessions().length === 0 &&
             namedSessions().length > 0
           }
@@ -459,23 +480,19 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           </div>
         </Show>
 
-        {/* Named agents (type=chat) */}
-        <ThreadList
-          sessions={chatSessions()}
-          compact={props.compact}
-          activeThreadId={activeThreadId()}
-          chatSurfaceIsSelected={chatSurfaceIsSelected()}
-          readOnly={!isGraphWritable()}
-          onSwitch={handleSwitch}
-          onTogglePinned={handleTogglePinned}
-          onArchive={handleArchive}
-        />
+        {/* Chat agents: one folder each — a plain row until the agent has
+            threads of its own, then main thread first and threads nested. */}
+        {renderAgentFolders(model().chatFolders)}
 
-        {/* External agents (type=external) — MCP-saved conversation sources.
-            The backend derives titles from the external source (e.g. "claude.ai",
-            "cursor"), so these get their own section so users can distinguish
-            them from real Ditto chats. */}
-        <Show when={externalSessions().length > 0}>
+        {/* External agents — inference endpoints, MCP/CLI keys, agent accounts
+            and connected services. They get their own section so users can
+            distinguish them from Ditto chats. */}
+        <Show
+          when={
+            model().externalFolders.length > 0 ||
+            model().connectorFolders.length > 0
+          }
+        >
           <div
             class={cn(
               props.compact
@@ -492,63 +509,147 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               </div>
             </Show>
           </div>
-          {/* One folder per connected service, then any external threads with no
-              connector origin (claude.ai, cursor) as loose rows beneath. */}
-          <For each={externalGroups()}>
+          {renderAgentFolders(model().externalFolders)}
+          <For each={model().connectorFolders}>
             {(group) => (
               <ConnectorFolderSection
                 group={group}
                 open={isFolderOpen(group.key, group.sessions.length)}
-                compact={props.compact}
-                activeThreadId={activeThreadId()}
-                chatSurfaceIsSelected={chatSurfaceIsSelected()}
-                readOnly={!isGraphWritable()}
                 onToggle={() => toggleFolder(group.key, group.sessions.length)}
-                onSwitch={handleSwitch}
-                onTogglePinned={handleTogglePinned}
-                onArchive={handleArchive}
+                {...folderProps()}
               />
             )}
           </For>
-          <Show when={ungroupedExternal().length > 0}>
-            <ThreadList
-              sessions={ungroupedExternal()}
-              variant="external"
-              compact={props.compact}
-              activeThreadId={activeThreadId()}
-              chatSurfaceIsSelected={chatSurfaceIsSelected()}
-              readOnly={!isGraphWritable()}
-              onSwitch={handleSwitch}
-              onTogglePinned={handleTogglePinned}
-              onArchive={handleArchive}
-            />
-          </Show>
         </Show>
       </div>
     </div>
   )
 }
 
+interface FolderCommonProps {
+  compact?: boolean
+  activeThreadId: string | null
+  chatSurfaceIsSelected: boolean
+  readOnly: boolean
+  onSwitch: (sessionId: string | null) => void
+  onTogglePinned: (session: Session) => void
+  onArchive: (session: Session) => void
+}
+
 /**
- * A collapsible folder holding one service's conversations.
+ * One agent in the sidebar. With no threads of its own it is a single row
+ * (exactly the old "agent" row, plus a write icon). Once it has threads, a
+ * chevron toggles a nested list: the main thread first, then the others.
+ */
+function AgentFolderSection(
+  props: FolderCommonProps & {
+    folder: AgentFolder
+    open: boolean
+    onToggle: () => void
+    onNewThread: () => void
+    newThreadLabel: string
+  }
+) {
+  const t = useT()
+  const listId = () => `connector-folder-${props.folder.key}`
+  const nested = () => props.folder.threads.length > 0
+  const variant = () =>
+    props.folder.mainThread.type === "external" ? "external" : "chat"
+  const holdsActiveThread = () =>
+    props.chatSurfaceIsSelected &&
+    folderSessions(props.folder).some((s) => s.id === props.activeThreadId)
+  const extras = (): RowExtras => ({
+    onNewThread: props.readOnly ? undefined : props.onNewThread,
+    newThreadLabel: props.newThreadLabel,
+  })
+
+  return (
+    <div class="mb-0.5">
+      <div class={cn("flex items-center", !props.compact && "px-1")}>
+        <Show when={nested() && !props.compact}>
+          <button
+            type="button"
+            onClick={props.onToggle}
+            aria-expanded={props.open}
+            aria-controls={listId()}
+            aria-label={t(msg("{{agent}} threads"), {
+              agent: props.folder.label,
+            })}
+            class={cn(
+              "flex h-7 w-5 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors",
+              "hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              holdsActiveThread() && !props.open && "bg-accent/30"
+            )}
+          >
+            <ChevronRight
+              class={cn(
+                "h-3.5 w-3.5 transition-transform duration-150",
+                props.open && "rotate-90"
+              )}
+            />
+            <Show when={!props.open}>
+              <span class="sr-only">{props.folder.threads.length + 1}</span>
+            </Show>
+          </button>
+        </Show>
+        <div class="min-w-0 flex-1">
+          <AgentThreadRow
+            session={props.folder.mainThread}
+            isActive={
+              props.chatSurfaceIsSelected &&
+              props.activeThreadId === props.folder.mainThread.id
+            }
+            variant={variant()}
+            compact={props.compact}
+            readOnly={props.readOnly}
+            extras={extras()}
+            onSwitch={() => props.onSwitch(props.folder.mainThread.id)}
+            onTogglePinned={() => props.onTogglePinned(props.folder.mainThread)}
+            onArchive={() => props.onArchive(props.folder.mainThread)}
+          />
+        </div>
+      </div>
+      <Show when={nested() && props.open}>
+        <div
+          id={listId()}
+          class={cn(
+            // Indent + rule so nested threads read as belonging to the agent
+            // above them rather than as more top-level agents.
+            !props.compact && "ml-[13px] border-l border-border/40 pl-1"
+          )}
+        >
+          <ThreadList
+            sessions={props.folder.threads}
+            variant={variant()}
+            compact={props.compact}
+            activeThreadId={props.activeThreadId}
+            chatSurfaceIsSelected={props.chatSurfaceIsSelected}
+            readOnly={props.readOnly}
+            onSwitch={props.onSwitch}
+            onTogglePinned={props.onTogglePinned}
+            onArchive={props.onArchive}
+          />
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+/**
+ * A collapsible folder holding one connected service's conversations.
  *
  * A single connector can contribute dozens of threads (a Telegram account with
  * 38 chats), so they collapse under one header rather than flooding the sidebar.
  * The header is a real <button> so it is keyboard- and screen-reader-navigable,
  * and it carries aria-expanded/aria-controls describing the list it owns.
  */
-function ConnectorFolderSection(props: {
-  group: ConnectorFolder
-  open: boolean
-  compact?: boolean
-  activeThreadId: string | null
-  chatSurfaceIsSelected: boolean
-  readOnly: boolean
-  onToggle: () => void
-  onSwitch: (sessionId: string | null) => void
-  onTogglePinned: (session: Session) => void
-  onArchive: (session: Session) => void
-}) {
+function ConnectorFolderSection(
+  props: FolderCommonProps & {
+    group: ConnectorFolder
+    open: boolean
+    onToggle: () => void
+  }
+) {
   const listId = () => `connector-folder-${props.group.key}`
   const count = () => props.group.sessions.length
   // A collapsed folder still surfaces the active conversation, so switching
@@ -580,24 +681,11 @@ function ConnectorFolderSection(props: {
             )}
           />
         </Show>
-        <Show
-          when={props.group.kind === "connector"}
-          fallback={
-            <Server
-              class={cn(
-                "shrink-0 text-primary/80",
-                props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5"
-              )}
-              aria-label={`${props.group.label} endpoint`}
-            />
-          }
-        >
-          <ConnectorLogo
-            logoKey={props.group.logoKey ?? props.group.key}
-            size={props.compact ? 18 : 14}
-            aria-label={`${props.group.label} logo`}
-          />
-        </Show>
+        <ConnectorLogo
+          logoKey={props.group.logoKey}
+          size={props.compact ? 18 : 14}
+          aria-label={`${props.group.label} logo`}
+        />
         <Show when={!props.compact}>
           <span class="flex-1 truncate text-xs font-medium text-foreground/90">
             {props.group.label}
@@ -611,8 +699,6 @@ function ConnectorFolderSection(props: {
         <div
           id={listId()}
           class={cn(
-            // Indent + rule so nested conversations read as belonging to the
-            // folder above them rather than as more top-level threads.
             !props.compact && "ml-[13px] border-l border-border/40 pl-1"
           )}
         >
@@ -633,17 +719,12 @@ function ConnectorFolderSection(props: {
   )
 }
 
-function ThreadList(props: {
-  sessions: Session[]
-  variant?: "chat" | "external"
-  compact?: boolean
-  activeThreadId: string | null
-  chatSurfaceIsSelected: boolean
-  readOnly: boolean
-  onSwitch: (sessionId: string | null) => void
-  onTogglePinned: (session: Session) => void
-  onArchive: (session: Session) => void
-}) {
+function ThreadList(
+  props: FolderCommonProps & {
+    sessions: Session[]
+    variant?: "chat" | "external"
+  }
+) {
   const rowHeight = () => (props.compact ? 44 : 58)
   const sessionIds = createMemo(() =>
     props.sessions.map((session) => session.id)
@@ -671,7 +752,10 @@ function ThreadList(props: {
                   props.chatSurfaceIsSelected &&
                   props.activeThreadId === sessionId
                 }
-                variant={props.variant}
+                variant={
+                  props.variant ??
+                  (session().type === "external" ? "external" : "chat")
+                }
                 compact={props.compact}
                 readOnly={props.readOnly}
                 onSwitch={() => props.onSwitch(sessionId)}
@@ -741,6 +825,7 @@ function AgentThreadRow(props: {
   variant?: "chat" | "external"
   compact?: boolean
   readOnly?: boolean
+  extras?: RowExtras
   onSwitch: () => void
   onTogglePinned: () => void
   onArchive: () => void
@@ -755,6 +840,9 @@ function AgentThreadRow(props: {
       readOnly={props.readOnly}
       streaming={indicator.streaming()}
       queuedCount={indicator.queuedCount()}
+      subtitlePrefix={props.extras?.subtitlePrefix}
+      onNewThread={props.extras?.onNewThread}
+      newThreadLabel={props.extras?.newThreadLabel}
       onSwitch={props.onSwitch}
       onTogglePinned={props.onTogglePinned}
       onArchive={props.onArchive}
@@ -874,6 +962,8 @@ function MainAgentItem(props: {
   streaming?: boolean
   queuedCount?: number
   onSwitch: () => void
+  onNewThread?: () => void
+  newThreadLabel?: string
 }) {
   const t = useT()
   const streamSubtitle = () =>
@@ -938,6 +1028,23 @@ function MainAgentItem(props: {
             {streamSubtitle() ?? <T>All conversations</T>}
           </div>
         </div>
+        <Show when={props.onNewThread}>
+          {(onNewThread) => (
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100"
+              onClick={(e) => {
+                e.stopPropagation()
+                onNewThread()()
+              }}
+              aria-label={props.newThreadLabel ?? t(msg("New thread"))}
+              title={props.newThreadLabel ?? t(msg("New thread"))}
+            >
+              <SquarePen class="h-3 w-3" />
+            </Button>
+          )}
+        </Show>
       </Show>
     </div>
   )

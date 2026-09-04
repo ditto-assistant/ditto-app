@@ -118,6 +118,11 @@ import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+} from "@/hooks/usePendingAgentThread"
+import { createChatAgentThread } from "@/api/chatAgents"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -3588,8 +3593,27 @@ export default function SendMessage(props: SendMessageProps) {
       const serializedMessageText = transportMessage(messageText)
       const contextMentions = contextMentionsForMessage(messageText)
       const pendingThreadId = beforeSubmit()
-      const targetThreadId =
+      let targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+      // A thread started from an agent's write icon is created only now, on
+      // the first message, so abandoned composers never leave empty threads.
+      const pendingAgent = pendingAgentThread()
+      if (pendingAgent && !targetThreadId) {
+        const created = await createChatAgentThread(pendingAgent.agentId, {})
+        if (created.err || !created.ok) {
+          toast.error(
+            created.err?.message || t(msg("Couldn't start a new thread."))
+          )
+          return
+        }
+        targetThreadId = created.ok.id
+        clearPendingAgentThread()
+        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
+        queryClient.invalidateQueries({
+          queryKey: ["chatAgentThreads", pendingAgent.agentId],
+        })
+      }
       const targetAgentID = targetThreadId ?? MAIN_SESSION_ID
       const shouldActivateTargetThread = targetThreadId !== activeThreadId()
       const commandDrivenSubmit = usesBackendQueueScheduler()

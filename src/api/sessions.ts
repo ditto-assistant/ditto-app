@@ -54,6 +54,14 @@ const SessionTypeSchema = z
   .optional()
   .default("chat")
 
+/**
+ * Where a thread sits inside its agent: the agent's `main` thread (today's
+ * "agent" row), a `normal` thread the user or a session opened under it, or a
+ * `subagent` thread. Older payloads omit it; treat those as main threads.
+ */
+export const ThreadKindSchema = z.enum(["main", "normal", "subagent"])
+export type ThreadKind = z.infer<typeof ThreadKindSchema>
+
 const SessionSchema = z.object({
   id: z.string(),
   type: SessionTypeSchema,
@@ -61,6 +69,10 @@ const SessionSchema = z.object({
   status: z.string(),
   pinned: z.boolean().optional().default(false),
   metadata: SessionMetadataSchema.optional().nullable(),
+  // First-class agents: every thread belongs to one. Absent on payloads from a
+  // backend without chat_agents, in which case the thread is its own agent.
+  agentId: z.string().optional(),
+  threadKind: ThreadKindSchema.optional(),
   createdAt: z.string().datetime({ offset: true }).or(z.string()),
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
 })
