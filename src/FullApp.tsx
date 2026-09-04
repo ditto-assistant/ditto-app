@@ -74,6 +74,7 @@ const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
+const OpenRouterConnect = lazy(() => import("@/screens/OpenRouterConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
@@ -512,6 +513,14 @@ const FullApp = () => {
                                   component={() => (
                                     <Suspense fallback={<FullScreenSpinner />}>
                                       <ClaudeConnect />
+                                    </Suspense>
+                                  )}
+                                />
+                                <Route
+                                  path="/connect/openrouter"
+                                  component={() => (
+                                    <Suspense fallback={<FullScreenSpinner />}>
+                                      <OpenRouterConnect />
                                     </Suspense>
                                   )}
                                 />

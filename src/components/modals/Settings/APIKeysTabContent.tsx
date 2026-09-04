@@ -2,6 +2,7 @@ import {
   ExternalLink,
   KeyRound,
   Loader2,
+  LogIn,
   ShieldCheck,
   Trash2,
 } from "lucide-solid"
@@ -18,6 +19,7 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import type { KeyStorageProvider, KeyStorageStatus } from "@/api/keyStorage"
+import { startOpenRouterOAuth } from "@/api/openRouterAuth"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -270,6 +272,21 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     })
   }
 
+  const connectOpenRouter = async () => {
+    try {
+      await startOpenRouterOAuth(
+        "connect",
+        `${window.location.pathname}${window.location.search}`
+      )
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not start OpenRouter sign-in"
+      )
+    }
+  }
+
   return (
     <div
       class={
@@ -433,6 +450,19 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                       <label class="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground">
                         <T>API Key</T>
                       </label>
+                      <Show when={provider().id === "openrouter"}>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          class="mb-3 w-full justify-center"
+                          onClick={connectOpenRouter}
+                          disabled={isBusy()}
+                        >
+                          <LogIn class="h-4 w-4" />
+                          Sign in with OpenRouter
+                        </Button>
+                      </Show>
                       <Input
                         type="text"
                         autocomplete="off"

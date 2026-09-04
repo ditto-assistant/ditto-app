@@ -25,6 +25,7 @@ import {
   CheckCircle,
   Eye,
   EyeOff,
+  KeyRound,
   Mail,
   MailCheck,
 } from "lucide-solid"
@@ -46,6 +47,7 @@ import { toast } from "sonner-solid"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
+import { startOpenRouterOAuth } from "@/api/openRouterAuth"
 import { LanguageMenu } from "@/components/LanguageMenu"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -836,6 +838,21 @@ const Login = () => {
     }
   }
 
+  const handleOpenRouterSignIn = async () => {
+    setSocialProviderLoading("openrouter")
+    try {
+      await startOpenRouterOAuth("login", redirectTo())
+    } catch (error) {
+      console.error("Error starting OpenRouter sign-in:", error)
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not start OpenRouter sign-in"
+      )
+      setSocialProviderLoading(null)
+    }
+  }
+
   // Sign-in provider order by platform:
   // - Mac OS / iOS: Apple first (native platform ecosystem)
   // - Android / default: Google first
@@ -873,10 +890,29 @@ const Login = () => {
     loadingKey: "github",
     onClick: handleGithubSignIn,
   }
+  const openRouterOption = {
+    icon: KeyRound,
+    label: "OpenRouter",
+    ariaLabel: "Continue with OpenRouter",
+    loadingKey: "openrouter",
+    onClick: handleOpenRouterSignIn,
+  }
   const signInOptions =
     isIOS || isMac
-      ? [appleOption, googleOption, twitterOption, githubOption]
-      : [googleOption, appleOption, twitterOption, githubOption]
+      ? [
+          appleOption,
+          googleOption,
+          openRouterOption,
+          twitterOption,
+          githubOption,
+        ]
+      : [
+          googleOption,
+          appleOption,
+          openRouterOption,
+          twitterOption,
+          githubOption,
+        ]
 
   // Shared renderer for the social provider buttons — used below the sign-in
   // form and at the top of the create-account picker.
