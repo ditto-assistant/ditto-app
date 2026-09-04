@@ -13,6 +13,11 @@ describe("parseInferenceContext", () => {
     expect(ctx?.kind).toBe("title")
     expect(ctx?.requestedModel).toBe("claude-haiku-4-5")
     expect(ctx?.traceId).toBe("t1")
+    expect(ctx?.omittedAttachments).toBe(0)
+    expect(
+      parseInferenceContext('{"v":1,"kind":"chat","omittedAttachments":2}')
+        ?.omittedAttachments
+    ).toBe(2)
     expect(parseInferenceContext("Founder Ops workspace")).toBeNull()
     expect(parseInferenceContext('{"v":2,"kind":"chat"}')).toBeNull()
     expect(parseInferenceContext('{"v":1,"kind":"weird"}')?.kind).toBe("chat")

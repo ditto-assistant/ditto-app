@@ -3,12 +3,13 @@ import {
   ChevronDown,
   ChevronRight,
   Cpu,
+  Paperclip,
   ShieldCheck,
   Wrench,
 } from "lucide-solid"
 import { type Component, createResource, createSignal, Show } from "solid-js"
 import { getInferenceTraceContent } from "@/api/inferenceEndpoints"
-import { msg, T, useT } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 import {
   type InferenceContext,
   type InferenceKind,
@@ -128,6 +129,20 @@ const InferenceTurnHeader: Component<{
           </button>
         </Show>
       </div>
+      <Show
+        when={props.showSystemPrompt && props.context.omittedAttachments > 0}
+      >
+        <p
+          class="inline-flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400"
+          data-testid="inference-omitted-attachments"
+        >
+          <Paperclip size={12} class="shrink-0" />
+          <T>
+            Attachments not saved: <Var>{props.context.omittedAttachments}</Var>
+            . Turn on Save attachments for this endpoint to see them here.
+          </T>
+        </p>
+      </Show>
       <Show when={open()}>
         <div class="rounded-md border border-border/60 bg-background/60">
           <Show

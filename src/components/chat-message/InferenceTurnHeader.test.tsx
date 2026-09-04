@@ -15,6 +15,7 @@ vi.mock("lucide-solid", () => {
     ChevronDown: Icon,
     ChevronRight: Icon,
     Cpu: Icon,
+    Paperclip: Icon,
     ShieldCheck: Icon,
     Wrench: Icon,
   }
@@ -40,9 +41,11 @@ describe("InferenceTurnHeader", () => {
           api: "anthropic",
           traceId: "t1",
           sessionId: "s1",
+          omittedAttachments: 0,
         }}
       />
     ))
+    expect(screen.queryByTestId("inference-omitted-attachments")).toBeNull()
     expect(screen.getByText("Auto-mode review")).toBeTruthy()
     expect(
       screen.getByText("claude-haiku-4-5 → z-ai/glm-5.3-flash")
@@ -52,5 +55,26 @@ describe("InferenceTurnHeader", () => {
       expect(screen.getByText("You are Claude Code.")).toBeTruthy()
     )
     expect(mocks.getContent).toHaveBeenCalledWith("t1")
+  })
+
+  it("says when the turn's attachments were not saved", () => {
+    render(() => (
+      <InferenceTurnHeader
+        showSystemPrompt
+        context={{
+          kind: "chat",
+          requestedModel: "",
+          model: "openai/gpt-5.6-luna",
+          provider: "openrouter",
+          api: "anthropic",
+          traceId: "",
+          sessionId: "",
+          omittedAttachments: 2,
+        }}
+      />
+    ))
+    expect(
+      screen.getByTestId("inference-omitted-attachments").textContent
+    ).toMatch(/Attachments not saved: 2/)
   })
 })

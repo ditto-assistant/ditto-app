@@ -22,6 +22,12 @@ export interface InferenceContext {
   api: "openai" | "anthropic" | string
   traceId: string
   sessionId: string
+  /**
+   * Inline attachments (images, PDFs) the harness sent on this turn that the
+   * endpoint did not save — all of them when "Save attachments" is off for the
+   * endpoint, otherwise the ones whose upload failed. 0 when none were omitted.
+   */
+  omittedAttachments: number
 }
 
 const KINDS = new Set<InferenceKind>([
@@ -53,6 +59,10 @@ export function parseInferenceContext(
       api: str("api"),
       traceId: str("traceId"),
       sessionId: str("sessionId"),
+      omittedAttachments:
+        typeof raw.omittedAttachments === "number" && raw.omittedAttachments > 0
+          ? Math.floor(raw.omittedAttachments)
+          : 0,
     }
   } catch {
     return null
