@@ -979,6 +979,16 @@ async function runSettingsMCPInteractionStability(page: Page) {
   await page.waitForTimeout(900)
 
   const afterColdReset = await panel.evaluate((element) => element.scrollTop)
+  const coldState = await panel.evaluate((element) => ({
+    scrollTop: element.scrollTop,
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+    formMounted: !!element.querySelector("#server-name"),
+    probeAttached: element.dataset.mcpStabilityProbe === "true",
+    mainContent: !!document.querySelector("#main-content"),
+    text: element.innerText.slice(0, 400).replace(/\n+/g, " | "),
+  }))
+  console.log("MCP cold-reset panel state", JSON.stringify(coldState))
   const valueAfterColdReset = await nameInput.inputValue()
   const samePanelAfterColdReset = await panel.evaluate(
     (element) => element.dataset.mcpStabilityProbe === "true"
