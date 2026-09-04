@@ -11860,6 +11860,17 @@ html.dark
     --v2-mobile-sidebar-visible-edge: calc(
       100vw - var(--v2-mobile-sidebar-reveal-width)
     );
+
+    /* Preserve vertical page scrolling while reserving deliberate horizontal
+       edge movement for the native-style sidebar gesture. */
+    touch-action: pan-y;
+  }
+
+  /* Installed PWAs cannot ask the OS to reserve an edge gesture region. Stop
+     browser-level history navigation so the inset portion of the wider PWA
+     activation zone can consistently reach the app's touch recognizer. */
+  body.platform-pwa .v2-product-shell {
+    overscroll-behavior-x: none;
   }
 
   .v2-shell-stage {

@@ -67,6 +67,29 @@ import { V2_DESKTOP_MEDIA_QUERY, V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
 import "./v2.css"
 
 const V2_MOBILE_SIDEBAR_TRANSITION_MS = 240
+const V2_MOBILE_SIDEBAR_EDGE_WIDTH = 24
+const V2_MOBILE_SIDEBAR_PWA_EDGE_WIDTH = 56
+const V2_MOBILE_SIDEBAR_GESTURE_SLOP = 8
+const V2_MOBILE_SIDEBAR_OPEN_THRESHOLD = 48
+
+type SidebarTouchOpenGesture = {
+  identifier: number
+  intent: "pending" | "horizontal"
+  lastX: number
+  lastY: number
+  startX: number
+  startY: number
+}
+
+const sidebarOpenGestureIntent = (
+  deltaX: number,
+  deltaY: number
+): "pending" | "horizontal" | "cancel" => {
+  if (Math.hypot(deltaX, deltaY) < V2_MOBILE_SIDEBAR_GESTURE_SLOP) {
+    return "pending"
+  }
+  return deltaX > 0 && deltaX > Math.abs(deltaY) * 1.2 ? "horizontal" : "cancel"
+}
 
 const V2MobileSettingsSurface = lazy(async () => {
   const settings = await import("@/components/modals/Settings/Settings")
@@ -84,6 +107,7 @@ interface V2ShellProps {
 
 export default function V2Shell(props: V2ShellProps) {
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const { isPWA } = getPlatformInfo()
   const t = useT()
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
   const [sidebarClosing, setSidebarClosing] = createSignal(false)
@@ -107,6 +131,8 @@ export default function V2Shell(props: V2ShellProps) {
   let sidebarReturnFocus: HTMLElement | null = null
   let sidebarDragStartX = 0
   let sidebarRevealWidth = 0
+  let shellRef: HTMLDivElement | undefined
+  let sidebarTouchOpenGesture: SidebarTouchOpenGesture | null = null
 
   const clearSidebarCloseTimer = (): void => {
     if (sidebarCloseTimer === undefined) return
@@ -115,6 +141,7 @@ export default function V2Shell(props: V2ShellProps) {
   }
   const openSidebar = (): void => {
     clearSidebarCloseTimer()
+    sidebarTouchOpenGesture = null
     sidebarReturnFocus =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -236,6 +263,79 @@ export default function V2Shell(props: V2ShellProps) {
     if (shouldClose) closeSidebar()
   }
 
+  const beginSidebarTouchOpenGesture = (event: TouchEvent): void => {
+    if (isDesktop() || sidebarMounted() || event.touches.length !== 1) {
+      sidebarTouchOpenGesture = null
+      return
+    }
+
+    const touch = event.changedTouches[0]
+    const edgeWidth = isPWA
+      ? V2_MOBILE_SIDEBAR_PWA_EDGE_WIDTH
+      : V2_MOBILE_SIDEBAR_EDGE_WIDTH
+    if (!touch || touch.clientX > edgeWidth) return
+    sidebarTouchOpenGesture = {
+      identifier: touch.identifier,
+      intent: "pending",
+      lastX: touch.clientX,
+      lastY: touch.clientY,
+      startX: touch.clientX,
+      startY: touch.clientY,
+    }
+  }
+
+  const updateSidebarTouchOpenGesture = (event: TouchEvent): void => {
+    const gesture = sidebarTouchOpenGesture
+    if (!gesture) return
+    const touch = Array.from(event.touches).find(
+      (candidate) => candidate.identifier === gesture.identifier
+    )
+    if (!touch) return
+
+    gesture.lastX = touch.clientX
+    gesture.lastY = touch.clientY
+    if (gesture.intent === "pending") {
+      const intent = sidebarOpenGestureIntent(
+        touch.clientX - gesture.startX,
+        touch.clientY - gesture.startY
+      )
+      if (intent === "pending") return
+      if (intent === "cancel") {
+        sidebarTouchOpenGesture = null
+        return
+      }
+      gesture.intent = "horizontal"
+    }
+
+    // The listener is explicitly non-passive so WKWebView hands a horizontal
+    // edge swipe to the app while vertical intent remains native scrolling.
+    event.preventDefault()
+  }
+
+  const finishSidebarTouchOpenGesture = (event: TouchEvent): void => {
+    const gesture = sidebarTouchOpenGesture
+    if (!gesture) return
+    const touch = Array.from(event.changedTouches).find(
+      (candidate) => candidate.identifier === gesture.identifier
+    )
+    const endX = touch?.clientX ?? gesture.lastX
+    const endY = touch?.clientY ?? gesture.lastY
+    const deltaX = endX - gesture.startX
+    const deltaY = endY - gesture.startY
+    const shouldOpen =
+      gesture.intent === "horizontal" &&
+      deltaX >= V2_MOBILE_SIDEBAR_OPEN_THRESHOLD &&
+      deltaX > Math.abs(deltaY)
+    sidebarTouchOpenGesture = null
+
+    if (gesture.intent === "horizontal") event.preventDefault()
+    if (shouldOpen) openSidebar()
+  }
+
+  const cancelSidebarTouchOpenGesture = (): void => {
+    sidebarTouchOpenGesture = null
+  }
+
   createEffect(() => {
     if (!isDesktop()) return
     clearSidebarCloseTimer()
@@ -243,6 +343,7 @@ export default function V2Shell(props: V2ShellProps) {
     setSidebarClosing(false)
     setSidebarDragging(false)
     setSidebarDragOffset(0)
+    sidebarTouchOpenGesture = null
     sidebarReturnFocus = null
   })
 
@@ -327,13 +428,30 @@ export default function V2Shell(props: V2ShellProps) {
     const modalRoot = document.getElementById("modal-root")
     const alreadyScoped = modalRoot?.classList.contains("v2-portal-scope")
     modalRoot?.classList.add("v2-portal-scope")
+
+    const shell = shellRef
+    shell?.addEventListener("touchstart", beginSidebarTouchOpenGesture, {
+      passive: true,
+    })
+    shell?.addEventListener("touchmove", updateSidebarTouchOpenGesture, {
+      passive: false,
+    })
+    shell?.addEventListener("touchend", finishSidebarTouchOpenGesture, {
+      passive: false,
+    })
+    shell?.addEventListener("touchcancel", cancelSidebarTouchOpenGesture)
     onCleanup(() => {
       if (!alreadyScoped) modalRoot?.classList.remove("v2-portal-scope")
+      shell?.removeEventListener("touchstart", beginSidebarTouchOpenGesture)
+      shell?.removeEventListener("touchmove", updateSidebarTouchOpenGesture)
+      shell?.removeEventListener("touchend", finishSidebarTouchOpenGesture)
+      shell?.removeEventListener("touchcancel", cancelSidebarTouchOpenGesture)
     })
   })
   onCleanup(() => {
     clearSidebarCloseTimer()
     cancelPendingChatSearchFocus()
+    sidebarTouchOpenGesture = null
     setRightSidebarOpen(false)
   })
 
@@ -352,6 +470,9 @@ export default function V2Shell(props: V2ShellProps) {
         />
       </Portal>
       <div
+        ref={(element) => {
+          shellRef = element
+        }}
         class="v2-product-shell"
         classList={{
           "is-mobile-sidebar-dragging": sidebarDragging(),

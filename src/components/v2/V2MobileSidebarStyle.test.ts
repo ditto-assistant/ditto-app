@@ -32,6 +32,18 @@ describe("V2 mobile sidebar reveal style contract", () => {
     expect(revealStyles).not.toContain("transition: width")
   })
 
+  it("preserves vertical scrolling while recognizing horizontal edge gestures", () => {
+    expect(revealStyles).toMatch(
+      /\.v2-product-shell \{[\s\S]*?touch-action: pan-y;/
+    )
+  })
+
+  it("keeps installed PWAs from handing the drawer swipe to browser history", () => {
+    expect(revealStyles).toMatch(
+      /body\.platform-pwa \.v2-product-shell \{[\s\S]*?overscroll-behavior-x: none;/
+    )
+  })
+
   it("keeps the mobile menu distinct from the foreground sheet", () => {
     expect(revealStyles).toContain("background: var(--v2-canvas)")
     expect(revealStyles).toContain("box-shadow: none")

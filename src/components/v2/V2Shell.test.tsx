@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   closeFilePreview: vi.fn(),
   openFiles: vi.fn(),
   openAgentTasks: vi.fn(),
+  isPWA: false,
 }))
 
 const [isDesktopSignal, setIsDesktopSignal] = createSignal(true)
@@ -57,6 +58,11 @@ const setMainSurface = (value: string): void => {
 // same way GraphSwitcher, SendMessage, QuickSearch, and ComposeModal do.
 vi.mock("@tanstack/solid-hotkeys", () => ({
   createHotkey: mocks.createHotkey,
+}))
+
+vi.mock("@/lib/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/platform")>()),
+  getPlatformInfo: () => ({ isMac: false, isPWA: mocks.isPWA }),
 }))
 
 vi.mock("@/components/QuickSearch", () => ({
@@ -332,6 +338,23 @@ const firePointer = async (
   await fireEvent(element, event)
 }
 
+const fireTouch = async (
+  element: Element,
+  type: "touchstart" | "touchmove" | "touchend" | "touchcancel",
+  clientX: number,
+  identifier: number,
+  clientY = 0
+): Promise<void> => {
+  const touch = { clientX, clientY, identifier }
+  const ended = type === "touchend" || type === "touchcancel"
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperties(event, {
+    changedTouches: { value: [touch] },
+    touches: { value: ended ? [] : [touch] },
+  })
+  await fireEvent(element, event)
+}
+
 describe("V2Shell desktop sidebar", () => {
   const runChatSearchShortcut = (): void => {
     const chatSearchHotkey = mocks.createHotkey.mock.calls.find(([binding]) => {
@@ -371,6 +394,7 @@ describe("V2Shell desktop sidebar", () => {
     mocks.activeThreadID = null
     mocks.sessions = []
     mocks.previewTarget = null
+    mocks.isPWA = false
     setRightPaneTab("files")
     setRightSidebarOpen(false)
     showV2Chat()
@@ -1124,6 +1148,80 @@ describe("V2Shell desktop sidebar", () => {
       await within(drawer).findByText("Account settings detail")
     ).toBeVisible()
     expect(screen.getByText("Chat canvas")).toBeInTheDocument()
+  })
+
+  it("opens Settings navigation with a deliberate right swipe from the left edge", async () => {
+    setIsDesktop(false)
+    mocks.mainSurface = "settings"
+
+    render(() => <V2Shell chatFeed={<div>Settings canvas</div>} />)
+
+    const main = screen.getByRole("main")
+    const shell = main.closest(".v2-product-shell")
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    await fireTouch(shell!, "touchstart", 12, 3, 220)
+    await fireTouch(shell!, "touchmove", 34, 3, 222)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    await fireTouch(shell!, "touchend", 72, 3, 224)
+
+    expect(shell).toHaveClass("is-mobile-sidebar-open")
+    expect(
+      screen.getByRole("dialog", { name: "Settings navigation" })
+    ).toBeInTheDocument()
+  })
+
+  it("accepts an inset edge swipe in an installed PWA", async () => {
+    setIsDesktop(false)
+    mocks.isPWA = true
+    mocks.mainSurface = "new-chat"
+
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+
+    const shell = screen
+      .getByRole("main")
+      .closest(".v2-product-shell") as HTMLElement
+    await fireTouch(shell, "touchstart", 44, 8, 220)
+    await fireTouch(shell, "touchmove", 70, 8, 221)
+    await fireTouch(shell, "touchend", 102, 8, 222)
+
+    expect(shell).toHaveClass("is-mobile-sidebar-open")
+    expect(
+      screen.getByRole("dialog", { name: "Account and workspace sidebar" })
+    ).toBeInTheDocument()
+  })
+
+  it("leaves vertical scrolling, short swipes, and off-edge drags alone", async () => {
+    setIsDesktop(false)
+    mocks.mainSurface = "new-chat"
+
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+
+    const shell = screen
+      .getByRole("main")
+      .closest(".v2-product-shell") as HTMLElement
+
+    await fireTouch(shell, "touchstart", 12, 4, 120)
+    await fireTouch(shell, "touchmove", 18, 4, 168)
+    await fireTouch(shell, "touchend", 84, 4, 190)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    await fireTouch(shell, "touchstart", 48, 5, 120)
+    await fireTouch(shell, "touchmove", 120, 5, 122)
+    await fireTouch(shell, "touchend", 120, 5, 122)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    await fireTouch(shell, "touchstart", 12, 6, 120)
+    await fireTouch(shell, "touchmove", 36, 6, 121)
+    await fireTouch(shell, "touchend", 42, 6, 121)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    await fireTouch(shell, "touchstart", 12, 7, 120)
+    await fireTouch(shell, "touchmove", 40, 7, 121)
+    await fireTouch(shell, "touchcancel", 40, 7, 121)
+    await fireTouch(shell, "touchend", 82, 7, 122)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
   it("lets the exposed foreground edge follow a left swipe to close", async () => {
