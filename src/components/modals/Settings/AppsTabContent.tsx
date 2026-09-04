@@ -34,6 +34,7 @@ import {
 } from "@/components/apps/GoogleIcons"
 import AppIcon from "@/components/apps/AppIcon"
 import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
+import { isNativeAppVisible } from "@/components/apps/nativeAppVisibility"
 import { listConnections } from "@/api/connectors"
 import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -73,7 +74,7 @@ import {
   useUpdateSlackInstall,
 } from "@/hooks/useSlack"
 import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
-import { useFeature } from "@/hooks/useFeatures"
+import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { FLAG_DISCORD, FLAG_SLACK } from "@/api/features"
 import { useCodeModePreference } from "@/hooks/useCodeModePreference"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
@@ -354,6 +355,7 @@ const UnifiedAppsCatalog: Component<{
   const github = useGitHubStatus()
   const slack = useSlackStatus()
   const discord = useDiscordStatus()
+  const features = useFeatures()
   const [connectionsResource] = createResource(async () => {
     const result = await listConnections()
     if (result.err) return []
@@ -367,66 +369,71 @@ const UnifiedAppsCatalog: Component<{
           .map((connection) => connection.provider)
       )
   )
-  const services = createMemo<NativeCatalogApp[]>(() => [
-    {
-      slug: "whatsapp",
-      name: "WhatsApp",
-      description: "Connect your personal WhatsApp chats to Ditto memory.",
-      categories: ["communication", "team chat"],
-      logoKey: "whatsapp",
-      connected: connectedProviders().has("whatsapp"),
-      onManage: () => setSettingsSurfaceTab("connections"),
-    },
-    {
-      slug: "slack",
-      name: "Slack",
-      description: "Chat with Ditto in Slack and sync workspace history.",
-      categories: ["communication", "team chat"],
-      logoKey: "slack",
-      connected: slack.data?.connected ?? false,
-      onManage: () => setSettingsSurfaceTab("connections"),
-    },
-    {
-      slug: "discord",
-      name: "Discord",
-      description: "Add Ditto to a Discord server and sync conversations.",
-      categories: ["communication", "team chat"],
-      logoKey: "discord",
-      connected: discord.data?.connected ?? false,
-      onManage: () => setSettingsSurfaceTab("connections"),
-    },
-    {
-      slug: "telegram",
-      name: "Telegram",
-      description: "Connect Telegram chats to Ditto memory.",
-      categories: ["communication", "team chat"],
-      logoKey: "telegram",
-      connected: connectedProviders().has("telegram"),
-      onManage: () => setSettingsSurfaceTab("connections"),
-    },
-    {
-      slug: "github",
-      name: "GitHub",
-      description: "Let Ditto Code work in your repositories.",
-      categories: ["developer tools"],
-      connected: github.data?.connected ?? false,
-      onManage: props.onManageGitHub,
-    },
-    ...(props.hasLegacyGoogle
-      ? [
-          {
-            slug: "google",
-            name: "Google Workspace",
-            description:
-              "Manage the Google account used by Ditto's legacy Workspace tools.",
-            categories: ["productivity", "file management & storage"],
-            logoKey: "google",
-            connected: true,
-            onManage: props.onManageGoogle,
-          },
-        ]
-      : []),
-  ])
+  const resolvedFeatures = createMemo<Record<string, boolean>>(() =>
+    features.isSuccess ? (features.data?.features ?? {}) : {}
+  )
+  const services = createMemo<NativeCatalogApp[]>(() =>
+    [
+      {
+        slug: "whatsapp",
+        name: "WhatsApp",
+        description: "Connect your personal WhatsApp chats to Ditto memory.",
+        categories: ["communication", "team chat"],
+        logoKey: "whatsapp",
+        connected: connectedProviders().has("whatsapp"),
+        onManage: () => setSettingsSurfaceTab("connections"),
+      },
+      {
+        slug: "slack",
+        name: "Slack",
+        description: "Chat with Ditto in Slack and sync workspace history.",
+        categories: ["communication", "team chat"],
+        logoKey: "slack",
+        connected: slack.data?.connected ?? false,
+        onManage: () => setSettingsSurfaceTab("connections"),
+      },
+      {
+        slug: "discord",
+        name: "Discord",
+        description: "Add Ditto to a Discord server and sync conversations.",
+        categories: ["communication", "team chat"],
+        logoKey: "discord",
+        connected: discord.data?.connected ?? false,
+        onManage: () => setSettingsSurfaceTab("connections"),
+      },
+      {
+        slug: "telegram",
+        name: "Telegram",
+        description: "Connect Telegram chats to Ditto memory.",
+        categories: ["communication", "team chat"],
+        logoKey: "telegram",
+        connected: connectedProviders().has("telegram"),
+        onManage: () => setSettingsSurfaceTab("connections"),
+      },
+      {
+        slug: "github",
+        name: "GitHub",
+        description: "Let Ditto Code work in your repositories.",
+        categories: ["developer tools"],
+        connected: github.data?.connected ?? false,
+        onManage: props.onManageGitHub,
+      },
+      ...(props.hasLegacyGoogle
+        ? [
+            {
+              slug: "google",
+              name: "Google Workspace",
+              description:
+                "Manage the Google account used by Ditto's legacy Workspace tools.",
+              categories: ["productivity", "file management & storage"],
+              logoKey: "google",
+              connected: true,
+              onManage: props.onManageGoogle,
+            },
+          ]
+        : []),
+    ].filter((app) => isNativeAppVisible(app.slug, resolvedFeatures()))
+  )
 
   return (
     <AppCatalog
