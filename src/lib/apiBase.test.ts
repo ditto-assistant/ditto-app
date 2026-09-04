@@ -12,6 +12,20 @@ import {
 } from "./apiBase"
 
 describe("apiBase", () => {
+  it("pins ephemeral previews and derives their share service", () => {
+    const url = "https://pr-2528-api.heyditto.ai"
+    expect(getBuildAPIBaseURL("staging", url)).toBe(url)
+    expect(isBuildAPIBasePinned("staging", url)).toBe(true)
+    expect(getBuildAPIBaseURL("production", url)).toBeNull()
+    expect(getShareBaseURL(url)).toBe("https://pr-2528-share.heyditto.ai")
+    expect(normalizeDevAPIBaseURL("http://pr-2528-api.heyditto.ai")).toBeNull()
+    expect(
+      normalizeDevAPIBaseURL("https://pr-2528-api.heyditto.ai.evil.test")
+    ).toBeNull()
+    expect(
+      normalizeDevAPIBaseURL("https://user@pr-2528-api.heyditto.ai")
+    ).toBeNull()
+  })
   it("enables the selector unless the build backend is pinned", () => {
     expect(isDevAPIBaseSelectionEnabled("staging")).toBe(true)
     expect(isDevAPIBaseSelectionEnabled("development")).toBe(true)

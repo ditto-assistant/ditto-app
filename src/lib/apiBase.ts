@@ -217,6 +217,14 @@ export function normalizeDevAPIBaseURL(value: string | null | undefined) {
       ? new URL(trimmed)
       : new URL(`https://${trimmed}`)
     const origin = candidate.origin.toLowerCase()
+    if (
+      candidate.protocol === "https:" &&
+      !candidate.port &&
+      !candidate.username &&
+      !candidate.password &&
+      /^pr-[1-9][0-9]*-api\.heyditto\.ai$/.test(candidate.hostname)
+    )
+      return origin
     return API_BASE_ALIASES.get(origin) ?? null
   } catch {
     return null
@@ -290,6 +298,21 @@ export function getAPIBaseURL() {
 export function getDevAPIBaseOptionByURL(url: string) {
   const normalized = normalizeDevAPIBaseURL(url)
   if (!normalized) return undefined
+  const preview = normalized.match(
+    /^https:\/\/pr-([1-9][0-9]*)-api\.heyditto\.ai$/
+  )
+  if (preview) {
+    const shareHost = `pr-${preview[1]}-share.heyditto.ai`
+    return {
+      id: `pr-${preview[1]}`,
+      label: `PR ${preview[1]}`,
+      host: new URL(normalized).hostname,
+      url: normalized,
+      shareHost,
+      shareUrl: `https://${shareHost}`,
+      queryValue: normalized,
+    }
+  }
   return DEV_API_BASE_OPTIONS.find((option) => option.url === normalized)
 }
 

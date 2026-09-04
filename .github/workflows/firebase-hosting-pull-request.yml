@@ -4,26 +4,18 @@
 name: Deploy to Firebase Hosting on PR
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+    types: [opened, synchronize, reopened, ready_for_review, edited, closed]
+concurrency:
+  group: frontend-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
 permissions:
   checks: write
   contents: read
   pull-requests: write
 jobs:
-  optimize_ci:
-    runs-on: [self-hosted]
-    outputs:
-      skip: ${{ steps.check_skip.outputs.skip }}
-    steps:
-      - name: Optimize CI
-        id: check_skip
-        uses: withgraphite/graphite-ci-action@main
-        with:
-          graphite_token: ${{ secrets.GRAPHITE_CI_OPTIMIZER_TOKEN }}
-
   changes:
-    needs: optimize_ci
-    if: needs.optimize_ci.outputs.skip == 'false'
+    if: github.event.action != 'closed'
     runs-on: [self-hosted]
     outputs:
       preview: ${{ steps.changed.outputs.preview }}
@@ -44,41 +36,22 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ "$PR_ACTION" == "edited" && -n "$PREVIOUS_PR_TITLE" ]]; then
-            parse_backend_alias() {
-              local title="$1"
-              local backend_alias="prod"
-
-              if [[ "$title" =~ \[backend[=:][[:space:]]*([A-Za-z0-9_-]+)\] ]]; then
-                backend_alias="$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')"
-              fi
-
-              printf '%s' "$backend_alias"
-            }
-
-            previous_backend_alias="$(parse_backend_alias "$PREVIOUS_PR_TITLE")"
-            current_backend_alias="$(parse_backend_alias "$CURRENT_PR_TITLE")"
-
-            if [[ "$previous_backend_alias" != "$current_backend_alias" ]]; then
-              echo "preview=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "preview=false" >> "$GITHUB_OUTPUT"
-            fi
-
+          if [[ "$PR_ACTION" == "edited" ]]; then
+            echo "preview=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           changed_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
 
-          if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase\.json|\.firebaserc|scripts/build-staging-backend\.ts|\.github/workflows/firebase-hosting-pull-request\.yml)' <<< "$changed_files"; then
+          if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase\.json|\.firebaserc|scripts/.*\.ts|\.github/workflows/firebase-hosting-pull-request\.yml)' <<< "$changed_files"; then
             echo "preview=true" >> "$GITHUB_OUTPUT"
           else
             echo "preview=false" >> "$GITHUB_OUTPUT"
           fi
 
   build_and_preview:
-    needs: [optimize_ci, changes]
-    if: ${{ needs.optimize_ci.outputs.skip == 'false' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.preview == 'true' }}
+    needs: [changes]
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.preview == 'true' }}
     # The deploy action is a Node action and does not require macOS. Keep previews
     # on the healthy generic self-hosted pool rather than pinning them to macOS.
     runs-on: [self-hosted]
@@ -91,30 +64,13 @@ jobs:
         with:
           clean: true
       - run: bun install --frozen-lockfile
-      - name: Resolve backend alias from PR title
+      - name: Provision selected backend
         id: backend_alias
-        shell: bash
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          set -euo pipefail
-
-          backend_alias="prod"
-          if [[ "$PR_TITLE" =~ \[backend[=:][[:space:]]*([A-Za-z0-9_-]+)\] ]]; then
-            backend_alias="$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')"
-          fi
-
-          case "$backend_alias" in
-            prod|production|staging|staging-[1-8])
-              ;;
-            *)
-              echo "Unsupported Ditto backend alias in PR title: $backend_alias" >&2
-              echo "Use [backend:prod], [backend:staging], or [backend:staging-1] through [backend:staging-8]." >&2
-              exit 1
-              ;;
-          esac
-
-          echo "backend_alias=$backend_alias" >> "$GITHUB_OUTPUT"
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts deploy
 
       - run: bun run build:staging:backend "${{ steps.backend_alias.outputs.backend_alias }}"
         env:
@@ -134,6 +90,15 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           projectId: ditto-app-dev
 
+      - name: Link ephemeral backend to this frontend
+        if: steps.backend_alias.outputs.kind == 'branch'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts link
+
       # Point the pinned staging backend at THIS preview channel. The backend
       # builds the chat-platform account-link URL it DMs users from APP_BASE_URL;
       # without this it would send them to the default staging web app, which
@@ -142,7 +107,7 @@ jobs:
       # set-app-base-url (idempotent + zero-downtime; see backend
       # scripts/dittobox/bluegreen.sh). Only staging aliases; prod is untouched.
       - name: Point staging backend at this preview (APP_BASE_URL)
-        if: ${{ steps.backend_alias.outputs.backend_alias != 'prod' && steps.backend_alias.outputs.backend_alias != 'production' }}
+        if: ${{ steps.backend_alias.outputs.kind == 'alias' && steps.backend_alias.outputs.backend_alias != 'prod' && steps.backend_alias.outputs.backend_alias != 'production' }}
         # Best-effort: pointing the backend is an enhancement to the preview, not a
         # gate on it. A dittobox hiccup (or secrets not yet provisioned) must never
         # fail the preview deploy — it only means account-linking won't round-trip
@@ -199,3 +164,20 @@ jobs:
             -o UserKnownHostsFile="$KNOWN_HOSTS_FILE" \
             "${DITTOBOX_USER}@${DITTOBOX_HOST}" \
             "sudo -n ${REPO_DIR}/scripts/dittobox/bluegreen.sh set-app-base-url --env ${ENV_NAME} --url '${PREVIEW_URL}'"
+
+  cleanup_backend:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          clean: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - name: Remove the closed PR backend and database
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts destroy
