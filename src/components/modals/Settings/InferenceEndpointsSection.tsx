@@ -801,7 +801,10 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
           <p class="text-xs text-muted-foreground">
             <T>
               With your own keys (Settings → Usage) Ditto proxies the call on
-              your key and still adds memory, tools and traces.
+              your key and still adds memory, tools and traces. An OpenRouter
+              key serves every model; a GM key serves Claude (through GM's
+              Anthropic-compatible endpoint), GPT and Gemini; Anthropic and
+              OpenAI keys serve their own models.
             </T>
           </p>
         </div>
