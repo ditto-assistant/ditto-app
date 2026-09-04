@@ -6091,6 +6091,12 @@ export default function SendMessage(props: SendMessageProps) {
                   )}
                   onKeyDown={handleKeyDown}
                   value={composerText()}
+                  data-has-composer-mentions={
+                    activeComposerContextMentions(
+                      composerText(),
+                      composerMentions()
+                    ).length > 0
+                  }
                   aria-describedby={
                     editingMessage()
                       ? "composer-workspace-status message-edit-status"

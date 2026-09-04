@@ -11,6 +11,10 @@ const appsTab = readFileSync(
   resolve("src/components/modals/Settings/AppsTabContent.tsx"),
   "utf8"
 )
+const appCatalog = readFileSync(
+  resolve("src/components/apps/AppCatalog.tsx"),
+  "utf8"
+)
 const chatDialog = readFileSync(
   resolve("src/components/modals/Settings/ChatAppDialog.tsx"),
   "utf8"
@@ -170,6 +174,19 @@ describe("Apps tab consolidation", () => {
     expect(googlePanel).toContain("<T>Accounts</T>")
     expect(googlePanel).toContain("<T>Services</T>")
     expect(googlePanel).toContain("SettingsAppSection")
+  })
+
+  it("keeps first-party apps and the catalog in one section", () => {
+    expect(appsTab).not.toContain("<T>More apps</T>")
+    expect(appsTab).toContain('<div class="border-t border-border p-4">')
+    expect(appsTab).toContain("<AppCatalog nativeApps={[]} embedded />")
+    expect(appCatalog).toContain("<T>App catalog</T>")
+  })
+
+  it("labels the older Google Workspace connection as legacy", () => {
+    expect(appsTab).toContain('msg("Google Workspace (legacy)")')
+    expect(appsTab).toContain("Manage the older Google connection")
+    expect(appsTab).toContain("New Google services connect")
   })
 })
 
