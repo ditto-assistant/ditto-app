@@ -24,6 +24,7 @@ const telegramConnection: Connection = {
   graphId: "graph-telegram",
   agentId: "agent-telegram",
   messageCount: 20,
+  isCatchingUp: false,
   lastSyncedAt: null,
   lastError: "",
   logoKey: "telegram",
