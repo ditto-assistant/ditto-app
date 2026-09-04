@@ -36,7 +36,7 @@ const INTEGRATIONS: IntegrationSnippet[] = [
     label: "Ditto CLI",
     path: "Terminal → the CLI mints a temporary key and launches the agent",
     note:
-      "Each launch mints a key for that session and revokes it when the agent exits (pass --expires 8h to keep it). " +
+      "Each launch mints a key for that session and revokes it when the agent exits (pass --keep-key to keep it until it expires). " +
       "Every session becomes its own thread under this endpoint. " +
       'Flags pass through: --yolo, --yellow, --worktree, -p "prompt" for headless runs, --resume to reconnect a session.',
     lines: (_baseUrl, _root, model) => [

@@ -36,15 +36,14 @@ const SessionMetadataSchema = z.object({
 
 /** Human label for a coding harness detected by the inference gateway. */
 export function inferenceHarnessLabel(harness: string | undefined): string {
-  switch ((harness ?? "").trim()) {
-    case "":
-      return ""
+  const value = (harness ?? "").trim()
+  switch (value) {
     case "claude-code":
       return "Claude Code"
     case "codex":
       return "Codex"
     default:
-      return harness!.trim()
+      return value
   }
 }
 
