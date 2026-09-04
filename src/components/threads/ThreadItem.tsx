@@ -1,4 +1,4 @@
-import { Archive, Bot, LoaderCircle, Pin, Plug2 } from "lucide-solid"
+import { Archive, Bot, LoaderCircle, Pin, Plug2, Server } from "lucide-solid"
 import { type JSX, Show } from "solid-js"
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -151,13 +151,28 @@ export function ThreadItem(props: ThreadItemProps) {
           <Show
             when={brandKey()}
             fallback={
-              <Plug2
-                class={cn(
-                  props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
-                  "text-primary/80",
-                  props.isActive && "text-primary"
-                )}
-              />
+              <Show
+                when={props.session.metadata?.inference}
+                fallback={
+                  <Plug2
+                    class={cn(
+                      props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+                      "text-primary/80",
+                      props.isActive && "text-primary"
+                    )}
+                  />
+                }
+              >
+                {/* Inference-endpoint threads: identified by metadata.inference,
+                    never by their (renameable) title. */}
+                <Server
+                  class={cn(
+                    props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+                    "text-primary/80",
+                    props.isActive && "text-primary"
+                  )}
+                />
+              </Show>
             }
           >
             {(key) => (
