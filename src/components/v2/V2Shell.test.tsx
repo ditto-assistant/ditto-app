@@ -376,7 +376,7 @@ describe("V2Shell desktop sidebar", () => {
       name: "Primary navigation",
     })
 
-    for (const destination of ["Chats", "Folders", "Social", "Search"]) {
+    for (const destination of ["Chats", "Folders", "Social"]) {
       const button = within(navigation).getByRole("button", {
         name: destination,
       })
@@ -391,6 +391,7 @@ describe("V2Shell desktop sidebar", () => {
   }
 
   beforeEach(() => {
+    window.localStorage.removeItem("ditto.v2.desktopSidebarCollapsed")
     setIsDesktop(true)
     mocks.mainSurface = "new-chat"
     mocks.activeThreadID = null
@@ -428,7 +429,9 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(sidebar).getByRole("button", { name: "New chat" })
     ).toBeVisible()
-    expect(within(sidebar).queryByRole("button", { name: "Create" })).toBeNull()
+    expect(
+      within(sidebar).getByRole("button", { name: "Create" })
+    ).toBeInTheDocument()
     expect(within(sidebar).queryByText("Memory selector")).toBeNull()
     const header = document.querySelector<HTMLElement>(".v2-shell-header")
     expect(header).not.toBeNull()
@@ -812,7 +815,7 @@ describe("V2Shell desktop sidebar", () => {
     expectDesktopPrimaryNavigation()
   })
 
-  it.each(["temporary", "memories", "agent-tasks"])(
+  it.each(["memories", "agent-tasks"])(
     "uses the same full sidebar on %s without rail states",
     (surface) => {
       mocks.mainSurface = surface
@@ -850,7 +853,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(sidebar).getByRole("region", { name: "Folders navigation" })
     ).toBeInTheDocument()
-    expect(within(sidebar).getByText("Memory selector")).toBeInTheDocument()
+    expect(within(sidebar).queryByText("Memory selector")).toBeNull()
     const header = document.querySelector<HTMLElement>(".v2-shell-header")
     expect(header).not.toBeNull()
     expect(
@@ -917,7 +920,9 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(drawer).getByRole("button", { name: "New chat" })
     ).toBeVisible()
-    expect(within(drawer).queryByRole("button", { name: "Create" })).toBeNull()
+    expect(
+      within(drawer).getByRole("button", { name: "Create" })
+    ).toBeInTheDocument()
   })
 
   it("uses the board navigation names and icons on the shared mobile dock", () => {
@@ -1002,7 +1007,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("combines connector identity with mobile shell controls", () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "chat"
     mocks.activeThreadID = "external:slack-launch"
     mocks.sessions = [
@@ -1101,7 +1106,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("closes the mobile drawer before routing and focusing chat search", async () => {
-    mocks.isDesktop = false
+    setIsDesktop(false)
     mocks.mainSurface = "chat"
     mocks.activeThreadID = "chat-1"
 
@@ -1203,7 +1208,7 @@ describe("V2Shell desktop sidebar", () => {
 
     expect(shell).toHaveClass("is-mobile-sidebar-open")
     expect(
-      screen.getByRole("dialog", { name: "Account and workspace sidebar" })
+      screen.getByRole("dialog", { name: "Chats sidebar" })
     ).toBeInTheDocument()
   })
 
@@ -1376,6 +1381,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it("still shows the Settings directory in the desktop pane on Settings", () => {
+    window.localStorage.removeItem("ditto.v2.desktopSidebarCollapsed")
     setIsDesktop(true)
     mocks.mainSurface = "settings"
 

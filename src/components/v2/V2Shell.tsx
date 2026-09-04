@@ -20,6 +20,7 @@ import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
+import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2ProfileMenu, {
   useV2ProfileIdentity,
@@ -638,6 +639,7 @@ function V2DesktopSidebarBoundary(props: {
 function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
   const surfaces = useSurfaceCoordinator()
   const identity = useV2ProfileIdentity()
+  const shellNavigation = useV2ShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
   const contextTitle = (): string => {
     if (settingsActive()) return "Settings"
@@ -645,7 +647,7 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
       chats: "Chats",
       files: "Folders",
       friends: "Social",
-      search: "Search",
+      temporary: "Temporary",
     }[v2DestinationForSurface(mainSurface()) ?? "chats"]
   }
   const contextDescription = (): string => {
@@ -654,7 +656,7 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
       chats: "Recents and connected agents",
       files: "Browse by folder",
       friends: "People and shared context",
-      search: "Find anything in Ditto",
+      temporary: "Temporary conversations",
     }[v2DestinationForSurface(mainSurface()) ?? "chats"]
   }
   const showNewChat = (): boolean =>
@@ -684,7 +686,11 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
           </button>
         </div>
         <nav aria-label="Primary navigation">
-          <For each={V2_PRIMARY_DESTINATIONS}>
+          <For
+            each={V2_PRIMARY_DESTINATIONS.filter(
+              (destination) => destination.id !== "temporary"
+            )}
+          >
             {(destination) => (
               <V2DestinationButton
                 destination={destination.id}
@@ -695,6 +701,15 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
           </For>
         </nav>
         <div class="v2-desktop-rail-utilities">
+          <button
+            type="button"
+            class="v2-desktop-rail-button"
+            aria-label="Search everything"
+            title="Search everything"
+            onClick={() => shellNavigation.openQuickSearch()}
+          >
+            <V2Icon name="search" />
+          </button>
           <button
             type="button"
             class="v2-desktop-rail-button"
@@ -730,6 +745,7 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
               <small>{contextDescription()}</small>
             </span>
             <Show when={showNewChat()}>
+              <V2CreateControl variant="compact" />
               <button
                 type="button"
                 class="v2-desktop-context-action"
@@ -1086,11 +1102,9 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
   // V2SidebarContext resolves that (chats -> thread list, friends -> directory,
   // settings surface -> settings nav). The inline settings directory stays
   // narrow-only, where the drawer is the sole route into settings.
-  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const [section, setSection] = createSignal<V2MobileUtilitySection>("menu")
   let settingsBackButtonRef: HTMLButtonElement | undefined
   let settingsToggleRef: HTMLButtonElement | undefined
-  const isDesktopFiles = (): boolean => isDesktop() && mainSurface() === "files"
   const rootTitle = (): string => "Chats"
   const title = (): string => (section() === "menu" ? rootTitle() : "Settings")
   const openSettingsTab = (tab: SettingsSurfaceTab): void => {
@@ -1202,6 +1216,7 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
       <Switch>
         <Match when={section() === "menu"}>
           <div class="v2-mobile-utility-directory is-chats-directory">
+            <V2CreateControl variant="compact" />
             <V2SidebarContext
               forceDestination="chats"
               onNavigate={props.onClose}
