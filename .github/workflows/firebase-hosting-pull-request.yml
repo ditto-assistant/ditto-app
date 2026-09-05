@@ -37,7 +37,13 @@ jobs:
           set -euo pipefail
 
           if [[ "$PR_ACTION" == "edited" ]]; then
-            echo "preview=true" >> "$GITHUB_OUTPUT"
+            # Description edits (including review/status updates) do not
+            # select a backend and should not redeploy a healthy preview.
+            if [[ -n "$PREVIOUS_PR_TITLE" ]]; then
+              echo "preview=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "preview=false" >> "$GITHUB_OUTPUT"
+            fi
             exit 0
           fi
 
