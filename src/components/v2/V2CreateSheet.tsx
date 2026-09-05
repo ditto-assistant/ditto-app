@@ -121,7 +121,10 @@ export default function V2CreateControl(props: {
         aria-controls="v2-create-sheet"
         onClick={() => setOpen(true)}
       >
-        <V2Icon name={isCompact() ? "chat-plus" : "sidebar-create"} />
+        {/* Compact, the trigger sits beside the "New chat" button (same
+            chat-plus glyph) in the Chats header; a plain plus keeps the two
+            actions legible as different things at a glance. */}
+        <V2Icon name={isCompact() ? "plus" : "sidebar-create"} />
         <Show when={!isCompact()}>
           <span>Create</span>
         </Show>

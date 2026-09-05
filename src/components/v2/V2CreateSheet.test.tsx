@@ -104,10 +104,9 @@ describe("V2CreateControl", () => {
     const trigger = screen.getByRole("button", { name: "Create" })
     expect(trigger).toHaveClass("is-compact")
     expect(trigger.textContent).toBe("")
-    expect(trigger.querySelector("svg")).toHaveAttribute(
-      "data-v2-icon",
-      "chat-plus"
-    )
+    // A plain plus: the header's "New chat" button already owns chat-plus, and
+    // two identical glyphs side by side read as one duplicated action.
+    expect(trigger.querySelector("svg")).toHaveAttribute("data-v2-icon", "plus")
 
     fireEvent.click(trigger)
     expect(screen.getByText("New agent")).toBeInTheDocument()
