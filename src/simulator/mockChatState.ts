@@ -293,6 +293,75 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-30T08:00:00.000Z",
     updatedAt: "2026-04-30T08:30:00.000Z",
   },
+  // An inference endpoint (the OpenAI/Anthropic-compatible gateway) with the
+  // coding-agent sessions nested under it. Three title states the sidebar must
+  // render as plain thread names: one the auto-titler has already named, one
+  // still carrying the gateway's placeholder ("<harness> <tag>"), and one
+  // written before the gateway dropped the "<slug> · " prefix — that prefix
+  // must not show, since the row already sits under its endpoint.
+  {
+    id: "external:inference-sim-ep",
+    type: "external",
+    title: "inference:endpoint-2",
+    status: "active",
+    pinned: false,
+    metadata: {
+      kind: "inference_endpoint",
+      source: "inference:endpoint-2",
+      inference: {
+        endpointId: "sim-endpoint-2",
+        slug: "endpoint-2",
+        model: "openai/gpt-5.6-luna",
+        session: "",
+      },
+    },
+    threadKind: "main",
+    createdAt: "2026-04-30T07:00:00.000Z",
+    updatedAt: "2026-04-30T09:45:00.000Z",
+  },
+  ...(
+    [
+      [
+        "named",
+        "Fix the login redirect loop",
+        "9e9a93c3",
+        "claude-code",
+        "09:45",
+      ],
+      ["placeholder", "codex 5282a1f0", "5282a1f0", "codex", "09:20"],
+      [
+        "legacy",
+        "endpoint-2 · claude-code 0badf00d",
+        "0badf00d",
+        "claude-code",
+        "08:50",
+      ],
+    ] as const
+  ).map(
+    ([key, title, tag, harness, time]): Session => ({
+      id: `external:inference-sim-${key}`,
+      type: "external",
+      title,
+      status: "active",
+      pinned: false,
+      metadata: {
+        kind: "inference_endpoint",
+        source: "inference:endpoint-2",
+        inference: {
+          endpointId: "sim-endpoint-2",
+          slug: "endpoint-2",
+          model: "openai/gpt-5.6-luna",
+          session: `${tag}-8886-4f4e-9462-ca5a0978cc5b`,
+          harness,
+          parentThreadId: "external:inference-sim-ep",
+        },
+      },
+      agentId: "external:inference-sim-ep",
+      threadKind: "normal",
+      createdAt: "2026-04-30T07:30:00.000Z",
+      updatedAt: `2026-04-30T${time}:00.000Z`,
+    })
+  ),
   ...Array.from(
     { length: 96 },
     (_, index): Session => ({

@@ -62,7 +62,7 @@ const SessionTypeSchema = z
 export const ThreadKindSchema = z.enum(["main", "normal", "subagent"])
 export type ThreadKind = z.infer<typeof ThreadKindSchema>
 
-const SessionSchema = z.object({
+const SessionBaseSchema = z.object({
   id: z.string(),
   type: SessionTypeSchema,
   title: z.string(),
@@ -76,6 +76,39 @@ const SessionSchema = z.object({
   createdAt: z.string().datetime({ offset: true }).or(z.string()),
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
 })
+
+/**
+ * Default titles the inference gateway wrote for coding-agent session threads
+ * before September 2026 led with the endpoint slug: "work · claude-code 9e9a93c3".
+ * The app nests those threads under their endpoint, so the slug repeated what
+ * the row's position already said and pushed the part that identifies the
+ * conversation out of a narrow sidebar. The gateway no longer writes the prefix
+ * and the auto-titler names these threads after their first turn; this strips
+ * the prefix from threads that predate both, so every surface (V1 folders, V2
+ * contacts) shows just the thread's name. Titles a user or model produced, and
+ * endpoint main threads ("inference:work"), come back unchanged.
+ */
+export function inferenceSessionDisplayTitle(session: {
+  title: string
+  metadata?: z.infer<typeof SessionMetadataSchema> | null
+}): string {
+  const inference = session.metadata?.inference
+  if (!inference?.session) return session.title
+  const title = session.title.trim()
+  const slug = inference.slug?.trim()
+  if (slug && title.startsWith(`${slug} · `)) {
+    return title.slice(slug.length + 3)
+  }
+  // Slug missing from metadata (older rows): only strip a prefix that leads
+  // into the gateway's "<harness> <session>" shape, never a user's own "·".
+  const legacy = /^\S+ · ((?:claude-code|codex|session) \S{1,8})$/.exec(title)
+  return legacy ? legacy[1] : session.title
+}
+
+const SessionSchema = SessionBaseSchema.transform((session) => ({
+  ...session,
+  title: inferenceSessionDisplayTitle(session),
+}))
 export type Session = z.infer<typeof SessionSchema>
 
 export const SessionListSchema = z.object({
