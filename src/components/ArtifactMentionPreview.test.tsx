@@ -18,6 +18,7 @@ const image = {
   artifact: {
     originalFilename: "diagram.png",
     contentType: "image/png",
+    fileType: "png",
     previewURL: "https://example.com/image.png",
   },
 }
@@ -41,9 +42,15 @@ describe("ArtifactMentionPreview", () => {
     state.query = {
       isSuccess: true,
       data: {
-        artifact: { title: "Upload", contentType: "application/octet-stream" },
+        artifact: {
+          title: "Upload",
+          path: "upload",
+          fileType: "",
+          contentType: "application/octet-stream",
+        },
         attachment: {
           contentType: "image/jpeg",
+          fileType: "jpeg",
           previewURL: "https://example.com/upload.jpg",
         },
       },
@@ -53,6 +60,25 @@ describe("ArtifactMentionPreview", () => {
       "src",
       "https://example.com/upload.jpg"
     )
+  })
+  it("shows a compact thumbnail for a pasted PNG with generic content type", () => {
+    state.query = {
+      isSuccess: true,
+      data: {
+        artifact: {
+          title: "pasted-image-20260905-012627-523697.png",
+          path: "messages/dfda0847-c34/input-1/pasted-image-20260905-012627-523697.png",
+          contentType: "application/octet-stream",
+          fileType: "file",
+          downloadURL: "https://example.com/pasted.png",
+        },
+      },
+    }
+    render(() => <ArtifactMentionPreview id="file-id" showFile />)
+    const thumbnail = screen.getByRole("img")
+    expect(thumbnail).toHaveAttribute("src", "https://example.com/pasted.png")
+    expect(thumbnail).toHaveAttribute("width", "44")
+    expect(thumbnail).toHaveAttribute("height", "44")
   })
   it("does not read pending query data or suspend the composer", () => {
     state.query = {
@@ -84,6 +110,7 @@ describe("ArtifactMentionPreview", () => {
       data: {
         artifact: {
           title: "Plan.pdf",
+          fileType: "pdf",
           contentType: "application/pdf",
           fileURL: "https://example.com/plan.pdf",
         },
