@@ -909,12 +909,33 @@ async function runSettingsMCPInteractionStability(page: Page) {
   })
 
   const addServer = panel.getByRole("button", { name: "Add Server" })
+  // Isolate the explicit MCP cache reset below from unrelated initial query
+  // loads caused by switching settings tabs on a slower CI browser.
+  await page.waitForFunction(
+    () =>
+      !window
+        .__dittoSimulator!.queryStates()
+        .some(
+          (query) =>
+            query.observerCount > 0 &&
+            !query.hasData &&
+            query.fetchStatus === "fetching"
+        )
+  )
   await addServer.click()
   const nameInput = panel.locator("#server-name")
   await nameInput.waitFor({ state: "visible", timeout: 10_000 })
   await nameInput.scrollIntoViewIfNeeded()
   await nameInput.fill("scroll-stability-probe")
   await nameInput.focus()
+  // Let the browser deliver the setup scroll before resetting the queries.
+  // Otherwise the tab's pending scroll restoration races this baseline.
+  await panel.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      })
+  )
 
   const before = await panel.evaluate((element) => {
     element.dataset.mcpStabilityProbe = "true"

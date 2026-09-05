@@ -17,7 +17,10 @@ const supportedAliases = [
 const alias = process.argv[2] ?? "prod"
 const normalizedAlias = alias.trim().toLowerCase()
 
-if (!supportedAliases.includes(normalizedAlias)) {
+if (
+  !supportedAliases.includes(normalizedAlias) &&
+  !/^https:\/\/pr-[1-9][0-9]*-api\.heyditto\.ai$/.test(normalizedAlias)
+) {
   console.error(`Unsupported Ditto backend alias: ${alias}`)
   console.error(`Supported aliases: ${supportedAliases.join(", ")}`)
   process.exit(1)
