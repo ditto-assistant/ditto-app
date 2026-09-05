@@ -909,6 +909,19 @@ async function runSettingsMCPInteractionStability(page: Page) {
   })
 
   const addServer = panel.getByRole("button", { name: "Add Server" })
+  // Isolate the explicit MCP cache reset below from unrelated initial query
+  // loads caused by switching settings tabs on a slower CI browser.
+  await page.waitForFunction(
+    () =>
+      !window
+        .__dittoSimulator!.queryStates()
+        .some(
+          (query) =>
+            query.observerCount > 0 &&
+            !query.hasData &&
+            query.fetchStatus === "fetching"
+        )
+  )
   await addServer.click()
   const nameInput = panel.locator("#server-name")
   await nameInput.waitFor({ state: "visible", timeout: 10_000 })
