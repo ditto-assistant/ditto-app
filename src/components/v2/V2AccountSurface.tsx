@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   type JSX,
   on,
@@ -35,6 +36,8 @@ import { useSlackStatus } from "@/hooks/useSlack"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
+import { localeEndonym, msg, useAppLocale, useT } from "@/i18n"
+import { track } from "@/lib/analytics"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import type { DittoAccountSession } from "@/lib/firebase"
 import { planTierDisplayName } from "@/lib/planTierNames"
@@ -251,6 +254,49 @@ function ConnectedServiceMark(props: { service: ConnectedService }) {
         <SiSlackColor class="v2-profile-service-brand-logo" />
       </Show>
     </span>
+  )
+}
+
+/**
+ * Display-language control for the Account page.
+ *
+ * Shares `useAppLocale()` with the Personalization tab and the login-screen
+ * menu, so all three stay in sync off one persisted locale. Each option is
+ * labeled with its own endonym and tagged `lang`, so a user who cannot read
+ * the active language can still find and pronounce their own.
+ */
+function V2AccountLanguageRow() {
+  const t = useT()
+  const { locale, setLocale, availableLocales } = useAppLocale()
+  const labelId = createUniqueId()
+  const selectId = createUniqueId()
+
+  const selectLocale = (code: string): void => {
+    if (code === locale()) return
+    track("language", { action: "change", locale: code, context: "account" })
+    setLocale(code)
+  }
+
+  return (
+    <div class="v2-account-language">
+      <label id={labelId} for={selectId}>
+        {t(msg("Language"))}
+      </label>
+      <select
+        id={selectId}
+        class="v2-account-language-select"
+        value={locale()}
+        onChange={(event) => selectLocale(event.currentTarget.value)}
+      >
+        <For each={availableLocales()}>
+          {(code) => (
+            <option value={code} lang={code} selected={code === locale()}>
+              {localeEndonym(code)}
+            </option>
+          )}
+        </For>
+      </select>
+    </div>
   )
 }
 
@@ -869,6 +915,7 @@ function V2AccountLanding(props: {
         </button>
 
         <div class="v2-account-links">
+          <V2AccountLanguageRow />
           <For each={settingsRows}>
             {(row) => (
               <button type="button" onClick={() => openSettingsTab(row.tab)}>

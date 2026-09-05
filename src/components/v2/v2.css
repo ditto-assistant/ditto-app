@@ -8185,6 +8185,48 @@ button.v2-search-result {
   color: var(--v2-muted);
 }
 
+/* An inline control sitting among the card's navigation rows: same row metrics
+   as `.v2-account-links > button`, but it settles the choice in place instead
+   of opening a deeper page. */
+.v2-account-language {
+  display: flex;
+  width: 100%;
+  min-height: 58px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--v2-line);
+  padding: 0 13px;
+}
+
+.v2-account-language:last-child {
+  border-bottom: 0;
+}
+
+.v2-account-language > label {
+  min-width: 0;
+  cursor: pointer;
+}
+
+.v2-account-language-select {
+  min-width: 0;
+  max-width: 55%;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--v2-line);
+  border-radius: 9px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.v2-account-language-select:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+
 .v2-profile-cover {
   height: 110px;
   border-radius: 16px;
