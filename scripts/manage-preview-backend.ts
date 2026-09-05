@@ -91,7 +91,13 @@ try {
     if (!process.env.GITHUB_OUTPUT) throw new Error("Missing GITHUB_OUTPUT")
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      "backend_alias=" + expected + "\nkind=branch\n"
+      "backend_alias=" +
+        expected +
+        "\nkind=branch\nbackend_branch=" +
+        selection.value +
+        "\nbackend_sha=" +
+        String(manifest.sha ?? "") +
+        "\n"
     )
     if (process.env.GITHUB_STEP_SUMMARY) {
       appendFileSync(

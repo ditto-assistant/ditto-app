@@ -1,0 +1,346 @@
+import { createHmac } from "node:crypto"
+
+/** Reserved non-deliverable domain; the backend refuses it on production. */
+export const PREVIEW_TEST_EMAIL_DOMAIN = "preview-test.heyditto.ai"
+export const PREVIEW_ACCOUNTS_MAX = 12
+export const PREVIEW_MEMORIES_MAX = 200
+export const PLAN_TIERS = ["free", "spark", "strong", "hero"] as const
+export type PlanTier = (typeof PLAN_TIERS)[number]
+
+export interface MemoriesSpec {
+  seed: number
+  count: number
+}
+
+export interface AccountSpec {
+  handle: string
+  planTier: PlanTier
+  balanceTokens?: number
+  memories?: MemoriesSpec
+  firstName?: string
+  lastName?: string
+}
+
+export interface Roster {
+  accounts: AccountSpec[]
+}
+
+export interface DerivedAccount extends AccountSpec {
+  uid: string
+  email: string
+  displayName: string
+  password: string
+}
+
+const HANDLE_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
+
+function fail(message: string): never {
+  throw new Error("preview-accounts: " + message)
+}
+
+function asRecord(value: unknown, what: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    fail(what + " must be an object")
+  }
+  return value as Record<string, unknown>
+}
+
+function optionalString(value: unknown, what: string): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== "string" || value.length > 60) {
+    fail(what + " must be a string of at most 60 characters")
+  }
+  return value
+}
+
+function parseMemories(
+  value: unknown,
+  handle: string
+): MemoriesSpec | undefined {
+  if (value === undefined || value === false || value === null) return undefined
+  if (value === true) return { seed: hashSeed(handle), count: 24 }
+  const rec = asRecord(value, handle + ".memories")
+  const seed = rec.seed === undefined ? hashSeed(handle) : rec.seed
+  const count = rec.count === undefined ? 24 : rec.count
+  if (!Number.isSafeInteger(seed))
+    fail(handle + ".memories.seed must be an integer")
+  if (
+    !Number.isInteger(count) ||
+    (count as number) < 1 ||
+    (count as number) > PREVIEW_MEMORIES_MAX
+  ) {
+    fail(
+      handle + ".memories.count must be between 1 and " + PREVIEW_MEMORIES_MAX
+    )
+  }
+  return { seed: seed as number, count: count as number }
+}
+
+/** Small deterministic hash so `memories: true` still yields a stable persona. */
+export function hashSeed(text: string): number {
+  let h = 2166136261
+  for (const ch of text) {
+    h ^= ch.codePointAt(0) ?? 0
+    h = Math.imul(h, 16777619) >>> 0
+  }
+  return h
+}
+
+/** Validate an untrusted roster document (repo file or PR body). */
+export function parseRoster(input: unknown): Roster {
+  const doc = asRecord(input, "roster")
+  if (!Array.isArray(doc.accounts)) fail("roster.accounts must be an array")
+  if (doc.accounts.length > PREVIEW_ACCOUNTS_MAX) {
+    fail("roster may define at most " + PREVIEW_ACCOUNTS_MAX + " accounts")
+  }
+  const seen = new Set<string>()
+  const accounts = doc.accounts.map((raw, index) => {
+    const rec = asRecord(raw, "accounts[" + index + "]")
+    const handle = rec.handle
+    if (typeof handle !== "string" || !HANDLE_PATTERN.test(handle)) {
+      fail("accounts[" + index + "].handle must match " + HANDLE_PATTERN.source)
+    }
+    if (seen.has(handle)) fail("duplicate handle " + handle)
+    seen.add(handle)
+    const tierRaw = rec.planTier ?? "free"
+    const planTier =
+      typeof tierRaw === "string" ? tierRaw.toLowerCase() : tierRaw
+    if (!PLAN_TIERS.includes(planTier as PlanTier)) {
+      fail(handle + ".planTier must be one of " + PLAN_TIERS.join(", "))
+    }
+    const spec: AccountSpec = { handle, planTier: planTier as PlanTier }
+    if (rec.balanceTokens !== undefined) {
+      if (
+        !Number.isSafeInteger(rec.balanceTokens) ||
+        (rec.balanceTokens as number) < 0
+      ) {
+        fail(handle + ".balanceTokens must be a non-negative integer")
+      }
+      spec.balanceTokens = rec.balanceTokens as number
+    }
+    const memories = parseMemories(rec.memories, handle)
+    if (memories) spec.memories = memories
+    const firstName = optionalString(rec.firstName, handle + ".firstName")
+    const lastName = optionalString(rec.lastName, handle + ".lastName")
+    if (firstName !== undefined) spec.firstName = firstName
+    if (lastName !== undefined) spec.lastName = lastName
+    return spec
+  })
+  return { accounts }
+}
+
+const BODY_BLOCK = /<!--\s*preview-accounts\s*:?\s*([\s\S]*?)-->/i
+
+/**
+ * A PR body may replace the default roster with
+ * `<!-- preview-accounts {"accounts":[...]} -->` or disable minting with
+ * `<!-- preview-accounts none -->`. Returns null when the body has no block.
+ */
+export function rosterFromPRBody(
+  body: string | undefined | null
+): Roster | null {
+  if (!body) return null
+  const match = BODY_BLOCK.exec(body)
+  if (!match) return null
+  const payload = match[1].trim()
+  if (/^(none|off|disabled?)$/i.test(payload)) return { accounts: [] }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(payload)
+  } catch (error) {
+    fail("PR body preview-accounts block is not valid JSON: " + String(error))
+  }
+  return parseRoster(parsed)
+}
+
+export function resolveRoster(
+  defaultRoster: unknown,
+  prBody: string | undefined | null
+): Roster {
+  return rosterFromPRBody(prBody) ?? parseRoster(defaultRoster)
+}
+
+export function previewTestUID(pr: number, handle: string): string {
+  return "preview-pr" + pr + "-" + handle
+}
+
+export function previewTestEmail(pr: number, handle: string): string {
+  return "pr" + pr + "-" + handle + "@" + PREVIEW_TEST_EMAIL_DOMAIN
+}
+
+/**
+ * One password per PR, derived from a repository secret so it is stable across
+ * reruns, differs between PRs, and is never stored. 20 base64url characters
+ * with a fixed prefix satisfies Firebase's password policy.
+ */
+export function derivePassword(secret: string, pr: number): string {
+  if (!secret || secret.length < 16)
+    fail("PREVIEW_TEST_ACCOUNT_SECRET must be at least 16 characters")
+  const digest = createHmac("sha256", secret)
+    .update("preview-test-accounts:pr-" + pr)
+    .digest("base64url")
+  return "Pv-" + digest.slice(0, 20)
+}
+
+function titleCase(handle: string): string {
+  return handle
+    .split("-")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ")
+}
+
+export function deriveAccounts(
+  roster: Roster,
+  pr: number,
+  secret: string
+): DerivedAccount[] {
+  if (!Number.isSafeInteger(pr) || pr <= 0) fail("invalid PR number")
+  const password = derivePassword(secret, pr)
+  return roster.accounts.map((spec) => {
+    const firstName = spec.firstName ?? titleCase(spec.handle)
+    const lastName = spec.lastName ?? "Preview " + pr
+    return {
+      ...spec,
+      firstName,
+      lastName,
+      uid: previewTestUID(pr, spec.handle),
+      email: previewTestEmail(pr, spec.handle),
+      displayName: firstName + " " + lastName,
+      password,
+    }
+  })
+}
+
+export interface ProvisionOutcome {
+  handle: string
+  email: string
+  uid: string
+  planTier: PlanTier
+  status: "ready" | "failed" | "unsupported"
+  balance?: number
+  memoriesInserted?: number
+  memoriesSkipped?: number
+  error?: string
+}
+
+export const COMMENT_MARKER = "<!-- preview-test-accounts -->"
+const STATE_PREFIX = "<!-- preview-test-accounts-state "
+
+export interface CommentState {
+  pr: number
+  uids: string[]
+}
+
+export function encodeCommentState(state: CommentState): string {
+  return STATE_PREFIX + JSON.stringify(state) + " -->"
+}
+
+export function decodeCommentState(comment: string): CommentState | null {
+  const start = comment.indexOf(STATE_PREFIX)
+  if (start < 0) return null
+  const end = comment.indexOf(" -->", start + STATE_PREFIX.length)
+  if (end < 0) return null
+  try {
+    const parsed = JSON.parse(
+      comment.slice(start + STATE_PREFIX.length, end)
+    ) as unknown
+    const rec = asRecord(parsed, "comment state")
+    if (!Number.isSafeInteger(rec.pr) || !Array.isArray(rec.uids)) return null
+    return {
+      pr: rec.pr as number,
+      uids: rec.uids.filter((uid): uid is string => typeof uid === "string"),
+    }
+  } catch {
+    return null
+  }
+}
+
+function formatTokens(value: number | undefined): string {
+  if (value === undefined) return "—"
+  if (value >= 1_000_000_000)
+    return (
+      (value / 1_000_000_000).toFixed(value % 1_000_000_000 === 0 ? 0 : 1) + "B"
+    )
+  if (value >= 1_000_000)
+    return (value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 1) + "M"
+  return String(value)
+}
+
+export interface CommentInput {
+  pr: number
+  apiURL: string
+  previewURL: string
+  backendBranch: string
+  password: string
+  outcomes: ProvisionOutcome[]
+}
+
+/** Sticky PR comment body listing every credential the agent needs to log in. */
+export function renderComment(input: CommentInput): string {
+  const rows = input.outcomes.map((o) => {
+    const memories =
+      o.memoriesInserted === undefined && o.memoriesSkipped === undefined
+        ? "none"
+        : (o.memoriesInserted ?? 0) +
+          " new / " +
+          (o.memoriesSkipped ?? 0) +
+          " existing"
+    const status =
+      o.status === "ready"
+        ? "ready"
+        : o.status === "unsupported"
+          ? "backend lacks endpoint"
+          : "failed: " + (o.error ?? "unknown")
+    return (
+      "| `" +
+      o.handle +
+      "` | `" +
+      o.email +
+      "` | " +
+      o.planTier +
+      " | " +
+      formatTokens(o.balance) +
+      " | " +
+      memories +
+      " | " +
+      status +
+      " |"
+    )
+  })
+  const ready = input.outcomes.filter((o) => o.status === "ready").length
+  const lines = [
+    COMMENT_MARKER,
+    encodeCommentState({
+      pr: input.pr,
+      uids: input.outcomes.map((o) => o.uid),
+    }),
+    "## Preview test accounts",
+    "",
+    ready +
+      " of " +
+      input.outcomes.length +
+      " accounts ready on `" +
+      input.backendBranch +
+      "` at " +
+      input.apiURL +
+      ".",
+    "",
+    "Sign in at " +
+      input.previewURL +
+      "/login with any email below and this password:",
+    "",
+    "```",
+    input.password,
+    "```",
+    "",
+    "| Handle | Email | Plan | Balance | Memories | Status |",
+    "| --- | --- | --- | --- | --- | --- |",
+    ...rows,
+    "",
+    "These accounts only work on ephemeral previews; production rejects the `@" +
+      PREVIEW_TEST_EMAIL_DOMAIN +
+      "` domain. " +
+      'Change the roster with a `<!-- preview-accounts {"accounts":[...]} -->` block in this PR body (or `<!-- preview-accounts none -->`), then retrigger the preview by editing the PR title.',
+  ]
+  return lines.join("\n")
+}
