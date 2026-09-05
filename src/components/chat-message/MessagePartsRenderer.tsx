@@ -14,7 +14,7 @@ import {
   Image as ImageIcon,
   Link,
   Loader2,
-  Megaphone,
+  MessageSquare,
   Minus,
   Palette,
   Pause,
@@ -161,7 +161,7 @@ const TOOL_META: Record<
     doneLabel: msg("Found tools"),
   },
   file_feedback_for_team: {
-    icon: Megaphone,
+    icon: MessageSquare,
     activeLabel: msg("Drafting team feedback..."),
     doneLabel: msg("Feedback draft ready"),
   },

@@ -1,4 +1,10 @@
-import { Check, Loader2, Megaphone, Send, X } from "@/components/v2/V2AppIcons"
+import {
+  Check,
+  Loader2,
+  MessageSquare,
+  Send,
+  X,
+} from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import type { FeedbackReportSpec } from "@/api/feedbackReports"
@@ -125,7 +131,7 @@ export const FeedbackApprovalCard: Component<{
   return (
     <div class="my-2 rounded-lg border border-border bg-card p-4">
       <div class="flex items-start gap-3">
-        <Megaphone size={18} class="mt-0.5 text-muted-foreground" />
+        <MessageSquare size={18} class="mt-0.5 text-muted-foreground" />
         <div class="min-w-0 flex-1">
           <p class="text-xs text-muted-foreground">
             <T>
