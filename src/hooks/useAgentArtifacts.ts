@@ -19,8 +19,8 @@ import {
   readAgentArtifact,
   readAgentArtifactDetail,
   renameAgentArtifact,
-  smartNameAgentArtifact,
   type RenameAgentArtifactInput,
+  smartNameAgentArtifact,
   updateAgentArtifactContent,
   type UpdateAgentArtifactContentInput,
 } from "@/api/agentArtifacts"
