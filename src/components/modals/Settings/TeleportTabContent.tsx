@@ -46,7 +46,8 @@ import {
   useDeleteTeleportCapsule,
   useLaunchTeleportCloudSession,
   useTeleportCapsules,
-  useTeleportMirrorTargets,
+  useTeleportCapsuleStatus,
+  useTeleportTargets,
   useVerifyTeleportCapsule,
 } from "@/hooks/useTeleport"
 import { useThreads } from "@/hooks/useThreads"
@@ -119,10 +120,14 @@ const CapsuleCard: Component<{
   onDelete: () => void
 }> = (props) => {
   const t = useT()
-  const allVerified = createMemo(
-    () =>
-      props.capsule.mirrors.length > 0 &&
-      props.capsule.mirrors.every(isMirrorVerified)
+  // Mirrors live on the status endpoint, not the list, and settle in the
+  // background; the status hook polls while the card is mounted.
+  const status = useTeleportCapsuleStatus(() => props.capsule.id)
+  const mirrors = createMemo(() =>
+    status.isSuccess ? status.data.mirrors : []
+  )
+  const offloadReady = createMemo(
+    () => status.isSuccess && status.data.offloadReady
   )
   return (
     <div
@@ -216,18 +221,20 @@ const CapsuleCard: Component<{
       </div>
       <div class="mt-3 flex flex-wrap items-center gap-2">
         <Show
-          when={props.capsule.mirrors.length > 0}
+          when={mirrors().length > 0}
           fallback={
             <span class="text-xs text-muted-foreground">
-              <T>No mirrors recorded yet.</T>
+              <Show when={status.isSuccess} fallback={<T>Checking mirrors…</T>}>
+                <T>No mirrors recorded yet.</T>
+              </Show>
             </span>
           }
         >
-          <For each={props.capsule.mirrors}>
+          <For each={mirrors()}>
             {(mirror) => <MirrorBadge mirror={mirror} />}
           </For>
         </Show>
-        <Show when={allVerified()}>
+        <Show when={offloadReady()}>
           <span class="text-xs text-emerald-600 dark:text-emerald-400">
             <T>Safe to offload</T>
           </span>
@@ -240,7 +247,7 @@ const CapsuleCard: Component<{
 const TeleportTabContent: Component = () => {
   const t = useT()
   const capsulesQuery = useTeleportCapsules()
-  const targetsQuery = useTeleportMirrorTargets()
+  const targetsQuery = useTeleportTargets()
   const endpointsQuery = useInferenceEndpoints()
   const userQuery = useUser()
   const tierName = usePlanTierName(TELEPORT_TIER)
@@ -255,16 +262,21 @@ const TeleportTabContent: Component = () => {
   const capsules = createMemo(() =>
     capsulesQuery.isSuccess ? capsulesQuery.data.capsules : []
   )
-  const requiredTier = createMemo(() =>
-    capsulesQuery.isSuccess ? capsulesQuery.data.requiredTier : TELEPORT_TIER
-  )
   const userTier = createMemo(() =>
     userQuery.isSuccess ? (userQuery.data?.planTier ?? 0) : 0
   )
-  const tierKnown = () => userQuery.isSuccess
-  const locked = createMemo(() => tierKnown() && userTier() < requiredTier())
+  // Locked below the teleport tier, or when the server reports no capsule
+  // allowance for this plan (capsuleLimit 0; -1 is unlimited).
+  const locked = createMemo(
+    () =>
+      (userQuery.isSuccess && userTier() < TELEPORT_TIER) ||
+      (targetsQuery.isSuccess && targetsQuery.data.capsuleLimit === 0)
+  )
   const targets = createMemo(() =>
     targetsQuery.isSuccess ? targetsQuery.data.targets : []
+  )
+  const quotaGb = createMemo(() =>
+    targetsQuery.isSuccess ? targetsQuery.data.quotaGb : 0
   )
   const endpoints = createMemo(() =>
     endpointsQuery.isSuccess ? endpointsQuery.data.endpoints : []
@@ -472,17 +484,36 @@ const TeleportTabContent: Component = () => {
             <For each={targets()}>
               {(target) => (
                 <li>
-                  <Badge variant={target.required ? "secondary" : "outline"}>
-                    {target.label || teleportMirrorLabel(target.id)}
+                  <Badge
+                    variant={target.required ? "secondary" : "outline"}
+                    class={cn(!target.available && "opacity-60")}
+                    title={
+                      target.available
+                        ? undefined
+                        : t(msg("Not reachable right now"))
+                    }
+                  >
+                    {target.label || teleportMirrorLabel(target.target)}
                     <Show when={target.required}>
                       {" · "}
                       <T>required</T>
+                    </Show>
+                    <Show when={!target.available}>
+                      {" · "}
+                      <T>unavailable</T>
                     </Show>
                   </Badge>
                 </li>
               )}
             </For>
           </ul>
+        </Show>
+        <Show when={targetsQuery.isSuccess && quotaGb() > 0}>
+          <p class="text-xs text-muted-foreground">
+            <T>
+              Plan allowance: <Var>{quotaGb()}</Var> GB of capsule storage.
+            </T>
+          </p>
         </Show>
       </section>
 

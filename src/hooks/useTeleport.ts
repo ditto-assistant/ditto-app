@@ -10,8 +10,9 @@ import {
   teleportCapsulesUrl,
   teleportCapsuleUrl,
   type TeleportCloudSessionInput,
-  TeleportMirrorTargetsResponseSchema,
-  teleportMirrorTargetsUrl,
+  TeleportGenerationsResponseSchema,
+  TeleportTargetsResponseSchema,
+  teleportTargetsUrl,
   updateTeleportCapsule,
   verifyTeleportCapsule,
 } from "@/api/teleport"
@@ -21,7 +22,8 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const TELEPORT_CAPSULES_QUERY_KEY = "teleportCapsules"
 export const TELEPORT_CAPSULE_STATUS_QUERY_KEY = "teleportCapsuleStatus"
-export const TELEPORT_MIRROR_TARGETS_QUERY_KEY = "teleportMirrorTargets"
+export const TELEPORT_TARGETS_QUERY_KEY = "teleportTargets"
+export const TELEPORT_GENERATIONS_QUERY_KEY = "teleportGenerations"
 
 export function useTeleportCapsules() {
   return useDittoQuery({
@@ -49,13 +51,27 @@ export function useTeleportCapsuleStatus(
   })
 }
 
-export function useTeleportMirrorTargets() {
+export function useTeleportTargets() {
   return useDittoQuery({
-    queryKey: TELEPORT_MIRROR_TARGETS_QUERY_KEY,
-    url: teleportMirrorTargetsUrl,
-    schema: TeleportMirrorTargetsResponseSchema,
+    queryKey: TELEPORT_TARGETS_QUERY_KEY,
+    url: teleportTargetsUrl,
+    schema: TeleportTargetsResponseSchema,
     staleTime: 60 * 1000,
     retry: false,
+  })
+}
+
+export function useTeleportGenerations(
+  capsuleId: Accessor<string>,
+  options: { enabled?: Accessor<boolean> } = {}
+) {
+  return useDittoQuery({
+    queryKey: () => [TELEPORT_GENERATIONS_QUERY_KEY, capsuleId()],
+    url: () => `${teleportCapsuleUrl(capsuleId())}/generations`,
+    schema: TeleportGenerationsResponseSchema,
+    enabled: () =>
+      !!capsuleId() && (options.enabled ? options.enabled() : true),
+    staleTime: 30 * 1000,
   })
 }
 
@@ -126,6 +142,9 @@ export function useVerifyTeleportCapsule() {
       })
       queryClient.invalidateQueries({ queryKey: [TELEPORT_CAPSULES_QUERY_KEY] })
       toast.success(t(msg("Verifying every mirror…")))
+      queryClient.invalidateQueries({
+        queryKey: [TELEPORT_GENERATIONS_QUERY_KEY, id],
+      })
     },
     onError: (error: Error) => {
       toast.error(error.message || t(msg("Failed to start verification")))

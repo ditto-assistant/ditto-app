@@ -7,7 +7,9 @@ import TeleportTabContent from "./TeleportTabContent"
 
 const mocks = vi.hoisted(() => ({
   capsules: [] as unknown[],
-  requiredTier: 3,
+  mirrors: [] as unknown[],
+  offloadReady: false,
+  capsuleLimit: -1,
   planTier: 3,
   launch: vi.fn(),
   verify: vi.fn(),
@@ -114,15 +116,24 @@ vi.mock("@/lib/useDittoQuery", () => ({
         isSuccess: true,
         isPending: false,
         isError: false,
+        data: { capsules: mocks.capsules },
+      }
+    }
+    if (name === "teleportCapsuleStatus") {
+      return {
+        isSuccess: true,
+        isPending: false,
+        isError: false,
         data: {
-          capsules: mocks.capsules,
-          limit: -1,
-          used: mocks.capsules.length,
-          requiredTier: mocks.requiredTier,
+          capsule: mocks.capsules[0],
+          mirrors: mocks.mirrors,
+          headGeneration: 3,
+          bytesTotal: 734003200,
+          offloadReady: mocks.offloadReady,
         },
       }
     }
-    if (name === "teleportMirrorTargets") {
+    if (name === "teleportTargets") {
       return {
         isSuccess: true,
         isPending: false,
@@ -130,20 +141,22 @@ vi.mock("@/lib/useDittoQuery", () => ({
         data: {
           targets: [
             {
-              id: "ditto-primary",
-              kind: "ditto-primary",
+              target: "ditto-primary",
+              providerId: "hippius",
               label: "Ditto storage",
               required: true,
-              bucketId: "",
+              available: true,
             },
             {
-              id: "user:b1",
-              kind: "user",
+              target: "user:b1",
+              providerId: "hippius:b1",
               label: "My R2",
               required: false,
-              bucketId: "b1",
+              available: false,
             },
           ],
+          quotaGb: 250,
+          capsuleLimit: mocks.capsuleLimit,
         },
       }
     }
@@ -185,35 +198,39 @@ const capsule = {
   agentId: "",
   threadId: "",
   status: "active",
-  lastPushedAt: "2026-09-05T10:00:00Z",
+  lastPushedAt: new Date("2026-09-05T10:00:00Z"),
   lastPulledAt: null,
-  mirrors: [
-    {
-      target: "ditto-primary",
-      providerId: "hippius",
-      generation: 3,
-      status: "complete",
-      verifiedAt: "2026-09-05T10:01:00Z",
-      error: "",
-    },
-    {
-      target: "ditto-secondary",
-      providerId: "backblaze",
-      generation: 3,
-      status: "copying",
-      verifiedAt: null,
-      error: "",
-    },
-    {
-      target: "user:b1",
-      providerId: "hippius:b1",
-      generation: 2,
-      status: "failed",
-      verifiedAt: null,
-      error: "AccessDenied",
-    },
-  ],
 }
+
+const mirrors = [
+  {
+    target: "ditto-primary",
+    providerId: "hippius",
+    generation: 3,
+    status: "complete",
+    verifiedAt: new Date("2026-09-05T10:01:00Z"),
+    error: "",
+    required: true,
+  },
+  {
+    target: "ditto-secondary",
+    providerId: "backblaze",
+    generation: 3,
+    status: "copying",
+    verifiedAt: null,
+    error: "",
+    required: true,
+  },
+  {
+    target: "user:b1",
+    providerId: "hippius:b1",
+    generation: 2,
+    status: "failed",
+    verifiedAt: null,
+    error: "AccessDenied",
+    required: false,
+  },
+]
 
 function renderTab() {
   const client = new QueryClient({
@@ -229,8 +246,10 @@ function renderTab() {
 describe("TeleportTabContent", () => {
   beforeEach(() => {
     mocks.capsules = []
+    mocks.mirrors = []
+    mocks.offloadReady = false
+    mocks.capsuleLimit = -1
     mocks.planTier = 3
-    mocks.requiredTier = 3
     mocks.launch.mockReset()
     mocks.verify.mockReset()
     mocks.del.mockReset()
@@ -249,6 +268,7 @@ describe("TeleportTabContent", () => {
 
   it("renders a capsule with its mirrors and their states", () => {
     mocks.capsules = [capsule]
+    mocks.mirrors = mirrors
     renderTab()
     expect(screen.getByTestId("teleport-capsule-cap-1")).toBeInTheDocument()
     expect(screen.getByText("heyditto-stack")).toBeInTheDocument()
@@ -257,6 +277,24 @@ describe("TeleportTabContent", () => {
     expect(screen.getByLabelText("Your bucket b1: failed")).toBeInTheDocument()
     expect(screen.queryByText("Safe to offload")).toBeNull()
     expect(screen.getByText("Ditto storage · required")).toBeInTheDocument()
+    expect(screen.getByText("My R2 · unavailable")).toBeInTheDocument()
+    expect(screen.getByText(/250/)).toBeInTheDocument()
+  })
+
+  it("shows safe-to-offload when the server says every required mirror is verified", () => {
+    mocks.capsules = [capsule]
+    mocks.mirrors = mirrors
+    mocks.offloadReady = true
+    renderTab()
+    expect(screen.getByText("Safe to offload")).toBeInTheDocument()
+  })
+
+  it("locks actions when the plan has no capsule allowance even at a high tier", () => {
+    mocks.capsules = [capsule]
+    mocks.capsuleLimit = 0
+    renderTab()
+    expect(screen.getByTestId("teleport-locked-notice")).toBeInTheDocument()
+    expect(screen.getByLabelText("Verify heyditto-stack")).toBeDisabled()
   })
 
   it("locks actions below the required tier and shows the upgrade notice", () => {
