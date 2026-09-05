@@ -84,6 +84,10 @@ vi.mock("sonner-solid", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
+vi.mock("@/hooks/usePlanTierName", () => ({
+  usePlanTierName: () => () => "Hero",
+}))
+
 vi.mock("@/lib/analytics", () => ({ track: vi.fn(), ANALYTICS_DOMAIN: "test" }))
 
 vi.mock("@/api/inferenceEndpoints", async (importOriginal) => {
@@ -219,6 +223,63 @@ describe("InferenceEndpointsSection", () => {
     expect(mocks.showConfirmationDialog.mock.calls[0][0].variant).toBe(
       "destructive"
     )
+  })
+})
+
+describe("InferenceEndpointsSection activation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.endpoints = []
+    mocks.limit = -1
+  })
+
+  it("flags a pending endpoint with the tier badge, backend copy and an upgrade button", () => {
+    mocks.endpoints = [
+      {
+        id: "e1",
+        slug: "agent-made",
+        name: "Agent made",
+        model: "openai/gpt-5.6-luna",
+        kgId: "",
+        systemPrompt: "",
+        memoryDepth: 5,
+        recallEnabled: true,
+        recordEnabled: true,
+        recordTrace: false,
+        recordAttachments: true,
+        streamGranularity: "tool",
+        spendPeriod: "monthly",
+        spendLimitTokens: null,
+        spentTokens: 0,
+        tools: [],
+        aliases: {},
+        modelRoutes: {},
+        modelMode: "default",
+        billingMode: "ditto",
+        providerOptions: {},
+        maxToolRounds: 8,
+        status: "pending_plan",
+        activation: {
+          state: "pending_plan",
+          reason: "plan_required",
+          requiredTier: 3,
+          requiredTierName: "Hero",
+          priceHint: "$20/month",
+          message: "Activate this endpoint by upgrading to Hero.",
+          url: "https://app.heyditto.ai/settings/usage?activate=e1",
+        },
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]
+    renderSection()
+    expect(screen.getByText("Waiting for Hero")).toBeTruthy()
+    expect(
+      screen.getByText("Activate this endpoint by upgrading to Hero.")
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: /Upgrade to Hero \(\$20\/month\)/ })
+    ).toBeTruthy()
   })
 })
 

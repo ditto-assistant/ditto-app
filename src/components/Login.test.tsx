@@ -4,6 +4,7 @@ import Login from "@/components/Login"
 
 const mocks = vi.hoisted(() => ({
   pathname: "/login",
+  searchParams: {} as Record<string, string>,
   authUser: null as {
     uid: string
     email: string
@@ -27,7 +28,7 @@ vi.mock("@solidjs/router", () => ({
     search: "",
   }),
   useNavigate: () => mocks.navigate,
-  useSearchParams: () => [{}, mocks.setSearchParams],
+  useSearchParams: () => [mocks.searchParams, mocks.setSearchParams],
 }))
 
 vi.mock("@capacitor/core", () => ({
@@ -171,6 +172,40 @@ describe("Login", () => {
 
   afterEach(() => {
     cleanup()
+    mocks.searchParams = {}
+    // Login stashes ?redirect= in localStorage (pendingRedirect); drop it so
+    // the funnel test cannot leak its destination into later cases.
+    localStorage.clear()
+  })
+
+  it("names the CLI harness when the CLI device flow sent the user here", () => {
+    mocks.pathname = "/signup"
+    mocks.searchParams = {
+      authReason: "signed-out",
+      redirect: "/device?code=ABCD-1234&intent=claude&client=heyditto-cli",
+    }
+    render(() => <Login />)
+
+    expect(
+      screen.getByRole("heading", { name: "Connect Claude Code" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Create an account to connect Claude Code/)
+    ).toBeInTheDocument()
+    // Providers still lead; email stays behind its option.
+    expect(
+      screen.getByRole("button", { name: "Continue with Google" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("textbox", { name: "First name" })
+    ).not.toBeInTheDocument()
+
+    cleanup()
+    mocks.pathname = "/login"
+    render(() => <Login />)
+    expect(
+      screen.getByText(/Sign in to connect Claude Code/)
+    ).toBeInTheDocument()
   })
 
   it("submits input event values with the sign-in button without requiring blur", () => {

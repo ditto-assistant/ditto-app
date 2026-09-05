@@ -12,10 +12,12 @@ import {
 } from "lucide-solid"
 import {
   type Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
   Match,
+  onMount,
   Show,
   Switch as SolidSwitch,
 } from "solid-js"
@@ -34,6 +36,7 @@ import {
   type InferenceKeyExpiry,
   type InferenceModelSeen,
   type InferenceSpendPeriod,
+  isInferenceEndpointActive,
 } from "@/api/inferenceEndpoints"
 import { inferenceHarnessLabel } from "@/api/sessions"
 import { ModelPicker } from "@/components/model-preferences/ModelPicker"
@@ -49,10 +52,13 @@ import { ThemedSelect } from "@/components/ui/themed-select"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   mainSurface,
+  requestSettings,
   returnFromSettings,
   setMainSurface,
+  setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { usePlanTierName } from "@/hooks/usePlanTierName"
 import { useThreads } from "@/hooks/useThreads"
 import {
   useCreateInferenceEndpoint,
@@ -74,6 +80,15 @@ import InferenceIntegrations from "./InferenceIntegrations"
 import ToolPicker from "./ToolPicker"
 
 const DEFAULT_MODEL = INFERENCE_DEFAULT_MODEL
+
+/** Plan tier with unlimited endpoints (mirrors backend plan_limits tier 3). */
+const UNLIMITED_ENDPOINTS_TIER = 3
+
+/** Endpoint slug the settings surface was deep-linked to (`?endpoint=<slug>`). */
+export function endpointSlugFromSearch(search: string): string {
+  const params = new URLSearchParams(search.replace(/^\?/, ""))
+  return (params.get("endpoint") ?? "").trim().toLowerCase()
+}
 
 const SPEND_PERIODS: InferenceSpendPeriod[] = [
   "daily",
@@ -1063,6 +1078,8 @@ const EndpointCard: Component<{
   endpoint: InferenceEndpoint
   baseUrl: string
   initiallyOpen: boolean
+  /** Deep-linked from `?endpoint=<slug>`: expand settings and scroll into view. */
+  highlighted?: boolean
   onDelete: () => void
   onToggle: (
     field:
@@ -1080,16 +1097,37 @@ const EndpointCard: Component<{
     keys.isSuccess ? keys.data.keys.filter((k) => !k.revokedAt) : []
   )
   const [tab, setTab] = createSignal<"settings" | "keys" | "traces" | null>(
-    props.initiallyOpen ? "keys" : null
+    props.initiallyOpen ? "keys" : props.highlighted ? "settings" : null
   )
   const [freshKey, setFreshKey] = createSignal<string | null>(null)
   const toggleTab = (next: "settings" | "keys" | "traces") =>
     setTab(tab() === next ? null : next)
+  const pending = () => !isInferenceEndpointActive(props.endpoint)
+  const requiredTierName = usePlanTierName(
+    props.endpoint.activation?.requiredTier ?? UNLIMITED_ENDPOINTS_TIER
+  )
+  const tierName = () =>
+    props.endpoint.activation?.requiredTierName || requiredTierName()
+  const openUpgrade = () => {
+    setSettingsSurfaceTab("usage")
+    requestSettings()
+  }
+  const scrollIntoViewWhenHighlighted = (el: HTMLDivElement) => {
+    onMount(() => {
+      if (props.highlighted && typeof el.scrollIntoView === "function") {
+        el.scrollIntoView({ block: "center", behavior: "smooth" })
+      }
+    })
+  }
   return (
     <div
+      ref={scrollIntoViewWhenHighlighted}
+      data-endpoint-slug={props.endpoint.slug}
       class={cn(
         "rounded-lg border px-4 py-3 space-y-2",
-        props.initiallyOpen ? "border-primary/50 bg-primary/5" : "bg-card"
+        props.initiallyOpen || props.highlighted
+          ? "border-primary/50 bg-primary/5"
+          : "bg-card"
       )}
     >
       <div class="flex items-start justify-between gap-2">
@@ -1100,6 +1138,13 @@ const EndpointCard: Component<{
             <span class="truncate text-xs text-muted-foreground">
               {props.endpoint.name}
             </span>
+            <Show when={pending()}>
+              <Badge variant="destructive">
+                <T>
+                  Waiting for <Var>{tierName()}</Var>
+                </T>
+              </Badge>
+            </Show>
           </div>
           <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <Badge variant="outline">{props.endpoint.model}</Badge>
@@ -1140,6 +1185,36 @@ const EndpointCard: Component<{
           <Trash2 class="h-4 w-4" />
         </Button>
       </div>
+      <Show when={pending()}>
+        <div
+          role="status"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs"
+        >
+          <p class="min-w-0 flex-1 text-muted-foreground">
+            {props.endpoint.activation?.message || (
+              <T>
+                This endpoint was created by an agent and stays inactive until
+                your plan includes it.
+              </T>
+            )}
+          </p>
+          <Button size="sm" variant="outline" onClick={openUpgrade}>
+            <Show
+              when={props.endpoint.activation?.priceHint}
+              fallback={
+                <T>
+                  Upgrade to <Var>{tierName()}</Var>
+                </T>
+              }
+            >
+              <T>
+                Upgrade to <Var>{tierName()}</Var> (
+                <Var>{props.endpoint.activation?.priceHint}</Var>)
+              </T>
+            </Show>
+          </Button>
+        </div>
+      </Show>
       <div class="flex flex-wrap gap-4 text-xs">
         <label class="flex items-center gap-2">
           <Switch
@@ -1238,8 +1313,22 @@ const InferenceEndpointsSection: Component = () => {
   const updateEndpoint = useUpdateInferenceEndpoint()
   const deleteEndpoint = useDeleteInferenceEndpoint()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const unlimitedTierName = usePlanTierName(UNLIMITED_ENDPOINTS_TIER)
 
   const [justCreated, setJustCreated] = createSignal<string | null>(null)
+  // `/settings/developer?endpoint=<slug>` (e.g. from `heyditto endpoints open`)
+  // expands that card once it is rendered. Read at mount: the settings surface
+  // is path-routed and the query is not otherwise consumed.
+  const [highlightSlug, setHighlightSlug] = createSignal(
+    typeof window === "undefined"
+      ? ""
+      : endpointSlugFromSearch(window.location.search)
+  )
+  createEffect(() => {
+    // Drop the highlight once the user creates something new so the two
+    // "featured" states never compete.
+    if (justCreated()) setHighlightSlug("")
+  })
 
   const baseUrl = createMemo(
     () => endpoints.data?.baseUrl ?? "https://api.heyditto.ai/v1"
@@ -1323,8 +1412,9 @@ const InferenceEndpointsSection: Component = () => {
         <Show when={atLimit()}>
           <p class="text-xs text-muted-foreground">
             <T>
-              Your plan's endpoint slots are used. Upgrade to Hero for unlimited
-              endpoints, or add keys to an existing endpoint.
+              Your plan's endpoint slots are used. Upgrade to{" "}
+              <Var>{unlimitedTierName()}</Var> for unlimited endpoints, or add
+              keys to an existing endpoint.
             </T>
           </p>
         </Show>
@@ -1358,6 +1448,10 @@ const InferenceEndpointsSection: Component = () => {
                     endpoint={endpoint}
                     baseUrl={baseUrl()}
                     initiallyOpen={justCreated() === endpoint.id}
+                    highlighted={
+                      highlightSlug() !== "" &&
+                      highlightSlug() === endpoint.slug
+                    }
                     onDelete={() => confirmDelete(endpoint)}
                     onToggle={(field, value) =>
                       updateEndpoint.mutate({

@@ -13,6 +13,26 @@ export const InferenceSpendPeriodSchema = z.enum([
   "never",
 ])
 
+/** Endpoint liveness (FUNNEL-CONTRACT §2). Older backends omit it. */
+export const InferenceEndpointStatusSchema = z.enum(["active", "pending_plan"])
+export type InferenceEndpointStatus = z.infer<
+  typeof InferenceEndpointStatusSchema
+>
+
+/** Backend-controlled "please pay" copy attached to a non-active endpoint. */
+export const InferenceEndpointActivationSchema = z.object({
+  state: z.string().default("pending_plan"),
+  reason: z.string().default("plan_required"),
+  requiredTier: z.number().int().default(3),
+  requiredTierName: z.string().default(""),
+  priceHint: z.string().default(""),
+  message: z.string().default(""),
+  url: z.string().default(""),
+})
+export type InferenceEndpointActivation = z.infer<
+  typeof InferenceEndpointActivationSchema
+>
+
 export const InferenceEndpointSchema = z.object({
   id: z.string(),
   slug: z.string(),
@@ -36,9 +56,17 @@ export const InferenceEndpointSchema = z.object({
   recordEnabled: z.boolean(),
   recordTrace: z.boolean().default(false),
   recordAttachments: z.boolean().default(true),
+  status: InferenceEndpointStatusSchema.default("active"),
+  activation: InferenceEndpointActivationSchema.optional().nullable(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 })
+
+export function isInferenceEndpointActive(endpoint: {
+  status?: InferenceEndpointStatus | null
+}): boolean {
+  return (endpoint.status ?? "active") === "active"
+}
 
 export const InferenceEndpointsResponseSchema = z.object({
   baseUrl: z.string(),

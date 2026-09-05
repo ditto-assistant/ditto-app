@@ -2,6 +2,24 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
+/** An inference endpoint the agent created before it was claimed. */
+export const AgentClaimEndpointSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string().default(""),
+  model: z.string().default(""),
+})
+export type AgentClaimEndpoint = z.infer<typeof AgentClaimEndpointSchema>
+
+/** Plan the claimer needs before pending endpoints start serving. */
+export const AgentClaimActivationSchema = z.object({
+  requiredTier: z.number().int().default(3),
+  requiredTierName: z.string().default(""),
+  priceHint: z.string().default(""),
+  satisfied: z.boolean().default(false),
+})
+export type AgentClaimActivation = z.infer<typeof AgentClaimActivationSchema>
+
 export const AgentClaimResponseSchema = z.object({
   accountID: z.string(),
   userID: z.string(),
@@ -9,6 +27,9 @@ export const AgentClaimResponseSchema = z.object({
   agentCaller: z.string().optional(),
   claimedByUserID: z.string(),
   claimedAt: z.coerce.date().optional().nullable(),
+  pendingEndpoints: z.array(AgentClaimEndpointSchema).optional().nullable(),
+  activatedEndpoints: z.array(AgentClaimEndpointSchema).optional().nullable(),
+  activation: AgentClaimActivationSchema.optional().nullable(),
 })
 
 export type AgentClaimResponse = z.infer<typeof AgentClaimResponseSchema>

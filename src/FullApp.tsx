@@ -301,7 +301,7 @@ const FullApp = () => {
                                   path="/device"
                                   component={() => (
                                     <Suspense fallback={<FullScreenSpinner />}>
-                                      <AuthenticatedRoute>
+                                      <AuthenticatedRoute signedOutPath="/signup">
                                         <Layout class="device-auth-layout">
                                           <DeviceAuth />
                                         </Layout>
