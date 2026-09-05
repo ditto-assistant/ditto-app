@@ -31,11 +31,11 @@ import {
   HIPPIUS_STORAGE_DEFAULT_ENDPOINT,
   HIPPIUS_STORAGE_DEFAULT_REGION,
   type HippiusStorageBucket,
-  S3_STORAGE_DEFAULT_REGION,
-  storageProviderKindForEndpoint,
   type HippiusStorageSettingsInput,
   type HippiusStorageStatus,
   type HippiusStorageTestInput,
+  S3_STORAGE_DEFAULT_REGION,
+  storageProviderKindForEndpoint,
 } from "@/api/hippiusStorage"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
