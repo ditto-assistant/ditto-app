@@ -62,7 +62,7 @@ export interface PromptV2Content {
 }
 
 export interface PromptContextMention {
-  type: "app" | "mcp_server" | "github_repo"
+  type: "app" | "mcp_server" | "github_repo" | "artifact"
   id: string
   token: string
 }

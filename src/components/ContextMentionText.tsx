@@ -24,9 +24,11 @@ export const splitSerializedContextMentions = (text: string): Segment[] => {
     const repo = match[1]
     const kind = repo
       ? "github_repo"
-      : match[2] === "app"
-        ? "app"
-        : "mcp_server"
+      : match[2] === "file"
+        ? "artifact"
+        : match[2] === "app"
+          ? "app"
+          : "mcp_server"
     const id = repo || match[3] || ""
     segments.push({
       text: match[0],

@@ -12,7 +12,11 @@ import googleDocsIcon from "@/components/apps/google-icons/google-docs.svg?raw"
 import googleDriveIcon from "@/components/apps/google-icons/google-drive.svg?raw"
 import googleSheetsIcon from "@/components/apps/google-icons/google-sheets.svg?raw"
 
-export type ContextMentionKind = "app" | "mcp_server" | "github_repo"
+export type ContextMentionKind =
+  | "app"
+  | "mcp_server"
+  | "github_repo"
+  | "artifact"
 
 export interface ContextMentionDisplay {
   kind: ContextMentionKind
@@ -88,6 +92,18 @@ export const resolveContextMentionDisplay = (
   id: string,
   label?: string
 ): ContextMentionDisplay => {
+  if (kind === "artifact") {
+    const displayLabel =
+      label || id.replace(/--[0-9a-f-]{36}$/i, "").replaceAll("-", " ")
+    return {
+      kind,
+      id,
+      label: displayLabel,
+      accessibleLabel: `File: ${displayLabel}`,
+      iconMarkup:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6v20h12V6zM14 2v6h6M8 13h8M8 17h8"/></svg>',
+    }
+  }
   if (kind === "github_repo") {
     return {
       kind,
@@ -122,11 +138,11 @@ export const resolveContextMentionDisplay = (
 }
 
 export const serializedContextMentionPattern =
-  /@repo:([\w.-]+\/[\w.-]+)|@(app|mcp):([\w.-]+)/g
+  /@repo:([\w.-]+\/[\w.-]+)|@(app|mcp|file):([\w.-]+)/g
 
 export const decorateContextMentionsForMarkdown = (markdown: string) =>
   markdown.replace(
-    /(?:^|\s)(?:@(?:repo:)?([\w.-]+\/[\w.-]+)|@(app|mcp):([\w.-]+))/g,
+    /(?:^|\s)(?:@(?:repo:)?([\w.-]+\/[\w.-]+)|@(app|mcp|file):([\w.-]+))/g,
     (
       match,
       repo: string | undefined,
@@ -135,7 +151,12 @@ export const decorateContextMentionsForMarkdown = (markdown: string) =>
     ) => {
       const prefix = /^\s/.test(match) ? match[0] : ""
       if (repo) return `${prefix}[${repo}](ditto-context://github_repo/${repo})`
-      const kind = integrationKind === "app" ? "app" : "mcp_server"
+      const kind =
+        integrationKind === "file"
+          ? "artifact"
+          : integrationKind === "app"
+            ? "app"
+            : "mcp_server"
       return `${prefix}[${slug}](ditto-context://${kind}/${slug})`
     }
   )

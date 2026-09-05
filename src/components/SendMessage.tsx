@@ -127,7 +127,10 @@ import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
-import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
+import {
+  agentArtifactKeys,
+  useAgentArtifactsInfinite,
+} from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
@@ -194,8 +197,10 @@ import {
   activeComposerContextMentions,
   activeContextMentions,
   appMentionToken,
+  artifactMentionToken,
   type ComposerContextMention,
   composerMentionDisplayToken,
+  fuzzyFileScore,
   githubRepoMentionToken,
   mcpServerMentionToken,
   removeComposerMentionBeforeCaret,
@@ -1226,6 +1231,25 @@ export default function SendMessage(props: SendMessageProps) {
     ComposerContextMention[]
   >([])
   const [composerScrollTop, setComposerScrollTop] = createSignal(0)
+  const mentionFiles = useAgentArtifactsInfinite(
+    () => activeThreadId() ?? MAIN_SESSION_ID,
+    () => ({ compact: true }),
+    () => 100,
+    { enabled: () => mentionActive() && !pendingAgentThread() }
+  )
+  // Fetch the catalog once into the existing scoped cache, never per keystroke.
+  createEffect(() => {
+    if (
+      mentionActive() &&
+      !pendingAgentThread() &&
+      mentionFiles.status === "success" &&
+      mentionFiles.hasNextPage &&
+      !mentionFiles.isFetching &&
+      !mentionFiles.isFetchNextPageError
+    ) {
+      void mentionFiles.fetchNextPage()
+    }
+  })
   const githubRepos = useGitHubRepos({ enabled: mentionActive })
   const githubStatus = useGitHubStatus({ enabled: mentionActive })
   const googleStatus = useGoogleStatus({ enabled: mentionActive })
@@ -1354,7 +1378,30 @@ export default function SendMessage(props: SendMessageProps) {
               },
             }
           })
-    return [...apps, ...servers, ...repos]
+    const files: MentionOption[] =
+      mentionFiles.status !== "success" || pendingAgentThread()
+        ? []
+        : mentionFiles.data.pages
+            .flatMap((page) => page.items)
+            .filter(
+              (file) =>
+                file.artifactType !== "bookmark" &&
+                file.artifactType !== "memory"
+            )
+            .map((file) => {
+              const token = artifactMentionToken(file.path, file.id)
+              return {
+                key: `artifact:${file.id}`,
+                kind: "artifact",
+                label: file.title || file.path,
+                displayLabel: file.path,
+                detail: file.path,
+                token,
+                trailing: file.fileType,
+                contextMention: { type: "artifact", id: file.id, token },
+              }
+            })
+    return [...files, ...apps, ...servers, ...repos]
   })
 
   const mentionFiltered = createMemo(() => {
@@ -1365,10 +1412,29 @@ export default function SendMessage(props: SendMessageProps) {
       item.detail.toLowerCase().includes(q) ||
       item.token.slice(1).toLowerCase().includes(q)
     const maxPerGroup = q ? 6 : 4
-    const kinds: MentionOption["kind"][] = ["app", "mcp_server", "repository"]
+    const kinds: MentionOption["kind"][] = [
+      "artifact",
+      "app",
+      "mcp_server",
+      "repository",
+    ]
     return kinds.flatMap((kind) =>
       mentionItems()
-        .filter((item) => item.kind === kind && matches(item))
+        .filter(
+          (item) =>
+            item.kind === kind &&
+            (kind === "artifact"
+              ? Number.isFinite(
+                  fuzzyFileScore(q, `${item.label} ${item.detail}`)
+                )
+              : matches(item))
+        )
+        .sort((a, b) =>
+          kind === "artifact"
+            ? fuzzyFileScore(q, `${a.label} ${a.detail}`) -
+              fuzzyFileScore(q, `${b.label} ${b.detail}`)
+            : 0
+        )
         .slice(0, maxPerGroup)
     )
   })
@@ -2956,7 +3022,9 @@ export default function SendMessage(props: SendMessageProps) {
         !!mention &&
         typeof mention === "object" &&
         ((mention as { type?: unknown }).type === "app" ||
-          (mention as { type?: unknown }).type === "mcp_server") &&
+          (mention as { type?: unknown }).type === "mcp_server" ||
+          (mention as { type?: unknown }).type === "github_repo" ||
+          (mention as { type?: unknown }).type === "artifact") &&
         typeof (mention as { id?: unknown }).id === "string" &&
         typeof (mention as { token?: unknown }).token === "string"
     )
@@ -5446,8 +5514,15 @@ export default function SendMessage(props: SendMessageProps) {
                     isLoading={
                       githubRepos.isPending ||
                       mcpServers.isPending ||
-                      composioApps.isPending
+                      composioApps.isPending ||
+                      mentionFiles.isFetching
                     }
+                    filesError={
+                      mentionFiles.isError || mentionFiles.isFetchNextPageError
+                    }
+                    onRetryFiles={() => {
+                      void mentionFiles.refetch()
+                    }}
                     visible={mentionActive()}
                     selectedIndex={mentionIndex()}
                     onSelect={handleMentionSelect}

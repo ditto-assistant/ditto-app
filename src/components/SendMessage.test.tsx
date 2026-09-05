@@ -749,6 +749,7 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
   useActiveGraphState: () => () => mockActiveGraph.state,
   writableActiveGraphTarget: (graph: typeof mockActiveGraph.state) =>
     graph.ready && graph.canWrite
@@ -903,10 +904,19 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
   ),
 }))
 
+let mockMentionFileItems: Array<Record<string, unknown>> = []
+
 // Mock @tanstack/solid-query — useQuery is called for stream status polling,
 // useMutation by useFusionModels (via the composer's Fusion indicator).
 // Option thunks are captured so tests can evaluate reactive options (enabled).
 vi.mock("@tanstack/solid-query", () => ({
+  useInfiniteQuery: () => ({
+    status: "success",
+    isPending: false,
+    isFetching: false,
+    data: { pages: [{ items: mockMentionFileItems }] },
+    hasNextPage: false,
+  }),
   useQueryClient: () => mockQueryClient,
   useQuery: (options: CapturedQueryOptions) => {
     capturedUseQueryOptions.push(options)
@@ -1298,6 +1308,7 @@ beforeEach(() => {
   mockIsNativePlatform = false
 
   // Reset mock implementations
+  mockMentionFileItems = []
   mockUseGitHubRepos.mockReturnValue({
     data: [],
     isLoading: false,
@@ -1726,6 +1737,47 @@ describe("SendMessage", () => {
           id: "google-workspace",
           token: "@app:google-workspace",
         },
+      })
+    })
+
+    it("searches cached files fuzzily and submits only the selected identity", async () => {
+      mockMentionFileItems = [
+        {
+          id: "11111111-1111-1111-1111-111111111111",
+          path: "reports/Omni.md",
+          title: "Omni Report",
+          fileType: "markdown",
+          artifactType: "markdown",
+        },
+      ]
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Read @OMNRPT" } })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      const file = props?.items.find((item) => item.kind === "artifact")
+      expect(file?.label).toBe("Omni Report")
+      props?.onSelect(file!)
+      await waitFor(() => expect(textarea.value).toBe("Read @reports/Omni.md "))
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        input: [
+          {
+            type: "text",
+            content:
+              "Read @file:reports-omni.md--11111111-1111-1111-1111-111111111111 ",
+          },
+        ],
+        contextMentions: [
+          {
+            type: "artifact",
+            id: "11111111-1111-1111-1111-111111111111",
+            token:
+              "@file:reports-omni.md--11111111-1111-1111-1111-111111111111",
+          },
+        ],
       })
     })
 
