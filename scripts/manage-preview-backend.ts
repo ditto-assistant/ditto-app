@@ -25,6 +25,12 @@ if (action === "deploy" && selection.kind === "alias") {
 if (action !== "deploy" && action !== "link" && action !== "destroy") {
   throw new Error("Unsupported preview action")
 }
+if (
+  action === "link" &&
+  selection.kind === "alias" &&
+  (selection.value === "prod" || selection.value === "production")
+)
+  process.exit(0)
 if (!process.env.DITTOBOX_SSH_KEY)
   throw new Error("DITTOBOX_SSH_KEY is required")
 const temp = mkdtempSync(join(tmpdir(), "ditto-preview-"))
@@ -39,7 +45,14 @@ try {
   )
   const request = {
     action,
-    pr,
+    ...(action === "link" && selection.kind === "alias"
+      ? {
+          lane:
+            selection.value === "staging"
+              ? 4
+              : Number(selection.value.replace("staging-", "")),
+        }
+      : { pr }),
     ...(action === "deploy" ? { branch: selection.value } : {}),
     ...(action === "link" ? { url: process.env.PREVIEW_URL } : {}),
   }
