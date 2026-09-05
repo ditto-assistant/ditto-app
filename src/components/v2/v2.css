@@ -18652,5 +18652,18 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   .v2-desktop-context-scroll .v2-sidebar-context {
     min-height: 100%;
   }
+
+  /* Contact details own their scroll viewport. Give the grid a definite
+     height so its DM list cannot grow beyond the sidebar and trap wheel input. */
+  .v2-desktop-context-scroll:has(.v2-chat-contacts) {
+    overflow: hidden;
+  }
+
+  .v2-desktop-context-scroll .v2-sidebar-context:has(> .v2-chat-contacts) {
+    height: 100%;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+  }
 }
 /* End desktop navigation. */
