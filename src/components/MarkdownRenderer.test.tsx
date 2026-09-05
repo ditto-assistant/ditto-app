@@ -2,6 +2,11 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+vi.mock("@/components/ArtifactMentionPreview", () => ({
+  ArtifactMentionPreview: (props: { id: string }) => (
+    <span data-testid="file-preview">{props.id}</span>
+  ),
+}))
 const viewArtifactMock = vi.fn()
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
@@ -345,4 +350,24 @@ describe("MarkdownRenderer link text formatting", () => {
     expect(renderLinkText("<u>Underline</u>")).toBe("<u>Underline</u>")
     expect(getAccessibleLinkText("**Bold** *Italic*")).toBe("Bold Italic")
   })
+})
+
+it("opens serialized file mentions by their stable ID and provides a preview", () => {
+  const id = "12345678-1234-1234-1234-123456789abc"
+  render(() => (
+    <MarkdownRenderer>{`@file:photo-png--${id} what is this?`}</MarkdownRenderer>
+  ))
+  fireEvent.click(
+    screen.getByRole("button", { name: /Open artifact: photo png/ })
+  )
+  expect(viewArtifactMock).toHaveBeenCalledWith(id)
+  expect(screen.getByTestId("file-preview")).toHaveTextContent(id)
+})
+it("does not resolve file-like text inside a code fence", () => {
+  render(() => (
+    <MarkdownRenderer>
+      {"```text\n@file:photo--12345678-1234-1234-1234-123456789abc\n```"}
+    </MarkdownRenderer>
+  ))
+  expect(screen.queryByTestId("file-preview")).not.toBeInTheDocument()
 })

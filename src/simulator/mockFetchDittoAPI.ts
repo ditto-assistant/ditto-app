@@ -232,6 +232,27 @@ let simulatorArtifacts = [
       metadata: { source: "simulator", kind: "image" },
     }
   ),
+  makeArtifact(
+    "78de8810-a4a9-4022-b6fc-2a27f88635bc",
+    "uploads/attachment-preview.png",
+    "Attachment preview image",
+    "",
+    {
+      artifactType: "attachment",
+      fileType: "png",
+      contentType: "image/png",
+      editable: false,
+      originalFilename: "attachment-preview.png",
+      fileURL: "/assets/simulator/memory-map-sketch.png",
+      previewURL: "/assets/simulator/memory-map-sketch.png",
+    }
+  ),
+  makeArtifact(
+    "1126babb-9f20-4128-95d3-3fa464c94b28",
+    "notes/attachment-preview.md",
+    "Attachment preview note",
+    "# Attachment preview\n\nThis note verifies that file mentions open the original artifact."
+  ),
   // A DittoCode app project (mirrors real runner output: .md-wrapped files
   // sharing metadata.projectDir), so the Files → Projects grid and the
   // open-project flow are exercisable in the simulator.

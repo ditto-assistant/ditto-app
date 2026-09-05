@@ -71,6 +71,7 @@ import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
+import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import { ContextMentionText } from "@/components/ContextMentionText"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
@@ -5512,6 +5513,22 @@ export default function SendMessage(props: SendMessageProps) {
                     </span>
                   )}
                 </Show>
+              </div>
+              <div class="flex flex-wrap gap-2" aria-label="Attached files">
+                <For
+                  each={activeComposerContextMentions(
+                    message(),
+                    composerMentions()
+                  ).filter(({ mention }) => mention.type === "artifact")}
+                >
+                  {(item) => (
+                    <ArtifactMentionPreview
+                      id={item.mention.id}
+                      label={item.displayToken.slice(1)}
+                      showFile
+                    />
+                  )}
+                </For>
               </div>
               <div class="composer-message-box-row relative w-full mb-2">
                 <Suspense fallback={null}>
