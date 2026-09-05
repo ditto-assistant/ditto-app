@@ -594,6 +594,68 @@ async function main() {
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
+        id: "v2-desktop-dm-sidebar-scroll",
+        run: async () => {
+          if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
+          await page
+            .getByRole("button", {
+              name: "Open Main Ditto details",
+              exact: true,
+            })
+            .click()
+          const panel = page.locator(".v2-chat-contact-panel")
+          const header = page.locator(".v2-chat-contact-detail__topbar")
+          const headerBefore = await header.boundingBox()
+          const bounds = await panel.boundingBox()
+          if (!bounds) throw new Error("DM list has no viewport")
+          await page.mouse.move(
+            bounds.x + bounds.width / 2,
+            bounds.y + bounds.height / 2
+          )
+          await page.mouse.wheel(0, 10000)
+          await page.waitForFunction(
+            () => {
+              const list = document.querySelector(".v2-chat-contact-panel")
+              return (
+                !!list &&
+                list.scrollTop > 0 &&
+                list.scrollTop + list.clientHeight >= list.scrollHeight - 1
+              )
+            },
+            undefined,
+            { timeout: 5_000 }
+          )
+          const metrics = await panel.evaluate((list) => {
+            const last = list.querySelector(
+              ".v2-chat-contact-conversations > button:last-child"
+            )
+            return {
+              scrollTop: list.scrollTop,
+              bottom: list.getBoundingClientRect().bottom,
+              lastBottom: last?.getBoundingClientRect().bottom ?? Infinity,
+              outerScrollTop: list.closest(".v2-desktop-context-scroll")
+                ?.scrollTop,
+            }
+          })
+          const headerAfter = await header.boundingBox()
+          if (
+            metrics.lastBottom > metrics.bottom + 1 ||
+            metrics.outerScrollTop !== 0 ||
+            headerBefore?.y !== headerAfter?.y
+          ) {
+            throw new Error(
+              `DM list clips rows or scrolls its header: ${JSON.stringify(metrics)}`
+            )
+          }
+          await page.mouse.wheel(0, -10000)
+          await page.waitForFunction(
+            () =>
+              document.querySelector(".v2-chat-contact-panel")?.scrollTop === 0
+          )
+          return metrics
+        },
+      },
+      {
         id: "v2-mobile-composer-controls-survive-imperfect-taps",
         run: async () => {
           if (viewport.id !== "mobile") {
