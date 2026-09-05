@@ -452,6 +452,61 @@ describe("chatEventInvalidations", () => {
     ])
   })
 
+  it("refreshes only the connector graph after durable thread-name updates", () => {
+    const graphID = `app_whatsapp_${SELF}`
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+          graphID,
+          data: { provider: "whatsapp", sessionIDs: ["external:whatsapp:1"] },
+        }),
+        scope()
+      )
+    ).toEqual([["sessions", graphID]])
+  })
+
+  it("refreshes the main graph when a connector update omits graphID", () => {
+    // Connector threads live in the owner's main graph, which the backend
+    // encodes as "" (omitted on the wire). Viewing an app graph must not
+    // redirect the refresh to that graph and leave the main list stale.
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+        }),
+        scope({ kgID: `app_whatsapp_${SELF}` })
+      )
+    ).toEqual([["sessions", ""]])
+  })
+
+  it("refreshes connector threads even while a local message is pending", () => {
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+        }),
+        scope({ hasActivePendingMessage: true })
+      )
+    ).toEqual([["sessions", ""]])
+  })
+
+  it("ignores connector thread updates for another user", () => {
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic("someone-else"),
+          graphID: `app_whatsapp_${SELF}`,
+        }),
+        scope()
+      )
+    ).toEqual([])
+  })
+
   it("is SUPPRESSED while this device has an active pending message", () => {
     expect(
       chatEventInvalidations(
