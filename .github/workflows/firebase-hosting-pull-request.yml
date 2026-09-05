@@ -127,7 +127,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          # A merged PR's captured base SHA can predate the cleanup helper.
+          # Use the trusted base branch, including newly merged lifecycle code.
+          ref: ${{ github.event.pull_request.base.ref }}
           clean: true
       - uses: oven-sh/setup-bun@v2
         with:
