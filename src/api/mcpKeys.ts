@@ -59,6 +59,37 @@ export const DeviceVerifyResponseSchema = z.object({
   message: z.string(),
 })
 
+/** CLI actions a device code can carry (FUNNEL-CONTRACT §1). */
+export const DEVICE_CODE_INTENTS = ["login", "claude", "codex"] as const
+export const DeviceCodeIntentSchema = z.enum(DEVICE_CODE_INTENTS)
+export type DeviceCodeIntent = z.infer<typeof DeviceCodeIntentSchema>
+
+export function parseDeviceCodeIntent(raw: unknown): DeviceCodeIntent {
+  const parsed = DeviceCodeIntentSchema.safeParse(raw)
+  return parsed.success ? parsed.data : "login"
+}
+
+/** Context the backend stored when the CLI requested the device code. */
+export const DeviceCodeContextSchema = z.object({
+  user_code: z.string(),
+  status: z.enum(["pending", "approved", "denied", "expired"]),
+  intent: z.string().default("login"),
+  client: z.string().default(""),
+  client_version: z.string().default(""),
+  hostname: z.string().default(""),
+  expires_in: z.number().int().default(0),
+  wants_endpoint: z.boolean().default(false),
+})
+
+export type DeviceCodeContext = z.infer<typeof DeviceCodeContextSchema>
+
+export interface VerifyDeviceCodeOptions {
+  /** Inference endpoint the CLI should launch against. */
+  endpointId?: string
+  /** Ask the CLI to remember that endpoint as its default. */
+  setDefault?: boolean
+}
+
 // --- Types ---
 
 export type MCPAPIKey = z.infer<typeof MCPAPIKeySchema>
@@ -100,14 +131,29 @@ export function revokeMCPKey(
 }
 
 export function verifyDeviceCode(
-  userCode: string
+  userCode: string,
+  options: VerifyDeviceCodeOptions = {}
 ): Promise<Result<{ success: boolean; message: string }>> {
+  const body: Record<string, unknown> = { user_code: userCode }
+  if (options.endpointId) {
+    body.endpoint_id = options.endpointId
+    body.set_default = options.setDefault === true
+  }
   return fetchDittoAPI(
     "/api/v2/mcp/device-verify",
     DeviceVerifyResponseSchema,
     {
       method: "POST",
-      body: { user_code: userCode },
+      body,
     }
+  )
+}
+
+export function getDeviceCodeContext(
+  userCode: string
+): Promise<Result<DeviceCodeContext>> {
+  return fetchDittoAPI(
+    `/api/v2/mcp/device-code/${encodeURIComponent(userCode)}`,
+    DeviceCodeContextSchema
   )
 }

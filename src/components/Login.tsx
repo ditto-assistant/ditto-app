@@ -53,6 +53,7 @@ import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { DITTO_AVATAR } from "@/constants"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
+import { deviceFunnelLabel } from "@/lib/deviceFunnel"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
@@ -267,6 +268,14 @@ const Login = () => {
     if (!i) return ""
     return i.companyName || (i.companySlug ? `@${i.companySlug}` : "")
   })
+
+  // When the CLI sent the user here (destination /device?…&intent=claude), say
+  // what they are about to connect so the card reads "Create an account to
+  // connect Claude Code" instead of a generic sign-in. Pure string parsing —
+  // the device code itself is only looked up once they are signed in.
+  const cliConnectLabel = createMemo(() =>
+    deviceFunnelLabel(postLoginDestination)
+  )
 
   let verificationResendCooldownTimeout:
     | ReturnType<typeof setTimeout>
@@ -1133,6 +1142,10 @@ const Login = () => {
               <T>
                 Join <Var>{joinCompanyName()}</Var>
               </T>
+            ) : cliConnectLabel() ? (
+              <T>
+                Connect <Var>{cliConnectLabel()}</Var>
+              </T>
             ) : isCreatingAccount() ? (
               <T>Create account</T>
             ) : (
@@ -1148,6 +1161,16 @@ const Login = () => {
               <T>
                 Create an account or sign in to join{" "}
                 <Var>{joinCompanyName()}</Var> on Ditto.
+              </T>
+            ) : cliConnectLabel() && isCreatingAccount() ? (
+              <T>
+                Create an account to connect <Var>{cliConnectLabel()}</Var> to
+                Ditto, then finish in your terminal.
+              </T>
+            ) : cliConnectLabel() ? (
+              <T>
+                Sign in to connect <Var>{cliConnectLabel()}</Var> to Ditto, then
+                finish in your terminal.
               </T>
             ) : isCreatingAccount() ? (
               <T>Create your account to start building memory with Ditto.</T>
