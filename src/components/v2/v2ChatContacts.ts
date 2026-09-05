@@ -65,6 +65,23 @@ const latestValue = (conversations: V2ChatContactConversation[]): string =>
 const countLabel = (count: number): string =>
   `${count} ${count === 1 ? "chat" : "chats"}`
 
+const appContactName = (
+  provider: string,
+  connection: Connection | undefined,
+  session: Session
+): string => {
+  // Google Messages identifies a paired web device with an opaque phone-like
+  // value. That value is useful for transport routing, but it is not an account
+  // name and made the RCS app look like an unknown number in the v2 sidebar.
+  if (provider === "googlemessages") return "Google Messages"
+
+  return (
+    connection?.displayName ||
+    session.metadata?.connector ||
+    provider.charAt(0).toUpperCase() + provider.slice(1)
+  )
+}
+
 /**
  * Projects a mixed session feed into the identities that own those chats.
  * Individual conversations intentionally stay one level down in contact
@@ -145,10 +162,7 @@ export function buildV2ChatContacts(
     contacts.push({
       id: `app:${groupKey}`,
       kind: "app",
-      name:
-        connection?.displayName ||
-        latest.metadata?.connector ||
-        provider.charAt(0).toUpperCase() + provider.slice(1),
+      name: appContactName(provider, connection, latest),
       subtitle: countLabel(conversations.length),
       provider,
       logoKey: connection?.logoKey || latest.metadata?.logoKey || provider,
