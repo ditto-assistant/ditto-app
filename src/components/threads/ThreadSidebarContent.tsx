@@ -7,7 +7,14 @@ import {
   Plus,
   SquarePen,
 } from "lucide-solid"
-import { type Accessor, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  type Accessor,
+  createMemo,
+  createSignal,
+  For,
+  type JSX,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import type { ChatAgent } from "@/api/chatAgents"
 import {
@@ -15,6 +22,7 @@ import {
   listChatMessagesREST,
 } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
+import AgentActionsMenu from "@/components/agents/AgentActionsMenu"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { AgentIconBadge, agentStreamSubtitle, ThreadItem } from "./ThreadItem"
 import {
@@ -118,6 +126,8 @@ interface RowExtras {
   subtitlePrefix?: string
   onNewThread?: () => void
   newThreadLabel?: string
+  /** Trailing controls after the row's Archive button (agent actions menu). */
+  actions?: JSX.Element
 }
 
 export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
@@ -151,6 +161,12 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const agentsQuery = useChatAgents()
   const agents = (): ChatAgent[] | undefined =>
     agentsQuery.isSuccess ? agentsQuery.data?.agents : undefined
+  const agentsById = createMemo(
+    () => new Map((agents() ?? []).map((agent) => [agent.id, agent]))
+  )
+  // The graph the listed agents live in; the move / merge / transfer dialogs
+  // scope their requests to it.
+  const activeGraph = useActiveGraphState()
 
   // The backend returns a synthetic "main" session (its queue/stream state);
   // it drives the fixed Main Agent item below, so drop it from the named list to
@@ -316,6 +332,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     <For each={folders}>
       {(folder) => (
         <AgentFolderSection
+          agent={agentsById().get(folder.agentId)}
+          agents={agents() ?? []}
+          currentKgID={activeGraph().kgID}
           folder={folder}
           open={isFolderOpen(folder.key, folder.threads.length + 1)}
           onToggle={() => toggleFolder(folder.key, folder.threads.length + 1)}
@@ -544,6 +563,12 @@ interface FolderCommonProps {
 function AgentFolderSection(
   props: FolderCommonProps & {
     folder: AgentFolder
+    /** The folder's first-class agent, when the agents API supplied one. */
+    agent?: ChatAgent
+    /** Every live agent of the graph (merge targets). */
+    agents: readonly ChatAgent[]
+    /** The graph the agents live in ("" = personal main). */
+    currentKgID: string
     open: boolean
     onToggle: () => void
     onNewThread: () => void
@@ -561,6 +586,16 @@ function AgentFolderSection(
   const extras = (): RowExtras => ({
     onNewThread: props.readOnly ? undefined : props.onNewThread,
     newThreadLabel: props.newThreadLabel,
+    // Move / merge / transfer need the first-class agent; the metadata-only
+    // fallback (older backend, or while searching) offers nothing.
+    actions:
+      props.agent && !props.readOnly ? (
+        <AgentActionsMenu
+          agent={props.agent}
+          agents={props.agents}
+          currentKgID={props.currentKgID}
+        />
+      ) : undefined,
   })
 
   return (
@@ -843,6 +878,7 @@ function AgentThreadRow(props: {
       subtitlePrefix={props.extras?.subtitlePrefix}
       onNewThread={props.extras?.onNewThread}
       newThreadLabel={props.extras?.newThreadLabel}
+      actions={props.extras?.actions}
       onSwitch={props.onSwitch}
       onTogglePinned={props.onTogglePinned}
       onArchive={props.onArchive}

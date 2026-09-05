@@ -2,18 +2,33 @@ import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor } from "solid-js"
 import { toast } from "sonner-solid"
 import {
+  acceptAgentTransfer,
+  type AcceptAgentTransferInput,
   type AgentConnection,
   AgentConnectionsResponseSchema,
   AgentSessionsResponseSchema,
+  type AgentTransfer,
+  AgentTransferSchema,
+  cancelAgentTransfer,
   type ChatAgent,
+  type ChatAgentMoveResult,
   ChatAgentsResponseSchema,
   ChatAgentThreadsResponseSchema,
   createAgentConnection,
   type CreateAgentConnectionInput,
   type CreateAgentThreadInput,
+  createAgentTransfer,
+  type CreateAgentTransferInput,
   createChatAgent,
   type CreateChatAgentInput,
   createChatAgentThread,
+  declineAgentTransfer,
+  IncomingAgentTransfersResponseSchema,
+  type MergeChatAgentsInput,
+  mergeChatAgents,
+  type MoveChatAgentInput,
+  type MoveSummary,
+  moveChatAgent,
   revokeAgentConnection,
   updateAgentConnection,
   type UpdateAgentConnectionInput,
@@ -28,6 +43,10 @@ import {
   type UpdateOAuthGrantInput,
 } from "@/api/oauth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import {
+  INFERENCE_ENDPOINTS_QUERY_KEY,
+  INFERENCE_KEYS_QUERY_KEY,
+} from "@/hooks/useInferenceEndpoints"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -36,6 +55,8 @@ export const CHAT_AGENT_THREADS_QUERY_KEY = "chatAgentThreads"
 export const CHAT_AGENT_SESSIONS_QUERY_KEY = "chatAgentSessions"
 export const AGENT_CONNECTIONS_QUERY_KEY = "agentConnections"
 export const OAUTH_GRANTS_QUERY_KEY = "oauthGrants"
+/** Prefix shared by the outgoing (`[.., agentId]`) and incoming inbox queries. */
+export const AGENT_TRANSFERS_QUERY_KEY = "agentTransfers"
 
 function agentsUrl(kgID: string | undefined): string {
   const params = new URLSearchParams()
@@ -291,6 +312,225 @@ export function useRevokeOAuthGrant() {
     },
     onError: (error: Error) => {
       toast.error(error.message || t(msg("Failed to revoke connection")))
+    },
+  }))
+}
+
+/** Pending outgoing transfer for one agent, or null when there is none (404). */
+export function useAgentTransfer(
+  agentId: Accessor<string>,
+  kg?: Accessor<string | undefined>
+) {
+  const scope = () => kg?.() || ""
+  return useDittoQuery({
+    queryKey: () => [AGENT_TRANSFERS_QUERY_KEY, agentId(), scope()],
+    url: () => {
+      const path = `/api/v5/chat-agents/${encodeURIComponent(agentId())}/transfer`
+      return scope() ? `${path}?kg=${encodeURIComponent(scope())}` : path
+    },
+    schema: AgentTransferSchema.nullable(),
+    enabled: () => agentId().length > 0,
+    fallback: null,
+    staleTime: 15 * 1000,
+    retry: false,
+  })
+}
+
+/** Agent transfers other accounts have addressed to the signed-in user. */
+export function useIncomingAgentTransfers() {
+  return useDittoQuery({
+    queryKey: [AGENT_TRANSFERS_QUERY_KEY, "incoming"],
+    url: "/api/v5/agent-transfers/incoming",
+    schema: IncomingAgentTransfersResponseSchema,
+    staleTime: 30 * 1000,
+  })
+}
+
+/**
+ * Everything a move / merge / accepted transfer can reshuffle: the agent lists
+ * of both graphs, the sidebar thread list, per-agent threads / sessions /
+ * connections, and the inference endpoints + keys that travel with an agent.
+ */
+function invalidateAfterAgentMove(
+  queryClient: ReturnType<typeof useQueryClient>
+) {
+  for (const key of [
+    CHAT_AGENTS_QUERY_KEY,
+    CHAT_AGENT_THREADS_QUERY_KEY,
+    CHAT_AGENT_SESSIONS_QUERY_KEY,
+    AGENT_CONNECTIONS_QUERY_KEY,
+    AGENT_TRANSFERS_QUERY_KEY,
+    INFERENCE_ENDPOINTS_QUERY_KEY,
+    INFERENCE_KEYS_QUERY_KEY,
+    "sessions",
+    "conversations",
+  ]) {
+    queryClient.invalidateQueries({ queryKey: [key] })
+  }
+}
+
+/** "Moved 3 threads, 12 memories and 1 endpoint" — the non-zero parts only. */
+export function moveSummaryText(
+  summary: MoveSummary,
+  t: ReturnType<typeof useT>
+): string {
+  const parts: string[] = []
+  if (summary.threads)
+    parts.push(t(msg("{{n}} threads"), { n: summary.threads }))
+  const memories =
+    summary.pairs + summary.subjectsMoved + summary.subjectsCloned
+  if (memories) parts.push(t(msg("{{n}} memories"), { n: memories }))
+  if (summary.artifacts)
+    parts.push(t(msg("{{n}} artifacts"), { n: summary.artifacts }))
+  if (summary.jobs) parts.push(t(msg("{{n}} jobs"), { n: summary.jobs }))
+  if (summary.endpoints)
+    parts.push(t(msg("{{n}} endpoints"), { n: summary.endpoints }))
+  if (summary.keys) parts.push(t(msg("{{n}} keys"), { n: summary.keys }))
+  return parts.join(", ")
+}
+
+export function useMoveChatAgent() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (vars: {
+      agentId: string
+      input: MoveChatAgentInput
+      /** The agent's CURRENT graph (omit for personal main). */
+      kg?: string
+    }): Promise<ChatAgentMoveResult> =>
+      unwrap(
+        await moveChatAgent(vars.agentId, vars.input, vars.kg),
+        "Failed to move agent"
+      ),
+    onSuccess: (result) => {
+      invalidateAfterAgentMove(queryClient)
+      const detail = moveSummaryText(result.moved, t)
+      toast.success(
+        detail
+          ? t(msg("Agent moved: {{detail}}"), { detail })
+          : t(msg("Agent moved"))
+      )
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || t(msg("Failed to move agent")))
+    },
+  }))
+}
+
+export function useMergeChatAgents() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (vars: {
+      targetAgentId: string
+      input: MergeChatAgentsInput
+      /** The target's graph (omit for personal main). */
+      kg?: string
+    }): Promise<ChatAgentMoveResult> =>
+      unwrap(
+        await mergeChatAgents(vars.targetAgentId, vars.input, vars.kg),
+        "Failed to merge agents"
+      ),
+    onSuccess: (result) => {
+      invalidateAfterAgentMove(queryClient)
+      const detail = moveSummaryText(result.moved, t)
+      toast.success(
+        detail
+          ? t(msg("Agents merged: {{detail}}"), { detail })
+          : t(msg("Agents merged"))
+      )
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || t(msg("Failed to merge agents")))
+    },
+  }))
+}
+
+export function useCreateAgentTransfer() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (vars: {
+      agentId: string
+      input: CreateAgentTransferInput
+      kg?: string
+    }): Promise<AgentTransfer> =>
+      unwrap(
+        await createAgentTransfer(vars.agentId, vars.input, vars.kg),
+        "Failed to send transfer"
+      ),
+    onSuccess: (transfer) => {
+      queryClient.invalidateQueries({ queryKey: [AGENT_TRANSFERS_QUERY_KEY] })
+      toast.success(
+        t(msg("Transfer sent to @{{username}}"), {
+          username: transfer.targetUsername || t(msg("the account")),
+        })
+      )
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || t(msg("Failed to send transfer")))
+    },
+  }))
+}
+
+export function useCancelAgentTransfer() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (vars: { agentId: string; kg?: string }) =>
+      unwrap(
+        await cancelAgentTransfer(vars.agentId, vars.kg),
+        "Failed to cancel transfer"
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [AGENT_TRANSFERS_QUERY_KEY] })
+      toast.success(t(msg("Transfer cancelled")))
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || t(msg("Failed to cancel transfer")))
+    },
+  }))
+}
+
+export function useAcceptAgentTransfer() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (vars: {
+      transferId: number
+      input?: AcceptAgentTransferInput
+    }): Promise<ChatAgentMoveResult> =>
+      unwrap(
+        await acceptAgentTransfer(vars.transferId, vars.input),
+        "Accept failed"
+      ),
+    onSuccess: (result) => {
+      invalidateAfterAgentMove(queryClient)
+      toast.success(
+        t(msg("{{name}} is now your agent"), {
+          name: result.agent.name.trim() || t(msg("The agent")),
+        })
+      )
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || t(msg("Accept failed")))
+    },
+  }))
+}
+
+export function useDeclineAgentTransfer() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (transferId: number) =>
+      unwrap(await declineAgentTransfer(transferId), "Decline failed"),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [AGENT_TRANSFERS_QUERY_KEY] })
+      toast.success(t(msg("Transfer declined")))
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || t(msg("Decline failed")))
     },
   }))
 }

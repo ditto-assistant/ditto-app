@@ -52,13 +52,18 @@ vi.mock("lucide-solid", () => {
   return {
     AlertCircle: Icon,
     Archive: Icon,
+    ArrowRightLeft: Icon,
     Bot: Icon,
+    Check: Icon,
     ChevronRight: Icon,
+    GitMerge: Icon,
     Home: Icon,
     LoaderCircle: Icon,
+    MoreHorizontal: Icon,
     Pin: Icon,
     Plug2: Icon,
     Plus: Icon,
+    Send: Icon,
     Server: Icon,
     SquarePen: Icon,
   }
@@ -181,6 +186,13 @@ vi.mock("@/hooks/useChatAgents", () => ({
       return agentsState.agents ? { agents: agentsState.agents } : undefined
     },
   }),
+  // The agent actions menu mounts its dialogs (and these hooks) only once an
+  // item is chosen; the stubs keep the module shape honest.
+  useMoveChatAgent: () => ({ mutate: vi.fn(), isPending: false }),
+  useMergeChatAgents: () => ({ mutate: vi.fn(), isPending: false }),
+  useCreateAgentTransfer: () => ({ mutate: vi.fn(), isPending: false }),
+  useCancelAgentTransfer: () => ({ mutate: vi.fn(), isPending: false }),
+  useAgentTransfer: () => ({ isPending: true, data: undefined }),
 }))
 
 const mockStartNewAgentThread = vi.fn()

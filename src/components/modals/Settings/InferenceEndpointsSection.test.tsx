@@ -19,15 +19,19 @@ vi.mock("lucide-solid", () => {
     <svg {...props} />
   )
   return {
+    ArrowRightLeft: Icon,
     Check: Icon,
     ChevronDown: Icon,
     ChevronRight: Icon,
     ClipboardCopy: Icon,
     Download: Icon,
     ExternalLink: Icon,
+    GitMerge: Icon,
     KeyRound: Icon,
+    MoreHorizontal: Icon,
     Plus: Icon,
     Search: Icon,
+    Send: Icon,
     Server: Icon,
     Trash2: Icon,
     X: Icon,

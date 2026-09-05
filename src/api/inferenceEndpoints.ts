@@ -53,6 +53,10 @@ export const InferenceEndpointSchema = z.object({
   name: z.string(),
   model: z.string(),
   kgId: z.string().default(""),
+  /** Account that owns the endpoint; members of a Ditto see each other's. */
+  ownerUid: z.string().default(""),
+  /** Set when the endpoint's agent lives in a company Ditto. */
+  companyId: z.string().optional(),
   systemPrompt: z.string().default(""),
   streamGranularity: InferenceGranularitySchema.default("tool"),
   spendPeriod: InferenceSpendPeriodSchema.default("monthly"),
@@ -216,6 +220,10 @@ export interface InferenceEndpointInput {
   slug?: string
   name?: string
   model?: string
+  /**
+   * @deprecated The backend rejects this with 400: the graph an endpoint
+   * records into is changed by moving the endpoint's AGENT into a Ditto.
+   */
   kgId?: string
   systemPrompt?: string
   streamGranularity?: InferenceGranularity

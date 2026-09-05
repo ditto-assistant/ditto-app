@@ -23,10 +23,18 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 export const INFERENCE_ENDPOINTS_QUERY_KEY = "inferenceEndpoints"
 export const INFERENCE_KEYS_QUERY_KEY = "inferenceEndpointKeys"
 
-export function useInferenceEndpoints() {
+/**
+ * The caller's endpoints. With a `kg` accessor the list is instead every
+ * endpoint recording into that graph (any owner), for that Ditto's members.
+ */
+export function useInferenceEndpoints(kg?: Accessor<string | undefined>) {
+  const scope = () => kg?.() || ""
   return useDittoQuery({
-    queryKey: INFERENCE_ENDPOINTS_QUERY_KEY,
-    url: "/api/v5/inference/endpoints",
+    queryKey: () => [INFERENCE_ENDPOINTS_QUERY_KEY, scope()],
+    url: () =>
+      scope()
+        ? `/api/v5/inference/endpoints?kg=${encodeURIComponent(scope())}`
+        : "/api/v5/inference/endpoints",
     schema: InferenceEndpointsResponseSchema,
     staleTime: 60 * 1000,
   })

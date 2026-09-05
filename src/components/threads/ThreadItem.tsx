@@ -41,6 +41,8 @@ interface ThreadItemProps {
   onNewThread?: () => void
   /** Accessible label for the write icon (e.g. "New thread in Work"). */
   newThreadLabel?: string
+  /** Extra trailing controls (the agent actions menu) rendered after Archive. */
+  actions?: JSX.Element
   onSwitch: () => void
   onTogglePinned: () => void
   onArchive: () => void
@@ -312,6 +314,7 @@ export function ThreadItem(props: ThreadItemProps) {
           >
             <Archive class="h-3 w-3" />
           </Button>
+          {props.actions}
         </div>
       </Show>
     </div>
