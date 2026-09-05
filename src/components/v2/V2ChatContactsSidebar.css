@@ -69,6 +69,25 @@
   white-space: nowrap;
 }
 
+/* A reply is streaming into one of this contact's chats: the subtitle reads
+   "Streaming" in ink with a breathing dot (shared .v2-streaming-dot). */
+.v2-chat-contact-row__copy small.is-streaming,
+.v2-chat-contact-conversations small.is-streaming {
+  color: var(--v2-ink);
+  font-weight: 600;
+}
+
+.v2-chat-contact-row.is-streaming .v2-chat-contact-mark {
+  box-shadow: 0 0 0 1.5px var(--v2-ink);
+  animation: v2-live-pulse 1.8s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-chat-contact-row.is-streaming .v2-chat-contact-mark {
+    animation: none;
+  }
+}
+
 .v2-chat-contact-row__copy strong {
   font-size: 13px;
   font-weight: 600;

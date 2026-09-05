@@ -10451,6 +10451,48 @@ button.v2-search-result {
   vertical-align: 1px;
 }
 
+/* A reply is streaming into this chat (locally or in the background). The
+   subtitle says "Streaming" and the dot breathes so the active chat stands out
+   from merely-unread rows at a glance, the way V1's spinning badge did. */
+.v2-thread-row.is-streaming strong {
+  font-weight: 780;
+}
+
+.v2-thread-row small.is-streaming {
+  color: var(--v2-ink);
+  font-weight: 650;
+}
+
+.v2-streaming-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: currentcolor;
+  vertical-align: 1px;
+  animation: v2-live-pulse 1.8s ease-out infinite;
+}
+
+.v2-thread-row.is-streaming .v2-thread-mark {
+  box-shadow: 0 0 0 1.5px var(--v2-ink);
+  animation: v2-live-pulse 1.8s ease-out infinite;
+}
+
+/* Folder / section headers: one breathing dot beside the count when a chat
+   inside is streaming, so a collapsed folder still shows the activity. */
+.v2-streaming-dot.is-folder {
+  margin-right: 0;
+  color: var(--v2-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-streaming-dot,
+  .v2-thread-row.is-streaming .v2-thread-mark {
+    animation: none;
+  }
+}
+
 .v2-thread-mark {
   display: grid;
   width: 34px;
