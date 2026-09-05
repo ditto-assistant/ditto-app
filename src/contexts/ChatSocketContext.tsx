@@ -24,7 +24,7 @@
  * mounting this provider in SimulatorEntry is inert.
  */
 
-import { useQueryClient } from "@tanstack/solid-query"
+import { type InfiniteData, useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
   createContext,
@@ -44,6 +44,7 @@ import {
   publishConnectorProjectionUpdated,
   userTopic,
 } from "@/api/chatSocket"
+import type { Session } from "@/api/sessions"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
@@ -59,6 +60,8 @@ import {
   chatEventInvalidations,
   chatQueueKey,
   type ChatQueueState,
+  finalizedEventScope,
+  isPairFinalizedEvent,
   MAIN_SESSION_ID,
   planQueueMessage,
   planQueueSnapshot,
@@ -149,6 +152,50 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         queryClient.invalidateQueries({ queryKey: ["sessions", kg] })
       }
     }, 1500)
+  }
+
+  // Write-through for thread-list ordering. A completed turn only changes the
+  // thread's updatedAt, so when the thread is already in the cached list we bump
+  // that one row in place (the sidebar re-sorts reactively) and skip the network
+  // entirely — an infinite sessions query refetches EVERY page on invalidation,
+  // which for users with many (connector) threads was a multi-request storm after
+  // each completion. Fall back to the coalesced refetch only when the thread is
+  // not cached yet (created on another device / by a connector) or the list for
+  // that graph was never loaded. The implicit "main" thread is not a sessions
+  // row, so it never needs a list refresh.
+  function refreshSessionOrdering(
+    kgID: string,
+    sessionId: string,
+    uid: string
+  ) {
+    if (!sessionId || sessionId === MAIN_SESSION_ID) return
+    const key = ["sessions", kgID, uid]
+    const cached =
+      queryClient.getQueryData<
+        InfiniteData<{ items: Session[]; nextCursor?: string }>
+      >(key)
+    const known = cached?.pages.some((page) =>
+      page.items.some((session) => session.id === sessionId)
+    )
+    if (!known) {
+      scheduleSessionsInvalidation(kgID)
+      return
+    }
+    const updatedAt = new Date().toISOString()
+    queryClient.setQueryData<
+      InfiniteData<{ items: Session[]; nextCursor?: string }>
+    >(key, (old) => {
+      if (!old) return old
+      return {
+        ...old,
+        pages: old.pages.map((page) => ({
+          ...page,
+          items: page.items.map((session) =>
+            session.id === sessionId ? { ...session, updatedAt } : session
+          ),
+        })),
+      }
+    })
   }
 
   // Surface a server `error` frame. Prefer the human-readable `error` string,
@@ -406,28 +453,35 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           streamPlan.graphId,
           streamPlan.identity
         )
-        // Refresh thread-list ordering (a completed stream bumps updatedAt) —
-        // SCOPED to the active graph and COALESCED so a burst of queued-turn
-        // terminals triggers at most one sessions refetch, not one per terminal.
-        scheduleSessionsInvalidation(streamPlan.graphId)
+        // Refresh thread-list ordering (a completed stream bumps updatedAt):
+        // bump the cached row in place, refetching only if the thread is unknown.
+        refreshSessionOrdering(streamPlan.graphId, streamPlan.sessionId, uid)
         return
       }
 
       // 3. Fallback: invalidation bridge for events without a dedicated reducer
       // (finalized `message`, prompt.status, sync.required).
-      const queryKeys = chatEventInvalidations(event, {
+      const bridgeScope = {
         selfUid: uid,
         kgID: activeKgID(),
         sessionId: activeThreadId() ?? MAIN_SESSION_ID,
         hasActivePendingMessage: conversation.hasActivePendingMessage(),
-      })
+      }
+      const queryKeys = chatEventInvalidations(event, bridgeScope)
       for (const queryKey of queryKeys) {
         // The conversation FEED key is targeted to the one affected thread —
-        // invalidate it immediately. The sessions LIST key is coalesced: a
-        // queued-turn burst finalizes many messages back-to-back and each would
-        // otherwise fire its own sessions refetch (the storm).
+        // invalidate it immediately (a background thread just goes stale and
+        // refetches when opened; the visible thread refetches now). The sessions
+        // LIST is a write-through bump when possible; sync.required and connector
+        // updates carry no thread and take the coalesced refetch.
         if (Array.isArray(queryKey) && queryKey[0] === "sessions") {
-          scheduleSessionsInvalidation(String(queryKey[1] ?? ""))
+          const kgID = String(queryKey[1] ?? "")
+          if (event.type === "sync.required" || !isPairFinalizedEvent(event)) {
+            scheduleSessionsInvalidation(kgID)
+          } else {
+            const target = finalizedEventScope(event, bridgeScope)
+            refreshSessionOrdering(kgID, target.sessionId, uid)
+          }
         } else {
           queryClient.invalidateQueries({ queryKey })
         }

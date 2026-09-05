@@ -19,6 +19,7 @@ import {
   countQueuedMessages,
   countRunningMessages,
   eventTargetsScope,
+  finalizedEventScope,
   isPairFinalizedEvent,
   kgOwnerUid,
   MAIN_SESSION_ID,
@@ -450,6 +451,73 @@ describe("chatEventInvalidations", () => {
       ["conversations", SELF, `user_memories_${OWNER}`, "t-9"],
       ["sessions", `user_memories_${OWNER}`],
     ])
+  })
+
+  it("scopes a BACKGROUND thread's finalized message to that thread's feed", () => {
+    // A queued agent finishing in another thread rides the user topic with the
+    // thread id (agentID) + its graph. The feed the user is reading must stay
+    // untouched; only that thread's cache goes stale.
+    const background = event({
+      type: "message",
+      topic: userTopic(SELF),
+      status: "completed",
+      agentID: "t-background",
+      graphID: `app_acme_${OWNER}`,
+    })
+    expect(
+      chatEventInvalidations(background, scope({ sessionId: "t-active" }))
+    ).toEqual([
+      ["conversations", SELF, `app_acme_${OWNER}`, "t-background"],
+      ["sessions", `app_acme_${OWNER}`],
+    ])
+  })
+
+  it("lets a background thread finalize while THIS thread has a pending message", () => {
+    const background = event({
+      type: "message",
+      topic: userTopic(SELF),
+      status: "completed",
+      agentID: "t-background",
+    })
+    expect(
+      chatEventInvalidations(
+        background,
+        scope({ sessionId: "t-active", hasActivePendingMessage: true })
+      )
+    ).toEqual([
+      ["conversations", SELF, "", "t-background"],
+      ["sessions", ""],
+    ])
+  })
+
+  it("does not refetch the active feed for another thread's prompt.status", () => {
+    const otherThreadDone = event({
+      type: "prompt.status",
+      topic: userTopic(SELF),
+      data: { isStreaming: false, sessionID: "t-other", graphID: "" },
+    })
+    const keys = chatEventInvalidations(
+      otherThreadDone,
+      scope({ sessionId: "t-active" })
+    )
+    expect(keys).toEqual([
+      ["conversations", SELF, "", "t-other"],
+      ["sessions", ""],
+    ])
+  })
+
+  it("assumes the ACTIVE graph for a graph-less frame naming the active thread", () => {
+    const shared = scope({ kgID: `app_acme_${OWNER}`, sessionId: "t-9" })
+    const finalized = event({
+      type: "message",
+      topic: userTopic(SELF),
+      status: "completed",
+      agentID: "t-9",
+    })
+    expect(finalizedEventScope(finalized, shared)).toEqual({
+      graphID: `app_acme_${OWNER}`,
+      sessionId: "t-9",
+    })
   })
 
   it("refreshes only the connector graph after durable thread-name updates", () => {

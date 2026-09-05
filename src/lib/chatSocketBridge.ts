@@ -243,6 +243,48 @@ export function eventTargetsScope(
   )
 }
 
+/** The (graph, thread) a finalized pair/message frame belongs to. */
+export interface FinalizedEventScope {
+  /** kg_id of the thread's graph ("" = main graph, matching the feed key). */
+  graphID: string
+  /** Resolved session id ("main" for the default thread). */
+  sessionId: string
+}
+
+/**
+ * Resolve WHICH thread a finalized frame is about, so the bridge can refresh
+ * that thread's cache and leave every other thread alone. Queue `message`
+ * frames ride the user topic and carry `agentID` (the thread id) + `graphID`
+ * (the thread's kg_id); stream terminals carry a thread topic; prompt.status
+ * carries sessionID/graphID in its payload. Returns the local ACTIVE scope only
+ * when the frame names no thread at all (legacy frame tolerance) — that keeps
+ * the old "refresh what I'm looking at" behavior as the fallback rather than
+ * dropping the refresh.
+ */
+export function finalizedEventScope(
+  event: ChatSocketEvent,
+  scope: ChatBridgeScope
+): FinalizedEventScope {
+  const sessionId = streamSessionIDForEvent(event)
+  if (!sessionId) return { graphID: scope.kgID, sessionId: scope.sessionId }
+  // A frame that names the thread the user is viewing but omits the graph
+  // (legacy prompt.status on the thread topic) is about the active feed.
+  const graphID =
+    eventGraphID(event) || (sessionId === scope.sessionId ? scope.kgID : "")
+  return { graphID, sessionId }
+}
+
+function eventGraphID(event: ChatSocketEvent): string {
+  if (event.graphID) return event.graphID
+  for (const container of [event.data, event.metadata]) {
+    if (!container || typeof container !== "object" || Array.isArray(container))
+      continue
+    const value = (container as Record<string, unknown>).graphID
+    if (typeof value === "string" && value) return value
+  }
+  return ""
+}
+
 /**
  * Map a server event to the query keys to invalidate (possibly none).
  * Triggers: finalized pair/message events, sync.required (missed events →
@@ -250,6 +292,15 @@ export function eventTargetsScope(
  * refresh only their graph's session list, so a background WhatsApp sync can
  * replace phone-number titles with newly resolved contact names without
  * disturbing the active conversation feed.
+ *
+ * Finalized frames are THREAD-SCOPED: a turn completing in a background thread
+ * (a queued agent, another device, a connector) marks THAT thread's feed stale
+ * and never refetches the feed the user is reading. Before this, every
+ * user-topic terminal refetched the active feed + the whole sessions list, which
+ * is what made the app feel slow once the socket started delivering every
+ * completion in real time. The sessions-list key is still returned so the caller
+ * can reorder the list; the caller prefers a cache write-through and falls back
+ * to this refetch only when the thread is not in the cached list yet.
  */
 export function chatEventInvalidations(
   event: ChatSocketEvent,
@@ -266,15 +317,30 @@ export function chatEventInvalidations(
     return [["sessions", event.graphID]]
   }
 
-  if (event.type !== "sync.required" && !isPairFinalizedEvent(event)) return []
   if (!eventTargetsScope(event, scope)) return []
-  if (scope.hasActivePendingMessage) return []
+
+  if (event.type === "sync.required") {
+    if (scope.hasActivePendingMessage) return []
+    return [
+      // Active conversation feed — must match conversationKeys.list exactly.
+      ["conversations", scope.selfUid, scope.kgID, scope.sessionId],
+      // Sessions list for the active graph (prefix-matches ["sessions", kgID,
+      // uid] — useDittoQuery appends the uid segment).
+      ["sessions", scope.kgID],
+    ]
+  }
+
+  if (!isPairFinalizedEvent(event)) return []
+  const target = finalizedEventScope(event, scope)
+  const targetsActiveFeed =
+    target.graphID === scope.kgID && target.sessionId === scope.sessionId
+  // Mid-stream on THIS device, a refetch of the active feed would drop the
+  // optimistic pair; the local finalize path refreshes it when the stream ends.
+  // A background thread's completion is unaffected by that and still lands.
+  if (targetsActiveFeed && scope.hasActivePendingMessage) return []
   return [
-    // Active conversation feed — must match conversationKeys.list exactly.
-    ["conversations", scope.selfUid, scope.kgID, scope.sessionId],
-    // Sessions list for the active graph (prefix-matches ["sessions", kgID,
-    // uid] — useDittoQuery appends the uid segment).
-    ["sessions", scope.kgID],
+    ["conversations", scope.selfUid, target.graphID, target.sessionId],
+    ["sessions", target.graphID],
   ]
 }
 
