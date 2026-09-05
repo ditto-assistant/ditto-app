@@ -83,10 +83,13 @@ const SessionBaseSchema = z.object({
  * The app nests those threads under their endpoint, so the slug repeated what
  * the row's position already said and pushed the part that identifies the
  * conversation out of a narrow sidebar. The gateway no longer writes the prefix
- * and the auto-titler names these threads after their first turn; this strips
- * the prefix from threads that predate both, so every surface (V1 folders, V2
- * contacts) shows just the thread's name. Titles a user or model produced, and
- * endpoint main threads ("inference:work"), come back unchanged.
+ * and names these threads after their first turn — with the title the coding
+ * harness itself generated (Claude Code / Codex ask the model for one right
+ * after the first prompt, through the same endpoint), falling back to Ditto's
+ * own titler. This strips the prefix from threads that predate both, so every
+ * surface (V1 folders, V2 contacts) shows just the thread's name. Titles a
+ * user or model produced, and endpoint main threads ("inference:work"), come
+ * back unchanged.
  */
 export function inferenceSessionDisplayTitle(session: {
   title: string
