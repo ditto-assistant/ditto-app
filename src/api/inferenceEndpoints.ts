@@ -29,6 +29,7 @@ export const InferenceEndpointSchema = z.object({
   modelRoutes: z.record(z.string(), z.string()).default({}),
   modelMode: z.enum(["default", "passthrough"]).default("default"),
   billingMode: z.enum(["ditto", "byok"]).default("ditto"),
+  kindRoutes: z.record(z.string(), z.string()).default({}),
   providerOptions: z.record(z.string(), z.unknown()).default({}),
   memoryDepth: z.number().int(),
   maxToolRounds: z.number().int().default(8),
@@ -181,6 +182,8 @@ export interface InferenceEndpointInput {
   modelRoutes?: Record<string, string>
   modelMode?: "default" | "passthrough"
   billingMode?: "ditto" | "byok"
+  /** request archetype (chat, tool_round, aside, structured_output, probe) → provider model slug */
+  kindRoutes?: Record<string, string>
   providerOptions?: Record<string, unknown>
   memoryDepth?: number
   maxToolRounds?: number

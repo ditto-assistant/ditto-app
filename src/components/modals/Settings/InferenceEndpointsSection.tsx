@@ -587,6 +587,25 @@ const EndpointTraces: Component<{ endpoint: InferenceEndpoint }> = (props) => {
 }
 
 /** Editable settings for one endpoint. */
+const KIND_ORDER = ["chat", "tool_round", "aside", "structured_output", "probe"]
+
+function kindDescription(kind: string, t: ReturnType<typeof useT>): string {
+  switch (kind) {
+    case "chat":
+      return t(msg("your turns"))
+    case "tool_round":
+      return t(msg("tool results the harness feeds back"))
+    case "aside":
+      return t(msg("housekeeping prompts under a smaller model"))
+    case "structured_output":
+      return t(msg("JSON / forced-tool answers"))
+    case "probe":
+      return t(msg("quota and connectivity checks"))
+    default:
+      return ""
+  }
+}
+
 const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const t = useT()
   const update = useUpdateInferenceEndpoint()
@@ -604,6 +623,25 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const [billingMode, setBillingMode] = createSignal<"ditto" | "byok">(
     props.endpoint.billingMode
   )
+  const [kindRoutes, setKindRoutes] = createSignal<Record<string, string>>({
+    ...props.endpoint.kindRoutes,
+  })
+  const [kindEditing, setKindEditing] = createSignal<string | null>(null)
+  const setKindRoute = (kind: string, model: string) =>
+    setKindRoutes((r) => {
+      const next = { ...r }
+      if (model) next[kind] = model
+      else delete next[kind]
+      return next
+    })
+  const seenKinds = createMemo<string[]>(() => {
+    const kinds = new Set<string>(Object.keys(kindRoutes()))
+    for (const m of seenModels())
+      for (const k of Object.keys(m.kinds)) kinds.add(k)
+    return KIND_ORDER.filter((k) => kinds.has(k)).concat(
+      [...kinds].filter((k) => !KIND_ORDER.includes(k)).sort()
+    )
+  })
   const [routes, setRoutes] = createSignal<Record<string, string>>({
     ...props.endpoint.modelRoutes,
   })
@@ -672,6 +710,7 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
         modelRoutes: routes(),
         modelMode: modelMode(),
         billingMode: billingMode(),
+        kindRoutes: kindRoutes(),
         memoryDepth: depth(),
         maxToolRounds: rounds(),
         systemPrompt: systemPrompt().trim(),
@@ -834,13 +873,15 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
       </div>
       <div class="space-y-2">
         <Label>
-          <T>Models seen on this endpoint</T>
+          <T>Activity on this endpoint</T>
         </Label>
         <p class="text-xs text-muted-foreground">
           <T>
-            Every model id your harness sent, with what Ditto ran. Map any of
-            them to a different model, e.g. route the Haiku classifier calls to
-            a cheaper model.
+            Every model id your harness sent in the last 30 days, with what
+            Ditto ran and how each request was shaped: a chat turn, a tool
+            round, an aside (a short housekeeping prompt the harness sends under
+            a smaller model — titles, classifiers), structured output, or a
+            probe. Map a model id, or pin an archetype to a model below.
           </T>
         </p>
         <Show
@@ -910,6 +951,60 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
             </For>
           </div>
         </Show>
+        <div class="space-y-1.5">
+          <p class="text-xs font-medium">
+            <T>Route by request archetype</T>
+          </p>
+          <For each={seenKinds()}>
+            {(kind) => (
+              <div class="space-y-1 rounded-md border border-border/60 p-2">
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                  <Badge variant="outline">{kind}</Badge>
+                  <span class="text-muted-foreground">
+                    {kindDescription(kind, t)}
+                  </span>
+                  <span class="text-muted-foreground">→</span>
+                  <button
+                    type="button"
+                    class="min-w-0 flex-1 truncate rounded border border-input bg-background px-2 py-1 text-left font-mono"
+                    onClick={() =>
+                      setKindEditing(kindEditing() === kind ? null : kind)
+                    }
+                  >
+                    {kindRoutes()[kind] ?? t(msg("requested model"))}
+                    <Show when={!kindRoutes()[kind]}>
+                      <span class="ml-1 text-muted-foreground">
+                        (<T>auto</T>)
+                      </span>
+                    </Show>
+                  </button>
+                  <Show when={kindRoutes()[kind]}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      class="h-7 px-2 text-xs"
+                      onClick={() => setKindRoute(kind, "")}
+                    >
+                      <T>Reset</T>
+                    </Button>
+                  </Show>
+                </div>
+                <Show when={kindEditing() === kind}>
+                  <ModelPicker
+                    value={kindRoutes()[kind] ?? ""}
+                    onSelect={(n) => {
+                      setKindRoute(kind, n)
+                      setKindEditing(null)
+                    }}
+                    defaultLabel={t(msg("requested model"))}
+                    hideSelectedSummary
+                  />
+                </Show>
+              </div>
+            )}
+          </For>
+        </div>
       </div>
       <div class="space-y-2">
         <div class="flex items-center justify-between">
