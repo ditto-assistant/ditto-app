@@ -30,6 +30,14 @@ const SessionMetadataSchema = z.object({
       parentThreadId: z.string().optional(),
       // The inference_sessions row backing this thread (traces live there).
       sessionId: z.string().optional(),
+      // Set when the session was restored from a teleport capsule (a Ditto
+      // Code cloud session resuming a local coding session).
+      teleport: z
+        .object({
+          capsuleId: z.string().optional(),
+          generation: z.number().int().optional(),
+        })
+        .optional(),
     })
     .optional(),
 })
