@@ -60,6 +60,29 @@ const SessionMetadataSchema = z.object({
     .optional(),
 })
 
+/** Human label for a coding harness detected by the inference gateway. */
+export function inferenceHarnessLabel(harness: string | undefined): string {
+  const value = (harness ?? "").trim()
+  switch (value) {
+    case "claude-code":
+      return "Claude Code"
+    case "codex":
+      return "Codex"
+    default:
+      return value
+  }
+}
+
+/**
+ * True for a thread the inference gateway owns: an endpoint's main thread or
+ * one of the coding-agent sessions nested under it. Keyed off metadata, never
+ * off the "inference:<slug>" default title, which is only a display name.
+ */
+export const isInferenceSession = (session: Session): boolean =>
+  session.metadata?.kind === "inference_endpoint" ||
+  !!session.metadata?.inference ||
+  (session.metadata?.source ?? "").startsWith("inference:")
+
 // Backend normalizes to "chat" | "external" (sessioncache/thread_types.go).
 // Default to "chat" for defensiveness against older cached payloads.
 const SessionTypeSchema = z

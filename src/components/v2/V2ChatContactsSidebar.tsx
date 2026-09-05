@@ -28,6 +28,8 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
   buildV2ChatContacts,
   type V2ChatContact,
+  type V2ChatContactConversation,
+  type V2ChatContactSection,
 } from "@/components/v2/v2ChatContacts"
 import { isImageArtifact } from "@/lib/artifactTypes"
 import "./V2ChatContactsSidebar.css"
@@ -52,6 +54,29 @@ const formatActivity = (value: string): string => {
     month: "short",
     day: "numeric",
   })}`
+}
+
+/** A conversation row's second line: "<detail> · Active Sep 5", or the date. */
+const conversationSubtitle = (
+  conversation: V2ChatContactConversation
+): string => {
+  const activity = formatActivity(conversation.updatedAt)
+  return conversation.detail ? `${conversation.detail} · ${activity}` : activity
+}
+
+/** Which Settings tab owns a contact's configuration. */
+const settingsTabForContact = (
+  contact: V2ChatContact
+): "apps" | "agents" | "general" => {
+  switch (contact.kind) {
+    case "app":
+      return "apps"
+    case "inference":
+    case "agents":
+      return "agents"
+    default:
+      return "general"
+  }
 }
 
 const isBookmarkArtifact = (artifact: AgentArtifact): boolean =>
@@ -205,13 +230,7 @@ export default function V2ChatContactsSidebar(props: {
                 <button
                   type="button"
                   onClick={() => {
-                    surfaces.openSettings(
-                      contact().kind === "app"
-                        ? "apps"
-                        : contact().kind === "agent"
-                          ? "agents"
-                          : "general"
-                    )
+                    surfaces.openSettings(settingsTabForContact(contact()))
                     props.onNavigate?.()
                   }}
                 >
@@ -277,30 +296,44 @@ export default function V2ChatContactsSidebar(props: {
             >
               <Switch>
                 <Match when={selectedTab() === "chats"}>
-                  <div class="v2-chat-contact-conversations">
-                    <For each={contact().conversations}>
-                      {(conversation) => (
-                        <button
-                          type="button"
-                          classList={{
-                            "is-active": conversation.id === activeThreadId(),
-                            "is-streaming":
-                              isConversationStreaming(conversation),
-                          }}
-                          onClick={() => openConversation(conversation.id)}
-                        >
-                          <MessageCircle size={17} />
-                          <span>
-                            <strong>{conversation.title}</strong>
-                            <StreamingSubtitle
-                              streaming={isConversationStreaming(conversation)}
-                              text={formatActivity(conversation.updatedAt)}
+                  {/* A consolidated contact (endpoints, external agents) lists
+                      its conversations in sections — one per endpoint or
+                      multi-thread agent — so the identities the rail no longer
+                      spends a row on each stay legible one level down. */}
+                  <Show
+                    when={contact().sections}
+                    fallback={
+                      <ConversationList
+                        conversations={contact().conversations}
+                        activeThreadId={activeThreadId()}
+                        isStreaming={isConversationStreaming}
+                        onOpen={openConversation}
+                      />
+                    }
+                  >
+                    {(sections) => (
+                      <For each={sections()}>
+                        {(section: V2ChatContactSection) => (
+                          <section
+                            class="v2-chat-contact-section"
+                            aria-label={section.label || undefined}
+                          >
+                            <Show when={section.label}>
+                              <p class="v2-chat-contact-panel__eyebrow">
+                                {section.label}
+                              </p>
+                            </Show>
+                            <ConversationList
+                              conversations={section.conversations}
+                              activeThreadId={activeThreadId()}
+                              isStreaming={isConversationStreaming}
+                              onOpen={openConversation}
                             />
-                          </span>
-                        </button>
-                      )}
-                    </For>
-                  </div>
+                          </section>
+                        )}
+                      </For>
+                    )}
+                  </Show>
                 </Match>
                 <Match when={selectedTab() === "links"}>
                   <ContactEmptyState
@@ -350,6 +383,39 @@ export default function V2ChatContactsSidebar(props: {
   )
 }
 
+function ConversationList(props: {
+  conversations: V2ChatContactConversation[]
+  activeThreadId: string | null
+  isStreaming: (conversation: { id: string | null }) => boolean
+  onOpen: (id: string | null) => void
+}) {
+  return (
+    <div class="v2-chat-contact-conversations">
+      <For each={props.conversations}>
+        {(conversation) => (
+          <button
+            type="button"
+            classList={{
+              "is-active": conversation.id === props.activeThreadId,
+              "is-streaming": props.isStreaming(conversation),
+            }}
+            onClick={() => props.onOpen(conversation.id)}
+          >
+            <MessageCircle size={17} />
+            <span>
+              <strong>{conversation.title}</strong>
+              <StreamingSubtitle
+                streaming={props.isStreaming(conversation)}
+                text={conversationSubtitle(conversation)}
+              />
+            </span>
+          </button>
+        )}
+      </For>
+    </div>
+  )
+}
+
 /** The row's second line: "Streaming" while a reply is in flight, else `text`. */
 function StreamingSubtitle(props: { streaming: boolean; text: string }) {
   return (
@@ -378,6 +444,15 @@ function ContactMark(props: { contact: V2ChatContact; large?: boolean }) {
             logoKey={props.contact.logoKey || props.contact.provider || ""}
             size={props.large ? 32 : 22}
           />
+        </Match>
+        {/* The consolidated contacts are not people: the endpoints get the
+            code glyph (coding harnesses stream through them), external agents
+            the plug — the same marks the mobile directory uses. */}
+        <Match when={props.contact.kind === "inference"}>
+          <V2Icon name="code-mode" size={props.large ? 30 : 20} />
+        </Match>
+        <Match when={props.contact.kind === "agents"}>
+          <V2Icon name="plug" size={props.large ? 30 : 20} />
         </Match>
       </Switch>
     </span>

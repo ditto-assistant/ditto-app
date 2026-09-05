@@ -1,13 +1,37 @@
 import type { Connection } from "@/api/connectors"
-import { isSearchCardSession, type Session } from "@/api/sessions"
+import {
+  inferenceHarnessLabel,
+  isInferenceSession,
+  isSearchCardSession,
+  type Session,
+} from "@/api/sessions"
 
-export type V2ChatContactKind = "ditto" | "agent" | "app"
+/**
+ * `ditto`: Main Ditto. `app`: one connected chat app account (Telegram, Slack,
+ * …). `inference`: every inference endpoint and the coding-agent sessions under
+ * them, as ONE contact. `agents`: every external agent (an MCP client such as
+ * claude.ai or Cursor, one thread per source), as ONE contact.
+ */
+export type V2ChatContactKind = "ditto" | "app" | "inference" | "agents"
 
 export interface V2ChatContactConversation {
   id: string | null
   title: string
+  /** Leads the row's second line ("Claude Code · Active Sep 5"). */
+  detail?: string
   status: string
   updatedAt: string
+}
+
+/**
+ * One group of conversations inside a consolidated contact's detail — an
+ * endpoint's sessions, or an external agent's threads. An empty label renders
+ * the rows without a heading.
+ */
+export interface V2ChatContactSection {
+  key: string
+  label: string
+  conversations: V2ChatContactConversation[]
 }
 
 export interface V2ChatContact {
@@ -20,7 +44,10 @@ export interface V2ChatContact {
   resourceAgentId?: string
   status: string
   updatedAt: string
+  /** Every conversation, newest first — what streaming and "Message" read. */
   conversations: V2ChatContactConversation[]
+  /** Set on consolidated contacts; the detail panel renders these instead. */
+  sections?: V2ChatContactSection[]
 }
 
 const timestamp = (value: string): number => Date.parse(value) || 0
@@ -82,6 +109,160 @@ const appContactName = (
   )
 }
 
+const plural = (count: number, noun: string): string =>
+  `${count} ${noun}${count === 1 ? "" : "s"}`
+
+const newestSession = (sessions: readonly Session[]): Session =>
+  sessions.reduce((current, session) =>
+    timestamp(session.updatedAt) > timestamp(current.updatedAt)
+      ? session
+      : current
+  )
+
+/** The endpoint's slug from a gateway thread's metadata ("inference:work" → "work"). */
+const inferenceEndpointSlug = (session: Session): string =>
+  session.metadata?.inference?.slug?.trim() ||
+  (session.metadata?.source ?? "").replace(/^inference:/, "").trim() ||
+  session.title.replace(/^inference:/, "").trim() ||
+  "endpoint"
+
+/**
+ * Folds every inference endpoint into one contact. Each endpoint is a section
+ * of the detail: its main thread first (the endpoint's own conversation), then
+ * the coding-agent sessions under it, newest first, each naming its harness.
+ * The chats rail lists identities, and "the endpoints" is one identity — two
+ * raw "inference:endpoint-…" rows told the user nothing the sections don't.
+ */
+function buildInferenceContact(
+  sessions: readonly Session[]
+): V2ChatContact | null {
+  if (sessions.length === 0) return null
+  const byEndpoint = new Map<string, Session[]>()
+  for (const session of sessions) {
+    const key =
+      session.metadata?.inference?.endpointId?.trim() ||
+      inferenceEndpointSlug(session).toLowerCase()
+    byEndpoint.set(key, [...(byEndpoint.get(key) ?? []), session])
+  }
+  const sections: V2ChatContactSection[] = [...byEndpoint.entries()]
+    .map(([key, group]) => {
+      const slug = inferenceEndpointSlug(newestSession(group))
+      const main = group.find(
+        (session) => !session.metadata?.inference?.session
+      )
+      const runs = group
+        .filter((session) => session !== main)
+        .map(
+          (session): V2ChatContactConversation => ({
+            ...toConversation(session),
+            detail:
+              inferenceHarnessLabel(session.metadata?.inference?.harness) ||
+              "Session",
+          })
+        )
+        .sort(newestFirst)
+      const conversations = main
+        ? [
+            {
+              ...toConversation(main),
+              title: slug,
+              detail: "Endpoint",
+            },
+            ...runs,
+          ]
+        : runs
+      return { key, label: slug, conversations }
+    })
+    .sort(
+      (left, right) =>
+        timestamp(latestValue(right.conversations)) -
+        timestamp(latestValue(left.conversations))
+    )
+  const conversations = sections
+    .flatMap((section) => section.conversations)
+    .sort(newestFirst)
+  const runCount = sections.reduce(
+    (total, section) =>
+      total +
+      section.conversations.filter((chat) => chat.detail !== "Endpoint").length,
+    0
+  )
+  // Files/Images scope to one agent; with one endpoint that is its main thread.
+  const soleMain =
+    sections.length === 1
+      ? sessions.find((session) => !session.metadata?.inference?.session)
+      : undefined
+  return {
+    id: "inference",
+    kind: "inference",
+    name: "Inference endpoints",
+    subtitle: `${plural(sections.length, "endpoint")} · ${plural(runCount, "session")}`,
+    resourceAgentId: soleMain?.id,
+    status: "Connected",
+    updatedAt: latestValue(conversations),
+    conversations,
+    sections,
+  }
+}
+
+/**
+ * Folds every external agent (claude.ai, Cursor, an MCP client — one thread
+ * per source, usually) into one contact. An agent with a single thread is one
+ * row named after the agent; an agent with several gets its own section.
+ */
+function buildExternalAgentsContact(
+  groups: Map<string, Session[]>
+): V2ChatContact | null {
+  if (groups.size === 0) return null
+  const agentName = (latest: Session): string =>
+    latest.metadata?.source?.trim() || latest.title || "Connected agent"
+  const singles: V2ChatContactConversation[] = []
+  const multi: V2ChatContactSection[] = []
+  let soleAgentId: string | undefined
+  for (const [key, group] of groups) {
+    const latest = newestSession(group)
+    if (groups.size === 1) {
+      soleAgentId =
+        latest.metadata?.agentId?.trim() ||
+        latest.metadata?.agentUserID?.trim() ||
+        undefined
+    }
+    if (group.length === 1) {
+      singles.push({ ...toConversation(group[0]), title: agentName(latest) })
+      continue
+    }
+    multi.push({
+      key,
+      label: agentName(latest),
+      conversations: group.map(toConversation).sort(newestFirst),
+    })
+  }
+  const sections: V2ChatContactSection[] = [
+    ...(singles.length
+      ? [{ key: "agents", label: "", conversations: singles.sort(newestFirst) }]
+      : []),
+    ...multi.sort(
+      (left, right) =>
+        timestamp(latestValue(right.conversations)) -
+        timestamp(latestValue(left.conversations))
+    ),
+  ]
+  const conversations = sections
+    .flatMap((section) => section.conversations)
+    .sort(newestFirst)
+  return {
+    id: "agents:external",
+    kind: "agents",
+    name: "External agents",
+    subtitle: plural(groups.size, "agent"),
+    resourceAgentId: soleAgentId,
+    status: "Connected",
+    updatedAt: latestValue(conversations),
+    conversations,
+    sections,
+  }
+}
+
 /**
  * Projects a mixed session feed into the identities that own those chats.
  * Individual conversations intentionally stay one level down in contact
@@ -122,9 +303,14 @@ export function buildV2ChatContacts(
 
   const providerGroups = new Map<string, Session[]>()
   const agentGroups = new Map<string, Session[]>()
+  const inferenceSessions: Session[] = []
 
   for (const session of visibleSessions) {
     if (session.type !== "external") continue
+    if (isInferenceSession(session)) {
+      inferenceSessions.push(session)
+      continue
+    }
     const provider = session.metadata?.provider?.trim()
     if (provider) {
       const connection = connectionForSession(connections, session)
@@ -173,29 +359,10 @@ export function buildV2ChatContacts(
     })
   }
 
-  for (const [agentKey, groupedSessions] of agentGroups) {
-    const conversations = groupedSessions.map(toConversation).sort(newestFirst)
-    const latest = groupedSessions.reduce((current, session) =>
-      timestamp(session.updatedAt) > timestamp(current.updatedAt)
-        ? session
-        : current
-    )
-    const resourceAgentId =
-      latest.metadata?.agentId?.trim() ||
-      latest.metadata?.agentUserID?.trim() ||
-      undefined
-    contacts.push({
-      id: `agent:${agentKey}`,
-      kind: "agent",
-      name:
-        latest.metadata?.source?.trim() || latest.title || "Connected agent",
-      subtitle: countLabel(conversations.length),
-      resourceAgentId,
-      status: latest.status || "Connected",
-      updatedAt: latestValue(conversations),
-      conversations,
-    })
-  }
+  const inference = buildInferenceContact(inferenceSessions)
+  if (inference) contacts.push(inference)
+  const agents = buildExternalAgentsContact(agentGroups)
+  if (agents) contacts.push(agents)
 
   return [
     contacts[0],

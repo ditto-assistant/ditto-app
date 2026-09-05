@@ -105,7 +105,7 @@ describe("buildV2ChatContacts", () => {
     })
   })
 
-  it("uses stable external-agent metadata without guessing from titles", () => {
+  it("folds every external agent into one contact, sectioned by agent", () => {
     const contacts = buildV2ChatContacts([
       session("agent-chat-one", {
         type: "external",
@@ -116,24 +116,141 @@ describe("buildV2ChatContacts", () => {
         type: "external",
         title: "Second run",
         metadata: { source: "Claude Code", agentId: "claimed-agent" },
+        updatedAt: "2026-08-28T13:00:00.000Z",
       }),
       session("unlinked-agent", {
         type: "external",
-        title: "Cursor",
+        title: "cursor",
         metadata: { source: "Cursor" },
+      }),
+      session("grok-agent", {
+        type: "external",
+        title: "grok",
+        metadata: { source: "grok" },
+        updatedAt: "2026-08-28T14:00:00.000Z",
       }),
     ])
 
     expect(contacts.slice(1).map((contact) => contact.id)).toEqual([
-      "agent:claimed-agent",
-      "agent:cursor",
+      "agents:external",
     ])
     expect(contacts[1]).toMatchObject({
-      name: "Claude Code",
-      resourceAgentId: "claimed-agent",
-      subtitle: "2 chats",
+      kind: "agents",
+      name: "External agents",
+      subtitle: "3 agents",
     })
-    expect(contacts[2].resourceAgentId).toBeUndefined()
+    // Several agents own artifacts: no single resource scope to show.
+    expect(contacts[1].resourceAgentId).toBeUndefined()
+    // Single-thread agents are one unlabeled row each, named after the agent;
+    // an agent with several threads gets its own section.
+    expect(
+      contacts[1].sections?.map((section) => [
+        section.label,
+        section.conversations.map((chat) => chat.title),
+      ])
+    ).toEqual([
+      ["", ["grok", "Cursor"]],
+      ["Claude Code", ["Second run", "First run"]],
+    ])
+    expect(contacts[1].conversations.map((chat) => chat.title)).toEqual([
+      "grok",
+      "Second run",
+      "Cursor",
+      "First run",
+    ])
+  })
+
+  it("keeps a lone external agent's resource scope", () => {
+    const contacts = buildV2ChatContacts([
+      session("only", {
+        type: "external",
+        title: "claude.ai",
+        metadata: { source: "claude.ai", agentId: "claude-agent" },
+      }),
+    ])
+    expect(contacts[1]).toMatchObject({
+      id: "agents:external",
+      subtitle: "1 agent",
+      resourceAgentId: "claude-agent",
+    })
+  })
+
+  it("folds every inference endpoint into one contact, sectioned by endpoint", () => {
+    const inference = (slug: string, session_?: string, harness?: string) => ({
+      kind: "inference_endpoint",
+      source: `inference:${slug}`,
+      inference: {
+        endpointId: `ep-${slug}`,
+        slug,
+        session: session_ ?? "",
+        harness,
+      },
+    })
+    const contacts = buildV2ChatContacts([
+      session("external:inference-work", {
+        type: "external",
+        title: "inference:work",
+        metadata: inference("work"),
+      }),
+      session("external:inference-work-s1", {
+        type: "external",
+        title: "Fix the login redirect",
+        metadata: inference("work", "9e9a93c3-1", "claude-code"),
+        updatedAt: "2026-08-28T15:00:00.000Z",
+      }),
+      session("external:inference-work-s2", {
+        type: "external",
+        title: "codex 5282a1f0",
+        metadata: inference("work", "5282a1f0-1", "codex"),
+        updatedAt: "2026-08-28T14:00:00.000Z",
+      }),
+      session("external:inference-lab", {
+        type: "external",
+        title: "inference:lab",
+        metadata: inference("lab"),
+        updatedAt: "2026-08-28T13:00:00.000Z",
+      }),
+    ])
+
+    expect(contacts.slice(1).map((contact) => contact.id)).toEqual([
+      "inference",
+    ])
+    expect(contacts[1]).toMatchObject({
+      kind: "inference",
+      name: "Inference endpoints",
+      subtitle: "2 endpoints · 2 sessions",
+      resourceAgentId: undefined,
+    })
+    expect(
+      contacts[1].sections?.map((section) => [
+        section.label,
+        section.conversations.map((chat) => [chat.title, chat.detail]),
+      ])
+    ).toEqual([
+      [
+        "work",
+        [
+          ["work", "Endpoint"],
+          ["Fix the login redirect", "Claude Code"],
+          ["codex 5282a1f0", "Codex"],
+        ],
+      ],
+      ["lab", [["lab", "Endpoint"]]],
+    ])
+  })
+
+  it("scopes a lone endpoint's resources to its main thread", () => {
+    const contacts = buildV2ChatContacts([
+      session("external:inference-work", {
+        type: "external",
+        title: "inference:work",
+        metadata: { inference: { slug: "work", session: "" } },
+      }),
+    ])
+    expect(contacts[1]).toMatchObject({
+      subtitle: "1 endpoint · 0 sessions",
+      resourceAgentId: "external:inference-work",
+    })
   })
 
   it("keeps same-provider accounts and their artifacts separate", () => {
