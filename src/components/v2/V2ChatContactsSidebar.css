@@ -265,6 +265,10 @@
   font-size: 10px;
 }
 
+.v2-chat-contact-section + .v2-chat-contact-section {
+  margin-top: 10px;
+}
+
 .v2-chat-contact-panel__eyebrow {
   margin: 3px 6px 7px;
   color: var(--v2-muted);

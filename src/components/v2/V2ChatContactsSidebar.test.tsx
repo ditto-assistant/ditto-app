@@ -242,4 +242,95 @@ describe("V2ChatContactsSidebar", () => {
       "telegram-agent"
     )
   })
+
+  it("folds inference endpoints into one contact with a sectioned detail", async () => {
+    const inference = (slug: string, session_ = "", harness?: string) => ({
+      kind: "inference_endpoint",
+      source: `inference:${slug}`,
+      inference: { endpointId: `ep-${slug}`, slug, session: session_, harness },
+    })
+    const added: Session[] = [
+      {
+        id: "external:inference-work",
+        type: "external",
+        title: "inference:work",
+        status: "active",
+        pinned: false,
+        metadata: inference("work"),
+        createdAt: "2026-08-28T12:00:00.000Z",
+        updatedAt: "2026-08-28T14:00:00.000Z",
+      },
+      {
+        id: "external:inference-work-s1",
+        type: "external",
+        title: "Fix the login redirect",
+        status: "active",
+        pinned: false,
+        metadata: inference("work", "9e9a93c3-1", "claude-code"),
+        createdAt: "2026-08-28T12:00:00.000Z",
+        updatedAt: "2026-08-28T15:00:00.000Z",
+      },
+      {
+        id: "external:inference-lab",
+        type: "external",
+        title: "inference:lab",
+        status: "active",
+        pinned: false,
+        metadata: inference("lab"),
+        createdAt: "2026-08-28T12:00:00.000Z",
+        updatedAt: "2026-08-28T13:00:00.000Z",
+      },
+      {
+        id: "external:grok",
+        type: "external",
+        title: "grok",
+        status: "active",
+        pinned: false,
+        metadata: { source: "grok" },
+        createdAt: "2026-08-28T12:00:00.000Z",
+        updatedAt: "2026-08-28T12:30:00.000Z",
+      },
+    ]
+    sessions.push(...added)
+    try {
+      render(() => <V2ChatContactsSidebar />)
+
+      // Two endpoints and one MCP agent spend two rows, not three — and none
+      // of them is a raw "inference:…" title.
+      expect(
+        screen.queryByRole("button", { name: /inference:/ })
+      ).not.toBeInTheDocument()
+      const endpoints = screen.getByRole("button", {
+        name: "Open Inference endpoints details",
+      })
+      expect(endpoints).toHaveTextContent("2 endpoints · 1 session")
+      expect(
+        screen.getByRole("button", { name: "Open External agents details" })
+      ).toHaveTextContent("1 agent")
+
+      await fireEvent.click(endpoints)
+      const detail = screen.getByRole("region", {
+        name: "Inference endpoints details",
+      })
+      expect(detail).toBeInTheDocument()
+      // One section per endpoint, newest first; the endpoint's own thread
+      // leads its section and sessions name their harness.
+      expect(screen.getByRole("region", { name: "work" })).toHaveTextContent(
+        "workEndpoint · Active Aug 28Fix the login redirectClaude Code · Active Aug 28"
+      )
+      expect(screen.getByRole("region", { name: "lab" })).toBeInTheDocument()
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^Fix the login redirect/ })
+      )
+      expect(mocks.openThread).toHaveBeenCalledWith(
+        "external:inference-work-s1"
+      )
+
+      await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+      expect(mocks.openSettings).toHaveBeenCalledWith("agents")
+    } finally {
+      sessions.splice(sessions.length - added.length, added.length)
+    }
+  })
 })

@@ -536,6 +536,48 @@ export const simulatorSessions: Session[] = [
       updatedAt: `2026-04-30T0${8 - index}:30:00.000Z`,
     })
   ),
+  // A second, quieter endpoint: with two, the V2 chats rail folds them into one
+  // "Inference endpoints" contact whose detail sections them by endpoint.
+  {
+    id: "external:inference-sim-work",
+    type: "external",
+    title: "inference:work",
+    status: "active",
+    pinned: false,
+    metadata: {
+      kind: "inference_endpoint",
+      source: "inference:work",
+      inference: {
+        endpointId: "sim-endpoint-work",
+        slug: "work",
+        model: "anthropic/claude-opus-5",
+        session: "",
+      },
+    },
+    createdAt: "2026-04-29T07:00:00.000Z",
+    updatedAt: "2026-04-29T18:10:00.000Z",
+  },
+  {
+    id: "external:inference-sim-work-s1",
+    type: "external",
+    title: "Wire the billing webhook retries",
+    status: "active",
+    pinned: false,
+    metadata: {
+      kind: "inference_endpoint",
+      source: "inference:work",
+      inference: {
+        endpointId: "sim-endpoint-work",
+        slug: "work",
+        model: "anthropic/claude-opus-5",
+        session: "c0ffee42-8886-4f4e-9462-ca5a0978cc5b",
+        harness: "claude-code",
+        parentThreadId: "external:inference-sim-work",
+      },
+    },
+    createdAt: "2026-04-29T07:30:00.000Z",
+    updatedAt: "2026-04-29T18:10:00.000Z",
+  },
   // An inference endpoint (the OpenAI/Anthropic-compatible gateway) with the
   // coding-agent sessions nested under it. Three title states the sidebar must
   // render as plain thread names: one the auto-titler has already named, one
