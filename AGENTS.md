@@ -49,12 +49,22 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
 
 ## PR Preview Backend Pinning
 
-Firebase PR previews read the backend alias from the PR title. Add a bracketed
-marker to choose the backend compiled into the staging build:
+Firebase PR previews read the backend selection from the PR title. Add a
+bracketed marker to choose the backend compiled into the staging build:
 
 - `[backend:prod]` or `[backend=prod]`
 - `[backend:staging]`
 - `[backend:staging-1]` through `[backend:staging-8]`
+- `[backend:feature/my-branch]` for an existing branch in the backend repository
+
+A branch marker provisions `https://pr-N-api.heyditto.ai` on prod-2 with its own
+database cloned from a recent validated production-replica snapshot. Cloudflare
+DNS is managed through Terraform. The workflow builds the frontend against
+that URL, publishes Firebase, then links the backend to the frontend preview.
+Retagging redeploys; closing the frontend PR cleans up its backend and database.
+After another backend push, rerun this frontend's preview workflow. A retry at
+the same backend commit preserves its healthy database. Staging aliases remain
+compatibility targets; new branch previews do not consume a fixed staging slot.
 
 If the PR title has no backend marker, the preview defaults to `prod`. Invalid
 markers fail the preview build. Pinned builds make the Dev settings tab

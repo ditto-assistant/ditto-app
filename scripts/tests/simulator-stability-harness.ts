@@ -915,6 +915,14 @@ async function runSettingsMCPInteractionStability(page: Page) {
   await nameInput.scrollIntoViewIfNeeded()
   await nameInput.fill("scroll-stability-probe")
   await nameInput.focus()
+  // Let the browser deliver the setup scroll before resetting the queries.
+  // Otherwise the tab's pending scroll restoration races this baseline.
+  await panel.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      })
+  )
 
   const before = await panel.evaluate((element) => {
     element.dataset.mcpStabilityProbe = "true"
