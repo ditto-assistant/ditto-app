@@ -14,6 +14,7 @@ import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
 import { useThreads } from "@/hooks/useThreads"
+import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import {
   groupConnectorSessions,
   isConnectorFolderOpen,
@@ -53,6 +54,12 @@ export default function V2ThreadList(props: {
     sessions,
   } = useThreads()
   const surfaces = useSurfaceCoordinator()
+  // Which chats have a reply in flight right now (local send or background
+  // stream) — the row says "Streaming" and its mark breathes.
+  const { isThreadStreaming } = useThreadStreaming()
+  const streamingCount = (items: Session[]): number =>
+    items.filter((session) => isThreadStreaming(session.id)).length
+  const mainStreaming = (): boolean => isThreadStreaming("main")
   const { isMac } = getPlatformInfo()
   const searchInputId = createUniqueId()
   let searchInputRef: HTMLInputElement | undefined
@@ -151,6 +158,14 @@ export default function V2ThreadList(props: {
   )
   const externalAgentUnreadCount = createMemo(
     () => externalAgents().filter(isThreadUnread).length
+  )
+  const connectorStreamingCount = createMemo(() =>
+    streamingCount(
+      externalSessions().filter((session) => session.metadata?.provider)
+    )
+  )
+  const externalAgentStreamingCount = createMemo(() =>
+    streamingCount(externalAgents())
   )
   const folderUnreadCount = (items: Session[]): number =>
     items.filter(isThreadUnread).length
@@ -299,6 +314,7 @@ export default function V2ThreadList(props: {
                       mainSurface() === "chat" &&
                       activeThreadId() === session.id,
                     "is-unread": isThreadUnread(session),
+                    "is-streaming": isThreadStreaming(session.id),
                   }}
                   onClick={() =>
                     session.id === "main" ? openMain() : openSession(session)
@@ -329,6 +345,7 @@ export default function V2ThreadList(props: {
                     </strong>
                     <ThreadSubtitle
                       unread={isThreadUnread(session)}
+                      streaming={isThreadStreaming(session.id)}
                       text={formatSearchResultSubtitle(session)}
                     />
                   </span>
@@ -355,6 +372,7 @@ export default function V2ThreadList(props: {
                   type="button"
                   class="v2-thread-row is-unread"
                   classList={{
+                    "is-streaming": isThreadStreaming(session.id),
                     "is-selected":
                       mainSurface() === "chat" &&
                       (session.id === "main"
@@ -395,6 +413,7 @@ export default function V2ThreadList(props: {
                     </strong>
                     <ThreadSubtitle
                       unread
+                      streaming={isThreadStreaming(session.id)}
                       text={formatSearchResultSubtitle(session)}
                     />
                   </span>
@@ -426,6 +445,9 @@ export default function V2ThreadList(props: {
                 <span class="v2-unread-count">
                   {connectorUnreadCount()} unread
                 </span>
+              </Show>
+              <Show when={connectorStreamingCount() > 0}>
+                <FolderStreamingDot />
               </Show>
               <span
                 class="v2-connector-folder-chevron"
@@ -469,6 +491,9 @@ export default function V2ThreadList(props: {
                             {folderUnreadCount(folder.sessions)} unread
                           </span>
                         </Show>
+                        <Show when={streamingCount(folder.sessions) > 0}>
+                          <FolderStreamingDot />
+                        </Show>
                         <span
                           class="v2-connector-folder-chevron"
                           classList={{
@@ -499,6 +524,7 @@ export default function V2ThreadList(props: {
                                     mainSurface() === "chat" &&
                                     activeThreadId() === session.id,
                                   "is-unread": isThreadUnread(session),
+                                  "is-streaming": isThreadStreaming(session.id),
                                 }}
                                 onClick={() => openSession(session)}
                               >
@@ -519,6 +545,7 @@ export default function V2ThreadList(props: {
                                   </strong>
                                   <ThreadSubtitle
                                     unread={isThreadUnread(session)}
+                                    streaming={isThreadStreaming(session.id)}
                                     text={formatThreadUpdatedAt(
                                       session.updatedAt
                                     )}
@@ -577,6 +604,9 @@ export default function V2ThreadList(props: {
                     {externalAgentUnreadCount()} unread
                   </span>
                 </Show>
+                <Show when={externalAgentStreamingCount() > 0}>
+                  <FolderStreamingDot />
+                </Show>
               </span>
               <span
                 class="v2-external-agents-chevron"
@@ -598,6 +628,7 @@ export default function V2ThreadList(props: {
                           mainSurface() === "chat" &&
                           activeThreadId() === session.id,
                         "is-unread": isThreadUnread(session),
+                        "is-streaming": isThreadStreaming(session.id),
                       }}
                       title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
                       onClick={() => openSession(session)}
@@ -607,6 +638,7 @@ export default function V2ThreadList(props: {
                         <strong>{session.title || "Connected source"}</strong>
                         <ThreadSubtitle
                           unread={isThreadUnread(session)}
+                          streaming={isThreadStreaming(session.id)}
                           text={formatSourceSubtitle(session.updatedAt)}
                         />
                       </span>
@@ -625,6 +657,7 @@ export default function V2ThreadList(props: {
             "is-selected":
               mainSurface() === "chat" && activeThreadId() === null,
             "is-unread": !!mainSession() && isThreadUnread(mainSession()!),
+            "is-streaming": mainStreaming(),
           }}
           onClick={openMain}
         >
@@ -635,6 +668,7 @@ export default function V2ThreadList(props: {
             <strong>Main Ditto</strong>
             <ThreadSubtitle
               unread={!!mainSession() && isThreadUnread(mainSession()!)}
+              streaming={mainStreaming()}
               text="All conversations"
             />
           </span>
@@ -666,6 +700,7 @@ export default function V2ThreadList(props: {
                   "is-selected":
                     mainSurface() === "chat" && activeThreadId() === session.id,
                   "is-unread": isThreadUnread(session),
+                  "is-streaming": isThreadStreaming(session.id),
                 }}
                 onClick={() => openSession(session)}
               >
@@ -676,6 +711,7 @@ export default function V2ThreadList(props: {
                   <strong>{session.title || "Untitled chat"}</strong>
                   <ThreadSubtitle
                     unread={isThreadUnread(session)}
+                    streaming={isThreadStreaming(session.id)}
                     text={formatThreadUpdatedAt(session.updatedAt)}
                   />
                 </span>
@@ -692,15 +728,45 @@ export default function V2ThreadList(props: {
   )
 }
 
-function ThreadSubtitle(props: { unread: boolean; text: string }): JSX.Element {
+/**
+ * "Streaming · …" wins over "Unread · …": a chat you are waiting on is news
+ * before it is a backlog, and both prefixes at once would ellipse the date away
+ * inside a narrow sidebar.
+ */
+function ThreadSubtitle(props: {
+  unread: boolean
+  streaming?: boolean
+  text: string
+}): JSX.Element {
   return (
-    <small classList={{ "is-unread": props.unread }}>
-      <Show when={props.unread}>
+    <small
+      classList={{
+        "is-unread": props.unread,
+        "is-streaming": props.streaming,
+      }}
+    >
+      <Show when={props.streaming}>
+        <span class="v2-streaming-dot" aria-hidden="true" />
+        <span>Streaming · </span>
+      </Show>
+      <Show when={props.unread && !props.streaming}>
         <span class="v2-unread-dot" aria-hidden="true" />
         <span>Unread · </span>
       </Show>
       {props.text}
     </small>
+  )
+}
+
+/** A collapsed section's only sign that a chat inside it is streaming. */
+function FolderStreamingDot(): JSX.Element {
+  return (
+    <span
+      class="v2-streaming-dot is-folder"
+      role="img"
+      aria-label="Streaming"
+      title="Streaming"
+    />
   )
 }
 

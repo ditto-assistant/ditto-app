@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   viewArtifact: vi.fn(),
   fetchNextPage: vi.fn(),
   hasNextPage: false,
+  streamingSessionIDs: [] as string[],
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -47,6 +48,12 @@ vi.mock("@/hooks/useThreads", () => ({
     isError: () => false,
     isPending: () => false,
     sessions: () => sessions,
+  }),
+}))
+
+vi.mock("@/hooks/useThreadStreaming", () => ({
+  useThreadStreaming: () => ({
+    isThreadStreaming: (id: string) => mocks.streamingSessionIDs.includes(id),
   }),
 }))
 
@@ -117,6 +124,39 @@ describe("V2ChatContactsSidebar", () => {
     mocks.viewArtifact.mockReset()
     mocks.fetchNextPage.mockReset()
     mocks.hasNextPage = false
+    mocks.streamingSessionIDs = []
+  })
+
+  it("marks the contact and the chat whose reply is streaming", async () => {
+    mocks.streamingSessionIDs = ["telegram-mom"]
+
+    render(() => <V2ChatContactsSidebar />)
+
+    const telegram = screen.getByRole("button", {
+      name: "Open Telegram details",
+    })
+    expect(telegram).toHaveClass("is-streaming")
+    expect(telegram).toHaveTextContent("Streaming")
+    expect(telegram.querySelector(".v2-streaming-dot")).not.toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Open Main Ditto details" })
+    ).not.toHaveClass("is-streaming")
+
+    await fireEvent.click(telegram)
+
+    const mom = screen.getByRole("button", { name: /Mom/ })
+    expect(mom).toHaveClass("is-streaming")
+    expect(mom).toHaveTextContent("Streaming")
+  })
+
+  it("lights up Main Ditto while its own thread is streaming", () => {
+    mocks.streamingSessionIDs = ["main"]
+
+    render(() => <V2ChatContactsSidebar />)
+
+    expect(
+      screen.getByRole("button", { name: "Open Main Ditto details" })
+    ).toHaveClass("is-streaming")
   })
 
   it("shows only chat identities at the sidebar root", () => {

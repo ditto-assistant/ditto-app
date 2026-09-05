@@ -23,6 +23,7 @@ import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
+import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
   buildV2ChatContacts,
@@ -60,6 +61,14 @@ export default function V2ChatContactsSidebar(props: {
   onNavigate?: () => void
 }) {
   const { activeThreadId, isError, isPending, sessions } = useThreads()
+  const { isThreadStreaming } = useThreadStreaming()
+  // A contact's "Start a new chat" row has no session of its own: it IS Main
+  // Ditto, whose stream key is "main".
+  const isConversationStreaming = (conversation: {
+    id: string | null
+  }): boolean => isThreadStreaming(conversation.id ?? "main")
+  const isContactStreaming = (contact: V2ChatContact): boolean =>
+    contact.conversations.some(isConversationStreaming)
   const surfaces = useSurfaceCoordinator()
   const connectionsQuery = useDittoQuery({
     queryKey: "chat-sidebar-connections",
@@ -135,7 +144,10 @@ export default function V2ChatContactsSidebar(props: {
                     ref={(element) => rowRefs.set(contact.id, element)}
                     type="button"
                     class="v2-chat-contact-row"
-                    classList={{ "is-active": isActive() }}
+                    classList={{
+                      "is-active": isActive(),
+                      "is-streaming": isContactStreaming(contact),
+                    }}
                     aria-label={`Open ${contact.name} details`}
                     aria-current={isActive() ? "page" : undefined}
                     data-chat-contact-kind={contact.kind}
@@ -144,7 +156,10 @@ export default function V2ChatContactsSidebar(props: {
                     <ContactMark contact={contact} />
                     <span class="v2-chat-contact-row__copy">
                       <strong>{contact.name}</strong>
-                      <small>{contact.subtitle}</small>
+                      <StreamingSubtitle
+                        streaming={isContactStreaming(contact)}
+                        text={contact.subtitle}
+                      />
                     </span>
                     <V2Icon name="forward" />
                   </button>
@@ -269,15 +284,18 @@ export default function V2ChatContactsSidebar(props: {
                           type="button"
                           classList={{
                             "is-active": conversation.id === activeThreadId(),
+                            "is-streaming":
+                              isConversationStreaming(conversation),
                           }}
                           onClick={() => openConversation(conversation.id)}
                         >
                           <MessageCircle size={17} />
                           <span>
                             <strong>{conversation.title}</strong>
-                            <small>
-                              {formatActivity(conversation.updatedAt)}
-                            </small>
+                            <StreamingSubtitle
+                              streaming={isConversationStreaming(conversation)}
+                              text={formatActivity(conversation.updatedAt)}
+                            />
                           </span>
                         </button>
                       )}
@@ -329,6 +347,18 @@ export default function V2ChatContactsSidebar(props: {
         )}
       </Show>
     </section>
+  )
+}
+
+/** The row's second line: "Streaming" while a reply is in flight, else `text`. */
+function StreamingSubtitle(props: { streaming: boolean; text: string }) {
+  return (
+    <small classList={{ "is-streaming": props.streaming }}>
+      <Show when={props.streaming} fallback={props.text}>
+        <span class="v2-streaming-dot" aria-hidden="true" />
+        Streaming
+      </Show>
+    </small>
   )
 }
 

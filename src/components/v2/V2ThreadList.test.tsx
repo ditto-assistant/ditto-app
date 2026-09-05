@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   openThread: vi.fn(),
   sessions: [] as unknown[],
   unreadSessionIDs: [] as string[],
+  streamingSessionIDs: [] as string[],
 }))
 mocks.sessions = BASE_SESSIONS
 
@@ -42,6 +43,12 @@ vi.mock("@/hooks/useThreads", () => ({
     markThreadRead: mocks.markThreadRead,
     sessions: () => mocks.sessions,
     unreadCount: () => mocks.unreadSessionIDs.length,
+  }),
+}))
+
+vi.mock("@/hooks/useThreadStreaming", () => ({
+  useThreadStreaming: () => ({
+    isThreadStreaming: (id: string) => mocks.streamingSessionIDs.includes(id),
   }),
 }))
 
@@ -65,6 +72,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 beforeEach(() => {
   mocks.sessions = BASE_SESSIONS
   mocks.unreadSessionIDs = []
+  mocks.streamingSessionIDs = []
   mocks.markThreadRead.mockReset()
   mocks.openMainAgent.mockReset()
   mocks.openThread.mockReset()
@@ -388,6 +396,80 @@ describe("V2ThreadList", () => {
       "2026-07-18T12:00:00Z"
     )
     expect(mocks.openThread).toHaveBeenCalledWith("unread-older")
+  })
+
+  it("marks the chat whose reply is streaming, including Main Ditto", () => {
+    mocks.sessions = [
+      {
+        id: "main",
+        type: "chat",
+        title: "Main",
+        status: "active",
+        updatedAt: "2026-07-23T12:00:00Z",
+      },
+      {
+        id: "streaming-chat",
+        type: "chat",
+        title: "Streaming chat",
+        status: "active",
+        updatedAt: "2026-07-22T12:00:00Z",
+      },
+      {
+        id: "idle-chat",
+        type: "chat",
+        title: "Idle chat",
+        status: "active",
+        updatedAt: "2026-07-23T12:00:00Z",
+      },
+    ]
+    // Unread too: "Streaming" must win the one-line subtitle, not stack.
+    mocks.unreadSessionIDs = ["streaming-chat"]
+    mocks.streamingSessionIDs = ["streaming-chat", "main"]
+
+    render(() => <V2ThreadList />)
+
+    const streaming = screen.getByRole("button", {
+      name: /Streaming chat.*Streaming/,
+    })
+    expect(streaming).toHaveClass("is-streaming")
+    expect(streaming).toHaveTextContent(/Streaming · Updated/)
+    expect(streaming).not.toHaveTextContent("Unread ·")
+    expect(streaming.querySelector(".v2-streaming-dot")).not.toBeNull()
+
+    const main = screen.getByRole("button", { name: /Main Ditto/ })
+    expect(main).toHaveClass("is-streaming")
+    expect(main).toHaveTextContent("Streaming · All conversations")
+
+    // Anchored: the row's menu sibling is "Chat actions for Idle chat".
+    const idle = screen.getByRole("button", { name: /^Idle chat/ })
+    expect(idle).not.toHaveClass("is-streaming")
+    expect(idle).not.toHaveTextContent("Streaming")
+  })
+
+  it("shows a streaming dot on a collapsed connector folder", () => {
+    mocks.sessions = [
+      {
+        id: "tg-1",
+        type: "external",
+        title: "Mom",
+        status: "connected",
+        updatedAt: "2026-07-23T12:00:00Z",
+        metadata: { provider: "telegram" },
+      },
+    ]
+    mocks.streamingSessionIDs = ["tg-1"]
+    localStorage.setItem("ditto:sidebar:chat-apps-open", "0")
+    try {
+      render(() => <V2ThreadList />)
+
+      const header = screen.getByRole("button", { name: /Chat apps/ })
+      expect(header).toHaveAttribute("aria-expanded", "false")
+      expect(
+        within(header).getByRole("img", { name: "Streaming" })
+      ).toBeTruthy()
+    } finally {
+      localStorage.removeItem("ditto:sidebar:chat-apps-open")
+    }
   })
 
   it("reports unread chats hidden inside connector folders", () => {
