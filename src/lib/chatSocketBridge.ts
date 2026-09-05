@@ -259,9 +259,11 @@ export function chatEventInvalidations(
 
   if (event.type === "connector.threads.updated") {
     if (event.topic !== userTopic(scope.selfUid)) return []
-    // Older backends emitted this event without graphID. Fall back to the
-    // active graph so mixed-version deployments still refresh visible rows.
-    return [["sessions", event.graphID || scope.kgID]]
+    // graphID follows the chat_threads convention: "" (omitted on the wire) is
+    // the owner's MAIN graph, which is also where connector threads live today.
+    // Do NOT fall back to the active graph — a user viewing an app graph would
+    // refetch that graph's list while the stale main-graph rows stayed cached.
+    return [["sessions", event.graphID]]
   }
 
   if (event.type !== "sync.required" && !isPairFinalizedEvent(event)) return []
