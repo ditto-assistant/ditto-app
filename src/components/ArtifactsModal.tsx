@@ -10407,6 +10407,20 @@ ${instruction}`
                             </Button>
                           </Show>
                         </Show>
+                        <Show
+                          when={
+                            isGraphWritable() &&
+                            !isReaderMode() &&
+                            !isAppProjectArtifact(artifact)
+                          }
+                        >
+                          <span class="md:hidden">
+                            <SmartNameArtifactButton
+                              artifact={selectedArtifact() ?? artifact}
+                              disabled={isSaving() || isDirty()}
+                            />
+                          </span>
+                        </Show>
                         <DropdownMenu>
                           <DropdownMenuTrigger
                             as={Button}
@@ -10977,6 +10991,20 @@ ${instruction}`
                           >
                             <X class="h-4 w-4" />
                           </ArtifactHeaderAction>
+                        </Show>
+                        <Show
+                          when={
+                            isGraphWritable() &&
+                            !isReaderMode() &&
+                            !isAppProjectArtifact(artifact)
+                          }
+                        >
+                          <span class="md:hidden">
+                            <SmartNameArtifactButton
+                              artifact={selectedArtifact() ?? artifact}
+                              disabled={isSaving() || isDirty()}
+                            />
+                          </span>
                         </Show>
                         <DropdownMenu>
                           <DropdownMenuTrigger
