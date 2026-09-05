@@ -18,8 +18,8 @@ export function ArtifactMentionPreview(props: {
   const [failedImage, setFailedImage] = createSignal("")
   const data = () => (query.isSuccess ? query.data : undefined)
   const label = () =>
-    data()?.artifact.originalFilename ||
     data()?.artifact.title ||
+    data()?.artifact.originalFilename ||
     data()?.artifact.path ||
     props.label ||
     "Attached file"

@@ -19,6 +19,7 @@ import {
   readAgentArtifact,
   readAgentArtifactDetail,
   renameAgentArtifact,
+  smartNameAgentArtifact,
   type RenameAgentArtifactInput,
   updateAgentArtifactContent,
   type UpdateAgentArtifactContentInput,
@@ -875,6 +876,46 @@ export function useRenameAgentArtifact() {
       if (!input.silent) {
         toast.error(t(msg("Failed to rename artifact")))
       }
+    },
+  }))
+}
+
+export function useSmartNameAgentArtifact() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+  return createMutation(() => ({
+    mutationFn: (input: { agentId: string; artifactId: string; kg?: string }) =>
+      smartNameAgentArtifact({
+        ...input,
+        kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+      }),
+    onMutate: (input) => ({
+      kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+      userId: authUser()?.uid,
+    }),
+    onSuccess: (artifact, _input, context) => {
+      acknowledgeAgentArtifactSave(
+        queryClient,
+        artifact,
+        context?.userId,
+        context?.kg ?? ""
+      )
+      queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+      queryClient.invalidateQueries({
+        queryKey: agentArtifactKeys.detail(artifact.agentId, artifact.id),
+      })
+      toast.success(
+        t(msg("File renamed to {{name}}"), { name: artifact.title })
+      )
+    },
+    onError: (error) => {
+      toast.error(
+        hasErrorStatus(error, 409)
+          ? t(msg("This file changed. Try Smart name again."))
+          : t(msg("Could not name this file. Try again or rename it manually."))
+      )
     },
   }))
 }

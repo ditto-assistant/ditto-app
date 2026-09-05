@@ -432,6 +432,19 @@ export function renameAgentArtifact(input: RenameAgentArtifactInput) {
   )
 }
 
+export function smartNameAgentArtifact(input: {
+  agentId: string
+  artifactId: string
+  kg?: string
+}) {
+  return fetchDittoAPIOrThrow(
+    () =>
+      `${artifactPath(input.agentId, input.artifactId)}/smart-name${kgQuery(input.kg)}`,
+    AgentArtifactSchema,
+    { method: "POST", body: {} }
+  )
+}
+
 export function deleteAgentArtifact(
   agentId: string,
   artifactId: string,
