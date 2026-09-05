@@ -70,6 +70,41 @@ describe("buildV2ChatContacts", () => {
     ])
   })
 
+  it("labels an RCS connection as Google Messages instead of its device identifier", () => {
+    const contacts = buildV2ChatContacts(
+      [
+        session("google-messages-family", {
+          type: "external",
+          title: "Family",
+          metadata: {
+            provider: "googlemessages",
+            connector: "Google Messages",
+            connectionId: "connection-google-messages",
+          },
+        }),
+      ],
+      [
+        {
+          ...telegramConnection,
+          id: "connection-google-messages",
+          provider: "googlemessages",
+          name: "+1-FNSgQWs",
+          displayName: "+1-FNSgQWs",
+          graphId: "graph-google-messages",
+          agentId: "agent-google-messages",
+          logoKey: "googlemessages",
+        },
+      ]
+    )
+
+    expect(contacts[1]).toMatchObject({
+      kind: "app",
+      name: "Google Messages",
+      provider: "googlemessages",
+      logoKey: "googlemessages",
+    })
+  })
+
   it("uses stable external-agent metadata without guessing from titles", () => {
     const contacts = buildV2ChatContacts([
       session("agent-chat-one", {
