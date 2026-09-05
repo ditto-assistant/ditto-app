@@ -80,6 +80,24 @@ describe("ArtifactMentionPreview", () => {
     expect(thumbnail).toHaveAttribute("width", "44")
     expect(thumbnail).toHaveAttribute("height", "44")
   })
+  it("uses the browser URL when the durable file reference is not renderable", () => {
+    state.query = {
+      isSuccess: true,
+      data: {
+        artifact: {
+          ...image.artifact,
+          previewURL: "",
+          fileURL: "hippius://bucket/image.png",
+          downloadURL: "https://example.com/image.png",
+        },
+      },
+    }
+    render(() => <ArtifactMentionPreview id="file-id" showFile />)
+    expect(screen.getByRole("img")).toHaveAttribute(
+      "src",
+      "https://example.com/image.png"
+    )
+  })
   it("does not read pending query data or suspend the composer", () => {
     state.query = {
       isSuccess: false,

@@ -29,14 +29,18 @@ export function ArtifactMentionPreview(props: {
     const artifact = result.artifact
     const attachment = result.attachment
     if (!isImageArtifact(artifact, attachment)) return ""
-    const url =
-      attachment?.previewURL ||
-      artifact.previewURL ||
-      attachment?.url ||
-      attachment?.fileURL ||
-      artifact.fileURL ||
-      artifact.downloadURL
-    return /^(https?:\/\/|data:image\/|blob:|\/[^/])/.test(url) ? url : ""
+    return (
+      [
+        artifact.previewURL,
+        attachment?.previewURL,
+        artifact.downloadURL,
+        attachment?.url,
+        artifact.fileURL,
+        attachment?.fileURL,
+      ].find(
+        (url) => url && /^(https?:\/\/|data:image\/|blob:|\/[^/])/.test(url)
+      ) || ""
+    )
   }
   const image = () =>
     imageURL() && failedImage() !== imageURL() ? imageURL() : ""
