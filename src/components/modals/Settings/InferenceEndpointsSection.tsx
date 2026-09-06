@@ -641,6 +641,12 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const [billingMode, setBillingMode] = createSignal<InferenceBillingMode>(
     props.endpoint.billingMode
   )
+  const endpointId = () => props.endpoint.id
+  const seen = useInferenceModelsSeen(endpointId)
+  const seenModels = createMemo<InferenceModelSeen[]>(() =>
+    seen.isSuccess ? seen.data.models : []
+  )
+  // (seenModels is declared above kindRoutes: seenKinds reads it eagerly)
   const [kindRoutes, setKindRoutes] = createSignal<Record<string, string>>({
     ...props.endpoint.kindRoutes,
   })
@@ -667,11 +673,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
     ...props.endpoint.modelRoutes,
   })
   const [routeEditing, setRouteEditing] = createSignal<string | null>(null)
-  const endpointId = () => props.endpoint.id
-  const seen = useInferenceModelsSeen(endpointId)
-  const seenModels = createMemo<InferenceModelSeen[]>(() =>
-    seen.isSuccess ? seen.data.models : []
-  )
   const setRoute = (requested: string, model: string) =>
     setRoutes((r) => {
       const next = { ...r }
