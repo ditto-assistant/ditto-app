@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Bot, Check, X } from "lucide-solid"
+import { ArrowLeftRight, Bot, Check, Loader2, X } from "lucide-solid"
 import { type Component, createMemo, For, Match, Show, Switch } from "solid-js"
 import type { IncomingGraphTransfer } from "@/api/appStore"
 import type { AgentTransfer } from "@/api/chatAgents"
@@ -133,7 +133,7 @@ const GraphTransfersInbox: Component = () => {
                         variant="ghost"
                         size="sm"
                         class="text-muted-foreground hover:text-destructive"
-                        disabled={decline.isPending}
+                        disabled={decline.isPending || accept.isPending}
                         onClick={() => decline.mutate(transfer.transferId)}
                         aria-label={t(msg("Decline transfer"))}
                         title={t(msg("Decline"))}
@@ -164,6 +164,9 @@ const AgentTransfersInbox: Component = () => {
   const transfers = createMemo<AgentTransfer[]>(() =>
     incoming.isPending ? [] : (incoming.data?.transfers ?? [])
   )
+
+  const accepting = (transfer: AgentTransfer) =>
+    accept.isPending && accept.variables?.transferId === transfer.transferId
 
   const confirmAccept = (transfer: AgentTransfer) => {
     showConfirmationDialog({
@@ -231,18 +234,31 @@ const AgentTransfersInbox: Component = () => {
                       </p>
                     </div>
                     <div class="flex shrink-0 items-center gap-1">
+                      {/* Accepting re-homes every thread, memory and key of the
+                          agent; that can take a while, so the row says so. */}
                       <Button
                         size="sm"
-                        disabled={accept.isPending}
+                        disabled={accept.isPending || decline.isPending}
+                        aria-busy={accepting(transfer)}
                         onClick={() => confirmAccept(transfer)}
                       >
-                        <Check class="h-3.5 w-3.5" /> <T>Accept</T>
+                        <Show
+                          when={accepting(transfer)}
+                          fallback={
+                            <>
+                              <Check class="h-3.5 w-3.5" /> <T>Accept</T>
+                            </>
+                          }
+                        >
+                          <Loader2 class="h-3.5 w-3.5 animate-spin" />{" "}
+                          <T>Accepting…</T>
+                        </Show>
                       </Button>
                       <Button
                         variant="ghost"
                         size="sm"
                         class="text-muted-foreground hover:text-destructive"
-                        disabled={decline.isPending}
+                        disabled={decline.isPending || accept.isPending}
                         onClick={() => decline.mutate(transfer.transferId)}
                         aria-label={t(msg("Decline agent transfer"))}
                         title={t(msg("Decline"))}

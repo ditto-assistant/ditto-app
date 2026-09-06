@@ -1,10 +1,19 @@
-import { Send } from "lucide-solid"
-import { type Component, createMemo, createSignal, Show } from "solid-js"
+import { Loader2, Search, Send, UserRound } from "lucide-solid"
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import {
   type AgentTransfer,
   type ChatAgent,
   chatAgentDisplayName,
 } from "@/api/chatAgents"
+import { type FriendUser, searchUsers } from "@/api/friends"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -16,17 +25,30 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { useAuth } from "@/hooks/useAuth"
 import {
   useAgentTransfer,
   useCancelAgentTransfer,
   useCreateAgentTransfer,
 } from "@/hooks/useChatAgents"
 import { msg, T, useT, Var } from "@/i18n"
+import { cn } from "@/lib/utils"
+
+/** A chosen recipient: a handle from search, or one of the user's own accounts. */
+interface Recipient {
+  /** What the backend receives: "@handle" or "uid:<uid>". */
+  target: string
+  label: string
+}
+
+const SEARCH_MIN_CHARS = 2
+const SEARCH_DEBOUNCE_MS = 250
 
 /**
- * "Transfer to another account…": offers an agent to another user (by
- * @username or email). Nothing changes until they accept in their own Ditto;
- * while the offer is pending the dialog shows it with a Cancel button.
+ * "Transfer to another account…": offers an agent to another user, picked by
+ * handle search or from the accounts signed in to this app's account
+ * switcher. Nothing changes until they accept in their own Ditto; while the
+ * offer is pending the dialog shows it with a Cancel button.
  */
 export const TransferAgentDialog: Component<{
   agent: ChatAgent
@@ -40,7 +62,67 @@ export const TransferAgentDialog: Component<{
   const pendingQuery = useAgentTransfer(() => props.agent.id, kg)
   const create = useCreateAgentTransfer()
   const cancel = useCancelAgentTransfer()
-  const [target, setTarget] = createSignal("")
+  const auth = useAuth()
+  const [query, setQuery] = createSignal("")
+  const [results, setResults] = createSignal<FriendUser[]>([])
+  const [searching, setSearching] = createSignal(false)
+  const [recipient, setRecipient] = createSignal<Recipient | null>(null)
+
+  // Handle search, debounced; an "@" prefix is stripped so users can paste a
+  // handle as written. Emails are deliberately not searched.
+  createEffect(() => {
+    const term = query().trim().replace(/^@/, "")
+    if (recipient() && `@${recipient()!.label}` === query().trim()) return
+    if (term.length < SEARCH_MIN_CHARS || term.includes("@")) {
+      setResults([])
+      setSearching(false)
+      return
+    }
+    setSearching(true)
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      try {
+        const users = await searchUsers(term)
+        if (!cancelled) setResults(users.filter((u) => u.username))
+      } catch {
+        if (!cancelled) setResults([])
+      } finally {
+        if (!cancelled) setSearching(false)
+      }
+    }, SEARCH_DEBOUNCE_MS)
+    onCleanup(() => {
+      cancelled = true
+      clearTimeout(timer)
+    })
+  })
+
+  const pickHandle = (user: FriendUser) => {
+    const handle = user.username ?? ""
+    setRecipient({ target: `@${handle}`, label: handle })
+    setQuery(`@${handle}`)
+    setResults([])
+  }
+  // The user's other signed-in accounts (account switcher), minus the current one.
+  const otherAccounts = createMemo(() =>
+    auth.accountSessions().filter((account) => account.uid !== auth.user()?.uid)
+  )
+  const pickAccount = (uid: string, label: string) => {
+    setRecipient({ target: `uid:${uid}`, label })
+    setQuery(label)
+    setResults([])
+  }
+  // Typing a full handle without picking from the list still works.
+  const effectiveTarget = (): string => {
+    const chosen = recipient()
+    if (
+      chosen &&
+      (query().trim() === chosen.label || query().trim() === `@${chosen.label}`)
+    ) {
+      return chosen.target
+    }
+    const typed = query().trim().replace(/^@/, "")
+    return typed && !typed.includes("@") ? `@${typed}` : ""
+  }
 
   const agentName = () =>
     chatAgentDisplayName(
@@ -53,11 +135,16 @@ export const TransferAgentDialog: Component<{
   )
 
   const send = () => {
-    const value = target().trim()
+    const value = effectiveTarget()
     if (!value || create.isPending) return
     create.mutate(
       { agentId: props.agent.id, input: { target: value }, kg: kg() },
-      { onSuccess: () => setTarget("") }
+      {
+        onSuccess: () => {
+          setQuery("")
+          setRecipient(null)
+        },
+      }
     )
   }
   const cancelPending = () => {
@@ -87,23 +174,110 @@ export const TransferAgentDialog: Component<{
         <Show
           when={pending()}
           fallback={
-            <div class="space-y-2">
-              <Label for={`transfer-agent-${props.agent.id}`}>
-                <T>Recipient</T>
-              </Label>
-              <Input
-                id={`transfer-agent-${props.agent.id}`}
-                autocomplete="off"
-                placeholder={t(msg("@username or email"))}
-                value={target()}
-                onInput={(e) => setTarget(e.currentTarget.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault()
-                    send()
-                  }
-                }}
-              />
+            <div class="space-y-3">
+              <div class="space-y-2">
+                <Label for={`transfer-agent-${props.agent.id}`}>
+                  <T>Recipient</T>
+                </Label>
+                <div class="relative">
+                  <Search class="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id={`transfer-agent-${props.agent.id}`}
+                    class="pl-8"
+                    autocomplete="off"
+                    placeholder={t(msg("Search by @handle"))}
+                    value={query()}
+                    onInput={(e) => {
+                      setQuery(e.currentTarget.value)
+                      setRecipient(null)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault()
+                        const first = results()[0]
+                        if (first && !recipient()) pickHandle(first)
+                        else send()
+                      }
+                    }}
+                    aria-autocomplete="list"
+                    aria-expanded={results().length > 0}
+                    aria-controls={`transfer-agent-results-${props.agent.id}`}
+                  />
+                  <Show when={searching()}>
+                    <Loader2 class="absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+                  </Show>
+                </div>
+                <Show when={results().length > 0}>
+                  <ul
+                    id={`transfer-agent-results-${props.agent.id}`}
+                    role="listbox"
+                    class="max-h-48 overflow-y-auto rounded-md border border-border bg-popover p-1 text-sm shadow-sm"
+                  >
+                    <For each={results()}>
+                      {(user) => (
+                        <li role="option" aria-selected={false}>
+                          <button
+                            type="button"
+                            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                            onClick={() => pickHandle(user)}
+                          >
+                            <UserRound class="h-4 w-4 shrink-0 text-muted-foreground" />
+                            <span class="font-medium">@{user.username}</span>
+                            <Show
+                              when={
+                                [user.firstName, user.lastName].filter(Boolean)
+                                  .length > 0
+                              }
+                            >
+                              <span class="truncate text-muted-foreground">
+                                {[user.firstName, user.lastName]
+                                  .filter(Boolean)
+                                  .join(" ")}
+                              </span>
+                            </Show>
+                          </button>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </Show>
+              </div>
+              <Show when={otherAccounts().length > 0}>
+                <div class="space-y-1.5">
+                  <p class="text-xs font-medium text-muted-foreground">
+                    <T>Your other accounts</T>
+                  </p>
+                  <div class="flex flex-wrap gap-1.5">
+                    <For each={otherAccounts()}>
+                      {(account) => {
+                        const label =
+                          account.displayName?.trim() ||
+                          account.email ||
+                          account.uid
+                        const active = () =>
+                          recipient()?.target === `uid:${account.uid}`
+                        return (
+                          <button
+                            type="button"
+                            class={cn(
+                              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors hover:bg-accent",
+                              active()
+                                ? "border-primary bg-primary/10 text-foreground"
+                                : "border-border text-muted-foreground"
+                            )}
+                            aria-pressed={active()}
+                            title={account.email ?? account.uid}
+                            onClick={() => pickAccount(account.uid, label)}
+                          >
+                            <UserRound class="h-3.5 w-3.5" />
+                            <span class="max-w-[14rem] truncate">{label}</span>
+                          </button>
+                        )
+                      }}
+                    </For>
+                  </div>
+                </div>
+              </Show>
             </div>
           }
         >
@@ -135,7 +309,7 @@ export const TransferAgentDialog: Component<{
             when={pending()}
             fallback={
               <Button
-                disabled={!target().trim() || create.isPending}
+                disabled={!effectiveTarget() || create.isPending}
                 onClick={send}
               >
                 <Send class="h-4 w-4" />

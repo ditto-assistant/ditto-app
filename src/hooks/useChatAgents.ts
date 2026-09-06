@@ -351,7 +351,10 @@ export function useIncomingAgentTransfers() {
  * of both graphs, the sidebar thread list, per-agent threads / sessions /
  * connections, and the inference endpoints + keys that travel with an agent.
  */
-function invalidateAfterAgentMove(
+// The sidebar reads agents AND the sessions list; refetch both before the
+// mutation settles so the moved agent shows up once, with its threads, rather
+// than flickering as the two queries land at different times.
+async function invalidateAfterAgentMove(
   queryClient: ReturnType<typeof useQueryClient>
 ) {
   for (const key of [
@@ -367,6 +370,13 @@ function invalidateAfterAgentMove(
   ]) {
     queryClient.invalidateQueries({ queryKey: [key] })
   }
+  await Promise.all([
+    queryClient.refetchQueries({
+      queryKey: [CHAT_AGENTS_QUERY_KEY],
+      type: "active",
+    }),
+    queryClient.refetchQueries({ queryKey: ["sessions"], type: "active" }),
+  ])
 }
 
 /** "Moved 3 threads, 12 memories and 1 endpoint" — the non-zero parts only. */
@@ -505,8 +515,8 @@ export function useAcceptAgentTransfer() {
         await acceptAgentTransfer(vars.transferId, vars.input),
         "Accept failed"
       ),
-    onSuccess: (result) => {
-      invalidateAfterAgentMove(queryClient)
+    onSuccess: async (result) => {
+      await invalidateAfterAgentMove(queryClient)
       toast.success(
         t(msg("{{name}} is now your agent"), {
           name: result.agent.name.trim() || t(msg("The agent")),
