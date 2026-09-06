@@ -268,6 +268,12 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         }
 
         if (scrollContainerRef && !hasScrolledOnReady && !readyScrollPending) {
+          // Pin synchronously first: effects run after the DOM swap and before
+          // the browser paints, so a cached thread's first painted frame is
+          // already at the bottom instead of one frame at the top followed by a
+          // jump. The RAF chain below then settles late layout (images, fonts).
+          scrollChatFeedToBottom(scrollContainerRef)
+          scrollResetGuard?.remember()
           scheduleReadyScrollToBottom()
         }
       }

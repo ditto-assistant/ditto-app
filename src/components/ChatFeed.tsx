@@ -596,11 +596,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // until the thread changes. Prevents list unmount flicker and stops scrollOnReady
   // from re-firing during optimistic cache updates. See: #752
   const [feedReadyLatch, setFeedReadyLatch] = createSignal(false)
+  const feedScopeKey = () => `${activeKgID()}:${activeThreadId() ?? "main"}`
+  // On a scope switch, compute the latch for the NEW scope in one step instead
+  // of reset-then-rearm across two effects. Effect order within a flush is not
+  // creation order: the rearm effect could run before the reset, leaving the
+  // latch false for a cached thread (its message count and loading state are
+  // unchanged, so nothing re-ran the rearm) — scrollOnReady never fired and the
+  // thread rendered at scrollTop 0 until something else nudged it.
   createEffect(
-    on(
-      () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
-      () => setFeedReadyLatch(false)
-    )
+    on(feedScopeKey, () => setFeedReadyLatch(hasContentRaw() && !isLoading()))
   )
   createEffect(() => {
     if (hasContentRaw() && !isLoading()) {

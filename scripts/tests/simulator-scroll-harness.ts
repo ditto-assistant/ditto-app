@@ -1363,6 +1363,87 @@ async function main() {
           }
         },
       },
+      {
+        // Switching back to a thread whose feed is already cached must paint
+        // at the bottom on its FIRST frame. Regression: the feed-ready latch
+        // reset on the key change but never re-armed (message count and
+        // loading state were unchanged between two cached threads), so the
+        // ready scroll never fired and the thread sat at scrollTop 0 until
+        // something else nudged it — the "top then jump to bottom" flash.
+        id: "thread-switch-cached-starts-at-bottom",
+        run: async () => {
+          await openLongThread(page)
+          await openImageGalleryThread(page)
+          await page.waitForTimeout(400)
+          const samples = await page.evaluate(
+            () =>
+              new Promise<
+                Array<{
+                  frame: number
+                  scrollTop: number
+                  maxScroll: number
+                  rows: number
+                }>
+              >((resolve) => {
+                const out: Array<{
+                  frame: number
+                  scrollTop: number
+                  maxScroll: number
+                  rows: number
+                }> = []
+                const read = (frame: number) => {
+                  const el = document.querySelector(
+                    ".messages-scroll-view"
+                  ) as HTMLElement | null
+                  out.push({
+                    frame,
+                    scrollTop: el?.scrollTop ?? -1,
+                    maxScroll: el
+                      ? Math.max(0, el.scrollHeight - el.clientHeight)
+                      : 0,
+                    rows: el
+                      ? el.querySelectorAll(".message-pair[data-message-id]")
+                          .length
+                      : 0,
+                  })
+                }
+                window.__dittoSimulator!.openThread("sim-history-long")
+                read(0)
+                let frame = 0
+                const tick = () => {
+                  frame += 1
+                  read(frame)
+                  if (frame < 30) requestAnimationFrame(tick)
+                  else resolve(out)
+                }
+                requestAnimationFrame(tick)
+              })
+          )
+          const topFrames = samples.filter(
+            (s) =>
+              s.frame > 0 && s.rows > 0 && s.maxScroll > 100 && s.scrollTop < 50
+          )
+          if (topFrames.length > 0) {
+            throw new Error(
+              `cached thread switch painted at the top on frame(s) ${topFrames
+                .map((s) => s.frame)
+                .join(",")}: ${JSON.stringify(topFrames[0])}`
+            )
+          }
+          const after = await readScroll(page)
+          if (!after.wasAtBottom && after.fractionFromTop < 0.85) {
+            throw new Error(
+              `expected bottom after cached thread switch, got fraction ${after.fractionFromTop.toFixed(3)}`
+            )
+          }
+          return {
+            firstFrame: samples[0],
+            secondFrame: samples[1],
+            fractionFromTop: after.fractionFromTop,
+            wasAtBottom: after.wasAtBottom,
+          }
+        },
+      },
     ]
 
     const selectedScenarios = SCENARIO_FILTER
