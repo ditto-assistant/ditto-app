@@ -12,25 +12,117 @@
  *
  * Environment: PR_NUMBER, PR_BODY, API_URL, PREVIEW_URL, BACKEND_BRANCH,
  * FIREBASE_SERVICE_ACCOUNT (JSON), FIREBASE_WEB_API_KEY,
- * PREVIEW_TEST_ACCOUNT_SECRET, GITHUB_TOKEN, GITHUB_REPOSITORY. For local runs
- * FIREBASE_ADMIN_ACCESS_TOKEN (e.g. `gcloud auth print-access-token`) and
- * FIREBASE_PROJECT_ID may replace the service account.
+ * PREVIEW_TEST_ACCOUNT_SECRET, GITHUB_TOKEN, GITHUB_REPOSITORY.
+ *
+ *   bun run test-accounts:local      # == seed --local
+ *
+ * `--local` mints accounts scoped to this developer (`local-<user>`) against a
+ * local backend (API_URL defaults to http://localhost:3400), using the gcloud
+ * user login for Firebase admin calls, the web API key from
+ * .env.development.local, and a machine-local secret so the password is stable
+ * across runs. The backend enables the provisioning endpoint when DITTO_ENV=local.
+ * `destroy --local` removes the accounts again.
  */
-import { createSign } from "node:crypto"
-import { appendFileSync, readFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { createSign, randomBytes } from "node:crypto"
 import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
+import { homedir, userInfo } from "node:os"
+import { join } from "node:path"
+import {
+  accountScope,
   COMMENT_MARKER,
   decodeCommentState,
   deriveAccounts,
   type DerivedAccount,
   type ProvisionOutcome,
+  prScope,
   renderComment,
   resolveRoster,
 } from "./preview-test-accounts"
 
+const LOCAL = process.argv.includes("--local")
+const DEFAULT_LOCAL_API = "http://localhost:3400"
+
+function readEnvFile(path: string): Record<string, string> {
+  if (!existsSync(path)) return {}
+  const out: Record<string, string> = {}
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line)
+    if (m) out[m[1]] = m[2].replace(/^["']|["']$/g, "")
+  }
+  return out
+}
+
+/** Fill in the env a local run would otherwise have to type out by hand. */
+function applyLocalDefaults() {
+  if (!LOCAL) return
+  const user = (process.env.DITTO_LOCAL_USER ?? userInfo().username)
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+  process.env.ACCOUNT_SCOPE ??= accountScope("local-" + user)
+  process.env.API_URL ??= DEFAULT_LOCAL_API
+  process.env.FIREBASE_SIGN_IN_REFERER ??= "http://localhost:3000/"
+  process.env.PREVIEW_URL ??= "http://localhost:3000"
+  process.env.PR_NUMBER ??= "0"
+  process.env.BACKEND_BRANCH ??= "local"
+  if (!process.env.FIREBASE_WEB_API_KEY) {
+    const env = {
+      ...readEnvFile(".env.development.local"),
+      ...readEnvFile(".env.local"),
+    }
+    if (env.VITE_FIREBASE_API_KEY)
+      process.env.FIREBASE_WEB_API_KEY = env.VITE_FIREBASE_API_KEY
+    if (env.VITE_FIREBASE_PROJECT_ID)
+      process.env.FIREBASE_PROJECT_ID ??= env.VITE_FIREBASE_PROJECT_ID
+  }
+  process.env.FIREBASE_PROJECT_ID ??= "ditto-app-dev"
+  if (
+    !process.env.FIREBASE_SERVICE_ACCOUNT &&
+    !process.env.FIREBASE_ADMIN_ACCESS_TOKEN
+  ) {
+    try {
+      process.env.FIREBASE_ADMIN_ACCESS_TOKEN = execFileSync(
+        "gcloud",
+        ["auth", "print-access-token"],
+        { encoding: "utf8" }
+      ).trim()
+    } catch {
+      throw new Error(
+        "gcloud login required for --local: run `gcloud auth login`"
+      )
+    }
+  }
+  if (!process.env.PREVIEW_TEST_ACCOUNT_SECRET) {
+    const dir = join(homedir(), ".config", "ditto")
+    const file = join(dir, "local-test-accounts-secret")
+    if (!existsSync(file)) {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(file, randomBytes(24).toString("base64url"), {
+        mode: 0o600,
+      })
+    }
+    process.env.PREVIEW_TEST_ACCOUNT_SECRET = readFileSync(file, "utf8").trim()
+  }
+}
+
+function currentScope(): string {
+  if (process.env.ACCOUNT_SCOPE) return accountScope(process.env.ACCOUNT_SCOPE)
+  return prScope(Number(required("PR_NUMBER")))
+}
+
 const IDENTITY_TOOLKIT = "https://identitytoolkit.googleapis.com/v1"
-/** Any *.heyditto.ai referrer satisfies the production key's browser restriction. */
-const SIGN_IN_REFERER = "https://app.heyditto.ai/"
+/**
+ * Any *.heyditto.ai referrer satisfies the production key's browser
+ * restriction; the dev key only accepts localhost, so `--local` overrides it.
+ */
+const SIGN_IN_REFERER =
+  process.env.FIREBASE_SIGN_IN_REFERER ?? "https://app.heyditto.ai/"
 const DEVICE_ID = "preview-test-accounts"
 
 function required(name: string): string {
@@ -202,7 +294,10 @@ async function signIn(
       encodeURIComponent(apiKey),
     {
       method: "POST",
-      headers: { "Content-Type": "application/json", Referer: SIGN_IN_REFERER },
+      headers: {
+        "Content-Type": "application/json",
+        Referer: process.env.FIREBASE_SIGN_IN_REFERER ?? SIGN_IN_REFERER,
+      },
       body: JSON.stringify({ email, password, returnSecureToken: true }),
     }
   )
@@ -334,6 +429,7 @@ function loadDefaultRoster(): unknown {
 
 async function seed() {
   const pr = Number(required("PR_NUMBER"))
+  const scope = currentScope()
   const apiURL = required("API_URL").replace(/\/+$/, "")
   const previewURL = (process.env.PREVIEW_URL ?? "").replace(/\/+$/, "")
   const backendBranch = process.env.BACKEND_BRANCH ?? "unknown"
@@ -344,7 +440,7 @@ async function seed() {
   }
   const accounts = deriveAccounts(
     roster,
-    pr,
+    scope,
     required("PREVIEW_TEST_ACCOUNT_SECRET")
   )
   const apiKey = required("FIREBASE_WEB_API_KEY")
@@ -392,13 +488,14 @@ async function seed() {
   }
   const comment = renderComment({
     pr,
+    scope,
     apiURL,
     previewURL,
     backendBranch,
     password: accounts[0].password,
     outcomes,
   })
-  if (process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY) {
+  if (!LOCAL && process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY) {
     await upsertStickyComment(process.env.GITHUB_REPOSITORY, pr, comment)
   } else {
     process.stdout.write(comment + "\n")
@@ -423,9 +520,10 @@ async function seed() {
 
 async function destroy() {
   const pr = Number(required("PR_NUMBER"))
+  const scope = currentScope()
   const admin = await adminClient()
   const uids = new Set<string>()
-  if (process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY) {
+  if (!LOCAL && process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY) {
     const comment = await findStickyComment(process.env.GITHUB_REPOSITORY, pr)
     const state = comment?.body ? decodeCommentState(comment.body) : null
     if (state?.pr === pr) for (const uid of state.uids) uids.add(uid)
@@ -436,20 +534,29 @@ async function destroy() {
     "0123456789abcdef0123456789abcdef"
   for (const account of deriveAccounts(
     resolveRoster(loadDefaultRoster(), process.env.PR_BODY),
-    pr,
+    scope,
     secret
   )) {
     uids.add(account.uid)
   }
   let removed = 0
   for (const uid of uids) {
-    if (!uid.startsWith("preview-pr" + pr + "-")) continue
+    if (!uid.startsWith("preview-" + scope + "-")) continue
     if (await deleteFirebaseUser(admin, uid)) removed++
   }
-  log("preview-accounts: removed " + removed + " Firebase user(s) for PR " + pr)
+  log(
+    "preview-accounts: removed " +
+      removed +
+      " Firebase user(s) for scope " +
+      scope
+  )
 }
 
+applyLocalDefaults()
 const action = process.argv[2]
 if (action === "seed") await seed()
 else if (action === "destroy") await destroy()
-else throw new Error("usage: manage-preview-test-accounts.ts seed|destroy")
+else
+  throw new Error(
+    "usage: manage-preview-test-accounts.ts seed|destroy [--local]"
+  )

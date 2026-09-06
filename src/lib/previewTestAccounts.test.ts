@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
 import defaultRoster from "../../scripts/preview-test-accounts.json"
 import {
+  accountScope,
   decodeCommentState,
   deriveAccounts,
   derivePassword,
   parseRoster,
+  prScope,
   renderComment,
   resolveRoster,
   rosterFromPRBody,
@@ -76,18 +78,33 @@ describe("preview test account roster", () => {
 
 describe("derived credentials", () => {
   it("are deterministic per PR and differ across PRs", () => {
-    const a = deriveAccounts(parseRoster(defaultRoster), 42, secret)
-    const b = deriveAccounts(parseRoster(defaultRoster), 42, secret)
-    const c = deriveAccounts(parseRoster(defaultRoster), 43, secret)
+    const a = deriveAccounts(parseRoster(defaultRoster), "pr42", secret)
+    const b = deriveAccounts(parseRoster(defaultRoster), "pr42", secret)
+    const c = deriveAccounts(parseRoster(defaultRoster), "pr43", secret)
     expect(a).toEqual(b)
     expect(a[0].password).not.toBe(c[0].password)
     expect(a[0].email).toBe("pr42-free@preview-test.heyditto.ai")
     expect(a[0].uid).toBe("preview-pr42-free")
     expect(a[0].password).toMatch(/^Pv-[A-Za-z0-9_-]{20}$/)
     expect(new Set(a.map((x) => x.password)).size).toBe(1)
+    // PR scopes keep the derivation used by previews minted before scopes existed.
+    expect(a[0].password).toBe(derivePassword(secret, prScope(42)))
+  })
+  it("supports developer-local scopes", () => {
+    const local = deriveAccounts(
+      parseRoster(defaultRoster),
+      "local-peyton",
+      secret
+    )
+    expect(local[0].uid).toBe("preview-local-peyton-free")
+    expect(local[0].email).toBe("local-peyton-free@preview-test.heyditto.ai")
+    expect(local[0].lastName).toBe("Local Peyton")
+    expect(local[0].password).not.toBe(derivePassword(secret, "pr42"))
+    expect(() => accountScope("Bad Scope!")).toThrow(/scope/)
+    expect(() => prScope(0)).toThrow(/PR number/)
   })
   it("requires a real secret", () => {
-    expect(() => derivePassword("short", 1)).toThrow(/at least 16/)
+    expect(() => derivePassword("short", "pr1")).toThrow(/at least 16/)
   })
 })
 
@@ -95,6 +112,7 @@ describe("sticky comment", () => {
   it("round-trips the minted uid state and lists credentials", () => {
     const body = renderComment({
       pr: 7,
+      scope: "pr7",
       apiURL: "https://pr-7-api.heyditto.ai",
       previewURL: "https://ditto-app-dev--pr-7-abc.web.app",
       backendBranch: "feat/thing",
@@ -122,6 +140,7 @@ describe("sticky comment", () => {
     expect(body.startsWith("<!-- preview-test-accounts -->")).toBe(true)
     expect(decodeCommentState(body)).toEqual({
       pr: 7,
+      scope: "pr7",
       uids: ["preview-pr7-hero", "preview-pr7-free"],
     })
     expect(body).toContain("Pv-secret")
