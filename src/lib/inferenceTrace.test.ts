@@ -145,6 +145,15 @@ describe("historical Claude traces", () => {
       parseInferenceContext(context, [
         {
           type: "text",
+          content:
+            "Describe your most recent action in 3-5 words using present tense (-ing). Name the file or function, not the branch. Do not use tools.",
+        },
+      ])?.kind
+    ).toBe("aside")
+    expect(
+      parseInferenceContext(context, [
+        {
+          type: "text",
           content: "Please describe your most recent action in the report",
         },
       ])?.kind
