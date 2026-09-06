@@ -113,6 +113,26 @@ export async function mirrorSignIn(user: User): Promise<boolean> {
   }
 }
 
+/**
+ * Files an account the app already holds into the shared roster, however old
+ * its sign-in. The backend keeps the current active session unless none is
+ * active. Used on load to bring pre-existing accounts along to the consoles.
+ */
+export async function enrollAccount(user: User): Promise<boolean> {
+  if (!sharedSessionSupported()) return false
+  try {
+    const token = await user.getIdToken()
+    const response = await sessionFetch("/api/v5/auth/session/enroll", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    return response.ok
+  } catch (error) {
+    warn("enroll", error)
+    return false
+  }
+}
+
 /** Makes `userID` the active cookie session on every HeyDitto site. */
 export async function mirrorSwitch(userID: string): Promise<boolean> {
   if (!sharedSessionSupported() || !userID) return false
