@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  DEV_API_BASE_OPTIONS,
   getBuildAPIBaseURL,
   getDefaultAPIBaseURL,
   getShareBaseURL,
@@ -9,9 +10,39 @@ import {
   normalizeDevAPIBaseURL,
   readDevAPIBaseURLFromSearch,
   resolveShareURL,
+  STAGING_API_BASE_OPTIONS,
+  STAGING_LANE_COUNT,
 } from "./apiBase"
 
 describe("apiBase", () => {
+  it("enumerates 16 compatibility staging lanes followed by production", () => {
+    expect(STAGING_LANE_COUNT).toBe(16)
+    expect(STAGING_API_BASE_OPTIONS).toHaveLength(16)
+    expect(DEV_API_BASE_OPTIONS).toHaveLength(17)
+    expect(DEV_API_BASE_OPTIONS.at(-1)?.id).toBe("production")
+    expect(DEV_API_BASE_OPTIONS[0]).toEqual({
+      id: "staging-1",
+      label: "Staging 1",
+      host: "staging-api.heyditto.ai",
+      url: "https://staging-api.heyditto.ai",
+      shareHost: "staging-share.heyditto.ai",
+      shareUrl: "https://staging-share.heyditto.ai",
+      queryValue: "staging-api",
+    })
+    expect(DEV_API_BASE_OPTIONS[15]).toEqual({
+      id: "staging-16",
+      label: "Staging 16",
+      host: "staging-api-16.heyditto.ai",
+      url: "https://staging-api-16.heyditto.ai",
+      shareHost: "staging-share-16.heyditto.ai",
+      shareUrl: "https://staging-share-16.heyditto.ai",
+      queryValue: "staging-api-16",
+    })
+    expect(new Set(DEV_API_BASE_OPTIONS.map((option) => option.id)).size).toBe(
+      DEV_API_BASE_OPTIONS.length
+    )
+  })
+
   it("pins ephemeral previews and derives their share service", () => {
     const url = "https://pr-2528-api.heyditto.ai"
     expect(getBuildAPIBaseURL("staging", url)).toBe(url)
@@ -73,6 +104,13 @@ describe("apiBase", () => {
     expect(normalizeDevAPIBaseURL("staging-api-8")).toBe(
       "https://staging-api-8.heyditto.ai"
     )
+    expect(normalizeDevAPIBaseURL("staging-16")).toBe(
+      "https://staging-api-16.heyditto.ai"
+    )
+    expect(normalizeDevAPIBaseURL("staging-api-16")).toBe(
+      "https://staging-api-16.heyditto.ai"
+    )
+    expect(normalizeDevAPIBaseURL("staging-api-17")).toBeNull()
     expect(
       normalizeDevAPIBaseURL("https://staging-api-5.heyditto.ai/path")
     ).toBe("https://staging-api-5.heyditto.ai")
@@ -220,6 +258,23 @@ describe("apiBase", () => {
     expect(getShareBaseURL("https://staging-api-8.heyditto.ai")).toBe(
       "https://staging-share-8.heyditto.ai"
     )
+    expect(getShareBaseURL("https://staging-api-16.heyditto.ai")).toBe(
+      "https://staging-share-16.heyditto.ai"
+    )
+    // Unknown API base falls back to the share host embedded in the public URL
+    // when it is a known lane's share host.
+    expect(
+      getShareBaseURL(
+        "http://localhost:3400",
+        "https://staging-share-16.heyditto.ai/s/abc"
+      )
+    ).toBe("https://staging-share-16.heyditto.ai")
+    expect(
+      getShareBaseURL(
+        "http://localhost:3400",
+        "https://staging-share-17.heyditto.ai/s/abc"
+      )
+    ).toBe("https://share.heyditto.ai")
     expect(getShareBaseURL("https://api.heyditto.ai")).toBe(
       "https://share.heyditto.ai"
     )

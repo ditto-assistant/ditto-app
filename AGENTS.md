@@ -54,7 +54,7 @@ bracketed marker to choose the backend compiled into the staging build:
 
 - `[backend:prod]` or `[backend=prod]`
 - `[backend:staging]`
-- `[backend:staging-1]` through `[backend:staging-8]`
+- `[backend:staging-1]` through `[backend:staging-16]`
 - `[backend:feature/my-branch]` for an existing branch in the backend repository
 
 A branch marker provisions `https://pr-N-api.heyditto.ai` on prod-2 with its own

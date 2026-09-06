@@ -22,6 +22,15 @@ describe("PR backend selection", () => {
       kind: "alias",
       value: "staging-8",
     })
+    expect(parseBackendSelection("[backend:staging-16]")).toEqual({
+      kind: "alias",
+      value: "staging-16",
+    })
+    // Beyond the named lanes the marker is treated as a backend branch name.
+    expect(parseBackendSelection("[backend:staging-17]")).toEqual({
+      kind: "branch",
+      value: "staging-17",
+    })
   })
   it.each([
     "",
