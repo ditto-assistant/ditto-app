@@ -31,10 +31,12 @@ import {
   INFERENCE_SLUG_PATTERN,
   INFERENCE_UNLIMITED,
   type InferenceAPIKey,
+  type InferenceBillingMode,
   type InferenceEndpoint,
   type InferenceGranularity,
   type InferenceKeyExpiry,
   type InferenceModelSeen,
+  type InferenceRoutingMode,
   type InferenceSpendPeriod,
   isInferenceEndpointActive,
 } from "@/api/inferenceEndpoints"
@@ -74,6 +76,7 @@ import {
   useUpdateInferenceEndpoint,
 } from "@/hooks/useInferenceEndpoints"
 import { msg, T, useT, Var } from "@/i18n"
+import { useCompanies } from "@/hooks/useCompanies"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
 import InferenceIntegrations from "./InferenceIntegrations"
@@ -635,7 +638,7 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const [modelMode, setModelMode] = createSignal<"default" | "passthrough">(
     props.endpoint.modelMode
   )
-  const [billingMode, setBillingMode] = createSignal<"ditto" | "byok">(
+  const [billingMode, setBillingMode] = createSignal<InferenceBillingMode>(
     props.endpoint.billingMode
   )
   const [kindRoutes, setKindRoutes] = createSignal<Record<string, string>>({
@@ -657,6 +660,9 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
       [...kinds].filter((k) => !KIND_ORDER.includes(k)).sort()
     )
   })
+  const [routingMode, setRoutingMode] = createSignal<InferenceRoutingMode>(
+    props.endpoint.routingMode
+  )
   const [routes, setRoutes] = createSignal<Record<string, string>>({
     ...props.endpoint.modelRoutes,
   })
@@ -726,6 +732,7 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
         modelMode: modelMode(),
         billingMode: billingMode(),
         kindRoutes: kindRoutes(),
+        routingMode: routingMode(),
         memoryDepth: depth(),
         maxToolRounds: rounds(),
         systemPrompt: systemPrompt().trim(),
@@ -832,6 +839,29 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
           />
         </div>
       </div>
+      <div class="space-y-1">
+        <Label for={`routing-mode-${props.endpoint.id}`}>
+          <T>Provider preference</T>
+        </Label>
+        <ThemedSelect
+          id={`routing-mode-${props.endpoint.id}`}
+          value={routingMode()}
+          options={[
+            { value: "cheap", label: t(msg("Cheap · lowest price first")) },
+            { value: "fast", label: t(msg("Fast · fastest observed first")) },
+            { value: "balanced", label: t(msg("Balanced · price and speed")) },
+          ]}
+          onChange={setRoutingMode}
+          aria-label={t(msg("Provider preference"))}
+        />
+        <p class="text-xs text-muted-foreground">
+          <T>
+            Ranks the providers that can serve a model using Ditto's live
+            statistics (time to first token, throughput, error rate, price).
+            Requests can override it with the X-Ditto-Routing header.
+          </T>
+        </p>
+      </div>
       <div class="grid gap-3 sm:grid-cols-2">
         <div class="space-y-1">
           <Label for={`model-mode-${props.endpoint.id}`}>
@@ -871,6 +901,10 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                 label: t(msg("Ditto credits · lowest-cost provider")),
               },
               { value: "byok", label: t(msg("My own provider keys")) },
+              {
+                value: "both",
+                label: t(msg("My keys first, Ditto credits as fallback")),
+              },
             ]}
             onChange={setBillingMode}
             aria-label={t(msg("Provider routing"))}
@@ -1198,6 +1232,22 @@ const EndpointCard: Component<{
   const toggleTab = (next: "settings" | "keys" | "traces") =>
     setTab(tab() === next ? null : next)
   const pending = () => !isInferenceEndpointActive(props.endpoint)
+  // Org-owned endpoints (backend#2442): only owners/admins of the org edit
+  // them here; everyone else gets a read-only view and the console link.
+  const companies = useCompanies()
+  const orgId = () => props.endpoint.companyId ?? ""
+  const org = createMemo(() =>
+    orgId() && companies.isSuccess
+      ? (companies.data?.companies ?? []).find((c) => c.id === orgId())
+      : undefined
+  )
+  const canManage = createMemo(() => {
+    if (!orgId()) return true
+    const role = org()?.role ?? ""
+    return role === "owner" || role === "admin"
+  })
+  const consoleURL = () =>
+    `https://developer.heyditto.ai/endpoints/${encodeURIComponent(props.endpoint.id)}`
   const requiredTierName = usePlanTierName(
     props.endpoint.activation?.requiredTier ?? UNLIMITED_ENDPOINTS_TIER
   )
@@ -1239,6 +1289,23 @@ const EndpointCard: Component<{
                   Waiting for <Var>{tierName()}</Var>
                 </T>
               </Badge>
+            </Show>
+            <Show when={orgId()}>
+              <Badge variant="secondary" data-testid="org-badge">
+                <Show when={org()} fallback={<T>Organization</T>}>
+                  {(c) => <span>{c().name}</span>}
+                </Show>
+              </Badge>
+            </Show>
+            <Show when={props.endpoint.accessPolicy}>
+              {(policy) => (
+                <span class="text-xs text-muted-foreground">
+                  <T>
+                    keys: <Var>{policy().mintKeys}</Var> · edit:{" "}
+                    <Var>{policy().manage}</Var>
+                  </T>
+                </span>
+              )}
             </Show>
           </div>
           <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
@@ -1380,7 +1447,30 @@ const EndpointCard: Component<{
         <EndpointKeys endpoint={props.endpoint} onCreated={setFreshKey} />
       </Show>
       <Show when={tab() === "settings"}>
-        <EndpointEditor endpoint={props.endpoint} />
+        <Show
+          when={canManage()}
+          fallback={
+            <p class="text-sm text-muted-foreground" data-testid="org-readonly">
+              <T>
+                This endpoint belongs to an organization; owners and admins
+                manage it in the developer console.
+              </T>
+            </p>
+          }
+        >
+          <EndpointEditor endpoint={props.endpoint} />
+        </Show>
+        <Show when={orgId()}>
+          <a
+            href={consoleURL()}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
+          >
+            <ExternalLink class="h-3 w-3" />
+            <T>Manage in the developer console</T>
+          </a>
+        </Show>
       </Show>
       <Show when={tab() === "traces"}>
         <EndpointTraces endpoint={props.endpoint} />

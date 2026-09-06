@@ -2,6 +2,7 @@ import { CreditCard, KeyRound } from "lucide-solid"
 import { Component } from "solid-js"
 import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import BillingTabContent from "@/components/modals/Settings/BillingTabContent"
+import OrgUsageSection from "@/components/modals/Settings/OrgUsageSection"
 import { T } from "@/i18n"
 
 const UsageTabContent: Component = () => (
@@ -31,6 +32,7 @@ const UsageTabContent: Component = () => (
     </div>
 
     <APIKeysTabContent embedded />
+    <OrgUsageSection />
     <BillingTabContent embedded />
   </div>
 )
