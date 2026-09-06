@@ -709,6 +709,46 @@ describe("ThreadSidebarContent", () => {
     ).toHaveAttribute("aria-expanded", "true")
   })
 
+  it("offers the agent actions menu on an agent that has only its main thread", () => {
+    agentsState.agents = [
+      {
+        id: "agent-solo",
+        kind: "chat",
+        name: "Solo",
+        mainThreadId: "agent-solo",
+        threadCount: 1,
+      },
+    ]
+    threadState.sessions = [
+      {
+        id: "agent-solo",
+        title: "Solo",
+        type: "chat",
+        updatedAt: "2026-09-04T10:00:00.000Z",
+        agentId: "agent-solo",
+        threadKind: "main",
+      },
+    ]
+    renderSidebar(() => <ThreadSidebarContent />)
+    expect(screen.getByRole("button", { name: "Agent actions" })).toBeTruthy()
+  })
+
+  it("offers the agent actions menu while the agents API has not answered", () => {
+    agentsState.agents = undefined
+    threadState.sessions = [
+      {
+        id: "agent-solo",
+        title: "Solo",
+        type: "chat",
+        updatedAt: "2026-09-04T10:00:00.000Z",
+        agentId: "agent-solo",
+        threadKind: "main",
+      },
+    ]
+    renderSidebar(() => <ThreadSidebarContent />)
+    expect(screen.getByRole("button", { name: "Agent actions" })).toBeTruthy()
+  })
+
   it("starts a pending thread from an agent's write icon without creating it", () => {
     threadState.sessions = [
       {

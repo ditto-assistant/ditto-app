@@ -328,12 +328,24 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     onArchive: handleArchive,
   })
 
+  // Merge targets: the API's agents, plus a stand-in for every folder the API
+  // did not return, so the menu works before (or without) the agents query.
+  const menuAgents = createMemo<ChatAgent[]>(() => {
+    const known = new Map(agentsById())
+    for (const folder of [...model().chatFolders, ...model().externalFolders]) {
+      if (!known.has(folder.agentId)) {
+        known.set(folder.agentId, agentFromFolder(folder, activeGraph().kgID))
+      }
+    }
+    return [...known.values()]
+  })
+
   const renderAgentFolders = (folders: AgentFolder[]) => (
     <For each={folders}>
       {(folder) => (
         <AgentFolderSection
           agent={agentsById().get(folder.agentId)}
-          agents={agents() ?? []}
+          agents={menuAgents()}
           currentKgID={activeGraph().kgID}
           folder={folder}
           open={isFolderOpen(folder.key, folder.threads.length + 1)}
@@ -555,6 +567,23 @@ interface FolderCommonProps {
   onArchive: (session: Session) => void
 }
 
+/** A ChatAgent stand-in built from a sidebar folder (see menuAgent). */
+function agentFromFolder(folder: AgentFolder, kgID: string): ChatAgent {
+  return {
+    id: folder.agentId,
+    kind: folder.agentKind,
+    name: folder.label,
+    mainThreadId: folder.mainThread.id,
+    kgId: kgID,
+    status: folder.mainThread.status ?? "active",
+    pinned: folder.mainThread.pinned ?? false,
+    threadCount: folder.threads.length + 1,
+    lastActivityAt: null,
+    metadata: {},
+    connections: [],
+  }
+}
+
 /**
  * One agent in the sidebar. With no threads of its own it is a single row
  * (exactly the old "agent" row, plus a write icon). Once it has threads, a
@@ -583,19 +612,22 @@ function AgentFolderSection(
   const holdsActiveThread = () =>
     props.chatSurfaceIsSelected &&
     folderSessions(props.folder).some((s) => s.id === props.activeThreadId)
+  // Move / merge / transfer act on the agent by id. The agents API supplies
+  // the full row when it has answered; otherwise (still loading, paginated
+  // out, or an older backend) the folder itself is enough to identify the
+  // agent, so the menu never depends on a second request having landed.
+  const menuAgent = (): ChatAgent =>
+    props.agent ?? agentFromFolder(props.folder, props.currentKgID)
   const extras = (): RowExtras => ({
     onNewThread: props.readOnly ? undefined : props.onNewThread,
     newThreadLabel: props.newThreadLabel,
-    // Move / merge / transfer need the first-class agent; the metadata-only
-    // fallback (older backend, or while searching) offers nothing.
-    actions:
-      props.agent && !props.readOnly ? (
-        <AgentActionsMenu
-          agent={props.agent}
-          agents={props.agents}
-          currentKgID={props.currentKgID}
-        />
-      ) : undefined,
+    actions: !props.readOnly ? (
+      <AgentActionsMenu
+        agent={menuAgent()}
+        agents={props.agents}
+        currentKgID={props.currentKgID}
+      />
+    ) : undefined,
   })
 
   return (
