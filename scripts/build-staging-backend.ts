@@ -1,18 +1,8 @@
 import { spawnSync } from "node:child_process"
 
-const supportedAliases = [
-  "prod",
-  "production",
-  "staging",
-  "staging-1",
-  "staging-2",
-  "staging-3",
-  "staging-4",
-  "staging-5",
-  "staging-6",
-  "staging-7",
-  "staging-8",
-]
+import { backendAliases } from "./preview-backend"
+
+const supportedAliases = [...backendAliases]
 
 const alias = process.argv[2] ?? "prod"
 const normalizedAlias = alias.trim().toLowerCase()

@@ -1,8 +1,16 @@
+// Named compatibility staging lanes on prod-2. Keep in sync with
+// STAGING_LANE_COUNT in src/lib/apiBase.ts (this script must stay free of
+// Vite-only imports because CI runs it directly with bun).
+export const STAGING_LANE_COUNT = 16
+
 export const backendAliases = new Set([
   "prod",
   "production",
   "staging",
-  ...Array.from({ length: 8 }, (_, index) => "staging-" + (index + 1)),
+  ...Array.from(
+    { length: STAGING_LANE_COUNT },
+    (_, index) => "staging-" + (index + 1)
+  ),
 ])
 
 export type BackendSelection =
