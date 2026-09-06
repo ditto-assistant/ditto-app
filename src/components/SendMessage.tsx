@@ -5551,6 +5551,7 @@ export default function SendMessage(props: SendMessageProps) {
                 />
                 <Textarea
                   ref={textAreaRef}
+                  data-testid="message-textarea"
                   autofocus={shouldUseMobileAutofocus()}
                   aria-keyshortcuts={shortcutAriaKeyShortcuts(
                     keyboardShortcut("focus-chat-input"),
