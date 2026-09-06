@@ -1,0 +1,205 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { ChatSocketEventSchema } from "@/api/chatSocket"
+import {
+  type ThreadCompactions,
+  threadCompactionsKey,
+} from "@/api/threadCompaction"
+import { queryClient } from "@/lib/queryClient"
+import {
+  COMPACTION_LIVE_TERMINAL_TTL_MS,
+  handleCompactionStatusEvent,
+  liveCompactionByThread,
+  resetLiveCompactionForTests,
+} from "./useThreadCompaction"
+
+vi.mock("@/lib/chat-scroll", () => ({
+  captureChatScrollState: vi.fn(() => null),
+  restoreReaderScrollAfterLayout: vi.fn(),
+}))
+
+function frame(partial: Record<string, unknown>) {
+  return ChatSocketEventSchema.parse({
+    type: "compaction.status",
+    topic: "user:u1",
+    eventID: "1",
+    ...partial,
+  })
+}
+
+const uid = "u1"
+const cacheKey = [...threadCompactionsKey("main"), uid]
+const state = {
+  currentObjective: "Plan the trip",
+  knowledgeDiff: "Dates fixed",
+  activeConstraints: "Budget 2k",
+  summary: "We planned a trip.",
+}
+
+describe("handleCompactionStatusEvent", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    resetLiveCompactionForTests()
+    queryClient.clear()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("tracks pending → running progress per thread from the data payload", () => {
+    handleCompactionStatusEvent(
+      frame({
+        status: "pending",
+        agentID: "main",
+        data: { sessionID: "main", status: "pending", rawBufferCount: 12 },
+      })
+    )
+    expect(liveCompactionByThread().main).toMatchObject({
+      status: "pending",
+      pairs: 12,
+    })
+    handleCompactionStatusEvent(
+      frame({
+        status: "running",
+        agentID: "main",
+        data: { sessionID: "main", status: "running", rawBufferCount: 12 },
+      })
+    )
+    expect(liveCompactionByThread().main.status).toBe("running")
+    vi.advanceTimersByTime(COMPACTION_LIVE_TERMINAL_TTL_MS * 2)
+    expect(liveCompactionByThread().main.status).toBe("running")
+  })
+
+  it("falls back to the envelope thread id and status when data is absent", () => {
+    handleCompactionStatusEvent(
+      frame({ status: "pending", threadID: "thread-9", agentID: "thread-9" })
+    )
+    expect(liveCompactionByThread()["thread-9"]).toMatchObject({
+      status: "pending",
+      pairs: 0,
+    })
+  })
+
+  it("ignores frames without a thread or with an unknown status", () => {
+    handleCompactionStatusEvent(frame({ status: "pending" }))
+    handleCompactionStatusEvent(
+      frame({
+        status: "exploded",
+        agentID: "main",
+        data: { status: "exploded" },
+      })
+    )
+    expect(liveCompactionByThread()).toEqual({})
+  })
+
+  it("prepends the completed pass to the history cache and expires the live entry", () => {
+    queryClient.setQueryData<ThreadCompactions>(cacheKey, {
+      threadID: "main",
+      items: [
+        {
+          id: 7,
+          createdAt: "2026-09-06T09:00:00Z",
+          foldedPairs: 12,
+          anchorPairID: "pair-12",
+          anchorTimestamp: "2026-09-06T08:59:00Z",
+          compactedState: { ...state, currentObjective: "older" },
+        },
+      ],
+    })
+    handleCompactionStatusEvent(
+      frame({
+        status: "completed",
+        agentID: "main",
+        data: {
+          sessionID: "main",
+          status: "completed",
+          foldedPairs: 12,
+          rawBufferCount: 5,
+          compactionID: 8,
+          anchorPairID: "pair-19",
+          anchorTimestamp: "2026-09-06T09:59:00Z",
+          lastCompactedAt: "2026-09-06T10:00:00Z",
+          compactedState: state,
+        },
+      })
+    )
+    expect(liveCompactionByThread().main).toMatchObject({
+      status: "completed",
+      pairs: 12,
+    })
+    const cached = queryClient.getQueryData<ThreadCompactions>(cacheKey)
+    expect(cached?.items.map((item) => item.id)).toEqual([8, 7])
+    expect(cached?.items[0]).toMatchObject({
+      anchorPairID: "pair-19",
+      anchorTimestamp: "2026-09-06T09:59:00Z",
+      createdAt: "2026-09-06T10:00:00Z",
+      compactedState: state,
+    })
+
+    // Replaying the same completed frame must not duplicate the row.
+    handleCompactionStatusEvent(
+      frame({
+        status: "completed",
+        agentID: "main",
+        data: {
+          sessionID: "main",
+          status: "completed",
+          compactionID: 8,
+          compactedState: state,
+        },
+      })
+    )
+    expect(
+      queryClient.getQueryData<ThreadCompactions>(cacheKey)?.items.length
+    ).toBe(2)
+
+    vi.advanceTimersByTime(COMPACTION_LIVE_TERMINAL_TTL_MS + 10)
+    expect(liveCompactionByThread().main).toBeUndefined()
+  })
+
+  it("leaves the history alone on failure", () => {
+    queryClient.setQueryData<ThreadCompactions>(cacheKey, {
+      threadID: "main",
+      items: [
+        {
+          id: 1,
+          createdAt: "2026-09-06T09:00:00Z",
+          foldedPairs: 12,
+          anchorPairID: "",
+          anchorTimestamp: null,
+          compactedState: state,
+        },
+      ],
+    })
+    handleCompactionStatusEvent(
+      frame({
+        status: "failed",
+        agentID: "main",
+        data: { sessionID: "main", status: "failed", rawBufferCount: 12 },
+      })
+    )
+    expect(
+      queryClient.getQueryData<ThreadCompactions>(cacheKey)?.items.length
+    ).toBe(1)
+    expect(liveCompactionByThread().main.status).toBe("failed")
+  })
+
+  it("keeps a newer pass alive when an older terminal timer fires", () => {
+    handleCompactionStatusEvent(
+      frame({
+        status: "completed",
+        agentID: "main",
+        data: { sessionID: "main", status: "completed", foldedPairs: 12 },
+      })
+    )
+    vi.advanceTimersByTime(COMPACTION_LIVE_TERMINAL_TTL_MS - 100)
+    handleCompactionStatusEvent(
+      frame({
+        status: "pending",
+        agentID: "main",
+        data: { sessionID: "main", status: "pending", rawBufferCount: 12 },
+      })
+    )
+    vi.advanceTimersByTime(200)
+    expect(liveCompactionByThread().main.status).toBe("pending")
+  })
+})

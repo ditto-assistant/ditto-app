@@ -13,7 +13,6 @@ import {
   KeyRound,
   LayoutGrid,
   Luggage,
-  MemoryStick,
   Network,
   Palette,
   Plug,
@@ -218,13 +217,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <SlidersHorizontal size={16} />,
     section: "Personalization",
     aliases: ["ai", "llm", "claude", "openai", "gpt", "gemini"],
-  },
-  {
-    id: "memory",
-    label: msg("Memory"),
-    icon: <MemoryStick size={16} />,
-    section: "Memory & Dittos",
-    aliases: ["memories", "remember", "recall", "context"],
   },
   {
     id: "voice",

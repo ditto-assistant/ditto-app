@@ -82,9 +82,6 @@ function makeUser(mainModel: string): User {
         googleSearch: true,
         readLinks: true,
       },
-      memory: {
-        shortTermMemoryCount: 7,
-      },
       reasoningEffort: "medium",
     },
   }
@@ -162,7 +159,6 @@ describe("useModelPreferences", () => {
     expect(preferences().preferences.mainModel).toBe(
       "openrouter/deepseek/deepseek-v3.2"
     )
-    expect(preferences().preferences.memory.shortTermMemoryCount).toBe(7)
     expect(preferences().preferences.reasoningEffort).toBe("medium")
     expect(preferences().isLoading).toBe(false)
   })

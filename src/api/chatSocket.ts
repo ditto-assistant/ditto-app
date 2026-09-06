@@ -10,7 +10,7 @@
  *   queue.messages.snapshot / message / stream.start / chat.content /
  *   chat.usage /
  *   reasoning.content / reasoning.complete / stream.done / stream.error /
- *   prompt.status / sync.required / error
+ *   prompt.status / compaction.status / sync.required / error
  * - Topics: "user:<uid>" and "thread:<ownerUid>\x00<threadID>"
  * - Per-topic monotonic eventID; resume via sinceEventID; on sync.required
  *   the client drops resume state and callers rehydrate via REST.
@@ -94,6 +94,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.chat.done",
   "stream.error",
   "prompt.status",
+  "compaction.status",
   "connector.threads.updated",
   "command.ack",
   "command.nack",
@@ -1343,6 +1344,20 @@ export function createChatSocketClient(
  * `subscribed` events, and emits a synthetic `message` echo for enqueues so
  * simulator flows can exercise the happy path.
  */
+/**
+ * Simulator only: the most recent stub client's `emit`, so
+ * `window.__dittoSimulator.emitChatFrame(...)` can inject a server frame
+ * (e.g. a `compaction.status`) into the live event listeners.
+ */
+let simulatorEmitFrame: ((partial: Record<string, unknown>) => void) | null =
+  null
+
+export function emitSimulatorChatFrame(partial: Record<string, unknown>) {
+  if (!import.meta.env.VITE_SIMULATOR || !simulatorEmitFrame) return false
+  simulatorEmitFrame(partial)
+  return true
+}
+
 function createSimulatorChatSocketClient(
   options: ChatSocketClientOptions
 ): ChatSocketClient {
@@ -1381,6 +1396,7 @@ function createSimulatorChatSocketClient(
       for (const listener of [...eventListeners]) listener(event)
     })
   }
+  simulatorEmitFrame = emit
 
   return {
     connect() {

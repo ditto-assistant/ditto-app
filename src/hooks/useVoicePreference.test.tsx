@@ -64,9 +64,6 @@ function makeUser(readAloudVoice?: string): User {
         githubTools: false,
         githubReadOnly: false,
       },
-      memory: {
-        shortTermMemoryCount: 7,
-      },
       voice: readAloudVoice ? { readAloudVoice } : undefined,
       reasoningEffort: "medium",
     },

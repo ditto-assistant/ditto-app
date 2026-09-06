@@ -27,9 +27,6 @@ const mocks = vi.hoisted(() => ({
           googleSearch: true,
           readLinks: true,
         },
-        memory: {
-          shortTermMemoryCount: 10,
-        },
         enterKeyBehavior: "send",
       },
     },

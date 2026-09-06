@@ -454,10 +454,6 @@ const simulatorUser = {
       googleSearch: true,
       readLinks: true,
     },
-    memory: {
-      shortTermMemoryCount: 20,
-      longTermMemoryChain: [],
-    },
     enterKeyBehavior: "send",
     voice: {
       readAloudVoice: "en-US-Chirp3-HD-Charon",
@@ -1409,6 +1405,40 @@ const handleSimulatorRequest = (
     /\/api\/v5\/agents\/chat\/queue-summary(?:\?|$)/.test(path)
   ) {
     return { handled: true, status: 200, body: { items: [] } }
+  }
+  // Thread compaction history (useThreadCompactions). Empty by default so the
+  // scroll and stability harnesses see the same feed as before; inject a frame
+  // with window.__dittoSimulator.emitChatFrame({type:"compaction.status", ...})
+  // to exercise the live indicator, marker and dialog.
+  {
+    const historyMatch = path.match(
+      /\/api\/v5\/threads\/([^/?]+)\/compactions(?:\?|$)/
+    )
+    if (method === "GET" && historyMatch) {
+      return {
+        handled: true,
+        status: 200,
+        body: { threadID: decodeURIComponent(historyMatch[1]), items: [] },
+      }
+    }
+    const compactionMatch = path.match(
+      /\/api\/v5\/threads\/([^/?]+)\/compaction(?:\?|$)/
+    )
+    if (method === "GET" && compactionMatch) {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          threadID: decodeURIComponent(compactionMatch[1]),
+          status: "idle",
+          rawBufferCount: 0,
+          triggerThreshold: 12,
+          keepCount: 5,
+          lastCompactedAt: null,
+          compactedState: null,
+        },
+      }
+    }
   }
   if (
     method === "GET" &&

@@ -140,3 +140,65 @@ describe("shouldToastFailedMessage", () => {
     ).toBe(false)
   })
 })
+
+describe("buildChatTimeline compaction markers", () => {
+  const pair = (id: string, iso: string) =>
+    ({ id, timestamp: new Date(iso) }) as unknown as Memory
+  const entry = (
+    id: number,
+    anchorTimestamp: string | null,
+    createdAt: string
+  ) => ({
+    id,
+    createdAt,
+    foldedPairs: 12,
+    anchorPairID: "",
+    anchorTimestamp,
+    compactedState: {
+      currentObjective: "x",
+      knowledgeDiff: "",
+      activeConstraints: "",
+      summary: "",
+    },
+  })
+
+  it("places a marker right after its anchor pair", () => {
+    const timeline = buildChatTimeline(
+      [
+        pair("a", "2026-09-06T10:00:00Z"),
+        pair("b", "2026-09-06T10:01:00Z"),
+        pair("c", "2026-09-06T10:02:00Z"),
+      ],
+      [],
+      [entry(5, "2026-09-06T10:01:00Z", "2026-09-06T10:01:30Z")]
+    )
+    expect(timeline.map((e) => e.key)).toEqual([
+      "memory:a",
+      "memory:b",
+      "compaction:5",
+      "memory:c",
+    ])
+  })
+
+  it("lands at the top when the anchor is older than the loaded window", () => {
+    const timeline = buildChatTimeline(
+      [pair("z", "2026-09-06T12:00:00Z")],
+      [],
+      [entry(6, "2026-09-06T09:00:00Z", "2026-09-06T09:00:10Z")]
+    )
+    expect(timeline.map((e) => e.key)).toEqual(["compaction:6", "memory:z"])
+  })
+
+  it("falls back to the pass time when the anchor is unknown", () => {
+    const timeline = buildChatTimeline(
+      [pair("a", "2026-09-06T10:00:00Z"), pair("c", "2026-09-06T10:02:00Z")],
+      [],
+      [entry(0, null, "2026-09-06T10:01:00Z")]
+    )
+    expect(timeline.map((e) => e.key)).toEqual([
+      "memory:a",
+      "compaction:legacy:2026-09-06T10:01:00Z",
+      "memory:c",
+    ])
+  })
+})

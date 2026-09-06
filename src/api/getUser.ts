@@ -31,13 +31,6 @@ const ToolPreferencesSchema = z.object({
   codeMode: z.boolean().optional(),
 })
 
-// Define the memory preferences schema
-// longTermMemoryChain is kept optional for backward compatibility with existing API responses
-const MemoryPreferencesSchema = z.object({
-  shortTermMemoryCount: z.number(),
-  longTermMemoryChain: z.array(z.number()).optional(),
-})
-
 const EnterKeyBehaviorSchema = z.enum(["send", "newline"])
 
 const VoicePreferencesSchema = z.object({
@@ -112,7 +105,6 @@ const UserPreferencesSchema = z.object({
   appearance: AppearanceSchema.optional(),
   appearanceUpdatedAt: z.coerce.date().optional(),
   tools: ToolPreferencesSchema,
-  memory: MemoryPreferencesSchema,
   enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
   voice: VoicePreferencesSchema.optional(),
   dittoCode: DittoCodePreferencesSchema.optional(),
@@ -176,7 +168,6 @@ export const UserSchema = z.object({
 
 export type PreferredModels = z.infer<typeof PreferredModelsSchema>
 export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
-export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
 export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
 export type VoicePreferences = z.infer<typeof VoicePreferencesSchema>
 export type DittoCodePreferences = z.infer<typeof DittoCodePreferencesSchema>
