@@ -18105,6 +18105,122 @@
     "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved.": {
       "hash": "7610a8aa9d7731f1",
       "source": "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
+    },
+    "{0} is launching in your terminal. You can close this page.": {
+      "hash": "d0cdb6e6d999c892",
+      "source": "{0} is launching in your terminal. You can close this page."
+    },
+    "An endpoint is the Ditto agent your coding session runs through: it carries memory, tools and a spend limit.": {
+      "hash": "6c044fb73f8686da",
+      "source": "An endpoint is the Ditto agent your coding session runs through: it carries memory, tools and a spend limit."
+    },
+    "Authorize": {
+      "hash": "b6741b4ccf6d675a",
+      "source": "Authorize"
+    },
+    "Confirm the code from {0} and pick the endpoint {1} should run on.": {
+      "hash": "4975bce4bf34c666",
+      "source": "Confirm the code from {0} and pick the endpoint {1} should run on."
+    },
+    "Confirm the code from {0} to sign the CLI in to Ditto.": {
+      "hash": "10be055c6cd62127",
+      "source": "Confirm the code from {0} to sign the CLI in to Ditto."
+    },
+    "Confirm the code from your terminal and pick the endpoint {0} should run on.": {
+      "hash": "96a50dc4bb88e9b4",
+      "source": "Confirm the code from your terminal and pick the endpoint {0} should run on."
+    },
+    "Confirm the code shown in your terminal to sign the CLI in to Ditto.": {
+      "hash": "13557863e7cb9f89",
+      "source": "Confirm the code shown in your terminal to sign the CLI in to Ditto."
+    },
+    "Connect {0}": {
+      "hash": "b276c19c96386fb1",
+      "source": "Connect {0}"
+    },
+    "Connect Claude Code": {
+      "hash": "dad252a1ef19c315",
+      "source": "Connect Claude Code"
+    },
+    "Connect Codex": {
+      "hash": "dcec95b21584480e",
+      "source": "Connect Codex"
+    },
+    "Create an account to connect {0} to Ditto, then finish in your terminal.": {
+      "hash": "816e373aa40aed21",
+      "source": "Create an account to connect {0} to Ditto, then finish in your terminal."
+    },
+    "Endpoints now active": {
+      "hash": "acbcdcc595b7b4a2",
+      "source": "Endpoints now active"
+    },
+    "Future launches skip the picker and use this endpoint.": {
+      "hash": "108b21281e32ff3b",
+      "source": "Future launches skip the picker and use this endpoint."
+    },
+    "Inference endpoint": {
+      "hash": "ced77ef4ef9c52ee",
+      "source": "Inference endpoint"
+    },
+    "No endpoints yet. Create one now; it starts on GPT Luna with memory on and you can tune it later in Settings.": {
+      "hash": "64ca632ebc556bfe",
+      "source": "No endpoints yet. Create one now; it starts on GPT Luna with memory on and you can tune it later in Settings."
+    },
+    "Sign in the Ditto CLI": {
+      "hash": "0587276ce403c473",
+      "source": "Sign in the Ditto CLI"
+    },
+    "Sign in to connect {0} to Ditto, then finish in your terminal.": {
+      "hash": "e79a45269ba0e1b3",
+      "source": "Sign in to connect {0} to Ditto, then finish in your terminal."
+    },
+    "The Ditto CLI is signed in. Head back to your terminal; you can close this page.": {
+      "hash": "12b69a977adc6742",
+      "source": "The Ditto CLI is signed in. Head back to your terminal; you can close this page."
+    },
+    "This code expires in {0} min": {
+      "hash": "6b83cfd7c8edf394",
+      "source": "This code expires in {0} min"
+    },
+    "This code was already used or has expired. Run the command again for a fresh one.": {
+      "hash": "fb1f32abc0cad16d",
+      "source": "This code was already used or has expired. Run the command again for a fresh one."
+    },
+    "This endpoint was created by an agent and stays inactive until your plan includes it.": {
+      "hash": "d0012b793be840dc",
+      "source": "This endpoint was created by an agent and stays inactive until your plan includes it."
+    },
+    "Upgrade to {0} ({1})": {
+      "hash": "124597ec35d62514",
+      "source": "Upgrade to {0} ({1})"
+    },
+    "Upgrade to {0} ({1}) to activate": {
+      "hash": "5e58e10c79e2ce1b",
+      "source": "Upgrade to {0} ({1}) to activate"
+    },
+    "Upgrade to {0} to activate": {
+      "hash": "b260a717bfc18518",
+      "source": "Upgrade to {0} to activate"
+    },
+    "Use as the CLI default": {
+      "hash": "3ee90e76fe75a7b6",
+      "source": "Use as the CLI default"
+    },
+    "Waiting for {0}": {
+      "hash": "758c485c3d2c41e5",
+      "source": "Waiting for {0}"
+    },
+    "Your agent created {0} inference endpoint(s). They stay inactive until your plan includes {1}.": {
+      "hash": "a5019c76e9029ec0",
+      "source": "Your agent created {0} inference endpoint(s). They stay inactive until your plan includes {1}."
+    },
+    "Your plan's endpoint slots are used. Upgrade to {0} for unlimited endpoints, or add keys to an existing endpoint.": {
+      "hash": "a37105f34a2e7c9b",
+      "source": "Your plan's endpoint slots are used. Upgrade to {0} for unlimited endpoints, or add keys to an existing endpoint."
+    },
+    "Your plan's endpoint slots are used. Upgrade to {0} for unlimited endpoints, or pick an existing one.": {
+      "hash": "4f739ae7a5a779c6",
+      "source": "Your plan's endpoint slots are used. Upgrade to {0} for unlimited endpoints, or pick an existing one."
     }
   }
 }
