@@ -49,7 +49,7 @@ jobs:
 
           changed_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
 
-          if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase\.json|\.firebaserc|scripts/.*\.ts|\.github/workflows/firebase-hosting-pull-request\.yml)' <<< "$changed_files"; then
+          if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase\.json|\.firebaserc|scripts/.*\.ts|scripts/preview-test-accounts\.json|\.github/workflows/firebase-hosting-pull-request\.yml)' <<< "$changed_files"; then
             echo "preview=true" >> "$GITHUB_OUTPUT"
           else
             echo "preview=false" >> "$GITHUB_OUTPUT"
@@ -105,6 +105,24 @@ jobs:
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
         run: bun scripts/manage-preview-backend.ts link
 
+      # Deterministic QA logins so agents can sign in to the preview without a
+      # human OAuth step. Firebase users are per-PR (deleted on close); the
+      # backend only honours them on ephemeral previews and refuses them on prod.
+      - name: Mint preview test accounts
+        if: steps.backend_alias.outputs.kind == 'branch'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          API_URL: ${{ steps.backend_alias.outputs.backend_alias }}
+          BACKEND_BRANCH: ${{ steps.backend_alias.outputs.backend_branch }}
+          PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: bun scripts/manage-preview-test-accounts.ts seed
+
       - name: Link compatibility staging backend on prod-2
         if: steps.backend_alias.outputs.kind == 'alias'
         env:
@@ -139,3 +157,13 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
         run: bun scripts/manage-preview-backend.ts destroy
+      - name: Remove the closed PR test accounts
+        if: always()
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: bun scripts/manage-preview-test-accounts.ts destroy

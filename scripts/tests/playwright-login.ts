@@ -95,7 +95,7 @@ export async function loginToDitto(): Promise<LoginResult> {
   const page = await context.newPage()
 
   try {
-    await page.goto("http://localhost:3000")
+    await page.goto(process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000")
 
     // Wait for the login form to be visible
     await page.waitForSelector('input[type="email"]')

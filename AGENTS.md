@@ -71,6 +71,33 @@ markers fail the preview build. Pinned builds make the Dev settings tab
 read-only; unpinned local/staging builds keep the Dev tab backend selector
 unlocked.
 
+### Preview test accounts
+
+Every branch preview also mints deterministic QA logins so an agent can sign in
+with email + password and test the PR itself. The default roster lives in
+`scripts/preview-test-accounts.json` (free, spark, strong and hero accounts,
+some with a zero or large balance, some pre-seeded with fake memories). The
+workflow creates one Firebase user per entry as `pr<N>-<handle>@preview-test.heyditto.ai`
+with uid `preview-pr<N>-<handle>`, then signs in as each user and calls the
+backend's preview-only `POST /api/v2/users/{uid}/preview-test-account` to set
+the tier, balance and memories. The per-PR password and the account table are
+posted in a sticky PR comment starting with `<!-- preview-test-accounts -->`;
+read it with `gh pr view <N> --comments` or `gh api`. The password is derived
+from the `PREVIEW_TEST_ACCOUNT_SECRET` repository secret and is never stored.
+
+Override the roster for one PR with a body block such as
+`<!-- preview-accounts {"accounts":[{"handle":"qa","planTier":"hero","memories":true}]} -->`
+or disable minting with `<!-- preview-accounts none -->`, then edit the title to
+retrigger the preview. `handle` is lowercase kebab-case; `planTier` is free,
+spark, strong or hero; `balanceTokens` is an absolute balance; `memories` is
+`true` or `{"seed": 101, "count": 24}` (max 200). Accounts are deleted from
+Firebase when the PR closes. The backend refuses this email domain on
+production, and the endpoint is a 404 outside ephemeral previews, so a backend
+branch without the endpoint still gets Firebase logins but reports "backend
+lacks endpoint" in the comment. `PLAYWRIGHT_BASE_URL=<preview url>
+VITE_TEST_EMAIL=... VITE_TEST_PASSWORD=... bun run test:login` drives a real
+browser login against a preview.
+
 ## Project Structure
 
 - **src/api/**: API client code and external service integrations
