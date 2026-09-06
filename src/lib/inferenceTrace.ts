@@ -130,13 +130,13 @@ export function projectInferenceTurns(
   }[]
 ): Map<string, { hidePrompt: boolean; skipOutput: number }> {
   const result = new Map<string, { hidePrompt: boolean; skipOutput: number }>()
-  const sessions = new Map<string, { prompt: string; output: string[] }>()
+  const sessions = new Map<string, { prompt: string; output: unknown[] }>()
   for (const message of messages) {
     const context = parseInferenceContext(message.sourceContext)
     if (!context?.sessionId || !["chat", "tool_round"].includes(context.kind))
       continue
     const prompt = JSON.stringify(message.input || [])
-    const output = (message.output || []).map((part) => JSON.stringify(part))
+    const output = message.output || []
     const previous = sessions.get(context.sessionId)
     const continuation =
       context.kind === "tool_round" && previous?.prompt === prompt
@@ -144,7 +144,11 @@ export function projectInferenceTurns(
     if (
       continuation &&
       previous.output.length <= output.length &&
-      previous.output.every((part, i) => part === output[i])
+      previous.output.every(
+        (part, i) =>
+          part === output[i] ||
+          JSON.stringify(part) === JSON.stringify(output[i])
+      )
     ) {
       skipOutput = previous.output.length
     }
