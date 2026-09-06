@@ -267,13 +267,18 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "voice",
     category: "voice",
     summary:
-      "Pick Ditto's read-aloud voice from 30+ options, preview them, and tune speech settings.",
+      "Choose Fast or Smart Gemini Live mode, then pick and preview Ditto's read-aloud voice from 30+ options.",
     exampleQueries: [
       "change Ditto's voice",
       "set up text to speech",
       "voice settings",
+      "change the live voice model",
     ],
-    howTo: ["Open Settings → Voice", "Preview voices and pick one"],
+    howTo: [
+      "Open Settings → Voice",
+      "Choose Fast or Smart for the next Live mode call",
+      "Preview read-aloud voices and pick one",
+    ],
   },
   {
     tab: "storage",
@@ -1017,6 +1022,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     ],
     howTo: [
       "Tap the live/audio button in the message box to start a session",
+      "To change its intelligence and latency profile, choose Fast or Smart in Settings → Voice before the call",
       "Speak naturally; mute or toggle your camera anytime; end the call to stop",
     ],
     keywords: ["live", "call", "realtime", "voice mode", "conversation"],

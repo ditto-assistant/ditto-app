@@ -231,7 +231,17 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Voice"),
     icon: <Volume2 size={16} />,
     section: "Personalization",
-    aliases: ["audio", "speech", "microphone", "mic", "tts", "stt"],
+    aliases: [
+      "audio",
+      "speech",
+      "microphone",
+      "mic",
+      "tts",
+      "stt",
+      "live",
+      "realtime",
+      "gemini",
+    ],
   },
   {
     id: "storage",
