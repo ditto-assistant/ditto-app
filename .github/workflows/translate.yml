@@ -47,15 +47,34 @@ jobs:
         run: |
           set +e
           bun run i18n:check
-          echo "stale=$([ $? -ne 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          status=$?
+          echo "stale=$([ "$status" -ne 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
+      # solid-translate only advances the lock file for keys that translated
+      # successfully and re-attempts the rest on the next run, so retrying the
+      # same command in-process converges: each pass shrinks the failed set
+      # (the model occasionally returns a truncated batch).
       - name: Generate translations
         if: steps.check.outputs.stale == 'true'
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
-          bun run i18n:extract
-          bun run i18n:translate
+          set +e
+          bun run i18n:extract || exit 1
+          status=1
+          for delay in 10 30 60 0; do
+            bun run i18n:translate
+            status=$?
+            if [ "$status" -eq 0 ]; then
+              break
+            fi
+            if [ "$delay" -eq 0 ]; then
+              break
+            fi
+            echo "translate attempt failed (exit $status); retrying the remaining keys in ${delay}s"
+            sleep "$delay"
+          done
+          exit "$status"
 
       - name: Open translation PR
         if: steps.check.outputs.stale == 'true'
@@ -74,9 +93,12 @@ jobs:
           git add src/locales
           git commit -m "chore(i18n): update translations"
           git push -f origin "$branch"
-          if ! gh pr view "$branch" --json state -q .state 2>/dev/null | grep -q OPEN; then
+          body="Automated translation update generated from the current source strings on main (run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}). Regenerate locally with \`bun run i18n:translate\` if you want to fold this into another PR instead."
+          if gh pr view "$branch" --json state -q .state 2>/dev/null | grep -q OPEN; then
+            gh pr edit "$branch" --body "$body"
+          else
             gh pr create \
               --head "$branch" \
               --title "chore(i18n): update translations" \
-              --body "Automated translation update generated from the current source strings on main. Regenerate locally with \`bun run i18n:translate\` if you want to fold this into another PR instead."
+              --body "$body"
           fi

@@ -14,6 +14,38 @@ import DeviceAuth, { formatUserCode } from "./DeviceAuth"
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   searchParams: {} as Record<string, string>,
+  location: {
+    pathname: "/device",
+    search: "?code=ABCD-1234&intent=claude",
+    hash: "",
+  },
+  user: {
+    uid: "uid-peyton",
+    email: "peyton@heyditto.ai",
+    displayName: "Peyton",
+    photoURL: null as string | null,
+  } as Record<string, unknown> | null,
+  accountSessions: [
+    {
+      id: "default",
+      uid: "uid-peyton",
+      email: "peyton@heyditto.ai",
+      displayName: "Peyton",
+      photoURL: null,
+      lastActiveAt: 1,
+    },
+    {
+      id: "alt",
+      uid: "uid-alt",
+      email: "alt@heyditto.ai",
+      displayName: "Alt Account",
+      photoURL: null,
+      lastActiveAt: 0,
+    },
+  ],
+  activeAccountID: "default",
+  addAccount: vi.fn(),
+  switchAccount: vi.fn(),
   verify: vi.fn(),
   createEndpoint: vi.fn(),
   context: {
@@ -34,17 +66,31 @@ vi.mock("lucide-solid", () => {
   )
   return {
     CheckCircle: Icon,
+    ChevronDown: Icon,
     Loader2: Icon,
     Plus: Icon,
     Server: Icon,
     TerminalSquare: Icon,
+    UserPlus: Icon,
     XCircle: Icon,
   }
 })
 
 vi.mock("@solidjs/router", () => ({
   useNavigate: () => mocks.navigate,
+  useLocation: () => mocks.location,
   useSearchParams: () => [mocks.searchParams, vi.fn()],
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => mocks.user,
+    isLoading: () => false,
+    accountSessions: () => mocks.accountSessions,
+    activeAccountID: () => mocks.activeAccountID,
+    addAccount: mocks.addAccount,
+    switchAccount: mocks.switchAccount,
+  }),
 }))
 
 vi.mock("@/hooks/useMCPKeys", () => ({
@@ -112,6 +158,8 @@ describe("DeviceAuth", () => {
     mocks.endpoints.isLoading = false
     mocks.endpoints.isError = false
     mocks.verify.mockResolvedValue({ success: true, message: "ok" })
+    mocks.addAccount.mockResolvedValue(undefined)
+    mocks.switchAccount.mockResolvedValue(undefined)
   })
 
   afterEach(() => cleanup())
@@ -248,5 +296,34 @@ describe("DeviceAuth", () => {
     renderPage()
     expect(screen.getByText(/already used or has expired/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled()
+  })
+
+  it("shows which account the CLI connects as", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
+    renderPage()
+    expect(screen.getByText("Connecting as")).toBeInTheDocument()
+    expect(screen.getByText("Peyton")).toBeInTheDocument()
+    expect(screen.getByText("peyton@heyditto.ai")).toBeInTheDocument()
+    expect(screen.queryByText("Alt Account")).not.toBeInTheDocument()
+  })
+
+  it("switches to another signed-in account from the chooser", async () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
+    renderPage()
+    fireEvent.click(screen.getByRole("button", { name: "Switch account" }))
+    fireEvent.click(screen.getByRole("button", { name: "Use Alt Account" }))
+    await waitFor(() => expect(mocks.switchAccount).toHaveBeenCalledWith("alt"))
+  })
+
+  it("adds an account and returns to this device page after sign-in", async () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
+    renderPage()
+    fireEvent.click(screen.getByRole("button", { name: "Switch account" }))
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }))
+    await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1))
+    expect(mocks.navigate.mock.calls[0][0]).toBe(
+      `/login?redirect=${encodeURIComponent("/device?code=ABCD-1234&intent=claude")}`
+    )
   })
 })
