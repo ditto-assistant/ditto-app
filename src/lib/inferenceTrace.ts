@@ -29,6 +29,11 @@ export interface InferenceContext {
    * endpoint, otherwise the ones whose upload failed. 0 when none were omitted.
    */
   omittedAttachments: number
+  /**
+   * Earlier tool results the gateway replaced by digests on this request
+   * (context compaction), 0 when none.
+   */
+  compactedToolResults: number
 }
 
 const KINDS = new Set<InferenceKind>([
@@ -64,6 +69,11 @@ export function parseInferenceContext(
       omittedAttachments:
         typeof raw.omittedAttachments === "number" && raw.omittedAttachments > 0
           ? Math.floor(raw.omittedAttachments)
+          : 0,
+      compactedToolResults:
+        typeof raw.compactedToolResults === "number" &&
+        raw.compactedToolResults > 0
+          ? Math.floor(raw.compactedToolResults)
           : 0,
     }
   } catch {

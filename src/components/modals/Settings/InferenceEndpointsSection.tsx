@@ -647,6 +647,9 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
     seen.isSuccess ? seen.data.models : []
   )
   // (seenModels is declared above kindRoutes: seenKinds reads it eagerly)
+  const [contextCompaction, setContextCompaction] = createSignal<
+    "off" | "light" | "balanced" | "aggressive"
+  >(props.endpoint.contextCompaction)
   const [kindRoutes, setKindRoutes] = createSignal<Record<string, string>>({
     ...props.endpoint.kindRoutes,
   })
@@ -734,6 +737,7 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
         billingMode: billingMode(),
         kindRoutes: kindRoutes(),
         routingMode: routingMode(),
+        contextCompaction: contextCompaction(),
         memoryDepth: depth(),
         maxToolRounds: rounds(),
         systemPrompt: systemPrompt().trim(),
@@ -886,6 +890,40 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
               How a request model that is not an alias or a provider slug
               (Claude Code sends its own ids) is resolved. Per-model mappings
               below always win.
+            </T>
+          </p>
+        </div>
+        <div class="space-y-1">
+          <Label for={`compaction-${props.endpoint.id}`}>
+            <T>Context compaction</T>
+          </Label>
+          <ThemedSelect
+            id={`compaction-${props.endpoint.id}`}
+            value={contextCompaction()}
+            options={[
+              { value: "off", label: t(msg("Off")) },
+              {
+                value: "light",
+                label: t(msg("Light · results over 6k chars")),
+              },
+              {
+                value: "balanced",
+                label: t(msg("Balanced · results over 2k chars")),
+              },
+              {
+                value: "aggressive",
+                label: t(msg("Aggressive · results over 800 chars")),
+              },
+            ]}
+            onChange={setContextCompaction}
+            aria-label={t(msg("Context compaction"))}
+          />
+          <p class="text-xs text-muted-foreground">
+            <T>
+              Once a turn is over, its large tool results are replaced by a
+              short head-and-tail digest on every later request of the session.
+              Lower cost per round on long sessions; the model can re-run a tool
+              if it needs the full output again.
             </T>
           </p>
         </div>

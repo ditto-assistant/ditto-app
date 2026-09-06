@@ -130,6 +130,20 @@ const InferenceTurnHeader: Component<{
         </Show>
       </div>
       <Show
+        when={props.showSystemPrompt && props.context.compactedToolResults > 0}
+      >
+        <p
+          class="inline-flex items-center gap-1 text-xs text-muted-foreground"
+          data-testid="inference-compacted"
+        >
+          <Wrench size={12} class="shrink-0" />
+          <T>
+            Earlier tool results compacted:{" "}
+            <Var>{props.context.compactedToolResults}</Var>
+          </T>
+        </p>
+      </Show>
+      <Show
         when={props.showSystemPrompt && props.context.omittedAttachments > 0}
       >
         <p
