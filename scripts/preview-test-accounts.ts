@@ -129,7 +129,10 @@ export function parseRoster(input: unknown): Roster {
   return { accounts }
 }
 
-const BODY_BLOCK = /<!--\s*preview-accounts\s*:?\s*([\s\S]*?)-->/i
+// Anchored to a line start so prose that merely mentions the syntax (for
+// example inside backticks in a PR description) is never mistaken for a block.
+const BODY_BLOCK = /^[ \t]*<!--\s*preview-accounts\s*:?\s*([\s\S]*?)-->/im
+const CODE_SPANS = /```[\s\S]*?```|`[^`\n]*`/g
 
 /**
  * A PR body may replace the default roster with
@@ -140,7 +143,7 @@ export function rosterFromPRBody(
   body: string | undefined | null
 ): Roster | null {
   if (!body) return null
-  const match = BODY_BLOCK.exec(body)
+  const match = BODY_BLOCK.exec(body.replace(CODE_SPANS, ""))
   if (!match) return null
   const payload = match[1].trim()
   if (/^(none|off|disabled?)$/i.test(payload)) return { accounts: [] }
