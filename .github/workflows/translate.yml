@@ -61,21 +61,41 @@ jobs:
       # (the CLI never prints it). The override is written to the working tree
       # only; the PR step commits src/locales alone, so it never lands on main.
       - name: Select translation provider
-        if: steps.check.outputs.stale == 'true'
+        id: provider
+        # Also on manual dispatch, so the endpoint probe below can be exercised
+        # without waiting for stale translations.
+        if: steps.check.outputs.stale == 'true' || github.event_name == 'workflow_dispatch'
         env:
           DITTO_TRANSLATE_KEY: ${{ secrets.DITTO_TRANSLATE_KEY }}
         run: |
           set -euo pipefail
           if [ -n "${DITTO_TRANSLATE_KEY:-}" ]; then
-            jq '. + {provider: "openai-compatible", baseURL: "https://api.heyditto.ai/v1", apiKeyEnv: "DITTO_TRANSLATE_KEY", model: "translate"}' \
+            jq '. + {provider: "openai-compatible", baseURL: "https://api.heyditto.ai/v1", apiKeyEnv: "DITTO_TRANSLATE_KEY", model: "translation"}' \
               solid-translate.config.json > solid-translate.config.tmp.json
             mv solid-translate.config.tmp.json solid-translate.config.json
             echo "provider=ditto" >> "$GITHUB_OUTPUT"
-            echo "Translating through the Ditto inference endpoint (model alias: translate)."
+            echo "Translating through the Ditto inference endpoint (endpoint slug: translation)."
           else
             echo "provider=openrouter" >> "$GITHUB_OUTPUT"
             echo "DITTO_TRANSLATE_KEY not set; translating through OpenRouter."
           fi
+
+      - name: Verify the Ditto inference endpoint
+        if: steps.provider.outputs.provider == 'ditto'
+        env:
+          DITTO_TRANSLATE_KEY: ${{ secrets.DITTO_TRANSLATE_KEY }}
+        run: |
+          set -euo pipefail
+          # Fail early with the gateway's own message (e.g. an empty org balance)
+          # instead of letting every translation batch time out.
+          code=$(curl -sS -o /tmp/ditto-probe.json -w '%{http_code}' -X POST https://api.heyditto.ai/v1/chat/completions \
+            -H "Authorization: Bearer $DITTO_TRANSLATE_KEY" -H 'content-type: application/json' \
+            -d '{"model":"translation","messages":[{"role":"user","content":"Reply with the single word ok."}],"max_tokens":4}')
+          if [ "$code" != "200" ]; then
+            echo "::error::Ditto inference endpoint probe returned $code: $(jq -r '.error.message // .message // .' /tmp/ditto-probe.json 2>/dev/null | head -c 300)"
+            exit 1
+          fi
+          echo "Ditto endpoint ok (provider $(jq -r '.model // "?"' /tmp/ditto-probe.json))."
 
       - name: Generate translations
         if: steps.check.outputs.stale == 'true'
