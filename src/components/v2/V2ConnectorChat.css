@@ -1230,6 +1230,24 @@ button.v2-connector-attachment-state {
   .v2-connector-composer {
     padding-inline: 12px;
   }
+  /* Attach and voice sit beside the field, and on a phone the field is the
+     scarce thing: give the two round controls a little less room so the
+     placeholder still fits on one line. */
+  .v2-connector-composer-row {
+    gap: 6px;
+  }
+  .v2-connector-composer-attach {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+/* A one-row composer cannot show a wrapped placeholder — it clips it. Keep the
+   hint on one line and let it end in an ellipsis instead. */
+.v2-connector-composer-field::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The mobile shell already owns Back, connector identity, Memory, and

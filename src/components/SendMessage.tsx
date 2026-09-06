@@ -211,21 +211,17 @@ import {
 } from "@/lib/keyboardShortcuts"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
+import { cn, validateFileSizeCallback } from "@/lib/utils"
+import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import {
-  cn,
-  isAudioFile,
-  isCsvFile,
-  isDocxFile,
-  isImageFile,
-  isMarkdownFile,
-  isPDFFile,
-  validateFileSizeCallback,
-} from "@/lib/utils"
-import {
-  DOCX_CONTENT_TYPE,
-  validateDocxFileAsync,
-  validateDocxFilename,
-} from "@/lib/docx"
+  type AttachmentRouting,
+  type AttachmentRoutingCapabilities,
+  documentContentTypeFor,
+  needsDocxValidation,
+  routeAttachmentFiles,
+  type UploadedDocumentContentType,
+  validateDocxDocuments,
+} from "@/lib/attachmentRouting"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import {
@@ -250,7 +246,6 @@ import { useTaskCards } from "@/components/chat-message/useTaskCards"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
-  getErrorMessage,
   getErrorStatus,
   getModerationBlockedCategories,
   getModerationBlockedPairID,
@@ -341,11 +336,7 @@ function formatBytes(bytes: number): string {
 type UploadedDocument = {
   url: string
   originalFilename: string
-  contentType:
-    | "application/pdf"
-    | "text/markdown"
-    | "text/csv"
-    | typeof DOCX_CONTENT_TYPE
+  contentType: UploadedDocumentContentType
 }
 
 type UploadedAudio = {
@@ -387,172 +378,6 @@ class WorkspaceChangedDuringSubmitError extends Error {
 type ModelButtonState = "loading" | "error" | "ready"
 
 const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
-function isMarkdownContentType(contentType: string): boolean {
-  const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
-  return normalized === "text/markdown" || normalized === "text/x-markdown"
-}
-
-// Returns the document content type to send as the attachment's `type`, or null
-// when the file is not a document at all.
-//
-// Returning null matters: this value becomes `metadata.input[].type` verbatim,
-// and the backend's PDF encoder base64s whatever bytes it downloads into a
-// `data:application/pdf` part WITHOUT sniffing them. Defaulting an unrecognized
-// file to "application/pdf" therefore ships a corrupt PDF that makes the
-// provider reject the ENTIRE turn, not just the attachment. Never guess PDF —
-// routeAttachmentFiles should have kept non-documents out of this lane, and if
-// one still arrives the caller surfaces an upload failure instead of lying.
-export function documentContentTypeFor(
-  file: File,
-  responseContentType: string
-): UploadedDocument["contentType"] | null {
-  if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
-    return "text/markdown"
-  }
-  const normalizedResponseType =
-    responseContentType.trim().toLowerCase().split(";")[0] ?? ""
-  if (normalizedResponseType === "text/csv" || isCsvFile(file)) {
-    return "text/csv"
-  }
-  if (isDocxFile(file)) return DOCX_CONTENT_TYPE
-  if (normalizedResponseType === "application/pdf" || isPDFFile(file)) {
-    return "application/pdf"
-  }
-  return null
-}
-
-/** Which lane each picked file belongs in, plus why anything was rejected. */
-export type AttachmentRouting = {
-  images: File[]
-  documents: File[]
-  audios: File[]
-  /** Files of a kind Ditto never accepts (e.g. a .zip). */
-  unsupported: File[]
-  /** Supported kinds the SELECTED MODEL can't take. */
-  unsupportedImageCount: number
-  unsupportedDocumentCount: number
-  unsupportedAudioCount: number
-  /** .docx files rejected because the docx flag is off for this account. */
-  docxDisabledCount: number
-}
-
-export type AttachmentRoutingCapabilities = {
-  supportsImageInput: boolean
-  supportsFileInput: boolean
-  supportsAudioInput: boolean
-  docxEnabled: boolean
-}
-
-/**
- * Routes picked files into lanes by their ACTUAL type.
- *
- * Every attachment entry point (file picker, drag-drop) must go through this.
- * Routing on which control was used is unsafe: `<input accept>` is a hint, not
- * a guarantee, and Android's system document picker ignores it outright — so
- * the "document" picker hands back PNG screenshots. Those used to land in the
- * document lane and get labeled application/pdf, which failed the whole turn.
- *
- * `onFileError` reports per-file problems (a malformed .docx name) as they're
- * found; counts are returned so the caller can summarize the rest in one toast
- * per category.
- *
- * Deliberately SYNCHRONOUS: attaching a file must not be deferred by a
- * microtask. Deep .docx inspection is the only async check and lives in
- * validateDocxDocuments, which callers invoke only when a .docx is present.
- */
-export function routeAttachmentFiles(
-  files: File[],
-  capabilities: AttachmentRoutingCapabilities,
-  onFileError: (message: string) => void
-): AttachmentRouting {
-  const routing: AttachmentRouting = {
-    images: [],
-    documents: [],
-    audios: [],
-    unsupported: [],
-    unsupportedImageCount: 0,
-    unsupportedDocumentCount: 0,
-    unsupportedAudioCount: 0,
-    docxDisabledCount: 0,
-  }
-
-  for (const file of files) {
-    if (!validateFileSizeCallback(file)) continue
-
-    const wordFormatError = validateDocxFilename(file)
-    if (wordFormatError) {
-      onFileError(wordFormatError)
-      continue
-    }
-
-    // Images first: an image is an image no matter which control produced it.
-    if (isImageFile(file)) {
-      if (capabilities.supportsImageInput) routing.images.push(file)
-      else routing.unsupportedImageCount += 1
-      continue
-    }
-
-    if (
-      isPDFFile(file) ||
-      isMarkdownFile(file) ||
-      isCsvFile(file) ||
-      isDocxFile(file)
-    ) {
-      if (!capabilities.supportsFileInput) {
-        routing.unsupportedDocumentCount += 1
-        continue
-      }
-      // Gate the flag here so drag-drop can't bypass what the picker enforces.
-      if (isDocxFile(file) && !capabilities.docxEnabled) {
-        routing.docxDisabledCount += 1
-        continue
-      }
-      routing.documents.push(file)
-      continue
-    }
-
-    if (isAudioFile(file)) {
-      if (capabilities.supportsAudioInput) routing.audios.push(file)
-      else routing.unsupportedAudioCount += 1
-      continue
-    }
-
-    routing.unsupported.push(file)
-  }
-
-  return routing
-}
-
-/** True when `documents` contains a .docx needing async structural validation. */
-function needsDocxValidation(documents: File[]): boolean {
-  return documents.some(isDocxFile)
-}
-
-/**
- * Drops .docx files that fail deep validation, reporting each. Call ONLY when
- * needsDocxValidation is true — awaiting it unconditionally would defer every
- * attachment by a microtask.
- */
-async function validateDocxDocuments(
-  documents: File[],
-  onFileError: (message: string) => void
-): Promise<File[]> {
-  const valid: File[] = []
-  for (const file of documents) {
-    if (!isDocxFile(file)) {
-      valid.push(file)
-      continue
-    }
-    try {
-      await validateDocxFileAsync(file)
-      valid.push(file)
-    } catch (error) {
-      onFileError(getErrorMessage(error))
-    }
-  }
-  return valid
-}
-
 function formatMarkdownPasteFilename(date = new Date()): string {
   const pad = (value: number) => String(value).padStart(2, "0")
   return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
@@ -1213,12 +1038,6 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const rejectUnsupportedAudioInput = () => {
     const reason = audioInputDisabledReason()
-    if (!reason) return false
-    toast.error(reason)
-    return true
-  }
-  const rejectUnsupportedFileInput = () => {
-    const reason = fileInputDisabledReason()
     if (!reason) return false
     toast.error(reason)
     return true
@@ -5163,16 +4982,30 @@ export default function SendMessage(props: SendMessageProps) {
     await commitAttachmentRouting(routing, "drop")
   }
 
-  const handleGalleryClick = () => {
-    if (isSimulator) return gate()
-    if (rejectUnsupportedImageInput()) return
-    document.getElementById("image-upload")?.click()
-  }
+  /** `accept` for the shared menu's files lane: exactly what this composer
+   *  can take, so the picker does not offer what routing would reject. */
+  const documentPickerAccept = () =>
+    docxEnabled()
+      ? "image/*,application/pdf,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx,audio/*"
+      : "image/*,application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv,audio/*"
 
-  const handleDocumentClick = () => {
-    if (isSimulator) return gate()
-    if (rejectUnsupportedFileInput()) return
-    document.getElementById("pdf-upload")?.click()
+  /**
+   * Everything the shared attach menu picks — camera roll, photo library, or
+   * files — lands here and goes through the SAME routing as drag-drop, so a
+   * screenshot picked from the "Files" door is still an image.
+   */
+  const attachPickedFiles = async (picked: File[]) => {
+    if (picked.length === 0) return
+    if (isSimulator) {
+      gate()
+      return
+    }
+    const routing = routeAttachmentFiles(
+      picked,
+      attachmentCapabilities(),
+      (message) => toast.error(message)
+    )
+    await commitAttachmentRouting(routing, "picker")
   }
 
   const startVoiceRecording = () => {
@@ -6646,97 +6479,65 @@ export default function SendMessage(props: SendMessageProps) {
                         </Tooltip>
                       </Show>
 
-                      {/* Media/action dropdown menu */}
+                      {/* Media/action menu. The three media sources come
+                          from the shared composer control, so this composer,
+                          a connector thread, and the private Ditto rail all
+                          offer the same doors in the same order. */}
                       <div class="v2-composer-plus-slot">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            disabled={!!mediaInputDisabledReason()}
-                            aria-label={t(msg("Add context or action"))}
-                            class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        <ComposerAttachMenu
+                          disabled={!!mediaInputDisabledReason()}
+                          disabledReason={mediaInputDisabledReason()}
+                          sourceDisabledReason={(source) =>
+                            source === "files"
+                              ? fileInputDisabledReason()
+                              : imageInputDisabledReason()
+                          }
+                          triggerLabel={t(msg("Add"))}
+                          triggerAriaLabel={t(msg("Add context or action"))}
+                          triggerClass="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          filesAccept={documentPickerAccept()}
+                          onCamera={() => {
+                            if (isSimulator) return gate()
+                            if (rejectUnsupportedImageInput()) return
+                            track("media", {
+                              action: "view",
+                              context: "camera",
+                            })
+                            props.onCameraOpen()
+                          }}
+                          onFiles={(picked) => void attachPickedFiles(picked)}
+                        >
+                          <Show when={hasAudioInput()}>
+                            <DropdownMenuItem
+                              onClick={startLiveMode}
+                              disabled={isUploading() || isWaitingForResponse()}
+                              onPointerDown={vibrateLight}
+                              class="v2-composer-menu-item"
+                            >
+                              <PhoneCall class="v2-icon" />
+                              <span>Live mode</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={startVoiceRecording}
+                              disabled={isUploading()}
+                              onPointerDown={vibrateLight}
+                              class="v2-composer-menu-item"
+                            >
+                              <V2Icon name="mic" />
+                              <span>Audio message</span>
+                            </DropdownMenuItem>
+                          </Show>
+                          <DropdownMenuItem
+                            onClick={requestAgentTasksContextual}
                             onPointerDown={vibrateLight}
+                            class="v2-composer-menu-item"
                           >
-                            <V2Icon name="chat-plus" />
-                            <span class="v2-composer-plus-label">Add</span>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            align="start"
-                            class="v2-composer-action-menu v2-floating-menu v2-portal-scope"
-                          >
-                            <Show when={hasCamera()}>
-                              <DropdownMenuItem
-                                onClick={() => {
-                                  if (isSimulator) return gate()
-                                  if (rejectUnsupportedImageInput()) return
-                                  track("media", {
-                                    action: "view",
-                                    context: "camera",
-                                  })
-                                  props.onCameraOpen()
-                                }}
-                                disabled={!!imageInputDisabledReason()}
-                                onPointerDown={vibrateLight}
-                                class="v2-composer-menu-item"
-                              >
-                                <V2Icon name="camera" />
-                                <span>Camera</span>
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={!hasCamera()}>
-                              <DropdownMenuItem
-                                onClick={handleGalleryClick}
-                                disabled={!!imageInputDisabledReason()}
-                                onPointerDown={vibrateLight}
-                                class="v2-composer-menu-item"
-                              >
-                                <V2Icon name="image" />
-                                <span>Photo</span>
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={hasAudioInput()}>
-                              <DropdownMenuItem
-                                onClick={startLiveMode}
-                                disabled={
-                                  isUploading() || isWaitingForResponse()
-                                }
-                                onPointerDown={vibrateLight}
-                                class="v2-composer-menu-item"
-                              >
-                                <PhoneCall class="v2-icon" />
-                                <span>Live mode</span>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={startVoiceRecording}
-                                disabled={isUploading()}
-                                onPointerDown={vibrateLight}
-                                class="v2-composer-menu-item"
-                              >
-                                <V2Icon name="mic" />
-                                <span>Audio message</span>
-                              </DropdownMenuItem>
-                            </Show>
-                            <DropdownMenuItem
-                              onClick={handleDocumentClick}
-                              disabled={!!fileInputDisabledReason()}
-                              onPointerDown={vibrateLight}
-                              class="v2-composer-menu-item"
-                            >
-                              <V2Icon name="folder" />
-                              <span>
-                                <T>Files</T>
-                              </span>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={requestAgentTasksContextual}
-                              onPointerDown={vibrateLight}
-                              class="v2-composer-menu-item"
-                            >
-                              <V2Icon name="check" />
-                              <span>
-                                <T>Create task</T>
-                              </span>
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                            <V2Icon name="check" />
+                            <span>
+                              <T>Create task</T>
+                            </span>
+                          </DropdownMenuItem>
+                        </ComposerAttachMenu>
                       </div>
 
                       {/* Model switch button */}
@@ -7280,4 +7081,14 @@ export default function SendMessage(props: SendMessageProps) {
       </Show>
     </div>
   )
+}
+
+// The attachment routing helpers moved to @/lib/attachmentRouting so the
+// connector composers can share them. Re-exported here because this module is
+// their established import site.
+export {
+  documentContentTypeFor,
+  routeAttachmentFiles,
+  type AttachmentRouting,
+  type AttachmentRoutingCapabilities,
 }
