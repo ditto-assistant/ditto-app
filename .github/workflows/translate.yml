@@ -54,10 +54,34 @@ jobs:
       # successfully and re-attempts the rest on the next run, so retrying the
       # same command in-process converges: each pass shrinks the failed set
       # (the model occasionally returns a truncated batch).
+      # Dogfooding (ditto-app#2564): when DITTO_TRANSLATE_KEY is set, translate
+      # through the Ditto org's own inference endpoint instead of OpenRouter.
+      # The key is minted straight into this repo's secrets with
+      #   heyditto endpoints keys create <slug> --gh-secret DITTO_TRANSLATE_KEY --repo ditto-assistant/ditto-app
+      # (the CLI never prints it). The override is written to the working tree
+      # only; the PR step commits src/locales alone, so it never lands on main.
+      - name: Select translation provider
+        if: steps.check.outputs.stale == 'true'
+        env:
+          DITTO_TRANSLATE_KEY: ${{ secrets.DITTO_TRANSLATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${DITTO_TRANSLATE_KEY:-}" ]; then
+            jq '. + {provider: "openai-compatible", baseURL: "https://api.heyditto.ai/v1", apiKeyEnv: "DITTO_TRANSLATE_KEY", model: "translate"}' \
+              solid-translate.config.json > solid-translate.config.tmp.json
+            mv solid-translate.config.tmp.json solid-translate.config.json
+            echo "provider=ditto" >> "$GITHUB_OUTPUT"
+            echo "Translating through the Ditto inference endpoint (model alias: translate)."
+          else
+            echo "provider=openrouter" >> "$GITHUB_OUTPUT"
+            echo "DITTO_TRANSLATE_KEY not set; translating through OpenRouter."
+          fi
+
       - name: Generate translations
         if: steps.check.outputs.stale == 'true'
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          DITTO_TRANSLATE_KEY: ${{ secrets.DITTO_TRANSLATE_KEY }}
         run: |
           set +e
           bun run i18n:extract || exit 1
@@ -82,6 +106,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # The provider override above must never be committed.
+          git checkout -- solid-translate.config.json
           if git diff --quiet -- src/locales; then
             echo "check reported stale but translate produced no changes; nothing to PR"
             exit 0
