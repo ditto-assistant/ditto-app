@@ -42,6 +42,7 @@ describe("InferenceTurnHeader", () => {
           traceId: "t1",
           sessionId: "s1",
           omittedAttachments: 0,
+          compactedToolResults: 0,
         }}
       />
     ))
@@ -70,11 +71,34 @@ describe("InferenceTurnHeader", () => {
           traceId: "",
           sessionId: "",
           omittedAttachments: 2,
+          compactedToolResults: 0,
         }}
       />
     ))
     expect(
       screen.getByTestId("inference-omitted-attachments").textContent
     ).toMatch(/Attachments not saved: 2/)
+  })
+
+  it("says how many earlier tool results were compacted", () => {
+    render(() => (
+      <InferenceTurnHeader
+        showSystemPrompt
+        context={{
+          kind: "chat",
+          requestedModel: "claude-sonnet-5",
+          model: "anthropic/claude-sonnet-5",
+          provider: "openrouter",
+          api: "anthropic",
+          traceId: "",
+          sessionId: "",
+          omittedAttachments: 0,
+          compactedToolResults: 3,
+        }}
+      />
+    ))
+    expect(screen.getByTestId("inference-compacted").textContent).toMatch(
+      /Earlier tool results compacted: 3/
+    )
   })
 })
