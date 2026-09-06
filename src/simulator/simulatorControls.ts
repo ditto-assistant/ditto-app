@@ -14,6 +14,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import { emitSimulatorChatFrame } from "@/api/chatSocket"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
 import {
@@ -126,6 +127,13 @@ declare global {
       resetAgentTasks: () => Promise<void>
       /** Snapshot query cache state for simulator stability diagnostics. */
       queryStates: () => SimulatorQueryState[]
+      /**
+       * Inject a server frame into the stub chat socket (e.g. a
+       * `compaction.status` with status pending/running/completed) so the
+       * realtime handlers run without a backend. Returns false when no stub
+       * client is connected yet.
+       */
+      emitChatFrame: (frame: Record<string, unknown>) => boolean
     }
   }
 }
@@ -271,6 +279,7 @@ export function installSimulatorControls(
         queryClient.resetQueries({ queryKey: ["agent-workflows"] }),
       ])
     },
+    emitChatFrame: (frame) => emitSimulatorChatFrame(frame),
     queryStates: () =>
       queryClient
         .getQueryCache()

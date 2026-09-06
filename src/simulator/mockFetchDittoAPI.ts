@@ -1405,6 +1405,30 @@ const handleSimulatorRequest = (
   ) {
     return { handled: true, status: 200, body: { items: [] } }
   }
+  // Thread compaction read (useThreadCompaction). Untracked/idle by default so
+  // the scroll and stability harnesses see the same feed as before; inject a
+  // frame with window.__dittoSimulator.emitChatFrame({type:"compaction.status", ...})
+  // to exercise the live indicator and ghost chip.
+  {
+    const compactionMatch = path.match(
+      /\/api\/v5\/threads\/([^/?]+)\/compaction(?:\?|$)/
+    )
+    if (method === "GET" && compactionMatch) {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          threadID: decodeURIComponent(compactionMatch[1]),
+          status: "idle",
+          rawBufferCount: 0,
+          triggerThreshold: 12,
+          keepCount: 5,
+          lastCompactedAt: null,
+          compactedState: null,
+        },
+      }
+    }
+  }
   if (
     method === "GET" &&
     /\/api\/v5\/artifact-folder-suggestions(?:\?|$)/.test(path)

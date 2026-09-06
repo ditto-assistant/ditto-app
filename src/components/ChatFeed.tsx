@@ -42,6 +42,15 @@ import type { HippiusStorageBucket } from "@/api/hippiusStorage"
 import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import {
+  CompactionGhostChip,
+  CompactionLiveIndicator,
+} from "@/components/chat/ThreadCompactionGhost"
+import {
+  type LiveCompaction,
+  useThreadCompaction,
+} from "@/hooks/useThreadCompaction"
+import type { ThreadCompaction } from "@/api/threadCompaction"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
@@ -202,6 +211,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const activeGraph = useActiveGraphState()
   const activeKgID = () => activeGraph().kgID
   const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  // Thread compaction: the durable summary (ghost chip at the top of the
+  // feed) and the live pass progress (indicator at the bottom).
+  const threadCompaction = useThreadCompaction(activeAgentID)
   // Queue rows are the durable source for failed prompts. Fetch them for every
   // visible thread (not only while a response is streaming), then share the
   // exact cache key the composer/socket reducers already maintain.
@@ -853,6 +865,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     canModerate={canModerateActiveGraph()}
                     isStreaming={!!streamingAssistant()}
                     isSummarizing={liveMode.isSummarizing()}
+                    compaction={threadCompaction.compaction()}
+                    liveCompaction={threadCompaction.live()}
                     retryAvailable={chatSocket.supports(
                       CHAT_FAILED_TURN_RETRY_CAPABILITY
                     )}
@@ -1549,6 +1563,8 @@ interface MessagesListProps {
   canModerate?: boolean
   isStreaming: boolean
   isSummarizing: boolean
+  compaction?: ThreadCompaction | null
+  liveCompaction?: LiveCompaction | null
   retryAvailable: boolean
   onRetryFailed: (message: ChatSocketEvent) => Promise<void>
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
@@ -1820,6 +1836,8 @@ const MessagesList: Component<MessagesListProps> = (props) => {
 
   return (
     <div ref={containerRef} class="messages-list">
+      {/* Ghost marker for the folded-away older conversation (top = oldest). */}
+      <CompactionGhostChip compaction={props.compaction ?? null} />
       <ServerMessages
         messages={props.messages}
         streamingAssistant={props.streamingAssistant}
@@ -1837,6 +1855,10 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
       </Show>
+      <CompactionLiveIndicator
+        live={props.liveCompaction ?? null}
+        compaction={props.compaction ?? null}
+      />
     </div>
   )
 }
