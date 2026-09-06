@@ -172,6 +172,63 @@ describe("V2ChatContactsSidebar", () => {
     expect(screen.queryByText("Mom")).not.toBeInTheDocument()
   })
 
+  it("opens every thread from one provider-named connector row", async () => {
+    const added: Session[] = [
+      {
+        id: "slack-launch",
+        type: "external",
+        title: "#launch-week",
+        status: "active",
+        pinned: false,
+        metadata: {
+          provider: "slack",
+          connector: "Slack",
+          connectionId: "slack-workspace-one",
+        },
+        createdAt: "2026-08-28T14:00:00.000Z",
+        updatedAt: "2026-08-28T14:00:00.000Z",
+      },
+      {
+        id: "slack-support",
+        type: "external",
+        title: "#support",
+        status: "active",
+        pinned: false,
+        metadata: {
+          provider: "slack",
+          connector: "Slack",
+          connectionId: "slack-workspace-two",
+        },
+        createdAt: "2026-08-28T15:00:00.000Z",
+        updatedAt: "2026-08-28T15:00:00.000Z",
+      },
+    ]
+    sessions.push(...added)
+    try {
+      render(() => <V2ChatContactsSidebar />)
+
+      const slackRows = screen.getAllByRole("button", {
+        name: "Open Slack details",
+      })
+      expect(slackRows).toHaveLength(1)
+      expect(slackRows[0]).toHaveTextContent("2 chats")
+
+      await fireEvent.click(slackRows[0])
+
+      expect(
+        screen.getByRole("region", { name: "Slack details" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: /^#launch-week/ })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: /^#support/ })
+      ).toBeInTheDocument()
+    } finally {
+      sessions.splice(sessions.length - added.length, added.length)
+    }
+  })
+
   it("opens contact detail without navigating, then opens a real child chat", async () => {
     render(() => <V2ChatContactsSidebar onNavigate={mocks.onNavigate} />)
 

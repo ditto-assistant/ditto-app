@@ -52,7 +52,7 @@ describe("buildV2ChatContacts", () => {
 
     expect(contacts.map((contact) => contact.id)).toEqual([
       "ditto:main",
-      "app:telegram:connection-telegram",
+      "app:telegram",
     ])
     expect(contacts[0].conversations.map((chat) => chat.title)).toEqual([
       "Start a new chat",
@@ -103,6 +103,45 @@ describe("buildV2ChatContacts", () => {
       provider: "googlemessages",
       logoKey: "googlemessages",
     })
+  })
+
+  it("names chat app contacts after their providers instead of account identities", () => {
+    const providerCases = [
+      ["slack", "Ditto", "Slack"],
+      ["discord", "omarzanji", "Discord"],
+      ["telegram", "Omar Barazanji", "Telegram"],
+      ["whatsapp", "13348037574", "WhatsApp"],
+    ] as const
+    const contacts = buildV2ChatContacts(
+      providerCases.map(([provider], index) =>
+        session(`${provider}-chat`, {
+          type: "external",
+          title: `${provider} thread`,
+          metadata: {
+            provider,
+            connectionId: `${provider}-connection`,
+          },
+          updatedAt: `2026-08-28T${13 + index}:00:00.000Z`,
+        })
+      ),
+      providerCases.map(([provider, displayName]) => ({
+        ...telegramConnection,
+        id: `${provider}-connection`,
+        provider,
+        displayName,
+        graphId: `${provider}-graph`,
+        agentId: `${provider}-agent`,
+        logoKey: provider,
+      }))
+    )
+
+    expect(
+      new Map(
+        contacts.slice(1).map((contact) => [contact.provider, contact.name])
+      )
+    ).toEqual(
+      new Map(providerCases.map(([provider, , name]) => [provider, name]))
+    )
   })
 
   it("folds every external agent into one contact, sectioned by agent", () => {
@@ -253,7 +292,7 @@ describe("buildV2ChatContacts", () => {
     })
   })
 
-  it("keeps same-provider accounts and their artifacts separate", () => {
+  it("folds same-provider accounts into one contact with every chat", () => {
     const second = {
       ...telegramConnection,
       id: "work",
@@ -280,12 +319,18 @@ describe("buildV2ChatContacts", () => {
       ],
       [telegramConnection, second]
     )
-    expect(contacts.slice(1).map((contact) => contact.resourceAgentId)).toEqual(
-      ["agent-telegram", "work-agent", undefined]
-    )
-    expect(
-      contacts.slice(1).map((contact) => contact.conversations.length)
-    ).toEqual([1, 1, 1])
+    expect(contacts.slice(1)).toHaveLength(1)
+    expect(contacts[1]).toMatchObject({
+      id: "app:telegram",
+      name: "Telegram",
+      subtitle: "3 chats",
+      resourceAgentId: undefined,
+    })
+    expect(contacts[1].conversations.map((chat) => chat.id)).toEqual([
+      "personal-chat",
+      "work-chat",
+      "unknown-chat",
+    ])
   })
 
   it("excludes search-card sessions", () => {
