@@ -1444,6 +1444,66 @@ async function main() {
           }
         },
       },
+      {
+        // Home/End belong to the caret, not the feed. On Apple platforms the
+        // native binding scrolls the document instead of moving the caret, so
+        // the composer claims the keys; everywhere else the browser already
+        // moves the caret. Either way the reader's position must not move.
+        id: "composer-line-boundary-keys-keep-chat-scroll",
+        run: async () => {
+          await openLongThread(page)
+          await setScrollFraction(page, 0.45)
+
+          const composer = page.getByTestId("message-textarea")
+          await composer.waitFor({ state: "visible", timeout: 15_000 })
+          await composer.click()
+          const draft = "first line of the draft\nsecond line of the draft"
+          const lineStart = draft.indexOf("\n") + 1
+          await composer.fill(draft)
+          await composer.evaluate(
+            (node, caret) =>
+              (node as HTMLTextAreaElement).setSelectionRange(caret, caret),
+            lineStart + 7
+          )
+          // Baseline after the composer has grown, so only the keystrokes are
+          // under test.
+          const before = await readScroll(page)
+
+          const readCaret = () =>
+            composer.evaluate((node) => ({
+              start: (node as HTMLTextAreaElement).selectionStart,
+              end: (node as HTMLTextAreaElement).selectionEnd,
+            }))
+
+          await page.keyboard.press("Home")
+          const home = await readCaret()
+          if (home.start !== lineStart || home.end !== lineStart) {
+            throw new Error(
+              `Home left the caret at ${home.start}-${home.end}, expected ${lineStart}`
+            )
+          }
+
+          await page.keyboard.press("End")
+          const end = await readCaret()
+          if (end.start !== draft.length || end.end !== draft.length) {
+            throw new Error(
+              `End left the caret at ${end.start}-${end.end}, expected ${draft.length}`
+            )
+          }
+
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertScrollTopStable(before, after, 8)
+          await composer.fill("")
+
+          return {
+            caretAfterHome: home.start,
+            caretAfterEnd: end.start,
+            scrollTopBefore: before.scrollTop,
+            scrollTopAfter: after.scrollTop,
+          }
+        },
+      },
     ]
 
     const selectedScenarios = SCENARIO_FILTER

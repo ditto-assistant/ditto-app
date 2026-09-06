@@ -5656,6 +5656,44 @@ describe("SendMessage", () => {
       })
       expect(mockAppendToMessage).not.toHaveBeenCalled()
     })
+
+    it("moves the caret to the line boundaries on Home/End on Mac", () => {
+      Object.assign(mockPlatformInfo, { isMac: true })
+      mockMessage[1]("first\nsecond line")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      textarea.setSelectionRange(10, 10)
+
+      // false === the native document scroll was prevented, so the chat feed
+      // stays where the reader left it.
+      expect(fireEvent.keyDown(textarea, { key: "Home" })).toBe(false)
+      expect(textarea.selectionStart).toBe(6)
+      expect(textarea.selectionEnd).toBe(6)
+
+      expect(fireEvent.keyDown(textarea, { key: "End" })).toBe(false)
+      expect(textarea.selectionStart).toBe(17)
+
+      expect(fireEvent.keyDown(textarea, { key: "Home", metaKey: true })).toBe(
+        false
+      )
+      expect(textarea.selectionStart).toBe(0)
+    })
+
+    it("leaves Home/End to the browser off Mac", () => {
+      mockMessage[1]("first\nsecond line")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      textarea.setSelectionRange(10, 10)
+
+      expect(fireEvent.keyDown(textarea, { key: "Home" })).toBe(true)
+      expect(textarea.selectionStart).toBe(10)
+    })
   })
 
   describe("keyboard shortcuts (phone)", () => {

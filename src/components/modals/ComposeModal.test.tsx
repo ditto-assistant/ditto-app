@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { cleanup, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -64,11 +64,14 @@ vi.mock("@/contexts/ComposeContext", () => ({
   }),
 }))
 
+const mockPlatformInfo = {
+  isMobile: false,
+  isMac: false,
+  isIOS: false,
+}
+
 vi.mock("@/lib/platform", () => ({
-  getPlatformInfo: () => ({
-    isMobile: false,
-    isMac: false,
-  }),
+  getPlatformInfo: () => mockPlatformInfo,
 }))
 
 import ComposeModal from "./ComposeModal"
@@ -184,5 +187,28 @@ describe("ComposeModal focus management", () => {
 
     flushRaf()
     expect(mockFocusMainInput).not.toHaveBeenCalled()
+  })
+
+  it("moves the caret to the line boundaries on Home/End on Mac", async () => {
+    mockPlatformInfo.isMac = true
+    mockMessage[1]("first\nsecond line")
+    render(() => <ComposeModal />)
+
+    mockIsOpen[1](true)
+    await flushEffects()
+
+    const textarea = screen.getByPlaceholderText(
+      "Message Ditto"
+    ) as HTMLTextAreaElement
+    textarea.setSelectionRange(10, 10)
+
+    // false === the native document scroll was prevented.
+    expect(fireEvent.keyDown(textarea, { key: "Home" })).toBe(false)
+    expect(textarea.selectionStart).toBe(6)
+
+    expect(fireEvent.keyDown(textarea, { key: "End" })).toBe(false)
+    expect(textarea.selectionStart).toBe(17)
+
+    mockPlatformInfo.isMac = false
   })
 })
