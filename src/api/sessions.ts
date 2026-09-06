@@ -90,6 +90,14 @@ const SessionTypeSchema = z
   .optional()
   .default("chat")
 
+/**
+ * Where a thread sits inside its agent: the agent's `main` thread (today's
+ * "agent" row), a `normal` thread the user or a session opened under it, or a
+ * `subagent` thread. Older payloads omit it; treat those as main threads.
+ */
+export const ThreadKindSchema = z.enum(["main", "normal", "subagent"])
+export type ThreadKind = z.infer<typeof ThreadKindSchema>
+
 const SessionBaseSchema = z.object({
   id: z.string(),
   type: SessionTypeSchema,
@@ -97,6 +105,10 @@ const SessionBaseSchema = z.object({
   status: z.string(),
   pinned: z.boolean().optional().default(false),
   metadata: SessionMetadataSchema.optional().nullable(),
+  // First-class agents: every thread belongs to one. Absent on payloads from a
+  // backend without chat_agents, in which case the thread is its own agent.
+  agentId: z.string().optional(),
+  threadKind: ThreadKindSchema.optional(),
   createdAt: z.string().datetime({ offset: true }).or(z.string()),
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
 })
@@ -107,10 +119,13 @@ const SessionBaseSchema = z.object({
  * The app nests those threads under their endpoint, so the slug repeated what
  * the row's position already said and pushed the part that identifies the
  * conversation out of a narrow sidebar. The gateway no longer writes the prefix
- * and the auto-titler names these threads after their first turn; this strips
- * the prefix from threads that predate both, so every surface (V1 folders, V2
- * contacts) shows just the thread's name. Titles a user or model produced, and
- * endpoint main threads ("inference:work"), come back unchanged.
+ * and names these threads after their first turn — with the title the coding
+ * harness itself generated (Claude Code / Codex ask the model for one right
+ * after the first prompt, through the same endpoint), falling back to Ditto's
+ * own titler. This strips the prefix from threads that predate both, so every
+ * surface (V1 folders, V2 contacts) shows just the thread's name. Titles a
+ * user or model produced, and endpoint main threads ("inference:work"), come
+ * back unchanged.
  */
 export function inferenceSessionDisplayTitle(session: {
   title: string

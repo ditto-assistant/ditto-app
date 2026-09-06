@@ -32,9 +32,17 @@ const repo: MentionOption = {
   kind: "repository",
   label: "backend",
   detail: "ditto-assistant",
-  token: "@ditto-assistant/backend",
+  token: "@repo:ditto-assistant/backend",
+  displayLabel: "ditto-assistant/backend",
+  iconUrl: "https://avatars.githubusercontent.com/u/1?v=4",
+  iconKind: "github",
   private: true,
   trailing: "Go",
+  contextMention: {
+    type: "github_repo",
+    id: "ditto-assistant/backend",
+    token: "@repo:ditto-assistant/backend",
+  },
 }
 
 afterEach(() => cleanup())
@@ -74,6 +82,10 @@ describe("RepoMentionPopover", () => {
       name: /backend.*ditto-assistant/i,
     })
     expect(option).toHaveAttribute("tabindex", "-1")
+    expect(option.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://avatars.githubusercontent.com/u/1?v=4"
+    )
   })
 
   it("prevents mouse selection from stealing textarea focus", () => {
@@ -99,5 +111,46 @@ describe("RepoMentionPopover", () => {
 
     expect(onSelect).toHaveBeenCalledWith(server)
     expect(document.activeElement).toBe(textarea)
+  })
+
+  it("renders a searchable touch-first mobile sheet", async () => {
+    const onSelect = vi.fn()
+    const onQueryChange = vi.fn()
+    const onClose = vi.fn()
+    render(() => (
+      <RepoMentionPopover
+        items={[app, repo]}
+        isLoading={false}
+        visible={true}
+        selectedIndex={0}
+        onSelect={onSelect}
+        mode="sheet"
+        query="git"
+        onQueryChange={onQueryChange}
+        onClose={onClose}
+      />
+    ))
+
+    expect(
+      screen.getByRole("dialog", { name: "Attach a file or connected source" })
+    ).toBeInTheDocument()
+    const search = screen.getByRole("searchbox", {
+      name: "Search connected sources",
+    })
+    expect(search).toHaveValue("git")
+    fireEvent.input(search, { target: { value: "github" } })
+    expect(onQueryChange).toHaveBeenCalledWith("github")
+
+    const option = screen.getByRole("option", {
+      name: /backend.*ditto-assistant/i,
+    })
+    expect(option).toHaveAttribute("tabindex", "0")
+    fireEvent.click(option)
+    expect(onSelect).toHaveBeenCalledWith(repo)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close connected sources" })
+    )
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

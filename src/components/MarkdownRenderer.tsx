@@ -14,6 +14,11 @@ import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { type DittoLinkKind, parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import {
+  type ContextMentionKind,
+  decorateContextMentionsForMarkdown,
+  resolveContextMentionDisplay,
+} from "@/lib/contextMentionPresentation"
 import "./MarkdownRenderer.css"
 
 // Reusable elements for HTML escaping/unescaping (avoids allocation on each call)
@@ -372,26 +377,6 @@ export const isSafeLinkHref = (href: string) =>
 export const isSafeImageSrc = (src: string) =>
   isSafeUrl(src, allowedImageSchemes)
 
-/** Convert @owner/repo mentions into styled GitHub link badges. */
-const repoMentionPattern = /(?:^|\s)@([\w.-]+\/[\w.-]+)/g
-const ghIcon = `<svg class="repo-mention-icon" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`
-const decorateRepoMentions = (markdown: string) =>
-  markdown.replace(repoMentionPattern, (match, repo: string) => {
-    const prefix = match.startsWith("@") ? "" : match[0]
-    return `${prefix}<a href="https://github.com/${repo}" target="_blank" rel="noopener noreferrer" class="repo-mention" title="${repo}">${ghIcon}${repo}</a>`
-  })
-
-/** Render connected app and MCP mentions as non-link source badges. */
-const integrationMentionPattern = /(?:^|\s)@(app|mcp):([\w.-]+)/g
-const decorateIntegrationMentions = (markdown: string) =>
-  markdown.replace(
-    integrationMentionPattern,
-    (match, kind: "app" | "mcp", slug: string) => {
-      const prefix = match.startsWith("@") ? "" : match[0]
-      return `${prefix}[${slug}](ditto-integration://${kind}/${slug})`
-    }
-  )
-
 // Configure marked with custom renderer using marked.use() (v5+ API)
 marked.use({
   gfm: true,
@@ -447,14 +432,21 @@ marked.use({
       title?: string | null
       text: string
     }) {
-      const integrationMention = href.match(
-        /^ditto-integration:\/\/(app|mcp)\/([\w.-]{1,80})$/
+      const contextMention = href.match(
+        /^ditto-context:\/\/(app|mcp_server|github_repo|artifact)\/(.+)$/
       )
-      if (integrationMention) {
-        const kind = integrationMention[1] as "app" | "mcp"
-        const slug = escapeHtml(integrationMention[2] ?? "")
-        const label = kind === "app" ? "App" : "MCP server"
-        return `<span class="integration-mention integration-mention-${kind}" title="${label}: ${slug}" aria-label="${label}: ${slug}">${slug}</span>`
+      if (contextMention) {
+        const kind = contextMention[1] as ContextMentionKind
+        const id = contextMention[2] ?? ""
+        const display = resolveContextMentionDisplay(kind, id)
+        const label = escapeHtml(display.label)
+        const accessibleLabel = escapeHtml(display.accessibleLabel)
+        const icon = `<span class="context-mention-icon" aria-hidden="true">${display.iconMarkup}</span>`
+        if (display.href) {
+          return `<a href="${escapeHtml(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
+        }
+        const classKind = kind === "mcp_server" ? "mcp" : kind
+        return `<span class="context-mention integration-mention integration-mention-${classKind}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
       }
       const dittoLink = parseDittoLink(href)
       if (dittoLink) {
@@ -555,10 +547,8 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const htmlContent = createMemo(() => {
     const source = parseSource()
     if (!source) return ""
-    const preprocessed = decorateIntegrationMentions(
-      decorateRepoMentions(
-        sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
-      )
+    const preprocessed = decorateContextMentionsForMarkdown(
+      sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
     )
     const parsed = marked.parse(preprocessed) as string
     return repairStyledInlineSpansInParsedMarkdown(parsed)

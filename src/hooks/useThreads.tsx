@@ -50,6 +50,7 @@ import {
   repairBulkReadFrontiers,
   type ThreadReadState,
 } from "@/lib/threadReadState"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 
 type SessionList = z.infer<typeof SessionListSchema>
 type ConnectorThreadReadStates = z.infer<typeof ConnectorThreadReadStatesSchema>
@@ -212,6 +213,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     // the thread that is already active. See chat-scroll.ts.
     clearChatSurfaceReturn()
     setActiveThreadIdSignal(id)
+    // Opening a real thread abandons any not-yet-created agent thread the user
+    // started from a write icon; nothing was persisted, so nothing to clean up.
+    if (id !== null) clearPendingAgentThread()
     // Switching threads is now invalidation-FREE by default: the conversations
     // query is keyed by [conversations, uid, kgID, sessionId], so changing the
     // active thread re-keys to that thread's own cache entry on its own —
@@ -234,6 +238,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     registerGraphScopedStateReset(() => {
       setActiveThreadIdSignal(null)
       setEditingSession(null)
+      clearPendingAgentThread()
     })
   )
 
@@ -478,7 +483,11 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       setActiveThreadIdSignal(null) // back to main thread
     }
     queryClient.invalidateQueries({ queryKey: ["sessions"] })
-    queryClient.invalidateQueries({ queryKey: ["conversations", uid] })
+    // Drop only the deleted thread's feed; every other thread's cache is still
+    // valid and refetching all of them made the next few switches cold.
+    queryClient.removeQueries({
+      queryKey: ["conversations", uid, activeKgID(), sessionId],
+    })
   }
 
   return (

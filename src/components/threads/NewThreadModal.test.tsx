@@ -124,6 +124,10 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useAgentTools", () => ({
+  useRequestCompanyMCPConnectionAccess: () => ({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  }),
   useAgentTools: () => ({
     isPending: false,
     isLoading: false,
@@ -132,6 +136,7 @@ vi.mock("@/hooks/useAgentTools", () => ({
     data: {
       workspaceKind: "personal",
       personalConnectionPolicy: "allow_all",
+      connections: [],
       tools: [
         {
           name: "search_web",

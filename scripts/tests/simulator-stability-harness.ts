@@ -270,6 +270,41 @@ async function waitForSimulator(page: Page, shell: ShellVariant = "v2") {
     { timeout: 30_000 }
   )
   await dismissBlockingOverlays(page)
+  // The first #main-content can mount before startup query hydration finishes.
+  // Installing a scenario probe at that point attributes an expected bootstrap
+  // replacement to whichever scenario happens to run next, so the failure
+  // moves between otherwise-independent cases on slower CI runners. Wait for
+  // a quiet shell window before measuring scenario-owned mutations.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const root = document.getElementById("root")!
+        let settleTimer = 0
+        const settle = () => {
+          window.clearTimeout(settleTimer)
+          settleTimer = window.setTimeout(() => {
+            observer.disconnect()
+            resolve()
+          }, 1_000)
+        }
+        const observer = new MutationObserver((mutations) => {
+          if (
+            mutations.some((mutation) =>
+              Array.from(mutation.removedNodes).some(
+                (node) =>
+                  node.nodeType === Node.ELEMENT_NODE &&
+                  ((node as Element).id === "main-content" ||
+                    !!(node as Element).querySelector?.("#main-content"))
+              )
+            )
+          ) {
+            settle()
+          }
+        })
+        observer.observe(root, { childList: true, subtree: true })
+        settle()
+      })
+  )
 }
 
 async function runMemoryMapLegendCollapse(page: Page, initiallyOpen: boolean) {
@@ -681,9 +716,9 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
     throw new Error("Gmail toggle should start unchecked")
   }
 
-  // Put the real Settings scroller at the Google controls while keeping the
-  // outer ChatFeed shell at zero. A switch click may focus Kobalte's visually
-  // hidden input, but that focus must never scroll the non-scrolling shell.
+  // The legacy controls now live in the app's Manage dialog. A switch click may
+  // focus Kobalte's visually hidden input, but it must not scroll or remount
+  // the underlying Settings and ChatFeed shells.
   await page.evaluate(() => {
     const gmailControl = document.querySelector(
       '[role="group"][aria-label="Toggle Gmail"] [id$="-control"]'
@@ -841,12 +876,33 @@ async function runSettingsMCPInteractionStability(page: Page) {
   })
 
   const addServer = panel.getByRole("button", { name: "Add Server" })
+  // Isolate the explicit MCP cache reset below from unrelated initial query
+  // loads caused by switching settings tabs on a slower CI browser.
+  await page.waitForFunction(
+    () =>
+      !window
+        .__dittoSimulator!.queryStates()
+        .some(
+          (query) =>
+            query.observerCount > 0 &&
+            !query.hasData &&
+            query.fetchStatus === "fetching"
+        )
+  )
   await addServer.click()
   const nameInput = panel.locator("#server-name")
   await nameInput.waitFor({ state: "visible", timeout: 10_000 })
   await nameInput.scrollIntoViewIfNeeded()
   await nameInput.fill("scroll-stability-probe")
   await nameInput.focus()
+  // Let the browser deliver the setup scroll before resetting the queries.
+  // Otherwise the tab's pending scroll restoration races this baseline.
+  await panel.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      })
+  )
 
   const before = await panel.evaluate((element) => {
     element.dataset.mcpStabilityProbe = "true"
@@ -917,6 +973,16 @@ async function runSettingsMCPInteractionStability(page: Page) {
   await page.waitForTimeout(900)
 
   const afterColdReset = await panel.evaluate((element) => element.scrollTop)
+  const coldState = await panel.evaluate((element) => ({
+    scrollTop: element.scrollTop,
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+    formMounted: !!element.querySelector("#server-name"),
+    probeAttached: element.dataset.mcpStabilityProbe === "true",
+    mainContent: !!document.querySelector("#main-content"),
+    text: element.innerText.slice(0, 400).replace(/\n+/g, " | "),
+  }))
+  console.log("MCP cold-reset panel state", JSON.stringify(coldState))
   const valueAfterColdReset = await nameInput.inputValue()
   const samePanelAfterColdReset = await panel.evaluate(
     (element) => element.dataset.mcpStabilityProbe === "true"

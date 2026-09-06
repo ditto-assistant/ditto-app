@@ -804,6 +804,7 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
   useActiveGraphState: () => () => mockActiveGraph.state,
   writableActiveGraphTarget: (graph: typeof mockActiveGraph.state) =>
     graph.ready && graph.canWrite
@@ -835,6 +836,10 @@ type MockRepoMentionPopoverProps = {
   visible: boolean
   selectedIndex: number
   onSelect: (item: MentionOption) => void
+  mode?: "popover" | "sheet"
+  query?: string
+  onQueryChange?: (query: string) => void
+  onClose?: () => void
 }
 const mockUseGitHubRepos = vi.hoisted(() =>
   vi.fn(
@@ -845,6 +850,25 @@ const mockUseGitHubRepos = vi.hoisted(() =>
       status: "success",
     })
   )
+)
+const mockUseGitHubStatus = vi.hoisted(() =>
+  vi.fn(() => ({
+    data: { connected: false },
+    isLoading: false,
+    isPending: false,
+    status: "success" as const,
+  }))
+)
+type MockUseGoogleStatusOptions = {
+  enabled?: () => boolean
+}
+const mockUseGoogleStatus = vi.hoisted(() =>
+  vi.fn((_options: MockUseGoogleStatusOptions = {}) => ({
+    data: { isConnected: false },
+    isLoading: false,
+    isPending: false,
+    status: "success" as const,
+  }))
 )
 const mockUseMCPServersList = vi.hoisted(() =>
   vi.fn((_enabled?: () => boolean) => ({
@@ -872,6 +896,11 @@ const mockRepoMentionPopover = vi.hoisted(() =>
 
 vi.mock("@/hooks/useGitHub", () => ({
   useGitHubRepos: mockUseGitHubRepos,
+  useGitHubStatus: mockUseGitHubStatus,
+}))
+
+vi.mock("@/hooks/useGoogleApps", () => ({
+  useGoogleStatus: mockUseGoogleStatus,
 }))
 
 vi.mock("@/hooks/useMCPServers", () => ({
@@ -930,10 +959,19 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
   ),
 }))
 
+let mockMentionFileItems: Array<Record<string, unknown>> = []
+
 // Mock @tanstack/solid-query — useQuery is called for stream status polling,
 // useMutation by useFusionModels (via the composer's Fusion indicator).
 // Option thunks are captured so tests can evaluate reactive options (enabled).
 vi.mock("@tanstack/solid-query", () => ({
+  useInfiniteQuery: () => ({
+    status: "success",
+    isPending: false,
+    isFetching: false,
+    data: { pages: [{ items: mockMentionFileItems }] },
+    hasNextPage: false,
+  }),
   useQueryClient: () => mockQueryClient,
   useQuery: (options: CapturedQueryOptions) => {
     capturedUseQueryOptions.push(options)
@@ -1224,6 +1262,7 @@ vi.mock("@/components/ui/tooltip", () => ({
 // Mock lucide-solid icons as simple spans
 vi.mock("lucide-solid", () => ({
   AlertTriangle: () => <span data-testid="icon-alert-triangle" />,
+  AtSign: () => <span data-testid="icon-at-sign" />,
   AudioLines: () => <span data-testid="icon-audio" />,
   Brain: () => <span data-testid="icon-brain" />,
   Bot: () => <span data-testid="icon-bot" />,
@@ -1438,8 +1477,21 @@ beforeEach(() => {
   mockIsNativePlatform = false
 
   // Reset mock implementations
+  mockMentionFileItems = []
   mockUseGitHubRepos.mockReturnValue({
     data: [],
+    isLoading: false,
+    isPending: false,
+    status: "success",
+  })
+  mockUseGitHubStatus.mockReturnValue({
+    data: { connected: false },
+    isLoading: false,
+    isPending: false,
+    status: "success",
+  })
+  mockUseGoogleStatus.mockReturnValue({
+    data: { isConnected: false },
     isLoading: false,
     isPending: false,
     status: "success",
@@ -1663,10 +1715,12 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const githubOptions = mockUseGitHubRepos.mock.calls[0]?.[0]
+      const googleOptions = mockUseGoogleStatus.mock.calls[0]?.[0]
       const mcpEnabled = mockUseMCPServersList.mock.calls[0]?.[0]
       const composioOptions = mockUseComposioApps.mock.calls[0]?.[0]
       expect(githubOptions?.enabled).toBeDefined()
       expect(githubOptions!.enabled!()).toBe(false)
+      expect(googleOptions?.enabled!()).toBe(false)
       expect(mcpEnabled!()).toBe(false)
       expect((composioOptions!() as { enabled: boolean }).enabled).toBe(false)
 
@@ -1675,8 +1729,52 @@ describe("SendMessage", () => {
       })
 
       expect(githubOptions!.enabled!()).toBe(true)
+      expect(googleOptions?.enabled!()).toBe(true)
       expect(mcpEnabled!()).toBe(true)
       expect((composioOptions!() as { enabled: boolean }).enabled).toBe(true)
+    })
+
+    it("opens a touch-first source sheet from the mobile composer", async () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockUseGitHubStatus.mockReturnValue({
+        data: { connected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Check " } })
+      textarea.setSelectionRange(6, 6)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Add connected source" })
+      )
+
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props).toMatchObject({
+        visible: true,
+        mode: "sheet",
+        query: "",
+      })
+      expect(mockUseGitHubRepos.mock.calls[0]?.[0]?.enabled?.()).toBe(true)
+
+      props?.onQueryChange?.("git")
+      const filteredProps = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(filteredProps?.query).toBe("git")
+      const github = filteredProps?.items.find(
+        (item) => item.key === "app:github"
+      )
+      filteredProps?.onSelect(github!)
+
+      await waitFor(() => expect(textarea.value).toBe("Check @GitHub "))
+      expect(textarea.selectionStart).toBe("Check @GitHub ".length)
     })
 
     it("isolates GitHub repo loading to the mention popover", () => {
@@ -1766,6 +1864,7 @@ describe("SendMessage", () => {
         cloneUrl: "https://github.com/ditto-assistant/backend.git",
         language: "Go",
         defaultBranch: "main",
+        ownerAvatarUrl: "https://avatars.githubusercontent.com/u/1?v=4",
       }
       mockUseGitHubRepos.mockReturnValue({
         data: [repo],
@@ -1791,8 +1890,121 @@ describe("SendMessage", () => {
       await waitFor(() => {
         expect(document.activeElement).toBe(textarea)
       })
-      expect(mockSetMessage).toHaveBeenCalledWith("@ditto-assistant/backend")
-      expect(textarea.selectionStart).toBe("@ditto-assistant/backend".length)
+      expect(mockSetMessage).toHaveBeenCalledWith("@ditto-assistant/backend ")
+      expect(textarea.selectionStart).toBe("@ditto-assistant/backend ".length)
+
+      const selectedRepo = props!.items[0]!
+      expect(selectedRepo.contextMention).toEqual({
+        type: "github_repo",
+        id: "ditto-assistant/backend",
+        token: "@repo:ditto-assistant/backend",
+      })
+      expect(selectedRepo.iconKind).toBe("github")
+
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+      fireEvent.keyDown(textarea, { key: "Backspace" })
+      await waitFor(() => expect(textarea.value).toBe(""))
+    })
+
+    it("offers connected first-party GitHub as an atomic app mention", async () => {
+      mockUseGitHubStatus.mockReturnValue({
+        data: { connected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Use @git" } })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      const github = props?.items.find((item) => item.key === "app:github")
+
+      expect(github).toMatchObject({
+        label: "GitHub",
+        detail: "Repositories, issues, and pull requests",
+        iconKind: "github",
+        contextMention: {
+          type: "app",
+          id: "github",
+          token: "@app:github",
+        },
+      })
+      props?.onSelect(github!)
+
+      await waitFor(() => expect(textarea.value).toBe("Use @GitHub "))
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+      fireEvent.keyDown(textarea, { key: "Backspace" })
+      await waitFor(() => expect(textarea.value).toBe("Use "))
+    })
+
+    it("offers a connected first-party Google Workspace app mention", () => {
+      mockUseGoogleStatus.mockReturnValue({
+        data: { isConnected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      renderSendMessage()
+
+      fireEvent.input(screen.getByTestId("message-textarea"), {
+        target: { value: "Use @google" },
+      })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(
+        props?.items.find((item) => item.key === "app:google-workspace")
+      ).toMatchObject({
+        label: "Google Workspace",
+        iconKind: "google",
+        contextMention: {
+          type: "app",
+          id: "google-workspace",
+          token: "@app:google-workspace",
+        },
+      })
+    })
+
+    it("searches cached files fuzzily and submits only the selected identity", async () => {
+      mockMentionFileItems = [
+        {
+          id: "11111111-1111-1111-1111-111111111111",
+          path: "reports/Omni.md",
+          title: "Omni Report",
+          fileType: "markdown",
+          artifactType: "markdown",
+        },
+      ]
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Read @OMNRPT" } })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      const file = props?.items.find((item) => item.kind === "artifact")
+      expect(file?.label).toBe("Omni Report")
+      props?.onSelect(file!)
+      await waitFor(() => expect(textarea.value).toBe("Read @reports/Omni.md "))
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        input: [
+          {
+            type: "text",
+            content:
+              "Read @file:reports-omni.md--11111111-1111-1111-1111-111111111111 ",
+          },
+        ],
+        contextMentions: [
+          {
+            type: "artifact",
+            id: "11111111-1111-1111-1111-111111111111",
+            token:
+              "@file:reports-omni.md--11111111-1111-1111-1111-111111111111",
+          },
+        ],
+      })
     })
 
     it("sends a selected app mention as trusted per-turn context", async () => {
@@ -4724,6 +4936,20 @@ describe("SendMessage", () => {
         "col-span-full",
         "w-full"
       )
+    })
+
+    it("renders queued app mentions with the shared pretty-link treatment", () => {
+      mockChatQueueState = {
+        items: [queueRow({ content: "@app:linkedin search profiles" })],
+      }
+      renderSendMessage()
+
+      const mention = screen.getByLabelText("App: LinkedIn")
+      expect(mention).toHaveTextContent("LinkedIn")
+      expect(mention).not.toHaveTextContent("@app:")
+      expect(
+        mention.querySelector('svg rect[fill="#0A66C2"]')
+      ).toBeInTheDocument()
     })
 
     it("cancels a queued row over the socket", () => {

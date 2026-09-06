@@ -31,6 +31,28 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useCompanies", () => ({
+  useCompanies: () => ({
+    data: { companies: [] },
+    isLoading: false,
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+  }),
+}))
+
+vi.mock("@/hooks/useOrgInference", () => ({
+  useUserKeyShares: () => ({
+    data: { shares: [] },
+    isLoading: false,
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+  }),
+  useShareUserKey: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useUnshareUserKey: () => ({ isPending: false, mutateAsync: vi.fn() }),
+}))
+
 vi.mock("@/hooks/useKeyStorage", () => ({
   useKeyStorageProviders: () => ({
     data: {
@@ -40,6 +62,7 @@ vi.mock("@/hooks/useKeyStorage", () => ({
           displayName: "OpenAI",
           category: "llm",
           docsUrl: "https://platform.openai.com/api-keys",
+          params: [],
         },
       ],
     },

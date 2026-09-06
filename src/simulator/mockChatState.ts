@@ -600,6 +600,7 @@ export const simulatorSessions: Session[] = [
         session: "",
       },
     },
+    threadKind: "main",
     createdAt: "2026-04-30T07:00:00.000Z",
     updatedAt: "2026-04-30T09:45:00.000Z",
   },
@@ -640,6 +641,8 @@ export const simulatorSessions: Session[] = [
           parentThreadId: "external:inference-sim-ep",
         },
       },
+      agentId: "external:inference-sim-ep",
+      threadKind: "normal",
       createdAt: "2026-04-30T07:30:00.000Z",
       updatedAt: `2026-04-30T${time}:00.000Z`,
     })

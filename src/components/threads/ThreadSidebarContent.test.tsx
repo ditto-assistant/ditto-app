@@ -19,7 +19,22 @@ const threadState = {
     type?: string
     updatedAt: string
     pinned?: boolean
-    metadata?: { searchCard?: { version: 1; state: "active" } }
+    agentId?: string
+    threadKind?: "main" | "normal" | "subagent"
+    metadata?: {
+      searchCard?: { version: 1; state: "active" }
+      provider?: string
+      connector?: string
+      logoKey?: string
+      inference?: {
+        endpointId?: string
+        slug?: string
+        model?: string
+        session?: string
+        harness?: string
+        parentThreadId?: string
+      }
+    }
   }>,
   isPending: false,
   isLoading: false,
@@ -38,12 +53,20 @@ vi.mock("lucide-solid", () => {
   return {
     AlertCircle: Icon,
     Archive: Icon,
+    ArrowRightLeft: Icon,
     Bot: Icon,
+    Check: Icon,
+    ChevronRight: Icon,
+    GitMerge: Icon,
     Home: Icon,
     LoaderCircle: Icon,
+    MoreHorizontal: Icon,
     Pin: Icon,
     Plug2: Icon,
     Plus: Icon,
+    Send: Icon,
+    Server: Icon,
+    SquarePen: Icon,
   }
 })
 
@@ -129,16 +152,64 @@ vi.mock("@/hooks/useThreads", () => ({
   }),
 }))
 
+const mockRequestNewChat = vi.fn()
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => threadState.mainSurface,
   requestMainAgent: vi.fn(),
+  requestNewChat: (...args: unknown[]) => mockRequestNewChat(...args),
   setMainSurface: vi.fn(),
+}))
+
+// First-class agents (guarded query). Tests set `agentsState.agents` to drive
+// the agent-based grouping; undefined exercises the metadata fallback.
+const agentsState = {
+  agents: undefined as
+    | Array<{
+        id: string
+        kind: string
+        name: string
+        mainThreadId: string
+        status?: string
+        pinned?: boolean
+        threadCount?: number
+      }>
+    | undefined,
+}
+vi.mock("@/hooks/useChatAgents", () => ({
+  useChatAgents: () => ({
+    get isSuccess() {
+      return agentsState.agents !== undefined
+    },
+    get isPending() {
+      return false
+    },
+    get data() {
+      return agentsState.agents ? { agents: agentsState.agents } : undefined
+    },
+  }),
+  // The agent actions menu mounts its dialogs (and these hooks) only once an
+  // item is chosen; the stubs keep the module shape honest.
+  useMoveChatAgent: () => ({ mutate: vi.fn(), isPending: false }),
+  useMergeChatAgents: () => ({ mutate: vi.fn(), isPending: false }),
+  useCreateAgentTransfer: () => ({ mutate: vi.fn(), isPending: false }),
+  useCancelAgentTransfer: () => ({ mutate: vi.fn(), isPending: false }),
+  useAgentTransfer: () => ({ isPending: true, data: undefined }),
+}))
+
+const mockStartNewAgentThread = vi.fn()
+const mockClearPendingAgentThread = vi.fn()
+vi.mock("@/hooks/usePendingAgentThread", () => ({
+  startNewAgentThread: (...args: unknown[]) => mockStartNewAgentThread(...args),
+  clearPendingAgentThread: (...args: unknown[]) =>
+    mockClearPendingAgentThread(...args),
+  pendingAgentThread: () => null,
 }))
 
 // The write-gate reads useSelectedKgWritable (a useDittoQuery hook); mock it so
 // the sidebar renders without a QueryClient/Auth provider (writable by default).
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useSelectedKgWritable: () => () => threadState.writable,
+  useSelectedKgID: () => () => "",
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -174,8 +245,17 @@ const renderSidebar = (ui: () => SolidJSX.Element) => {
 
 describe("ThreadSidebarContent", () => {
   beforeEach(() => {
+    // Folder open/closed choices persist in localStorage; start each case clean.
+    try {
+      localStorage.clear()
+    } catch {
+      /* stubbed storage may not support clear */
+    }
     threadState.activeThreadId = null
     threadState.sessions = []
+    agentsState.agents = undefined
+    mockStartNewAgentThread.mockClear()
+    mockRequestNewChat.mockClear()
     threadState.isPending = false
     threadState.isLoading = false
     threadState.isFetching = false
@@ -455,5 +535,273 @@ describe("ThreadSidebarContent", () => {
 
     expect(screen.queryByRole("button", { name: "Search" })).toBeNull()
     expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+  })
+
+  it("folders inference-endpoint threads per endpoint with the main thread first", () => {
+    threadState.sessions = [
+      {
+        id: "external:inference-aaa111",
+        title: "work · claude-code 9e9a93c3",
+        type: "external",
+        updatedAt: "2026-09-04T12:00:00.000Z",
+        metadata: {
+          inference: {
+            endpointId: "ep-1",
+            slug: "work",
+            session: "9e9a93c3-8886-4f4e-9462-ca5a0978cc5b",
+            harness: "claude-code",
+            parentThreadId: "external:inference-000000",
+          },
+        },
+      },
+      {
+        id: "external:inference-000000",
+        title: "inference:work",
+        type: "external",
+        updatedAt: "2026-09-04T11:00:00.000Z",
+        metadata: {
+          inference: { endpointId: "ep-1", slug: "work", session: "" },
+        },
+      },
+      {
+        id: "external:inference-bbb222",
+        title: "work · codex 01a06d43",
+        type: "external",
+        updatedAt: "2026-09-04T10:00:00.000Z",
+        metadata: {
+          inference: {
+            endpointId: "ep-1",
+            slug: "work",
+            session: "01a06d43-4ae2-74f2-bfdc-6061485c0460",
+            harness: "codex",
+            parentThreadId: "external:inference-000000",
+          },
+        },
+      },
+      {
+        id: "external:cursor",
+        title: "cursor",
+        type: "external",
+        updatedAt: "2026-09-04T09:00:00.000Z",
+      },
+    ]
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    // The endpoint's main thread is the agent row; a chevron toggles its threads.
+    const folder = screen.getByRole("button", {
+      name: "inference:work threads",
+    })
+    expect(folder).toHaveAttribute("aria-expanded", "true")
+
+    // The main thread leads the folder even though a session was more recent.
+    const main = screen.getByRole("button", { name: "inference:work" })
+    const claude = screen.getByRole("button", {
+      name: "work · claude-code 9e9a93c3",
+    })
+    const codex = screen.getByRole("button", { name: "work · codex 01a06d43" })
+    expect(
+      main.compareDocumentPosition(claude) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      claude.compareDocumentPosition(codex) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(claude).toHaveTextContent("Claude Code")
+    expect(codex).toHaveTextContent("Codex")
+
+    // A loose external thread with no endpoint or connector stays outside.
+    const cursor = screen.getByRole("button", { name: "cursor" })
+    expect(cursor.closest("[id^='connector-folder-']")).toBeNull()
+    expect(
+      codex.closest("[id='connector-folder-agent:external:inference-000000']")
+    ).not.toBeNull()
+
+    // Collapsing the folder hides the session threads but keeps the agent row.
+    fireEvent.click(folder)
+    expect(folder).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.queryByRole("button", { name: "work · codex 01a06d43" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "inference:work" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "cursor" })).toBeInTheDocument()
+  })
+
+  it("keeps connector folders separate from endpoint folders", () => {
+    threadState.sessions = [
+      {
+        id: "tg-1",
+        title: "Alice",
+        type: "external",
+        updatedAt: "2026-09-04T12:00:00.000Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+      {
+        id: "external:inference-000000",
+        title: "inference:work",
+        type: "external",
+        updatedAt: "2026-09-04T11:00:00.000Z",
+        metadata: {
+          inference: { endpointId: "ep-1", slug: "work", session: "" },
+        },
+      },
+    ]
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    expect(
+      screen.getByRole("button", { name: /Telegram logo/ })
+    ).toHaveTextContent("1")
+    expect(screen.getByRole("button", { name: "Alice" })).toBeInTheDocument()
+    // An endpoint with only its main thread is a plain row, no chevron.
+    expect(
+      screen.getByRole("button", { name: "inference:work" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "inference:work threads" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("folders threads under their agent from the agents API, main first", () => {
+    agentsState.agents = [
+      {
+        id: "agent-work",
+        kind: "chat",
+        name: "Work",
+        mainThreadId: "agent-work",
+        threadCount: 3,
+      },
+      { id: "main", kind: "main", name: "Main Agent", mainThreadId: "main" },
+    ]
+    threadState.sessions = [
+      {
+        id: "t-2",
+        title: "Deploy notes",
+        type: "chat",
+        updatedAt: "2026-09-04T12:00:00.000Z",
+        agentId: "agent-work",
+        threadKind: "normal",
+      },
+      {
+        id: "agent-work",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-09-04T10:00:00.000Z",
+        agentId: "agent-work",
+        threadKind: "main",
+      },
+      {
+        id: "t-1",
+        title: "Standup",
+        type: "chat",
+        updatedAt: "2026-09-04T11:00:00.000Z",
+        agentId: "agent-work",
+        threadKind: "normal",
+      },
+      {
+        id: "m-1",
+        title: "Groceries",
+        type: "chat",
+        updatedAt: "2026-09-04T09:00:00.000Z",
+        agentId: "main",
+        threadKind: "normal",
+      },
+    ]
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    // Main Agent's own thread sits right under the Main Agent row.
+    const mainRow = screen.getByLabelText("Main Agent")
+    const groceries = screen.getByRole("button", { name: "Groceries" })
+    expect(
+      mainRow.compareDocumentPosition(groceries) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    // The Work agent: main thread row first, then threads by activity.
+    const work = screen.getByRole("button", { name: "Work" })
+    const deploy = screen.getByRole("button", { name: "Deploy notes" })
+    const standup = screen.getByRole("button", { name: "Standup" })
+    expect(
+      work.compareDocumentPosition(deploy) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      deploy.compareDocumentPosition(standup) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Work threads" })
+    ).toHaveAttribute("aria-expanded", "true")
+  })
+
+  it("offers the agent actions menu on an agent that has only its main thread", () => {
+    agentsState.agents = [
+      {
+        id: "agent-solo",
+        kind: "chat",
+        name: "Solo",
+        mainThreadId: "agent-solo",
+        threadCount: 1,
+      },
+    ]
+    threadState.sessions = [
+      {
+        id: "agent-solo",
+        title: "Solo",
+        type: "chat",
+        updatedAt: "2026-09-04T10:00:00.000Z",
+        agentId: "agent-solo",
+        threadKind: "main",
+      },
+    ]
+    renderSidebar(() => <ThreadSidebarContent />)
+    expect(screen.getByRole("button", { name: "Agent actions" })).toBeTruthy()
+  })
+
+  it("offers the agent actions menu while the agents API has not answered", () => {
+    agentsState.agents = undefined
+    threadState.sessions = [
+      {
+        id: "agent-solo",
+        title: "Solo",
+        type: "chat",
+        updatedAt: "2026-09-04T10:00:00.000Z",
+        agentId: "agent-solo",
+        threadKind: "main",
+      },
+    ]
+    renderSidebar(() => <ThreadSidebarContent />)
+    expect(screen.getByRole("button", { name: "Agent actions" })).toBeTruthy()
+  })
+
+  it("starts a pending thread from an agent's write icon without creating it", () => {
+    threadState.sessions = [
+      {
+        id: "agent-work",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-09-04T10:00:00.000Z",
+      },
+    ]
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    fireEvent.click(screen.getByRole("button", { name: "New thread in Work" }))
+    expect(mockStartNewAgentThread).toHaveBeenCalledWith({
+      agentId: "agent-work",
+      agentName: "Work",
+    })
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith(null)
+    expect(mockRequestNewChat).toHaveBeenCalled()
+    // No thread row appears: creation waits for the first message.
+    expect(screen.getAllByRole("button", { name: "Work" })).toHaveLength(1)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "New thread in Main Agent" })
+    )
+    expect(mockStartNewAgentThread).toHaveBeenLastCalledWith({
+      agentId: "main",
+      agentName: "Main Agent",
+    })
   })
 })

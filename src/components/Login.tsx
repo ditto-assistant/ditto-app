@@ -56,11 +56,12 @@ import "@/components/v2/v2-auth.css"
 import { useAuth } from "@/hooks/useAuth"
 import { v2DoorEmail } from "@/hooks/useV2Waitlist"
 import { msg, T, useT, Var } from "@/i18n"
+import { deviceFunnelLabel } from "@/lib/deviceFunnel"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { copyTextToClipboard } from "@/lib/clipboard"
-import { auth } from "@/lib/firebase"
+import { auth, listAccountSessions } from "@/lib/firebase"
 import {
   beginGoogleRedirectSignIn,
   completeGoogleRedirectSignIn,
@@ -288,6 +289,14 @@ const Login = () => {
     if (!i) return ""
     return i.companyName || (i.companySlug ? `@${i.companySlug}` : "")
   })
+
+  // When the CLI sent the user here (destination /device?…&intent=claude), say
+  // what they are about to connect so the card reads "Create an account to
+  // connect Claude Code" instead of a generic sign-in. Pure string parsing —
+  // the device code itself is only looked up once they are signed in.
+  const cliConnectLabel = createMemo(() =>
+    deviceFunnelLabel(postLoginDestination)
+  )
 
   let verificationResendCooldownTimeout:
     | ReturnType<typeof setTimeout>
@@ -755,12 +764,18 @@ const Login = () => {
     })()
   })
 
+  // When another Ditto account is already signed in on this device the user
+  // is adding one, so Google must show its account chooser instead of silently
+  // reusing the browser's current Google session.
+  const wantsAccountChooser = () => listAccountSessions().length > 0
+
   const googleProvider = () => {
     const provider = new GoogleAuthProvider()
+    const params: Record<string, string> = {}
     const doorEmail = v2DoorEmail().trim()
-    if (doorEmail) {
-      provider.setCustomParameters({ login_hint: doorEmail })
-    }
+    if (doorEmail) params.login_hint = doorEmail
+    if (wantsAccountChooser()) params.prompt = "select_account"
+    if (Object.keys(params).length > 0) provider.setCustomParameters(params)
     return provider
   }
 
@@ -772,6 +787,9 @@ const Login = () => {
         const result = await FirebaseAuthentication.signInWithGoogle({
           skipNativeAuth: true,
           useCredentialManager: isNativeAndroid() ? false : undefined,
+          customParameters: wantsAccountChooser()
+            ? [{ key: "prompt", value: "select_account" }]
+            : undefined,
         })
         const idToken = result.credential?.idToken?.trim()
         const accessToken = result.credential?.accessToken?.trim()
@@ -1221,6 +1239,10 @@ const Login = () => {
               <T>
                 Join <Var>{joinCompanyName()}</Var>
               </T>
+            ) : cliConnectLabel() ? (
+              <T>
+                Connect <Var>{cliConnectLabel()}</Var>
+              </T>
             ) : isCreatingAccount() ? (
               <T>Create account</T>
             ) : (
@@ -1236,6 +1258,16 @@ const Login = () => {
               <T>
                 Create an account or sign in to join{" "}
                 <Var>{joinCompanyName()}</Var> on Ditto.
+              </T>
+            ) : cliConnectLabel() && isCreatingAccount() ? (
+              <T>
+                Create an account to connect <Var>{cliConnectLabel()}</Var> to
+                Ditto, then finish in your terminal.
+              </T>
+            ) : cliConnectLabel() ? (
+              <T>
+                Sign in to connect <Var>{cliConnectLabel()}</Var> to Ditto, then
+                finish in your terminal.
               </T>
             ) : isCreatingAccount() ? (
               <T>Create your account to start building memory with Ditto.</T>

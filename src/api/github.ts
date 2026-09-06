@@ -46,6 +46,7 @@ const GitHubRepoSchema = z.object({
   cloneUrl: z.string(),
   language: z.string().optional().default(""),
   defaultBranch: z.string(),
+  ownerAvatarUrl: z.string().optional(),
 })
 
 export type GitHubRepo = z.infer<typeof GitHubRepoSchema>

@@ -196,23 +196,3 @@ The `color` attribute specifies what color Safari renders the monochrome silhoue
 3. Use TCPSocket for network operations
 4. Prefer Bun's file I/O methods over fs module
 5. Use Bun's shell API for complex shell operations
-
-## Ditto MCP Tools
-
-The `mcp-tools.ts` script in the root directory provides a unified interface for MCP to interact with Ditto tools:
-
-```bash
-# Login to Ditto
-bun mcp-tools.ts login
-
-# Take a screenshot
-bun mcp-tools.ts take-screenshot
-
-# Take app screenshots
-bun mcp-tools.ts screenshot
-
-# Ensure browsertools server is running
-bun mcp-tools.ts browsertools
-```
-
-See `package.json` for additional npm script aliases.

@@ -38,6 +38,10 @@ import {
   ArtifactDeleteProposalSchema,
 } from "./ArtifactDeleteApprovalCard"
 import { UIActionCard } from "./UIActionCard"
+import {
+  ComposioActionApprovalCard,
+  ComposioActionProposalSchema,
+} from "./ComposioActionApprovalCard"
 import { CapabilityWalkthroughSchema, WalkthroughCard } from "./WalkthroughCard"
 import {
   WorkflowApprovalCard,
@@ -192,6 +196,12 @@ const CARD_ADAPTERS = [
     CapabilityWalkthroughSchema,
     (walkthrough) => <WalkthroughCard walkthrough={walkthrough} />
   ),
+  // Code Mode destructive app actions (Composio) wait for explicit approval.
+  defineCardAdapter(
+    "composio_action_proposal",
+    ComposioActionProposalSchema,
+    (proposal) => <ComposioActionApprovalCard proposal={proposal} />
+  ),
 ] as const satisfies readonly GenerativeCardAdapter[]
 
 const ADAPTER_BY_KIND = new Map(
@@ -303,6 +313,15 @@ export function generativeCardMetadata(
           nestedTextField(record, "spec", "name", "description") ??
           textField(record, "recipeName", "name", "title") ??
           "Review this workflow",
+        status: complete ? sentenceCase(rawStatus) : "Needs you",
+        complete,
+      }
+    case "composio_action_proposal":
+      return {
+        eyebrow: "APPS",
+        title:
+          nestedTextField(record, "spec", "actionName", "appName") ??
+          "Review this app action",
         status: complete ? sentenceCase(rawStatus) : "Needs you",
         complete,
       }

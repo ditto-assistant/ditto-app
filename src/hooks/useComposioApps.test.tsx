@@ -94,7 +94,7 @@ describe("useComposioApps", () => {
 
     const catalog = renderWithClient(() => useComposioApps(filters))
 
-    await waitFor(() => expect(catalog().isSuccess).toBe(true))
+    await waitFor(() => expect(catalog().hasNextPage).toBe(true))
     expect(mocks.listComposioApps).toHaveBeenNthCalledWith(1, "user-1", {
       query: "calendar",
       status: "available",

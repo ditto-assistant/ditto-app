@@ -45,6 +45,7 @@ import {
 } from "@/components/v2/V2SettingsPrimitives"
 import { AppMetadataEditor } from "@/components/modals/Settings/AppMetadataEditor"
 import { AppOAuthConfig } from "@/components/modals/Settings/AppOAuthConfig"
+import InferenceEndpointsSection from "@/components/modals/Settings/InferenceEndpointsSection"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -1590,6 +1591,8 @@ const AdminTabContent: Component = () => {
             <T>Provision and manage Ditto user accounts programmatically.</T>
           }
         />
+
+        <InferenceEndpointsSection />
 
         <Show
           when={selectedCompany()}

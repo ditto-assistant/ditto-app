@@ -6,6 +6,7 @@ import {
   V2SettingsIntro,
   V2SettingsPage,
 } from "@/components/v2/V2SettingsPrimitives"
+import OrgUsageSection from "@/components/modals/Settings/OrgUsageSection"
 import { T } from "@/i18n"
 
 const UsageTabContent: Component = () => (
@@ -30,6 +31,7 @@ const UsageTabContent: Component = () => (
     />
 
     <APIKeysTabContent embedded />
+    <OrgUsageSection />
     <BillingTabContent embedded />
   </V2SettingsPage>
 )

@@ -6,7 +6,7 @@ SIMULATOR_PORT="${SIMULATOR_PORT:-0}"
 TEMP_DIR="${TMPDIR:-/tmp}"
 TEMP_DIR="${TEMP_DIR%/}"
 SCROLL_HARNESS_VIEWPORTS="${SCROLL_HARNESS_VIEWPORTS:-mobile,tablet,desktop}"
-SCROLL_HARNESS_SCENARIOS="${SCROLL_HARNESS_SCENARIOS:-initial-load-at-bottom,send-lifts-prompt-to-top,short-reply-stays-lifted,stream-end-reader-position,stream-invalidate-while-reading,sidebar-open-mid-scroll,sidebar-open-while-streaming,image-mutation-mid-scroll,v2-mobile-connector-header-keeps-context-and-controls,v2-narrow-chat-directory-keeps-last-row-above-command-region,v2-mobile-queued-panel-spans-composer,v2-mobile-chat-contact-sidebar-scrolls,surface-return-resumes-reading-position,surface-return-while-streaming-resumes-reading-position,surface-return-same-thread-scrolls-to-bottom}"
+SCROLL_HARNESS_SCENARIOS="${SCROLL_HARNESS_SCENARIOS:-initial-load-at-bottom,send-lifts-prompt-to-top,short-reply-stays-lifted,stream-end-reader-position,stream-invalidate-while-reading,sidebar-open-mid-scroll,sidebar-open-while-streaming,image-mutation-mid-scroll,v2-mobile-connector-header-keeps-context-and-controls,v2-narrow-chat-directory-keeps-last-row-above-command-region,v2-mobile-queued-panel-spans-composer,v2-mobile-chat-contact-sidebar-scrolls,surface-return-resumes-reading-position,surface-return-while-streaming-resumes-reading-position,surface-return-same-thread-scrolls-to-bottom,thread-switch-cached-starts-at-bottom}"
 
 SIMULATOR_PID=""
 REMOVE_SIMULATOR_LOG=false

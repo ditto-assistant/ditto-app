@@ -23,6 +23,7 @@ import {
   countRunningMessages,
   createQueryInvalidationQueue,
   eventTargetsScope,
+  finalizedEventScope,
   isPairFinalizedEvent,
   kgOwnerUid,
   MAIN_SESSION_ID,
@@ -456,6 +457,128 @@ describe("chatEventInvalidations", () => {
     ])
   })
 
+  it("scopes a BACKGROUND thread's finalized message to that thread's feed", () => {
+    // A queued agent finishing in another thread rides the user topic with the
+    // thread id (agentID) + its graph. The feed the user is reading must stay
+    // untouched; only that thread's cache goes stale.
+    const background = event({
+      type: "message",
+      topic: userTopic(SELF),
+      status: "completed",
+      agentID: "t-background",
+      graphID: `app_acme_${OWNER}`,
+    })
+    expect(
+      chatEventInvalidations(background, scope({ sessionId: "t-active" }))
+    ).toEqual([
+      ["conversations", SELF, `app_acme_${OWNER}`, "t-background"],
+      ["sessions", `app_acme_${OWNER}`],
+    ])
+  })
+
+  it("lets a background thread finalize while THIS thread has a pending message", () => {
+    const background = event({
+      type: "message",
+      topic: userTopic(SELF),
+      status: "completed",
+      agentID: "t-background",
+    })
+    expect(
+      chatEventInvalidations(
+        background,
+        scope({ sessionId: "t-active", hasActivePendingMessage: true })
+      )
+    ).toEqual([
+      ["conversations", SELF, "", "t-background"],
+      ["sessions", ""],
+    ])
+  })
+
+  it("does not refetch the active feed for another thread's prompt.status", () => {
+    const otherThreadDone = event({
+      type: "prompt.status",
+      topic: userTopic(SELF),
+      data: { isStreaming: false, sessionID: "t-other", graphID: "" },
+    })
+    const keys = chatEventInvalidations(
+      otherThreadDone,
+      scope({ sessionId: "t-active" })
+    )
+    expect(keys).toEqual([
+      ["conversations", SELF, "", "t-other"],
+      ["sessions", ""],
+    ])
+  })
+
+  it("assumes the ACTIVE graph for a graph-less frame naming the active thread", () => {
+    const shared = scope({ kgID: `app_acme_${OWNER}`, sessionId: "t-9" })
+    const finalized = event({
+      type: "message",
+      topic: userTopic(SELF),
+      status: "completed",
+      agentID: "t-9",
+    })
+    expect(finalizedEventScope(finalized, shared)).toEqual({
+      graphID: `app_acme_${OWNER}`,
+      sessionId: "t-9",
+    })
+  })
+
+  it("refreshes only the connector graph after durable thread-name updates", () => {
+    const graphID = `app_whatsapp_${SELF}`
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+          graphID,
+          data: { provider: "whatsapp", sessionIDs: ["external:whatsapp:1"] },
+        }),
+        scope()
+      )
+    ).toEqual([["sessions", graphID]])
+  })
+
+  it("refreshes the main graph when a connector update omits graphID", () => {
+    // Connector threads live in the owner's main graph, which the backend
+    // encodes as "" (omitted on the wire). Viewing an app graph must not
+    // redirect the refresh to that graph and leave the main list stale.
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+        }),
+        scope({ kgID: `app_whatsapp_${SELF}` })
+      )
+    ).toEqual([["sessions", ""]])
+  })
+
+  it("refreshes connector threads even while a local message is pending", () => {
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+        }),
+        scope({ hasActivePendingMessage: true })
+      )
+    ).toEqual([["sessions", ""]])
+  })
+
+  it("ignores connector thread updates for another user", () => {
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic("someone-else"),
+          graphID: `app_whatsapp_${SELF}`,
+        }),
+        scope()
+      )
+    ).toEqual([])
+  })
+
   it("is SUPPRESSED while this device has an active pending message", () => {
     expect(
       chatEventInvalidations(
@@ -828,6 +951,51 @@ describe("planStreamEvent", () => {
       phase: "start",
       content: "",
     })
+  })
+
+  it("carries a stream.start input list (text plus attachments) and drops malformed parts", () => {
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", {
+          content: "what is in this?",
+          data: {
+            input: [
+              { type: "text", content: "what is in this?" },
+              {
+                type: "image",
+                content: "https://signed/x.png",
+                storageKey: "uid/attachments/inference/ep/x.png",
+                originalFilename: "image-1.png",
+              },
+              { type: "image", content: "" },
+              { type: 42, content: "nope" },
+              "junk",
+            ],
+          },
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "start",
+      content: "what is in this?",
+      input: [
+        { type: "text", content: "what is in this?" },
+        {
+          type: "image",
+          content: "https://signed/x.png",
+          originalFilename: "image-1.png",
+        },
+      ],
+    })
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", { content: "plain", data: { input: [] } }),
+        viewingMain
+      )
+    ).not.toHaveProperty("input")
   })
 
   it("reads stream.start prompt text and chat.content deltas from data payloads", () => {

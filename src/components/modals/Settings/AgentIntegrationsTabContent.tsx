@@ -2,6 +2,7 @@ import { ArrowRight } from "@/components/v2/V2AppIcons"
 import { Component, For } from "solid-js"
 import hermesAgentIcon from "@/assets/integrations/hermesagent.jpg"
 import openClawIcon from "@/assets/integrations/openclaw.svg"
+import AgentConnectionsCard from "@/components/agents/AgentConnectionsCard"
 import AgentAccountsManager from "@/components/modals/Settings/AgentAccountsManager"
 import {
   mainSurface,
@@ -126,6 +127,7 @@ const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
 
 const AgentIntegrationsTabContent: Component = () => (
   <V2SettingsPage>
+    <AgentConnectionsCard />
     <AgentAccountsManager />
     <V2SettingsGroup
       title={<T>Agent integrations</T>}

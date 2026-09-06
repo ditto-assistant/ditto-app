@@ -23,6 +23,7 @@ import type { Memory } from "@/api/memories"
 import {
   cancelChatMessageREST,
   CHAT_FAILED_TURN_RETRY_CAPABILITY,
+  chatSocketConnected,
   type ChatSocketEvent,
   chatSocketRoutesAvailable,
   listChatMessagesREST,
@@ -48,6 +49,7 @@ import MemoriesSurface from "@/components/MemoriesSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
+import { parseInferenceContext } from "@/lib/inferenceTrace"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
@@ -303,7 +305,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       ),
     enabled:
       !!authUser()?.uid && activeGraph().ready && chatSocketRoutesAvailable(),
-    refetchOnMount: "always",
+    // The socket keeps this per-agent cache authoritative: every queue row
+    // change rides the user topic as a `message` frame (ChatSocketContext
+    // patches the exact same key), and each (re)connect hydrates a snapshot. So
+    // while the socket is OPEN a thread switch serves the cache and skips the
+    // REST round-trip that previously fired on EVERY switch; when it is down we
+    // keep the unconditional refetch as the source of truth.
+    refetchOnMount: () => (chatSocketConnected() ? true : "always"),
     refetchOnWindowFocus: false,
     retry: false,
   }))
@@ -650,7 +658,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
       (_key, prevKey) => {
         if (_key !== prevKey && prevKey !== undefined) {
-          if (isNewChatSurface()) {
+          // A thread we already hold in cache renders instantly from that cache
+          // (Linear-style: the cache IS the UI, the network only revalidates).
+          // Only an UNCACHED thread gets the skeleton, which masks the previous
+          // thread's placeholder feed until this thread's first page lands.
+          if (isNewChatSurface() || conversationHistory.hasCachedFeed()) {
             clearTimeout(switchTimer)
             setSwitchingThread(false)
             return
@@ -663,13 +675,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       }
     )
   )
-  // Clear switching state once the query settles (data swapped to new thread).
+  // Clear switching state once THIS thread's data is in the cache (the feed
+  // memo recomputes when the observer receives the first real page; the
+  // placeholder pass yields no cache entry and keeps the mask up).
   // Scroll-to-bottom is handled by CustomScrollToBottom scrollOnReady.
   createEffect(
     on(
       () => messages(),
       () => {
-        if (switchingThread()) {
+        if (switchingThread() && conversationHistory.hasCachedFeed()) {
           clearTimeout(switchTimer)
           setSwitchingThread(false)
         }
@@ -904,11 +918,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // until the thread changes. Prevents list unmount flicker and stops scrollOnReady
   // from re-firing during optimistic cache updates. See: #752
   const [feedReadyLatch, setFeedReadyLatch] = createSignal(false)
+  const feedScopeKey = () => `${activeKgID()}:${activeThreadId() ?? "main"}`
+  // On a scope switch, compute the latch for the NEW scope in one step instead
+  // of reset-then-rearm across two effects. Effect order within a flush is not
+  // creation order: the rearm effect could run before the reset, leaving the
+  // latch false for a cached thread (its message count and loading state are
+  // unchanged, so nothing re-ran the rearm) — scrollOnReady never fired and the
+  // thread rendered at scrollTop 0 until something else nudged it.
   createEffect(
-    on(
-      () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
-      () => setFeedReadyLatch(false)
-    )
+    on(feedScopeKey, () => setFeedReadyLatch(hasContentRaw() && !isLoading()))
   )
   createEffect(() => {
     if (hasContentRaw() && !isLoading()) {
@@ -2080,6 +2098,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   const isAgentSavedMemory = createMemo(
     () => !isPending() && isAgentSavedMemoryPair(props.message)
   )
+  // Turns recorded through an inference endpoint carry their provenance in
+  // sourceContext; other pairs parse to null and render as usual.
+  const inferenceContext = createMemo(() =>
+    parseInferenceContext(props.message.sourceContext)
+  )
 
   // Group-chat attribution for the USER half of this pair: non-null only on a
   // shared-graph feed when another member authored it (the resolver gates on
@@ -2155,6 +2178,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           isUser={true}
           source={props.message.source}
           isAgentSaved={isAgentSavedMemory()}
+          inference={inferenceContext()}
           userAvatarSrc={props.userAvatarSrc}
           senderTag={senderTag()}
           authorUID={props.message.authorUID}
@@ -2188,6 +2212,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
               source={props.message.source}
               sourceContext={props.message.sourceContext}
               ownerName={props.ownerName}
+              inference={inferenceContext()}
               feedbackType={props.message.feedbackType}
               feedbackComment={props.message.feedbackComment}
               authorUID={props.message.authorUID}

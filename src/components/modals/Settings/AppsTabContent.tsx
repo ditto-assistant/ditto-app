@@ -45,7 +45,10 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { useGoogleStatus } from "@/hooks/useGoogleApps"
+import {
+  useDisconnectAllGoogleAccounts,
+  useGoogleStatus,
+} from "@/hooks/useGoogleApps"
 import {
   useGitHubOAuth,
   useGitHubRepos,
@@ -64,6 +67,7 @@ import {
   useStoreApps,
 } from "@/hooks/useAppStore"
 import { msg, Plural, T, useT, Var } from "@/i18n"
+import type { GoogleAccount } from "@/api/apps"
 import { FLAG_CHAT_CONNECTORS } from "@/api/features"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useFeature } from "@/hooks/useFeatures"
@@ -169,10 +173,10 @@ const DiscoverApps: Component = () => {
     <section class="space-y-3">
       <div>
         <h3 class="text-sm font-semibold">
-          <T>Discover apps</T>
+          <T>First-party Ditto apps</T>
         </h3>
         <p class="text-xs text-muted-foreground">
-          <T>Approved apps anyone can connect.</T>
+          <T>Built by Ditto and approved apps that use isolated memory.</T>
         </p>
       </div>
       <Show
@@ -275,9 +279,62 @@ const AppsTabContent: Component = () => {
     return t(msg("Let Ditto Code clone and work on your repositories."))
   }
 
-  const googleAccounts = createMemo(() =>
+  const googleAccounts = createMemo<GoogleAccount[]>(() =>
     googleStatus.isPending ? [] : (googleStatus.data?.accounts ?? [])
   )
+  const disconnectAllGoogleAccounts = useDisconnectAllGoogleAccounts()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  // After a Google app connects through the catalog, offer to retire the
+  // legacy Workspace connection so the two do not expose duplicate tools.
+  const recommendLegacyGoogleDisconnect = () => {
+    const accounts = googleAccounts()
+    if (accounts.length === 0) return
+
+    showConfirmationDialog({
+      title: t(
+        accounts.length === 1
+          ? msg("Disconnect your old Google Workspace connection?")
+          : msg("Disconnect your old Google Workspace connections?")
+      ),
+      content: (
+        <div class="space-y-2 text-sm text-muted-foreground">
+          <p>
+            <T>
+              Your Google app is now connected through Apps. To avoid duplicate
+              tools and account confusion, we recommend removing the old
+              connection.
+            </T>
+          </p>
+          <p>
+            <Plural
+              n={accounts.length}
+              one="This will disconnect your legacy Google Workspace account."
+              other="This will disconnect all {n} legacy Google Workspace accounts."
+            />{" "}
+            <T>
+              It won&apos;t affect the Google app account you just connected.
+            </T>
+          </p>
+        </div>
+      ),
+      confirmLabel: t(
+        accounts.length === 1
+          ? msg("Disconnect old connection")
+          : msg("Disconnect old connections")
+      ),
+      cancelLabel: t(msg("Keep both")),
+      variant: "destructive",
+      onConfirm: () => {
+        track("apps", {
+          action: "disconnect_legacy_google_after_composio",
+          count: accounts.length,
+        })
+        disconnectAllGoogleAccounts.mutate(
+          accounts.map((account) => account.id)
+        )
+      },
+    })
+  }
   const googleServiceCount = createMemo(() => {
     const s = googleStatus.isPending ? undefined : googleStatus.data
     if (!s) return 0
@@ -401,7 +458,15 @@ const AppsTabContent: Component = () => {
         />
 
         <div class="border-t border-border p-4">
-          <AppCatalog nativeApps={[]} embedded />
+          <AppCatalog
+            nativeApps={[]}
+            embedded
+            onComposioGoogleConnected={
+              googleAccounts().length > 0
+                ? recommendLegacyGoogleDisconnect
+                : undefined
+            }
+          />
         </div>
       </V2SettingsGroup>
 
