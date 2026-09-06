@@ -160,3 +160,29 @@ describe("historical Claude traces", () => {
     ).toBe("chat")
   })
 })
+
+it("does not let legacy tool-round recap rows break a human activity group", () => {
+  const sourceContext = JSON.stringify({
+    v: 1,
+    kind: "tool_round",
+    api: "anthropic",
+    sessionId: "s",
+  })
+  const input = [{ type: "text", content: "Fix the bug" }]
+  const call = { type: "tool_call", toolCall: { id: "one", name: "Read" } }
+  const recap = [
+    {
+      type: "text",
+      content:
+        "Describe your most recent action in 3-5 words using present tense (-ing). Name the file or function, not the branch. Do not use tools.",
+    },
+  ]
+  const projection = projectInferenceTurns([
+    { id: "a", sourceContext, input, output: [call] },
+    { id: "recap", sourceContext, input: recap, output: ["Reading file"] },
+    { id: "b", sourceContext, input, output: [call, "Done"] },
+  ])
+  expect(parseInferenceContext(sourceContext, recap)?.kind).toBe("aside")
+  expect(projection.get("b")?.hidePrompt).toBe(true)
+  expect(projection.get("a")?.skipOutput).toBe(1)
+})

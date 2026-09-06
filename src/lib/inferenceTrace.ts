@@ -62,7 +62,7 @@ export function parseInferenceContext(
     return {
       kind:
         str("api") === "anthropic" &&
-        kind === "chat" &&
+        (kind === "chat" || kind === "tool_round") &&
         /^\[SUGGESTION MODE:|^describe your most recent action in 3-5 words using present tense/i.test(
           input
             .map((part) => record(part).content || "")
