@@ -54,6 +54,7 @@ vi.mock("@/lib/firebase", () => ({
   getActiveAccountID: () => "default",
   getActiveAuth: () => firebaseMocks.auth,
   hydrateAccountSession: vi.fn(),
+  listSignedInUsers: vi.fn(async () => []),
   listAccountSessions: () => [],
   onAccountSessionsChanged: vi.fn(() => vi.fn()),
   onActiveAuthChanged: vi.fn(() => vi.fn()),
@@ -63,6 +64,7 @@ vi.mock("@/lib/firebase", () => ({
 }))
 
 vi.mock("../lib/sharedSession", () => ({
+  enrollAccount: vi.fn(async () => false),
   mirrorRemove: vi.fn(async () => false),
   mirrorSignIn: vi.fn(async () => false),
   mirrorSwitch: vi.fn(async () => false),
