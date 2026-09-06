@@ -49,17 +49,61 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
 
 ## PR Preview Backend Pinning
 
-Firebase PR previews read the backend alias from the PR title. Add a bracketed
-marker to choose the backend compiled into the staging build:
+Firebase PR previews read the backend selection from the PR title. Add a
+bracketed marker to choose the backend compiled into the staging build:
 
 - `[backend:prod]` or `[backend=prod]`
 - `[backend:staging]`
-- `[backend:staging-1]` through `[backend:staging-8]`
+- `[backend:staging-1]` through `[backend:staging-16]`
+- `[backend:feature/my-branch]` for an existing branch in the backend repository
+
+A branch marker provisions `https://pr-N-api.heyditto.ai` on prod-2 with its own
+database cloned from a recent validated production-replica snapshot. Cloudflare
+DNS is managed through Terraform. The workflow builds the frontend against
+that URL, publishes Firebase, then links the backend to the frontend preview.
+Retagging redeploys; closing the frontend PR cleans up its backend and database.
+After another backend push, rerun this frontend's preview workflow. A retry at
+the same backend commit preserves its healthy database. Staging aliases remain
+compatibility targets; new branch previews do not consume a fixed staging slot.
 
 If the PR title has no backend marker, the preview defaults to `prod`. Invalid
 markers fail the preview build. Pinned builds make the Dev settings tab
 read-only; unpinned local/staging builds keep the Dev tab backend selector
 unlocked.
+
+### Preview test accounts
+
+Every branch preview also mints deterministic QA logins so an agent can sign in
+with email + password and test the PR itself. The default roster lives in
+`scripts/preview-test-accounts.json` (free, spark, strong and hero accounts,
+some with a zero or large balance, some pre-seeded with fake memories). The
+workflow creates one Firebase user per entry as `pr<N>-<handle>@preview-test.heyditto.ai`
+with uid `preview-pr<N>-<handle>`, then signs in as each user and calls the
+backend's preview-only `POST /api/v2/users/{uid}/preview-test-account` to set
+the tier, balance and memories. The per-PR password and the account table are
+posted in a sticky PR comment starting with `<!-- preview-test-accounts -->`;
+read it with `gh pr view <N> --comments` or `gh api`. The password is derived
+from the `PREVIEW_TEST_ACCOUNT_SECRET` repository secret and is never stored.
+
+Override the roster for one PR with a body block such as
+`<!-- preview-accounts {"accounts":[{"handle":"qa","planTier":"hero","memories":true}]} -->`
+or disable minting with `<!-- preview-accounts none -->`, then edit the title to
+retrigger the preview. `handle` is lowercase kebab-case; `planTier` is free,
+spark, strong or hero; `balanceTokens` is an absolute balance; `memories` is
+`true` or `{"seed": 101, "count": 24}` (max 200). Accounts are deleted from
+Firebase when the PR closes. The backend refuses this email domain on
+production, and the endpoint is a 404 outside ephemeral previews, so a backend
+branch without the endpoint still gets Firebase logins but reports "backend
+lacks endpoint" in the comment. `PLAYWRIGHT_BASE_URL=<preview url>
+VITE_TEST_EMAIL=... VITE_TEST_PASSWORD=... bun run test:login` drives a real
+browser login against a preview.
+
+For a local backend (`just local` in the backend repo, which enables the same
+endpoint under `DITTO_ENV=local`), `bun run test-accounts:local` mints the
+roster as `local-<user>-<handle>@preview-test.heyditto.ai` using your gcloud
+login and the dev Firebase key from `.env.development.local`, and prints the
+password; `bun scripts/manage-preview-test-accounts.ts destroy --local`
+removes them.
 
 ## Project Structure
 

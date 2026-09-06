@@ -8,6 +8,7 @@ import {
 } from "@/hooks/useActiveGraph"
 import {
   AlertTriangle,
+  AtSign,
   AudioLines,
   Bot,
   Brain,
@@ -74,6 +75,7 @@ import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
+import { ContextMentionText } from "@/components/ContextMentionText"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
@@ -142,11 +144,19 @@ import {
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+} from "@/hooks/usePendingAgentThread"
+import { createChatAgentThread } from "@/api/chatAgents"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
-import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
+import {
+  agentArtifactKeys,
+  useAgentArtifactsInfinite,
+} from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
@@ -233,14 +243,18 @@ import {
   RepoMentionPopover,
 } from "@/components/RepoMentionPopover"
 import { useComposioApps } from "@/hooks/useComposioApps"
-import { useGitHubRepos } from "@/hooks/useGitHub"
+import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
+import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { useMCPServersList } from "@/hooks/useMCPServers"
 import {
   activeComposerContextMentions,
   activeContextMentions,
   appMentionToken,
+  artifactMentionToken,
   type ComposerContextMention,
   composerMentionDisplayToken,
+  fuzzyFileScore,
+  githubRepoMentionToken,
   mcpServerMentionToken,
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
@@ -1517,17 +1531,40 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
 
-  // Unified @ mention popover state. Discovery remains lazy until the user
-  // starts a mention so the always-mounted composer stays lightweight.
+  // Unified @ mention popover state. Every source query stays lazy until the
+  // user starts a mention, so the always-mounted composer never pays for app,
+  // MCP, or GitHub discovery during ordinary typing.
   const [mentionActive, setMentionActive] = createSignal(false)
   const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
+  const [mentionOpenedFromMenu, setMentionOpenedFromMenu] = createSignal(false)
   const [composerMentions, setComposerMentions] = createSignal<
     ComposerContextMention[]
   >([])
   const [composerScrollTop, setComposerScrollTop] = createSignal(0)
+  const mentionFiles = useAgentArtifactsInfinite(
+    () => activeThreadId() ?? MAIN_SESSION_ID,
+    () => ({ compact: true }),
+    () => 100,
+    { enabled: () => mentionActive() && !pendingAgentThread() }
+  )
+  // Fetch the catalog once into the existing scoped cache, never per keystroke.
+  createEffect(() => {
+    if (
+      mentionActive() &&
+      !pendingAgentThread() &&
+      mentionFiles.status === "success" &&
+      mentionFiles.hasNextPage &&
+      !mentionFiles.isFetching &&
+      !mentionFiles.isFetchNextPageError
+    ) {
+      void mentionFiles.fetchNextPage()
+    }
+  })
   const githubRepos = useGitHubRepos({ enabled: mentionActive })
+  const githubStatus = useGitHubStatus({ enabled: mentionActive })
+  const googleStatus = useGoogleStatus({ enabled: mentionActive })
   const mcpServers = useMCPServersList(mentionActive)
   const composioApps = useComposioApps(() => ({
     enabled: mentionActive(),
@@ -1541,12 +1578,18 @@ export default function SendMessage(props: SendMessageProps) {
   // `.data` read suspend the app-root <Suspense> and remount the shell. Guard
   // with isPending. (#1845)
   const mentionItems = createMemo<MentionOption[]>(() => {
-    const apps =
+    const nativeGitHubConnected =
+      githubStatus.status === "success" && !!githubStatus.data?.connected
+    const connectedApps =
       composioApps.status !== "success"
         ? []
         : composioApps.data.pages
             .flatMap((page) => page.apps)
             .filter((app) => app.connectionStatus === "connected")
+            .filter(
+              (app) =>
+                app.slug.toLowerCase() !== "github" || !nativeGitHubConnected
+            )
             .map((app) => {
               const token = appMentionToken(app.slug)
               return {
@@ -1556,9 +1599,51 @@ export default function SendMessage(props: SendMessageProps) {
                 detail: app.description.trim() || "Connected app",
                 token,
                 iconUrl: app.iconUrl,
-                contextMention: { type: "app" as const, id: app.slug, token },
+                contextMention: {
+                  type: "app" as const,
+                  id: app.slug,
+                  token,
+                },
               }
             })
+    const githubApp: MentionOption[] = nativeGitHubConnected
+      ? [
+          {
+            key: "app:github",
+            kind: "app",
+            label: "GitHub",
+            detail: "Repositories, issues, and pull requests",
+            token: appMentionToken("github"),
+            iconKind: "github",
+            contextMention: {
+              type: "app",
+              id: "github",
+              token: appMentionToken("github"),
+            },
+          },
+        ]
+      : []
+    const googleWorkspaceConnected =
+      googleStatus.status === "success" && !!googleStatus.data?.isConnected
+    const googleWorkspaceApp: MentionOption[] = googleWorkspaceConnected
+      ? [
+          {
+            key: "app:google-workspace",
+            kind: "app",
+            label: "Google Workspace",
+            detail:
+              "Legacy Gmail, Drive, Calendar, Docs, and Sheets connection",
+            token: appMentionToken("google-workspace"),
+            iconKind: "google",
+            contextMention: {
+              type: "app",
+              id: "google-workspace",
+              token: appMentionToken("google-workspace"),
+            },
+          },
+        ]
+      : []
+    const apps = [...githubApp, ...googleWorkspaceApp, ...connectedApps]
     const servers =
       mcpServers.status !== "success"
         ? []
@@ -1582,16 +1667,53 @@ export default function SendMessage(props: SendMessageProps) {
     const repos =
       githubRepos.isPending || githubRepos.status !== "success"
         ? []
-        : (githubRepos.data ?? []).map((repo) => ({
-            key: `repo:${repo.id}`,
-            kind: "repository" as const,
-            label: repo.name,
-            detail: repo.fullName.split("/")[0] ?? "GitHub",
-            token: `@${repo.fullName}`,
-            private: repo.private,
-            trailing: repo.language || undefined,
-          }))
-    return [...apps, ...servers, ...repos]
+        : (githubRepos.data ?? []).map((repo) => {
+            const token = githubRepoMentionToken(repo.fullName)
+            return {
+              key: `repo:${repo.id}`,
+              kind: "repository" as const,
+              label: repo.name,
+              displayLabel: repo.fullName,
+              detail:
+                repo.description.trim() ||
+                repo.fullName.split("/")[0] ||
+                "GitHub repository",
+              token,
+              iconUrl: repo.ownerAvatarUrl,
+              iconKind: "github" as const,
+              private: repo.private,
+              trailing: repo.language || undefined,
+              contextMention: {
+                type: "github_repo" as const,
+                id: repo.fullName,
+                token,
+              },
+            }
+          })
+    const files: MentionOption[] =
+      mentionFiles.status !== "success" || pendingAgentThread()
+        ? []
+        : mentionFiles.data.pages
+            .flatMap((page) => page.items)
+            .filter(
+              (file) =>
+                file.artifactType !== "bookmark" &&
+                file.artifactType !== "memory"
+            )
+            .map((file) => {
+              const token = artifactMentionToken(file.path, file.id)
+              return {
+                key: `artifact:${file.id}`,
+                kind: "artifact",
+                label: file.title || file.path,
+                displayLabel: file.path,
+                detail: file.path,
+                token,
+                trailing: file.fileType,
+                contextMention: { type: "artifact", id: file.id, token },
+              }
+            })
+    return [...files, ...apps, ...servers, ...repos]
   })
 
   const mentionFiltered = createMemo(() => {
@@ -1602,10 +1724,29 @@ export default function SendMessage(props: SendMessageProps) {
       item.detail.toLowerCase().includes(q) ||
       item.token.slice(1).toLowerCase().includes(q)
     const maxPerGroup = q ? 6 : 4
-    const kinds: MentionOption["kind"][] = ["app", "mcp_server", "repository"]
+    const kinds: MentionOption["kind"][] = [
+      "artifact",
+      "app",
+      "mcp_server",
+      "repository",
+    ]
     return kinds.flatMap((kind) =>
       mentionItems()
-        .filter((item) => item.kind === kind && matches(item))
+        .filter(
+          (item) =>
+            item.kind === kind &&
+            (kind === "artifact"
+              ? Number.isFinite(
+                  fuzzyFileScore(q, `${item.label} ${item.detail}`)
+                )
+              : matches(item))
+        )
+        .sort((a, b) =>
+          kind === "artifact"
+            ? fuzzyFileScore(q, `${a.label} ${a.detail}`) -
+              fuzzyFileScore(q, `${b.label} ${b.detail}`)
+            : 0
+        )
         .slice(0, maxPerGroup)
     )
   })
@@ -1637,33 +1778,55 @@ export default function SendMessage(props: SendMessageProps) {
     const msg = message()
     const start = mentionStartPos()
     const before = msg.slice(0, start)
-    const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
+    const replacementLength = mentionOpenedFromMenu()
+      ? 0
+      : mentionQuery().length + 1 // +1 for @
+    const after = msg.slice(start + replacementLength)
     const insertedToken = item.contextMention
-      ? composerMentionDisplayToken(item.label)
+      ? composerMentionDisplayToken(item.displayLabel ?? item.label)
       : item.token
     const trailingSpace = item.contextMention && !/^\s/.test(after) ? " " : ""
     const nextMessage = before + insertedToken + trailingSpace + after
     const caretPosition =
       before.length + insertedToken.length + trailingSpace.length
-    const contextMention = item.contextMention
-    if (contextMention) {
+    if (item.contextMention) {
       setComposerMentions((current) => [
         ...current.filter(
           ({ mention }) =>
-            mention.type !== contextMention.type ||
-            mention.id !== contextMention.id
+            mention.type !== item.contextMention!.type ||
+            mention.id !== item.contextMention!.id
         ),
         {
-          mention: contextMention,
+          mention: item.contextMention!,
           displayToken: insertedToken,
           iconUrl: item.iconUrl,
+          iconKind: item.iconKind,
         },
       ])
     }
     setMessage(nextMessage)
     setMentionActive(false)
     setMentionQuery("")
+    setMentionOpenedFromMenu(false)
     scheduleMentionTextareaFocus({ force: true, caretPosition })
+  }
+
+  const openMobileMentionMenu = () => {
+    const caretPosition = textAreaRef?.selectionStart ?? message().length
+    clearComposerFocusLease()
+    setMentionStartPos(caretPosition)
+    setMentionQuery("")
+    setMentionIndex(0)
+    setMentionOpenedFromMenu(true)
+    setMentionActive(true)
+    textAreaRef?.blur()
+  }
+
+  const closeMobileMentionMenu = () => {
+    setMentionActive(false)
+    setMentionQuery("")
+    setMentionIndex(0)
+    setMentionOpenedFromMenu(false)
   }
 
   const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
@@ -3255,17 +3418,23 @@ export default function SendMessage(props: SendMessageProps) {
           (provider): provider is string => typeof provider === "string"
         )
       : []
-    const contextMentions = Array.isArray(metadata.contextMentions)
-      ? metadata.contextMentions.filter(
-          (mention): mention is PromptContextMention =>
-            !!mention &&
-            typeof mention === "object" &&
-            ((mention as { type?: unknown }).type === "app" ||
-              (mention as { type?: unknown }).type === "mcp_server") &&
-            typeof (mention as { id?: unknown }).id === "string" &&
-            typeof (mention as { token?: unknown }).token === "string"
-        )
+    const rawMentions = Array.isArray(metadata.contextMentions)
+      ? metadata.contextMentions
       : []
+    const contextMentions = activeContextMentions(
+      row.content,
+      rawMentions.filter(
+        (mention): mention is PromptContextMention =>
+          !!mention &&
+          typeof mention === "object" &&
+          ((mention as { type?: unknown }).type === "app" ||
+            (mention as { type?: unknown }).type === "mcp_server" ||
+            (mention as { type?: unknown }).type === "github_repo" ||
+            (mention as { type?: unknown }).type === "artifact") &&
+          typeof (mention as { id?: unknown }).id === "string" &&
+          typeof (mention as { token?: unknown }).token === "string"
+      )
+    )
     const surfaceContext: ConversationSurfaceContext | undefined =
       rawSurface &&
       typeof rawSurface === "object" &&
@@ -4016,10 +4185,28 @@ export default function SendMessage(props: SendMessageProps) {
       const messageText = submittedMessageText
       const serializedMessageText = transportMessage(messageText)
       const contextMentions = contextMentionsForMessage(messageText)
-      const displayMessageText = messageText
       const pendingThreadId = pinnedTargetThreadID ?? beforeSubmit()
-      const targetThreadId =
+      let targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+      // A thread started from an agent's write icon is created only now, on
+      // the first message, so abandoned composers never leave empty threads.
+      const pendingAgent = pendingAgentThread()
+      if (pendingAgent && !targetThreadId) {
+        const created = await createChatAgentThread(pendingAgent.agentId, {})
+        if (created.err || !created.ok) {
+          toast.error(
+            created.err?.message || t(msg("Couldn't start a new thread."))
+          )
+          return { status: "blocked", reason: "Couldn't start a new thread." }
+        }
+        targetThreadId = created.ok.id
+        clearPendingAgentThread()
+        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
+        queryClient.invalidateQueries({
+          queryKey: ["chatAgentThreads", pendingAgent.agentId],
+        })
+      }
       const targetAgentID = targetThreadId ?? MAIN_SESSION_ID
       const surfaceContext: ConversationSurfaceContext | undefined = undefined
       const shouldActivateTargetThread =
@@ -4132,8 +4319,11 @@ export default function SendMessage(props: SendMessageProps) {
           uploadedAudioURIs.length > 0
         const defaultText = "Please see the attached files in this message"
 
-        if (displayMessageText.trim().length > 0) {
-          optimisticInput.push({ type: "text", content: displayMessageText })
+        if (messageText.trim().length > 0) {
+          optimisticInput.push({
+            type: "text",
+            content: serializedMessageText,
+          })
         } else if (hasAttachments) {
           // Add default text when user sends only attachments
           optimisticInput.push({ type: "text", content: defaultText })
@@ -4910,13 +5100,34 @@ export default function SendMessage(props: SendMessageProps) {
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault()
-        const repo = mentionFiltered()[mentionIndex()]
-        if (repo) handleMentionSelect(repo)
+        const item = mentionFiltered()[mentionIndex()]
+        if (item) handleMentionSelect(item)
         return
       }
       if (e.key === "Escape") {
         e.preventDefault()
-        setMentionActive(false)
+        closeMobileMentionMenu()
+        return
+      }
+    }
+
+    if (
+      e.key === "Backspace" &&
+      e.currentTarget instanceof HTMLTextAreaElement &&
+      e.currentTarget.selectionStart === e.currentTarget.selectionEnd
+    ) {
+      const removal = removeComposerMentionBeforeCaret(
+        e.currentTarget.value,
+        e.currentTarget.selectionStart,
+        composerMentions()
+      )
+      if (removal) {
+        e.preventDefault()
+        setMessage(removal.message)
+        scheduleMentionTextareaFocus({
+          force: true,
+          caretPosition: removal.caret,
+        })
         return
       }
     }
@@ -5027,11 +5238,13 @@ export default function SendMessage(props: SendMessageProps) {
           setMentionQuery(query)
           setMentionStartPos(lastAtIndex)
           setMentionIndex(0)
+          setMentionOpenedFromMenu(false)
           return
         }
       }
     }
     setMentionActive(false)
+    setMentionOpenedFromMenu(false)
   }
 
   const handlePaste = (event: ClipboardEvent) => {
@@ -5919,9 +6132,10 @@ export default function SendMessage(props: SendMessageProps) {
                                     </Button>
                                   </Show>
                                   <div class="min-w-0 flex-1">
-                                    <div class="line-clamp-2 text-sm">
-                                      {row.content}
-                                    </div>
+                                    <ContextMentionText
+                                      text={row.content}
+                                      class="line-clamp-2 text-sm"
+                                    />
                                     <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
                                       <Show when={row.status === "running"}>
                                         <Loader2 class="h-3 w-3 shrink-0 animate-spin" />
@@ -6108,17 +6322,33 @@ export default function SendMessage(props: SendMessageProps) {
                 </div>
               </Show>
               <div class="composer-message-box-row relative w-full mb-2">
-                <RepoMentionPopover
-                  items={mentionFiltered()}
-                  isLoading={
-                    githubRepos.isLoading ||
-                    mcpServers.isLoading ||
-                    composioApps.isLoading
-                  }
-                  visible={mentionActive()}
-                  selectedIndex={mentionIndex()}
-                  onSelect={handleMentionSelect}
-                />
+                <Suspense fallback={null}>
+                  <RepoMentionPopover
+                    items={mentionFiltered()}
+                    isLoading={
+                      githubRepos.isPending ||
+                      mcpServers.isPending ||
+                      composioApps.isPending ||
+                      mentionFiles.isFetching
+                    }
+                    filesError={
+                      mentionFiles.isError || mentionFiles.isFetchNextPageError
+                    }
+                    onRetryFiles={() => {
+                      void mentionFiles.refetch()
+                    }}
+                    visible={mentionActive()}
+                    selectedIndex={mentionIndex()}
+                    onSelect={handleMentionSelect}
+                    mode={isPhoneComposer() ? "sheet" : "popover"}
+                    query={mentionQuery()}
+                    onQueryChange={(query) => {
+                      setMentionQuery(query)
+                      setMentionIndex(0)
+                    }}
+                    onClose={closeMobileMentionMenu}
+                  />
+                </Suspense>
                 <ComposerMentionOverlay
                   message={composerText()}
                   mentions={activeComposerContextMentions(
@@ -6149,6 +6379,16 @@ export default function SendMessage(props: SendMessageProps) {
                       composerText(),
                       composerMentions()
                     ).length > 0
+                  }
+                  aria-autocomplete="list"
+                  aria-controls={
+                    mentionActive() ? "composer-mention-listbox" : undefined
+                  }
+                  aria-expanded={mentionActive()}
+                  aria-activedescendant={
+                    mentionActive() && mentionFiltered().length > 0
+                      ? `composer-mention-option-${mentionIndex()}`
+                      : undefined
                   }
                   aria-describedby={
                     editingMessage()
@@ -6615,6 +6855,26 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-leading-actions"
                       class="flex min-w-0 flex-1 items-center gap-1.5"
                     >
+                      <Show when={isPhoneComposer()}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={openMobileMentionMenu}
+                              aria-label={t(msg("Add connected source"))}
+                              class="h-11 w-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper transition-all active:bg-muted"
+                              onPointerDown={vibrateLight}
+                            >
+                              <AtSign class="h-5 w-5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <T>Add connected source</T>
+                          </TooltipContent>
+                        </Tooltip>
+                      </Show>
+
                       <Show
                         when={!shouldUseCompactMediaControls() && hasCamera()}
                       >

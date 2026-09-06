@@ -47,6 +47,8 @@ vi.mock("@/hooks/useCompanies", () => ({
     mocks.query({ apps: 0, graphs: 0, keys: 0, members: 0, domains: 0 }),
   useMyCompanyInvitations: () => mocks.query({ invitations: [] }),
   useCompanyJoinOptions: () => mocks.query({ companies: [] }),
+  useCompanyMCPConnectionRequests: () => mocks.query({ requests: [] }),
+  useReviewCompanyMCPConnectionRequest: mocks.mutation,
   useCreateCompany: mocks.mutation,
   useAddCompanyMember: mocks.mutation,
   useRemoveCompanyMember: mocks.mutation,
@@ -63,6 +65,12 @@ vi.mock("@/hooks/useCompanies", () => ({
   useMergeCompany: mocks.mutation,
   useRespondToCompanyInvitation: mocks.mutation,
   useJoinCompanyByDomain: mocks.mutation,
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "user-1", email: "owner@acme.test" }),
+  }),
 }))
 
 vi.mock("@/hooks/useAppStore", () => ({

@@ -1,6 +1,5 @@
 import { For, Show } from "solid-js"
-import { Server } from "lucide-solid"
-import AppIcon from "@/components/apps/AppIcon"
+import { ContextMentionBadge } from "@/components/ContextMentionText"
 import type { ComposerContextMention } from "@/lib/contextMentions"
 
 interface ComposerMentionOverlayProps {
@@ -47,26 +46,13 @@ export function ComposerMentionOverlay(props: ComposerMentionOverlayProps) {
             {(segment) => (
               <Show when={segment.mention} fallback={segment.text}>
                 {(mention) => (
-                  <span
-                    data-composer-mention
-                    class="rounded-sm bg-primary/15 text-primary box-decoration-clone"
-                  >
-                    <span class="relative inline-block">
-                      <span class="invisible">@</span>
-                      <span class="absolute inset-0 flex items-center justify-center">
-                        <Show
-                          when={mention().mention.type === "app"}
-                          fallback={<Server class="h-3 w-3" />}
-                        >
-                          <AppIcon
-                            url={mention().iconUrl}
-                            alt=""
-                            class="h-3 w-3 rounded-[3px]"
-                          />
-                        </Show>
-                      </span>
-                    </span>
-                    {segment.text.slice(1)}
+                  <span data-composer-mention>
+                    <ContextMentionBadge
+                      kind={mention().mention.type}
+                      id={mention().mention.id}
+                      label={segment.text.slice(1)}
+                      iconUrl={mention().iconUrl}
+                    />
                   </span>
                 )}
               </Show>

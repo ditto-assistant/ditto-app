@@ -9,6 +9,10 @@ export const MCPAPIKeySchema = z.object({
   key: z.string().optional(),
   name: z.string().optional(),
   createdAt: z.coerce.date(),
+  expiresAt: z.coerce.date().optional().nullable(),
+  // The chat agent this key writes into (stateful connection). Absent = legacy
+  // source-based routing.
+  agentId: z.string().optional().nullable(),
 })
 
 export const MCPAPIKeyListItemSchema = z.object({
@@ -17,7 +21,29 @@ export const MCPAPIKeyListItemSchema = z.object({
   createdAt: z.coerce.date(),
   lastUsedAt: z.coerce.date().optional().nullable(),
   revokedAt: z.coerce.date().optional().nullable(),
+  expiresAt: z.coerce.date().optional().nullable(),
+  agentId: z.string().optional().nullable(),
 })
+
+/** Key expiry vocabulary shared with inference keys and agent connections. */
+export type MCPKeyExpiry =
+  | "1h"
+  | "8h"
+  | "1d"
+  | "1w"
+  | "1mo"
+  | "3mo"
+  | "6mo"
+  | "1y"
+  | "never"
+
+export interface CreateMCPKeyInput {
+  name?: string
+  expiresIn?: MCPKeyExpiry
+  /** Attach the key to a chat agent so its saves land in that agent's threads. */
+  agentId?: string
+  sessionCooldownSeconds?: number
+}
 
 export const MCPAPIKeyListResponseSchema = z.object({
   keys: z.array(MCPAPIKeyListItemSchema),
@@ -33,18 +59,60 @@ export const DeviceVerifyResponseSchema = z.object({
   message: z.string(),
 })
 
+/** CLI actions a device code can carry (FUNNEL-CONTRACT §1). */
+export const DEVICE_CODE_INTENTS = ["login", "claude", "codex"] as const
+export const DeviceCodeIntentSchema = z.enum(DEVICE_CODE_INTENTS)
+export type DeviceCodeIntent = z.infer<typeof DeviceCodeIntentSchema>
+
+export function parseDeviceCodeIntent(raw: unknown): DeviceCodeIntent {
+  const parsed = DeviceCodeIntentSchema.safeParse(raw)
+  return parsed.success ? parsed.data : "login"
+}
+
+/** Context the backend stored when the CLI requested the device code. */
+export const DeviceCodeContextSchema = z.object({
+  user_code: z.string(),
+  status: z.enum(["pending", "approved", "denied", "expired"]),
+  intent: z.string().default("login"),
+  client: z.string().default(""),
+  client_version: z.string().default(""),
+  hostname: z.string().default(""),
+  expires_in: z.number().int().default(0),
+  wants_endpoint: z.boolean().default(false),
+})
+
+export type DeviceCodeContext = z.infer<typeof DeviceCodeContextSchema>
+
+export interface VerifyDeviceCodeOptions {
+  /** Inference endpoint the CLI should launch against. */
+  endpointId?: string
+  /** Ask the CLI to remember that endpoint as its default. */
+  setDefault?: boolean
+}
+
 // --- Types ---
 
-type MCPAPIKey = z.infer<typeof MCPAPIKeySchema>
+export type MCPAPIKey = z.infer<typeof MCPAPIKeySchema>
 export type MCPAPIKeyListItem = z.infer<typeof MCPAPIKeyListItemSchema>
 type MCPAPIKeyListResponse = z.infer<typeof MCPAPIKeyListResponseSchema>
 
 // --- API Functions ---
 
-export function createMCPKey(name?: string): Promise<Result<MCPAPIKey>> {
+export function createMCPKey(
+  input?: string | CreateMCPKeyInput
+): Promise<Result<MCPAPIKey>> {
+  const req: CreateMCPKeyInput =
+    typeof input === "string" ? { name: input } : { ...(input ?? {}) }
+  const body: Record<string, unknown> = {}
+  if (req.name?.trim()) body.name = req.name.trim()
+  if (req.expiresIn && req.expiresIn !== "never") body.expiresIn = req.expiresIn
+  if (req.agentId) body.agentId = req.agentId
+  if (req.sessionCooldownSeconds) {
+    body.sessionCooldownSeconds = req.sessionCooldownSeconds
+  }
   return fetchDittoAPI("/api/v2/mcp/keys", MCPAPIKeySchema, {
     method: "POST",
-    body: name ? { name } : undefined,
+    body: Object.keys(body).length > 0 ? body : undefined,
   })
 }
 
@@ -63,14 +131,29 @@ export function revokeMCPKey(
 }
 
 export function verifyDeviceCode(
-  userCode: string
+  userCode: string,
+  options: VerifyDeviceCodeOptions = {}
 ): Promise<Result<{ success: boolean; message: string }>> {
+  const body: Record<string, unknown> = { user_code: userCode }
+  if (options.endpointId) {
+    body.endpoint_id = options.endpointId
+    body.set_default = options.setDefault === true
+  }
   return fetchDittoAPI(
     "/api/v2/mcp/device-verify",
     DeviceVerifyResponseSchema,
     {
       method: "POST",
-      body: { user_code: userCode },
+      body,
     }
+  )
+}
+
+export function getDeviceCodeContext(
+  userCode: string
+): Promise<Result<DeviceCodeContext>> {
+  return fetchDittoAPI(
+    `/api/v2/mcp/device-code/${encodeURIComponent(userCode)}`,
+    DeviceCodeContextSchema
   )
 }

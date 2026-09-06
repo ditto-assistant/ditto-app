@@ -1,0 +1,411 @@
+import { z } from "zod"
+import { type Session, SessionListSchema } from "@/api/sessions"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { Result } from "@/types/common"
+
+/**
+ * First-class agents (`/api/v5/chat-agents`). An agent owns threads: its main
+ * thread (the row the sidebar used to call "the agent") plus normal threads
+ * opened by the user or by coding-agent / MCP sessions. External connections
+ * (MCP keys, OAuth grants, inference endpoints, connectors) attach to an agent
+ * and write into its threads.
+ */
+
+export const CHAT_AGENT_KINDS = [
+  "main",
+  "chat",
+  "inference_endpoint",
+  "mcp",
+  "connector",
+  "agent_account",
+] as const
+export const ChatAgentKindSchema = z.enum(CHAT_AGENT_KINDS)
+export type ChatAgentKind = z.infer<typeof ChatAgentKindSchema>
+
+export const AGENT_CONNECTION_KINDS = [
+  "mcp_api_key",
+  "mcp_oauth",
+  "inference_endpoint",
+  "connector",
+] as const
+export const AgentConnectionKindSchema = z.enum(AGENT_CONNECTION_KINDS)
+export type AgentConnectionKind = z.infer<typeof AgentConnectionKindSchema>
+
+export const AgentConnectionSchema = z.object({
+  id: z.string(),
+  agentId: z.string(),
+  kind: AgentConnectionKindSchema.or(z.string()),
+  refId: z.string().default(""),
+  name: z.string().default(""),
+  sessionCooldownSeconds: z.number().int().default(600),
+  createdAt: z.coerce.date(),
+  lastUsedAt: z.coerce.date().nullable().default(null),
+  expiresAt: z.coerce.date().nullable().default(null),
+  revokedAt: z.coerce.date().nullable().default(null),
+  /** Plaintext key, present once when the connection minted a new MCP key. */
+  key: z.string().optional(),
+})
+export type AgentConnection = z.infer<typeof AgentConnectionSchema>
+
+export const ChatAgentSchema = z.object({
+  id: z.string(),
+  kind: ChatAgentKindSchema.or(z.string()).default("chat"),
+  name: z.string().default(""),
+  mainThreadId: z.string().default(""),
+  kgId: z.string().default(""),
+  status: z.string().default("active"),
+  pinned: z.boolean().default(false),
+  threadCount: z.number().int().default(0),
+  lastActivityAt: z.coerce.date().nullable().default(null),
+  createdAt: z.coerce.date().optional(),
+  updatedAt: z.coerce.date().optional(),
+  metadata: z.record(z.string(), z.unknown()).default({}),
+  connections: z.array(AgentConnectionSchema).default([]),
+})
+export type ChatAgent = z.infer<typeof ChatAgentSchema>
+
+export const ChatAgentsResponseSchema = z.object({
+  agents: z.array(ChatAgentSchema).default([]),
+})
+
+export const AgentSessionSchema = z.object({
+  id: z.string(),
+  agentId: z.string(),
+  threadId: z.string().default(""),
+  connectionId: z.string().nullable().default(null),
+  sessionKey: z.string().default(""),
+  mode: z.enum(["explicit", "implicit", "harness"]).or(z.string()),
+  titleStatus: z.string().default("pending"),
+  activityCount: z.number().int().default(0),
+  startedAt: z.coerce.date(),
+  lastActivityAt: z.coerce.date(),
+  endedAt: z.coerce.date().nullable().default(null),
+})
+export type AgentSession = z.infer<typeof AgentSessionSchema>
+
+export const AgentSessionsResponseSchema = z.object({
+  sessions: z.array(AgentSessionSchema).default([]),
+})
+
+export const AgentConnectionsResponseSchema = z.object({
+  connections: z.array(AgentConnectionSchema).default([]),
+})
+
+/** Counts of what a move / merge carried over (`POST .../move`, `.../merge`). */
+export const MoveSummarySchema = z.object({
+  threads: z.number().int().default(0),
+  pairs: z.number().int().default(0),
+  artifacts: z.number().int().default(0),
+  jobs: z.number().int().default(0),
+  subjectsMoved: z.number().int().default(0),
+  subjectsCloned: z.number().int().default(0),
+  endpoints: z.number().int().default(0),
+  keys: z.number().int().default(0),
+  agents: z.number().int().default(0),
+})
+export type MoveSummary = z.infer<typeof MoveSummarySchema>
+
+export const ChatAgentMoveResultSchema = z.object({
+  agent: ChatAgentSchema,
+  moved: MoveSummarySchema,
+})
+export type ChatAgentMoveResult = z.infer<typeof ChatAgentMoveResultSchema>
+
+/** A pending agent transfer between accounts (outgoing or incoming). */
+export const AgentTransferSchema = z.object({
+  transferId: z.number().int(),
+  agentId: z.string(),
+  agentName: z.string().default(""),
+  fromUsername: z.string().optional(),
+  fromEmail: z.string().optional(),
+  targetUsername: z.string().optional(),
+  createdAt: z.coerce.date(),
+  expiresAt: z.coerce.date(),
+})
+export type AgentTransfer = z.infer<typeof AgentTransferSchema>
+
+export const IncomingAgentTransfersResponseSchema = z.object({
+  transfers: z.array(AgentTransferSchema).default([]),
+})
+
+/** `GET /chat-agents/{id}/threads` shares the sessions list shape. */
+export const ChatAgentThreadsResponseSchema = SessionListSchema
+export const ChatAgentThreadSchema = SessionListSchema.shape.items.element
+
+/** Segmented duration choices shared by MCP keys, OAuth grants and endpoint keys. */
+export const CONNECTION_DURATIONS = [
+  "1h",
+  "8h",
+  "1d",
+  "1w",
+  "1mo",
+  "3mo",
+  "6mo",
+  "1y",
+  "never",
+] as const
+export type ConnectionDuration = (typeof CONNECTION_DURATIONS)[number]
+
+const HOUR = 60 * 60
+const DAY = 24 * HOUR
+
+/** Seconds for a duration choice; `null` for `never`. Months are 30 days. */
+export function connectionDurationSeconds(
+  d: ConnectionDuration
+): number | null {
+  switch (d) {
+    case "1h":
+      return HOUR
+    case "8h":
+      return 8 * HOUR
+    case "1d":
+      return DAY
+    case "1w":
+      return 7 * DAY
+    case "1mo":
+      return 30 * DAY
+    case "3mo":
+      return 90 * DAY
+    case "6mo":
+      return 180 * DAY
+    case "1y":
+      return 365 * DAY
+    case "never":
+      return null
+  }
+}
+
+/** Implicit-session cooldown choices (seconds). */
+export const SESSION_COOLDOWNS = [300, 600, 1800] as const
+export type SessionCooldown = (typeof SESSION_COOLDOWNS)[number]
+
+export interface CreateChatAgentInput {
+  name: string
+  kg?: string
+}
+
+export interface UpdateChatAgentInput {
+  name?: string
+  status?: string
+  pinned?: boolean
+}
+
+export interface CreateAgentThreadInput {
+  title?: string
+}
+
+export type CreateAgentConnectionInput = {
+  kind: AgentConnectionKind
+  name: string
+  sessionCooldownSeconds?: number
+  /** Attach an existing MCP key. */
+  keyId?: string | number
+  /** Or mint a new MCP key with this expiry. */
+  mint?: { name: string; expiresIn: ConnectionDuration }
+}
+
+export interface UpdateAgentConnectionInput {
+  name?: string
+  sessionCooldownSeconds?: number
+  agentId?: string
+}
+
+export interface MoveChatAgentInput {
+  /** Destination graph kgID; "" or "main" for the caller's personal main. */
+  targetKg: string
+}
+
+export interface MergeChatAgentsInput {
+  /** Agents folded INTO the path (target) agent; they are removed afterwards. */
+  sourceAgentIds: string[]
+  /** Graph the sources live in, when not the target's graph. */
+  sourceKg?: string
+}
+
+export interface CreateAgentTransferInput {
+  /** "@username" or an email address. */
+  target: string
+}
+
+export interface AcceptAgentTransferInput {
+  /** Destination graph kgID; omitted = the recipient's personal main. */
+  targetKg?: string
+}
+
+const base = "/api/v5/chat-agents"
+const seg = (v: string) => encodeURIComponent(v)
+/** Appends the `?kg=` graph scope the chat-agent routes take (omitted for main). */
+function withKg(path: string, kg?: string): string {
+  return kg ? `${path}?kg=${encodeURIComponent(kg)}` : path
+}
+
+export function createChatAgent(
+  input: CreateChatAgentInput
+): Promise<Result<ChatAgent>> {
+  return fetchDittoAPI(base, ChatAgentSchema, { method: "POST", body: input })
+}
+
+export function updateChatAgent(
+  agentId: string,
+  input: UpdateChatAgentInput
+): Promise<Result<ChatAgent>> {
+  return fetchDittoAPI(`${base}/${seg(agentId)}`, ChatAgentSchema, {
+    method: "PATCH",
+    body: input,
+  })
+}
+
+export function createChatAgentThread(
+  agentId: string,
+  input: CreateAgentThreadInput = {}
+): Promise<Result<Session>> {
+  return fetchDittoAPI(
+    `${base}/${seg(agentId)}/threads`,
+    ChatAgentThreadSchema,
+    { method: "POST", body: input }
+  )
+}
+
+export function createAgentConnection(
+  agentId: string,
+  input: CreateAgentConnectionInput
+): Promise<Result<AgentConnection>> {
+  return fetchDittoAPI(
+    `${base}/${seg(agentId)}/connections`,
+    AgentConnectionSchema,
+    { method: "POST", body: input }
+  )
+}
+
+export function updateAgentConnection(
+  agentId: string,
+  connectionId: string,
+  input: UpdateAgentConnectionInput
+): Promise<Result<AgentConnection>> {
+  return fetchDittoAPI(
+    `${base}/${seg(agentId)}/connections/${seg(connectionId)}`,
+    AgentConnectionSchema,
+    { method: "PATCH", body: input }
+  )
+}
+
+export function revokeAgentConnection(
+  agentId: string,
+  connectionId: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `${base}/${seg(agentId)}/connections/${seg(connectionId)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
+}
+
+export function moveChatAgent(
+  agentId: string,
+  input: MoveChatAgentInput,
+  kg?: string
+): Promise<Result<ChatAgentMoveResult>> {
+  return fetchDittoAPI(
+    withKg(`${base}/${seg(agentId)}/move`, kg),
+    ChatAgentMoveResultSchema,
+    { method: "POST", body: input }
+  )
+}
+
+export function mergeChatAgents(
+  targetAgentId: string,
+  input: MergeChatAgentsInput,
+  kg?: string
+): Promise<Result<ChatAgentMoveResult>> {
+  return fetchDittoAPI(
+    withKg(`${base}/${seg(targetAgentId)}/merge`, kg),
+    ChatAgentMoveResultSchema,
+    { method: "POST", body: input }
+  )
+}
+
+export function createAgentTransfer(
+  agentId: string,
+  input: CreateAgentTransferInput,
+  kg?: string
+): Promise<Result<AgentTransfer>> {
+  return fetchDittoAPI(
+    withKg(`${base}/${seg(agentId)}/transfer`, kg),
+    AgentTransferSchema,
+    { method: "POST", body: input }
+  )
+}
+
+/** The pending outgoing transfer for an agent; the backend answers 404 when none. */
+export function getAgentTransfer(
+  agentId: string,
+  kg?: string
+): Promise<Result<AgentTransfer>> {
+  return fetchDittoAPI(
+    withKg(`${base}/${seg(agentId)}/transfer`, kg),
+    AgentTransferSchema
+  )
+}
+
+export function cancelAgentTransfer(
+  agentId: string,
+  kg?: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    withKg(`${base}/${seg(agentId)}/transfer/cancel`, kg),
+    z.unknown(),
+    { method: "POST" }
+  )
+}
+
+const transfersBase = "/api/v5/agent-transfers"
+
+export function listIncomingAgentTransfers(): Promise<
+  Result<z.infer<typeof IncomingAgentTransfersResponseSchema>>
+> {
+  return fetchDittoAPI(
+    `${transfersBase}/incoming`,
+    IncomingAgentTransfersResponseSchema
+  )
+}
+
+export function acceptAgentTransfer(
+  transferId: number,
+  input: AcceptAgentTransferInput = {}
+): Promise<Result<ChatAgentMoveResult>> {
+  return fetchDittoAPI(
+    `${transfersBase}/${seg(String(transferId))}/accept`,
+    ChatAgentMoveResultSchema,
+    { method: "POST", body: input }
+  )
+}
+
+export function declineAgentTransfer(
+  transferId: number
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `${transfersBase}/${seg(String(transferId))}/decline`,
+    z.unknown(),
+    { method: "POST" }
+  )
+}
+
+/** Whether an agent fronts an inference endpoint (has a live endpoint connection). */
+export function agentInferenceEndpointId(
+  agent: Pick<ChatAgent, "connections">
+): string | null {
+  const conn = agent.connections.find(
+    (c) => c.kind === "inference_endpoint" && !c.revokedAt
+  )
+  return conn?.refId || null
+}
+
+/** Sidebar / picker label for an agent. The Main Agent is always "Main Agent". */
+export function chatAgentDisplayName(
+  agent: Pick<ChatAgent, "id" | "name">,
+  mainLabel: string,
+  untitledLabel: string
+): string {
+  if (agent.id === "main") return mainLabel
+  return agent.name.trim() || untitledLabel
+}

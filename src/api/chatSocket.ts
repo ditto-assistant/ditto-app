@@ -131,6 +131,9 @@ export const ChatSocketEventSchema = z.object({
   protocolVersion: z.number().optional(),
   capabilities: z.array(z.string()).optional(),
   agentID: z.string().optional().default(""),
+  // First-class agent that owns the frame's thread (chat_agents.id). `agentID`
+  // stays the thread id for routing/dedup; this is the agent-level key.
+  chatAgentID: z.string().optional(),
   authorUID: z.string().optional().default(""),
   agentTitle: z.string().optional().default(""),
   role: z.string().optional().default(""),
@@ -145,6 +148,19 @@ export const ChatSocketEventSchema = z.object({
   failedAt: z.string().optional(),
 })
 
+/**
+ * The agent a frame belongs to for agent-level bookkeeping (sidebar folders,
+ * per-agent indicators): the first-class agent id when the backend sends it,
+ * else the thread id (which is its own agent's main thread on older backends).
+ */
+export function chatEventAgentKey(event: {
+  chatAgentID?: string
+  agentID?: string
+  threadID?: string
+}): string {
+  return event.chatAgentID || event.agentID || event.threadID || ""
+}
+
 export const ChatHistorySchema = z.object({
   items: z.array(ChatSocketEventSchema),
 })
@@ -152,6 +168,7 @@ export const ChatHistorySchema = z.object({
 export const ChatQueueSummarySchema = z.object({
   graphID: z.string().optional().default(""),
   agentID: z.string(),
+  chatAgentID: z.string().optional(),
   agentTitle: z.string().optional().default(""),
   queuedCount: z.number().optional().default(0),
   runningCount: z.number().optional().default(0),

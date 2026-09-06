@@ -19,6 +19,7 @@ export const FLAG_CHAT_CONNECTORS = "chat_connectors"
 // native view itself ride on chat_connectors; this one fails closed so the
 // composer shows its "Sending not enabled" state until rollout flips it.
 export const FLAG_CHAT_CONNECTORS_SEND = "chat_connectors_send"
+export const FLAG_TELEGRAM = "telegram"
 // Gates BYO execution harnesses (Claude Code / Codex / Cursor / Antigravity) for
 // agent jobs. Off = Ditto Code only (the always-available default).
 export const FLAG_MULTI_HARNESS = "multi_harness"

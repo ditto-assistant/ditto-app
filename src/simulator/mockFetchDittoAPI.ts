@@ -2834,6 +2834,30 @@ const handleSimulatorRequest = (
   if (method === "GET" && /^\/api\/v5\/companies\/[^/]+\/members$/.test(path)) {
     return { handled: true, status: 200, body: { members: [] } }
   }
+  // Org inference (backend#2443): credits/usage cards on Settings → Usage and
+  // the per-key share list mount for the simulator's one company.
+  if (method === "GET" && /^\/api\/v5\/companies\/[^/]+\/credits$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        balanceTokens: 0,
+        balanceMillicents: 0,
+        allowances: [],
+        purchases: [],
+        canManage: true,
+      },
+    }
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/companies\/[^/]+\/usage(?:\?|$)/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { rows: [] } }
+  }
+  if (method === "GET" && /^\/api\/v5\/keys\/[^/]+\/shares$/.test(path)) {
+    return { handled: true, status: 200, body: { shares: [] } }
+  }
   if (method === "GET" && path === "/api/v5/companies") {
     return {
       handled: true,
@@ -3729,6 +3753,100 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (path === "/api/v5/inference/endpoints") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        baseUrl: "https://api.heyditto.ai/v1",
+        endpoints: [],
+        limit: 1,
+        used: 0,
+      },
+    }
+  }
+
+  if (path === "/api/v5/inference/tools") {
+    return { handled: true, status: 200, body: { tools: [] } }
+  }
+
+  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/keys$/.test(path)) {
+    return { handled: true, status: 200, body: { keys: [] } }
+  }
+
+  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/models-seen$/.test(path)) {
+    return { handled: true, status: 200, body: { models: [] } }
+  }
+
+  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/sessions$/.test(path)) {
+    return { handled: true, status: 200, body: { sessions: [] } }
+  }
+
+  // First-class agents (sidebar folders, connections): the simulator has no
+  // agents, so the app falls back to grouping threads by their own ids.
+  if (/^\/api\/v5\/chat-agents(\?.*)?$/.test(path)) {
+    if (method === "POST") {
+      return {
+        handled: true,
+        status: 201,
+        body: {
+          id: "sim-agent",
+          kind: "chat",
+          name: "Simulator agent",
+          mainThreadId: "sim-agent",
+          kgId: "",
+          status: "active",
+          pinned: false,
+          threadCount: 1,
+          lastActivityAt: simulatorTimestamp,
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+          metadata: {},
+          connections: [],
+        },
+      }
+    }
+    return { handled: true, status: 200, body: { agents: [] } }
+  }
+
+  if (/^\/api\/v5\/chat-agents\/[^/]+\/threads(\?.*)?$/.test(path)) {
+    if (method === "POST") {
+      return {
+        handled: true,
+        status: 201,
+        body: {
+          id: `sim-thread-${Date.now()}`,
+          type: "chat",
+          title: "New Thread",
+          status: "active",
+          pinned: false,
+          agentId: "sim-agent",
+          threadKind: "normal",
+          metadata: null,
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+        },
+      }
+    }
+    return { handled: true, status: 200, body: { items: [] } }
+  }
+
+  if (/^\/api\/v5\/chat-agents\/[^/]+\/sessions(\?.*)?$/.test(path)) {
+    return { handled: true, status: 200, body: { sessions: [] } }
+  }
+
+  if (
+    /^\/api\/v5\/chat-agents\/[^/]+\/connections(\/[^/]+)?(\?.*)?$/.test(path)
+  ) {
+    if (method === "DELETE") return { handled: true, status: 204 }
+    return { handled: true, status: 200, body: { connections: [] } }
+  }
+
+  if (/^\/api\/v2\/oauth\/grants(\/[^/]+)?(\?.*)?$/.test(path)) {
+    if (method === "DELETE") return { handled: true, status: 204 }
+    return { handled: true, status: 200, body: { grants: [] } }
+  }
+
   if (path === "/api/v2/mcp/keys") {
     return {
       handled: true,
@@ -3935,7 +4053,11 @@ const handleSimulatorRequest = (
   }
 
   if (method === "GET" && /^\/api\/v5\/users\/[^/]+\/connections$/.test(path)) {
-    return { handled: true, status: 200, body: { connections: [] } }
+    return {
+      handled: true,
+      status: 200,
+      body: { connections: [] },
+    }
   }
 
   const composioCatalogMatch = path.match(
@@ -3944,6 +4066,8 @@ const handleSimulatorRequest = (
   if (method === "GET" && composioCatalogMatch) {
     const params = new URLSearchParams(composioCatalogMatch[1] ?? "")
     const query = (params.get("query") ?? "").toLowerCase()
+    const status = params.get("status") ?? ""
+    const category = params.get("category") ?? ""
     const catalog = [
       {
         slug: "gmail",
@@ -3983,24 +4107,58 @@ const handleSimulatorRequest = (
         connectionStatus: "available",
         maxConnections: 10,
       },
+      {
+        slug: "linear",
+        name: "Linear",
+        description: "Search and manage issues, projects, and comments.",
+        categories: ["Developer tools", "Project management"],
+        toolCount: 46,
+        triggerCount: 2,
+        authSchemes: ["OAUTH2"],
+        noAuth: false,
+        iconUrl: "https://assets.heyditto.ai/apps/linear.png",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
+      {
+        slug: "hubspot",
+        name: "HubSpot",
+        description: "Work with contacts, companies, deals, and tickets.",
+        categories: ["CRM"],
+        toolCount: 244,
+        triggerCount: 8,
+        authSchemes: ["OAUTH2"],
+        noAuth: false,
+        iconUrl: "https://assets.heyditto.ai/apps/hubspot.png",
+        source: "composio",
+        connections: [],
+        connectionStatus: "needs_attention",
+        maxConnections: 10,
+      },
     ]
-    const apps = catalog.filter(
+    const filtered = catalog.filter(
       (app) =>
         (!query ||
           app.name.toLowerCase().includes(query) ||
           app.description.toLowerCase().includes(query)) &&
-        (!params.get("status") ||
-          app.connectionStatus === params.get("status")) &&
-        (!params.get("category") ||
-          app.categories.includes(params.get("category")!))
+        (!status || app.connectionStatus === status) &&
+        (!category || app.categories.includes(category))
     )
     return {
       handled: true,
       status: 200,
       body: {
-        apps,
-        total: apps.length,
-        categories: ["Communication", "Productivity"],
+        apps: filtered,
+        total: filtered.length,
+        categories: [
+          "Communication",
+          "CRM",
+          "Developer tools",
+          "Productivity",
+          "Project management",
+        ],
       },
     }
   }

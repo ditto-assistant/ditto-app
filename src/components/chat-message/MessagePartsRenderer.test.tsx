@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
 import {
@@ -45,6 +46,23 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
     viewSubjectById: vi.fn(),
   }),
 }))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+
+vi.mock("@/api/composio", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/composio")>()
+  return {
+    ...actual,
+    getComposioActionProposal: vi.fn(async () => ({
+      ok: undefined,
+      err: undefined,
+    })),
+    approveComposioActionProposal: vi.fn(),
+    denyComposioActionProposal: vi.fn(),
+  }
+})
 
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
@@ -153,6 +171,139 @@ const openActivity = () => {
 }
 
 describe("MessagePartsRenderer activity grouping", () => {
+  it("renders every Code Mode destructive proposal as its own approval card", () => {
+    const parts: ContentV2[] = Array.from({ length: 10 }, (_, index) => ({
+      type: "tool_result" as const,
+      content: "",
+      toolCallResponse: {
+        id: `code:delete-batch:${index + 1}`,
+        output: JSON.stringify({
+          kind: "composio_action_proposal",
+          proposalId: `proposal-${index + 1}`,
+          status: "awaiting_confirmation",
+          message: "Review request created.",
+          spec: {
+            proposalId: `proposal-${index + 1}`,
+            appName: "Google Drive",
+            toolkitSlug: "googledrive",
+            actionName: `Delete file ${index + 1}`,
+            toolSlug: "GOOGLEDRIVE_DELETE_FILE",
+            arguments: { fileId: `file-${index + 1}` },
+            expiresAt: "2026-09-03T12:00:00Z",
+            ...(index === 0
+              ? {
+                  target: {
+                    id: "file-1",
+                    name: "Quarterly plan",
+                    kind: "file",
+                    mimeType: "application/vnd.google-apps.document",
+                  },
+                }
+              : {}),
+          },
+        }),
+      },
+    }))
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="delete-batch" />
+    ))
+
+    expect(screen.getAllByText(/confirmation required/i)).toHaveLength(10)
+    expect(screen.getAllByRole("button", { name: /^approve$/i })).toHaveLength(
+      10
+    )
+    expect(screen.getAllByRole("button", { name: /^reject$/i })).toHaveLength(
+      10
+    )
+    expect(
+      document.querySelectorAll("[data-composio-action-proposal]")
+    ).toHaveLength(10)
+    expect(screen.getByText("Quarterly plan")).toBeInTheDocument()
+  })
+
+  it("renders tool search results as a dedicated tool list", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-tool-search",
+          name: "search_tools",
+          args: JSON.stringify({ query: "calendar" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-tool-search",
+          output: [
+            "2 tool(s). Call them from run_code, e.g. `const r = mcp.google_calendar.find_event(...)`.",
+            "",
+            "mcp.google_calendar.find_event({ query: string }): object",
+            "  // Find a calendar event by title or attendee.",
+            "mcp.google_calendar.create_event({ title: string, start: string }): object",
+            "  // Create an event on the connected calendar.",
+          ].join("\n"),
+        },
+      },
+    ]
+
+    render(() => <MessagePartsRenderer parts={parts} keyPrefix="tool-search" />)
+
+    openActivity()
+
+    expect(screen.getByTestId("tool-search-results")).toHaveTextContent(
+      "2 tools found"
+    )
+    expect(screen.getByText("“calendar”")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "mcp.google_calendar.find_event({ query: string }): object"
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Create an event on the connected calendar.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+  })
+
+  it("renders an empty tool search state", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-empty-tool-search",
+          name: "search_tools",
+          args: JSON.stringify({ query: "teleport" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-empty-tool-search",
+          output:
+            'No tools matched. Try broader keywords, or call search_tools("") for an overview.',
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="empty-tool-search" />
+    ))
+
+    openActivity()
+
+    expect(screen.getByTestId("tool-search-results")).toHaveTextContent(
+      "0 tools found"
+    )
+    expect(screen.getByText("No matching tools")).toBeInTheDocument()
+    expect(screen.getByText("“teleport”")).toBeInTheDocument()
+  })
+
   it("keeps validated Ditto UI actions inline", () => {
     const parts: ContentV2[] = [
       {
@@ -373,7 +524,10 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("Thought process")).toBeInTheDocument()
   })
 
-  it("labels pending activity as Working", () => {
+  it("opens pending activity and reveals arguments as they stream", () => {
+    const [streamingArgs, setStreamingArgs] = createSignal(
+      new Map([["call-search", `{"query":"dit`]])
+    )
     const parts: ContentV2[] = [
       {
         type: "tool_call",
@@ -391,6 +545,7 @@ describe("MessagePartsRenderer activity grouping", () => {
         parts={parts}
         keyPrefix="working-activity"
         isMessageStreaming
+        streamingArgs={streamingArgs}
       />
     ))
 
@@ -400,6 +555,10 @@ describe("MessagePartsRenderer activity grouping", () => {
       0
     )
     expect(screen.getByText("1 action")).toBeInTheDocument()
+    expect(screen.getByText(`{"query":"dit`)).toBeInTheDocument()
+
+    setStreamingArgs(new Map([["call-search", `{"query":"ditto"}`]]))
+    expect(screen.getByText(`{"query":"ditto"}`)).toBeInTheDocument()
   })
 
   it.each([

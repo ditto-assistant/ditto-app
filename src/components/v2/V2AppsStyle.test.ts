@@ -179,7 +179,9 @@ describe("Apps tab consolidation", () => {
   it("keeps first-party apps and the catalog in one section", () => {
     expect(appsTab).not.toContain("<T>More apps</T>")
     expect(appsTab).toContain('<div class="border-t border-border p-4">')
-    expect(appsTab).toContain("<AppCatalog nativeApps={[]} embedded />")
+    expect(appsTab).toContain(
+      "<AppCatalog\n            nativeApps={[]}\n            embedded\n"
+    )
     expect(appCatalog).toContain("<T>App catalog</T>")
   })
 

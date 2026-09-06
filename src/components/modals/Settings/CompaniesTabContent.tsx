@@ -10,6 +10,7 @@ import {
   Lock,
   Pencil,
   Plus,
+  ShieldCheck,
   Trash2,
   X,
 } from "@/components/v2/V2AppIcons"
@@ -30,6 +31,7 @@ import {
   type CompanyDomain,
   type CompanyInvite,
   type CompanyInviteLink,
+  type CompanyMCPConnectionRequest,
   type CompanyMember,
   joinLinkFor,
 } from "@/api/companies"
@@ -58,6 +60,7 @@ import {
   useCompanyInvites,
   useCompanyJoinOptions,
   useCompanyLifecycle,
+  useCompanyMCPConnectionRequests,
   useCompanyMembers,
   useCompanyMetrics,
   useCreateCompany,
@@ -70,6 +73,7 @@ import {
   usePromoteCompanyToTeam,
   useRemoveCompanyMember,
   useRespondToCompanyInvitation,
+  useReviewCompanyMCPConnectionRequest,
   useRevokeCompanyInvite,
   useRevokeCompanyInviteLink,
   useUpdateCompany,
@@ -85,6 +89,7 @@ import GraphManagementCard from "./GraphManagementCard"
 import { msg, T, useT, Var } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { useUser } from "@/hooks/useUser"
+import { useAuth } from "@/hooks/useAuth"
 import { usageFor, useEntitlements } from "@/hooks/useEntitlements"
 import { atLimit, RESOURCE_COMPANY, usageLabel } from "@/api/entitlements"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
@@ -124,12 +129,21 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   const isManager = () =>
     props.company.role === "owner" || props.company.role === "admin"
   const isOwner = () => props.company.role === "owner"
+  const mcpConnectionRequests = useCompanyMCPConnectionRequests(
+    companyId,
+    isManager
+  )
+  const reviewMCPConnection = useReviewCompanyMCPConnectionRequest(companyId)
   const lifecycle = useCompanyLifecycle(companyId, isOwner)
   const deleteCompanyMutation = useDeleteCompany(companyId)
   const mergeCompanyMutation = useMergeCompany(companyId)
   const [deleteOpen, setDeleteOpen] = createSignal(false)
   const [deleteConfirmation, setDeleteConfirmation] = createSignal("")
   const [mergeOpen, setMergeOpen] = createSignal(false)
+  const [confirmingMCPRemovalID, setConfirmingMCPRemovalID] = createSignal("")
+  const [reviewingMCPRequestIDs, setReviewingMCPRequestIDs] = createSignal(
+    new Set<string>()
+  )
   const [mergeTargetID, setMergeTargetID] = createSignal("")
   const [mergeConfirmation, setMergeConfirmation] = createSignal("")
   const deleteToken = () => `@${props.company.slug}`
@@ -175,6 +189,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   // promotion instead.
   const isTeam = () => props.company.kind === "company"
   const user = useUser()
+  const { user: authUser } = useAuth()
   const tierName = useCompanyTierName()
   const hasCompanyCreationWhitelist = useFeature(
     FLAG_COMPANY_CREATION_WHITELIST
@@ -304,6 +319,34 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
     domains.isLoading || domains.isPending ? [] : (domains.data?.domains ?? [])
   const inviteList = (): CompanyInvite[] =>
     invites.isLoading || invites.isPending ? [] : (invites.data?.invites ?? [])
+  const mcpRequestList = (): CompanyMCPConnectionRequest[] =>
+    mcpConnectionRequests.isLoading || mcpConnectionRequests.isPending
+      ? []
+      : (mcpConnectionRequests.data?.requests ?? [])
+
+  const reviewMCPRequest = async (
+    requestId: string,
+    status: "approved" | "denied"
+  ) => {
+    setReviewingMCPRequestIDs((current) => new Set(current).add(requestId))
+    try {
+      await reviewMCPConnection.mutateAsync({ requestId, status })
+      setConfirmingMCPRemovalID("")
+      toast.success(
+        status === "approved"
+          ? t(msg("MCP connection approved"))
+          : t(msg("MCP connection access removed"))
+      )
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    } finally {
+      setReviewingMCPRequestIDs((current) => {
+        const next = new Set(current)
+        next.delete(requestId)
+        return next
+      })
+    }
+  }
 
   const copy = (text: string) => {
     copyTextToClipboard(text).then((ok) =>
@@ -870,6 +913,164 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
               </div>
             )}
           </For>
+        </div>
+      </Show>
+
+      <Show when={isManager() && isTeam()}>
+        <div class="space-y-2">
+          <div class="flex items-start gap-2">
+            <ShieldCheck class="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <div>
+              <h4 class="text-sm font-medium">
+                <T>MCP connection access</T>
+              </h4>
+              <p class="text-xs text-muted-foreground">
+                <T>
+                  Approve a member's personal MCP connection for this company.
+                  Each agent's Limited access setting still controls its tools.
+                </T>
+              </p>
+            </div>
+          </div>
+
+          <Show when={mcpConnectionRequests.isError}>
+            <ErrorState
+              title={t(msg("Couldn't load MCP requests"))}
+              message={t(msg("Check your connection and try again."))}
+              onRetry={() => void mcpConnectionRequests.refetch()}
+            />
+          </Show>
+          <Show
+            when={
+              !mcpConnectionRequests.isLoading &&
+              !mcpConnectionRequests.isPending
+            }
+            fallback={
+              <p class="text-xs text-muted-foreground">
+                <T>Loading MCP requests…</T>
+              </p>
+            }
+          >
+            <div class="overflow-hidden rounded-lg border border-border">
+              <For
+                each={mcpRequestList()}
+                fallback={
+                  <p class="px-3 py-4 text-xs text-muted-foreground">
+                    <T>No MCP connection requests.</T>
+                  </p>
+                }
+              >
+                {(request) => {
+                  const isOwnRequest = () => request.userUid === authUser()?.uid
+                  return (
+                    <div class="flex min-h-16 flex-col items-stretch gap-3 border-b border-border px-3 py-2.5 last:border-b-0 sm:flex-row sm:items-center">
+                      <span class="min-w-0 flex-1">
+                        <span class="block truncate text-sm font-medium text-foreground">
+                          {request.mcpServerName}
+                        </span>
+                        <span class="block truncate text-xs text-muted-foreground">
+                          {request.requesterName}
+                          <Show when={request.requesterEmail}>
+                            <> · {request.requesterEmail}</>
+                          </Show>
+                        </span>
+                      </span>
+                      <Show
+                        when={!isOwnRequest()}
+                        fallback={
+                          <span class="shrink-0 text-xs text-muted-foreground">
+                            <Show
+                              when={request.status === "approved"}
+                              fallback={<T>Another manager must review</T>}
+                            >
+                              <T>
+                                Approved · another manager must remove access
+                              </T>
+                            </Show>
+                          </span>
+                        }
+                      >
+                        <Show
+                          when={request.status === "pending"}
+                          fallback={
+                            <Show
+                              when={confirmingMCPRemovalID() === request.id}
+                              fallback={
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  aria-label={`Remove ${request.mcpServerName} access for ${request.requesterName}`}
+                                  disabled={reviewingMCPRequestIDs().has(
+                                    request.id
+                                  )}
+                                  onClick={() =>
+                                    setConfirmingMCPRemovalID(request.id)
+                                  }
+                                >
+                                  <T>Remove access</T>
+                                </Button>
+                              }
+                            >
+                              <div class="flex shrink-0 items-center gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setConfirmingMCPRemovalID("")}
+                                >
+                                  <T>Cancel</T>
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="destructive"
+                                  aria-label={`Confirm removing ${request.mcpServerName} access for ${request.requesterName}`}
+                                  disabled={reviewingMCPRequestIDs().has(
+                                    request.id
+                                  )}
+                                  onClick={() =>
+                                    reviewMCPRequest(request.id, "denied")
+                                  }
+                                >
+                                  <T>Confirm removal</T>
+                                </Button>
+                              </div>
+                            </Show>
+                          }
+                        >
+                          <div class="flex shrink-0 items-center gap-2 self-end sm:self-auto">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Deny ${request.mcpServerName} access for ${request.requesterName}`}
+                              disabled={reviewingMCPRequestIDs().has(
+                                request.id
+                              )}
+                              onClick={() =>
+                                reviewMCPRequest(request.id, "denied")
+                              }
+                            >
+                              <T>Deny</T>
+                            </Button>
+                            <Button
+                              size="sm"
+                              aria-label={`Approve ${request.mcpServerName} access for ${request.requesterName}`}
+                              disabled={reviewingMCPRequestIDs().has(
+                                request.id
+                              )}
+                              onClick={() =>
+                                reviewMCPRequest(request.id, "approved")
+                              }
+                            >
+                              <T>Approve</T>
+                            </Button>
+                          </div>
+                        </Show>
+                      </Show>
+                    </div>
+                  )
+                }}
+              </For>
+            </div>
+          </Show>
         </div>
       </Show>
 

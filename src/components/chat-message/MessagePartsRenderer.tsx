@@ -1,12 +1,15 @@
 import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
 import {
   AlertCircle,
+  AtSign,
   BookOpen,
   Brain,
   Briefcase,
+  Camera,
   Check,
   ChevronDown,
   ChevronRight,
+  Clapperboard,
   Database,
   FileText,
   Globe,
@@ -14,6 +17,7 @@ import {
   Image as ImageIcon,
   Link,
   Loader2,
+  Megaphone,
   MessageSquare,
   Minus,
   Palette,
@@ -88,6 +92,11 @@ import {
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
 import {
+  parseToolSearchQuery,
+  parseToolSearchResults,
+  ToolSearchResultsCard,
+} from "./ToolSearchResultsCard"
+import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
   hasAndroidExplicitContentSafety,
@@ -104,6 +113,26 @@ const TOOL_META: Record<
     icon: Globe,
     activeLabel: msg("Searching the web..."),
     doneLabel: msg("Searched the web"),
+  },
+  search_x: {
+    icon: AtSign,
+    activeLabel: msg("Searching X..."),
+    doneLabel: msg("Searched X"),
+  },
+  search_instagram: {
+    icon: Camera,
+    activeLabel: msg("Searching Instagram..."),
+    doneLabel: msg("Searched Instagram"),
+  },
+  search_facebook: {
+    icon: Megaphone,
+    activeLabel: msg("Searching Facebook..."),
+    doneLabel: msg("Searched Facebook"),
+  },
+  search_tiktok: {
+    icon: Clapperboard,
+    activeLabel: msg("Searching TikTok..."),
+    doneLabel: msg("Searched TikTok"),
   },
   search_memories: {
     icon: BookOpen,
@@ -512,6 +541,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "automation_proposal",
   "browser_action_proposal",
   "capability_walkthrough",
+  "composio_action_proposal",
   "feedback_proposal",
   "job_approval_proposal",
   "recipe_proposal",
@@ -768,6 +798,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     if (getToolResultError(parsedOutput, t, originToolName)) return true
     if (originToolName === "artifacts" && !isStringFallback) return false
     if (originToolName === "run_code" && !isStringFallback) return false
+    // Tool search results have their own card (ToolSearchResultsCard).
+    if (
+      originToolName === "search_tools" &&
+      parseToolSearchResults(parsedOutput)
+    )
+      return false
     if (!isStringFallback && parsedOutput && typeof parsedOutput === "object") {
       if (
         Array.isArray(parsedOutput.queries) ||
@@ -1417,6 +1453,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               </div>
             </Collapsible>
           )
+        }
+
+        if (originToolName === "search_tools") {
+          const toolSearchResult = parseToolSearchResults(parsedOutput)
+          if (toolSearchResult) {
+            const toolArgs = part.toolCallResponse?.id
+              ? toolCallArgsById().get(part.toolCallResponse.id)
+              : undefined
+            return (
+              <ToolSearchResultsCard
+                result={toolSearchResult}
+                query={parseToolSearchQuery(toolArgs)}
+              />
+            )
+          }
         }
 
         if (

@@ -39,6 +39,12 @@ vi.mock("@/components/modals/Settings/AgentAccountsManager", () => ({
   default: () => null,
 }))
 
+// The connections card reads MCP keys, OAuth grants and agents through
+// useDittoQuery; stub it for the same reason.
+vi.mock("@/components/agents/AgentConnectionsCard", () => ({
+  default: () => null,
+}))
+
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.state.mainSurface,
   returnFromSettings: mocks.returnFromSettings,

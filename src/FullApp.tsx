@@ -354,7 +354,7 @@ const FullApp = () => {
                                   path="/device"
                                   component={() => (
                                     <Suspense fallback={<PageLoader />}>
-                                      <AuthenticatedRoute>
+                                      <AuthenticatedRoute signedOutPath="/signup">
                                         <Layout class="device-auth-layout">
                                           <DeviceAuth />
                                         </Layout>

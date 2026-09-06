@@ -2,12 +2,29 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
+/** One configurable parameter of a registry provider (e.g. Cloudflare account id). */
+export const KeyStorageParamSchema = z.object({
+  name: z.string(),
+  label: z.string().default(""),
+  placeholder: z.string().default(""),
+  required: z.boolean().default(true),
+})
+export type KeyStorageParam = z.infer<typeof KeyStorageParamSchema>
+
 export const KeyStorageProviderSchema = z.object({
   id: z.string(),
   displayName: z.string(),
   category: z.enum(["llm", "search", "link-reader", "storage"]),
   keyType: z.string().optional(),
-  docsUrl: z.string(),
+  docsUrl: z.string().default(""),
+  // Provider registry fields (backend#2439); absent on older backends.
+  catalogSlug: z.string().optional(),
+  kind: z.string().optional(),
+  status: z.string().optional(),
+  keyPrefixHints: z.array(z.string()).default([]),
+  params: z.array(KeyStorageParamSchema).default([]),
+  /** The provider accepts a custom base URL (custom OpenAI-compatible hosts). */
+  acceptsBaseUrl: z.boolean().default(false),
 })
 
 export const KeyStorageProvidersResponseSchema = z.object({
@@ -21,6 +38,9 @@ export const KeyStorageStatusSchema = z.object({
   keyHint: z.string().optional(),
   keyType: z.string().optional(),
   metadata: z.unknown().optional(),
+  catalogSlug: z.string().optional(),
+  templateParams: z.record(z.string(), z.string()).optional(),
+  baseUrlOverride: z.string().optional(),
 })
 
 export const KeyStorageListResponseSchema = z.object({
@@ -33,6 +53,8 @@ export const UpsertUserKeySchema = z.object({
   enabled: z.boolean().optional(),
   keyType: z.string().optional(),
   metadata: z.unknown().optional(),
+  templateParams: z.record(z.string(), z.string()).optional(),
+  baseUrlOverride: z.string().optional(),
 })
 
 export const UpdateUserKeySchema = z.object({
