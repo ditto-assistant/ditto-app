@@ -40,7 +40,10 @@ import {
   type InferenceSpendPeriod,
   isInferenceEndpointActive,
 } from "@/api/inferenceEndpoints"
+import type { ChatAgent } from "@/api/chatAgents"
 import { inferenceHarnessLabel } from "@/api/sessions"
+import AgentActionsMenu from "@/components/agents/AgentActionsMenu"
+import { resolveEndpointAgent } from "@/components/agents/agentMoveMerge"
 import { ModelPicker } from "@/components/model-preferences/ModelPicker"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Badge } from "@/components/ui/badge"
@@ -51,6 +54,9 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { ThemedSelect } from "@/components/ui/themed-select"
+import { useSelectedKgID } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useAuth } from "@/hooks/useAuth"
+import { useChatAgents } from "@/hooks/useChatAgents"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   mainSurface,
@@ -1248,6 +1254,12 @@ const EndpointCard: Component<{
   initiallyOpen: boolean
   /** Deep-linked from `?endpoint=<slug>`: expand settings and scroll into view. */
   highlighted?: boolean
+  /** The active graph's agents: the endpoint's agent is resolved from them. */
+  agents: readonly ChatAgent[]
+  /** The active graph ("" = personal main). */
+  currentKgID: string
+  /** Signed-in uid, to flag endpoints another member owns. */
+  currentUid: string
   onDelete: () => void
   onToggle: (
     field:
@@ -1304,6 +1316,29 @@ const EndpointCard: Component<{
       }
     })
   }
+  // Move / merge / transfer act on the endpoint's AGENT, which only exists
+  // client-side once the endpoint has recorded a turn into the active graph.
+  const agentResolution = createMemo(() =>
+    resolveEndpointAgent(props.endpoint, props.agents, props.currentKgID)
+  )
+  const endpointAgent = () => {
+    const r = agentResolution()
+    return r.status === "resolved" ? r.agent : undefined
+  }
+  const agentUnavailableReason = () => {
+    switch (agentResolution().status) {
+      case "no-turns":
+        return t(msg("Send one request through this endpoint first"))
+      case "other-graph":
+        return t(
+          msg("Switch to the Ditto this endpoint records into to manage it")
+        )
+      default:
+        return undefined
+    }
+  }
+  const ownedByOther = () =>
+    !!props.endpoint.ownerUid && props.endpoint.ownerUid !== props.currentUid
   return (
     <div
       ref={scrollIntoViewWhenHighlighted}
@@ -1373,19 +1408,38 @@ const EndpointCard: Component<{
                 </T>
               </Badge>
             </Show>
+            <Show when={ownedByOther()}>
+              <Badge variant="outline" title={props.endpoint.ownerUid}>
+                <Show
+                  when={props.endpoint.companyId}
+                  fallback={<T>Owner: another account</T>}
+                >
+                  <T>Owner: company member</T>
+                </Show>
+              </Badge>
+            </Show>
           </div>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-          onClick={props.onDelete}
-          aria-label={t(msg("Delete endpoint {{slug}}"), {
-            slug: props.endpoint.slug,
-          })}
-        >
-          <Trash2 class="h-4 w-4" />
-        </Button>
+        <div class="flex shrink-0 items-center gap-0.5">
+          <AgentActionsMenu
+            agent={endpointAgent()}
+            agents={props.agents}
+            currentKgID={props.currentKgID}
+            disabledReason={agentUnavailableReason()}
+            class="h-8 w-8"
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+            onClick={props.onDelete}
+            aria-label={t(msg("Delete endpoint {{slug}}"), {
+              slug: props.endpoint.slug,
+            })}
+          >
+            <Trash2 class="h-4 w-4" />
+          </Button>
+        </div>
       </div>
       <Show when={pending()}>
         <div
@@ -1508,6 +1562,12 @@ const EndpointCard: Component<{
             </p>
           }
         >
+          <p class="text-xs text-muted-foreground">
+            <T>
+              The Ditto this endpoint records into follows its agent: use the
+              agent menu's "Move to another Ditto" to change it.
+            </T>
+          </p>
           <EndpointEditor endpoint={props.endpoint} />
         </Show>
         <Show when={orgId()}>
@@ -1544,6 +1604,14 @@ const EndpointCard: Component<{
 const InferenceEndpointsSection: Component = () => {
   const t = useT()
   const endpoints = useInferenceEndpoints()
+  // The active graph's agents, for resolving each endpoint's agent. GUARDED:
+  // a pending / failed query reads as "no agents" instead of suspending.
+  const agentsQuery = useChatAgents()
+  const agents = createMemo<ChatAgent[]>(() =>
+    agentsQuery.isSuccess ? (agentsQuery.data?.agents ?? []) : []
+  )
+  const activeKgID = useSelectedKgID()
+  const { user } = useAuth()
   const createEndpoint = useCreateInferenceEndpoint()
   const updateEndpoint = useUpdateInferenceEndpoint()
   const deleteEndpoint = useDeleteInferenceEndpoint()
@@ -1566,10 +1634,19 @@ const InferenceEndpointsSection: Component = () => {
   })
 
   const baseUrl = createMemo(
-    () => endpoints.data?.baseUrl ?? "https://api.heyditto.ai/v1"
+    () =>
+      (endpoints.isSuccess ? endpoints.data?.baseUrl : undefined) ??
+      "https://api.heyditto.ai/v1"
   )
-  const list = createMemo(() => endpoints.data?.endpoints ?? [])
-  const limit = createMemo(() => endpoints.data?.limit ?? INFERENCE_UNLIMITED)
+  // Guard every .data read: a cold or re-keyed query suspends the app shell.
+  const list = createMemo(() =>
+    endpoints.isSuccess ? (endpoints.data?.endpoints ?? []) : []
+  )
+  const limit = createMemo(() =>
+    endpoints.isSuccess
+      ? (endpoints.data?.limit ?? INFERENCE_UNLIMITED)
+      : INFERENCE_UNLIMITED
+  )
   const atLimit = createMemo(
     () => limit() !== INFERENCE_UNLIMITED && list().length >= limit()
   )
@@ -1687,6 +1764,9 @@ const InferenceEndpointsSection: Component = () => {
                       highlightSlug() !== "" &&
                       highlightSlug() === endpoint.slug
                     }
+                    agents={agents()}
+                    currentKgID={activeKgID() ?? ""}
+                    currentUid={user()?.uid ?? ""}
                     onDelete={() => confirmDelete(endpoint)}
                     onToggle={(field, value) =>
                       updateEndpoint.mutate({

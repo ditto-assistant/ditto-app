@@ -52,13 +52,18 @@ vi.mock("lucide-solid", () => {
   return {
     AlertCircle: Icon,
     Archive: Icon,
+    ArrowRightLeft: Icon,
     Bot: Icon,
+    Check: Icon,
     ChevronRight: Icon,
+    GitMerge: Icon,
     Home: Icon,
     LoaderCircle: Icon,
+    MoreHorizontal: Icon,
     Pin: Icon,
     Plug2: Icon,
     Plus: Icon,
+    Send: Icon,
     Server: Icon,
     SquarePen: Icon,
   }
@@ -181,6 +186,13 @@ vi.mock("@/hooks/useChatAgents", () => ({
       return agentsState.agents ? { agents: agentsState.agents } : undefined
     },
   }),
+  // The agent actions menu mounts its dialogs (and these hooks) only once an
+  // item is chosen; the stubs keep the module shape honest.
+  useMoveChatAgent: () => ({ mutate: vi.fn(), isPending: false }),
+  useMergeChatAgents: () => ({ mutate: vi.fn(), isPending: false }),
+  useCreateAgentTransfer: () => ({ mutate: vi.fn(), isPending: false }),
+  useCancelAgentTransfer: () => ({ mutate: vi.fn(), isPending: false }),
+  useAgentTransfer: () => ({ isPending: true, data: undefined }),
 }))
 
 const mockStartNewAgentThread = vi.fn()
@@ -196,6 +208,7 @@ vi.mock("@/hooks/usePendingAgentThread", () => ({
 // the sidebar renders without a QueryClient/Auth provider (writable by default).
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useSelectedKgWritable: () => () => threadState.writable,
+  useSelectedKgID: () => () => "",
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -695,6 +708,46 @@ describe("ThreadSidebarContent", () => {
     expect(
       screen.getByRole("button", { name: "Work threads" })
     ).toHaveAttribute("aria-expanded", "true")
+  })
+
+  it("offers the agent actions menu on an agent that has only its main thread", () => {
+    agentsState.agents = [
+      {
+        id: "agent-solo",
+        kind: "chat",
+        name: "Solo",
+        mainThreadId: "agent-solo",
+        threadCount: 1,
+      },
+    ]
+    threadState.sessions = [
+      {
+        id: "agent-solo",
+        title: "Solo",
+        type: "chat",
+        updatedAt: "2026-09-04T10:00:00.000Z",
+        agentId: "agent-solo",
+        threadKind: "main",
+      },
+    ]
+    renderSidebar(() => <ThreadSidebarContent />)
+    expect(screen.getByRole("button", { name: "Agent actions" })).toBeTruthy()
+  })
+
+  it("offers the agent actions menu while the agents API has not answered", () => {
+    agentsState.agents = undefined
+    threadState.sessions = [
+      {
+        id: "agent-solo",
+        title: "Solo",
+        type: "chat",
+        updatedAt: "2026-09-04T10:00:00.000Z",
+        agentId: "agent-solo",
+        threadKind: "main",
+      },
+    ]
+    renderSidebar(() => <ThreadSidebarContent />)
+    expect(screen.getByRole("button", { name: "Agent actions" })).toBeTruthy()
   })
 
   it("starts a pending thread from an agent's write icon without creating it", () => {

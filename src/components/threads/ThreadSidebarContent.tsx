@@ -7,7 +7,14 @@ import {
   Plus,
   SquarePen,
 } from "lucide-solid"
-import { type Accessor, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  type Accessor,
+  createMemo,
+  createSignal,
+  For,
+  type JSX,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import type { ChatAgent } from "@/api/chatAgents"
 import {
@@ -15,6 +22,7 @@ import {
   listChatMessagesREST,
 } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
+import AgentActionsMenu from "@/components/agents/AgentActionsMenu"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { AgentIconBadge, agentStreamSubtitle, ThreadItem } from "./ThreadItem"
 import {
@@ -34,7 +42,10 @@ import {
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { msg, T, useT } from "@/i18n"
-import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import {
+  useSelectedKgID,
+  useSelectedKgWritable,
+} from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
@@ -118,6 +129,8 @@ interface RowExtras {
   subtitlePrefix?: string
   onNewThread?: () => void
   newThreadLabel?: string
+  /** Trailing controls after the row's Archive button (agent actions menu). */
+  actions?: JSX.Element
 }
 
 export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
@@ -151,6 +164,14 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const agentsQuery = useChatAgents()
   const agents = (): ChatAgent[] | undefined =>
     agentsQuery.isSuccess ? agentsQuery.data?.agents : undefined
+  const agentsById = createMemo(
+    () => new Map((agents() ?? []).map((agent) => [agent.id, agent]))
+  )
+  // The graph the listed agents live in; the move / merge / transfer dialogs
+  // scope their requests to it. Resolved from the accessible-graph list only
+  // (no redirect query): this sits in the always-mounted shell.
+  const selectedKgID = useSelectedKgID()
+  const currentKgID = () => selectedKgID() ?? ""
 
   // The backend returns a synthetic "main" session (its queue/stream state);
   // it drives the fixed Main Agent item below, so drop it from the named list to
@@ -312,10 +333,25 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     onArchive: handleArchive,
   })
 
+  // Merge targets: the API's agents, plus a stand-in for every folder the API
+  // did not return, so the menu works before (or without) the agents query.
+  const menuAgents = createMemo<ChatAgent[]>(() => {
+    const known = new Map(agentsById())
+    for (const folder of [...model().chatFolders, ...model().externalFolders]) {
+      if (!known.has(folder.agentId)) {
+        known.set(folder.agentId, agentFromFolder(folder, currentKgID()))
+      }
+    }
+    return [...known.values()]
+  })
+
   const renderAgentFolders = (folders: AgentFolder[]) => (
     <For each={folders}>
       {(folder) => (
         <AgentFolderSection
+          agent={agentsById().get(folder.agentId)}
+          agents={menuAgents()}
+          currentKgID={currentKgID()}
           folder={folder}
           open={isFolderOpen(folder.key, folder.threads.length + 1)}
           onToggle={() => toggleFolder(folder.key, folder.threads.length + 1)}
@@ -536,6 +572,23 @@ interface FolderCommonProps {
   onArchive: (session: Session) => void
 }
 
+/** A ChatAgent stand-in built from a sidebar folder (see menuAgent). */
+function agentFromFolder(folder: AgentFolder, kgID: string): ChatAgent {
+  return {
+    id: folder.agentId,
+    kind: folder.agentKind,
+    name: folder.label,
+    mainThreadId: folder.mainThread.id,
+    kgId: kgID,
+    status: folder.mainThread.status ?? "active",
+    pinned: folder.mainThread.pinned ?? false,
+    threadCount: folder.threads.length + 1,
+    lastActivityAt: null,
+    metadata: {},
+    connections: [],
+  }
+}
+
 /**
  * One agent in the sidebar. With no threads of its own it is a single row
  * (exactly the old "agent" row, plus a write icon). Once it has threads, a
@@ -544,6 +597,12 @@ interface FolderCommonProps {
 function AgentFolderSection(
   props: FolderCommonProps & {
     folder: AgentFolder
+    /** The folder's first-class agent, when the agents API supplied one. */
+    agent?: ChatAgent
+    /** Every live agent of the graph (merge targets). */
+    agents: readonly ChatAgent[]
+    /** The graph the agents live in ("" = personal main). */
+    currentKgID: string
     open: boolean
     onToggle: () => void
     onNewThread: () => void
@@ -558,9 +617,28 @@ function AgentFolderSection(
   const holdsActiveThread = () =>
     props.chatSurfaceIsSelected &&
     folderSessions(props.folder).some((s) => s.id === props.activeThreadId)
+  // Move / merge / transfer act on the agent by id. The agents API supplies
+  // the full row when it has answered; otherwise (still loading, paginated
+  // out, or an older backend) the folder itself is enough to identify the
+  // agent, so the menu never depends on a second request having landed.
+  const menuAgent = (): ChatAgent =>
+    props.agent ?? agentFromFolder(props.folder, props.currentKgID)
+  // Created ONCE per folder: `extras()` is re-read by the row's reactive
+  // props, and rebuilding the menu component on every refetch re-runs its
+  // setup (translations, menu state) inside the shell's Suspense boundary.
+  const actions = createMemo(() =>
+    props.readOnly ? undefined : (
+      <AgentActionsMenu
+        agent={menuAgent()}
+        agents={props.agents}
+        currentKgID={props.currentKgID}
+      />
+    )
+  )
   const extras = (): RowExtras => ({
     onNewThread: props.readOnly ? undefined : props.onNewThread,
     newThreadLabel: props.newThreadLabel,
+    actions: actions(),
   })
 
   return (
@@ -843,6 +921,7 @@ function AgentThreadRow(props: {
       subtitlePrefix={props.extras?.subtitlePrefix}
       onNewThread={props.extras?.onNewThread}
       newThreadLabel={props.extras?.newThreadLabel}
+      actions={props.extras?.actions}
       onSwitch={props.onSwitch}
       onTogglePinned={props.onTogglePinned}
       onArchive={props.onArchive}
