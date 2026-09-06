@@ -18229,6 +18229,202 @@
     "Switch account": {
       "hash": "fedce010cffcb86e",
       "source": "Switch account"
+    },
+    "(optional)": {
+      "hash": "0059798b7f7023e4",
+      "source": "(optional)"
+    },
+    "Activity on this endpoint": {
+      "hash": "2510f1aa0fce5a37",
+      "source": "Activity on this endpoint"
+    },
+    "Any host that speaks the OpenAI chat-completions API, including another Ditto endpoint.": {
+      "hash": "0ef72de5b9ed95fd",
+      "source": "Any host that speaks the OpenAI chat-completions API, including another Ditto endpoint."
+    },
+    "Balance: {0} tokens": {
+      "hash": "1b2ce9ccaec4c31d",
+      "source": "Balance: {0} tokens"
+    },
+    "Balanced · price and speed": {
+      "hash": "8e9f6a3b415acc24",
+      "source": "Balanced · price and speed"
+    },
+    "Calls": {
+      "hash": "b73a5e2ca6458665",
+      "source": "Calls"
+    },
+    "Cheap · lowest price first": {
+      "hash": "cf2587faebaafb44",
+      "source": "Cheap · lowest price first"
+    },
+    "Connection": {
+      "hash": "639a40e82b9a96f0",
+      "source": "Connection"
+    },
+    "Enter a whole number of tokens": {
+      "hash": "c444f39a39f95030",
+      "source": "Enter a whole number of tokens"
+    },
+    "Every model id your harness sent in the last 30 days, with what Ditto ran and how each request was shaped: a chat turn, a tool round, an aside (a short housekeeping prompt the harness sends under a smaller model such as titles or classifiers), structured output, or a probe. Map a model id, or pin an archetype to a model below.": {
+      "hash": "2cf876376dc7f90b",
+      "source": "Every model id your harness sent in the last 30 days, with what Ditto ran and how each request was shaped: a chat turn, a tool round, an aside (a short housekeeping prompt the harness sends under a smaller model such as titles or classifiers), structured output, or a probe. Map a model id, or pin an archetype to a model below."
+    },
+    "Fast · fastest observed first": {
+      "hash": "f4702275cafdb79d",
+      "source": "Fast · fastest observed first"
+    },
+    "Fill in {{fields}} first": {
+      "hash": "cdc75d4eaa4f61a6",
+      "source": "Fill in {{fields}} first"
+    },
+    "housekeeping prompts under a smaller model": {
+      "hash": "4888e8756e7184a9",
+      "source": "housekeeping prompts under a smaller model"
+    },
+    "JSON / forced-tool answers": {
+      "hash": "647d116b13f06ca2",
+      "source": "JSON / forced-tool answers"
+    },
+    "Key shared with {{name}}": {
+      "hash": "03913f6844862e53",
+      "source": "Key shared with {{name}}"
+    },
+    "keys: {0} · edit: {1}": {
+      "hash": "d8e644c4702ae8b5",
+      "source": "keys: {0} · edit: {1}"
+    },
+    "List price (tokens)": {
+      "hash": "7474cbb9c559e3a8",
+      "source": "List price (tokens)"
+    },
+    "Manage in the developer console": {
+      "hash": "8d07a3ba77a7f2b3",
+      "source": "Manage in the developer console"
+    },
+    "Managers spend without an allowance.": {
+      "hash": "49f5603ce2a6aa51",
+      "source": "Managers spend without an allowance."
+    },
+    "Moved {{tokens}} tokens to {{name}}": {
+      "hash": "d977e3273eedc837",
+      "source": "Moved {{tokens}} tokens to {{name}}"
+    },
+    "My keys first, Ditto credits as fallback": {
+      "hash": "e8c11504b86980f4",
+      "source": "My keys first, Ditto credits as fallback"
+    },
+    "No inference usage recorded for this organization yet.": {
+      "hash": "3e8e0186b3d052fc",
+      "source": "No inference usage recorded for this organization yet."
+    },
+    "Organization": {
+      "hash": "d764d42592fc9687",
+      "source": "Organization"
+    },
+    "Organization endpoints spend the organization's balance through member allowances. Ditto lists usage on shared keys for accounting but does not bill it.": {
+      "hash": "4f36df13b2d44279",
+      "source": "Organization endpoints spend the organization's balance through member allowances. Ditto lists usage on shared keys for accounting but does not bill it."
+    },
+    "Organizations": {
+      "hash": "2730183d6b776b40",
+      "source": "Organizations"
+    },
+    "Provider preference": {
+      "hash": "9b4e77a9c3379734",
+      "source": "Provider preference"
+    },
+    "quota and connectivity checks": {
+      "hash": "9e751836919499b1",
+      "source": "quota and connectivity checks"
+    },
+    "Ranks the providers that can serve a model using Ditto's live statistics (time to first token, throughput, error rate, price). Requests can override it with the X-Ditto-Routing header.": {
+      "hash": "ba7ce87a34d4ebc9",
+      "source": "Ranks the providers that can serve a model using Ditto's live statistics (time to first token, throughput, error rate, price). Requests can override it with the X-Ditto-Routing header."
+    },
+    "requested model": {
+      "hash": "399f041f34ab9047",
+      "source": "requested model"
+    },
+    "Route by request archetype": {
+      "hash": "06cd844e33efda73",
+      "source": "Route by request archetype"
+    },
+    "Share failed": {
+      "hash": "609fbf097c29767a",
+      "source": "Share failed"
+    },
+    "Share with {{name}} withdrawn": {
+      "hash": "b646bb44eddc9690",
+      "source": "Share with {{name}} withdrawn"
+    },
+    "Share with {0}": {
+      "hash": "acb1fef08573a30f",
+      "source": "Share with {0}"
+    },
+    "Shared with {0}": {
+      "hash": "9240022ec0ac597a",
+      "source": "Shared with {0}"
+    },
+    "Sharing gives an organization's endpoints a copy of this key. You can withdraw it at any time; the org never sees the key itself.": {
+      "hash": "c459b81b1062260e",
+      "source": "Sharing gives an organization's endpoints a copy of this key. You can withdraw it at any time; the org never sees the key itself."
+    },
+    "This endpoint belongs to an organization; owners and admins manage it in the developer console.": {
+      "hash": "8690fe16203ded6c",
+      "source": "This endpoint belongs to an organization; owners and admins manage it in the developer console."
+    },
+    "Tokens to move from your balance": {
+      "hash": "62e92b3c39899504",
+      "source": "Tokens to move from your balance"
+    },
+    "Tokens to transfer to {{name}}": {
+      "hash": "fc2adee8134c2c5b",
+      "source": "Tokens to transfer to {{name}}"
+    },
+    "tool results the harness feeds back": {
+      "hash": "234099e4482e0dc6",
+      "source": "tool results the harness feeds back"
+    },
+    "Transfer credits to org": {
+      "hash": "da0257b92f7b1a3f",
+      "source": "Transfer credits to org"
+    },
+    "Transfer failed": {
+      "hash": "efa06c28c406307e",
+      "source": "Transfer failed"
+    },
+    "Unshare failed": {
+      "hash": "d75a375a50e5bac1",
+      "source": "Unshare failed"
+    },
+    "Withdraw": {
+      "hash": "164546a9c5481480",
+      "source": "Withdraw"
+    },
+    "Withdraw share with {{name}}": {
+      "hash": "ae2ff1e04269b64e",
+      "source": "Withdraw share with {{name}}"
+    },
+    "You have no allowance on this organization yet.": {
+      "hash": "a48bce8cf04401d8",
+      "source": "You have no allowance on this organization yet."
+    },
+    "Your allowance: {0} of {1} tokens left this {2}": {
+      "hash": "8e0ee15ffc6ab8c4",
+      "source": "Your allowance: {0} of {1} tokens left this {2}"
+    },
+    "Your allowance: unlimited ({0})": {
+      "hash": "4a5b9daab1cd0f8f",
+      "source": "Your allowance: unlimited ({0})"
+    },
+    "Your keys · not billed by Ditto": {
+      "hash": "7a5f4f3ccf227c98",
+      "source": "Your keys · not billed by Ditto"
+    },
+    "your turns": {
+      "hash": "5a81ab87efe3fc68",
+      "source": "your turns"
     }
   }
 }
