@@ -65,7 +65,7 @@ export function formatCompactedAt(
 }
 
 const ghostPillClass =
-  "inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-dashed border-border bg-background px-3 py-1.5 text-xs text-muted-foreground shadow-sm transition-colors hover:border-primary/50 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
+  "inline-flex max-w-[calc(100%-1.5rem)] min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-full border border-dashed border-border bg-background px-3 py-1.5 text-xs text-muted-foreground shadow-sm transition-colors hover:border-primary/50 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
 
 interface SummarySectionProps {
   title: string
@@ -243,7 +243,7 @@ export const CompactionMarker: Component<CompactionMarkerProps> = (props) => {
         class={ghostPillClass}
       >
         <Layers class="h-3.5 w-3.5" aria-hidden="true" />
-        <span>
+        <span class="truncate">
           <T>Earlier conversation compacted</T>
         </span>
         <Show when={props.entry.foldedPairs > 0}>
