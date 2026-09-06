@@ -1,12 +1,15 @@
 import type { LucideIcon } from "lucide-solid"
 import {
   AlertCircle,
+  AtSign,
   BookOpen,
   Brain,
   Briefcase,
+  Camera,
   Check,
   ChevronDown,
   ChevronRight,
+  Clapperboard,
   Database,
   FileText,
   Globe,
@@ -128,6 +131,26 @@ const TOOL_META: Record<
     icon: Globe,
     activeLabel: msg("Searching the web..."),
     doneLabel: msg("Searched the web"),
+  },
+  search_x: {
+    icon: AtSign,
+    activeLabel: msg("Searching X..."),
+    doneLabel: msg("Searched X"),
+  },
+  search_instagram: {
+    icon: Camera,
+    activeLabel: msg("Searching Instagram..."),
+    doneLabel: msg("Searched Instagram"),
+  },
+  search_facebook: {
+    icon: Megaphone,
+    activeLabel: msg("Searching Facebook..."),
+    doneLabel: msg("Searched Facebook"),
+  },
+  search_tiktok: {
+    icon: Clapperboard,
+    activeLabel: msg("Searching TikTok..."),
+    doneLabel: msg("Searched TikTok"),
   },
   search_memories: {
     icon: BookOpen,

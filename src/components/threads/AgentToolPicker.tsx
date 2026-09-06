@@ -84,7 +84,14 @@ const dittoCategoryId = (toolName: string) => {
   if (toolName.includes("memor") || toolName.includes("subject")) {
     return "memory"
   }
-  if (toolName === "read_links" || toolName === "search_web") {
+  if (
+    toolName === "read_links" ||
+    toolName === "search_web" ||
+    toolName === "search_x" ||
+    toolName === "search_instagram" ||
+    toolName === "search_facebook" ||
+    toolName === "search_tiktok"
+  ) {
     return "research"
   }
   if (toolName.includes("image")) return "images"
