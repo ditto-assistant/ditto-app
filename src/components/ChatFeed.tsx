@@ -2106,7 +2106,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   // Turns recorded through an inference endpoint carry their provenance in
   // sourceContext; other pairs parse to null and render as usual.
   const inferenceContext = createMemo(() =>
-    parseInferenceContext(props.message.sourceContext)
+    parseInferenceContext(props.message.sourceContext, props.message.input)
   )
 
   // Group-chat attribution for the USER half of this pair: non-null only on a

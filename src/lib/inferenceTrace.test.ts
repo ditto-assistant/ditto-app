@@ -53,8 +53,8 @@ describe("projectInferenceTurns", () => {
       row("a", "chat", ["Reading", { call: "read-1" }]),
       row("b", "tool_round", ["Reading", { call: "read-1" }, "Done"]),
     ])
-    expect(projection.get("a")).toEqual({ hidePrompt: false, skipOutput: 0 })
-    expect(projection.get("b")).toEqual({ hidePrompt: true, skipOutput: 2 })
+    expect(projection.get("a")).toEqual({ hidePrompt: false, skipOutput: 2 })
+    expect(projection.get("b")).toEqual({ hidePrompt: true, skipOutput: 0 })
   })
   it("preserves new human turns, other sessions, and nonidentical activity", () => {
     const projection = projectInferenceTurns([
@@ -68,5 +68,86 @@ describe("projectInferenceTurns", () => {
     expect(projection.get("c")).toEqual({ hidePrompt: true, skipOutput: 0 })
     expect(projection.get("d")).toEqual({ hidePrompt: false, skipOutput: 0 })
     expect(projection.get("e")).toEqual({ hidePrompt: false, skipOutput: 0 })
+  })
+})
+
+describe("historical Claude traces", () => {
+  const sourceContext = JSON.stringify({
+    v: 1,
+    kind: "tool_round",
+    api: "anthropic",
+    sessionId: "s",
+  })
+  const call = (id: string) => ({
+    type: "tool_call",
+    toolCall: { id, name: "Read", args: "{}" },
+  })
+  const result = (output: string) => ({
+    type: "tool_result",
+    toolCallResponse: { id: "r1", output },
+  })
+  const text = { type: "text", content: "Read the file in this image" }
+  it("keeps the newest results and folds image prompts with changing upload URLs", () => {
+    const rows = [
+      {
+        id: "a",
+        sourceContext,
+        input: [text, { type: "image", content: "first-upload" }],
+        output: [call("r1")],
+      },
+      {
+        id: "b",
+        sourceContext,
+        input: [text, { type: "image", content: "second-upload" }],
+        output: [call("r1"), result("pending"), call("r2")],
+      },
+      {
+        id: "c",
+        sourceContext,
+        input: [text, { type: "image", content: "third-upload" }],
+        output: [call("r1"), result("complete"), call("r2"), call("r3")],
+      },
+    ]
+    const projected = projectInferenceTurns(rows)
+    expect(projected.get("a")).toEqual({ hidePrompt: false, skipOutput: 1 })
+    expect(projected.get("b")).toEqual({ hidePrompt: true, skipOutput: 3 })
+    expect(projected.get("c")).toEqual({ hidePrompt: true, skipOutput: 0 })
+  })
+  it("requires shared call IDs before treating changed images as the same prompt", () => {
+    const projected = projectInferenceTurns([
+      {
+        id: "a",
+        sourceContext,
+        input: [text, { type: "image", content: "a" }],
+        output: [call("r1")],
+      },
+      {
+        id: "b",
+        sourceContext,
+        input: [text, { type: "image", content: "b" }],
+        output: [call("r2")],
+      },
+    ])
+    expect(projected.get("b")?.hidePrompt).toBe(false)
+  })
+  it("labels explicit legacy Claude suggestion requests without treating ordinary prose as harness input", () => {
+    const context = JSON.stringify({ v: 1, kind: "chat", api: "anthropic" })
+    expect(
+      parseInferenceContext(context, [
+        {
+          type: "text",
+          content:
+            "[SUGGESTION MODE: Suggest what the user might naturally type next into Claude Code.]",
+        },
+      ])?.kind
+    ).toBe("aside")
+    expect(
+      parseInferenceContext(context, [
+        {
+          type: "text",
+          content: "Please describe your most recent action in the report",
+        },
+      ])?.kind
+    ).toBe("chat")
   })
 })

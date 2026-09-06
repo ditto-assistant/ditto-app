@@ -48,7 +48,8 @@ const KINDS = new Set<InferenceKind>([
 
 /** Parses the gateway's sourceContext document; null for any other source. */
 export function parseInferenceContext(
-  sourceContext?: string | null
+  sourceContext?: string | null,
+  input: unknown[] = []
 ): InferenceContext | null {
   if (!sourceContext || !sourceContext.trimStart().startsWith("{")) return null
   try {
@@ -59,7 +60,17 @@ export function parseInferenceContext(
     ) as InferenceKind
     const str = (k: string) => (typeof raw[k] === "string" ? raw[k] : "")
     return {
-      kind,
+      kind:
+        str("api") === "anthropic" &&
+        kind === "chat" &&
+        /^\[SUGGESTION MODE:|^describe your most recent action(?:[.!?]|$)/i.test(
+          input
+            .map((part) => record(part).content || "")
+            .join("\n")
+            .trim()
+        )
+          ? "aside"
+          : kind,
       requestedModel: str("requestedModel"),
       model: str("model"),
       provider: str("provider"),
@@ -117,9 +128,24 @@ export function kindLabel(kind: InferenceKind): string {
   }
 }
 
-/** Presentation only: old gateways saved cumulative tool rounds as new pairs.
- * Preserve every record, but show the shared prompt and exact activity prefix
- * once. Never fold two human chat requests, or compare across sessions.
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+
+const partIdentity = (value: unknown): string => {
+  const part = record(value)
+  const call = record(part.toolCall)
+  const result = record(part.toolCallResponse)
+  if (call.id) return `call:${call.id}`
+  if (result.id) return `result:${result.id}`
+  if (part.type === "text") return `text:${part.content}`
+  return JSON.stringify(value)
+}
+
+/** Presentation only: retain old records and their inspectors, but prefer the
+ * latest cumulative activity when stable tool IDs prove it supersedes a row.
+ * Results can arrive between existing calls; attachment upload URLs can change.
  */
 export function projectInferenceTurns(
   messages: {
@@ -130,30 +156,69 @@ export function projectInferenceTurns(
   }[]
 ): Map<string, { hidePrompt: boolean; skipOutput: number }> {
   const result = new Map<string, { hidePrompt: boolean; skipOutput: number }>()
-  const sessions = new Map<string, { prompt: string; output: unknown[] }>()
+  const sessions = new Map<
+    string,
+    { id: string; prompt: string; text: string; output: unknown[] }
+  >()
   for (const message of messages) {
-    const context = parseInferenceContext(message.sourceContext)
+    const context = parseInferenceContext(message.sourceContext, message.input)
     if (!context?.sessionId || !["chat", "tool_round"].includes(context.kind))
       continue
-    const prompt = JSON.stringify(message.input || [])
+    const input = message.input || []
+    const prompt = JSON.stringify(input)
+    const text = input
+      .map((part) => {
+        const value = record(part)
+        return value.type === "text"
+          ? value.content
+          : typeof part === "string"
+            ? part
+            : ""
+      })
+      .join("\n")
+      .trim()
     const output = message.output || []
     const previous = sessions.get(context.sessionId)
+    const priorCalls = new Set(
+      previous?.output.map(partIdentity).filter((id) => id.startsWith("call:"))
+    )
+    const sharedCalls = output.some((part) =>
+      priorCalls.has(partIdentity(part))
+    )
     const continuation =
-      context.kind === "tool_round" && previous?.prompt === prompt
-    let skipOutput = 0
-    if (
-      continuation &&
-      previous.output.length <= output.length &&
-      previous.output.every(
-        (part, i) =>
-          part === output[i] ||
-          JSON.stringify(part) === JSON.stringify(output[i])
-      )
-    ) {
-      skipOutput = previous.output.length
+      context.kind === "tool_round" &&
+      previous &&
+      (previous.prompt === prompt ||
+        (text !== "" && previous.text === text && sharedCalls))
+    const skipOutput = 0
+    if (continuation) {
+      if (
+        previous.output.length <= output.length &&
+        previous.output.every(
+          (part, i) => JSON.stringify(part) === JSON.stringify(output[i])
+        )
+      ) {
+        const prior = result.get(previous.id)
+        if (prior) prior.skipOutput = previous.output.length
+      } else if (sharedCalls) {
+        // Ordered containment tolerates newly arrived results without hiding
+        // unique earlier text or unrelated calls. Keep updated result bodies.
+        const keys = output.map(partIdentity)
+        let cursor = 0
+        const supersedes = previous.output.every((part) => {
+          const index = keys.indexOf(partIdentity(part), cursor)
+          if (index < 0) return false
+          cursor = index + 1
+          return true
+        })
+        if (supersedes) {
+          const prior = result.get(previous.id)
+          if (prior) prior.skipOutput = previous.output.length
+        }
+      }
     }
     result.set(message.id, { hidePrompt: !!continuation, skipOutput })
-    sessions.set(context.sessionId, { prompt, output })
+    sessions.set(context.sessionId, { id: message.id, prompt, text, output })
   }
   return result
 }
