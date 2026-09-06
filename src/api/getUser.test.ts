@@ -366,6 +366,35 @@ describe("UserSchema", () => {
 
       expect(() => UserSchema.parse(data)).toThrow()
     })
+
+    it("should accept supported realtime model tiers", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        realtimeModel: "fast",
+      }
+
+      const result = UserSchema.parse(data)
+      expect(result.preferences.voice?.realtimeModel).toBe("fast")
+    })
+
+    it("should allow a missing realtime model for older profiles", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        readAloudVoice: "en-US-Chirp3-HD-Kore",
+      }
+
+      const result = UserSchema.parse(data)
+      expect(result.preferences.voice?.realtimeModel).toBeUndefined()
+    })
+
+    it("should reject an unknown realtime model tier", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        realtimeModel: "premium",
+      }
+
+      expect(() => UserSchema.parse(data)).toThrow()
+    })
   })
 
   describe("preferences.preferredModels", () => {

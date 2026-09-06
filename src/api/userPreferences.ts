@@ -68,6 +68,7 @@ export const UserPreferencesUpdateSchema = z
     voice: z
       .object({
         readAloudVoice: z.string().optional(),
+        realtimeModel: z.enum(["fast", "smart"]).optional(),
       })
       .optional(),
     dittoCode: z

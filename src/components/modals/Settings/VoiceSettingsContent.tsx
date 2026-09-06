@@ -1,8 +1,10 @@
 import {
   Check,
   Loader2,
+  Models,
   Pause,
   Play,
+  Sparkles,
   Volume2,
 } from "@/components/v2/V2AppIcons"
 import {
@@ -16,6 +18,10 @@ import {
 import { Voice } from "@/api/voices"
 import { requestVoicePreview } from "@/api/voicePreview"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
+import {
+  RealtimeModelPreference,
+  useRealtimeModelPreference,
+} from "@/hooks/useRealtimeModelPreference"
 import { useVoices } from "@/hooks/useVoices"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -74,6 +80,28 @@ const VOICE_META: Record<string, { label: string; description: string }> = {
   },
 }
 
+const REALTIME_MODELS: Array<{
+  id: RealtimeModelPreference
+  name: string
+  model: string
+  description: string
+  recommended?: boolean
+}> = [
+  {
+    id: "fast",
+    name: msg("Fast"),
+    model: "Gemini 2.5 Flash Live",
+    description: msg("Quick, natural conversation with proactive audio"),
+  },
+  {
+    id: "smart",
+    name: msg("Smart"),
+    model: "Gemini 3.1 Flash Live",
+    description: msg("Better reasoning, precision, and visual understanding"),
+    recommended: true,
+  },
+]
+
 /** Extract the short name from a voice ID like "en-US-Chirp3-HD-Charon" */
 function shortName(voiceName: string): string {
   const parts = voiceName.split("-")
@@ -92,6 +120,11 @@ const VoiceSettingsContent: Component = () => {
   const t = useT()
   const query = useVoices()
   const { voice: selectedVoice, setVoice } = useVoicePreference()
+  const {
+    model: selectedRealtimeModel,
+    setModel: setRealtimeModel,
+    isPending: isRealtimeModelPending,
+  } = useRealtimeModelPreference()
 
   const [previewingVoice, setPreviewingVoice] = createSignal<string | null>(
     null
@@ -180,9 +213,97 @@ const VoiceSettingsContent: Component = () => {
   return (
     <V2SettingsPage>
       <V2SettingsIntro
-        title={<T>Read aloud voice</T>}
-        description={<T>Pick a voice for Ditto to read messages aloud.</T>}
+        title={<T>Voice</T>}
+        description={<T>Choose how Ditto sounds and responds in Live mode.</T>}
       />
+
+      <V2SettingsGroup
+        title={<T>Live mode model</T>}
+        description={<T>Your choice applies when you start the next call.</T>}
+        action={
+          <Show when={isRealtimeModelPending()}>
+            <span class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 class="h-3.5 w-3.5 animate-spin" />
+              <T>Saving</T>
+            </span>
+          </Show>
+        }
+        bodyClass="grid gap-2 sm:grid-cols-2"
+      >
+        <For each={REALTIME_MODELS}>
+          {(option) => {
+            const isSelected = () => selectedRealtimeModel() === option.id
+            return (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={isSelected()}
+                class={cn(
+                  "relative flex min-h-28 w-full flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors",
+                  "hover:border-primary/50 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isSelected()
+                    ? "border-primary bg-primary/5"
+                    : "border-border bg-background"
+                )}
+                onClick={() => setRealtimeModel(option.id)}
+              >
+                <span class="flex w-full items-start gap-3">
+                  <span
+                    class={cn(
+                      "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+                      isSelected()
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground"
+                    )}
+                  >
+                    <Show
+                      when={option.id === "smart"}
+                      fallback={<Sparkles class="h-4 w-4" />}
+                    >
+                      <Models class="h-4 w-4" />
+                    </Show>
+                  </span>
+                  <span class="min-w-0 flex-1">
+                    <span class="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                      {t(option.name)}
+                      <Show when={option.recommended}>
+                        <span class="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+                          <T>Recommended</T>
+                        </span>
+                      </Show>
+                    </span>
+                    <span class="mt-0.5 block text-xs text-muted-foreground">
+                      {option.model}
+                    </span>
+                  </span>
+                  <Show when={isSelected()}>
+                    <Check class="h-4 w-4 shrink-0 text-primary" />
+                  </Show>
+                </span>
+                <span class="text-xs leading-relaxed text-muted-foreground">
+                  {t(option.description)}
+                </span>
+              </button>
+            )
+          }}
+        </For>
+      </V2SettingsGroup>
+
+      <p class="text-xs text-muted-foreground">
+        <T>
+          Both models have the same audio rate. Smart uses more tokens for text
+          and reasoning.
+        </T>
+      </p>
+
+      <div class="border-t border-border/70 pt-5">
+        <h3 class="text-sm font-semibold">
+          <T>Read aloud voice</T>
+        </h3>
+        <p class="mt-1 text-xs text-muted-foreground">
+          <T>Pick a voice for Ditto to read messages aloud.</T>
+        </p>
+      </div>
 
       <Show
         when={!query.isLoading && !query.isPending}
