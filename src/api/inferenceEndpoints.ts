@@ -80,6 +80,7 @@ export const InferenceEndpointSchema = z.object({
   recordTrace: z.boolean().default(false),
   recordAttachments: z.boolean().default(true),
   toolCompression: z.boolean().default(false),
+  precompactAtTokens: z.number().default(0),
   status: InferenceEndpointStatusSchema.default("active"),
   activation: InferenceEndpointActivationSchema.optional().nullable(),
   createdAt: z.coerce.date(),
@@ -187,6 +188,23 @@ export const InferenceModelSeenSchema = z.object({
   lastSeenAt: z.coerce.date().optional(),
   kinds: z.record(z.string(), z.number()).default({}),
 })
+export const InferenceSavingsLineSchema = z.object({
+  strategy: z.string(),
+  requests: z.number().default(0),
+  tokensSaved: z.number().default(0),
+  usdSaved: z.number().default(0),
+})
+export const InferenceSavingsSchema = z.object({
+  windowDays: z.number().default(30),
+  requests: z.number().default(0),
+  tokensSaved: z.number().default(0),
+  usdSaved: z.number().default(0),
+  usdBilled: z.number().default(0),
+  savedShare: z.number().default(0),
+  byStrategy: z.array(InferenceSavingsLineSchema).default([]),
+})
+export type InferenceSavings = z.infer<typeof InferenceSavingsSchema>
+
 export const InferenceModelsSeenResponseSchema = z.object({
   models: z.array(InferenceModelSeenSchema).default([]),
 })
@@ -248,6 +266,8 @@ export interface InferenceEndpointInput {
   recordAttachments?: boolean
   /** replace the harness tool descriptions with stored condensed rewrites */
   toolCompression?: boolean
+  /** start a background compaction snapshot once a session's prompt reaches this many tokens; 0 disables */
+  precompactAtTokens?: number
 }
 
 export type InferenceKeyExpiry =

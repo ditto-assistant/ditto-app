@@ -69,6 +69,7 @@ import {
   useInferenceEndpointKeys,
   useInferenceEndpoints,
   useInferenceModelsSeen,
+  useInferenceSavings,
   useInferenceSessions,
   useInferenceTools,
   useInferenceTraces,
@@ -605,6 +606,68 @@ const EndpointTraces: Component<{ endpoint: InferenceEndpoint }> = (props) => {
 }
 
 /** Editable settings for one endpoint. */
+const SAVING_LABELS: Record<string, string> = {
+  kind_route: "Cheaper model for harness prompts",
+  provider_discount: "Provider discount vs list price",
+  tool_compression: "Compressed tool descriptions",
+  context_compaction: "Compacted old tool results",
+  precompaction: "Compactions served from snapshots",
+  memory_ledger: "Recall skipped on tool rounds",
+}
+
+const SavingsCard: Component<{ endpointId: string }> = (props) => {
+  const savings = useInferenceSavings(() => props.endpointId)
+  const data = createMemo(() => {
+    const d = savings.isSuccess ? savings.data : undefined
+    return d && typeof d.usdSaved === "number" ? d : undefined
+  })
+  const usd = (n: number) => (n >= 1 ? `$${n.toFixed(2)}` : `$${n.toFixed(3)}`)
+  return (
+    <Show when={data()}>
+      {(d) => (
+        <div
+          class="space-y-1.5 rounded-md border border-border/60 p-3"
+          data-testid="inference-savings"
+        >
+          <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span class="text-sm font-medium">
+              <T>
+                Ditto saved <Var>{usd(d().usdSaved)}</Var> of{" "}
+                <Var>{usd(d().usdSaved + d().usdBilled)}</Var> (
+                <Var>{Math.round(d().savedShare * 100)}</Var>%) in the last{" "}
+                <Var>{d().windowDays}</Var> days
+              </T>
+            </span>
+            <span class="text-xs text-muted-foreground">
+              <T>
+                <Var>{d().requests}</Var> requests ·{" "}
+                <Var>{Math.round(d().tokensSaved / 1000)}</Var>k tokens removed
+                or repriced
+              </T>
+            </span>
+          </div>
+          <Show when={d().byStrategy.length > 0}>
+            <ul class="space-y-0.5 text-xs">
+              <For each={d().byStrategy}>
+                {(line) => (
+                  <li class="flex items-center justify-between gap-2">
+                    <span class="text-muted-foreground">
+                      {SAVING_LABELS[line.strategy] ?? line.strategy}
+                    </span>
+                    <span class="font-mono">
+                      {usd(line.usdSaved)} · {line.requests}×
+                    </span>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
+        </div>
+      )}
+    </Show>
+  )
+}
+
 const KIND_ORDER = [
   "chat",
   "tool_round",
@@ -656,6 +719,9 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
     seen.isSuccess ? seen.data.models : []
   )
   // (seenModels is declared above kindRoutes: seenKinds reads it eagerly)
+  const [precompactAtTokens, setPrecompactAtTokens] = createSignal(
+    props.endpoint.precompactAtTokens
+  )
   const [contextCompaction, setContextCompaction] = createSignal<
     "off" | "light" | "balanced" | "aggressive"
   >(props.endpoint.contextCompaction)
@@ -747,6 +813,7 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
         kindRoutes: kindRoutes(),
         routingMode: routingMode(),
         contextCompaction: contextCompaction(),
+        precompactAtTokens: precompactAtTokens(),
         memoryDepth: depth(),
         maxToolRounds: rounds(),
         systemPrompt: systemPrompt().trim(),
@@ -937,6 +1004,34 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
           </p>
         </div>
         <div class="space-y-1">
+          <Label for={`precompact-${props.endpoint.id}`}>
+            <T>Proactive compaction (tokens)</T>
+          </Label>
+          <Input
+            id={`precompact-${props.endpoint.id}`}
+            type="number"
+            min={0}
+            step={1000}
+            value={precompactAtTokens()}
+            onInput={(e) =>
+              setPrecompactAtTokens(
+                Math.max(0, Math.floor(Number(e.currentTarget.value) || 0))
+              )
+            }
+            aria-label={t(msg("Proactive compaction threshold in tokens"))}
+          />
+          <p class="text-xs text-muted-foreground">
+            <T>
+              Once a coding session's prompt reaches this many tokens, Ditto
+              summarizes the transcript in the background with the harness's own
+              compaction instruction. When the harness later asks to compact,
+              the stored summary plus a short update for the latest rounds is
+              returned in seconds instead of re-reading the whole context on the
+              main model. 0 turns it off.
+            </T>
+          </p>
+        </div>
+        <div class="space-y-1">
           <Label for={`billing-mode-${props.endpoint.id}`}>
             <T>Provider routing</T>
           </Label>
@@ -968,6 +1063,7 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
           </p>
         </div>
       </div>
+      <SavingsCard endpointId={props.endpoint.id} />
       <div class="space-y-2">
         <Label>
           <T>Activity on this endpoint</T>
