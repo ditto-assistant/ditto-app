@@ -623,16 +623,22 @@ function AgentFolderSection(
   // agent, so the menu never depends on a second request having landed.
   const menuAgent = (): ChatAgent =>
     props.agent ?? agentFromFolder(props.folder, props.currentKgID)
-  const extras = (): RowExtras => ({
-    onNewThread: props.readOnly ? undefined : props.onNewThread,
-    newThreadLabel: props.newThreadLabel,
-    actions: !props.readOnly ? (
+  // Created ONCE per folder: `extras()` is re-read by the row's reactive
+  // props, and rebuilding the menu component on every refetch re-runs its
+  // setup (translations, menu state) inside the shell's Suspense boundary.
+  const actions = createMemo(() =>
+    props.readOnly ? undefined : (
       <AgentActionsMenu
         agent={menuAgent()}
         agents={props.agents}
         currentKgID={props.currentKgID}
       />
-    ) : undefined,
+    )
+  )
+  const extras = (): RowExtras => ({
+    onNewThread: props.readOnly ? undefined : props.onNewThread,
+    newThreadLabel: props.newThreadLabel,
+    actions: actions(),
   })
 
   return (

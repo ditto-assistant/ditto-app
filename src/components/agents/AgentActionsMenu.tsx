@@ -87,12 +87,13 @@ export const AgentActionsMenu: Component<{
         // the menu is used.
         <span class="contents" onClick={(e) => e.stopPropagation()}>
           <DropdownMenu placement="bottom-end">
-            <DropdownMenuTrigger
-              aria-label={label()}
-              title={label()}
-              class={cn(TRIGGER_CLASS, props.class)}
-            >
+            <DropdownMenuTrigger class={cn(TRIGGER_CLASS, props.class)}>
               <MoreHorizontal class="h-3.5 w-3.5" />
+              {/* Accessible name via <T>, not t(): this trigger renders in the
+                  always-mounted sidebar for every agent. */}
+              <span class="sr-only">
+                <T>Agent actions</T>
+              </span>
             </DropdownMenuTrigger>
             <DropdownMenuContent class="min-w-[14rem]">
               <DropdownMenuItem onSelect={() => setDialog("move")}>
