@@ -49,7 +49,10 @@ import MemoriesSurface from "@/components/MemoriesSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
-import { parseInferenceContext } from "@/lib/inferenceTrace"
+import {
+  parseInferenceContext,
+  projectInferenceTurns,
+} from "@/lib/inferenceTrace"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
@@ -114,6 +117,7 @@ import CustomScrollToBottom, {
   type ScrollToBottomControl,
 } from "./CustomScrollToBottom"
 import ChatMessage from "./chat-message/ChatMessage"
+import InferenceTraceTurn from "./chat-message/InferenceTraceTurn"
 import FailedChatPrompt from "./chat-message/FailedChatPrompt"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 import {
@@ -2062,6 +2066,7 @@ interface ServerMessagesProps {
 // ----------------------------------------------------------------------------
 
 interface MessageRowProps {
+  inferencePresentation?: { hidePrompt: boolean; skipOutput: number }
   message: Memory
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
@@ -2170,84 +2175,104 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           : undefined
       }
     >
-      {/* User message - always from cache (stable DOM) */}
-      <Show when={props.message.input && props.message.input.length > 0}>
-        <ChatMessage
-          inputParts={props.message.input}
-          timestamp={props.message.timestamp}
-          isUser={true}
-          source={props.message.source}
-          isAgentSaved={isAgentSavedMemory()}
-          inference={inferenceContext()}
-          userAvatarSrc={props.userAvatarSrc}
-          senderTag={senderTag()}
-          authorUID={props.message.authorUID}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          canModerate={props.canModerate}
-          genUIEnabled={props.genUIEnabled}
-          isLatestMessagePair={isLatestEditablePair()}
-          menuProps={{
-            id: props.message.id,
-          }}
-        />
-      </Show>
-
-      {/* Assistant message - streaming OR finalized */}
-      <Show
-        when={isPending()}
-        fallback={
-          <Show
-            when={
-              (props.message.output && props.message.output.length > 0) ||
-              (props.message.seedMemories &&
-                props.message.seedMemories.length > 0)
+      <Show when={inferenceContext()}>
+        {(context) => (
+          <InferenceTraceTurn
+            context={context()}
+            input={
+              props.inferencePresentation?.hidePrompt
+                ? []
+                : props.message.input || []
             }
-          >
-            {/* Finalized assistant response — uses memoized outputParts */}
-            <ChatMessage
-              outputParts={finalizedOutputParts()}
-              timestamp={props.message.timestamp}
-              isUser={false}
-              source={props.message.source}
-              sourceContext={props.message.sourceContext}
-              ownerName={props.ownerName}
-              inference={inferenceContext()}
-              feedbackType={props.message.feedbackType}
-              feedbackComment={props.message.feedbackComment}
-              authorUID={props.message.authorUID}
-              actorUID={props.actorUID}
-              kgID={props.kgID}
-              canModerate={props.canModerate}
-              genUIEnabled={props.genUIEnabled}
-              menuProps={{
-                id: props.message.id,
-              }}
-            />
-          </Show>
-        }
-      >
-        {/* Streaming assistant response - no spacer needed with normal column flow */}
-        <ChatMessage
-          outputParts={props.streamingAssistant!.output}
-          streamingArgs={props.streamingAssistant!.streamingArgs}
-          pendingModerationText={
-            props.streamingAssistant!.pendingModerationText
-          }
-          timestamp={props.message.timestamp}
-          isUser={false}
-          isOptimistic={true}
-          imagePartial={props.streamingAssistant!.generatedImagePartial}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          canModerate={props.canModerate}
-          genUIEnabled={props.genUIEnabled}
-          menuProps={{
-            id: props.message.id,
-          }}
-        />
+            output={
+              isPending()
+                ? props.streamingAssistant!.output
+                : finalizedOutputParts().slice(
+                    props.inferencePresentation?.skipOutput || 0
+                  )
+            }
+            streaming={isPending()}
+            streamingArgs={props.streamingAssistant?.streamingArgs}
+          />
+        )}
       </Show>
+      <Show when={!inferenceContext()}>
+        {/* User message - always from cache (stable DOM) */}
+        <Show when={props.message.input && props.message.input.length > 0}>
+          <ChatMessage
+            inputParts={props.message.input}
+            timestamp={props.message.timestamp}
+            isUser={true}
+            source={props.message.source}
+            isAgentSaved={isAgentSavedMemory()}
+            inference={inferenceContext()}
+            userAvatarSrc={props.userAvatarSrc}
+            senderTag={senderTag()}
+            authorUID={props.message.authorUID}
+            actorUID={props.actorUID}
+            kgID={props.kgID}
+            canModerate={props.canModerate}
+            genUIEnabled={props.genUIEnabled}
+            isLatestMessagePair={isLatestEditablePair()}
+            menuProps={{
+              id: props.message.id,
+            }}
+          />
+        </Show>
 
+        {/* Assistant message - streaming OR finalized */}
+        <Show
+          when={isPending()}
+          fallback={
+            <Show
+              when={
+                (props.message.output && props.message.output.length > 0) ||
+                (props.message.seedMemories &&
+                  props.message.seedMemories.length > 0)
+              }
+            >
+              {/* Finalized assistant response — uses memoized outputParts */}
+              <ChatMessage
+                outputParts={finalizedOutputParts()}
+                timestamp={props.message.timestamp}
+                isUser={false}
+                source={props.message.source}
+                inference={inferenceContext()}
+                feedbackType={props.message.feedbackType}
+                feedbackComment={props.message.feedbackComment}
+                authorUID={props.message.authorUID}
+                actorUID={props.actorUID}
+                kgID={props.kgID}
+                canModerate={props.canModerate}
+                genUIEnabled={props.genUIEnabled}
+                menuProps={{
+                  id: props.message.id,
+                }}
+              />
+            </Show>
+          }
+        >
+          {/* Streaming assistant response - no spacer needed with normal column flow */}
+          <ChatMessage
+            outputParts={props.streamingAssistant!.output}
+            streamingArgs={props.streamingAssistant!.streamingArgs}
+            pendingModerationText={
+              props.streamingAssistant!.pendingModerationText
+            }
+            timestamp={props.message.timestamp}
+            isUser={false}
+            isOptimistic={true}
+            imagePartial={props.streamingAssistant!.generatedImagePartial}
+            actorUID={props.actorUID}
+            kgID={props.kgID}
+            canModerate={props.canModerate}
+            genUIEnabled={props.genUIEnabled}
+            menuProps={{
+              id: props.message.id,
+            }}
+          />
+        </Show>
+      </Show>
       <Show when={heightFreeze()?.overflow && !heightFreeze()?.expanded}>
         <button
           type="button"
@@ -2277,6 +2302,13 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
     buildChatTimeline(props.messages, props.failedPrompts)
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
+  const inferencePresentation = createMemo(() =>
+    projectInferenceTurns(
+      timeline().flatMap((entry) =>
+        entry.kind === "memory" ? [entry.message] : []
+      )
+    )
+  )
   const timelineByKey = createMemo(
     () => new Map(timeline().map((entry) => [entry.key, entry]))
   )
@@ -2299,6 +2331,9 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
               {(message) => (
                 <MessageRow
                   message={message()}
+                  inferencePresentation={inferencePresentation().get(
+                    message().id
+                  )}
                   streamingAssistant={props.streamingAssistant}
                   userAvatarSrc={props.userAvatarSrc}
                   resolveSender={props.resolveSender}

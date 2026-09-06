@@ -675,6 +675,85 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     ],
   ],
   [
+    "external:inference-sim-named",
+    [
+      {
+        ...makeSimulatorMemory(
+          "sim-inference-turn",
+          "Find and fix the login redirect loop, then run the tests.",
+          "The redirect now preserves the destination. All 12 authentication tests passed.",
+          "2026-04-30T09:45:00.000Z"
+        ),
+        sourceContext: JSON.stringify({
+          v: 1,
+          kind: "tool_round",
+          model: "Claude Sonnet",
+          requestedModel: "claude-sonnet",
+          api: "anthropic",
+          traceId: "sim-trace-1",
+          sessionId: "sim-session-1",
+        }),
+        output: [
+          makeText("I’ll inspect the login callback and its tests."),
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "read-1",
+              name: "Read",
+              args: '{"file_path":"src/auth/callback.ts"}',
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "read-1",
+              output:
+                "The callback redirects before the authentication state is ready.",
+            },
+          },
+          makeText(
+            "The callback runs before the session is ready. I’ll wait for authentication before redirecting."
+          ),
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "test-1",
+              name: "Bash",
+              args: '{"command":"bun test auth"}',
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: { id: "test-1", output: "12 tests passed" },
+          },
+          makeText(
+            "The redirect now preserves the destination. All 12 authentication tests passed."
+          ),
+        ],
+      },
+      {
+        ...makeSimulatorMemory(
+          "sim-inference-aside",
+          "Generate a short session title",
+          "Fix login redirect loop",
+          "2026-04-30T09:46:00.000Z"
+        ),
+        sourceContext: JSON.stringify({
+          v: 1,
+          kind: "aside",
+          model: "Claude Haiku",
+          api: "anthropic",
+          traceId: "sim-trace-2",
+          sessionId: "sim-session-1",
+        }),
+      },
+    ],
+  ],
+  [
     "sim-workflow-proposal",
     [
       makeSimulatorPartsMemory(
