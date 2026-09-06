@@ -880,8 +880,8 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
             Every model id your harness sent in the last 30 days, with what
             Ditto ran and how each request was shaped: a chat turn, a tool
             round, an aside (a short housekeeping prompt the harness sends under
-            a smaller model — titles, classifiers), structured output, or a
-            probe. Map a model id, or pin an archetype to a model below.
+            a smaller model such as titles or classifiers), structured output,
+            or a probe. Map a model id, or pin an archetype to a model below.
           </T>
         </p>
         <Show
