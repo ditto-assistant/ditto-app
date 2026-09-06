@@ -217,6 +217,18 @@ export function normalizeDevAPIBaseURL(value: string | null | undefined) {
       ? new URL(trimmed)
       : new URL(`https://${trimmed}`)
     const origin = candidate.origin.toLowerCase()
+    // An ephemeral preview backend (`[backend:<branch>]` on a frontend PR) is
+    // a per-PR host rather than a named lane, so it cannot be in the alias
+    // table. Accept the exact shape the preview coordinator provisions, and
+    // nothing looser: https, no port, no credentials.
+    if (
+      candidate.protocol === "https:" &&
+      !candidate.port &&
+      !candidate.username &&
+      !candidate.password &&
+      /^pr-[1-9][0-9]*-api\.heyditto\.ai$/.test(candidate.hostname)
+    )
+      return origin
     return API_BASE_ALIASES.get(origin) ?? null
   } catch {
     return null
