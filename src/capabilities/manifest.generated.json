@@ -726,6 +726,7 @@
       ],
       "howTo": [
         "Tap the live/audio button in the message box to start a session",
+        "To change its intelligence and latency profile, choose Fast or Smart in Settings → Voice before the call",
         "Speak naturally; mute or toggle your camera anytime; end the call to stop"
       ],
       "keywords": [
@@ -2541,18 +2542,20 @@
     {
       "id": "settings.voice",
       "title": "Voice",
-      "summary": "Pick Ditto's read-aloud voice from 30+ options, preview them, and tune speech settings.",
+      "summary": "Choose Fast or Smart Gemini Live mode, then pick and preview Ditto's read-aloud voice from 30+ options.",
       "category": "voice",
       "kind": "settings-tab",
       "deepLink": "/settings/voice",
       "exampleQueries": [
         "change Ditto's voice",
         "set up text to speech",
-        "voice settings"
+        "voice settings",
+        "change the live voice model"
       ],
       "howTo": [
         "Open Settings → Voice",
-        "Preview voices and pick one"
+        "Choose Fast or Smart for the next Live mode call",
+        "Preview read-aloud voices and pick one"
       ],
       "keywords": [
         "voice",
@@ -2561,7 +2564,10 @@
         "microphone",
         "mic",
         "tts",
-        "stt"
+        "stt",
+        "live",
+        "realtime",
+        "gemini"
       ],
       "requires": [],
       "platforms": [

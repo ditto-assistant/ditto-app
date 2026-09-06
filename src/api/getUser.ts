@@ -42,6 +42,7 @@ const EnterKeyBehaviorSchema = z.enum(["send", "newline"])
 
 const VoicePreferencesSchema = z.object({
   readAloudVoice: z.string().optional(),
+  realtimeModel: z.enum(["fast", "smart"]).optional(),
 })
 
 // Ditto Code (agent execution) preferences: the OpenRouter model used for the

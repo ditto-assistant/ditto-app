@@ -177,6 +177,18 @@ describe("updateUserPreferences", () => {
     expect(options.body).not.toHaveProperty("preferred_read_aloud_voice")
   })
 
+  it("sends realtime model preferences in the voice namespace", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+    const prefs: UserPreferencesUpdate = {
+      voice: { realtimeModel: "smart" },
+    }
+
+    await updateUserPreferences(prefs)
+
+    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.body).toEqual(prefs)
+  })
+
   it("sends multiple preferences in body", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
     const prefs: UserPreferencesUpdate = {
