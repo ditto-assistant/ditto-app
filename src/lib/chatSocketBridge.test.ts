@@ -766,11 +766,13 @@ describe("planStreamEvent", () => {
   })
 
   it("carries a stream.start input list (text plus attachments) and drops malformed parts", () => {
+    const sourceContext = JSON.stringify({ v: 1, kind: "tool_round" })
     expect(
       planStreamEvent(
         mainStream("stream.start", {
           content: "what is in this?",
           data: {
+            sourceContext,
             input: [
               { type: "text", content: "what is in this?" },
               {
@@ -793,6 +795,7 @@ describe("planStreamEvent", () => {
       sessionId: MAIN_SESSION_ID,
       phase: "start",
       content: "what is in this?",
+      identity: { streamID: undefined, turnID: undefined, sourceContext },
       input: [
         { type: "text", content: "what is in this?" },
         {
