@@ -15,6 +15,7 @@ import {
   beginAddAccountSession,
   getActiveAccountID,
   getActiveAuth,
+  hydrateAccountSession,
   listAccountSessions,
   onAccountSessionsChanged,
   onActiveAuthChanged,
@@ -23,6 +24,14 @@ import {
   syncActiveAccountSession,
 } from "../lib/firebase"
 import type { DittoAccountSession } from "../lib/firebase"
+import {
+  mirrorRemove,
+  mirrorSignIn,
+  mirrorSwitch,
+  readSharedSession,
+  requestHandoff,
+  sharedSessionSupported,
+} from "../lib/sharedSession"
 import {
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
@@ -134,6 +143,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
         })
         if (firebaseUser) {
           syncActiveAccountSession(firebaseUser, subscribedAccountID)
+          // A sign-in that just happened also becomes the active shared
+          // session, so the consoles and share pages follow this account.
+          void mirrorSignIn(firebaseUser)
           if (firebaseUser.photoURL) {
             preloadAvatar(firebaseUser.photoURL)
           }
@@ -159,6 +171,43 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
   const unsubscribeAccountSessions = onAccountSessionsChanged((accounts) => {
     setAccountSessions(accounts)
+  })
+
+  // Accounts signed in on other HeyDitto sites (via the shared cookie roster)
+  // are hydrated into the app once per page load, so both consoles and the
+  // app agree on which accounts this browser holds. Active account unchanged
+  // unless the app had nobody signed in.
+  let hydrated = false
+  const hydrateSharedAccounts = async () => {
+    if (hydrated || !sharedSessionSupported()) return
+    hydrated = true
+    const shared = await readSharedSession()
+    if (!shared || shared.accounts.length === 0) return
+    const known = new Set(listAccountSessions().map((account) => account.uid))
+    const currentUser = getActiveAuth().currentUser
+    if (currentUser) known.add(currentUser.uid)
+    let firstHydratedID: string | null = null
+    for (const account of shared.accounts) {
+      if (known.has(account.userID)) continue
+      const token = await requestHandoff(account.userID)
+      if (!token) continue
+      try {
+        const session = await hydrateAccountSession(token)
+        firstHydratedID ??= session.id
+        known.add(account.userID)
+      } catch (err) {
+        console.warn("[sharedSession] could not hydrate account", err)
+      }
+    }
+    if (firstHydratedID && !getActiveAuth().currentUser && !user()) {
+      setActiveAccountSession(firstHydratedID)
+      resetAccountScopedState()
+    }
+  }
+
+  createEffect(() => {
+    if (isLoading()) return
+    void hydrateSharedAccounts()
   })
 
   createEffect(() => {
@@ -215,16 +264,21 @@ export const AuthProvider = (props: AuthProviderProps) => {
     resetAccountScopedState()
   }
 
+  const uidForAccount = (accountID: string) =>
+    listAccountSessions().find((account) => account.id === accountID)?.uid ?? ""
+
   const switchAccount = async (accountID: string) => {
     if (accountID === activeAccountID()) return
     await logOutNativePurchases("before account switch")
     await resetNativeAuthSession("before account switch")
     setActiveAccountSession(accountID)
     resetAccountScopedState()
+    void mirrorSwitch(uidForAccount(accountID))
   }
 
   const removeAccount = async (accountID: string) => {
     const removingActiveAccount = accountID === activeAccountID()
+    const removedUID = uidForAccount(accountID)
     if (removingActiveAccount) {
       await logOutNativePurchases("while removing account")
     }
@@ -233,6 +287,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       resetAccountScopedState()
     }
     await removeAccountSession(accountID)
+    void mirrorRemove(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState()
     }
@@ -241,6 +296,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
   const signOut = async () => {
     clearLogoutStorage()
     const accountID = activeAccountID()
+    const signedOutUID = uidForAccount(accountID) || user()?.uid || ""
 
     if (Capacitor.isNativePlatform()) {
       await logOutRevenueCatPurchases()
@@ -248,6 +304,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
 
     await removeAccountSession(accountID)
+    void mirrorRemove(signedOutUID)
     resetAccountScopedState()
     clearQueryCachesIfFullySignedOut()
   }

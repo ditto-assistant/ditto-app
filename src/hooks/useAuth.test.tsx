@@ -53,12 +53,22 @@ vi.mock("@/lib/firebase", () => ({
   beginAddAccountSession: firebaseMocks.beginAddAccountSession,
   getActiveAccountID: () => "default",
   getActiveAuth: () => firebaseMocks.auth,
+  hydrateAccountSession: vi.fn(),
   listAccountSessions: () => [],
   onAccountSessionsChanged: vi.fn(() => vi.fn()),
   onActiveAuthChanged: vi.fn(() => vi.fn()),
   removeAccountSession: firebaseMocks.removeAccountSession,
   setActiveAccountSession: firebaseMocks.setActiveAccountSession,
   syncActiveAccountSession: vi.fn(),
+}))
+
+vi.mock("../lib/sharedSession", () => ({
+  mirrorRemove: vi.fn(async () => false),
+  mirrorSignIn: vi.fn(async () => false),
+  mirrorSwitch: vi.fn(async () => false),
+  readSharedSession: vi.fn(async () => null),
+  requestHandoff: vi.fn(async () => null),
+  sharedSessionSupported: () => false,
 }))
 
 vi.mock("../lib/revenueCatPurchases", () => ({

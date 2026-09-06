@@ -6,6 +6,7 @@ import {
   browserLocalPersistence,
   getAuth,
   initializeAuth,
+  signInWithCustomToken,
   User,
 } from "firebase/auth"
 import { firebaseConfig } from "@/firebaseConfig"
@@ -248,6 +249,43 @@ export function syncActiveAccountSession(
   persistAccountSessions()
   safeLocalStorageSet(ACTIVE_ACCOUNT_STORAGE_KEY, accountID)
   notifyAccountSessionsChanged()
+}
+
+/**
+ * Adds or refreshes an account in the registry WITHOUT making it active. Used
+ * when accounts arrive from the shared browser session rather than from a
+ * sign-in the user just performed in this tab.
+ */
+export function registerAccountSession(user: User, accountID: string) {
+  const nextAccount: DittoAccountSession = {
+    id: accountID,
+    uid: user.uid,
+    email: user.email ?? null,
+    displayName: user.displayName ?? null,
+    photoURL: user.photoURL ?? null,
+    lastActiveAt: 0,
+  }
+  accountSessions = [
+    ...accountSessions.filter(
+      (account) => account.id !== accountID && account.uid !== user.uid
+    ),
+    nextAccount,
+  ]
+  persistAccountSessions()
+  notifyAccountSessionsChanged()
+  return nextAccount
+}
+
+/**
+ * Signs an account into a fresh named Firebase Auth instance from a backend
+ * custom token (see lib/sharedSession.requestHandoff) and registers it. The
+ * active account is left unchanged; callers decide whether to switch.
+ */
+export async function hydrateAccountSession(customToken: string) {
+  const accountID = createAccountID()
+  const targetAuth = getOrCreateAuthForAccount(accountID)
+  const { user } = await signInWithCustomToken(targetAuth, customToken)
+  return registerAccountSession(user, accountID)
 }
 
 export async function removeAccountSession(accountID: string) {
