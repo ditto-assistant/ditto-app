@@ -163,24 +163,45 @@ export function resolveRoster(
   return rosterFromPRBody(prBody) ?? parseRoster(defaultRoster)
 }
 
-export function previewTestUID(pr: number, handle: string): string {
-  return "preview-pr" + pr + "-" + handle
+const SCOPE_PATTERN = /^[a-z0-9][a-z0-9-]{0,40}$/
+
+/**
+ * A scope namespaces one set of accounts: `pr2559` for a PR preview,
+ * `local-<user>` for a developer's local backend. It appears in every uid and
+ * email so cleanup can be prefix-scoped and scopes never collide.
+ */
+export function accountScope(raw: string): string {
+  const scope = raw.trim().toLowerCase()
+  if (!SCOPE_PATTERN.test(scope))
+    fail("account scope must match " + SCOPE_PATTERN.source)
+  return scope
 }
 
-export function previewTestEmail(pr: number, handle: string): string {
-  return "pr" + pr + "-" + handle + "@" + PREVIEW_TEST_EMAIL_DOMAIN
+export function prScope(pr: number): string {
+  if (!Number.isSafeInteger(pr) || pr <= 0) fail("invalid PR number")
+  return "pr" + pr
+}
+
+export function previewTestUID(scope: string, handle: string): string {
+  return "preview-" + scope + "-" + handle
+}
+
+export function previewTestEmail(scope: string, handle: string): string {
+  return scope + "-" + handle + "@" + PREVIEW_TEST_EMAIL_DOMAIN
 }
 
 /**
- * One password per PR, derived from a repository secret so it is stable across
- * reruns, differs between PRs, and is never stored. 20 base64url characters
- * with a fixed prefix satisfies Firebase's password policy.
+ * One password per scope, derived from a repository secret so it is stable
+ * across reruns, differs between PRs, and is never stored. 20 base64url
+ * characters with a fixed prefix satisfies Firebase's password policy. PR
+ * scopes keep the original "pr-<N>" derivation so existing previews still match.
  */
-export function derivePassword(secret: string, pr: number): string {
+export function derivePassword(secret: string, scope: string): string {
   if (!secret || secret.length < 16)
     fail("PREVIEW_TEST_ACCOUNT_SECRET must be at least 16 characters")
+  const material = /^pr\d+$/.test(scope) ? "pr-" + scope.slice(2) : scope
   const digest = createHmac("sha256", secret)
-    .update("preview-test-accounts:pr-" + pr)
+    .update("preview-test-accounts:" + material)
     .digest("base64url")
   return "Pv-" + digest.slice(0, 20)
 }
@@ -194,20 +215,23 @@ function titleCase(handle: string): string {
 
 export function deriveAccounts(
   roster: Roster,
-  pr: number,
+  rawScope: string,
   secret: string
 ): DerivedAccount[] {
-  if (!Number.isSafeInteger(pr) || pr <= 0) fail("invalid PR number")
-  const password = derivePassword(secret, pr)
+  const scope = accountScope(rawScope)
+  const password = derivePassword(secret, scope)
+  const defaultLastName = /^pr\d+$/.test(scope)
+    ? "Preview " + scope.slice(2)
+    : titleCase(scope)
   return roster.accounts.map((spec) => {
     const firstName = spec.firstName ?? titleCase(spec.handle)
-    const lastName = spec.lastName ?? "Preview " + pr
+    const lastName = spec.lastName ?? defaultLastName
     return {
       ...spec,
       firstName,
       lastName,
-      uid: previewTestUID(pr, spec.handle),
-      email: previewTestEmail(pr, spec.handle),
+      uid: previewTestUID(scope, spec.handle),
+      email: previewTestEmail(scope, spec.handle),
       displayName: firstName + " " + lastName,
       password,
     }
@@ -232,6 +256,7 @@ const STATE_PREFIX = "<!-- preview-test-accounts-state "
 export interface CommentState {
   pr: number
   uids: string[]
+  scope?: string
 }
 
 export function encodeCommentState(state: CommentState): string {
@@ -252,6 +277,7 @@ export function decodeCommentState(comment: string): CommentState | null {
     return {
       pr: rec.pr as number,
       uids: rec.uids.filter((uid): uid is string => typeof uid === "string"),
+      ...(typeof rec.scope === "string" ? { scope: rec.scope } : {}),
     }
   } catch {
     return null
@@ -271,6 +297,7 @@ function formatTokens(value: number | undefined): string {
 
 export interface CommentInput {
   pr: number
+  scope: string
   apiURL: string
   previewURL: string
   backendBranch: string
@@ -315,6 +342,7 @@ export function renderComment(input: CommentInput): string {
     COMMENT_MARKER,
     encodeCommentState({
       pr: input.pr,
+      scope: input.scope,
       uids: input.outcomes.map((o) => o.uid),
     }),
     "## Preview test accounts",
@@ -329,7 +357,7 @@ export function renderComment(input: CommentInput): string {
       ".",
     "",
     "Sign in at " +
-      input.previewURL +
+      (input.previewURL || "the frontend") +
       "/login with any email below and this password:",
     "",
     "```",
