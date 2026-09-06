@@ -134,6 +134,7 @@ vi.mock("@/lib/firebase", () => ({
       return mocks.authUser
     },
   },
+  listAccountSessions: () => [],
 }))
 
 vi.mock("@/api/createUser", () => ({
