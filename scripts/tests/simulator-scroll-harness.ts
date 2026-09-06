@@ -3450,6 +3450,40 @@ async function main() {
           await page.getByRole("button", { name: "Open profile menu" }).click()
           const drawer = page.getByRole("dialog", { name: "Chats sidebar" })
           await drawer.waitFor({ state: "visible", timeout: 45_000 })
+
+          // The root directory represents chat apps, not account identities.
+          // Opening Slack must reveal every Slack channel contributed by the
+          // simulator connection before we exercise the long Main Ditto list.
+          const slack = drawer.getByRole("button", {
+            name: "Open Slack details",
+          })
+          await slack.waitFor({ state: "visible", timeout: 45_000 })
+          if (
+            (await drawer
+              .getByRole("button", { name: "Open Omni Aura details" })
+              .count()) > 0
+          ) {
+            throw new Error("chat app directory exposed a Slack account name")
+          }
+          await slack.click()
+          const slackThreads = drawer.locator(
+            ".v2-chat-contact-conversations > button"
+          )
+          const slackThreadTitles = await slackThreads
+            .locator("strong")
+            .allTextContents()
+          if (
+            slackThreadTitles.length !== 7 ||
+            !slackThreadTitles.includes("#launch-week") ||
+            !slackThreadTitles.includes("#random")
+          ) {
+            throw new Error(
+              `Slack detail did not contain every channel: ${JSON.stringify(slackThreadTitles)}`
+            )
+          }
+          await drawer
+            .getByRole("button", { name: "Back to chat contacts" })
+            .click()
           await drawer
             .getByRole("button", { name: "Open Main Ditto details" })
             .click()

@@ -7,10 +7,11 @@ import {
 } from "@/api/sessions"
 
 /**
- * `ditto`: Main Ditto. `app`: one connected chat app account (Telegram, Slack,
- * …). `inference`: every inference endpoint and the coding-agent sessions under
- * them, as ONE contact. `agents`: every external agent (an MCP client such as
- * claude.ai or Cursor, one thread per source), as ONE contact.
+ * `ditto`: Main Ditto. `app`: one chat provider (Telegram, Slack, …), containing
+ * every account's conversations. `inference`: every inference endpoint and the
+ * coding-agent sessions under them, as ONE contact. `agents`: every external
+ * agent (an MCP client such as claude.ai or Cursor, one thread per source), as
+ * ONE contact.
  */
 export type V2ChatContactKind = "ditto" | "app" | "inference" | "agents"
 
@@ -92,20 +93,31 @@ const latestValue = (conversations: V2ChatContactConversation[]): string =>
 const countLabel = (count: number): string =>
   `${count} ${count === 1 ? "chat" : "chats"}`
 
-const appContactName = (
-  provider: string,
-  connection: Connection | undefined,
-  session: Session
-): string => {
-  // Google Messages identifies a paired web device with an opaque phone-like
-  // value. That value is useful for transport routing, but it is not an account
-  // name and made the RCS app look like an unknown number in the v2 sidebar.
-  if (provider === "googlemessages") return "Google Messages"
+const PROVIDER_NAMES: Readonly<Record<string, string>> = {
+  discord: "Discord",
+  googlemessages: "Google Messages",
+  messenger: "Messenger",
+  signal: "Signal",
+  slack: "Slack",
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+}
 
+/**
+ * A chat-app row represents the provider, not the connected account. Account
+ * display names such as "Ditto", a Telegram profile name, or a paired-device
+ * number belong inside that provider's settings, not in the root directory.
+ */
+const providerContactName = (provider: string, session: Session): string => {
+  const knownName = PROVIDER_NAMES[provider.replace(/[^a-z0-9]/g, "")]
   return (
-    connection?.displayName ||
-    session.metadata?.connector ||
-    provider.charAt(0).toUpperCase() + provider.slice(1)
+    knownName ||
+    session.metadata?.connector?.trim() ||
+    provider
+      .split(/[-_\s]+/)
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(" ")
   )
 }
 
@@ -313,16 +325,7 @@ export function buildV2ChatContacts(
     }
     const provider = session.metadata?.provider?.trim()
     if (provider) {
-      const connection = connectionForSession(connections, session)
-      const identity =
-        connection?.id ||
-        session.metadata?.connectionId ||
-        session.metadata?.connectionID ||
-        session.metadata?.agentId ||
-        session.metadata?.agentUserID
-      const key = identity
-        ? `${provider.toLowerCase()}:${identity}`
-        : `${provider.toLowerCase()}:unlinked`
+      const key = provider.toLowerCase()
       providerGroups.set(key, [...(providerGroups.get(key) ?? []), session])
       continue
     }
@@ -336,23 +339,28 @@ export function buildV2ChatContacts(
     agentGroups.set(key, [...(agentGroups.get(key) ?? []), session])
   }
 
-  for (const [groupKey, groupedSessions] of providerGroups) {
+  for (const [provider, groupedSessions] of providerGroups) {
     const conversations = groupedSessions.map(toConversation).sort(newestFirst)
     const latest = groupedSessions.reduce((current, session) =>
       timestamp(session.updatedAt) > timestamp(current.updatedAt)
         ? session
         : current
     )
-    const provider = latest.metadata!.provider!.trim().toLowerCase()
     const connection = connectionForSession(connections, latest)
+    const resourceAgentIds = new Set(
+      groupedSessions
+        .map((session) => connectionForSession(connections, session)?.agentId)
+        .filter((agentId): agentId is string => Boolean(agentId))
+    )
     contacts.push({
-      id: `app:${groupKey}`,
+      id: `app:${provider}`,
       kind: "app",
-      name: appContactName(provider, connection, latest),
+      name: providerContactName(provider, latest),
       subtitle: countLabel(conversations.length),
       provider,
       logoKey: connection?.logoKey || latest.metadata?.logoKey || provider,
-      resourceAgentId: connection?.agentId || undefined,
+      resourceAgentId:
+        resourceAgentIds.size === 1 ? [...resourceAgentIds][0] : undefined,
       status: connection?.status || latest.status || "Connected",
       updatedAt: latestValue(conversations),
       conversations,
