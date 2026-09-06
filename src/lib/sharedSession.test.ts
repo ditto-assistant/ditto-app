@@ -14,6 +14,7 @@ vi.mock("@/lib/apiBase", () => ({
 }))
 
 import {
+  enrollAccount,
   mirrorRemove,
   mirrorSignIn,
   mirrorSwitch,
@@ -109,6 +110,19 @@ describe("mirrorSignIn", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe("https://api.heyditto.ai/api/v5/auth/session")
     expect(init.method).toBe("POST")
+    expect(new Headers(init.headers).get("Authorization")).toBe(
+      "Bearer id-token-a"
+    )
+  })
+
+  it("enrolls an old sign-in without the recency gate", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(undefined, 204))
+    const ok = await enrollAccount(
+      fakeUser(new Date(Date.now() - 30 * 24 * 60 * 60_000).toISOString())
+    )
+    expect(ok).toBe(true)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe("https://api.heyditto.ai/api/v5/auth/session/enroll")
     expect(new Headers(init.headers).get("Authorization")).toBe(
       "Bearer id-token-a"
     )

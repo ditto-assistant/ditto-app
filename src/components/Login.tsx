@@ -61,7 +61,7 @@ import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { copyTextToClipboard } from "@/lib/clipboard"
-import { auth } from "@/lib/firebase"
+import { auth, listAccountSessions } from "@/lib/firebase"
 import {
   beginGoogleRedirectSignIn,
   completeGoogleRedirectSignIn,
@@ -764,12 +764,18 @@ const Login = () => {
     })()
   })
 
+  // When another Ditto account is already signed in on this device the user
+  // is adding one, so Google must show its account chooser instead of silently
+  // reusing the browser's current Google session.
+  const wantsAccountChooser = () => listAccountSessions().length > 0
+
   const googleProvider = () => {
     const provider = new GoogleAuthProvider()
+    const params: Record<string, string> = {}
     const doorEmail = v2DoorEmail().trim()
-    if (doorEmail) {
-      provider.setCustomParameters({ login_hint: doorEmail })
-    }
+    if (doorEmail) params.login_hint = doorEmail
+    if (wantsAccountChooser()) params.prompt = "select_account"
+    if (Object.keys(params).length > 0) provider.setCustomParameters(params)
     return provider
   }
 
@@ -781,6 +787,9 @@ const Login = () => {
         const result = await FirebaseAuthentication.signInWithGoogle({
           skipNativeAuth: true,
           useCredentialManager: isNativeAndroid() ? false : undefined,
+          customParameters: wantsAccountChooser()
+            ? [{ key: "prompt", value: "select_account" }]
+            : undefined,
         })
         const idToken = result.credential?.idToken?.trim()
         const accessToken = result.credential?.accessToken?.trim()

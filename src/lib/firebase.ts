@@ -287,6 +287,28 @@ export function registerAccountSession(user: User, accountID: string) {
  * custom token (see lib/sharedSession.requestHandoff) and registers it. The
  * active account is left unchanged; callers decide whether to switch.
  */
+/**
+ * Every account in the registry whose Firebase Auth instance is signed in,
+ * waiting for each instance to finish restoring persisted state first.
+ */
+export async function listSignedInUsers(): Promise<
+  Array<{ accountID: string; user: User }>
+> {
+  const signedIn: Array<{ accountID: string; user: User }> = []
+  for (const account of dedupeAccountSessions(accountSessions)) {
+    const targetAuth = getOrCreateAuthForAccount(account.id)
+    try {
+      await targetAuth.authStateReady()
+    } catch {
+      // Fall through to whatever currentUser holds.
+    }
+    if (targetAuth.currentUser) {
+      signedIn.push({ accountID: account.id, user: targetAuth.currentUser })
+    }
+  }
+  return signedIn
+}
+
 export async function hydrateAccountSession(customToken: string) {
   const accountID = createAccountID()
   const targetAuth = getOrCreateAuthForAccount(accountID)

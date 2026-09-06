@@ -17,6 +17,7 @@ import {
   getActiveAuth,
   hydrateAccountSession,
   listAccountSessions,
+  listSignedInUsers,
   onAccountSessionsChanged,
   onActiveAuthChanged,
   removeAccountSession,
@@ -25,6 +26,7 @@ import {
 } from "../lib/firebase"
 import type { DittoAccountSession } from "../lib/firebase"
 import {
+  enrollAccount,
   mirrorRemove,
   mirrorSignIn,
   mirrorSwitch,
@@ -178,11 +180,27 @@ export const AuthProvider = (props: AuthProviderProps) => {
   // are hydrated into the app once per page load, so both consoles and the
   // app agree on which accounts this browser holds. Active account unchanged
   // unless the app had nobody signed in.
+  // Reconciliation runs in both directions: accounts signed in here but
+  // missing from the roster are enrolled first (accounts that pre-date the
+  // roster, or whose sign-in mirror failed), then roster accounts missing
+  // here are hydrated.
   let hydrated = false
   const hydrateSharedAccounts = async () => {
     if (hydrated || !sharedSessionSupported()) return
     hydrated = true
-    const shared = await readSharedSession()
+    let shared = await readSharedSession()
+    const rosterUIDs = new Set(
+      (shared?.accounts ?? []).map((account) => account.userID)
+    )
+    let enrolled = 0
+    for (const { user: signedInUser } of await listSignedInUsers()) {
+      if (rosterUIDs.has(signedInUser.uid)) continue
+      if (await enrollAccount(signedInUser)) {
+        rosterUIDs.add(signedInUser.uid)
+        enrolled += 1
+      }
+    }
+    if (enrolled > 0) shared = await readSharedSession()
     if (!shared || shared.accounts.length === 0) return
     const known = new Set(listAccountSessions().map((account) => account.uid))
     const currentUser = getActiveAuth().currentUser
