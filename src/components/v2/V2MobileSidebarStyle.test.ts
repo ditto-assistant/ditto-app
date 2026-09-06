@@ -71,6 +71,15 @@ describe("V2 mobile sidebar reveal style contract", () => {
     )
   })
 
+  it("gives chat contact details one bounded mobile scroll viewport", () => {
+    expect(revealStyles).toMatch(
+      /\.v2-mobile-utility-directory\.is-chats-directory \{[^}]*display: grid;[^}]*grid-template-rows: auto minmax\(0, 1fr\);[^}]*overflow: hidden;/
+    )
+    expect(revealStyles).toMatch(
+      /\.v2-mobile-utility-directory\.is-chats-directory > \.v2-sidebar-context \{[^}]*height: auto;[^}]*grid-template-rows: minmax\(0, 1fr\);/
+    )
+  })
+
   it("extends the Settings drawer across the safe-area header band", () => {
     expect(revealStyles).toMatch(/\.v2-sidebar-overlay \{[^}]*inset: 0;/)
     expect(revealStyles).toMatch(

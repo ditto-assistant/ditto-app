@@ -3429,6 +3429,96 @@ async function main() {
         },
       },
       {
+        id: "v2-mobile-chat-contact-sidebar-scrolls",
+        run: async () => {
+          if (viewport.id === "desktop") {
+            return { skipped: "mobile and tablet chat sidebar" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only chat sidebar" }
+          }
+
+          await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+          await page
+            .getByRole("button", { name: "Open profile menu" })
+            .waitFor({ state: "visible", timeout: 45_000 })
+          const mainContent = await page
+            .locator("#main-content")
+            .elementHandle()
+          if (!mainContent) throw new Error("V2 main content is missing")
+
+          await page.getByRole("button", { name: "Open profile menu" }).click()
+          const drawer = page.getByRole("dialog", { name: "Chats sidebar" })
+          await drawer.waitFor({ state: "visible", timeout: 45_000 })
+          await drawer
+            .getByRole("button", { name: "Open Main Ditto details" })
+            .click()
+
+          const panel = drawer.locator(".v2-chat-contact-panel")
+          await panel.waitFor({ state: "visible", timeout: 45_000 })
+          await panel.hover()
+          await page.mouse.wheel(0, 900)
+          await page.waitForFunction(
+            () =>
+              (document.querySelector<HTMLElement>(".v2-chat-contact-panel")
+                ?.scrollTop ?? 0) > 0,
+            undefined,
+            { timeout: 2_000 }
+          )
+
+          const metrics = await page.evaluate((main) => {
+            const outer = document.querySelector<HTMLElement>(
+              ".v2-mobile-utility-directory.is-chats-directory"
+            )
+            const context = outer?.querySelector<HTMLElement>(
+              ":scope > .v2-sidebar-context"
+            )
+            const panel = document.querySelector<HTMLElement>(
+              ".v2-chat-contact-panel"
+            )
+            const settings = document.querySelector<HTMLElement>(
+              ".v2-mobile-sidebar-settings-entry"
+            )
+            if (!outer || !context || !panel || !settings) {
+              throw new Error("mobile chat sidebar scroll nodes are missing")
+            }
+            const panelRect = panel.getBoundingClientRect()
+            const settingsRect = settings.getBoundingClientRect()
+            return {
+              mainIdentity: document.querySelector("#main-content") === main,
+              outerOverflow: getComputedStyle(outer).overflowY,
+              outerScrollTop: outer.scrollTop,
+              contextHeight: context.clientHeight,
+              panelClientHeight: panel.clientHeight,
+              panelScrollHeight: panel.scrollHeight,
+              panelScrollTop: panel.scrollTop,
+              panelEndsAboveSettings: panelRect.bottom <= settingsRect.top + 1,
+              settingsVisible:
+                settingsRect.top >= 0 && settingsRect.bottom <= innerHeight,
+            }
+          }, mainContent)
+
+          if (
+            !metrics.mainIdentity ||
+            metrics.outerOverflow !== "hidden" ||
+            metrics.outerScrollTop !== 0 ||
+            metrics.panelScrollHeight <= metrics.panelClientHeight ||
+            metrics.panelScrollTop <= 0 ||
+            !metrics.panelEndsAboveSettings ||
+            !metrics.settingsVisible
+          ) {
+            throw new Error(
+              `mobile chat sidebar did not keep one usable scroll owner: ${JSON.stringify(metrics)}`
+            )
+          }
+
+          await drawer.getByRole("button", { name: "Close sidebar" }).click()
+          await drawer.waitFor({ state: "detached", timeout: 45_000 })
+
+          return metrics
+        },
+      },
+      {
         // Replaces `sidebar-open-mid-scroll`. That scenario asserted the chat
         // anchor survived opening the right-hand pane over the thread — a pane
         // V2 does not have. The control it drove (`openFilesPreview()` with no
