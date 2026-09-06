@@ -702,6 +702,7 @@ const simulatorUser = {
     enterKeyBehavior: "send",
     voice: {
       readAloudVoice: "en-US-Chirp3-HD-Charon",
+      realtimeModel: "smart",
     },
     reasoningEffort: "medium",
   },
@@ -3834,6 +3835,7 @@ const handleSimulatorRequest = (
         >
         voice?: {
           readAloudVoice?: string
+          realtimeModel?: "fast" | "smart"
         }
         reasoningEffort?: string
       }

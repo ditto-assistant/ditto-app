@@ -60,6 +60,7 @@ const simulatorProfileUploadResponse = () => ({
     enterKeyBehavior: "send",
     voice: {
       readAloudVoice: "en-US-Chirp3-HD-Charon",
+      realtimeModel: "smart",
     },
     reasoningEffort: "medium",
   },
