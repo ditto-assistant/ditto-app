@@ -18221,6 +18221,14 @@
     "Your plan's endpoint slots are used. Upgrade to {0} for unlimited endpoints, or pick an existing one.": {
       "hash": "4f739ae7a5a779c6",
       "source": "Your plan's endpoint slots are used. Upgrade to {0} for unlimited endpoints, or pick an existing one."
+    },
+    "Connecting as": {
+      "hash": "3fa56a023cae129d",
+      "source": "Connecting as"
+    },
+    "Switch account": {
+      "hash": "fedce010cffcb86e",
+      "source": "Switch account"
     }
   }
 }
