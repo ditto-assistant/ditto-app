@@ -166,7 +166,7 @@ export const CompactionGhostChip: Component<CompactionGhostChipProps> = (
           aria-haspopup="dialog"
           aria-expanded={open()}
           title={t(msg("View the summary Ditto produced"))}
-          class="pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-dashed border-border/70 bg-background/80 px-3 py-1.5 text-xs text-muted-foreground opacity-75 shadow-sm backdrop-blur-sm transition-colors hover:border-primary/50 hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
+          class="pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-dashed border-border bg-background px-3 py-1.5 text-xs text-muted-foreground shadow-sm transition-colors hover:border-primary/50 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
         >
           <Layers class="h-3.5 w-3.5" aria-hidden="true" />
           <span>
