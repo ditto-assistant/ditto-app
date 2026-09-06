@@ -16,6 +16,7 @@ import {
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { z } from "zod"
+import { chatSocketConnected } from "@/api/chatSocket"
 import { ContentV2 } from "@/api/getMemories"
 import {
   cancelPrompt,
@@ -46,6 +47,11 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "./useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+
+// Conversation feed cache lifetimes. See the query options for the rationale.
+const CONVERSATION_STALE_TIME_SOCKET_MS = 30 * 60 * 1000
+const CONVERSATION_STALE_TIME_POLLING_MS = 5 * 60 * 1000
+const CONVERSATION_GC_TIME_MS = 24 * 60 * 60 * 1000
 
 // Zod schema for conversation list response
 // Note: nextCursor uses omitempty in Go, so it's omitted when empty (no more pages)
@@ -160,6 +166,13 @@ interface ConversationContextType {
   hasActivePendingMessage: Accessor<boolean>
   /** First load with no cached data, actively fetching */
   isLoading: Accessor<boolean>
+  /**
+   * The observer is showing the PREVIOUS scope's feed as placeholder while the
+   * newly-keyed (uncached) thread loads. `messages()` is already empty then.
+   */
+  isPlaceholderData: Accessor<boolean>
+  /** The active graph+thread feed has a cache entry (instant render, no skeleton). */
+  hasCachedFeed: () => boolean
   /** The conversation query is in an error state (cold-load fetch failed) */
   isError: Accessor<boolean>
   /** Currently fetching the next page of older messages */
@@ -832,7 +845,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     getNextPageParam: (lastPage: ConversationResponse) =>
       lastPage.nextCursor || undefined,
     enabled: !!user()?.uid && activeKgID() !== undefined,
-    staleTime: 5 * 60 * 1000, // 5 minutes - conversations don't update frequently
+    // While the chat socket is OPEN every durable change to a thread (this
+    // device, another device, a queued agent, a connector) arrives as a frame
+    // that invalidates exactly that thread's feed, so a cached feed can be
+    // trusted far longer than a blind timer — that is what makes switching
+    // threads instant. Fall back to the short timer when the socket is down and
+    // staleness could otherwise go unnoticed.
+    staleTime: () =>
+      chatSocketConnected()
+        ? CONVERSATION_STALE_TIME_SOCKET_MS
+        : CONVERSATION_STALE_TIME_POLLING_MS,
+    // Keep visited threads in memory for the whole session (the default 15 min
+    // GC evicted any thread not reopened quickly, forcing a cold fetch). The
+    // page cap below bounds the per-thread footprint.
+    gcTime: CONVERSATION_GC_TIME_MS,
     maxPages: 10, // limits cache to ~50 conversations
     // Stale-while-revalidate: render the cached feed instantly (placeholderData),
     // then refetch in the background and let the ID-keyed <For> diff + re-render
@@ -853,7 +879,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Refetch when the user returns to the tab/app, EXCEPT mid-stream: a refetch
     // while a message is in flight would replace the cache with server data that
     // doesn't yet include the optimistic/streaming pair and make it flicker out.
-    refetchOnWindowFocus: () => (hasActivePendingMessage() ? false : "always"),
+    // With the socket open, missed frames are replayed on resume (or surfaced as
+    // sync.required, which invalidates), so focus only refetches a STALE feed;
+    // without it, every focus refetches unconditionally as before.
+    refetchOnWindowFocus: () =>
+      hasActivePendingMessage()
+        ? false
+        : chatSocketConnected()
+          ? true
+          : "always",
     // Leave reconnect off: an SSE stream close fires a browser reconnect event,
     // and we don't want that to trigger a feed refetch mid-conversation. Freshness
     // after a stream ends is handled explicitly by invalidating on stream end.
@@ -924,8 +958,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )?.pages
     // Read the observer even when the synchronous cache snapshot wins this
     // render. That keeps the memo subscribed to later background refetches;
-    // getQueryData itself is intentionally non-reactive.
-    const observerPages = isPending ? undefined : query.data?.pages
+    // getQueryData itself is intentionally non-reactive. Placeholder data is
+    // the PREVIOUS thread's feed (placeholderData: previousData) — never render
+    // it as this thread's messages; an uncached switch shows the skeleton until
+    // the real page lands, a cached switch never hits this branch.
+    const observerPages =
+      isPending || query.isPlaceholderData ? undefined : query.data?.pages
     const pages = resolveVisibleMessagePages(
       isPending,
       cachePages,
@@ -2596,6 +2634,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     hasActivePendingMessage,
     isLoading: () =>
       (query.isLoading || query.isPending) && !hasActivePendingMessage(),
+    isPlaceholderData: () => query.isPlaceholderData,
+    hasCachedFeed: () =>
+      queryClient.getQueryData(
+        conversationKeys.list(
+          user()?.uid ?? "",
+          activeConversationGraphID(),
+          currentConversationSessionId()
+        )
+      ) !== undefined,
     isError: () => query.isError,
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => {

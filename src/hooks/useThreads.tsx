@@ -261,7 +261,11 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       setActiveThreadIdSignal(null) // back to main thread
     }
     queryClient.invalidateQueries({ queryKey: ["sessions"] })
-    queryClient.invalidateQueries({ queryKey: ["conversations", uid] })
+    // Drop only the deleted thread's feed; every other thread's cache is still
+    // valid and refetching all of them made the next few switches cold.
+    queryClient.removeQueries({
+      queryKey: ["conversations", uid, activeKgID(), sessionId],
+    })
   }
 
   return (
