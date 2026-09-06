@@ -294,7 +294,10 @@ export const TransferAgentDialog: Component<{
               </p>
               <p class="text-xs text-muted-foreground">
                 <T>
-                  Expires <Var>{transfer().expiresAt.toLocaleDateString()}</Var>
+                  Expires{" "}
+                  <Var>
+                    {new Date(transfer().expiresAt).toLocaleDateString()}
+                  </Var>
                 </T>
               </p>
             </div>

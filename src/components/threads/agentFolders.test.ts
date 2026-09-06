@@ -131,6 +131,23 @@ describe("agentFolders", () => {
     expect(model.chatFolders[0].threads.map((s) => s.id)).toEqual(["t1"])
   })
 
+  it("synthesizes a main thread when the agent's dates were persisted as strings", () => {
+    // The query cache is persisted to storage, so a rehydrated agent carries
+    // ISO strings where the schema normally yields Dates. This used to throw
+    // "toISOString is not a function" and blank the sidebar after a graph switch.
+    const rehydrated = {
+      ...agent({ id: "moved", name: "Moved", mainThreadId: "moved" }),
+      createdAt: "2026-09-05T10:00:00.000Z",
+      updatedAt: "2026-09-05T11:00:00.000Z",
+      lastActivityAt: "2026-09-05T12:00:00.000Z",
+    } as unknown as ChatAgent
+    const model = buildAgentSidebarModel([], [rehydrated])
+    expect(model.chatFolders[0].mainThread.id).toBe("moved")
+    expect(model.chatFolders[0].mainThread.updatedAt).toBe(
+      "2026-09-05T12:00:00.000Z"
+    )
+  })
+
   it("keeps connector agents grouped by provider and endpoints external", () => {
     const model = buildAgentSidebarModel(
       [

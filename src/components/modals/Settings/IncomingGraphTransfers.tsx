@@ -229,7 +229,9 @@ const AgentTransfersInbox: Component = () => {
                         {" · "}
                         <T>
                           expires{" "}
-                          <Var>{transfer.expiresAt.toLocaleDateString()}</Var>
+                          <Var>
+                            {new Date(transfer.expiresAt).toLocaleDateString()}
+                          </Var>
                         </T>
                       </p>
                     </div>

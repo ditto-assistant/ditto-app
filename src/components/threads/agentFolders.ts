@@ -73,8 +73,14 @@ export function inferAgentKind(mainThread: Session): ChatAgentKind {
 
 /** A stand-in main thread for an agent whose thread is not in the loaded list. */
 function synthesizeMainThread(agent: ChatAgent): Session {
-  const iso = (d: Date | undefined | null) =>
-    d ? d.toISOString() : new Date(0).toISOString()
+  // Agents can come back from the persisted query cache with their dates
+  // rehydrated as ISO strings, so never assume a Date instance.
+  const iso = (d: Date | string | undefined | null) => {
+    const parsed = d ? new Date(d) : null
+    return parsed && !Number.isNaN(parsed.getTime())
+      ? parsed.toISOString()
+      : new Date(0).toISOString()
+  }
   return {
     id: agent.mainThreadId || agent.id,
     type: agent.kind === "chat" || agent.kind === "main" ? "chat" : "external",
