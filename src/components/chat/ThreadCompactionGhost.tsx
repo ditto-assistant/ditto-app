@@ -138,7 +138,13 @@ interface CompactionGhostChipProps {
   class?: string
 }
 
-/** Dashed ghost pill at the top of the thread; opens the summary dialog. */
+/**
+ * Dashed ghost pill marking the folded-away history; opens the summary dialog.
+ * It occupies its natural slot at the top of the message list (where the older
+ * turns used to be) and is `sticky`, so it also floats faintly at the top edge
+ * of the scroll view while the reader is anywhere else in the thread — a
+ * bottom-pinned reader still discovers that a summary exists.
+ */
 export const CompactionGhostChip: Component<CompactionGhostChipProps> = (
   props
 ) => {
@@ -148,7 +154,10 @@ export const CompactionGhostChip: Component<CompactionGhostChipProps> = (
   return (
     <Show when={hasCompactedContent(state())}>
       <div
-        class={cn("flex w-full justify-center py-1", props.class)}
+        class={cn(
+          "pointer-events-none sticky top-1 z-10 flex w-full justify-center py-1",
+          props.class
+        )}
         data-testid="compaction-ghost"
       >
         <button
@@ -157,7 +166,7 @@ export const CompactionGhostChip: Component<CompactionGhostChipProps> = (
           aria-haspopup="dialog"
           aria-expanded={open()}
           title={t(msg("View the summary Ditto produced"))}
-          class="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-dashed border-border/70 bg-background/60 px-3 py-1.5 text-xs text-muted-foreground opacity-80 transition-colors hover:border-primary/50 hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
+          class="pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-dashed border-border/70 bg-background/80 px-3 py-1.5 text-xs text-muted-foreground opacity-75 shadow-sm backdrop-blur-sm transition-colors hover:border-primary/50 hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
         >
           <Layers class="h-3.5 w-3.5" aria-hidden="true" />
           <span>
