@@ -30,6 +30,8 @@ import { Button } from "@/components/ui/button"
 import { closeBrowser } from "@/hooks/useHomeScreen"
 
 export default function BrowserSurface() {
+  let refreshingTabs = false
+  let disposed = false
   const [generation, setGeneration] = createSignal(1)
   const [disconnected, setDisconnected] = createSignal(false)
   const [viewSession, setViewSession] = createSignal<BrowserSession>()
@@ -64,9 +66,11 @@ export default function BrowserSurface() {
   }
 
   const refreshTabs = async () => {
-    if (!viewSession()) return
+    if (!viewSession() || refreshingTabs || disposed) return
+    refreshingTabs = true
     try {
       const nextTabs = await listBrowserTabs()
+      if (disposed) return
       const previousIDs = knownTabIDs()
       const newTabs = nextTabs.filter((tab) => !previousIDs.has(tab.id))
       const selectedStillExists = nextTabs.some(
@@ -98,6 +102,8 @@ export default function BrowserSurface() {
       }
     } catch {
       // A brief tab-enumeration failure must not tear down the active live view.
+    } finally {
+      refreshingTabs = false
     }
   }
 
@@ -111,10 +117,13 @@ export default function BrowserSurface() {
 
   onMount(() => {
     window.addEventListener("message", handleMessage)
-    const interval = window.setInterval(refreshTabs, 1_000)
+    const interval = window.setInterval(refreshTabs, 3_000)
     onCleanup(() => window.clearInterval(interval))
   })
-  onCleanup(() => window.removeEventListener("message", handleMessage))
+  onCleanup(() => {
+    disposed = true
+    window.removeEventListener("message", handleMessage)
+  })
 
   const viewURL = (value: BrowserSession) => browserViewURL(value.viewUrl)
 
