@@ -92,11 +92,16 @@ export default function BrowserSurface() {
 
       // OAuth providers and other sites commonly open a separate window. Follow
       // the newest page automatically so the user can finish the flow in-place.
-      const destination =
-        newTabs.at(-1) ??
-        (!selectedStillExists
-          ? (nextTabs.find((tab) => tab.active) ?? nextTabs[0])
-          : undefined)
+      // If every ID changed, this is a replacement session, not a popup. Follow
+      // its restored active page rather than the provider's arbitrary list order.
+      const replacedSession =
+        !selectedStillExists && newTabs.length === nextTabs.length
+      const destination = replacedSession
+        ? (nextTabs.find((tab) => tab.active) ?? nextTabs[0])
+        : (newTabs.at(-1) ??
+          (!selectedStillExists
+            ? (nextTabs.find((tab) => tab.active) ?? nextTabs[0])
+            : undefined))
       if (destination && destination.id !== selectedTabID()) {
         await switchToTab(destination.id)
       }
