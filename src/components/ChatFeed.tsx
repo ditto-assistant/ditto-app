@@ -43,14 +43,16 @@ import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import {
-  CompactionGhostChip,
   CompactionLiveIndicator,
+  CompactionMarker,
+  CompactionScrollPill,
+  CompactionSummaryDialog,
 } from "@/components/chat/ThreadCompactionGhost"
 import {
   type LiveCompaction,
-  useThreadCompaction,
+  useThreadCompactions,
 } from "@/hooks/useThreadCompaction"
-import type { ThreadCompaction } from "@/api/threadCompaction"
+import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
@@ -211,9 +213,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const activeGraph = useActiveGraphState()
   const activeKgID = () => activeGraph().kgID
   const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
-  // Thread compaction: the durable summary (ghost chip at the top of the
-  // feed) and the live pass progress (indicator at the bottom).
-  const threadCompaction = useThreadCompaction(activeAgentID)
+  // Thread compaction: the history (markers in the timeline where each pass
+  // folded the conversation) and the live pass progress (indicator at the
+  // bottom of the feed).
+  const threadCompaction = useThreadCompactions(activeAgentID)
   // Queue rows are the durable source for failed prompts. Fetch them for every
   // visible thread (not only while a response is streaming), then share the
   // exact cache key the composer/socket reducers already maintain.
@@ -865,7 +868,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     canModerate={canModerateActiveGraph()}
                     isStreaming={!!streamingAssistant()}
                     isSummarizing={liveMode.isSummarizing()}
-                    compaction={threadCompaction.compaction()}
+                    compactions={threadCompaction.entries()}
                     liveCompaction={threadCompaction.live()}
                     retryAvailable={chatSocket.supports(
                       CHAT_FAILED_TURN_RETRY_CAPABILITY
@@ -1563,7 +1566,7 @@ interface MessagesListProps {
   canModerate?: boolean
   isStreaming: boolean
   isSummarizing: boolean
-  compaction?: ThreadCompaction | null
+  compactions?: ThreadCompactionEntry[]
   liveCompaction?: LiveCompaction | null
   retryAvailable: boolean
   onRetryFailed: (message: ChatSocketEvent) => Promise<void>
@@ -1573,6 +1576,10 @@ interface MessagesListProps {
 const MessagesList: Component<MessagesListProps> = (props) => {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
+  // Which compaction summary is open (key from compactionEntryKey), if any.
+  const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
+    null
+  )
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
   let streamGuardResetTimer: ReturnType<typeof setTimeout> | undefined
   let collapseCleanup: (() => void) | undefined
@@ -1836,10 +1843,10 @@ const MessagesList: Component<MessagesListProps> = (props) => {
 
   return (
     <div ref={containerRef} class="messages-list">
-      {/* Ghost marker for the folded-away older conversation (top = oldest). */}
-      <CompactionGhostChip compaction={props.compaction ?? null} />
       <ServerMessages
         messages={props.messages}
+        compactions={props.compactions ?? []}
+        onOpenCompaction={setOpenCompactionKey}
         streamingAssistant={props.streamingAssistant}
         userAvatarSrc={props.userAvatarSrc}
         resolveSender={props.resolveSender}
@@ -1857,7 +1864,22 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       </Show>
       <CompactionLiveIndicator
         live={props.liveCompaction ?? null}
-        compaction={props.compaction ?? null}
+        latest={props.compactions?.[0] ?? null}
+        onOpen={setOpenCompactionKey}
+      />
+      <CompactionScrollPill
+        entries={props.compactions ?? []}
+        list={() => containerRef}
+        onOpen={setOpenCompactionKey}
+      />
+      <CompactionSummaryDialog
+        open={openCompactionKey() !== null}
+        onOpenChange={(open) => {
+          if (!open) setOpenCompactionKey(null)
+        }}
+        entries={props.compactions ?? []}
+        activeKey={openCompactionKey()}
+        onActiveKeyChange={setOpenCompactionKey}
       />
     </div>
   )
@@ -1913,6 +1935,9 @@ const SummarizingIndicator: Component = () => {
 interface ServerMessagesProps {
   messages: Memory[]
   failedPrompts: ChatSocketEvent[]
+  /** Compaction history (newest first); rendered as markers in the timeline. */
+  compactions?: ThreadCompactionEntry[]
+  onOpenCompaction?: (key: string) => void
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   resolveSender: SenderResolver
@@ -2138,7 +2163,11 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // Solid's <For> keys by item identity, so using those objects here would
   // remount every row and could clamp scrollTop while the timeline is replaced.
   const timeline = createMemo(() =>
-    buildChatTimeline(props.messages, props.failedPrompts)
+    buildChatTimeline(
+      props.messages,
+      props.failedPrompts,
+      props.compactions ?? []
+    )
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
   const timelineByKey = createMemo(
@@ -2157,8 +2186,20 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           const current = entry()
           return current?.kind === "failed" ? current.message : undefined
         }
+        const compaction = () => {
+          const current = entry()
+          return current?.kind === "compaction" ? current.entry : undefined
+        }
         return (
           <>
+            <Show when={compaction()}>
+              {(item) => (
+                <CompactionMarker
+                  entry={item()}
+                  onOpen={(key) => props.onOpenCompaction?.(key)}
+                />
+              )}
+            </Show>
             <Show when={memory()}>
               {(message) => (
                 <MessageRow

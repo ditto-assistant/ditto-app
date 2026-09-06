@@ -1,10 +1,11 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { ThreadCompaction } from "@/api/threadCompaction"
+import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import {
-  CompactionGhostChip,
   CompactionLiveIndicator,
+  CompactionMarker,
+  CompactionSummaryDialog,
   formatCompactedAt,
 } from "./ThreadCompactionGhost"
 
@@ -12,16 +13,22 @@ vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
     <svg {...props} />
   )
-  return { Check: Icon, Layers: Icon, Loader2: Icon, XIcon: Icon }
+  return {
+    Check: Icon,
+    ChevronLeft: Icon,
+    ChevronRight: Icon,
+    Layers: Icon,
+    Loader2: Icon,
+    XIcon: Icon,
+  }
 })
 
-const compacted: ThreadCompaction = {
-  threadID: "main",
-  status: "idle",
-  rawBufferCount: 5,
-  triggerThreshold: 12,
-  keepCount: 5,
-  lastCompactedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+const older: ThreadCompactionEntry = {
+  id: 1,
+  createdAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
+  foldedPairs: 12,
+  anchorPairID: "pair-12",
+  anchorTimestamp: new Date(Date.now() - 2 * 3600_000 - 5000).toISOString(),
   compactedState: {
     currentObjective: "Plan the Lisbon trip",
     knowledgeDiff: "Dates fixed to October",
@@ -29,12 +36,20 @@ const compacted: ThreadCompaction = {
     summary: "We compared flights and picked October.",
   },
 }
-
-const empty: ThreadCompaction = {
-  ...compacted,
-  lastCompactedAt: null,
-  compactedState: null,
+const newer: ThreadCompactionEntry = {
+  id: 2,
+  createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+  foldedPairs: 12,
+  anchorPairID: "pair-19",
+  anchorTimestamp: new Date(Date.now() - 5 * 60_000 - 5000).toISOString(),
+  compactedState: {
+    currentObjective: "Book the hotel",
+    knowledgeDiff: "Alfama chosen",
+    activeConstraints: "Budget under 2k",
+    summary: "Hotel shortlist narrowed to two.",
+  },
 }
+const entries = [newer, older]
 
 afterEach(() => cleanup())
 
@@ -50,24 +65,35 @@ describe("formatCompactedAt", () => {
   })
 })
 
-describe("CompactionGhostChip", () => {
-  it("renders nothing without a compacted state", () => {
-    render(() => <CompactionGhostChip compaction={empty} />)
-    expect(screen.queryByTestId("compaction-ghost")).toBeNull()
-    cleanup()
-    render(() => <CompactionGhostChip compaction={null} />)
-    expect(screen.queryByTestId("compaction-ghost")).toBeNull()
-  })
-
-  it("shows the ghost pill and opens the summary dialog with all sections", async () => {
-    render(() => <CompactionGhostChip compaction={compacted} />)
-    const chip = screen.getByRole("button", {
+describe("CompactionMarker", () => {
+  it("renders a dashed ghost pill keyed by the entry and reports clicks", () => {
+    const onOpen = vi.fn()
+    render(() => <CompactionMarker entry={older} onOpen={onOpen} />)
+    const marker = screen.getByTestId("compaction-marker")
+    expect(marker.getAttribute("data-compaction-key")).toBe("compaction:1")
+    expect(marker.closest(".message-pair")).toBeNull()
+    const button = screen.getByRole("button", {
       name: /earlier conversation compacted/i,
     })
-    expect(chip.getAttribute("aria-haspopup")).toBe("dialog")
-    expect(chip.className).toContain("border-dashed")
-    expect(chip.closest(".message-pair")).toBeNull()
-    fireEvent.click(chip)
+    expect(button.className).toContain("border-dashed")
+    expect(button.textContent).toContain("12 turns")
+    fireEvent.click(button)
+    expect(onOpen).toHaveBeenCalledWith("compaction:1")
+  })
+})
+
+describe("CompactionSummaryDialog", () => {
+  it("shows the requested pass and steps through the index", async () => {
+    const onActiveKeyChange = vi.fn()
+    render(() => (
+      <CompactionSummaryDialog
+        open
+        onOpenChange={() => {}}
+        entries={entries}
+        activeKey="compaction:1"
+        onActiveKeyChange={onActiveKeyChange}
+      />
+    ))
     const dialog = await screen.findByTestId("compaction-summary-dialog")
     expect(dialog.textContent).toContain("Plan the Lisbon trip")
     expect(dialog.textContent).toContain("Dates fixed to October")
@@ -75,7 +101,24 @@ describe("CompactionGhostChip", () => {
     expect(dialog.textContent).toContain(
       "We compared flights and picked October."
     )
-    expect(dialog.textContent).toContain("Updated 5 minutes ago")
+    expect(dialog.textContent).toContain("Compaction 1 of 2")
+    expect(dialog.textContent).toContain("Updated 2 hours ago")
+    fireEvent.click(screen.getByRole("button", { name: /newer compaction/i }))
+    expect(onActiveKeyChange).toHaveBeenCalledWith("compaction:2")
+  })
+
+  it("defaults to the newest pass and hides the stepper for a single entry", async () => {
+    render(() => (
+      <CompactionSummaryDialog
+        open
+        onOpenChange={() => {}}
+        entries={[newer]}
+        activeKey={null}
+      />
+    ))
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    expect(dialog.textContent).toContain("Book the hotel")
+    expect(screen.queryByTestId("compaction-index")).toBeNull()
   })
 })
 
@@ -84,7 +127,8 @@ describe("CompactionLiveIndicator", () => {
     render(() => (
       <CompactionLiveIndicator
         live={{ status: "running", pairs: 12, at: Date.now() }}
-        compaction={empty}
+        latest={null}
+        onOpen={() => {}}
       />
     ))
     const row = screen.getByTestId("compaction-live")
@@ -92,24 +136,26 @@ describe("CompactionLiveIndicator", () => {
     expect(row.textContent).toContain("folding 12 turns")
   })
 
-  it("offers the summary on completion and hides skipped passes", async () => {
+  it("offers the latest summary on completion and hides skipped passes", () => {
+    const onOpen = vi.fn()
     render(() => (
       <CompactionLiveIndicator
         live={{ status: "completed", pairs: 12, at: Date.now() }}
-        compaction={compacted}
+        latest={newer}
+        onOpen={onOpen}
       />
     ))
     expect(screen.getByTestId("compaction-live").textContent).toContain(
       "Compacted 12 turns"
     )
     fireEvent.click(screen.getByRole("button", { name: /view summary/i }))
-    const dialog = await screen.findByTestId("compaction-summary-dialog")
-    expect(dialog.textContent).toContain("Plan the Lisbon trip")
+    expect(onOpen).toHaveBeenCalledWith("compaction:2")
     cleanup()
     render(() => (
       <CompactionLiveIndicator
         live={{ status: "skipped", pairs: 0, at: Date.now() }}
-        compaction={empty}
+        latest={null}
+        onOpen={() => {}}
       />
     ))
     expect(screen.queryByTestId("compaction-live")).toBeNull()

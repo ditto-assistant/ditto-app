@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ChatSocketEventSchema } from "@/api/chatSocket"
 import {
-  type ThreadCompaction,
-  threadCompactionKey,
+  type ThreadCompactions,
+  threadCompactionsKey,
 } from "@/api/threadCompaction"
 import { queryClient } from "@/lib/queryClient"
 import {
@@ -27,7 +27,13 @@ function frame(partial: Record<string, unknown>) {
 }
 
 const uid = "u1"
-const cacheKey = [...threadCompactionKey("main"), uid]
+const cacheKey = [...threadCompactionsKey("main"), uid]
+const state = {
+  currentObjective: "Plan the trip",
+  knowledgeDiff: "Dates fixed",
+  activeConstraints: "Budget 2k",
+  summary: "We planned a trip.",
+}
 
 describe("handleCompactionStatusEvent", () => {
   beforeEach(() => {
@@ -59,7 +65,6 @@ describe("handleCompactionStatusEvent", () => {
       })
     )
     expect(liveCompactionByThread().main.status).toBe("running")
-    // A non-terminal phase never expires on its own.
     vi.advanceTimersByTime(COMPACTION_LIVE_TERMINAL_TTL_MS * 2)
     expect(liveCompactionByThread().main.status).toBe("running")
   })
@@ -86,15 +91,19 @@ describe("handleCompactionStatusEvent", () => {
     expect(liveCompactionByThread()).toEqual({})
   })
 
-  it("writes the completed state into the compaction cache and expires the live entry", () => {
-    queryClient.setQueryData<ThreadCompaction>(cacheKey, {
+  it("prepends the completed pass to the history cache and expires the live entry", () => {
+    queryClient.setQueryData<ThreadCompactions>(cacheKey, {
       threadID: "main",
-      status: "idle",
-      rawBufferCount: 12,
-      triggerThreshold: 12,
-      keepCount: 5,
-      lastCompactedAt: null,
-      compactedState: null,
+      items: [
+        {
+          id: 7,
+          createdAt: "2026-09-06T09:00:00Z",
+          foldedPairs: 12,
+          anchorPairID: "pair-12",
+          anchorTimestamp: "2026-09-06T08:59:00Z",
+          compactedState: { ...state, currentObjective: "older" },
+        },
+      ],
     })
     handleCompactionStatusEvent(
       frame({
@@ -105,13 +114,11 @@ describe("handleCompactionStatusEvent", () => {
           status: "completed",
           foldedPairs: 12,
           rawBufferCount: 5,
+          compactionID: 8,
+          anchorPairID: "pair-19",
+          anchorTimestamp: "2026-09-06T09:59:00Z",
           lastCompactedAt: "2026-09-06T10:00:00Z",
-          compactedState: {
-            currentObjective: "Plan the trip",
-            knowledgeDiff: "Dates fixed",
-            activeConstraints: "Budget 2k",
-            summary: "We planned a trip.",
-          },
+          compactedState: state,
         },
       })
     )
@@ -119,30 +126,49 @@ describe("handleCompactionStatusEvent", () => {
       status: "completed",
       pairs: 12,
     })
-    const cached = queryClient.getQueryData<ThreadCompaction>(cacheKey)
-    expect(cached?.compactedState?.summary).toBe("We planned a trip.")
-    expect(cached?.rawBufferCount).toBe(5)
-    expect(cached?.lastCompactedAt).toBe("2026-09-06T10:00:00Z")
-    expect(cached?.status).toBe("idle")
+    const cached = queryClient.getQueryData<ThreadCompactions>(cacheKey)
+    expect(cached?.items.map((item) => item.id)).toEqual([8, 7])
+    expect(cached?.items[0]).toMatchObject({
+      anchorPairID: "pair-19",
+      anchorTimestamp: "2026-09-06T09:59:00Z",
+      createdAt: "2026-09-06T10:00:00Z",
+      compactedState: state,
+    })
+
+    // Replaying the same completed frame must not duplicate the row.
+    handleCompactionStatusEvent(
+      frame({
+        status: "completed",
+        agentID: "main",
+        data: {
+          sessionID: "main",
+          status: "completed",
+          compactionID: 8,
+          compactedState: state,
+        },
+      })
+    )
+    expect(
+      queryClient.getQueryData<ThreadCompactions>(cacheKey)?.items.length
+    ).toBe(2)
 
     vi.advanceTimersByTime(COMPACTION_LIVE_TERMINAL_TTL_MS + 10)
     expect(liveCompactionByThread().main).toBeUndefined()
   })
 
-  it("does not overwrite a cached summary when a completed frame carries none", () => {
-    queryClient.setQueryData<ThreadCompaction>(cacheKey, {
+  it("leaves the history alone on failure", () => {
+    queryClient.setQueryData<ThreadCompactions>(cacheKey, {
       threadID: "main",
-      status: "idle",
-      rawBufferCount: 5,
-      triggerThreshold: 12,
-      keepCount: 5,
-      lastCompactedAt: "2026-09-06T09:00:00Z",
-      compactedState: {
-        currentObjective: "keep",
-        knowledgeDiff: "",
-        activeConstraints: "",
-        summary: "",
-      },
+      items: [
+        {
+          id: 1,
+          createdAt: "2026-09-06T09:00:00Z",
+          foldedPairs: 12,
+          anchorPairID: "",
+          anchorTimestamp: null,
+          compactedState: state,
+        },
+      ],
     })
     handleCompactionStatusEvent(
       frame({
@@ -152,9 +178,8 @@ describe("handleCompactionStatusEvent", () => {
       })
     )
     expect(
-      queryClient.getQueryData<ThreadCompaction>(cacheKey)?.compactedState
-        ?.currentObjective
-    ).toBe("keep")
+      queryClient.getQueryData<ThreadCompactions>(cacheKey)?.items.length
+    ).toBe(1)
     expect(liveCompactionByThread().main.status).toBe("failed")
   })
 

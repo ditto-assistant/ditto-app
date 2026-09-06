@@ -5,10 +5,11 @@ import {
   CompactionStatusPayloadSchema,
   hasCompactedContent,
   isCompactionLiveStatus,
-  type ThreadCompaction,
-  threadCompactionKey,
-  ThreadCompactionSchema,
-  threadCompactionUrl,
+  type ThreadCompactionEntry,
+  type ThreadCompactions,
+  threadCompactionsKey,
+  ThreadCompactionsSchema,
+  threadCompactionsUrl,
 } from "@/api/threadCompaction"
 import {
   captureChatScrollState,
@@ -20,8 +21,8 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 /**
  * Live (in-flight) compaction progress for one thread, fed by the realtime
  * `compaction.status` frame. Terminal phases linger briefly so the user sees
- * "compacted N turns" before the indicator folds away; the durable summary
- * itself lives in the `["threadCompaction", threadId]` query below.
+ * "compacted N turns" before the indicator folds away; the durable history
+ * lives in the `["threadCompactions", threadId]` query below.
  */
 export interface LiveCompaction {
   status: CompactionLiveStatus
@@ -73,9 +74,9 @@ export function resetLiveCompactionForTests() {
  * here so the wiring stays thin and the logic is unit-testable in isolation.
  *
  * - Every phase updates the live indicator for the thread.
- * - `completed` also writes the new state straight into the compaction query
- *   cache (wrapped in the chat-scroll capture/restore because the ghost chip
- *   at the top of the feed may mount) and reconciles with the server.
+ * - `completed` also prepends the new history entry to the compaction query
+ *   cache (wrapped in the chat-scroll capture/restore because a marker mounts
+ *   in the feed) and reconciles with the server.
  */
 export function handleCompactionStatusEvent(event: ChatSocketEvent) {
   const parsed = CompactionStatusPayloadSchema.safeParse(event.data ?? {})
@@ -100,47 +101,56 @@ export function handleCompactionStatusEvent(event: ChatSocketEvent) {
   if (terminal) scheduleClear(threadId, at)
 
   if (status === "completed" && hasCompactedContent(payload?.compactedState)) {
+    const entry: ThreadCompactionEntry = {
+      id: payload?.compactionID ?? 0,
+      createdAt: payload?.lastCompactedAt ?? new Date(at).toISOString(),
+      foldedPairs: payload?.foldedPairs ?? 0,
+      anchorPairID: payload?.anchorPairID ?? "",
+      anchorTimestamp: payload?.anchorTimestamp ?? null,
+      compactedState: payload?.compactedState ?? null,
+    }
     const snapshot = captureChatScrollState()
-    queryClient.setQueriesData<ThreadCompaction>(
-      { queryKey: threadCompactionKey(threadId) },
-      (old) => ({
-        threadID: threadId,
-        triggerThreshold:
-          payload?.triggerThreshold ?? old?.triggerThreshold ?? 12,
-        keepCount: payload?.keepCount ?? old?.keepCount ?? 5,
-        rawBufferCount: payload?.rawBufferCount ?? old?.rawBufferCount ?? 0,
-        status: "idle",
-        lastCompactedAt: payload?.lastCompactedAt ?? new Date(at).toISOString(),
-        compactedState: payload?.compactedState ?? old?.compactedState ?? null,
-      })
+    queryClient.setQueriesData<ThreadCompactions>(
+      { queryKey: threadCompactionsKey(threadId) },
+      (old) => {
+        const items = (old?.items ?? []).filter(
+          (item) => entry.id === 0 || item.id !== entry.id
+        )
+        return { threadID: threadId, items: [entry, ...items] }
+      }
     )
     restoreReaderScrollAfterLayout(snapshot, { frames: 2 })
   }
   if (terminal) {
     void queryClient.invalidateQueries({
-      queryKey: threadCompactionKey(threadId),
+      queryKey: threadCompactionsKey(threadId),
     })
   }
 }
 
 /**
- * A thread's compaction: the durable summary (query) plus the live phase
- * (socket). Reads are guarded so a cold cache never trips the app-wide
- * Suspense boundary.
+ * A thread's compaction history (newest first) plus the live phase from the
+ * socket. Reads are guarded so a cold cache never trips the app-wide Suspense
+ * boundary.
  */
-export function useThreadCompaction(threadId: Accessor<string>) {
+export function useThreadCompactions(threadId: Accessor<string>) {
   const query = useDittoQuery({
-    queryKey: () => [...threadCompactionKey(threadId())],
-    url: () => threadCompactionUrl(threadId()),
-    schema: ThreadCompactionSchema,
+    queryKey: () => [...threadCompactionsKey(threadId())],
+    url: () => threadCompactionsUrl(threadId()),
+    schema: ThreadCompactionsSchema,
     enabled: () => threadId().length > 0,
     staleTime: 60_000,
     retry: 1,
   })
 
-  const compaction = (): ThreadCompaction | null =>
-    query.isPending ? null : (query.data ?? null)
+  const entries = (): ThreadCompactionEntry[] =>
+    query.isPending
+      ? []
+      : (query.data?.items ?? []).filter((item) =>
+          hasCompactedContent(item.compactedState)
+        )
+  const latest = (): ThreadCompactionEntry | null => entries()[0] ?? null
   const live = (): LiveCompaction | null => liveByThread()[threadId()] ?? null
 
-  return { compaction, live }
+  return { entries, latest, live }
 }

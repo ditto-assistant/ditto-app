@@ -3,12 +3,15 @@ import { z } from "zod"
 /**
  * Thread compaction — the backend distills long threads into a compact
  * working summary (pkg/services/threadcompaction) that stands in for
- * everything older than the raw short-term window. Two surfaces expose it:
+ * everything older than the raw short-term window. Every completed pass is
+ * recorded with its anchor (the newest pair that was folded), so the client
+ * can place a marker where the fold happened and browse the summaries.
  *
- * - `GET /api/v5/threads/{id}/compaction` — the durable read for a fresh load.
+ * - `GET /api/v5/threads/{id}/compactions` — history, newest first (a thread
+ *   compacted before the history table existed yields one synthesized entry).
  * - the `compaction.status` frame on the `user:<uid>` chat-socket topic, whose
- *   `data` is `CompactionStatusPayload` (pending → running → completed |
- *   skipped | failed); `completed` carries the new state so the UI can update
+ *   `data` is `CompactionStatusPayloadSchema` (pending → running → completed |
+ *   skipped | failed); `completed` carries the new entry so the UI updates
  *   without a follow-up fetch.
  */
 const CompactedStateSchema = z.object({
@@ -20,18 +23,25 @@ const CompactedStateSchema = z.object({
 
 export type CompactedState = z.infer<typeof CompactedStateSchema>
 
-/** Durable column vocabulary; the frame additionally emits completed/skipped. */
-export const ThreadCompactionSchema = z.object({
-  threadID: z.string().optional().default(""),
-  status: z.string().optional().default("idle"),
-  rawBufferCount: z.number().optional().default(0),
-  triggerThreshold: z.number().optional().default(12),
-  keepCount: z.number().optional().default(5),
-  lastCompactedAt: z.string().nullable().optional(),
+export const ThreadCompactionEntrySchema = z.object({
+  /** History row id; 0 for the synthesized legacy entry. */
+  id: z.number().optional().default(0),
+  createdAt: z.string().optional().default(""),
+  foldedPairs: z.number().optional().default(0),
+  anchorPairID: z.string().optional().default(""),
+  /** Timestamp of the newest folded pair — where the marker belongs. */
+  anchorTimestamp: z.string().nullable().optional(),
   compactedState: CompactedStateSchema.nullable().optional(),
 })
 
-export type ThreadCompaction = z.infer<typeof ThreadCompactionSchema>
+export type ThreadCompactionEntry = z.infer<typeof ThreadCompactionEntrySchema>
+
+export const ThreadCompactionsSchema = z.object({
+  threadID: z.string().optional().default(""),
+  items: z.array(ThreadCompactionEntrySchema).optional().default([]),
+})
+
+export type ThreadCompactions = z.infer<typeof ThreadCompactionsSchema>
 
 export const CompactionStatusPayloadSchema = z.object({
   sessionID: z.string().optional().default(""),
@@ -40,6 +50,9 @@ export const CompactionStatusPayloadSchema = z.object({
   rawBufferCount: z.number().optional().default(0),
   triggerThreshold: z.number().optional().default(12),
   keepCount: z.number().optional().default(5),
+  compactionID: z.number().optional().default(0),
+  anchorPairID: z.string().optional().default(""),
+  anchorTimestamp: z.string().nullable().optional(),
   lastCompactedAt: z.string().nullable().optional(),
   compactedState: CompactedStateSchema.nullable().optional(),
 })
@@ -73,13 +86,31 @@ export function hasCompactedContent(
   )
 }
 
+/** Stable row key for an entry (history id, or the legacy synthesized one). */
+export function compactionEntryKey(entry: ThreadCompactionEntry): string {
+  return entry.id > 0
+    ? `compaction:${entry.id}`
+    : `compaction:legacy:${entry.createdAt || entry.anchorTimestamp || "0"}`
+}
+
 /**
- * Cache key PREFIX for a thread's compaction. `useDittoQuery` appends the
- * signed-in uid, so module-level writers must use prefix matching
+ * Where the marker sorts in the timeline: just after the newest folded pair.
+ * Falls back to the pass time when the anchor is unknown (legacy entries).
+ */
+export function compactionEntryTimestamp(entry: ThreadCompactionEntry): number {
+  const anchor = Date.parse(entry.anchorTimestamp ?? "")
+  if (Number.isFinite(anchor)) return anchor + 1
+  const created = Date.parse(entry.createdAt)
+  return Number.isFinite(created) ? created : Number.NEGATIVE_INFINITY
+}
+
+/**
+ * Cache key PREFIX for a thread's compaction history. `useDittoQuery` appends
+ * the signed-in uid, so module-level writers must use prefix matching
  * (`setQueriesData` / `invalidateQueries`).
  */
-export const threadCompactionKey = (threadId: string) =>
-  ["threadCompaction", threadId] as const
+export const threadCompactionsKey = (threadId: string) =>
+  ["threadCompactions", threadId] as const
 
-export const threadCompactionUrl = (threadId: string) =>
-  `/api/v5/threads/${encodeURIComponent(threadId)}/compaction`
+export const threadCompactionsUrl = (threadId: string) =>
+  `/api/v5/threads/${encodeURIComponent(threadId)}/compactions`
