@@ -30,10 +30,6 @@ export interface ScenarioUser {
       googleSearch: boolean
       readLinks: boolean
     }
-    memory: {
-      shortTermMemoryCount: number
-      longTermMemoryChain?: number[]
-    }
     reasoningEffort?: string
   }
 }

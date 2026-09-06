@@ -115,10 +115,6 @@ vi.mock("@/components/modals/Settings/MCPServersTabContent", () => ({
   default: () => <div>MCP servers settings content</div>,
 }))
 
-vi.mock("@/components/modals/Settings/MemoryControlsModal", () => ({
-  default: () => <div>Memory settings content</div>,
-}))
-
 vi.mock("@/components/modals/Settings/PassportTabContent", () => ({
   default: () => <div>Passport settings content</div>,
 }))

@@ -30,7 +30,6 @@ import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGra
 import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardShortcutsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
-import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
 import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
@@ -215,8 +214,6 @@ function useSettingsContent() {
         return <DittoCodeTabContent />
       case "models":
         return <ModelPreferencesModal />
-      case "memory":
-        return <MemoryControlsModal />
       case "voice":
         return <VoiceSettingsContent />
       case "storage":
@@ -459,9 +456,6 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "models"}>
               {content.tabContent("models")}
-            </Match>
-            <Match when={settingsSurfaceTab() === "memory"}>
-              {content.tabContent("memory")}
             </Match>
             <Match when={settingsSurfaceTab() === "voice"}>
               {content.tabContent("voice")}

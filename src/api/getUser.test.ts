@@ -45,10 +45,6 @@ function validUserData(overrides: Record<string, unknown> = {}) {
         googleSearch: true,
         readLinks: false,
       },
-      memory: {
-        shortTermMemoryCount: 10,
-        longTermMemoryChain: [5, 10, 20],
-      },
       enterKeyBehavior: "send",
     },
     ...overrides,
@@ -447,46 +443,6 @@ describe("UserSchema", () => {
     it("should reject missing tool fields", () => {
       const data = validUserData()
       delete (data.preferences.tools as Record<string, unknown>).googleSearch
-      expect(() => UserSchema.parse(data)).toThrow()
-    })
-  })
-
-  describe("preferences.memory", () => {
-    it("should accept memory preferences with longTermMemoryChain", () => {
-      const result = UserSchema.parse(validUserData())
-      expect(result.preferences.memory.shortTermMemoryCount).toBe(10)
-      expect(result.preferences.memory.longTermMemoryChain).toEqual([5, 10, 20])
-    })
-
-    it("should accept memory preferences without longTermMemoryChain (optional)", () => {
-      const data = validUserData()
-      delete (data.preferences.memory as Record<string, unknown>)
-        .longTermMemoryChain
-      const result = UserSchema.parse(data)
-      expect(result.preferences.memory.shortTermMemoryCount).toBe(10)
-      expect(result.preferences.memory.longTermMemoryChain).toBeUndefined()
-    })
-
-    it("should accept empty longTermMemoryChain array", () => {
-      const data = validUserData()
-      data.preferences.memory.longTermMemoryChain = []
-      const result = UserSchema.parse(data)
-      expect(result.preferences.memory.longTermMemoryChain).toEqual([])
-    })
-
-    it("should reject non-number shortTermMemoryCount", () => {
-      const data = validUserData()
-      ;(
-        data.preferences.memory as Record<string, unknown>
-      ).shortTermMemoryCount = "ten"
-      expect(() => UserSchema.parse(data)).toThrow()
-    })
-
-    it("should reject non-number array items in longTermMemoryChain", () => {
-      const data = validUserData()
-      ;(
-        data.preferences.memory as Record<string, unknown>
-      ).longTermMemoryChain = ["a", "b"]
       expect(() => UserSchema.parse(data)).toThrow()
     })
   })
