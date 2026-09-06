@@ -69,6 +69,9 @@ export const InferenceEndpointSchema = z.object({
   createdByUid: z.string().default(""),
   accessPolicy: InferenceAccessPolicySchema.optional().nullable(),
   kindRoutes: z.record(z.string(), z.string()).default({}),
+  contextCompaction: z
+    .enum(["off", "light", "balanced", "aggressive"])
+    .default("balanced"),
   providerOptions: z.record(z.string(), z.unknown()).default({}),
   memoryDepth: z.number().int(),
   maxToolRounds: z.number().int().default(8),
@@ -233,6 +236,8 @@ export interface InferenceEndpointInput {
   companyId?: string | null
   /** request archetype (chat, tool_round, aside, structured_output, probe) → provider model slug */
   kindRoutes?: Record<string, string>
+  /** how eagerly old tool results are digested once their turn is over */
+  contextCompaction?: "off" | "light" | "balanced" | "aggressive"
   providerOptions?: Record<string, unknown>
   memoryDepth?: number
   maxToolRounds?: number
