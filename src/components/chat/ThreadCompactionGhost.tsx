@@ -313,7 +313,9 @@ export const CompactionScrollPill: Component<CompactionScrollPillProps> = (
       for (const marker of list.querySelectorAll<HTMLElement>(
         "[data-compaction-key]"
       )) {
-        if (marker.getBoundingClientRect().top < viewTop + 4) {
+        // "Scrolled past" means the whole marker is above the viewport; a
+        // marker touching the top edge is still the user's own view of it.
+        if (marker.getBoundingClientRect().bottom <= viewTop + 1) {
           found = marker.dataset.compactionKey ?? null
         }
       }
