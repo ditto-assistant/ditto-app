@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   prompt: vi.fn(),
+  uploadPromptAttachments: vi.fn(),
   fetchDittoAPIOrThrow: vi.fn(),
   toastError: vi.fn(),
   currentUser: { uid: "u1" },
@@ -18,6 +19,9 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: mocks.fetchDittoAPIOrThrow,
 }))
 vi.mock("sonner-solid", () => ({ toast: { error: mocks.toastError } }))
+vi.mock("@/lib/promptAttachments", () => ({
+  uploadPromptAttachments: mocks.uploadPromptAttachments,
+}))
 
 import { useConnectorDittoChat } from "./useConnectorDittoChat"
 
@@ -34,6 +38,8 @@ describe("useConnectorDittoChat", () => {
     mocks.fetchDittoAPIOrThrow.mockReset()
     mocks.fetchDittoAPIOrThrow.mockResolvedValue({ items: [], nextCursor: "" })
     mocks.toastError.mockReset()
+    mocks.uploadPromptAttachments.mockReset()
+    mocks.uploadPromptAttachments.mockResolvedValue([])
     mocks.currentUser = { uid: "u1" }
   })
 
@@ -201,5 +207,67 @@ describe("useConnectorDittoChat", () => {
     expect(mocks.toastError).not.toHaveBeenCalled()
     mocks.currentUser = { uid: "u1" }
     expect(chat.result.pendingExchange()).toBeNull()
+  })
+
+  // "Ask Ditto privately" is usually asking about something IN the chat, so it
+  // takes attachments: they are uploaded first, then ride the same prompt.
+  it("uploads attachments and sends them with the private ask", async () => {
+    mocks.prompt.mockResolvedValue("")
+    mocks.uploadPromptAttachments.mockResolvedValue([
+      { type: "image", content: "https://cdn.example/shot.png" },
+    ])
+    const [sessionID] = createSignal<string | null>("external:telegram:files")
+    const file = new File(["bytes"], "shot.png", { type: "image/png" })
+
+    const chat = renderHook(() => useConnectorDittoChat(sessionID), { wrapper })
+    chat.result.send("what is this?", [file])
+
+    // Nothing is streamed until the upload resolves.
+    expect(mocks.prompt).not.toHaveBeenCalled()
+    expect(chat.result.isSending()).toBe(true)
+    await flush()
+
+    expect(mocks.uploadPromptAttachments).toHaveBeenCalledWith(
+      [file],
+      expect.objectContaining({ user: mocks.currentUser })
+    )
+    expect(mocks.prompt.mock.calls[0]?.[0].input).toEqual([
+      { type: "text", content: "what is this?" },
+      { type: "image", content: "https://cdn.example/shot.png" },
+    ])
+  })
+
+  it("sends an attachment-only ask, and labels the pending card", async () => {
+    let resolvePrompt: (value: string) => void = () => {}
+    mocks.prompt.mockImplementation(
+      () => new Promise<string>((resolve) => (resolvePrompt = resolve))
+    )
+    mocks.uploadPromptAttachments.mockResolvedValue([
+      { type: "image", content: "https://cdn.example/chart.png" },
+    ])
+    const [sessionID] = createSignal<string | null>("external:telegram:only")
+
+    const chat = renderHook(() => useConnectorDittoChat(sessionID), { wrapper })
+    chat.result.send("", [
+      new File(["bytes"], "chart.png", { type: "image/png" }),
+    ])
+    expect(chat.result.pendingExchange()?.prompt).toBe("1 attachment")
+    await flush()
+
+    expect(mocks.prompt.mock.calls[0]?.[0].input).toEqual([
+      { type: "image", content: "https://cdn.example/chart.png" },
+    ])
+    resolvePrompt("")
+    await flush()
+  })
+
+  it("does nothing when there is neither text nor a file", () => {
+    const [sessionID] = createSignal<string | null>("external:telegram:empty")
+    const chat = renderHook(() => useConnectorDittoChat(sessionID), { wrapper })
+
+    chat.result.send("   ")
+    expect(mocks.prompt).not.toHaveBeenCalled()
+    expect(mocks.uploadPromptAttachments).not.toHaveBeenCalled()
+    expect(chat.result.isSending()).toBe(false)
   })
 })

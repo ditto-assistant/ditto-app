@@ -349,7 +349,7 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     )
     type("what did we decide?")
     submitViaEnter()
-    expect(mocks.dittoSend).toHaveBeenCalledWith("what did we decide?")
+    expect(mocks.dittoSend).toHaveBeenCalledWith("what did we decide?", [])
     expect(mocks.threadSend).not.toHaveBeenCalled()
   })
 
@@ -359,7 +359,7 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     type("@Ditto what did we decide?")
     expect(composer().getAttribute("data-mode")).toBe("ditto")
     submitViaEnter()
-    expect(mocks.dittoSend).toHaveBeenCalledWith("what did we decide?")
+    expect(mocks.dittoSend).toHaveBeenCalledWith("what did we decide?", [])
     expect(mocks.threadSend).not.toHaveBeenCalled()
   })
 
@@ -393,7 +393,7 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     )
     type("summarize this thread")
     submitViaEnter()
-    expect(mocks.dittoSend).toHaveBeenCalledWith("summarize this thread")
+    expect(mocks.dittoSend).toHaveBeenCalledWith("summarize this thread", [])
     expect(mocks.threadSend).not.toHaveBeenCalled()
   })
 
@@ -645,19 +645,41 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     expect(mocks.threadSend.mock.calls[0][1].files).toHaveLength(1)
   })
 
-  it("never attaches files to a private Ditto exchange", () => {
+  // Asking Ditto privately about a chat is often asking about something IN
+  // it — a screenshot, a PDF someone dropped. The files ride the private ask
+  // and must never reach the platform.
+  it("attaches files to a private Ditto exchange, not to the thread", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     fireEvent.click(screen.getByTestId("composer-mode-ditto"))
 
-    pasteFiles([png()])
-    expect(screen.queryByTestId("composer-attachments")).toBeNull()
-    // The attach affordance is gone in Ditto mode, too.
-    expect(screen.queryByTestId("composer-attach")).toBeNull()
+    // The attach control and the recorder are both present in Ditto mode.
+    expect(screen.getByTestId("composer-attach")).toBeInTheDocument()
+    expect(screen.getByTestId("composer-record")).toBeInTheDocument()
 
-    type("what did we decide?")
+    pasteFiles([png("screenshot.png")])
+    expect(screen.getByTestId("composer-attachments").textContent).toContain(
+      "screenshot.png"
+    )
+
+    type("what is this?")
     submitViaEnter()
-    expect(mocks.dittoSend).toHaveBeenCalledWith("what did we decide?")
+    const [text, attached] = mocks.dittoSend.mock.calls[0] as [string, File[]]
+    expect(text).toBe("what is this?")
+    expect(attached.map((file) => file.name)).toEqual(["screenshot.png"])
     expect(mocks.threadSend).not.toHaveBeenCalled()
+  })
+
+  // An attachment with no words is a real question.
+  it("sends an attachment-only private ask", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+
+    pasteFiles([png("chart.png")])
+    submitViaEnter()
+
+    const [text, attached] = mocks.dittoSend.mock.calls[0] as [string, File[]]
+    expect(text).toBe("")
+    expect(attached).toHaveLength(1)
   })
 
   it("gives the files back when the platform send fails", () => {

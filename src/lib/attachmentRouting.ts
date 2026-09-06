@@ -1,0 +1,203 @@
+/**
+ * Attachment routing: which lane a picked file belongs in, and what content
+ * type it is sent as.
+ *
+ * Shared by every entry point that can hand Ditto a file — the main composer's
+ * pickers and drag-drop, the unified attach menu, and the private "ask Ditto"
+ * rail on a connector chat. One implementation on purpose: routing on WHICH
+ * control produced a file is unsafe, because `<input accept>` is a hint rather
+ * than a guarantee and Android's document picker ignores it outright, so the
+ * "document" picker hands back PNG screenshots. Two implementations of that
+ * rule would eventually disagree, and the disagreement would ship a screenshot
+ * labelled application/pdf, which fails the entire turn rather than one
+ * attachment.
+ */
+
+import {
+  DOCX_CONTENT_TYPE,
+  validateDocxFileAsync,
+  validateDocxFilename,
+} from "@/lib/docx"
+import { getErrorMessage } from "@/types/errors"
+import {
+  isAudioFile,
+  isCsvFile,
+  isDocxFile,
+  isImageFile,
+  isMarkdownFile,
+  isPDFFile,
+  validateFileSizeCallback,
+} from "@/lib/utils"
+
+/** A document after upload, as the prompt input part references it. */
+export type UploadedDocumentContentType =
+  | "application/pdf"
+  | "text/markdown"
+  | "text/csv"
+  | typeof DOCX_CONTENT_TYPE
+
+export function isMarkdownContentType(contentType: string): boolean {
+  const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
+  return normalized === "text/markdown" || normalized === "text/x-markdown"
+}
+
+// Returns the document content type to send as the attachment's `type`, or null
+// when the file is not a document at all.
+//
+// Returning null matters: this value becomes `metadata.input[].type` verbatim,
+// and the backend's PDF encoder base64s whatever bytes it downloads into a
+// `data:application/pdf` part WITHOUT sniffing them. Defaulting an unrecognized
+// file to "application/pdf" therefore ships a corrupt PDF that makes the
+// provider reject the ENTIRE turn, not just the attachment. Never guess PDF —
+// routeAttachmentFiles should have kept non-documents out of this lane, and if
+// one still arrives the caller surfaces an upload failure instead of lying.
+export function documentContentTypeFor(
+  file: File,
+  responseContentType: string
+): UploadedDocumentContentType | null {
+  if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
+    return "text/markdown"
+  }
+  const normalizedResponseType =
+    responseContentType.trim().toLowerCase().split(";")[0] ?? ""
+  if (normalizedResponseType === "text/csv" || isCsvFile(file)) {
+    return "text/csv"
+  }
+  if (isDocxFile(file)) return DOCX_CONTENT_TYPE
+  if (normalizedResponseType === "application/pdf" || isPDFFile(file)) {
+    return "application/pdf"
+  }
+  return null
+}
+
+/** Which lane each picked file belongs in, plus why anything was rejected. */
+export type AttachmentRouting = {
+  images: File[]
+  documents: File[]
+  audios: File[]
+  /** Files of a kind Ditto never accepts (e.g. a .zip). */
+  unsupported: File[]
+  /** Supported kinds the SELECTED MODEL can't take. */
+  unsupportedImageCount: number
+  unsupportedDocumentCount: number
+  unsupportedAudioCount: number
+  /** .docx files rejected because the docx flag is off for this account. */
+  docxDisabledCount: number
+}
+
+export type AttachmentRoutingCapabilities = {
+  supportsImageInput: boolean
+  supportsFileInput: boolean
+  supportsAudioInput: boolean
+  docxEnabled: boolean
+}
+
+/**
+ * Routes picked files into lanes by their ACTUAL type.
+ *
+ * Every attachment entry point (file picker, drag-drop) must go through this.
+ * Routing on which control was used is unsafe: `<input accept>` is a hint, not
+ * a guarantee, and Android's system document picker ignores it outright — so
+ * the "document" picker hands back PNG screenshots. Those used to land in the
+ * document lane and get labeled application/pdf, which failed the whole turn.
+ *
+ * `onFileError` reports per-file problems (a malformed .docx name) as they're
+ * found; counts are returned so the caller can summarize the rest in one toast
+ * per category.
+ *
+ * Deliberately SYNCHRONOUS: attaching a file must not be deferred by a
+ * microtask. Deep .docx inspection is the only async check and lives in
+ * validateDocxDocuments, which callers invoke only when a .docx is present.
+ */
+export function routeAttachmentFiles(
+  files: File[],
+  capabilities: AttachmentRoutingCapabilities,
+  onFileError: (message: string) => void
+): AttachmentRouting {
+  const routing: AttachmentRouting = {
+    images: [],
+    documents: [],
+    audios: [],
+    unsupported: [],
+    unsupportedImageCount: 0,
+    unsupportedDocumentCount: 0,
+    unsupportedAudioCount: 0,
+    docxDisabledCount: 0,
+  }
+
+  for (const file of files) {
+    if (!validateFileSizeCallback(file)) continue
+
+    const wordFormatError = validateDocxFilename(file)
+    if (wordFormatError) {
+      onFileError(wordFormatError)
+      continue
+    }
+
+    // Images first: an image is an image no matter which control produced it.
+    if (isImageFile(file)) {
+      if (capabilities.supportsImageInput) routing.images.push(file)
+      else routing.unsupportedImageCount += 1
+      continue
+    }
+
+    if (
+      isPDFFile(file) ||
+      isMarkdownFile(file) ||
+      isCsvFile(file) ||
+      isDocxFile(file)
+    ) {
+      if (!capabilities.supportsFileInput) {
+        routing.unsupportedDocumentCount += 1
+        continue
+      }
+      // Gate the flag here so drag-drop can't bypass what the picker enforces.
+      if (isDocxFile(file) && !capabilities.docxEnabled) {
+        routing.docxDisabledCount += 1
+        continue
+      }
+      routing.documents.push(file)
+      continue
+    }
+
+    if (isAudioFile(file)) {
+      if (capabilities.supportsAudioInput) routing.audios.push(file)
+      else routing.unsupportedAudioCount += 1
+      continue
+    }
+
+    routing.unsupported.push(file)
+  }
+
+  return routing
+}
+
+/** True when `documents` contains a .docx needing async structural validation. */
+export function needsDocxValidation(documents: File[]): boolean {
+  return documents.some(isDocxFile)
+}
+
+/**
+ * Drops .docx files that fail deep validation, reporting each. Call ONLY when
+ * needsDocxValidation is true — awaiting it unconditionally would defer every
+ * attachment by a microtask.
+ */
+export async function validateDocxDocuments(
+  documents: File[],
+  onFileError: (message: string) => void
+): Promise<File[]> {
+  const valid: File[] = []
+  for (const file of documents) {
+    if (!isDocxFile(file)) {
+      valid.push(file)
+      continue
+    }
+    try {
+      await validateDocxFileAsync(file)
+      valid.push(file)
+    } catch (error) {
+      onFileError(getErrorMessage(error))
+    }
+  }
+  return valid
+}

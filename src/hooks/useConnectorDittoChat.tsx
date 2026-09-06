@@ -20,7 +20,7 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createSignal, type Setter } from "solid-js"
 import { toast } from "sonner-solid"
 import { z } from "zod"
-import { prompt, type TokenUsage } from "@/api/LLM"
+import { prompt, type PromptV2Content, type TokenUsage } from "@/api/LLM"
 import { MemorySchema } from "@/api/memories"
 import { useAuth } from "@/hooks/useAuth"
 import {
@@ -28,6 +28,7 @@ import {
   connectorPrivateExchangeFromMemory,
 } from "@/lib/connectorChat"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { uploadPromptAttachments } from "@/lib/promptAttachments"
 
 /** Memory pairs fetched per page while filling the private rail; older
  *  history stays reachable through the legacy fallback view. */
@@ -55,6 +56,7 @@ const privatePairsQueryKey = (sessionID: string | null) =>
 
 interface ConnectorDittoRun {
   prompt: string
+  attachmentCount: number
   sentAt: Date
   streamText: Accessor<string>
   setStreamText: Setter<string>
@@ -75,12 +77,16 @@ const [connectorDittoRuns, setConnectorDittoRuns] = createSignal(
 const connectorDittoRunKey = (uid: string, sessionID: string): string =>
   `${uid}\0${sessionID}`
 
-const newConnectorDittoRun = (promptText: string): ConnectorDittoRun => {
+const newConnectorDittoRun = (
+  promptText: string,
+  attachmentCount: number
+): ConnectorDittoRun => {
   const [streamText, setStreamText] = createSignal("")
   const [tokenUsage, setTokenUsage] = createSignal<TokenUsage>()
   const [settledPairID, setSettledPairID] = createSignal<string | null>(null)
   return {
     prompt: promptText,
+    attachmentCount,
     sentAt: new Date(),
     streamText,
     setStreamText,
@@ -120,8 +126,9 @@ export interface UseConnectorDittoChatResult {
   exchanges: Accessor<ConnectorPrivateExchange[]>
   /** The in-flight optimistic exchange (streaming response), or null. */
   pendingExchange: Accessor<ConnectorPrivateExchange | null>
-  /** Stream a private prompt into this session. No-op while one is in flight. */
-  send: (text: string) => void
+  /** Stream a private prompt into this session, with optional files to look
+   *  at. No-op while one is in flight. */
+  send: (text: string, files?: readonly File[]) => void
   isSending: Accessor<boolean>
 }
 
@@ -206,7 +213,13 @@ export function useConnectorDittoChat(
     if (!run) return null
     return {
       id: "connector-ditto-pending",
-      prompt: run.prompt,
+      // An attachment-only ask has no words of its own; say what was sent so
+      // the optimistic card is not a blank bubble.
+      prompt:
+        run.prompt ||
+        (run.attachmentCount === 1
+          ? "1 attachment"
+          : `${run.attachmentCount} attachments`),
       response: run.streamText(),
       sentAt: run.sentAt,
       pending: true,
@@ -214,20 +227,58 @@ export function useConnectorDittoChat(
     }
   }
 
-  const send = (text: string): void => {
+  const send = (text: string, files: readonly File[] = []): void => {
     const trimmed = text.trim()
-    if (!trimmed || activeRun() !== null) return
+    // A file with no words is still a question ("what is this?"), so an
+    // attachment-only ask is allowed — only an entirely empty one is a no-op.
+    if ((!trimmed && files.length === 0) || activeRun() !== null) return
     const currentUser = user()
     const uid = currentUser?.uid
     const id = sessionID()
     if (!currentUser || !uid || !id) return
-    const run = newConnectorDittoRun(trimmed)
+    const run = newConnectorDittoRun(trimmed, files.length)
     const key = connectorDittoRunKey(uid, id)
     setConnectorDittoRun(uid, id, run)
 
+    // No files, no upload round trip: the ordinary ask must reach the stream
+    // in the same tick it was submitted, not a microtask later.
+    if (files.length === 0) {
+      sendPrompt(currentUser, id, run, [])
+      return
+    }
+
+    void uploadPromptAttachments(files, {
+      user: currentUser,
+      onError: (message) => toast.error(message),
+    })
+      .then((attachments) => sendPrompt(currentUser, id, run, attachments))
+      .catch((error: unknown) => {
+        if (connectorDittoRuns().get(key) === run) {
+          setConnectorDittoRun(uid, id, null)
+        }
+        if (user()?.uid !== uid) return
+        toast.error(connectorDittoErrorMessage(error))
+        opts?.onSendError?.(trimmed, id)
+      })
+  }
+
+  /** The streaming half, once anything attached has a URL. */
+  const sendPrompt = (
+    currentUser: NonNullable<ReturnType<typeof user>>,
+    id: string,
+    run: ConnectorDittoRun,
+    attachments: PromptV2Content[]
+  ): void => {
+    const uid = currentUser.uid
+    const key = connectorDittoRunKey(uid, id)
+    const trimmed = run.prompt
+
     void prompt({
       user: currentUser,
-      input: [{ type: "text", content: trimmed }],
+      input: [
+        ...(trimmed ? [{ type: "text" as const, content: trimmed }] : []),
+        ...attachments,
+      ],
       sessionId: id,
       source: "connector_private",
       textCallback: (chunk) => run.setStreamText((current) => current + chunk),

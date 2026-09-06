@@ -2980,6 +2980,40 @@ describe("SendMessage", () => {
       expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
     })
 
+    // The point of the shared attach control: a phone is exactly where
+    // picking an EXISTING photo matters most, and it was the one device that
+    // never offered it (the photo item only appeared when no camera existed).
+    it("offers the photo library alongside the camera on a phone", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add context or action"))
+
+      expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Photo library" })
+      ).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Files" })).toBeEnabled()
+    })
+
+    // A laptop file dialog already browses the photo library, so a second
+    // door into the same room is noise.
+    it("offers only camera and files on a laptop", () => {
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add context or action"))
+
+      expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Files" })).toBeEnabled()
+      expect(screen.queryByText("Photo library")).not.toBeInTheDocument()
+    })
+
     it("calls onCameraOpen and tracks the desktop camera button", () => {
       mockCameraHasCamera[1](true)
       const { onCameraOpen } = renderSendMessage()
