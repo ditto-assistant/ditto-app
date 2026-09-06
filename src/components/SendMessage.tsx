@@ -161,6 +161,7 @@ import {
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import {
@@ -4418,6 +4419,11 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
     }
+
+    // Home/End must edit text, not scroll: on Apple platforms the native
+    // binding scrolls to the top/bottom of the document, which chains out of
+    // the composer and pages the chat feed instead of moving the caret.
+    if (handleLineBoundaryKeyDown(e)) return
 
     if (
       e.key === "Backspace" &&
