@@ -89,7 +89,12 @@ export default function InferenceTraceTurn(props: {
           when={props.context.traceId}
           fallback={
             <span>
-              <T>Raw trace not recorded</T>
+              <Show
+                when={props.streaming}
+                fallback={<T>Raw trace not recorded</T>}
+              >
+                <T>Trace available after saving</T>
+              </Show>
             </span>
           }
         >
