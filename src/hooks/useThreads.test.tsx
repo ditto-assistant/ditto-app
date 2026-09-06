@@ -303,6 +303,43 @@ describe("ThreadProvider", () => {
     expect(threads().isThreadUnread(threads().sessions()[0])).toBe(false)
   })
 
+  it("repairs bulk-maintenance timestamps but keeps one-off activity unread", async () => {
+    const initial = [
+      makeSession("gaming"),
+      makeSession("cooking"),
+      makeSession("legal"),
+      makeSession("research"),
+    ]
+    threadMocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({
+      items: initial,
+      nextCursor: "",
+    })
+    const threads = renderThreadProvider()
+
+    await waitFor(() => expect(threads().sessions()).toHaveLength(4))
+
+    const maintenanceAt = "2026-09-05T03:17:23.303055+02:00"
+    const refreshed = initial.map((item, index) => ({
+      ...item,
+      updatedAt: index < 3 ? maintenanceAt : "2026-09-05T04:09:02.387034+02:00",
+    }))
+    queryClient.setQueryData(["sessions", "", "user-1"], {
+      pages: [{ items: refreshed, nextCursor: "" }],
+      pageParams: [""],
+    })
+
+    await waitFor(() => {
+      expect(threads().isThreadUnread(refreshed[0])).toBe(false)
+      expect(threads().isThreadUnread(refreshed[1])).toBe(false)
+      expect(threads().isThreadUnread(refreshed[2])).toBe(false)
+      expect(threads().isThreadUnread(refreshed[3])).toBe(true)
+      expect(threads().unreadCount()).toBe(1)
+    })
+    expect(loadThreadReadState("user-1", "")?.readThrough.gaming).toBe(
+      maintenanceAt
+    )
+  })
+
   it("uses server message receipts for connector threads and writes read state", async () => {
     const connector: Session = {
       ...makeSession("external:slack:C123"),
