@@ -2280,6 +2280,30 @@ const handleSimulatorRequest = (
   if (method === "GET" && /^\/api\/v5\/companies\/[^/]+\/members$/.test(path)) {
     return { handled: true, status: 200, body: { members: [] } }
   }
+  // Org inference (backend#2443): credits/usage cards on Settings → Usage and
+  // the per-key share list mount for the simulator's one company.
+  if (method === "GET" && /^\/api\/v5\/companies\/[^/]+\/credits$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        balanceTokens: 0,
+        balanceMillicents: 0,
+        allowances: [],
+        purchases: [],
+        canManage: true,
+      },
+    }
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/companies\/[^/]+\/usage(?:\?|$)/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { rows: [] } }
+  }
+  if (method === "GET" && /^\/api\/v5\/keys\/[^/]+\/shares$/.test(path)) {
+    return { handled: true, status: 200, body: { shares: [] } }
+  }
   if (method === "GET" && path === "/api/v5/companies") {
     return {
       handled: true,

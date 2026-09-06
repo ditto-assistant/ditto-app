@@ -136,11 +136,78 @@ function renderSection() {
   ))
 }
 
+const orgEndpoint = {
+  id: "e-org",
+  slug: "team-ep",
+  name: "Team endpoint",
+  model: "openai/gpt-5.6-luna",
+  kgId: "",
+  systemPrompt: "",
+  memoryDepth: 5,
+  recallEnabled: true,
+  recordEnabled: true,
+  recordTrace: false,
+  recordAttachments: true,
+  streamGranularity: "tool",
+  spendPeriod: "monthly",
+  spendLimitTokens: null,
+  spentTokens: 0,
+  tools: [],
+  aliases: {},
+  modelRoutes: {},
+  modelMode: "default",
+  billingMode: "both",
+  routingMode: "fast",
+  companyId: "c1",
+  createdByUid: "someone-else",
+  accessPolicy: { mintKeys: "members", useKeys: "members", manage: "managers" },
+  status: "active",
+  activation: null,
+  createdAt: new Date("2026-09-06T00:00:00Z"),
+  updatedAt: new Date("2026-09-06T00:00:00Z"),
+}
+
 describe("InferenceEndpointsSection", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.endpoints = []
     mocks.limit = -1
+  })
+
+  it("marks org-owned endpoints and keeps the editor read-only for non-managers", () => {
+    mocks.endpoints = [orgEndpoint]
+    renderSection()
+    expect(screen.getByTestId("org-badge")).toBeInTheDocument()
+    expect(screen.getByText(/keys: members/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    expect(screen.getByTestId("org-readonly")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Provider preference")).toBeNull()
+    expect(
+      screen.getByRole("link", { name: /Manage in the developer console/ })
+    ).toHaveAttribute("href", "https://developer.heyditto.ai/endpoints/e-org")
+  })
+
+  it("shows routing mode and the 'both' billing mode on a personal endpoint and saves them", async () => {
+    mocks.endpoints = [
+      { ...orgEndpoint, id: "e-me", slug: "my-ep", companyId: "" },
+    ]
+    mocks.updateEndpoint.mockResolvedValue({
+      ok: { ...orgEndpoint, id: "e-me", companyId: "" },
+    })
+    renderSection()
+    expect(screen.queryByTestId("org-badge")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    expect(screen.getByLabelText("Provider preference")).toHaveTextContent(
+      /Fast/
+    )
+    expect(screen.getByLabelText("Provider routing")).toHaveTextContent(
+      /My keys first/
+    )
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }))
+    await waitFor(() => expect(mocks.updateEndpoint).toHaveBeenCalled())
+    const [, input] = mocks.updateEndpoint.mock.calls[0]
+    expect(input.routingMode).toBe("fast")
+    expect(input.billingMode).toBe("both")
   })
 
   it("shows the base URL, an empty state and a quickstart", () => {

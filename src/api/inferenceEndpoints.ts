@@ -13,6 +13,20 @@ export const InferenceSpendPeriodSchema = z.enum([
   "never",
 ])
 
+/** ditto = Ditto credits; byok = the caller's keys; both = keys first, Ditto fallback. */
+export const InferenceBillingModeSchema = z.enum(["ditto", "byok", "both"])
+export type InferenceBillingMode = z.infer<typeof InferenceBillingModeSchema>
+/** Provider ranking: cheapest, fastest observed, or a blend (backend#2437). */
+export const InferenceRoutingModeSchema = z.enum(["cheap", "fast", "balanced"])
+export type InferenceRoutingMode = z.infer<typeof InferenceRoutingModeSchema>
+/** Who may mint/use keys and edit an org-owned endpoint (backend#2442). */
+export const InferenceAccessPolicySchema = z.object({
+  mintKeys: z.string().default("members"),
+  useKeys: z.string().default("members"),
+  manage: z.string().default("managers"),
+})
+export type InferenceAccessPolicy = z.infer<typeof InferenceAccessPolicySchema>
+
 /** Endpoint liveness (FUNNEL-CONTRACT §2). Older backends omit it. */
 export const InferenceEndpointStatusSchema = z.enum(["active", "pending_plan"])
 export type InferenceEndpointStatus = z.infer<
@@ -48,7 +62,12 @@ export const InferenceEndpointSchema = z.object({
   aliases: z.record(z.string(), z.string()).default({}),
   modelRoutes: z.record(z.string(), z.string()).default({}),
   modelMode: z.enum(["default", "passthrough"]).default("default"),
-  billingMode: z.enum(["ditto", "byok"]).default("ditto"),
+  billingMode: InferenceBillingModeSchema.default("ditto"),
+  routingMode: InferenceRoutingModeSchema.default("cheap"),
+  // Organization facet/ownership (backend#2419, #2442). "" = personal.
+  companyId: z.string().nullable().default(""),
+  createdByUid: z.string().default(""),
+  accessPolicy: InferenceAccessPolicySchema.optional().nullable(),
   kindRoutes: z.record(z.string(), z.string()).default({}),
   providerOptions: z.record(z.string(), z.unknown()).default({}),
   memoryDepth: z.number().int(),
@@ -209,7 +228,9 @@ export interface InferenceEndpointInput {
   /** requested model id (as sent by a harness) → provider model slug */
   modelRoutes?: Record<string, string>
   modelMode?: "default" | "passthrough"
-  billingMode?: "ditto" | "byok"
+  billingMode?: InferenceBillingMode
+  routingMode?: InferenceRoutingMode
+  companyId?: string | null
   /** request archetype (chat, tool_round, aside, structured_output, probe) → provider model slug */
   kindRoutes?: Record<string, string>
   providerOptions?: Record<string, unknown>

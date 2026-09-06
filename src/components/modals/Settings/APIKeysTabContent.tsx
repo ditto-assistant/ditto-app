@@ -18,6 +18,7 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import type { KeyStorageProvider, KeyStorageStatus } from "@/api/keyStorage"
+import KeyShareControl from "@/components/modals/Settings/KeyShareControl"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -133,6 +134,10 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   const [selectedProviderID, setSelectedProviderID] = createSignal("")
   const [keyDraft, setKeyDraft] = createSignal("")
   const [enabledDraft, setEnabledDraft] = createSignal(true)
+  // Registry providers (backend#2439) may need connection parameters (e.g.
+  // Cloudflare account + gateway id) and custom hosts accept a base URL.
+  const [paramsDraft, setParamsDraft] = createSignal<Record<string, string>>({})
+  const [baseUrlDraft, setBaseUrlDraft] = createSignal("")
 
   const providers = () =>
     providersQuery.isLoading || providersQuery.isPending
@@ -181,6 +186,43 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     })
   )
 
+  // Prefill connection parameters from the stored key when one exists.
+  createEffect(
+    on(
+      () => [selectedProviderID(), selectedStatus()] as const,
+      ([, status]) => {
+        setParamsDraft({ ...(status?.templateParams ?? {}) })
+        setBaseUrlDraft(status?.baseUrlOverride ?? "")
+      }
+    )
+  )
+  const missingParams = createMemo(() => {
+    const provider = selectedProvider()
+    if (!provider) return []
+    return provider.params
+      .filter((p) => p.required && !(paramsDraft()[p.name] ?? "").trim())
+      .map((p) => p.label || p.name)
+  })
+  const connectionExtras = () => {
+    const provider = selectedProvider()
+    const extras: {
+      templateParams?: Record<string, string>
+      baseUrlOverride?: string
+    } = {}
+    if (provider && provider.params.length > 0) {
+      const params: Record<string, string> = {}
+      for (const p of provider.params) {
+        const v = (paramsDraft()[p.name] ?? "").trim()
+        if (v) params[p.name] = v
+      }
+      extras.templateParams = params
+    }
+    if (provider?.acceptsBaseUrl && baseUrlDraft().trim()) {
+      extras.baseUrlOverride = baseUrlDraft().trim().replace(/\/+$/, "")
+    }
+    return extras
+  }
+
   // Keep the Enabled checkbox in sync with the stored state. Tracks the
   // resolved status (not just the provider id) so it updates when the key
   // query finishes loading after a provider has already been auto-selected.
@@ -208,11 +250,20 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
           toast.error(validationError)
           return
         }
+        if (missingParams().length > 0) {
+          toast.error(
+            t(msg("Fill in {{fields}} first"), {
+              fields: missingParams().join(", "),
+            })
+          )
+          return
+        }
         await upsertMutation.mutateAsync([
           {
             provider: provider.id,
             key,
             enabled: enabledDraft(),
+            ...connectionExtras(),
           },
         ])
         setKeyDraft("")
@@ -475,6 +526,77 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                       </Show>
                     </div>
 
+                    <Show
+                      when={
+                        provider().params.length > 0 ||
+                        provider().acceptsBaseUrl
+                      }
+                    >
+                      <div
+                        class="space-y-3 rounded-md border bg-background/60 p-3"
+                        data-testid="provider-connection-params"
+                      >
+                        <label class="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          <T>Connection</T>
+                        </label>
+                        <For each={provider().params}>
+                          {(param) => (
+                            <div class="space-y-1">
+                              <label
+                                class="text-sm"
+                                for={`provider-param-${param.name}`}
+                              >
+                                {param.label || param.name}
+                                <Show when={!param.required}>
+                                  <span class="ml-1 text-xs text-muted-foreground">
+                                    <T>(optional)</T>
+                                  </span>
+                                </Show>
+                              </label>
+                              <Input
+                                id={`provider-param-${param.name}`}
+                                type="text"
+                                autocomplete="off"
+                                spellcheck={false}
+                                value={paramsDraft()[param.name] ?? ""}
+                                placeholder={param.placeholder}
+                                onInput={(event) =>
+                                  setParamsDraft((d) => ({
+                                    ...d,
+                                    [param.name]: event.currentTarget.value,
+                                  }))
+                                }
+                              />
+                            </div>
+                          )}
+                        </For>
+                        <Show when={provider().acceptsBaseUrl}>
+                          <div class="space-y-1">
+                            <label class="text-sm" for="provider-base-url">
+                              <T>Base URL</T>
+                            </label>
+                            <Input
+                              id="provider-base-url"
+                              type="url"
+                              autocomplete="off"
+                              spellcheck={false}
+                              value={baseUrlDraft()}
+                              placeholder="https://gateway.example.com/v1"
+                              onInput={(event) =>
+                                setBaseUrlDraft(event.currentTarget.value)
+                              }
+                            />
+                            <p class="text-xs text-muted-foreground">
+                              <T>
+                                Any host that speaks the OpenAI chat-completions
+                                API, including another Ditto endpoint.
+                              </T>
+                            </p>
+                          </div>
+                        </Show>
+                      </div>
+                    </Show>
+
                     <div class="flex flex-col gap-3 rounded-md border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between">
                       <label class="flex items-center gap-3 text-sm font-medium">
                         <input
@@ -517,6 +639,11 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                         </Button>
                       </div>
                     </div>
+
+                    <KeyShareControl
+                      provider={provider().id}
+                      configured={!!selectedStatus()?.configured}
+                    />
                   </div>
                 </div>
               )}
