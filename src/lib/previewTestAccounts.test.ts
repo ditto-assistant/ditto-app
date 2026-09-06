@@ -59,6 +59,15 @@ describe("preview test account roster", () => {
     expect(() =>
       rosterFromPRBody("<!-- preview-accounts {not json} -->")
     ).toThrow(/valid JSON/)
+    // Documentation of the syntax inside code must not be treated as a block.
+    expect(
+      rosterFromPRBody(
+        'Override with `<!-- preview-accounts {...} -->` or `none`.\n```\n<!-- preview-accounts {"accounts":[]} -->\n```\n'
+      )
+    ).toBeNull()
+    expect(
+      rosterFromPRBody("see <!-- preview-accounts none --> inline")
+    ).toBeNull()
     expect(resolveRoster(defaultRoster, undefined).accounts.length).toBe(
       defaultRoster.accounts.length
     )
