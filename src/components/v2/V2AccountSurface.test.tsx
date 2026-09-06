@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { TranslationProvider } from "solid-translate"
 import V2AccountSurface from "./V2AccountSurface"
 import { V2ShellNavigationContext } from "./V2ShellNavigationContext"
 
@@ -191,6 +192,31 @@ vi.mock("@/components/v2/V2FilesDirectory", () => ({
   }),
 }))
 
+function renderAccountLanding() {
+  mocks.settingsTab = "general"
+  return render(() => (
+    <TranslationProvider
+      translations={{
+        sourceLocale: "en",
+        locales: ["en", "es", "ja"],
+        loaders: {},
+      }}
+      sourceLocale="en"
+      persistLocale={{ key: "ditto:locale" }}
+    >
+      <V2ShellNavigationContext.Provider
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    </TranslationProvider>
+  ))
+}
+
 describe("V2AccountSurface", () => {
   beforeEach(() => {
     mocks.isDesktop = true
@@ -232,6 +258,7 @@ describe("V2AccountSurface", () => {
     mocks.addAccount.mockResolvedValue(undefined)
     mocks.switchAccount.mockReset()
     mocks.switchAccount.mockResolvedValue(undefined)
+    localStorage.removeItem("ditto:locale")
     vi.clearAllMocks()
   })
 
@@ -707,5 +734,25 @@ describe("V2AccountSurface", () => {
       "preferences"
     )
     expect(mocks.setSettingsSurfaceTab).toHaveBeenNthCalledWith(2, "workflows")
+  })
+
+  it("offers every app language on Account, labeled by its own endonym", () => {
+    renderAccountLanding()
+
+    const select = screen.getByLabelText("Language") as HTMLSelectElement
+    expect(
+      Array.from(select.options).map((option) => option.textContent)
+    ).toEqual(["English", "Español", "日本語"])
+    expect(select.value).toBe("en")
+  })
+
+  it("switches the app language from Account and persists the choice", async () => {
+    renderAccountLanding()
+
+    const select = screen.getByLabelText("Language") as HTMLSelectElement
+    fireEvent.change(select, { target: { value: "ja" } })
+
+    await waitFor(() => expect(localStorage.getItem("ditto:locale")).toBe("ja"))
+    expect(select.value).toBe("ja")
   })
 })
