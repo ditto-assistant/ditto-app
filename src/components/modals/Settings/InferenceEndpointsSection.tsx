@@ -54,7 +54,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { ThemedSelect } from "@/components/ui/themed-select"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useSelectedKgID } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
@@ -1561,7 +1561,7 @@ const InferenceEndpointsSection: Component = () => {
   const agents = createMemo<ChatAgent[]>(() =>
     agentsQuery.isSuccess ? (agentsQuery.data?.agents ?? []) : []
   )
-  const activeKgID = useActiveGraphKgID()
+  const activeKgID = useSelectedKgID()
   const { user } = useAuth()
   const createEndpoint = useCreateInferenceEndpoint()
   const updateEndpoint = useUpdateInferenceEndpoint()
@@ -1585,10 +1585,19 @@ const InferenceEndpointsSection: Component = () => {
   })
 
   const baseUrl = createMemo(
-    () => endpoints.data?.baseUrl ?? "https://api.heyditto.ai/v1"
+    () =>
+      (endpoints.isSuccess ? endpoints.data?.baseUrl : undefined) ??
+      "https://api.heyditto.ai/v1"
   )
-  const list = createMemo(() => endpoints.data?.endpoints ?? [])
-  const limit = createMemo(() => endpoints.data?.limit ?? INFERENCE_UNLIMITED)
+  // Guard every .data read: a cold or re-keyed query suspends the app shell.
+  const list = createMemo(() =>
+    endpoints.isSuccess ? (endpoints.data?.endpoints ?? []) : []
+  )
+  const limit = createMemo(() =>
+    endpoints.isSuccess
+      ? (endpoints.data?.limit ?? INFERENCE_UNLIMITED)
+      : INFERENCE_UNLIMITED
+  )
   const atLimit = createMemo(
     () => limit() !== INFERENCE_UNLIMITED && list().length >= limit()
   )

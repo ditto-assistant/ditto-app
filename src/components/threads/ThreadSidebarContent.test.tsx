@@ -208,6 +208,7 @@ vi.mock("@/hooks/usePendingAgentThread", () => ({
 // the sidebar renders without a QueryClient/Auth provider (writable by default).
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useSelectedKgWritable: () => () => threadState.writable,
+  useSelectedKgID: () => () => "",
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({

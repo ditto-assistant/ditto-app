@@ -30,7 +30,12 @@ export const INFERENCE_KEYS_QUERY_KEY = "inferenceEndpointKeys"
 export function useInferenceEndpoints(kg?: Accessor<string | undefined>) {
   const scope = () => kg?.() || ""
   return useDittoQuery({
-    queryKey: () => [INFERENCE_ENDPOINTS_QUERY_KEY, scope()],
+    // The caller-scoped list keeps its original key so persisted caches stay
+    // warm; only a graph-scoped list gets its own key.
+    queryKey: () =>
+      scope()
+        ? [INFERENCE_ENDPOINTS_QUERY_KEY, scope()]
+        : [INFERENCE_ENDPOINTS_QUERY_KEY],
     url: () =>
       scope()
         ? `/api/v5/inference/endpoints?kg=${encodeURIComponent(scope())}`

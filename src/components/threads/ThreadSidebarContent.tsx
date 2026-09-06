@@ -42,7 +42,10 @@ import {
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { msg, T, useT } from "@/i18n"
-import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import {
+  useSelectedKgID,
+  useSelectedKgWritable,
+} from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
@@ -165,8 +168,10 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     () => new Map((agents() ?? []).map((agent) => [agent.id, agent]))
   )
   // The graph the listed agents live in; the move / merge / transfer dialogs
-  // scope their requests to it.
-  const activeGraph = useActiveGraphState()
+  // scope their requests to it. Resolved from the accessible-graph list only
+  // (no redirect query): this sits in the always-mounted shell.
+  const selectedKgID = useSelectedKgID()
+  const currentKgID = () => selectedKgID() ?? ""
 
   // The backend returns a synthetic "main" session (its queue/stream state);
   // it drives the fixed Main Agent item below, so drop it from the named list to
@@ -334,7 +339,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     const known = new Map(agentsById())
     for (const folder of [...model().chatFolders, ...model().externalFolders]) {
       if (!known.has(folder.agentId)) {
-        known.set(folder.agentId, agentFromFolder(folder, activeGraph().kgID))
+        known.set(folder.agentId, agentFromFolder(folder, currentKgID()))
       }
     }
     return [...known.values()]
@@ -346,7 +351,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         <AgentFolderSection
           agent={agentsById().get(folder.agentId)}
           agents={menuAgents()}
-          currentKgID={activeGraph().kgID}
+          currentKgID={currentKgID()}
           folder={folder}
           open={isFolderOpen(folder.key, folder.threads.length + 1)}
           onToggle={() => toggleFolder(folder.key, folder.threads.length + 1)}
