@@ -1254,7 +1254,8 @@ const EndpointCard: Component<{
       | "recallEnabled"
       | "recordEnabled"
       | "recordTrace"
-      | "recordAttachments",
+      | "recordAttachments"
+      | "toolCompression",
     value: boolean
   ) => void
 }> = (props) => {
@@ -1456,6 +1457,16 @@ const EndpointCard: Component<{
             })}
           />
           <T>Save attachments</T>
+        </label>
+        <label class="flex items-center gap-2 text-xs">
+          <Switch
+            checked={props.endpoint.toolCompression}
+            onChange={(v) => props.onToggle("toolCompression", v)}
+            aria-label={t(msg("Compress tool descriptions for {{slug}}"), {
+              slug: props.endpoint.slug,
+            })}
+          />
+          <T>Compress tool descriptions</T>
         </label>
       </div>
       <div class="flex gap-1">

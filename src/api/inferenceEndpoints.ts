@@ -79,6 +79,7 @@ export const InferenceEndpointSchema = z.object({
   recordEnabled: z.boolean(),
   recordTrace: z.boolean().default(false),
   recordAttachments: z.boolean().default(true),
+  toolCompression: z.boolean().default(false),
   status: InferenceEndpointStatusSchema.default("active"),
   activation: InferenceEndpointActivationSchema.optional().nullable(),
   createdAt: z.coerce.date(),
@@ -245,6 +246,8 @@ export interface InferenceEndpointInput {
   recordEnabled?: boolean
   recordTrace?: boolean
   recordAttachments?: boolean
+  /** replace the harness tool descriptions with stored condensed rewrites */
+  toolCompression?: boolean
 }
 
 export type InferenceKeyExpiry =
