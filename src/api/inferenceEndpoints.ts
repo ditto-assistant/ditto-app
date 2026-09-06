@@ -81,6 +81,7 @@ export const InferenceEndpointSchema = z.object({
   recordAttachments: z.boolean().default(true),
   toolCompression: z.boolean().default(false),
   precompactAtTokens: z.number().default(0),
+  resultCompression: z.enum(["off", "conservative", "grouped"]).default("off"),
   status: InferenceEndpointStatusSchema.default("active"),
   activation: InferenceEndpointActivationSchema.optional().nullable(),
   createdAt: z.coerce.date(),
@@ -268,6 +269,8 @@ export interface InferenceEndpointInput {
   toolCompression?: boolean
   /** start a background compaction snapshot once a session's prompt reaches this many tokens; 0 disables */
   precompactAtTokens?: number
+  /** tool results compressed at ingestion: off | conservative | grouped */
+  resultCompression?: "off" | "conservative" | "grouped"
 }
 
 export type InferenceKeyExpiry =

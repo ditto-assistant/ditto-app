@@ -722,6 +722,9 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const [precompactAtTokens, setPrecompactAtTokens] = createSignal(
     props.endpoint.precompactAtTokens
   )
+  const [resultCompression, setResultCompression] = createSignal<
+    "off" | "conservative" | "grouped"
+  >(props.endpoint.resultCompression)
   const [contextCompaction, setContextCompaction] = createSignal<
     "off" | "light" | "balanced" | "aggressive"
   >(props.endpoint.contextCompaction)
@@ -814,6 +817,7 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
         routingMode: routingMode(),
         contextCompaction: contextCompaction(),
         precompactAtTokens: precompactAtTokens(),
+        resultCompression: resultCompression(),
         memoryDepth: depth(),
         maxToolRounds: rounds(),
         systemPrompt: systemPrompt().trim(),
@@ -1000,6 +1004,40 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
               short head-and-tail digest on every later request of the session.
               Lower cost per round on long sessions; the model can re-run a tool
               if it needs the full output again.
+            </T>
+          </p>
+        </div>
+        <div class="space-y-1">
+          <Label for={`result-compression-${props.endpoint.id}`}>
+            <T>Tool result compression</T>
+          </Label>
+          <ThemedSelect
+            id={`result-compression-${props.endpoint.id}`}
+            value={resultCompression()}
+            options={[
+              { value: "off", label: t(msg("Off")) },
+              {
+                value: "conservative",
+                label: t(msg("Conservative · lossless cleanup")),
+              },
+              {
+                value: "grouped",
+                label: t(
+                  msg("Grouped · fold repetitive log lines with counts")
+                ),
+              },
+            ]}
+            onChange={setResultCompression}
+            aria-label={t(msg("Tool result compression"))}
+          />
+          <p class="text-xs text-muted-foreground">
+            <T>
+              Tool output is compressed the moment it enters the transcript, the
+              same way on every request, so prompt caching keeps working.
+              Conservative strips escape codes, trailing spaces, blank-line runs
+              and exact repeats. Grouped also folds log lines that differ only
+              in numbers, times or ids into one line with an exact count; code,
+              diffs and JSON are never grouped.
             </T>
           </p>
         </div>
