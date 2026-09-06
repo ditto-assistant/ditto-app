@@ -1,7 +1,7 @@
 import { For, Show } from "solid-js"
 import { artifactMentionId } from "@/lib/contextMentions"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
-import type { JSX } from "solid-js"
+import { useArtifactMention } from "@/hooks/useArtifactMention"
 import AppIcon from "@/components/apps/AppIcon"
 import { SiGithub } from "@/lib/brand-icons"
 import {
@@ -43,20 +43,23 @@ export const splitSerializedContextMentions = (text: string): Segment[] => {
   return segments.length > 0 ? segments : [{ text }]
 }
 
-function ArtifactMentionLink(props: {
-  id: string
-  label: string
-  children: JSX.Element
-}) {
+function ArtifactMentionLink(props: { id: string; iconMarkup: string }) {
   const { viewArtifact } = useArtifactViewer()
+  const { title, agentId } = useArtifactMention(() => props.id)
   return (
     <button
       type="button"
       class="context-mention context-mention-solid rounded-sm bg-primary/15 text-primary underline underline-offset-2"
-      aria-label={`Open attachment: ${props.label}`}
-      onClick={() => viewArtifact(props.id)}
+      aria-label={`Open attachment: ${title()}`}
+      title={title()}
+      onClick={() => viewArtifact(props.id, agentId())}
     >
-      {props.children}
+      <span
+        class="h-3 w-3 [&>svg]:h-full [&>svg]:w-full"
+        aria-hidden="true"
+        innerHTML={props.iconMarkup}
+      />
+      <span>{title()}</span>
     </button>
   )
 }
@@ -138,9 +141,7 @@ export function ContextMentionBadge(props: {
       fallback={badge()}
     >
       {(id) => (
-        <ArtifactMentionLink id={id()} label={display().label}>
-          {contents()}
-        </ArtifactMentionLink>
+        <ArtifactMentionLink id={id()} iconMarkup={display().iconMarkup} />
       )}
     </Show>
   )

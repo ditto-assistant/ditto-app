@@ -147,3 +147,18 @@ describe("ArtifactMentionPreview", () => {
     ).toBeInTheDocument()
   })
 })
+
+it("shows only the clickable thumbnail in message history, retaining its accessible title", () => {
+  state.query = { isSuccess: true, data: image }
+  const { container } = render(() => (
+    <ArtifactMentionPreview id="file-id" thumbnailOnly />
+  ))
+  const button = screen.getByRole("button", {
+    name: "Open attachment: diagram.png",
+  })
+  expect(button.textContent).toBe("")
+  expect(screen.getByRole("img")).toBeInTheDocument()
+  fireEvent.click(button)
+  expect(state.open).toHaveBeenCalledWith("file-id", "agent-test")
+  expect(container.querySelector("span.truncate")).toBeNull()
+})

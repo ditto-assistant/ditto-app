@@ -1,7 +1,20 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+const fileMetadata = vi.hoisted(() => ({ title: (): string => "photo.png" }))
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useAgentArtifactPreview: () => ({
+    isSuccess: true,
+    get data() {
+      return { artifact: { title: fileMetadata.title() } }
+    },
+  }),
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "main" }),
+}))
 vi.mock("@/components/ArtifactMentionPreview", () => ({
   ArtifactMentionPreview: (props: { id: string }) => (
     <span data-testid="file-preview">{props.id}</span>
@@ -358,7 +371,7 @@ it("opens serialized file mentions by their stable ID and provides a preview", (
     <MarkdownRenderer>{`@file:photo-png--${id} what is this?`}</MarkdownRenderer>
   ))
   fireEvent.click(
-    screen.getByRole("button", { name: /Open artifact: photo png/ })
+    screen.getByRole("button", { name: /Open artifact: photo.png/ })
   )
   expect(viewArtifactMock).toHaveBeenCalledWith(id)
   expect(screen.getByTestId("file-preview")).toHaveTextContent(id)
@@ -370,4 +383,31 @@ it("does not resolve file-like text inside a code fence", () => {
     </MarkdownRenderer>
   ))
   expect(screen.queryByTestId("file-preview")).not.toBeInTheDocument()
+})
+
+it("updates old path mentions after a rename without replacing the inline button", async () => {
+  const [title, setTitle] = createSignal("emission-distribution.png")
+  fileMetadata.title = title
+  const id = "12345678-1234-1234-1234-123456789abc"
+  const [message, setMessage] = createSignal(
+    `@file:messages-dfda0847-c34-input-1-pasted-image--${id} thoughts?`
+  )
+  const { container } = render(() => (
+    <MarkdownRenderer>{message()}</MarkdownRenderer>
+  ))
+  const button = screen.getByRole("button", {
+    name: "Open artifact: emission-distribution.png",
+  })
+  expect(button).not.toHaveTextContent("messages")
+  setTitle("<" + "b>Renamed</b>.png")
+  expect(button).toHaveTextContent("<" + "b>Renamed</b>.png")
+  expect(button.querySelector("b")).toBeNull()
+  expect(container.querySelector("[data-context-file-id]")).toBe(button)
+  setMessage(`${message()} More text`)
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Open artifact: " + title() })
+    ).toBeInTheDocument()
+  )
+  fileMetadata.title = () => "photo.png"
 })
