@@ -53,16 +53,19 @@ import {
   FileText,
   Image as ImageIcon,
   Loader2,
-  Paperclip,
   Play,
   Reply,
   SmilePlus,
   X,
 } from "@/components/v2/V2AppIcons"
+import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
+import { useComposerCamera } from "@/components/composer/useComposerCamera"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
-import { V2Glyph } from "@/components/v2/V2Brand"
+import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
+import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useFeature } from "@/hooks/useFeatures"
 import { useConnectorDittoChat } from "@/hooks/useConnectorDittoChat"
 import {
@@ -1018,6 +1021,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const providerLabel = () =>
     props.session.metadata?.connector || PLATFORM_LABEL[platform()]
 
+  const { hasAudioInput } = useAudioInputAvailability()
+  // "Camera" must open a camera on a laptop too, not a file dialog.
+  const camera = useComposerCamera((file) => attachFiles([file]))
   const connectorsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
   const sendFlagEnabled = useFeature(FLAG_CHAT_CONNECTORS_SEND)
 
@@ -1025,8 +1031,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // failed-send restores below and the live `@ditto` prefix detection both
   // feed off it.
   const [draft, setDraft] = createSignal("")
-  // Files staged for the next thread send: pasted, picked, or dropped.
+  // Files staged for the next send: pasted, picked, dropped, or recorded.
   const [files, setFiles] = createSignal<File[]>([])
+  // The voice recorder replaces the composer row while it is open, the same
+  // way it does in the main composer.
+  const [recording, setRecording] = createSignal(false)
   // The message the next send replies to, and the one being rewritten. They
   // are mutually exclusive: an edit replaces a message, a reply answers one.
   const [replyTo, setReplyTo] = createSignal<ConnectorMessage | null>(null)
@@ -1056,7 +1065,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const [discordPermissionError, setDiscordPermissionError] =
     createSignal(false)
   let fieldRef: HTMLTextAreaElement | undefined
-  let fileInputRef: HTMLInputElement | undefined
   const setFieldRef = (element: HTMLTextAreaElement): void => {
     fieldRef = element
   }
@@ -1353,13 +1361,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   /**
-   * Files only make sense for the platform thread — Ditto mode is a private
-   * text exchange — so staging is refused (with the reason) outside it.
+   * Stages files for the next send. Both modes take them: the thread posts
+   * them to the platform, and Ditto mode uploads them as attachments on the
+   * private ask — "what is this?" about a screenshot is the whole point of
+   * asking Ditto about a chat.
    */
   const attachFiles = (incoming: readonly File[]): void => {
     if (incoming.length === 0) return
-    if (mode() === "ditto" || !composer().enabled) {
-      toast.error(t(msg("Switch to the thread to send files")))
+    if (mode() === "thread" && !composer().enabled) {
+      toast.error(composer().hint)
       return
     }
     const named = incoming.map((file) => {
@@ -1383,9 +1393,22 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     fieldRef?.focus()
   }
 
+  /**
+   * Why attaching is unavailable right now, or "" when it is fine. Ditto mode
+   * only needs a place to put the files; the thread needs a connection that
+   * can actually send them.
+   */
+  const attachDisabledReason = (): string => {
+    if (mode() === "ditto")
+      return dittoChat.isSending() ? t(msg("Ditto is answering…")) : ""
+    if (!composer().enabled) return composer().hint
+    return thread.isSending() ? t(msg("Sending…")) : ""
+  }
+
   const canSubmit = (): boolean => {
     if (mode() === "ditto") {
-      return !dittoChat.isSending() && draft().trim().length > 0
+      if (dittoChat.isSending()) return false
+      return draft().trim().length > 0 || files().length > 0
     }
     if (!composer().enabled || thread.isSending()) return false
     // An edit must have text: saving an empty message would be a delete, and
@@ -1520,9 +1543,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (mode() === "ditto") {
       if (dittoChat.isSending()) return
       const text = draftHasDittoPrefix(raw) ? stripDittoPrefix(raw) : raw.trim()
-      if (!text) return
+      const attached = files()
+      if (!text && attached.length === 0) return
       setThreadRetry(null)
-      dittoChat.send(text)
+      setFiles([])
+      dittoChat.send(text, attached)
     } else {
       if (!composer().enabled || thread.isSending()) return
       const text = raw.trim()
@@ -1685,7 +1710,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         data-mode={mode()}
         data-testid="v2-connector-composer"
         onDragOver={(event) => {
-          if (mode() === "ditto" || !composer().enabled) return
+          // Ditto mode accepts files too, so only a thread that cannot send
+          // refuses the drop.
+          if (mode() === "thread" && !composer().enabled) return
           if (!event.dataTransfer?.types.includes("Files")) return
           // Without this the browser navigates away to the dropped file.
           event.preventDefault()
@@ -1945,156 +1972,183 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             </For>
           </ul>
         </Show>
-        <div class="v2-connector-composer-row">
-          <input
-            ref={(element) => {
-              fileInputRef = element
-            }}
-            class="sr-only"
-            type="file"
-            multiple
-            tabindex="-1"
-            aria-hidden="true"
-            onChange={(event) => {
-              attachFiles([...(event.currentTarget.files ?? [])])
-              // Reset so picking the same file twice in a row still fires.
-              event.currentTarget.value = ""
-            }}
-          />
-          <Show when={mode() === "thread"}>
+        <Show
+          when={!recording()}
+          fallback={
+            <InlineVoiceRecorder
+              onAttachAudio={(file) => {
+                setRecording(false)
+                attachFiles([file])
+              }}
+              onTranscribe={(text) => {
+                setRecording(false)
+                // Transcription joins the draft rather than replacing it: the
+                // user may have typed half the question already.
+                setDraft((current) =>
+                  current.trim() ? `${current.trimEnd()} ${text}` : text
+                )
+                fieldRef?.focus()
+              }}
+              onCancel={() => setRecording(false)}
+            />
+          }
+        >
+          <div class="v2-connector-composer-row">
+            {/* The same attach control the main composer uses: camera, photo
+              library (handhelds), files — in the thread AND in the private
+              Ditto rail. */}
+            <ComposerAttachMenu
+              trigger="paperclip"
+              triggerClass="v2-connector-composer-attach"
+              triggerAriaLabel={t(msg("Attach files"))}
+              galleryVideo={mode() === "thread"}
+              disabled={attachDisabledReason() !== ""}
+              disabledReason={attachDisabledReason()}
+              onCamera={camera.open}
+              onFiles={(picked) => attachFiles(picked)}
+            />
+            {camera.surface()}
+            {/* Voice: dictate the message, or attach the recording itself. The
+              private Ditto rail needs this as much as the thread does. */}
+            <Show when={hasAudioInput()}>
+              <button
+                type="button"
+                class="v2-connector-composer-attach"
+                disabled={attachDisabledReason() !== ""}
+                onClick={() => setRecording(true)}
+                aria-label={t(msg("Record a voice message"))}
+                title={
+                  attachDisabledReason() || t(msg("Record a voice message"))
+                }
+                data-testid="composer-record"
+              >
+                <V2Icon name="mic" size={18} />
+              </button>
+            </Show>
+            <div class="v2-connector-composer-fieldwrap">
+              <Show when={mode() === "ditto"}>
+                <span class="v2-connector-field-glyph" aria-hidden="true">
+                  <V2Glyph size={16} />
+                </span>
+              </Show>
+              <textarea
+                ref={setFieldRef}
+                class="v2-connector-composer-field"
+                rows="1"
+                placeholder={
+                  mode() === "ditto"
+                    ? t(msg("Ask Ditto privately about this chat…"))
+                    : connectorComposerPlaceholder(chatLabel())
+                }
+                aria-label={
+                  mode() === "ditto"
+                    ? t(msg("Ask Ditto privately about this chat…"))
+                    : connectorComposerPlaceholder(chatLabel())
+                }
+                value={draft()}
+                onInput={(event) => {
+                  const next = event.currentTarget.value
+                  const retry = threadRetry()
+                  // The retry key belongs only to the exact restored message.
+                  // Once the user edits it, even editing back to the same text
+                  // is a new intent and must receive a fresh key.
+                  if (retry && next !== retry.text) setThreadRetry(null)
+                  setDraft(next)
+                  // Typing is what the user is doing right now; an emptied
+                  // composer means they stopped.
+                  if (next.trim()) pingTyping()
+                  else cancelTyping()
+                  setMentionCaret(
+                    event.currentTarget.selectionStart ?? next.length
+                  )
+                  setMentionHighlight(0)
+                  // The roster is only worth fetching once the user reaches for
+                  // a mention; before that this thread costs nothing extra.
+                  if (!mentionsRequested() && next.includes("@")) {
+                    setMentionsRequested(true)
+                  }
+                  autoGrow(event.currentTarget)
+                }}
+                onClick={(event) =>
+                  setMentionCaret(event.currentTarget.selectionStart ?? 0)
+                }
+                onKeyUp={(event) =>
+                  setMentionCaret(event.currentTarget.selectionStart ?? 0)
+                }
+                onPaste={(event) => {
+                  const pasted = [...(event.clipboardData?.files ?? [])]
+                  if (pasted.length === 0) return
+                  // A screenshot paste carries both an image file and (on some
+                  // platforms) a junk text/html fallback. Take the files and stop
+                  // the markup from landing in the draft.
+                  event.preventDefault()
+                  attachFiles(pasted)
+                }}
+                onKeyDown={(event) => {
+                  // The mention picker owns the arrows, Enter, Tab and Escape
+                  // while it is open: Enter must complete the name the user is
+                  // typing, not post a message with half of it.
+                  if (handleMentionKey(event)) return
+                  if (event.key === "Escape" && (replyTo() || editing())) {
+                    event.preventDefault()
+                    if (editing()) cancelEdit()
+                    setReplyTo(null)
+                    return
+                  }
+                  // isComposing: Enter during CJK IME composition confirms the
+                  // candidate, it must not send — same guard as GenUICard's
+                  // reply field and the main composer.
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.isComposing
+                  ) {
+                    event.preventDefault()
+                    submit()
+                  }
+                }}
+              />
+            </div>
             <button
               type="button"
-              class="v2-connector-composer-attach"
-              disabled={!composer().enabled || thread.isSending()}
-              onClick={() => fileInputRef?.click()}
-              aria-label={t(msg("Attach files"))}
-              title={t(msg("Attach files"))}
-              data-testid="composer-attach"
-            >
-              <Paperclip size={18} aria-hidden="true" />
-            </button>
-          </Show>
-          <div class="v2-connector-composer-fieldwrap">
-            <Show when={mode() === "ditto"}>
-              <span class="v2-connector-field-glyph" aria-hidden="true">
-                <V2Glyph size={16} />
-              </span>
-            </Show>
-            <textarea
-              ref={setFieldRef}
-              class="v2-connector-composer-field"
-              rows="1"
-              placeholder={
-                mode() === "ditto"
-                  ? t(msg("Ask Ditto privately about this chat…"))
-                  : connectorComposerPlaceholder(chatLabel())
-              }
+              class="v2-connector-composer-send"
+              onClick={submit}
+              disabled={!canSubmit()}
               aria-label={
                 mode() === "ditto"
-                  ? t(msg("Ask Ditto privately about this chat…"))
-                  : connectorComposerPlaceholder(chatLabel())
-              }
-              value={draft()}
-              onInput={(event) => {
-                const next = event.currentTarget.value
-                const retry = threadRetry()
-                // The retry key belongs only to the exact restored message.
-                // Once the user edits it, even editing back to the same text
-                // is a new intent and must receive a fresh key.
-                if (retry && next !== retry.text) setThreadRetry(null)
-                setDraft(next)
-                // Typing is what the user is doing right now; an emptied
-                // composer means they stopped.
-                if (next.trim()) pingTyping()
-                else cancelTyping()
-                setMentionCaret(
-                  event.currentTarget.selectionStart ?? next.length
-                )
-                setMentionHighlight(0)
-                // The roster is only worth fetching once the user reaches for
-                // a mention; before that this thread costs nothing extra.
-                if (!mentionsRequested() && next.includes("@")) {
-                  setMentionsRequested(true)
-                }
-                autoGrow(event.currentTarget)
-              }}
-              onClick={(event) =>
-                setMentionCaret(event.currentTarget.selectionStart ?? 0)
-              }
-              onKeyUp={(event) =>
-                setMentionCaret(event.currentTarget.selectionStart ?? 0)
-              }
-              onPaste={(event) => {
-                const pasted = [...(event.clipboardData?.files ?? [])]
-                if (pasted.length === 0) return
-                // A screenshot paste carries both an image file and (on some
-                // platforms) a junk text/html fallback. Take the files and stop
-                // the markup from landing in the draft.
-                event.preventDefault()
-                attachFiles(pasted)
-              }}
-              onKeyDown={(event) => {
-                // The mention picker owns the arrows, Enter, Tab and Escape
-                // while it is open: Enter must complete the name the user is
-                // typing, not post a message with half of it.
-                if (handleMentionKey(event)) return
-                if (event.key === "Escape" && (replyTo() || editing())) {
-                  event.preventDefault()
-                  if (editing()) cancelEdit()
-                  setReplyTo(null)
-                  return
-                }
-                // isComposing: Enter during CJK IME composition confirms the
-                // candidate, it must not send — same guard as GenUICard's
-                // reply field and the main composer.
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.isComposing
-                ) {
-                  event.preventDefault()
-                  submit()
-                }
-              }}
-            />
-          </div>
-          <button
-            type="button"
-            class="v2-connector-composer-send"
-            onClick={submit}
-            disabled={!canSubmit()}
-            aria-label={
-              mode() === "ditto"
-                ? t(msg("Ask Ditto privately"))
-                : editing()
-                  ? t(msg("Save edit"))
-                  : t(msg("Send message"))
-            }
-          >
-            <Show
-              when={
-                mode() === "ditto" ? dittoChat.isSending() : thread.isSending()
-              }
-              fallback={
-                <Show
-                  when={mode() === "ditto"}
-                  fallback={
-                    <Show
-                      when={editing()}
-                      fallback={<ArrowUp size={18} aria-hidden="true" />}
-                    >
-                      <Check size={18} aria-hidden="true" />
-                    </Show>
-                  }
-                >
-                  <V2Glyph size={18} />
-                </Show>
+                  ? t(msg("Ask Ditto privately"))
+                  : editing()
+                    ? t(msg("Save edit"))
+                    : t(msg("Send message"))
               }
             >
-              <Loader2 size={18} class="animate-spin" aria-hidden="true" />
-            </Show>
-          </button>
-        </div>
+              <Show
+                when={
+                  mode() === "ditto"
+                    ? dittoChat.isSending()
+                    : thread.isSending()
+                }
+                fallback={
+                  <Show
+                    when={mode() === "ditto"}
+                    fallback={
+                      <Show
+                        when={editing()}
+                        fallback={<ArrowUp size={18} aria-hidden="true" />}
+                      >
+                        <Check size={18} aria-hidden="true" />
+                      </Show>
+                    }
+                  >
+                    <V2Glyph size={18} />
+                  </Show>
+                }
+              >
+                <Loader2 size={18} class="animate-spin" aria-hidden="true" />
+              </Show>
+            </button>
+          </div>
+        </Show>
       </div>
     </section>
   )
