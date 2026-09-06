@@ -5,7 +5,9 @@ import {
   updateUserPreferences,
   UserPreferencesUpdate,
 } from "@/api/userPreferences"
+import { MAIN_AGENT_ID } from "@/api/modelPolicy"
 import { DEFAULT_PREFERENCES } from "@/constants"
+import { modelPolicyQueryKey } from "@/hooks/modelPolicyKeys"
 import { ModelPreferences } from "@/types/llm"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "./useUser"
@@ -154,6 +156,10 @@ export function useModelPreferences() {
       // Invalidate user query to ensure consistency
       queryClient.invalidateQueries({
         queryKey: ["user", user()?.uid],
+      })
+      // The Main agent's model policy IS these columns — keep it in sync.
+      queryClient.invalidateQueries({
+        queryKey: modelPolicyQueryKey(user()?.uid, MAIN_AGENT_ID),
       })
     },
   }))

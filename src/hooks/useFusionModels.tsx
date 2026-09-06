@@ -5,6 +5,8 @@ import {
   MAX_FUSION_MODELS,
   updateFusionSelection,
 } from "@/api/fusion"
+import { MAIN_AGENT_ID } from "@/api/modelPolicy"
+import { modelPolicyQueryKey } from "@/hooks/modelPolicyKeys"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -61,6 +63,10 @@ export function useFusionModels() {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: fusionQueryKey() })
+      // The Main agent's model policy mirrors the fusion selection.
+      queryClient.invalidateQueries({
+        queryKey: modelPolicyQueryKey(user()?.uid, MAIN_AGENT_ID),
+      })
     },
   }))
 

@@ -584,6 +584,126 @@ let simulatorFusionSelection = {
   enabled: false,
 }
 
+// --- Per-agent model policies (CONTRACT §1). Main mirrors the user columns;
+// other agents inherit Main until they store an override here. ---
+type SimulatorModelPolicy = {
+  mode: "single" | "fusion"
+  model: string
+  fusionModels: string[]
+  reasoningEffort: string
+  routingMode: "cheap" | "balanced" | "fast"
+  keyMode: "all" | "custom"
+  keyProviders: string[]
+}
+const simulatorAgentModelPolicies = new Map<string, SimulatorModelPolicy>()
+let simulatorMainRoutingMode: SimulatorModelPolicy["routingMode"] = "balanced"
+let simulatorMainKeyMode: SimulatorModelPolicy["keyMode"] = "all"
+let simulatorMainKeyProviders: string[] = []
+
+const simulatorMainModelPolicy = (): SimulatorModelPolicy => ({
+  mode: simulatorFusionSelection.enabled ? "fusion" : "single",
+  model: simulatorUser.preferences.preferredModels.mainModel,
+  fusionModels: [...simulatorFusionSelection.models],
+  reasoningEffort: simulatorUser.preferences.reasoningEffort,
+  routingMode: simulatorMainRoutingMode,
+  keyMode: simulatorMainKeyMode,
+  keyProviders: [...simulatorMainKeyProviders],
+})
+
+const normalizeSimulatorModelPolicy = (
+  input: Partial<SimulatorModelPolicy> | undefined,
+  base: SimulatorModelPolicy
+): SimulatorModelPolicy => {
+  const model =
+    typeof input?.model === "string" && input.model.trim()
+      ? input.model.trim()
+      : base.model
+  const fusionModels = Array.isArray(input?.fusionModels)
+    ? input.fusionModels
+        .filter((slug): slug is string => typeof slug === "string")
+        .filter(
+          (slug, index, all) => slug !== model && all.indexOf(slug) === index
+        )
+        .slice(0, 5)
+    : base.fusionModels
+  const keyMode = input?.keyMode === "custom" ? "custom" : "all"
+  return {
+    mode: input?.mode === "fusion" ? "fusion" : "single",
+    model,
+    fusionModels,
+    reasoningEffort:
+      typeof input?.reasoningEffort === "string"
+        ? input.reasoningEffort
+        : base.reasoningEffort,
+    routingMode:
+      input?.routingMode === "cheap" ||
+      input?.routingMode === "fast" ||
+      input?.routingMode === "balanced"
+        ? input.routingMode
+        : base.routingMode,
+    keyMode,
+    keyProviders:
+      keyMode === "custom" && Array.isArray(input?.keyProviders)
+        ? input.keyProviders.filter(
+            (provider): provider is string => typeof provider === "string"
+          )
+        : [],
+  }
+}
+
+const simulatorModelPolicyResponse = (agentId: string) => {
+  if (agentId === "main") {
+    return {
+      agentId,
+      policy: simulatorMainModelPolicy(),
+      inherited: false,
+      source: "main",
+    }
+  }
+  const override = simulatorAgentModelPolicies.get(agentId)
+  return {
+    agentId,
+    policy: override ?? simulatorMainModelPolicy(),
+    inherited: !override,
+    source: override ? "agent" : "main",
+  }
+}
+
+// Deterministic per-slug provider quotes so the picker can show a best price
+// and provider count without a backend (CONTRACT §3).
+const simulatorProviderQuotes = (slug: string) => {
+  let hash = 0
+  for (const char of slug) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+  const free = slug.endsWith(":free") || slug.includes("gpt-5.6-luna")
+  const base = free ? 0 : 0.2 + (hash % 90) / 10
+  const quote = (
+    provider: string,
+    factor: number,
+    extra: Partial<Record<string, unknown>> = {}
+  ) => ({
+    provider,
+    providerModel: slug,
+    inputPerMillion: Math.round(base * factor * 100) / 100,
+    outputPerMillion: Math.round(base * factor * 4 * 100) / 100,
+    unpriced: false,
+    byok: simulatorKeyStorage.some(
+      (entry) => entry.provider === provider && entry.enabled
+    ),
+    platform: true,
+    p50TtftMs: 400 + (hash % 900),
+    tokensPerSecond: 40 + (hash % 120),
+    errorRate: 0,
+    ...extra,
+  })
+  const quotes = [quote("openrouter", 1)]
+  if (hash % 3 !== 0) quotes.push(quote("gm", 0.8))
+  const vendor = slug.split("/")[0]
+  if (vendor === "openai" || vendor === "anthropic" || vendor === "google") {
+    quotes.push(quote(vendor === "google" ? "google-ai" : vendor, 1.1))
+  }
+  return quotes
+}
+
 // --- Friends + user search (Settings → Friends, share visibility) ---
 
 type SimulatorFriendUser = {
@@ -3497,7 +3617,77 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { threadIds: ["main"] } }
   }
 
-  // First-class agents (sidebar folders, connections).
+  // First-class agents (sidebar folders, connections): the simulator has no
+  // agents, so the app falls back to grouping threads by their own ids.
+  const modelPolicyMatch = path.match(
+    /^\/api\/v5\/chat-agents\/([^/]+)\/model-policy(\?.*)?$/
+  )
+  if (modelPolicyMatch) {
+    const agentId = decodeURIComponent(modelPolicyMatch[1] ?? "main") || "main"
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorModelPolicyResponse(agentId),
+      }
+    }
+    if (method === "PUT") {
+      const body = (options.body ?? {}) as Partial<SimulatorModelPolicy>
+      const next = normalizeSimulatorModelPolicy(
+        body,
+        agentId === "main"
+          ? simulatorMainModelPolicy()
+          : (simulatorAgentModelPolicies.get(agentId) ??
+              simulatorMainModelPolicy())
+      )
+      if (agentId === "main") {
+        simulatorUser.preferences.preferredModels.mainModel = next.model
+        simulatorUser.preferences.reasoningEffort = next.reasoningEffort
+        simulatorFusionSelection = {
+          models: next.fusionModels,
+          enabled: next.mode === "fusion",
+        }
+        simulatorMainRoutingMode = next.routingMode
+        simulatorMainKeyMode = next.keyMode
+        simulatorMainKeyProviders = next.keyProviders
+      } else {
+        simulatorAgentModelPolicies.set(agentId, next)
+      }
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorModelPolicyResponse(agentId),
+      }
+    }
+    if (method === "DELETE") {
+      if (agentId === "main") {
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "the main agent policy cannot be deleted" },
+        }
+      }
+      simulatorAgentModelPolicies.delete(agentId)
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorModelPolicyResponse(agentId),
+      }
+    }
+    return { handled: true, status: 405 }
+  }
+
+  if (method === "GET" && path.startsWith("/api/v5/models/providers")) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const slugs = params.getAll("model").slice(0, 20)
+    const models: Record<
+      string,
+      ReturnType<typeof simulatorProviderQuotes>
+    > = {}
+    for (const slug of slugs) models[slug] = simulatorProviderQuotes(slug)
+    return { handled: true, status: 200, body: { models } }
+  }
+
   if (/^\/api\/v5\/chat-agents(\?.*)?$/.test(path)) {
     if (method === "POST") {
       return {
