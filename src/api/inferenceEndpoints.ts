@@ -55,8 +55,6 @@ export const InferenceEndpointSchema = z.object({
   kgId: z.string().default(""),
   /** Account that owns the endpoint; members of a Ditto see each other's. */
   ownerUid: z.string().default(""),
-  /** Set when the endpoint's agent lives in a company Ditto. */
-  companyId: z.string().optional(),
   systemPrompt: z.string().default(""),
   streamGranularity: InferenceGranularitySchema.default("tool"),
   spendPeriod: InferenceSpendPeriodSchema.default("monthly"),
