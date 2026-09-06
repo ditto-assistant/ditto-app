@@ -47,6 +47,7 @@ import {
   loadThreadReadState,
   markSessionRead,
   persistThreadReadState,
+  repairBulkReadFrontiers,
   type ThreadReadState,
 } from "@/lib/threadReadState"
 
@@ -343,15 +344,23 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     // A cold persisted query can be pending without loading. Wait for actual
     // data before baselining or every historical chat would flash unread.
     if (
-      !sessionsQuery.isPending &&
-      !sessionsQuery.isFetchingNextPage &&
-      !sessionsQuery.hasNextPage &&
-      threadReadState() === null
+      sessionsQuery.isPending ||
+      sessionsQuery.isFetchingNextPage ||
+      sessionsQuery.hasNextPage
     ) {
+      return
+    }
+    const current = threadReadState()
+    if (current === null) {
       const initial = initialThreadReadState(flattenedSessions())
       setThreadReadState(initial)
       persistThreadReadState(uid, kgID, initial)
+      return
     }
+    const repaired = repairBulkReadFrontiers(current, flattenedSessions())
+    if (repaired === current) return
+    setThreadReadState(repaired)
+    persistThreadReadState(uid, kgID, repaired)
   })
 
   const markThreadRead = (sessionId: string, readThrough?: string): void => {

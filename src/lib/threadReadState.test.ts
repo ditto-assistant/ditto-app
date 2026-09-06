@@ -6,6 +6,7 @@ import {
   loadThreadReadState,
   markSessionRead,
   persistThreadReadState,
+  repairBulkReadFrontiers,
   threadReadStateStorageKey,
 } from "./threadReadState"
 
@@ -49,6 +50,37 @@ describe("thread read state", () => {
     expect(markSessionRead(advanced, "chat-1", "2026-09-01T12:05:00Z")).toBe(
       advanced
     )
+  })
+
+  it("repairs a shared maintenance timestamp without hiding real activity", () => {
+    const connector = {
+      ...session("slack", "2026-09-01T12:20:00Z"),
+      type: "external" as const,
+      metadata: { provider: "slack" },
+    }
+    const initial = initialThreadReadState([
+      session("gaming", "2026-09-01T12:00:00Z"),
+      session("cooking", "2026-09-01T12:05:00Z"),
+      session("legal", "2026-09-01T12:10:00Z"),
+      session("research", "2026-09-01T12:15:00Z"),
+      connector,
+    ])
+    const maintenanceAt = "2026-09-05T03:17:23.303055+02:00"
+    const refreshed = [
+      session("gaming", maintenanceAt),
+      session("cooking", maintenanceAt),
+      session("legal", maintenanceAt),
+      session("research", "2026-09-05T04:09:02.387034+02:00"),
+      { ...connector, updatedAt: maintenanceAt },
+    ]
+
+    const repaired = repairBulkReadFrontiers(initial, refreshed)
+
+    expect(isSessionUnread(repaired, refreshed[0])).toBe(false)
+    expect(isSessionUnread(repaired, refreshed[1])).toBe(false)
+    expect(isSessionUnread(repaired, refreshed[2])).toBe(false)
+    expect(isSessionUnread(repaired, refreshed[3])).toBe(true)
+    expect(isSessionUnread(repaired, refreshed[4])).toBe(true)
   })
 
   it("persists separately for each user and workspace", () => {
