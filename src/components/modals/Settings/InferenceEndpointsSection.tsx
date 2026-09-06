@@ -605,7 +605,14 @@ const EndpointTraces: Component<{ endpoint: InferenceEndpoint }> = (props) => {
 }
 
 /** Editable settings for one endpoint. */
-const KIND_ORDER = ["chat", "tool_round", "aside", "structured_output", "probe"]
+const KIND_ORDER = [
+  "chat",
+  "tool_round",
+  "aside",
+  "compaction",
+  "structured_output",
+  "probe",
+]
 
 function kindDescription(kind: string, t: ReturnType<typeof useT>): string {
   switch (kind) {
@@ -615,6 +622,8 @@ function kindDescription(kind: string, t: ReturnType<typeof useT>): string {
       return t(msg("tool results the harness feeds back"))
     case "aside":
       return t(msg("housekeeping prompts under a smaller model"))
+    case "compaction":
+      return t(msg("context-window summaries the harness asks for"))
     case "structured_output":
       return t(msg("JSON / forced-tool answers"))
     case "probe":

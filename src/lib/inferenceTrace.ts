@@ -10,6 +10,7 @@ export type InferenceKind =
   | "chat"
   | "tool_round"
   | "aside"
+  | "compaction"
   | "title"
   | "auto_review"
   | "structured_output"
@@ -40,6 +41,7 @@ const KINDS = new Set<InferenceKind>([
   "chat",
   "tool_round",
   "aside",
+  "compaction",
   "title",
   "auto_review",
   "structured_output",
@@ -108,6 +110,8 @@ export function kindLabel(kind: InferenceKind): string {
       return "Auto-mode review"
     case "aside":
       return "Harness aside"
+    case "compaction":
+      return "Context compaction"
     case "tool_round":
       return "Tool round"
     case "probe":
