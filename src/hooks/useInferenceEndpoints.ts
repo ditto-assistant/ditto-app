@@ -84,8 +84,12 @@ export function useInferenceSessions(endpointId: Accessor<string>) {
   })
 }
 
-export function useInferenceTraces(sessionId: Accessor<string>) {
+export function useInferenceTraces(
+  sessionId: Accessor<string>,
+  enabled: Accessor<boolean> = () => true
+) {
   return useDittoQuery({
+    enabled: () => !!sessionId() && enabled(),
     queryKey: () => ["inferenceTraces", sessionId()],
     url: () =>
       `/api/v5/inference/sessions/${encodeURIComponent(sessionId())}/traces`,

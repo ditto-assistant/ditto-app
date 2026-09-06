@@ -116,3 +116,40 @@ export function kindLabel(kind: InferenceKind): string {
       return "Chat turn"
   }
 }
+
+/** Presentation only: old gateways saved cumulative tool rounds as new pairs.
+ * Preserve every record, but show the shared prompt and exact activity prefix
+ * once. Never fold two human chat requests, or compare across sessions.
+ */
+export function projectInferenceTurns(
+  messages: {
+    id: string
+    sourceContext?: string | null
+    input?: unknown[]
+    output?: unknown[]
+  }[]
+): Map<string, { hidePrompt: boolean; skipOutput: number }> {
+  const result = new Map<string, { hidePrompt: boolean; skipOutput: number }>()
+  const sessions = new Map<string, { prompt: string; output: string[] }>()
+  for (const message of messages) {
+    const context = parseInferenceContext(message.sourceContext)
+    if (!context?.sessionId || !["chat", "tool_round"].includes(context.kind))
+      continue
+    const prompt = JSON.stringify(message.input || [])
+    const output = (message.output || []).map((part) => JSON.stringify(part))
+    const previous = sessions.get(context.sessionId)
+    const continuation =
+      context.kind === "tool_round" && previous?.prompt === prompt
+    let skipOutput = 0
+    if (
+      continuation &&
+      previous.output.length <= output.length &&
+      previous.output.every((part, i) => part === output[i])
+    ) {
+      skipOutput = previous.output.length
+    }
+    result.set(message.id, { hidePrompt: !!continuation, skipOutput })
+    sessions.set(context.sessionId, { prompt, output })
+  }
+  return result
+}

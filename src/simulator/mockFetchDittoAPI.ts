@@ -2775,6 +2775,85 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { tools: [] } }
   }
 
+  if (/^\/api\/v5\/inference\/sessions\/[^/]+\/traces$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        session: {
+          id: "sim-session-1",
+          endpointId: "sim-endpoint-2",
+          sessionKey: "sim",
+          firstSeenAt: simulatorTimestamp,
+          lastSeenAt: simulatorTimestamp,
+        },
+        traces: [1, 2].map((n) => ({
+          id: `sim-trace-${n}`,
+          sessionId: "sim-session-1",
+          model: n === 1 ? "Claude Sonnet" : "Claude Haiku",
+          createdAt: `2026-04-30T09:4${n}:00.000Z`,
+          promptTokens: 2400,
+          completionTokens: 180,
+        })),
+      },
+    }
+  }
+  if (/^\/api\/v5\/inference\/traces\/[^/]+\/content$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        systemPrompt:
+          "You are a coding assistant. Inspect the repository, make focused changes, and verify them with tests.",
+        systemPromptAvailable: true,
+        trace: {
+          request: {
+            messages: [
+              {
+                role: "user",
+                content:
+                  "Find and fix the login redirect loop, then run the tests.",
+              },
+              {
+                role: "assistant",
+                content: "I’ll inspect the callback.",
+                tool_calls: [
+                  {
+                    id: "read-1",
+                    function: {
+                      name: "Read",
+                      arguments: '{"file_path":"src/auth/callback.ts"}',
+                    },
+                  },
+                ],
+              },
+              {
+                role: "tool",
+                tool_call_id: "read-1",
+                content:
+                  "The callback redirects before authentication is ready.",
+              },
+              {
+                role: "user",
+                content:
+                  "<system-reminder>Keep working until verified.</system-reminder>",
+              },
+            ],
+          },
+          response: { content: "The redirect now preserves the destination." },
+          usage: {
+            promptTokens: 2400,
+            completionTokens: 180,
+            cachedTokens: 2100,
+          },
+          timing: { durationMs: 3200 },
+          toolCalls: [],
+          memory: { injected: 0 },
+        },
+      },
+    }
+  }
+
   if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/keys$/.test(path)) {
     return { handled: true, status: 200, body: { keys: [] } }
   }
