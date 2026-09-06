@@ -158,10 +158,17 @@ function getOrCreateAuthForAccount(accountID: string): Auth {
 }
 
 function createAccountID() {
-  const suffix =
-    typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  // Account ids name Firebase Auth instances that hold real sessions, so
+  // they always come from the Web Crypto API (available in every browser and
+  // WebView we ship to), never from Math.random.
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return `ditto-account-${crypto.randomUUID()}`
+  }
+  const bytes = new Uint8Array(16)
+  crypto.getRandomValues(bytes)
+  const suffix = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
+    ""
+  )
   return `ditto-account-${suffix}`
 }
 
