@@ -65,6 +65,15 @@ import {
   V2_PRIMARY_DESTINATIONS,
   v2DestinationForSurface,
 } from "@/lib/v2Shell"
+import {
+  clampDesktopSidebarWidth,
+  desktopSidebarMaxWidth,
+  loadDesktopSidebarWidth,
+  persistDesktopSidebarWidth,
+  V2_DESKTOP_SIDEBAR_KEYBOARD_COARSE_STEP,
+  V2_DESKTOP_SIDEBAR_KEYBOARD_STEP,
+  V2_DESKTOP_SIDEBAR_MIN_WIDTH,
+} from "@/components/v2/v2DesktopSidebarWidth"
 import "./v2.css"
 import "./V2DesktopWorkspaceEdge.css"
 
@@ -132,6 +141,13 @@ export default function V2Shell(props: V2ShellProps) {
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = createSignal(
     loadDesktopSidebarCollapsed()
   )
+  // `null` keeps the responsive CSS default (clamp(292px, 22vw, 316px)); a
+  // number pins the grid track to the width the user dragged to.
+  const [desktopSidebarWidth, setDesktopSidebarWidth] = createSignal<
+    number | null
+  >(loadDesktopSidebarWidth())
+  const [desktopSidebarResizing, setDesktopSidebarResizing] =
+    createSignal(false)
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
   const [sidebarClosing, setSidebarClosing] = createSignal(false)
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
@@ -212,6 +228,129 @@ export default function V2Shell(props: V2ShellProps) {
     const collapsed = !desktopSidebarCollapsed()
     setDesktopSidebarCollapsed(collapsed)
     persistDesktopSidebarCollapsed(collapsed)
+  }
+
+  // Panel resizing. The handle is a `role="separator"` on the panel's trailing
+  // edge; dragging it writes `--v2-desktop-sidebar-width`, which the desktop
+  // grid reads for its first track. Arrow keys move it too, so the split is
+  // reachable without a pointer.
+  let sidebarResizeStartX = 0
+  let sidebarResizeStartWidth = 0
+  let desktopSidebarRef: HTMLElement | undefined
+
+  const measuredDesktopSidebarWidth = (): number =>
+    desktopSidebarRef?.getBoundingClientRect().width ??
+    desktopSidebarWidth() ??
+    V2_DESKTOP_SIDEBAR_MIN_WIDTH
+
+  // `role="separator"` with a tabindex is a window splitter, which owes ARIA a
+  // real `aria-valuenow` even before the first drag — and the untouched default
+  // is a viewport-relative clamp only the layout knows. Observing the panel
+  // keeps the reported value and range honest through drags and window resizes.
+  const [desktopSidebarBounds, setDesktopSidebarBounds] = createSignal({
+    width: desktopSidebarWidth() ?? V2_DESKTOP_SIDEBAR_MIN_WIDTH,
+    viewport: typeof window === "undefined" ? 0 : window.innerWidth,
+  })
+
+  const observeDesktopSidebarBounds = (element: HTMLElement): void => {
+    desktopSidebarRef = element
+    const sync = (): void => {
+      setDesktopSidebarBounds({
+        width: Math.round(element.getBoundingClientRect().width),
+        viewport: window.innerWidth,
+      })
+    }
+    sync()
+    // ResizeObserver is absent in some test environments; the window listener
+    // alone still covers every case that changes the reported range.
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync)
+    observer?.observe(element)
+    window.addEventListener("resize", sync)
+    onCleanup(() => {
+      observer?.disconnect()
+      window.removeEventListener("resize", sync)
+      if (desktopSidebarRef === element) desktopSidebarRef = undefined
+    })
+  }
+
+  const commitDesktopSidebarWidth = (width: number): number => {
+    const next = clampDesktopSidebarWidth(width, window.innerWidth)
+    setDesktopSidebarWidth(next)
+    return next
+  }
+
+  const beginDesktopSidebarResize = (
+    event: PointerEvent & { currentTarget: HTMLElement }
+  ): void => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    sidebarResizeStartX = event.clientX
+    sidebarResizeStartWidth = measuredDesktopSidebarWidth()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    setDesktopSidebarResizing(true)
+  }
+
+  const updateDesktopSidebarResize = (event: PointerEvent): void => {
+    if (!desktopSidebarResizing()) return
+    event.preventDefault()
+    commitDesktopSidebarWidth(
+      sidebarResizeStartWidth + (event.clientX - sidebarResizeStartX)
+    )
+  }
+
+  const finishDesktopSidebarResize = (): void => {
+    if (!desktopSidebarResizing()) return
+    setDesktopSidebarResizing(false)
+    persistDesktopSidebarWidth(desktopSidebarWidth())
+  }
+
+  // Re-clamping here rather than rewriting storage means shrinking the window
+  // borrows width from the panel without discarding the user's preference —
+  // widening it again restores the width they chose.
+  const desktopSidebarTrackWidth = createMemo(() => {
+    const preferred = desktopSidebarWidth()
+    if (preferred === null) return null
+    return clampDesktopSidebarWidth(preferred, desktopSidebarBounds().viewport)
+  })
+
+  const resetDesktopSidebarWidth = (): void => {
+    setDesktopSidebarWidth(null)
+    persistDesktopSidebarWidth(null)
+  }
+
+  // The window-splitter keyboard contract: arrows nudge (Shift for a coarse
+  // step), Home/End jump to the extremes, Enter restores the default — the
+  // keyboard equivalent of double-clicking the handle.
+  const nudgeDesktopSidebarWidth = (event: KeyboardEvent): void => {
+    if (event.key === "Enter") {
+      event.preventDefault()
+      resetDesktopSidebarWidth()
+      return
+    }
+    if (event.key === "Home" || event.key === "End") {
+      event.preventDefault()
+      persistDesktopSidebarWidth(
+        commitDesktopSidebarWidth(
+          event.key === "Home"
+            ? V2_DESKTOP_SIDEBAR_MIN_WIDTH
+            : desktopSidebarMaxWidth(window.innerWidth)
+        )
+      )
+      return
+    }
+    const direction =
+      event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0
+    if (direction === 0) return
+    event.preventDefault()
+    const step = event.shiftKey
+      ? V2_DESKTOP_SIDEBAR_KEYBOARD_COARSE_STEP
+      : V2_DESKTOP_SIDEBAR_KEYBOARD_STEP
+    persistDesktopSidebarWidth(
+      commitDesktopSidebarWidth(
+        measuredDesktopSidebarWidth() + direction * step
+      )
+    )
   }
 
   const chatSearchInput = (): HTMLInputElement | undefined =>
@@ -506,11 +645,17 @@ export default function V2Shell(props: V2ShellProps) {
         class="v2-product-shell"
         classList={{
           "is-desktop-rail-only": isDesktop() && !desktopContextPaneVisible(),
+          "is-desktop-sidebar-resizing": desktopSidebarResizing(),
           "is-mobile-sidebar-dragging": sidebarDragging(),
           "is-mobile-sidebar-open": sidebarOpen(),
         }}
         style={{
           "--v2-mobile-sidebar-drag-offset": `${sidebarDragOffset()}px`,
+          ...(desktopSidebarTrackWidth() === null
+            ? {}
+            : {
+                "--v2-desktop-sidebar-width": `${desktopSidebarTrackWidth()}px`,
+              }),
         }}
         data-app-shell="v2"
       >
@@ -525,6 +670,7 @@ export default function V2Shell(props: V2ShellProps) {
 
         <Show when={isDesktop()}>
           <aside
+            ref={observeDesktopSidebarBounds}
             class="v2-desktop-sidebar"
             aria-label="Ditto navigation"
             data-sidebar-state={
@@ -535,6 +681,28 @@ export default function V2Shell(props: V2ShellProps) {
               collapsed={desktopSidebarCollapsed()}
               onToggle={toggleDesktopSidebar}
             />
+            <Show when={desktopContextPaneVisible()}>
+              <div
+                class="v2-desktop-sidebar-resizer"
+                data-testid="v2-desktop-sidebar-resizer"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={t(msg("Resize sidebar"))}
+                aria-valuemin={V2_DESKTOP_SIDEBAR_MIN_WIDTH}
+                aria-valuemax={desktopSidebarMaxWidth(
+                  desktopSidebarBounds().viewport
+                )}
+                aria-valuenow={desktopSidebarBounds().width}
+                tabindex="0"
+                onPointerDown={beginDesktopSidebarResize}
+                onPointerMove={updateDesktopSidebarResize}
+                onPointerUp={finishDesktopSidebarResize}
+                onPointerCancel={finishDesktopSidebarResize}
+                onLostPointerCapture={finishDesktopSidebarResize}
+                onDblClick={resetDesktopSidebarWidth}
+                onKeyDown={nudgeDesktopSidebarWidth}
+              />
+            </Show>
           </aside>
         </Show>
 
