@@ -45,6 +45,7 @@ export function useComposioApps(
     const query = current.query?.trim() ?? ""
     const category = current.category?.trim() ?? ""
     const limit = current.limit ?? DEFAULT_PAGE_SIZE
+    const slugs = current.slugs?.filter(Boolean) ?? []
 
     return {
       queryKey: [
@@ -56,11 +57,13 @@ export function useComposioApps(
         current.featured ?? false,
         current.sort ?? "popular",
         limit,
+        slugs.join(","),
       ],
       queryFn: async ({ pageParam = "" }) =>
         unwrap(
           await listComposioApps(userId as string, {
             query,
+            ...(slugs.length ? { slugs } : {}),
             status: current.status,
             category,
             featured: current.featured,

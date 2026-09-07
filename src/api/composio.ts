@@ -143,6 +143,8 @@ export type ComposioActionProposalResponse = z.infer<
 
 export interface ComposioAppsParams {
   query?: string
+  /** Restrict the page to an explicit set of app slugs (curated bundles). */
+  slugs?: string[]
   status?: ComposioAppConnectionStatus
   category?: string
   featured?: boolean
@@ -173,6 +175,8 @@ export function listComposioApps(
   const category = params.category?.trim()
 
   if (query) queryParams.set("query", query)
+  const slugs = params.slugs?.map((slug) => slug.trim()).filter(Boolean)
+  if (slugs?.length) queryParams.set("slugs", slugs.join(","))
   if (params.status) queryParams.set("status", params.status)
   if (category) queryParams.set("category", category)
   if (params.featured) queryParams.set("featured", "true")

@@ -61,6 +61,12 @@ import {
   useDisconnectComposioApp,
   useUpdateComposioConnectionAlias,
 } from "@/hooks/useComposioApps"
+import {
+  completeComposioCallbackPage,
+  onComposioConnectionComplete,
+  openComposioConnectPopup,
+} from "@/lib/composioConnectFlow"
+import { isGoogleWorkspaceSlug } from "./googleWorkspace"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -102,15 +108,6 @@ export type NativeCatalogApp = {
 }
 
 const VIEW_STORAGE_KEY = "apps:catalog-view"
-const COMPOSIO_CONNECTION_COMPLETE_KEY = "apps:composio-connection-complete"
-const COMPOSIO_CALLBACK_PARAM = "composio_connection"
-const GOOGLE_WORKSPACE_TOOLKIT_SLUGS = new Set([
-  "gmail",
-  "googlecalendar",
-  "googledocs",
-  "googledrive",
-  "googlesheets",
-])
 const PAGE_SIZE = 50
 
 const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
@@ -330,55 +327,24 @@ export const AppCatalog: Component<{
   let activeConnectionPopup: ActiveConnectionPopup | undefined
 
   onMount(() => {
-    const refreshCatalog = (event: StorageEvent) => {
-      if (event.key === COMPOSIO_CONNECTION_COMPLETE_KEY) {
-        const completedSlug = activeConnectionPopup?.slug
-        if (activeConnectionPopup) {
-          window.clearInterval(activeConnectionPopup.pollTimer)
-          activeConnectionPopup = undefined
-        }
-        void catalog.refetch()
-        if (
-          completedSlug &&
-          GOOGLE_WORKSPACE_TOOLKIT_SLUGS.has(completedSlug)
-        ) {
-          props.onComposioGoogleConnected?.()
-        }
+    const unsubscribe = onComposioConnectionComplete(() => {
+      const completedSlug = activeConnectionPopup?.slug
+      if (activeConnectionPopup) {
+        window.clearInterval(activeConnectionPopup.pollTimer)
+        activeConnectionPopup = undefined
       }
-    }
-    window.addEventListener("storage", refreshCatalog)
+      void catalog.refetch()
+      if (completedSlug && isGoogleWorkspaceSlug(completedSlug)) {
+        props.onComposioGoogleConnected?.()
+      }
+    })
     onCleanup(() => {
-      window.removeEventListener("storage", refreshCatalog)
+      unsubscribe()
       if (!activeConnectionPopup) return
       window.clearInterval(activeConnectionPopup.pollTimer)
     })
 
-    const callback = new URL(window.location.href).searchParams.get(
-      COMPOSIO_CALLBACK_PARAM
-    )
-    if (callback !== "complete") return
-
-    try {
-      localStorage.setItem(
-        COMPOSIO_CONNECTION_COMPLETE_KEY,
-        new Date().toISOString()
-      )
-    } catch {
-      // Refocusing the opener remains a status refresh fallback when storage
-      // is unavailable.
-    }
-    window.close()
-
-    // A normal browser tab cannot close itself. Leave it on the Apps page but
-    // remove the callback marker so refreshes do not repeat completion logic.
-    const cleanURL = new URL(window.location.href)
-    cleanURL.searchParams.delete(COMPOSIO_CALLBACK_PARAM)
-    window.history.replaceState(
-      window.history.state,
-      "",
-      `${cleanURL.pathname}${cleanURL.search}${cleanURL.hash}`
-    )
-    void catalog.refetch()
+    if (completeComposioCallbackPage()) void catalog.refetch()
   })
 
   const pages = createMemo(() => catalog.data?.pages ?? [])
@@ -448,23 +414,15 @@ export const AppCatalog: Component<{
     // connected-account flow.
     if (app.noAuth || app.connectionStatus === "setup_required") return
 
-    // Create the window in the click event's synchronous call stack so browser
-    // popup blockers recognize it as user-initiated. The async mutation only
-    // decides where that already-open window navigates. Scope the name to this
-    // preview and toolkit so Chrome cannot reuse a stale OAuth window opened by
-    // another deployment.
-    const popupName = `ditto-composio-connect-${window.location.host}-${app.slug}`
-    const popup = window.open("", popupName, "popup,width=560,height=760")
+    // The window is created inside the click's own call stack so popup blockers
+    // recognize it as user-initiated; the async mutation only decides where
+    // that already-open window navigates.
+    const popup = openComposioConnectPopup(app.slug)
     if (!popup) {
       toast.error(
         t(msg("Allow pop-ups to connect {{name}}."), { name: app.name })
       )
       return
-    }
-    try {
-      popup.opener = null
-    } catch {
-      // Some embedded browsers expose opener as read-only.
     }
 
     connect.mutate(
