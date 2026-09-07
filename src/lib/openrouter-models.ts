@@ -71,6 +71,7 @@ export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
     recommended: model.recommended,
     releaseTimestamp: model.created,
     contextLength: model.contextLength,
+    index: model.index,
   }
 }
 

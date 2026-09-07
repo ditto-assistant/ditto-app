@@ -6,6 +6,10 @@ type SimulatorModelOptions = {
   provider: string
   family: string
   flavor: string
+  /** Product line + generation for the model index (CONTRACT R2.1). */
+  line: string
+  generation: string
+  tierRank?: number
   speed: number
   intelligence: number
   creativity: number
@@ -15,6 +19,32 @@ type SimulatorModelOptions = {
   supportsTools?: boolean
   attachableImageCount?: number
   maxReasoningLevel?: number
+  releaseTimestamp?: number
+}
+
+const makeModelIndex = (options: SimulatorModelOptions) => {
+  const vendor = options.provider.toLowerCase()
+  const base = options.name.includes("/")
+    ? options.name
+    : `${vendor}/${options.name}`
+  const tier = options.flavor === "Standard" ? "" : options.flavor
+  return {
+    canonicalId: base.toLowerCase(),
+    vendor,
+    line: options.line,
+    familyKey: `${vendor}/${options.line.toLowerCase()}-${options.generation}`,
+    familyLabel: options.family,
+    generation: options.generation,
+    tier: tier.toLowerCase().replaceAll(" ", "-"),
+    tierLabel: tier,
+    tierRank: options.tierRank ?? 0,
+    variants: [] as string[],
+    size: "",
+    snapshot: "",
+    confidential: false,
+    openWeights: false,
+    displayName: options.displayName,
+  }
 }
 
 const makeModel = (options: SimulatorModelOptions) => ({
@@ -45,6 +75,8 @@ const makeModel = (options: SimulatorModelOptions) => ({
   costPerMillionInputTokens: options.inputCost,
   costPerMillionOutputTokens: options.outputCost,
   maxReasoningLevel: options.maxReasoningLevel ?? 0,
+  releaseTimestamp: options.releaseTimestamp,
+  index: makeModelIndex(options),
 })
 
 const MODELS = {
@@ -55,6 +87,10 @@ const MODELS = {
       flavors: [
         makeModel({
           name: "openai/gpt-5.6-luna",
+          line: "GPT",
+          generation: "5.6",
+          tierRank: 1,
+          releaseTimestamp: 1800000000,
           displayName: "GPT-5.6 Luna",
           provider: "OpenAI",
           family: "GPT-5.6",
@@ -75,6 +111,10 @@ const MODELS = {
       flavors: [
         makeModel({
           name: "claude-3-5-sonnet-v2",
+          line: "Claude",
+          generation: "3.5",
+          tierRank: 2,
+          releaseTimestamp: 1730000000,
           displayName: "Claude 3.5 Sonnet",
           provider: "Anthropic",
           family: "Claude 3.5",
@@ -88,6 +128,10 @@ const MODELS = {
         }),
         makeModel({
           name: "claude-3-5-haiku",
+          line: "Claude",
+          generation: "3.5",
+          tierRank: 1,
+          releaseTimestamp: 1730000000,
           displayName: "Claude 3.5 Haiku",
           provider: "Anthropic",
           family: "Claude 3.5",
@@ -107,6 +151,10 @@ const MODELS = {
       flavors: [
         makeModel({
           name: "gemini-2.5-flash",
+          line: "Gemini",
+          generation: "2.5",
+          tierRank: 2,
+          releaseTimestamp: 1750000000,
           displayName: "Gemini 2.5 Flash",
           provider: "Google",
           family: "Gemini 2.5",
@@ -126,6 +174,10 @@ const MODELS = {
       flavors: [
         makeModel({
           name: "gpt-4o",
+          line: "GPT",
+          generation: "4o",
+          tierRank: 3,
+          releaseTimestamp: 1715000000,
           displayName: "GPT-4o",
           provider: "OpenAI",
           family: "GPT-4o",
@@ -139,6 +191,10 @@ const MODELS = {
         }),
         makeModel({
           name: "gpt-4o-mini",
+          line: "GPT",
+          generation: "4o",
+          tierRank: 2,
+          releaseTimestamp: 1720000000,
           displayName: "GPT-4o Mini",
           provider: "OpenAI",
           family: "GPT-4o",
@@ -164,9 +220,61 @@ const AVAILABLE_MODELS = {
   ),
 }
 
+const MODEL_INDEX = {
+  lines: ["GPT", "Claude", "Gemini"].map((line) => {
+    const models = AVAILABLE_MODELS.models.filter(
+      (model) => model.index.line === line
+    )
+    const familyKeys = Array.from(
+      new Set(models.map((model) => model.index.familyKey))
+    )
+    const families = familyKeys.map((familyKey) => {
+      const familyModels = models.filter(
+        (model) => model.index.familyKey === familyKey
+      )
+      return {
+        familyKey,
+        familyLabel: familyModels[0].index.familyLabel,
+        generation: familyModels[0].index.generation,
+        latestRelease: Math.max(
+          ...familyModels.map((model) => model.releaseTimestamp ?? 0)
+        ),
+        models: familyModels
+          .sort((a, b) => b.index.tierRank - a.index.tierRank)
+          .map((model) => ({
+            canonicalId: model.index.canonicalId,
+            displayName: model.index.displayName,
+            tier: model.index.tier,
+            tierLabel: model.index.tierLabel,
+            tierRank: model.index.tierRank,
+            variants: model.index.variants,
+            size: model.index.size,
+            confidential: model.index.confidential,
+            releaseTimestamp: model.releaseTimestamp ?? null,
+            providers: [{ provider: "openrouter", id: model.name }],
+          })),
+      }
+    })
+    families.sort((a, b) => b.latestRelease - a.latestRelease)
+    return {
+      line,
+      vendor: models[0]?.index.vendor ?? line.toLowerCase(),
+      openWeights: false,
+      latestRelease: Math.max(
+        ...families.map((family) => family.latestRelease)
+      ),
+      families,
+    }
+  }),
+}
+
 export function registerModelRoutes() {
   route("GET", "/api/v4/models", () => {
     return Response.json(MODELS)
+  })
+
+  route("GET", "/api/v5/models/index", () => {
+    return Response.json(MODEL_INDEX)
   })
 
   route("GET", "/api/v2/models/available", () => {
