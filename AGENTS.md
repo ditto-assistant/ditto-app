@@ -54,7 +54,8 @@ bracketed marker to choose the backend compiled into the staging build:
 
 - `[backend:qa]` or `[backend=qa]` — the QA lane, same as no marker
 - `[backend:prod]`
-- `[backend:staging]`
+- `[backend:staging]` — also the QA lane (lane 1). It used to mean lane 4; pin
+  `[backend:staging-4]` if you actually want that lane.
 - `[backend:staging-1]` through `[backend:staging-16]`
 - `[backend:feature/my-branch]` for an existing branch in the backend repository
 

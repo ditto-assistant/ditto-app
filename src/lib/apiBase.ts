@@ -72,9 +72,12 @@ export const STAGING_API_BASE_OPTIONS = DEV_API_BASE_OPTIONS.filter((option) =>
 const MODE = import.meta.env.MODE
 const IS_VITE_DEV_SERVER = import.meta.env.DEV
 const BUILD_BACKEND_ALIAS = import.meta.env.VITE_DITTO_BACKEND_ALIAS
+// `staging` and `default` name the QA lane, the same host the backend's own
+// staging deploys target. Keep in sync with DEFAULT_STAGING_LANE in
+// scripts/preview-backend.ts.
 const DEFAULT_STAGING_API_BASE_URL =
-  DEV_API_BASE_OPTIONS.find((option) => option.id === "staging-4")?.url ??
-  DEV_API_BASE_OPTIONS[0].url
+  DEV_API_BASE_OPTIONS.find((option) => option.id === `staging-${QA_LANE}`)
+    ?.url ?? DEV_API_BASE_OPTIONS[0].url
 let queryConfiguredDevAPIBaseURL: string | null = null
 
 const API_BASE_ALIASES = new Map<string, string>(

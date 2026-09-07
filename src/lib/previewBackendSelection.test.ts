@@ -87,8 +87,12 @@ describe("backend alias resolution", () => {
     // QA runs on the canonical staging lane, so `staging-1` is the same host:
     // manage-preview-backend must therefore skip `link` for both spellings.
     expect(QA_LANE).toBe(1)
-    expect(aliasLane("staging")).toBe(4)
+    // `staging` is the same lane too — it used to mean 4, which made a bare
+    // marker build against a different host than the name implied.
+    expect(aliasLane("staging")).toBe(QA_LANE)
     expect(aliasLane("staging-1")).toBe(QA_LANE)
+    // Lane 4 is still addressable, just never implicitly.
+    expect(aliasLane("staging-4")).toBe(4)
     expect(aliasLane("STAGING-12")).toBe(12)
     expect(aliasLane("prod")).toBeNull()
     expect(aliasLane("production")).toBeNull()
@@ -103,7 +107,8 @@ describe("backend alias resolution", () => {
   })
   it("resolves the API URL each alias builds against", () => {
     expect(aliasAPIURL("qa")).toBe("https://staging-api.heyditto.ai")
-    expect(aliasAPIURL("staging")).toBe("https://staging-api-4.heyditto.ai")
+    expect(aliasAPIURL("staging")).toBe("https://staging-api.heyditto.ai")
+    expect(aliasAPIURL("staging-4")).toBe("https://staging-api-4.heyditto.ai")
     expect(aliasAPIURL("prod")).toBe("https://api.heyditto.ai")
   })
   it("mints on every backend except production", () => {

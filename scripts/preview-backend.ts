@@ -13,8 +13,14 @@ export const STAGING_LANE_COUNT = 16
  * in sync with QA_LANE in src/lib/apiBase.ts.
  */
 export const QA_LANE = 1
-/** `[backend:staging]` has always meant this lane; keep the two in agreement. */
-export const DEFAULT_STAGING_LANE = 4
+/**
+ * `[backend:staging]` resolves to the same lane as `qa`. It used to mean lane 4,
+ * so a bare `staging` marker quietly built against `staging-api-4` while the
+ * backend's own staging deploys, and every unpinned preview, were on
+ * `staging-api` — a name trap with no upside. Pin `[backend:staging-4]` to
+ * address lane 4 deliberately.
+ */
+export const DEFAULT_STAGING_LANE = QA_LANE
 
 export const backendAliases = new Set([
   "prod",
