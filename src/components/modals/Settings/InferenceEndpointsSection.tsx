@@ -631,104 +631,143 @@ const SavingsCard: Component<{ endpointId: string }> = (props) => {
   const usd = (n: number) => (n >= 1 ? `$${n.toFixed(2)}` : `$${n.toFixed(3)}`)
   return (
     <Show when={data()}>
-      {(d) => (
-        <div
-          class="space-y-1.5 rounded-md border border-border/60 p-3"
-          data-testid="inference-savings"
-        >
-          <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span class="text-sm font-medium">
-              <T>
-                Ditto saved <Var>{usd(d().usdSaved)}</Var> of{" "}
-                <Var>{usd(d().usdSaved + d().usdBilled)}</Var> (
-                <Var>{Math.round(d().savedShare * 100)}</Var>%) in the last{" "}
-                <Var>{d().windowDays}</Var> days
-              </T>
-            </span>
-            <span class="text-xs text-muted-foreground">
-              <T>
-                <Var>{d().requests}</Var> requests ·{" "}
-                <Var>{Math.round(d().tokensSaved / 1000)}</Var>k tokens removed
-                or repriced
-              </T>
-            </span>
-          </div>
-          <Show when={d().byStrategy.length > 0}>
-            <ul class="space-y-0.5 text-xs">
-              <For each={d().byStrategy}>
-                {(line) => (
-                  <li class="flex items-center justify-between gap-2">
+      {(d) => {
+        // Provider discount is wholesale arbitrage — a native provider (GM,
+        // Chutes, Engy) serving a vendor model below its list price — not a
+        // Ditto optimization. Peel it out of the headline so it no longer
+        // inflates the product %, and show it on its own line. Everything else
+        // (reroute, compaction, compression, recall) is a real optimization.
+        const provider = () =>
+          d().byStrategy.find((l) => l.strategy === "provider_discount")
+        const optSaved = () => d().usdSaved - (provider()?.usdSaved ?? 0)
+        const optTokens = () => d().tokensSaved - (provider()?.tokensSaved ?? 0)
+        const optDenom = () => optSaved() + d().usdBilled
+        const optShare = () => (optDenom() > 0 ? optSaved() / optDenom() : 0)
+        const optLines = () =>
+          d().byStrategy.filter((l) => l.strategy !== "provider_discount")
+        return (
+          <div
+            class="space-y-1.5 rounded-md border border-border/60 p-3"
+            data-testid="inference-savings"
+          >
+            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span class="text-sm font-medium">
+                <T>
+                  Ditto optimizations saved <Var>{usd(optSaved())}</Var> of{" "}
+                  <Var>{usd(optDenom())}</Var> (
+                  <Var>{Math.round(optShare() * 100)}</Var>%) in the last{" "}
+                  <Var>{d().windowDays}</Var> days
+                </T>
+              </span>
+              <span class="text-xs text-muted-foreground">
+                <T>
+                  <Var>{d().requests}</Var> requests ·{" "}
+                  <Var>{Math.round(optTokens() / 1000)}</Var>k tokens removed or
+                  repriced
+                </T>
+              </span>
+            </div>
+            <Show when={optLines().length > 0}>
+              <ul class="space-y-0.5 text-xs">
+                <For each={optLines()}>
+                  {(line) => (
+                    <li class="flex items-center justify-between gap-2">
+                      <span class="text-muted-foreground">
+                        {SAVING_LABELS[line.strategy] ?? line.strategy}
+                      </span>
+                      <span class="font-mono">
+                        {usd(line.usdSaved)} · {line.requests}×
+                      </span>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Show>
+            <Show when={provider()}>
+              {(pd) => (
+                <div
+                  class="mt-1 border-t border-border/60 pt-1.5 text-xs"
+                  data-testid="inference-provider-discount"
+                >
+                  <div class="flex items-center justify-between gap-2">
                     <span class="text-muted-foreground">
-                      {SAVING_LABELS[line.strategy] ?? line.strategy}
+                      <T>Provider discount vs list price</T>
                     </span>
                     <span class="font-mono">
-                      {usd(line.usdSaved)} · {line.requests}×
+                      {usd(pd().usdSaved)} · {pd().requests}×
                     </span>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
-          <Show
-            when={
-              // sessionLongevity can be absent on a query result rehydrated from
-              // the persist cache under an older schema (the persisted value is
-              // restored as-is and never re-runs through Zod's .default()), so
-              // guard every read here rather than assuming the field exists.
-              (d().sessionLongevity?.estimatedTurnsAdded ?? 0) >= 1 ||
-              (d().sessionLongevity?.percentLonger ?? 0) >= 1
-            }
-          >
-            {(() => {
-              const sl = () => d().sessionLongevity
-              const reclaimedK = () =>
-                Math.round((sl()?.reclaimedContextTokens ?? 0) / 1000)
-              const perTurnK = () =>
-                Math.round((sl()?.tokensPerTurn ?? 0) / 1000)
-              const moreTurns = () => Math.round(sl()?.estimatedTurnsAdded ?? 0)
-              const pctLonger = () => Math.round(sl()?.percentLonger ?? 0)
-              return (
-                <div
-                  class="mt-1 border-t border-border/60 pt-1.5 text-xs text-muted-foreground"
-                  data-testid="inference-session-longevity"
-                  title={
-                    sl()?.usingObserved
-                      ? `Measured from your own traffic: ${reclaimedK()}k context tokens reclaimed ÷ ~${perTurnK()}k tokens/turn (your average over ${sl()?.tracedTurns ?? 0} recorded turns), across ${sl()?.observedTurns ?? 0} turns in ${sl()?.observedSessions ?? 0} sessions`
-                      : `Estimated: ${reclaimedK()}k context tokens reclaimed ÷ ~${perTurnK()}k tokens/turn (heuristic — record traces to measure your own turns)`
-                  }
-                >
-                  <Show
-                    when={(sl()?.percentLonger ?? 0) >= 1}
-                    fallback={
-                      <T>
-                        Reclaimed context kept sessions going about{" "}
-                        <Var>{moreTurns()}</Var> more turns
-                      </T>
+                  </div>
+                  <div class="text-[11px] text-muted-foreground/80">
+                    <T>Wholesale pricing, shown separately</T>
+                  </div>
+                </div>
+              )}
+            </Show>
+            <Show
+              when={
+                // sessionLongevity can be absent on a query result rehydrated
+                // from the persist cache under an older schema (the persisted
+                // value is restored as-is and never re-runs through Zod's
+                // .default()), so guard every read here rather than assuming
+                // the field exists.
+                (d().sessionLongevity?.estimatedTurnsAdded ?? 0) >= 1 ||
+                (d().sessionLongevity?.percentLonger ?? 0) >= 1
+              }
+            >
+              {(() => {
+                const sl = () => d().sessionLongevity
+                const reclaimedK = () =>
+                  Math.round((sl()?.reclaimedContextTokens ?? 0) / 1000)
+                const perTurnK = () =>
+                  Math.round((sl()?.tokensPerTurn ?? 0) / 1000)
+                const moreTurns = () =>
+                  Math.round(sl()?.estimatedTurnsAdded ?? 0)
+                const pctLonger = () => Math.round(sl()?.percentLonger ?? 0)
+                return (
+                  <div
+                    class="mt-1 border-t border-border/60 pt-1.5 text-xs text-muted-foreground"
+                    data-testid="inference-session-longevity"
+                    title={
+                      sl()?.usingObserved
+                        ? `Measured from your own traffic: ${reclaimedK()}k context tokens reclaimed ÷ ~${perTurnK()}k tokens/turn (your average over ${sl()?.tracedTurns ?? 0} recorded turns), across ${sl()?.observedTurns ?? 0} turns in ${sl()?.observedSessions ?? 0} sessions`
+                        : `Estimated: ${reclaimedK()}k context tokens reclaimed ÷ ~${perTurnK()}k tokens/turn (heuristic — record traces to measure your own turns)`
                     }
                   >
-                    <span class="font-medium text-foreground">
+                    <Show
+                      when={(sl()?.percentLonger ?? 0) >= 1}
+                      fallback={
+                        <T>
+                          Reclaimed context kept sessions going about{" "}
+                          <Var>{moreTurns()}</Var> more turns
+                        </T>
+                      }
+                    >
+                      <span class="font-medium text-foreground">
+                        <T>
+                          Your sessions run about <Var>{pctLonger()}</Var>%
+                          longer
+                        </T>
+                      </span>{" "}
                       <T>
-                        Your sessions run about <Var>{pctLonger()}</Var>% longer
+                        — roughly <Var>{moreTurns()}</Var> more turns of
+                        headroom
                       </T>
-                    </span>{" "}
-                    <T>
-                      — roughly <Var>{moreTurns()}</Var> more turns of headroom
-                    </T>
-                  </Show>
-                  <Show when={sl()?.usingObserved}>
-                    <span class="ml-1 opacity-80">
-                      <T>
-                        · measured on your own turns (~<Var>{perTurnK()}</Var>k
-                        tokens each)
-                      </T>
-                    </span>
-                  </Show>
-                </div>
-              )
-            })()}
-          </Show>
-        </div>
-      )}
+                    </Show>
+                    <Show when={sl()?.usingObserved}>
+                      <span class="ml-1 opacity-80">
+                        <T>
+                          · measured on your own turns (~<Var>{perTurnK()}</Var>
+                          k tokens each)
+                        </T>
+                      </span>
+                    </Show>
+                  </div>
+                )
+              })()}
+            </Show>
+          </div>
+        )
+      }}
     </Show>
   )
 }
